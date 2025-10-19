@@ -190,6 +190,7 @@ class TVScreenerUsage:
         self.cookies = get_tradingview_cookies()
         self.query = Query()
         
+                
         # Set market based on parameter
         if market.lower() == 'us':
             self.market = 'america'
@@ -199,6 +200,10 @@ class TVScreenerUsage:
             self.market = 'india'  # Default to India
             
         console.print(f"[blue]📊 Market: {self.market.upper()}[/blue]")
+        
+        # TV Alert integration - MUST be set before Upstox initialization
+        self.consider_tv_alerts = consider_tv_alerts
+        self.webhook_server = None
         
         # Initialize trade journaling
         self.journal_file = None
@@ -221,7 +226,6 @@ class TVScreenerUsage:
         self.closed_trades = []  # Track closed trades with P&L
         self.positions = {}   # Simple position tracking
         self.current_prices = {}  # Track current prices
-        self.price_cache_timestamps = {}  # Track when prices were last fetched
         self.exchange_fallbacks = {}  # Track which symbols use fallback exchange
         self.trade_count = 0  # Track number of trades
 
@@ -251,25 +255,62 @@ class TVScreenerUsage:
         self.monitor_thread = None
         self.stop_monitoring = threading.Event()
         
-        if self.paper_trading_enabled:
+        # Upstox API is required for either paper trading OR TV alerts (for price validation)
+        if self.paper_trading_enabled or self.consider_tv_alerts:
             try:
                 from config_and_utils.free_indian_apis import UpstoxAPI
+
+                # Initialize API first - it will create its own auth_handler and load token
                 self.upstox_api = UpstoxAPI(
                     api_key=UPSTOX_CONFIG.get('api_key'),
                     api_secret=UPSTOX_CONFIG.get('api_secret')
                 )
-                console.print("[green]✅ Paper Trading enabled (₹20,000 per trade) with live Upstox prices[/green]")
+
+                # MANDATORY: Check if authentication was loaded successfully
+                if not self.upstox_api.auth_handler.access_token:
+                    console.print("[yellow]🔑 No cached token found - starting authentication...[/yellow]")
+                    if not self.upstox_api.auth_handler.authenticate():
+                        console.print("[red]❌ Upstox authentication failed - cannot proceed[/red]")
+                        if self.consider_tv_alerts:
+                            console.print("[red]❌ TV alerts require valid Upstox authentication for price validation[/red]")
+                            console.print("[red]❌ Please check your UPSTOX_CONFIG credentials and restart[/red]")
+                        self.upstox_api = None
+                        if self.consider_tv_alerts:
+                            sys.exit(1)  # Exit if TV alerts enabled but auth fails
+                    else:
+                        console.print("[green]✅ Upstox authentication successful[/green]")
+                else:
+                    console.print("[green]✅ Upstox authentication loaded from cache[/green]")
+
+                # Setup real-time streaming for better price accuracy
+                self.realtime_streaming_enabled = self._setup_realtime_streaming()
+                if self.realtime_streaming_enabled:
+                    if self.paper_trading_enabled:
+                        console.print("[green]✅ Paper Trading enabled (₹20,000 per trade) with REAL-TIME Upstox streaming[/green]")
+                    if self.consider_tv_alerts:
+                        console.print("[green]✅ TV Alerts enabled with REAL-TIME Upstox price validation[/green]")
+                else:
+                    if self.paper_trading_enabled:
+                        console.print("[green]✅ Paper Trading enabled (₹20,000 per trade) with live Upstox prices[/green]")
+                    if self.consider_tv_alerts:
+                        console.print("[green]✅ TV Alerts enabled with Upstox price validation[/green]")
+                        
             except Exception as e:
-                console.print(f"[yellow]⚠️ Paper Trading enabled (₹20,000 per trade) - Upstox API unavailable: {e}[/yellow]")
+                console.print(f"[red]❌ Upstox API initialization failed: {e}[/red]")
+                if self.consider_tv_alerts:
+                    console.print("[red]❌ TV alerts require working Upstox API - cannot proceed[/red]")
+                    sys.exit(1)
+                self.upstox_api = None
+                self.realtime_streaming_enabled = False
         else:
-            console.print("[yellow]⚠️ Paper Trading disabled[/yellow]")
+            console.print("[yellow]⚠️ Paper Trading and TV Alerts disabled - Upstox API not required[/yellow]")
+            self.realtime_streaming_enabled = False
         
         # Display trading hours if paper trading is enabled
         if self.paper_trading_enabled:
             console.print(f"[cyan]⏰ Trading Hours: {self.trading_start_time} - {self.trading_end_time} IST[/cyan]")
         
-        # TV Alert integration
-        self.consider_tv_alerts = consider_tv_alerts
+        # TV Alert integration - already set earlier in __init__
         self.webhook_server = None
         
         # Setup TV alert logging
@@ -284,7 +325,73 @@ class TVScreenerUsage:
             console.print("[green]✅ TV Alert monitoring enabled (Direct Webhook on port 5001)[/green]")
         else:
             console.print("[yellow]⚠️ TV Alert monitoring disabled[/yellow]")
+
     
+    def _setup_realtime_streaming(self) -> bool:
+        """Setup real-time streaming for live price updates."""
+        if not self.upstox_api:
+            return False
+
+        try:
+            # Get symbols that we'll be monitoring (from watch mode or paper trading)
+            symbols_to_monitor = []
+
+            # Add symbols from live trades if paper trading is enabled
+            if self.paper_trading_enabled and hasattr(self, 'live_trades'):
+                symbols_to_monitor.extend([trade['symbol'] for trade in self.live_trades])
+
+            # Add symbols from active positions
+            if hasattr(self, 'positions'):
+                symbols_to_monitor.extend([symbol for symbol in self.positions.keys() if self.positions[symbol]])
+
+            # Remove duplicates and limit to reasonable number
+            symbols_to_monitor = list(set(symbols_to_monitor))[:20]  # Max 20 symbols
+
+            if not symbols_to_monitor:
+                # Default symbols for monitoring
+                symbols_to_monitor = ['RELIANCE', 'TCS', 'INFY']
+
+            # Setup streaming with tick handler
+            success = self.upstox_api.setup_realtime_streaming(
+                symbols_to_monitor,
+                callback=self._handle_realtime_tick
+            )
+
+            if success:
+                # Start the streaming
+                self.upstox_api.start_realtime_streaming()
+                console.print(f"[green]🔗 Real-time streaming active for {len(symbols_to_monitor)} symbols[/green]")
+                return True
+            else:
+                console.print("[yellow]⚠️ Real-time streaming setup failed - using individual API calls[/yellow]")
+                return False
+
+        except Exception as e:
+            console.print(f"[red]❌ Real-time streaming error: {e}[/red]")
+            return False
+
+    def _handle_realtime_tick(self, message):
+        """Handle real-time tick data for enhanced price accuracy."""
+        try:
+            if isinstance(message, dict) and 'feeds' in message:
+                feeds = message['feeds']
+
+                for instrument_key, data in feeds.items():
+                    if 'ltpc' in data and 'ltp' in data['ltpc']:
+                        price = float(data['ltpc']['ltp'])
+
+                        # Update our current prices with real-time data
+                        if hasattr(self, 'current_prices'):
+                            # Use the instrument_to_symbol_map for efficient reverse lookup
+                            symbol = self.upstox_api.instrument_to_symbol_map.get(instrument_key)
+                            if symbol:
+                                self.current_prices[symbol] = price
+
+        except Exception as e:
+            # Silent fail for tick processing - don't interrupt main logic
+            pass
+
+  
     def _setup_tv_alerts_log(self):
         """Setup TV alerts log file for daily webhook logging"""
         from datetime import datetime
@@ -2127,20 +2234,26 @@ class TVScreenerUsage:
         console.print(trades_table)
     
     def _get_live_price_from_upstox(self, symbol, force_refresh=False):
-        """Get live price from Upstox API for a symbol with BSE fallback"""
+        """Enhanced live price fetching with real-time streaming support."""
         try:
+            # First try to get real-time price if streaming is active
+            if (hasattr(self, 'realtime_streaming_enabled') and
+                self.realtime_streaming_enabled and
+                self.upstox_api):
+
+                realtime_price = self.upstox_api.get_realtime_price(symbol)
+                if realtime_price:
+                    return realtime_price
+
+            # Fallback to existing price fetching logic
             if not (hasattr(self, 'upstox_api') and self.upstox_api):
                 console.print(f"[dim]ℹ️ No Upstox API available for {symbol}, using fallback price[/dim]")
                 return None
+            
+            # Authentication is guaranteed to be complete at script startup
+            # No additional checks needed for fast signal processing
                 
-            # Check cache freshness (avoid excessive API calls)
-            current_time = time_module.time()
-            cache_duration = 10  # Cache for 10 seconds
-            
-            if not force_refresh and symbol in self.price_cache_timestamps:
-                if current_time - self.price_cache_timestamps[symbol] < cache_duration:
-                    return self.current_prices.get(symbol)
-            
+                        
             # Check if symbol is in blacklist of non-existent symbols to avoid repeated API calls
             if not hasattr(self, '_symbol_blacklist'):
                 self._symbol_blacklist = set()
@@ -2185,9 +2298,8 @@ class TVScreenerUsage:
                     console.print(f"[red]❌ Symbol {clean_symbol} not found on NSE or BSE - blacklisting[/red]")
             
             if price is not None:
-                # Update cache
+                # Update current prices
                 self.current_prices[symbol] = round(price, 2)
-                self.price_cache_timestamps[symbol] = current_time
                 return round(price, 2)
                 
         except Exception as e:
@@ -2213,7 +2325,7 @@ class TVScreenerUsage:
             market_close = dt_time(15, 30)  # 3:30 PM
             
             if not (market_open <= now <= market_close):
-                # Outside market hours - return None to use cached prices
+                # Outside market hours - return None
                 return None
             
             if not (hasattr(self, 'upstox_api') and self.upstox_api):
@@ -2228,18 +2340,11 @@ class TVScreenerUsage:
             
             upstox_exchange = exchange_map.get(exchange, 'NSE_EQ')
             
-            # Get latest intraday data (1-minute) to get current price with proper exchange parameters
-            df = self.upstox_api.fetch_intraday_data_v3(
-                symbol=symbol, 
-                unit='minutes', 
-                interval=1,
-                exchange='NSE_EQ',
-                instrument_type='EQ'
-            )
+            # Get current price using real-time streaming
+            price = self.upstox_api.get_current_price_with_streaming(symbol)
             
-            if df is not None and not df.empty:
-                # Get the latest close price (most recent data point)
-                return float(df['close'].iloc[-1])
+            if price is not None:
+                return float(price)
                 
         except Exception as e:
             # Check for specific "instrument key not found" error
@@ -2257,8 +2362,11 @@ class TVScreenerUsage:
             return {}
             
         if not (hasattr(self, 'upstox_api') and self.upstox_api):
-            console.print("[yellow]⚠️ Upstox API unavailable - using cached prices[/yellow]")
+            console.print("[yellow]⚠️ Upstox API unavailable - price fetching disabled[/yellow]")
             return {}
+        
+        # Authentication is guaranteed to be complete at script startup
+        # No additional checks needed for fast signal processing
         
         import concurrent.futures
         from datetime import datetime, time
@@ -2273,33 +2381,18 @@ class TVScreenerUsage:
         is_market_hours = market_open <= now <= market_close
         
         if not is_market_hours:
-            console.print("[dim]Market closed - using cached prices[/dim]")
+            console.print("[dim]Market closed - price fetching disabled[/dim]")
             return {}
         
-        # Smart caching with adaptive duration based on stress test results
-        current_time = time_module.time()
+        # Try to get all prices using real-time streaming first
+        batch_realtime_prices = self.upstox_api.get_batch_current_prices_with_streaming(symbols)
         
-        # Adaptive cache duration - longer during off-peak hours
-        import datetime
-        now = datetime.datetime.now().time()
-        is_peak_hours = (datetime.time(9, 15) <= now <= datetime.time(15, 30))
-        cache_duration = 8 if is_peak_hours else 15  # Adaptive caching
+        if batch_realtime_prices and len(batch_realtime_prices) > 0:
+            console.print(f"[green]📡 Real-time streaming: {len(batch_realtime_prices)}/{len(symbols)} symbols[/green]")
+            return batch_realtime_prices
         
-        symbols_to_fetch = []
-        cached_count = 0
-        
-        for symbol in symbols:
-            if (symbol not in self.price_cache_timestamps or 
-                current_time - self.price_cache_timestamps[symbol] >= cache_duration):
-                symbols_to_fetch.append(symbol)
-            else:
-                cached_count += 1
-        
-        if not symbols_to_fetch:
-            # All symbols cached - show cache hit summary
-            if len(symbols) > 1:
-                console.print(f"[dim]🎯 Cache hit: {cached_count}/{len(symbols)} symbols (cached)[/dim]")
-            return {}
+        # Fallback to individual API calls for symbols that don't have streaming data
+        symbols_to_fetch = symbols
         
         # Show compact batch summary with performance metrics
         start_time = time_module.time()
@@ -2332,9 +2425,8 @@ class TVScreenerUsage:
                     price = future.result()
                     if price is not None:
                         results[symbol] = round(price, 2)
-                        # Update cache
+                        # Update current prices
                         self.current_prices[symbol] = round(price, 2)
-                        self.price_cache_timestamps[symbol] = current_time
                         success_count += 1
                         
                         # Track fallback usage
@@ -2354,19 +2446,13 @@ class TVScreenerUsage:
                         self._batch_error_stats[error_type] = 0
                     self._batch_error_stats[error_type] += 1
         
-        # Show enhanced batch summary with performance metrics and cache efficiency
+        # Show enhanced batch summary with performance metrics
         end_time = time_module.time()
         duration = end_time - start_time
         throughput = success_count / duration if duration > 0 else 0
         
-        # Calculate cache efficiency
-        total_symbols = len(symbols)
-        cache_efficiency = (cached_count / total_symbols * 100) if total_symbols > 0 else 0
-        
         if success_count > 0:
             console.print(f"[dim]✅ Batch complete: {success_count}/{len(symbols_to_fetch)} symbols ({throughput:.1f} symbols/sec)[/dim]")
-            if cached_count > 0:
-                console.print(f"[dim]🎯 Cache efficiency: {cached_count}/{total_symbols} symbols cached ({cache_efficiency:.0f}%)[/dim]")
         if error_count > 0:
             console.print(f"[dim]⚠️ {error_count} symbols had errors[/dim]")
             # Show error distribution if significant
@@ -2446,6 +2532,9 @@ class TVScreenerUsage:
         else:
             # Process directly (real-time callback)
             alerts_to_process = alerts
+        
+        # Authentication is guaranteed to be complete at script startup
+        # No additional checks needed for fast signal processing
         
         for alert in alerts_to_process:
             symbol = alert.get('symbol', '').strip()
@@ -2531,7 +2620,7 @@ class TVScreenerUsage:
         positions_table.add_column("Source", style="dim")
 
         for symbol, position in active_positions.items():
-            # Use batch price, fallback to individual fetch, then cached price
+            # Use batch price, fallback to individual fetch
             current_price = (batch_prices.get(symbol) or 
                            self._get_live_price_from_upstox(symbol) or 
                            self.current_prices.get(symbol, position['entry_price']))
@@ -2586,7 +2675,7 @@ class TVScreenerUsage:
             )
 
         console.print(positions_table)
-        console.print("[dim]🟢 = Live price | 🔄 = Fallback exchange | 🔴 = Cached | 🎯 = Trailing Stop[/dim]")
+        console.print("[dim]🟢 = Live price | 🔄 = Fallback exchange | 🎯 = Trailing Stop[/dim]")
     
     def _display_closed_trades(self):
         """Display closed trades with P&L information in a table format"""
@@ -2676,6 +2765,12 @@ class TVScreenerUsage:
             self.background_monitor_active = False
             if self.monitor_thread:
                 self.monitor_thread.join(timeout=2.0)
+
+            # Stop real-time streaming if active
+            if (hasattr(self, 'upstox_api') and self.upstox_api and
+                hasattr(self.upstox_api, 'stop_realtime_streaming')):
+                self.upstox_api.stop_realtime_streaming()
+
             console.print("[yellow]⏹️ Stopped background monitoring[/yellow]")
     
     def _background_monitor_loop(self):
@@ -3241,6 +3336,12 @@ class TVScreenerUsage:
         try:
             if hasattr(self, 'webhook_server') and self.webhook_server:
                 self.webhook_server.stop()
+
+            # Stop real-time streaming if active
+            if (hasattr(self, 'upstox_api') and self.upstox_api and
+                hasattr(self.upstox_api, 'stop_realtime_streaming')):
+                self.upstox_api.stop_realtime_streaming()
+
             self._exit_all_positions("SCRIPT_STOPPED")
         except Exception as e:
             console.print(f"[red]Error during cleanup: {e}[/red]")
@@ -3252,6 +3353,12 @@ class TVScreenerUsage:
         """Cleanup function called on script exit"""
         if hasattr(self, 'webhook_server') and self.webhook_server:
             self.webhook_server.stop()
+
+        # Stop real-time streaming if active
+        if (hasattr(self, 'upstox_api') and self.upstox_api and
+            hasattr(self.upstox_api, 'stop_realtime_streaming')):
+            self.upstox_api.stop_realtime_streaming()
+
         if hasattr(self, 'positions') and self.positions:
             self._exit_all_positions("SCRIPT_EXIT")
 
@@ -3263,17 +3370,22 @@ class TVScreenerUsage:
 
         console.print(f"\n[bold red]🚨 EXITING ALL POSITIONS - Reason: {reason}[/bold red]")
 
+        # Stop real-time streaming before exiting positions
+        if (hasattr(self, 'upstox_api') and self.upstox_api and
+            hasattr(self.upstox_api, 'stop_realtime_streaming')):
+            self.upstox_api.stop_realtime_streaming()
+
         positions_to_exit = dict(self.positions)
-        
+
         # Batch fetch prices for all positions to exit
         symbols = list(positions_to_exit.keys())
         batch_prices = self._get_live_prices_batch(symbols)
-        
+
         for symbol, position in positions_to_exit.items():
             try:
-                # Use batch price, fallback to individual fetch, then cached price
-                current_price = (batch_prices.get(symbol) or 
-                               self._get_live_price_from_upstox(symbol) or 
+                # Use batch price, fallback to individual fetch
+                current_price = (batch_prices.get(symbol) or
+                               self._get_live_price_from_upstox(symbol) or
                                self.current_prices.get(symbol, position['entry_price']))
                 self._execute_exit_trade(symbol, position, current_price, f"{reason}: Bulk Exit")
                 # Remove from positions after successful exit
