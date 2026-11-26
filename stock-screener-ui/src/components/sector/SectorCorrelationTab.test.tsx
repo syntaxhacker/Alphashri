@@ -169,17 +169,19 @@ describe("SectorCorrelationTab layout", () => {
     expect(grid).toHaveClass("xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]");
     expect(grid.className).not.toContain("lg:grid-cols-2");
     expect(grid.className).not.toContain("h-[400px]");
+    expect(grid.className).not.toContain("h-[560px]");
     const rightColumn = grid.children[1] as HTMLElement;
     expect(rightColumn).toHaveClass("xl:grid-rows-2");
-    expect(rightColumn).toHaveClass("xl:h-full");
+    expect(rightColumn.className).not.toContain("xl:h-full");
 
-    for (const panel of [
-      screen.getByTestId("sector-correlation-heatmap"),
-      screen.getByTestId("sector-beta-chart"),
-      screen.getByTestId("rotation-timeline"),
-    ]) {
+    const matrixPanel = screen.getByTestId("sector-correlation-heatmap");
+    expect(matrixPanel).toHaveClass("min-w-0");
+    expect(matrixPanel.className).not.toContain("xl:h-full");
+    expect(matrixPanel.style.height).toBe("240px");
+    for (const id of ["sector-beta-chart", "rotation-timeline"]) {
+      const panel = screen.getByTestId(id);
       expect(panel).toHaveClass("min-w-0");
-      expect(panel).toHaveClass("xl:h-full");
+      expect(panel).toHaveClass("h-[280px]");
       expect(panel.className).not.toMatch(/w-\[\d{4}px\]/);
     }
     expect(screen.getByTestId("relative-strength-table")).toHaveClass("min-w-0");

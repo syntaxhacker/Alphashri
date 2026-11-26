@@ -122,7 +122,7 @@ export function CorrelationMatrixBoard(props: {
               "border": `1px solid ${CHART_TOP3}`,
             }}
           />
-          diagonal = 1.0 self
+          diagonal = 100% self
         </span>
       </div>
 
@@ -194,14 +194,14 @@ export function CorrelationMatrixBoard(props: {
                         ? CHART_TOP3
                         : pickTextColor(fillFor(cell.value!), CREAM, BROWN_DARK);
                     const display = () =>
-                      cell.diagonal
-                        ? "1.0"
-                        : cell.value === null
-                          ? "—"
-                          : String(Math.round(cell.value * 100));
+                      cell.diagonal || cell.value === null
+                        ? cell.diagonal
+                          ? "100"
+                          : "—"
+                        : String(Math.round(cell.value * 100));
                     const label = () =>
                       cell.diagonal
-                        ? `${cell.row} × ${cell.col}: 1.0 self`
+                        ? `${cell.row} × ${cell.col}: 100% self`
                         : cell.value === null
                           ? `${cell.row} × ${cell.col}: — no data`
                           : `${cell.row} × ${cell.col}: ${display()}%`;
