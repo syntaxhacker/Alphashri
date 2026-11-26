@@ -1,7 +1,17 @@
 import { For, Show, createMemo } from "solid-js";
 import { Box, Text, Tooltip } from "@/ui";
 import { useMediaQuery } from "@/ui/hooks";
-import { BG_COLOR, CREAM, ROTATION_IMPROVING, ROTATION_LAGGING, ROTATION_LEADING, ROTATION_WEAKENING, TEXT, TEXT_MUTED } from "@/ui/palette";
+import {
+  CREAM,
+  ROTATION_IMPROVING,
+  ROTATION_LAGGING,
+  ROTATION_LEADING,
+  ROTATION_WEAKENING,
+  SURFACE,
+  SURFACE_ALT,
+  TEXT,
+  TEXT_MUTED,
+} from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { RotationQuadrant, RotationRow } from "@/types/rotation";
@@ -54,6 +64,21 @@ function shortName(name: string, max = 22): string {
 /** Dot radius grows with the group's member count (4–9px). */
 function dotRadius(row: RotationRow): number {
   return 4 + Math.min(5, Math.sqrt(Math.max(1, row.members)) * 0.55);
+}
+
+/**
+ * Keep a label box inside the plot on its chosen side. `py` is the dot's
+ * percentage from the bottom, `offset` its clearance from the dot.
+ */
+export function labelEdgeStyle(
+  py: number,
+  offset: number,
+  below: boolean,
+): { top: string; bottom: string } {
+  const clamp = "calc(100% - 22px)";
+  return below
+    ? { top: `min(calc(${100 - py}% + ${offset}px), ${clamp})`, bottom: "auto" }
+    : { top: "auto", bottom: `min(calc(${py}% + ${offset}px), ${clamp})` };
 }
 
 function Meta(props: { label: string; value: string }) {
@@ -127,15 +152,43 @@ export function RotationRrg(props: RotationRrgProps) {
     >
       <Box
         data-testid="rotation-rrg-plot"
-        className="grid w-full min-w-0 flex-1 min-h-0 grid-cols-[16px_minmax(0,1fr)] gap-x-[6px] overflow-hidden p-2 pb-[4px]"
+        className="grid w-full min-w-0 flex-1 min-h-0 grid-cols-[16px_28px_minmax(0,1fr)] gap-x-[4px] overflow-hidden p-2 pb-[4px]"
       >
         <Box className="flex h-full w-[16px] min-w-0 items-center justify-center overflow-hidden">
           <Box
             component="span"
-            className="writing-mode-vertical-rl rotate-180 text-ui-micro leading-none tracking-[0.6px] uppercase text-fin-text-muted whitespace-nowrap"
+            data-testid="rotation-rrg-axis-title"
+            className="text-ui-micro leading-none tracking-[0.6px] uppercase text-fin-text-muted whitespace-nowrap"
+            style={{ "writing-mode": "vertical-rl", transform: "rotate(180deg)" }}
           >
             Momentum
           </Box>
+        </Box>
+
+        <Box
+          data-testid="rotation-rrg-y-axis"
+          className="relative h-full w-[28px] min-w-0 overflow-hidden"
+        >
+          <For each={yTicks()}>
+            {(tick) => {
+            const isLo = tick === yDomain().lo;
+            const isHi = tick === yDomain().hi;
+            return (
+              <Box
+                data-testid={`rotation-rrg-y-tick-${isLo ? "lo" : isHi ? "hi" : "mid"}`}
+                className="absolute text-right font-mono text-ui-micro text-fin-text-muted tabular-nums whitespace-nowrap"
+                style={{
+                  right: "4px",
+                  bottom: isLo ? "6px" : isHi ? "auto" : `${y(tick)}%`,
+                  top: isHi ? "6px" : "auto",
+                  transform: isLo || isHi ? "none" : "translateY(50%)",
+                }}
+              >
+                {Math.round(tick)}
+              </Box>
+            );
+            }}
+          </For>
         </Box>
 
         <Box
@@ -230,26 +283,6 @@ export function RotationRrg(props: RotationRrgProps) {
                 );
                 }}
               </For>
-              <For each={yTicks()}>
-                {(tick) => {
-                const isLo = tick === yDomain().lo;
-                const isHi = tick === yDomain().hi;
-                return (
-                  <Box
-                    data-testid={`rotation-rrg-y-tick-${isLo ? "lo" : isHi ? "hi" : "mid"}`}
-                    className="font-mono absolute pointer-events-none text-ui-micro text-fin-text-muted tabular-nums"
-                    style={{
-                      right: "10px",
-                      bottom: isLo ? "8px" : isHi ? "auto" : `${y(tick)}%`,
-                      top: isHi ? "8px" : "auto",
-                      transform: isLo || isHi ? "none" : "translateY(50%)",
-                    }}
-                  >
-                    {Math.round(tick)}
-                  </Box>
-                );
-                }}
-              </For>
 
               <For each={rows()}>
                 {(row, index) => {
@@ -258,9 +291,11 @@ export function RotationRrg(props: RotationRrgProps) {
                 const r = dotRadius(row) + (selected ? 2 : 0);
                 const px = x(row.rs_pct);
                 const py = y(row.mom_pct);
-                const below = (index() % 2 === 1 || py > 80) && !selected && py > 6;
+                // Flip away from an edge; the clamp below is the hard guarantee.
+                const below = (index() % 2 === 1 && py >= 34) || py > 82;
                 const anchor =
-                  px > 80 ? "translateX(-100%)" : px < 20 ? "none" : "translateX(-50%)";
+                  px > 70 ? "translateX(-100%)" : px < 30 ? "none" : "translateX(-50%)";
+                const vertical = labelEdgeStyle(py, r + 8, below);
                 return (
                   <>
                     <Box
@@ -319,17 +354,16 @@ export function RotationRrg(props: RotationRrgProps) {
                     </Box>
                     <Show when={labelledIds().has(row.id)}>
                       <Box
+                        data-testid={`rotation-rrg-label-${row.id}`}
+                        data-side={below ? "below" : "above"}
+                        data-surface={selected ? "raised" : "panel"}
                         className="absolute pointer-events-none max-w-[110px] sm:max-w-[132px] px-[4px] py-[1px] rounded-[0.5px]"
                         style={{
                           left: `${px}%`,
-                          ...(below
-                            ? { top: `calc(${100 - py}% + ${r + 8}px)` }
-                            : { bottom: `calc(${py}% + ${r + 8}px)` }),
+                          ...vertical,
                           transform: anchor,
                           "z-index": selected ? 5 : 2,
-                          "background-color": selected
-                            ? "background.paper"
-                            : safeTint(BG_COLOR, 0.38),
+                          "background-color": selected ? SURFACE_ALT : SURFACE,
                         }}
                       >
                         <Text
