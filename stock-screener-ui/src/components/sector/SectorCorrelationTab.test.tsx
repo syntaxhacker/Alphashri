@@ -2,11 +2,11 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createRoot } from "solid-js";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { useColorScheme } from "@/ui";
 import type { SectorCorrelationResponse } from "../../types/sector";
 
-const { fixture, tanStackRendered, fetchMock } = vi.hoisted(() => {
+const { fixture, tanStackRendered, fetchMock, store, listeners, notifyStore } = vi.hoisted(() => {
   const data: SectorCorrelationResponse = {
     sectors: [
       {
@@ -65,23 +65,41 @@ const { fixture, tanStackRendered, fetchMock } = vi.hoisted(() => {
     sector_names: ["IT", "BANK", "ENERGY", "PHARMA", "METAL"],
     last_updated: "2026-11-16T10:00:00+05:30",
   };
+  const listeners = new Set<() => void>();
+  const store = { lookbackDays: 90 };
+  const notifyStore = () => {
+    for (const listener of listeners) listener();
+  };
   return {
     fixture: data,
     tanStackRendered: vi.fn(),
     fetchMock: vi.fn(async () => data),
+    store,
+    listeners,
+    notifyStore,
   };
 });
 
 vi.mock("../../state/sectorCorrelation", () => ({
   market: "india",
-  lookbackDays: 90,
+  get lookbackDays() {
+    return store.lookbackDays;
+  },
   data: fixture,
   isLoading: false,
   error: null,
   fetchCorrelationData: (...args: unknown[]) => fetchMock(...args),
   setMarket: vi.fn(),
-  setLookbackDays: vi.fn(),
-  subscribe: () => () => {},
+  setLookbackDays: vi.fn((days: number) => {
+    store.lookbackDays = days;
+    notifyStore();
+  }),
+  subscribe: (callback: () => void) => {
+    listeners.add(callback);
+    return () => {
+      listeners.delete(callback);
+    };
+  },
 }));
 
 // ECharts needs a real canvas; the heatmap is a boundary, not the contract here.
@@ -105,6 +123,7 @@ function setScheme(scheme: "light" | "dark") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  store.lookbackDays = 90;
 });
 
 afterEach(() => {
@@ -188,6 +207,28 @@ describe("SectorCorrelationTab layout", () => {
     expect(screen.getByTestId("relative-strength-table")).toHaveClass("min-w-0");
     expect(screen.getByTestId("correlation-rs-board").className).toContain("min-w-0");
     expect(screen.getByTestId("correlation-rs-row-0").className).toContain("grid-cols-[32px_minmax(0,1fr)]");
+  });
+});
+
+describe("SectorCorrelationTab lookback coherence", () => {
+  test("the default 90 is a real option and the selector follows store changes", () => {
+    render(() => <SectorCorrelationTab />);
+
+    const segment = screen.getByTestId("lookback-segment");
+    const select = within(segment).getByRole("combobox");
+    expect(select).toHaveValue("90");
+    expect(within(segment).getByRole("option", { selected: true })).toHaveTextContent("3M");
+    const values = within(segment)
+      .getAllByRole("option")
+      .map((option) => (option as HTMLOptionElement).value);
+    expect(values).toContain("90");
+    expect(values).not.toContain("66");
+
+    fireEvent.change(select, { target: { value: "132" } });
+    expect(store.lookbackDays).toBe(132);
+    expect(fetchMock).toHaveBeenCalled();
+    expect(select).toHaveValue("132");
+    expect(within(segment).getByRole("option", { selected: true })).toHaveTextContent("6M");
   });
 });
 
