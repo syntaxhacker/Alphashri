@@ -132,6 +132,7 @@ describe("CorrelationMatrixBoard", () => {
     const scroll = screen.getByTestId("correlation-matrix-scroll");
     expect(scroll).toHaveClass("overflow-auto");
     expect(scroll).toHaveClass("min-w-0");
+    expect(scroll.className).not.toContain("flex-1");
     expect(scroll).toHaveAttribute("role", "region");
     expect(scroll).toHaveAttribute("tabindex", "0");
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("w-max");
