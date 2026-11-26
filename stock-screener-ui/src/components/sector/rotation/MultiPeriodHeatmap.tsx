@@ -9,7 +9,7 @@ import {
 } from "./returnVisuals";
 
 const ROW_GRID =
-  "grid grid-cols-[62px_repeat(7,minmax(0,1fr))] items-center gap-x-[2px] " +
+  "grid grid-cols-[repeat(7,minmax(0,1fr))] items-center gap-x-[2px] gap-y-[2px] " +
   "sm:grid-cols-[minmax(96px,1.35fr)_repeat(7,minmax(0,1fr))]";
 
 export interface MultiPeriodHeatmapProps {
@@ -42,7 +42,7 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
         data-testid="rotation-matrix-header"
         class={`${ROW_GRID} shrink-0 border-b border-fin-border bg-fin-surface px-1 pb-[3px] pt-[2px]`}
       >
-        <span class="text-ui-micro font-bold uppercase tracking-[0.4px] text-fin-text-muted">
+        <span class="col-span-7 text-ui-micro font-bold uppercase tracking-[0.4px] text-fin-text-muted sm:col-span-1">
           Group
         </span>
         <For each={ROTATION_PERIODS}>
@@ -90,7 +90,8 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
                 }
               >
                 <span
-                  class="min-w-0 truncate pr-1 text-ui-micro font-semibold text-fin-text"
+                  data-testid={`rotation-matrix-name-${row.id}`}
+                  class="col-span-7 min-w-0 truncate pr-1 text-ui-micro font-semibold text-fin-text sm:col-span-1"
                   title={row.name}
                 >
                   {row.name}
