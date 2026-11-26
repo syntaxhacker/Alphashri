@@ -60,6 +60,7 @@ export function HistoryOverview(props: HistoryOverviewProps) {
         testId="sector-history-rank-panel"
         title="Sector Rank History"
         description={rankDescription()}
+        className="shrink-0"
       >
         <HistoryScroller
           testId="sector-history-rank-scroll"
@@ -74,7 +75,7 @@ export function HistoryOverview(props: HistoryOverviewProps) {
         <SectorRankSummary months={props.months} series={props.series} />
       </HistoryPanel>
 
-      <Box className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+      <Box className="grid min-w-0 shrink-0 grid-cols-1 gap-2 lg:grid-cols-2">
         <HistoryPanel
           testId="sector-history-seasonality-panel"
           title="Seasonality"
@@ -124,6 +125,7 @@ export function HistoryOverview(props: HistoryOverviewProps) {
         testId="sector-history-rotation-panel"
         title="Rotation Timeline"
         description="rank trajectory over time"
+        className="shrink-0"
       >
         <RotationTimeline months={props.months} series={props.series} />
       </HistoryPanel>
@@ -132,6 +134,7 @@ export function HistoryOverview(props: HistoryOverviewProps) {
         testId="sector-history-risk-panel"
         title="Risk"
         description="drawdown · Sharpe · volatility"
+        className="shrink-0"
       >
         <Show
           when={props.risk.length > 0}
@@ -150,7 +153,7 @@ export function HistoryOverview(props: HistoryOverviewProps) {
         <Text
           c="dimmed"
           data-testid="sector-history-disclaimer"
-          className="text-ui-micro leading-snug px-1"
+          className="text-ui-micro leading-snug px-1 shrink-0"
         >
           {props.disclaimer}
         </Text>
