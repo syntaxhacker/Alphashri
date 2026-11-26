@@ -143,6 +143,10 @@ export function SectorCorrelationTab() {
     if (!d?.sectors) return [];
     return [...d.sectors].sort((a, b) => a.rank_current - b.rank_current);
   });
+  // The matrix panel is sized from its rows, not stretched to a fixed 560px
+  // grid cell where the last third of the card held nothing.
+  const matrixHeight = () =>
+    Math.min(520, Math.max(240, 76 + 29 * (store().data?.sector_names?.length ?? 1)));
 
   onMount(() => {
     if (!store().data && !store().isLoading) void fetchCorrelationData();
@@ -184,7 +188,7 @@ export function SectorCorrelationTab() {
                  */}
                 <div
                   data-testid="sector-correlation-grid"
-                  className="grid min-w-0 grid-cols-1 gap-1 xl:h-[560px] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+                  className="grid min-w-0 grid-cols-1 items-start gap-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
                 >
                   <CompactPanel
                     scrollable
@@ -193,7 +197,8 @@ export function SectorCorrelationTab() {
                     id="sector-correlation-heatmap"
                     testId="sector-correlation-heatmap"
                     title={<Text className="text-ui-micro font-bold">Cross-Sector Correlation</Text>}
-                    className={`${PANEL_CLASS} h-[360px] xl:h-full`}
+                    className={PANEL_CLASS}
+                    style={{ height: `${matrixHeight()}px` }}
                   >
                     <Box className="flex min-h-0 w-full flex-1 flex-col p-1">
                       <CorrelationMatrixBoard
@@ -203,7 +208,7 @@ export function SectorCorrelationTab() {
                       />
                     </Box>
                   </CompactPanel>
-                  <div className="grid min-w-0 grid-cols-1 gap-1 xl:h-full xl:grid-rows-2">
+                  <div className="grid min-w-0 grid-cols-1 gap-1 xl:grid-rows-2">
                     <CompactPanel
                       scrollable
                       flush
@@ -211,7 +216,7 @@ export function SectorCorrelationTab() {
                       id="sector-beta-chart"
                       testId="sector-beta-chart"
                       title={<Text className="text-ui-micro font-bold">Sector Beta vs Benchmark</Text>}
-                      className={`${PANEL_CLASS} h-[280px] xl:h-full`}
+                      className={`${PANEL_CLASS} h-[280px]`}
                     >
                       <Box className="flex min-h-0 w-full flex-1 p-1">
                         <SectorBetaChart
@@ -228,7 +233,7 @@ export function SectorCorrelationTab() {
                       id="rotation-timeline"
                       testId="rotation-timeline"
                       title={<Text className="text-ui-micro font-bold">Sector Rotation (1-Month Rank Change)</Text>}
-                      className={`${PANEL_CLASS} h-[280px] xl:h-full`}
+                      className={`${PANEL_CLASS} h-[280px]`}
                     >
                       <Box className="flex min-h-0 w-full flex-1 p-1">
                         <RotationTimeline sectors={sortedSectors()} isDark={isDark()} />
