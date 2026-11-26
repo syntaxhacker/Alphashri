@@ -4,7 +4,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { RotationRow } from "../../types/rotation";
-import { RotationRrg, labelEdgeStyle } from "./RotationRrg";
+import {
+  RRG_COMPACT_FALLBACK,
+  RRG_LABEL_HEIGHT,
+  RotationRrg,
+  layoutRrgLabels,
+} from "./RotationRrg";
 
 const returns = {
   "1D": 1,
@@ -65,6 +70,56 @@ function stubCompactMatchMedia(): () => void {
   };
 }
 
+const REAL_SHAPED_ROWS: RotationRow[] = [
+  ["technology", "Technology", 78, 70, "leading"],
+  ["commercial", "Commercial Services", 68, 64, "leading"],
+  ["consumer-non-durables", "Consumer Non-Durables", 62, 58, "leading"],
+  ["health-services", "Health Services", 58, 46, "improving"],
+  ["process-industries", "Process Industries", 54, 42, "improving"],
+  ["electronic-technology", "Electronic Technology", 72, 34, "improving"],
+  ["finance", "Finance", 44, 38, "lagging"],
+  ["retail-trade", "Retail Trade", 40, 60, "weakening"],
+  ["energy-minerals", "Energy Minerals", 36, 56, "weakening"],
+  ["producer-manufacturing", "Producer Manufacturing", 32, 52, "weakening"],
+  ["utilities", "Utilities", 28, 44, "lagging"],
+  ["consumer-services", "Consumer Services", 26, 40, "lagging"],
+  ["distribution-services", "Distribution Services", 30, 36, "lagging"],
+  ["transportation", "Transportation", 34, 32, "lagging"],
+  ["industrial-services", "Industrial Services", 46, 30, "lagging"],
+  ["non-energy-minerals", "Non-Energy Minerals", 52, 28, "lagging"],
+  ["communications", "Communications", 60, 36, "improving"],
+  ["consumer-durables", "Consumer Durables", 64, 40, "improving"],
+  ["health-technology", "Health Technology", 70, 44, "improving"],
+  ["miscellaneous", "Miscellaneous", 42, 50, "weakening"],
+].map(([id, name, rs, mom, quadrant]) =>
+  row({
+    id: id as string,
+    name: name as string,
+    rs_pct: rs as number,
+    mom_pct: mom as number,
+    quadrant: quadrant as RotationRow["quadrant"],
+  }),
+);
+
+function labelBoxesFromDom(): { id: string; x: number; y: number; w: number; h: number }[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[data-testid^="rotation-rrg-label-"]'),
+  ).map((element) => ({
+    id: element.getAttribute("data-testid")!.replace("rotation-rrg-label-", ""),
+    x: Number.parseFloat(element.style.left),
+    y: Number.parseFloat(element.style.top),
+    w: Number.parseFloat(element.style.width),
+    h: Number.parseFloat(element.style.height),
+  }));
+}
+
+function boxesOverlap(
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number },
+): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
 afterEach(() => cleanup());
 
 describe("RotationRrg quadrant labels", () => {
@@ -84,7 +139,7 @@ describe("RotationRrg quadrant labels", () => {
     expect(lagging.style.bottom).toBe("auto");
   });
 
-  test("renders a compact legend naming every plotted sector", () => {
+  test("keeps the rich sector legend for sm and up and shows a compact summary at 390", () => {
     renderRrg([
       row({ id: "technology", name: "Technology", quadrant: "leading" }),
       row({ id: "financials", name: "Financials", quadrant: "improving" }),
@@ -92,11 +147,100 @@ describe("RotationRrg quadrant labels", () => {
     ]);
 
     const legend = screen.getByTestId("rotation-rrg-legend");
-    expect(legend).toHaveClass("sm:hidden");
-    expect(legend).toHaveClass("flex-wrap");
+    expect(legend).toHaveClass("hidden");
+    expect(legend).toHaveClass("sm:flex");
     expect(legend).toHaveTextContent("Technology");
     expect(legend).toHaveTextContent("Financials");
     expect(legend).toHaveTextContent("Energy");
+
+    const summary = screen.getByTestId("rotation-rrg-compact-summary");
+    expect(summary).toHaveClass("sm:hidden");
+    expect(summary).toHaveTextContent("Technology");
+    expect(summary).toHaveTextContent("LEADING");
+    expect(summary).toHaveTextContent("3 groups");
+  });
+
+  test("labels at most five groups on a 20-row real-shaped plot at 390", () => {
+    const restore = stubCompactMatchMedia();
+    try {
+      renderRrg(REAL_SHAPED_ROWS, "technology");
+
+      const chart = screen.getByTestId("rotation-rrg-chart");
+      const plotW = Number(chart.getAttribute("data-plot-width"));
+      const plotH = Number(chart.getAttribute("data-plot-height"));
+      expect(plotW).toBe(RRG_COMPACT_FALLBACK.w);
+      expect(plotH).toBe(RRG_COMPACT_FALLBACK.h);
+
+      const labels = labelBoxesFromDom();
+      expect(labels.length).toBeGreaterThan(1);
+      expect(labels.length).toBeLessThanOrEqual(5);
+
+      const labelledDots = document.querySelectorAll(
+        '[data-testid^="rotation-rrg-dot-"][data-labelled="true"]',
+      );
+      expect(labelledDots.length).toBe(labels.length);
+
+      const selected = screen.getByTestId("rotation-rrg-label-technology");
+      expect(selected).toHaveAttribute("data-surface", "raised");
+      const selectedBox = labelBoxesFromDom().find((box) => box.id === "technology")!;
+      expect(selectedBox.x).toBeGreaterThanOrEqual(0);
+      expect(selectedBox.y).toBeGreaterThanOrEqual(0);
+      expect(selectedBox.x + selectedBox.w).toBeLessThanOrEqual(plotW);
+      expect(selectedBox.y + selectedBox.h).toBeLessThanOrEqual(plotH);
+      // The bottom 26px are reserved for the x tick strip.
+      expect(selectedBox.y + selectedBox.h).toBeLessThanOrEqual(plotH - 24);
+
+      for (let i = 0; i < labels.length; i += 1) {
+        for (let j = i + 1; j < labels.length; j += 1) {
+          expect(boxesOverlap(labels[i], labels[j])).toBe(false);
+        }
+      }
+
+      const summary = screen.getByTestId("rotation-rrg-compact-summary");
+      expect(summary).toHaveTextContent("Technology");
+      expect(summary).toHaveTextContent("LEADING");
+      expect(summary).toHaveTextContent("20 groups");
+      expect(screen.getByTestId("rotation-rrg-legend")).toHaveClass("hidden");
+    } finally {
+      restore();
+    }
+  });
+
+  test("clamps edge labels and drops colliding extras", () => {
+    const top = layoutRrgLabels(
+      [{ id: "top", name: "Technology", px: 50, py: 96, selected: true }],
+      320,
+      200,
+      true,
+    );
+    expect(top).toHaveLength(1);
+    expect(top[0].y).toBeGreaterThanOrEqual(0);
+    expect(top[0].y + top[0].h).toBeLessThanOrEqual(200 - 26);
+
+    const bottom = layoutRrgLabels(
+      [{ id: "bottom", name: "Materials", px: 50, py: 4, selected: false }],
+      320,
+      200,
+      true,
+    );
+    expect(bottom).toHaveLength(1);
+    expect(bottom[0].below).toBe(false);
+    expect(bottom[0].y).toBeGreaterThanOrEqual(0);
+    expect(bottom[0].y + bottom[0].h).toBeLessThanOrEqual(200 - 26);
+
+    const colliding = layoutRrgLabels(
+      [
+        { id: "selected", name: "Technology", px: 50, py: 50, selected: true },
+        { id: "extra-1", name: "Finance", px: 50, py: 50, selected: false },
+        { id: "extra-2", name: "Energy", px: 50, py: 50, selected: false },
+      ],
+      320,
+      200,
+      true,
+    );
+    // Both sides of the dot are taken by the first two boxes; the third drops.
+    expect(colliding.map((box) => box.id)).toEqual(["selected", "extra-1"]);
+    expect(colliding[0].h).toBe(RRG_LABEL_HEIGHT);
   });
 
   test("fits the chart, axis title and y ticks in separate gutters at 390", () => {
@@ -208,42 +352,6 @@ describe("RotationRrg quadrant labels", () => {
     } finally {
       restore();
     }
-  });
-
-  test("clamps top/bottom data labels inside the plot and uses opaque surfaces", () => {
-    renderRrg(
-      [
-        row({ id: "top", name: "Technology", rs_pct: 90, mom_pct: 96, quadrant: "leading" }),
-        row({ id: "bottom", name: "Materials", rs_pct: 10, mom_pct: 4, quadrant: "lagging" }),
-        row({ id: "right", name: "Energy", rs_pct: 99, mom_pct: 50, quadrant: "improving" }),
-      ],
-      "top",
-    );
-
-    const top = screen.getByTestId("rotation-rrg-label-top");
-    expect(top).toHaveAttribute("data-side", "below");
-    expect(top).toHaveAttribute("data-surface", "raised");
-    expect(top.style.bottom).toBe("auto");
-    expect(top.getAttribute("style") ?? "").toContain("background-color");
-    expect(top.getAttribute("style") ?? "").not.toContain("background.paper");
-
-    const bottom = screen.getByTestId("rotation-rrg-label-bottom");
-    expect(bottom).toHaveAttribute("data-side", "above");
-    expect(bottom).toHaveAttribute("data-surface", "panel");
-    expect(bottom.style.top).toBe("auto");
-
-    // happy-dom drops CSS min(); assert the clamp formula directly.
-    const belowEdge = labelEdgeStyle(96, 18, true);
-    expect(belowEdge.top).toContain("min(calc(");
-    expect(belowEdge.top).toContain("calc(100% - 22px)");
-    expect(belowEdge.bottom).toBe("auto");
-    const aboveEdge = labelEdgeStyle(4, 18, false);
-    expect(aboveEdge.bottom).toContain("min(calc(");
-    expect(aboveEdge.bottom).toContain("calc(100% - 22px)");
-    expect(aboveEdge.top).toBe("auto");
-
-    const right = screen.getByTestId("rotation-rrg-label-right");
-    expect(right).toHaveStyle({ transform: "translateX(-100%)" });
   });
 
   test("wraps all four quadrant counts inside the panel at 390", () => {

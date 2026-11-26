@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Box, Text, Tooltip } from "@/ui";
 import { useMediaQuery } from "@/ui/hooks";
 import {
@@ -66,19 +66,100 @@ function dotRadius(row: RotationRow): number {
   return 4 + Math.min(5, Math.sqrt(Math.max(1, row.members)) * 0.55);
 }
 
+export const RRG_LABEL_HEIGHT = 18;
+const LABEL_PAD = 4;
+const LABEL_GAP = 4;
+const TICK_RESERVE = 26;
+const DOT_GAP = 8;
+export const RRG_COMPACT_FALLBACK = { w: 320, h: 200 };
+export const RRG_DESKTOP_FALLBACK = { w: 640, h: 320 };
+
+export interface RrgLabelCandidate {
+  id: string;
+  name: string;
+  px: number;
+  py: number;
+  selected: boolean;
+}
+
+export interface RrgLabelBox {
+  id: string;
+  name: string;
+  selected: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  below: boolean;
+}
+
+function boxesIntersect(a: RrgLabelBox, b: RrgLabelBox): boolean {
+  return (
+    a.x < b.x + b.w + LABEL_GAP &&
+    a.x + a.w + LABEL_GAP > b.x &&
+    a.y < b.y + b.h + LABEL_GAP &&
+    a.y + a.h + LABEL_GAP > b.y
+  );
+}
+
+function labelWidth(name: string, compact: boolean): number {
+  return Math.min(compact ? 110 : 132, Math.max(44, name.length * 6.4 + 10));
+}
+
 /**
- * Keep a label box inside the plot on its chosen side. `py` is the dot's
- * percentage from the bottom, `offset` its clearance from the dot.
+ * Pixel-space label layout: selected first (always placed), then the most
+ * extreme groups. A candidate is dropped when neither side stays inside the
+ * plot and clear of every placed box, so compact plots cannot stack labels.
  */
-export function labelEdgeStyle(
-  py: number,
-  offset: number,
-  below: boolean,
-): { top: string; bottom: string } {
-  const clamp = "calc(100% - 22px)";
-  return below
-    ? { top: `min(calc(${100 - py}% + ${offset}px), ${clamp})`, bottom: "auto" }
-    : { top: "auto", bottom: `min(calc(${py}% + ${offset}px), ${clamp})` };
+export function layoutRrgLabels(
+  candidates: RrgLabelCandidate[],
+  width: number,
+  height: number,
+  compact: boolean,
+): RrgLabelBox[] {
+  if (width <= 0 || height <= 0) return [];
+  const placed: RrgLabelBox[] = [];
+
+  for (const candidate of candidates) {
+    const display = shortName(candidate.name, compact ? 12 : 22);
+    const h = RRG_LABEL_HEIGHT;
+    const w = Math.min(labelWidth(display, compact), Math.max(24, width - LABEL_PAD * 2));
+    const dotX = (candidate.px / 100) * width;
+    const dotY = (1 - candidate.py / 100) * height;
+    const primaryBelow = dotY < height / 2;
+    let box: RrgLabelBox | null = null;
+
+    for (const below of [primaryBelow, !primaryBelow]) {
+      let y = below ? dotY + DOT_GAP : dotY - h - DOT_GAP;
+      const maxY = height - TICK_RESERVE - h;
+      if (below && y > maxY) {
+        if (!candidate.selected) continue;
+        y = maxY;
+      } else if (!below && y < LABEL_PAD) {
+        if (!candidate.selected) continue;
+        y = LABEL_PAD;
+      }
+      y = Math.max(LABEL_PAD, Math.min(y, maxY));
+      const x = Math.max(LABEL_PAD, Math.min(dotX - w / 2, width - LABEL_PAD - w));
+      const next: RrgLabelBox = {
+        id: candidate.id,
+        name: display,
+        selected: candidate.selected,
+        x,
+        y,
+        w,
+        h,
+        below,
+      };
+      if (!placed.some((other) => boxesIntersect(other, next))) {
+        box = next;
+        break;
+      }
+    }
+    if (box) placed.push(box);
+  }
+
+  return placed;
 }
 
 function Meta(props: { label: string; value: string }) {
@@ -109,25 +190,61 @@ export function RotationRrg(props: RotationRrgProps) {
   const x = (v: number) => scale(v, xDomain());
   const y = (v: number) => scale(v, yDomain());
 
-  // Labels: the most extreme groups plus the selection, dropping any label
-  // whose anchor sits on top of one already placed.
-  const labelledIds = createMemo(() => {
-    const placed: { x: number; y: number }[] = [];
-    const ids = new Set<string>();
-    const sorted = [...rows()].sort((a, b) => extremity(b) - extremity(a));
-    for (const row of sorted) {
-      if (ids.size >= (compact() ? 5 : MAX_LABELS) && row.id !== selectedId()) continue;
-      const px = scale(row.rs_pct, xDomain());
-      const py = scale(row.mom_pct, yDomain());
-      const minDx = compact() ? 26 : 14;
-      const minDy = compact() ? 13 : 10;
-      const collides = placed.some((p) => Math.abs(p.x - px) < minDx && Math.abs(p.y - py) < minDy);
-      if (collides && row.id !== selectedId()) continue;
-      placed.push({ x: px, y: py });
-      ids.add(row.id);
-    }
-    return ids;
+  const selectedRow = createMemo(
+    () => rows().find((r) => r.id === selectedId()) ?? rows()[0] ?? null,
+  );
+
+  const [plotEl, setPlotEl] = createSignal<HTMLElement>();
+  const [plotSize, setPlotSize] = createSignal(
+    compact() ? RRG_COMPACT_FALLBACK : RRG_DESKTOP_FALLBACK,
+  );
+
+  createEffect(() => {
+    const el = plotEl();
+    if (!el) return;
+    const measure = () => {
+      const fallback = compact() ? RRG_COMPACT_FALLBACK : RRG_DESKTOP_FALLBACK;
+      setPlotSize({
+        w: el.clientWidth > 0 ? el.clientWidth : fallback.w,
+        h: el.clientHeight > 0 ? el.clientHeight : fallback.h,
+      });
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    onCleanup(() => observer?.disconnect());
   });
+
+  // Compact plots get the selection plus the four most extreme groups; larger
+  // plots can afford the existing ten-label budget.
+  const labelCandidates = createMemo(() => {
+    const sorted = [...rows()].sort((a, b) => extremity(b) - extremity(a));
+    const selected = selectedRow();
+    const out: RotationRow[] = [];
+    if (selected) out.push(selected);
+    const limit = compact() ? 5 : MAX_LABELS;
+    for (const row of sorted) {
+      if (out.length >= limit) break;
+      if (!out.some((item) => item.id === row.id)) out.push(row);
+    }
+    return out;
+  });
+
+  const labelBoxes = createMemo(() =>
+    layoutRrgLabels(
+      labelCandidates().map((row) => ({
+        id: row.id,
+        name: row.name,
+        px: x(row.rs_pct),
+        py: y(row.mom_pct),
+        selected: row.id === selectedId(),
+      })),
+      plotSize().w,
+      plotSize().h,
+      compact(),
+    ),
+  );
 
   const counts = createMemo(() => {
     const base: Record<RotationQuadrant, number> = {
@@ -192,7 +309,10 @@ export function RotationRrg(props: RotationRrgProps) {
         </Box>
 
         <Box
+          ref={setPlotEl}
           data-testid="rotation-rrg-chart"
+          data-plot-width={plotSize().w}
+          data-plot-height={plotSize().h}
           className="relative h-full w-full max-w-full flex-1 min-w-0 min-h-0 border border-fin-border rounded-[1px] overflow-hidden bg-fin-surface"
         >
           <Show when={rows().length === 0} fallback={
@@ -285,17 +405,13 @@ export function RotationRrg(props: RotationRrgProps) {
               </For>
 
               <For each={rows()}>
-                {(row, index) => {
+                {(row) => {
                 const color = QUADRANT_COLORS[row.quadrant];
                 const selected = row.id === selectedId();
+                const labelled = () => labelBoxes().some((box) => box.id === row.id);
                 const r = dotRadius(row) + (selected ? 2 : 0);
                 const px = x(row.rs_pct);
                 const py = y(row.mom_pct);
-                // Flip away from an edge; the clamp below is the hard guarantee.
-                const below = (index() % 2 === 1 && py >= 34) || py > 82;
-                const anchor =
-                  px > 70 ? "translateX(-100%)" : px < 30 ? "none" : "translateX(-50%)";
-                const vertical = labelEdgeStyle(py, r + 8, below);
                 return (
                   <>
                     <Box
@@ -335,6 +451,8 @@ export function RotationRrg(props: RotationRrgProps) {
                         <Box
                           component="button"
                           type="button"
+                          data-testid={`rotation-rrg-dot-${row.id}`}
+                          data-labelled={labelled() ? "true" : "false"}
                           aria-label={`${row.name} — ${QUADRANT_LABELS[row.quadrant]}`}
                           onClick={() => props.onSelect(row.id)}
                           className="block rounded-full p-0 cursor-pointer transition-transform duration-[120ms] hover:scale-135 focus-visible:outline-[1px] focus-visible:outline-solid focus-visible:outline-offset-[2px] focus-visible:outline-fin-text"
@@ -343,8 +461,11 @@ export function RotationRrg(props: RotationRrgProps) {
                             height: `${r * 2}px`,
                             border: selected
                               ? `1.5px solid ${CREAM}`
-                              : `1px solid ${safeTint(color, 0.9)}`,
-                            "background-color": safeTint(color, selected ? 1 : 0.9),
+                              : `1px solid ${safeTint(color, labelled() ? 0.9 : 0.55)}`,
+                            "background-color": safeTint(
+                              color,
+                              selected ? 1 : labelled() ? 0.9 : 0.45,
+                            ),
                             "box-shadow": selected
                               ? `0 0 0 3px ${safeTint(color, 0.25)}`
                               : "none",
@@ -352,31 +473,38 @@ export function RotationRrg(props: RotationRrgProps) {
                         />
                       </Tooltip>
                     </Box>
-                    <Show when={labelledIds().has(row.id)}>
-                      <Box
-                        data-testid={`rotation-rrg-label-${row.id}`}
-                        data-side={below ? "below" : "above"}
-                        data-surface={selected ? "raised" : "panel"}
-                        className="absolute pointer-events-none max-w-[110px] sm:max-w-[132px] px-[4px] py-[1px] rounded-[0.5px]"
-                        style={{
-                          left: `${px}%`,
-                          ...vertical,
-                          transform: anchor,
-                          "z-index": selected ? 5 : 2,
-                          "background-color": selected ? SURFACE_ALT : SURFACE,
-                        }}
-                      >
-                        <Text
-                          className="text-ui-micro leading-[1.2] whitespace-nowrap overflow-hidden text-ellipsis"
-                          style={{ "font-weight": selected ? 700 : 500, color: selected ? TEXT : TEXT_MUTED }}
-                        >
-                          {shortName(row.name, compact() ? 12 : 22)}
-                        </Text>
-                      </Box>
-                    </Show>
                   </>
                 );
                 }}
+              </For>
+
+              <For each={labelBoxes()}>
+                {(box) => (
+                  <Box
+                    data-testid={`rotation-rrg-label-${box.id}`}
+                    data-side={box.below ? "below" : "above"}
+                    data-surface={box.selected ? "raised" : "panel"}
+                    className="absolute flex items-center overflow-hidden pointer-events-none rounded-[0.5px] px-[4px]"
+                    style={{
+                      left: `${box.x}px`,
+                      top: `${box.y}px`,
+                      width: `${box.w}px`,
+                      height: `${box.h}px`,
+                      "z-index": box.selected ? 5 : 2,
+                      "background-color": box.selected ? SURFACE_ALT : SURFACE,
+                    }}
+                  >
+                    <Text
+                      className="text-ui-micro leading-[1.2] whitespace-nowrap overflow-hidden text-ellipsis"
+                      style={{
+                        "font-weight": box.selected ? 700 : 500,
+                        color: box.selected ? TEXT : TEXT_MUTED,
+                      }}
+                    >
+                      {box.name}
+                    </Text>
+                  </Box>
+                )}
               </For>
             </>
           }>
@@ -389,8 +517,36 @@ export function RotationRrg(props: RotationRrgProps) {
 
       <Show when={rows().length > 0}>
         <Box
+          data-testid="rotation-rrg-compact-summary"
+          className="flex min-w-0 items-center gap-1.5 px-2 pb-1 sm:hidden"
+        >
+          <Show when={selectedRow()}>
+            {(row) => (
+              <>
+                <Box
+                  className="size-[6px] shrink-0 rounded-full"
+                  style={{ "background-color": QUADRANT_COLORS[row().quadrant] ?? TEXT_MUTED }}
+                />
+                <Text truncate className="min-w-0 text-ui-micro font-semibold text-fin-text">
+                  {row().name}
+                </Text>
+                <Text className="shrink-0 text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted">
+                  {QUADRANT_LABELS[row().quadrant] ?? ""}
+                </Text>
+              </>
+            )}
+          </Show>
+          <Box className="flex-1" />
+          <Text className="shrink-0 text-ui-micro text-fin-text-muted">
+            {rows().length} groups
+          </Text>
+        </Box>
+      </Show>
+
+      <Show when={rows().length > 0}>
+        <Box
           data-testid="rotation-rrg-legend"
-          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1 sm:hidden"
+          className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1 sm:flex"
         >
           <For each={rows()}>
             {(row) => (
