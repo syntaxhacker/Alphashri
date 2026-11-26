@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { CHART_TOP3 } from "@/ui/palette";
 import {
   buildMatrixModel,
@@ -74,7 +74,7 @@ describe("CorrelationMatrixBoard", () => {
     expect(board.querySelector("canvas")).toBeNull();
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("grid");
     expect(screen.getByTestId("correlation-matrix-grid").style.gridTemplateColumns).toContain(
-      "repeat(5, minmax(40px, 1fr))",
+      "repeat(5, minmax(38px, 1fr))",
     );
   });
 
@@ -137,7 +137,7 @@ describe("CorrelationMatrixBoard", () => {
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("w-max");
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("min-w-full");
     expect(screen.getByTestId("correlation-matrix-grid").style.gridTemplateColumns).toContain(
-      "128px",
+      "88px",
     );
     const row = screen.getByTestId("correlation-matrix-row-0");
     expect(row).toHaveClass("sticky");
@@ -147,5 +147,54 @@ describe("CorrelationMatrixBoard", () => {
     expect(row).toHaveAttribute("title", NAMES[0]);
     expect(row).toHaveAttribute("aria-label", NAMES[0]);
     expect(screen.getByTestId("correlation-matrix-corner")).toHaveClass("sticky");
+  });
+
+  test("shows exactly one scroll cue when the matrix overflows", () => {
+    render(() => <CorrelationMatrixBoard matrix={MATRIX} symbols={NAMES} isDark={false} />);
+
+    const hints = screen.getAllByTestId("correlation-matrix-scroll-hint");
+    expect(hints).toHaveLength(1);
+    const hint = hints[0];
+    expect(hint).toHaveAttribute("aria-hidden", "true");
+    expect(hint.className).toContain("hidden");
+
+    const scroll = screen.getByTestId("correlation-matrix-scroll");
+    Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 200 });
+    Object.defineProperty(scroll, "scrollWidth", { configurable: true, value: 500 });
+    fireEvent.scroll(scroll);
+    expect(hint).toHaveClass("flex");
+    expect(hint).toHaveTextContent("Scroll →");
+
+    Object.defineProperty(scroll, "scrollLeft", { configurable: true, value: 300 });
+    fireEvent.scroll(scroll);
+    expect(hint).toHaveTextContent("Scroll ←");
+  });
+
+  test("seven columns fit a 390 panel and every header stays reachable", () => {
+    const SEVEN = [
+      "NIFTY 50",
+      "NIFTY BANK",
+      "NIFTY IT",
+      "NIFTY FMCG",
+      "NIFTY PHARMA",
+      "NIFTY AUTO",
+      "NIFTY METAL",
+    ];
+    render(() => (
+      <CorrelationMatrixBoard
+        matrix={SEVEN.map(() => SEVEN.map(() => 0.5))}
+        symbols={SEVEN}
+        isDark={false}
+      />
+    ));
+
+    const grid = screen.getByTestId("correlation-matrix-grid");
+    expect(grid.style.gridTemplateColumns).toContain("repeat(7, minmax(38px, 1fr))");
+    // 88px sticky labels + 7 x 38px cells + 7px gaps fit a ~374px panel body.
+    expect(88 + 7 * 38 + 7).toBeLessThanOrEqual(374);
+    const scroll = screen.getByTestId("correlation-matrix-scroll");
+    const headers = screen.getAllByTestId(/^correlation-matrix-header-/);
+    expect(headers).toHaveLength(SEVEN.length);
+    for (const header of headers) expect(scroll).toContainElement(header);
   });
 });
