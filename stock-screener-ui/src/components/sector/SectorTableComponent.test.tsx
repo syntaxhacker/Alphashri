@@ -126,6 +126,13 @@ describe("SectorTable rendering", () => {
     expect(deltas.map((node) => node.textContent)).toEqual(["Δ +2.50%", "Δ -1.00%"]);
   });
 
+  it("rounds a tiny negative change to 0.00% instead of -0.00%", () => {
+    render(() => <SectorTable sectors={[{ ...mockSectors[0], avg_change: -0.001 }]} />);
+    expect(screen.getAllByText("0.00%").length).toBeGreaterThan(0);
+    expect(screen.queryByText("-0.00%")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sector-move-delta")).toHaveTextContent("Δ 0.00%");
+  });
+
   it("renders A/D ratio with positive sector green color and negative red", () => {
     render(() => <SectorTable sectors={mockSectors} />);
     expect(screen.getByText("30 : 20")).toBeInTheDocument();

@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import { NEGATIVE, TEXT_MUTED, alpha } from "@/ui/palette";
 import type { SectorHistoryRisk, SectorHistorySeries } from "../../../../types/sectorHistory";
-import { formatPercentage } from "../../../../utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "../../sectorUtils";
 import { MiniSparkline } from "../visuals/MiniSparkline";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_POSITIVE } from "../visuals/chartPalette";
 import { buildRiskRows, type RiskRow } from "../RiskTable.columns";

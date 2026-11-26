@@ -148,13 +148,13 @@ describe("RotationRrg quadrant labels", () => {
 
     const legend = screen.getByTestId("rotation-rrg-legend");
     expect(legend).toHaveClass("hidden");
-    expect(legend).toHaveClass("sm:flex");
+    expect(legend).toHaveClass("xl:flex");
     expect(legend).toHaveTextContent("Technology");
     expect(legend).toHaveTextContent("Financials");
     expect(legend).toHaveTextContent("Energy");
 
     const summary = screen.getByTestId("rotation-rrg-compact-summary");
-    expect(summary).toHaveClass("sm:hidden");
+    expect(summary).toHaveClass("xl:hidden");
     expect(summary).toHaveTextContent("Technology");
     expect(summary).toHaveTextContent("LEADING");
     expect(summary).toHaveTextContent("3 groups");
@@ -204,6 +204,33 @@ describe("RotationRrg quadrant labels", () => {
     } finally {
       restore();
     }
+  });
+
+  test("moves a label out of a reserved quadrant caption box", () => {
+    const obstacle = {
+      id: "quadrant:LEADING",
+      name: "LEADING",
+      selected: false,
+      x: 0,
+      y: 80,
+      w: 320,
+      h: 20,
+      below: false,
+    };
+    const boxes = layoutRrgLabels(
+      [{ id: "finance", name: "Finance", px: 50, py: 50, selected: true }],
+      320,
+      200,
+      true,
+      [obstacle],
+    );
+    expect(boxes).toHaveLength(1);
+    const overlaps =
+      boxes[0].x < obstacle.x + obstacle.w &&
+      boxes[0].x + boxes[0].w > obstacle.x &&
+      boxes[0].y < obstacle.y + obstacle.h &&
+      boxes[0].y + boxes[0].h > obstacle.y;
+    expect(overlaps).toBe(false);
   });
 
   test("clamps edge labels and drops colliding extras", () => {

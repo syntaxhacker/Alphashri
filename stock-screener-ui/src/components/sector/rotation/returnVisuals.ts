@@ -1,7 +1,7 @@
 import { NEGATIVE, POSITIVE, SURFACE, TEXT_MUTED } from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
-import { formatPercentage } from "@/utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "../sectorUtils";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
 
 export const ROTATION_PERIODS: RotationPeriod[] = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"];

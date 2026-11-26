@@ -6,7 +6,8 @@ import { IconUsers } from "../screener/icons";
 import { SymbolLink } from "../common/SymbolLink";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { RotationPeriod, RotationRow } from "../../types/rotation";
-import { formatPercentage, getPnLTextColor } from "../../utils/ui-helpers";
+import { getPnLTextColor } from "../../utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { formatReturn, returnTone } from "./rotation/returnVisuals";
 import { ROTATION_STATUS_LABELS, ROTATION_STATUS_COLORS_PANEL } from "./rotationStatus";
 

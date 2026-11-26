@@ -1,5 +1,24 @@
 import type { SectorItem, StockMover } from "../../types/sector";
 
+/**
+ * Sector change/return formatter.
+ *
+ * `(-0.001).toFixed(1)` is `"-0.0"`, which the old shared helper printed as
+ * `-0.0%` on a flat row. Sector rows treat a value that rounds to zero as
+ * exactly zero: no leading minus and no leading plus (`0.0%`).
+ */
+export function formatSectorPercentage(
+  value: number | null | undefined,
+  precision: number = 2,
+  showSign: boolean = true,
+): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  const rounded = Number(value.toFixed(precision));
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
+  const sign = showSign && normalized > 0 ? "+" : "";
+  return `${sign}${normalized.toFixed(precision)}%`;
+}
+
 export interface SectorAlert {
   timestamp: string;
   sector: string;

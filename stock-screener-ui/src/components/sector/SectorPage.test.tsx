@@ -142,6 +142,7 @@ describe("SectorPage", () => {
     await waitFor(() => {
       expect(screen.getByText("Fetching sector performance")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("sector-overview-loading")).toHaveAttribute("role", "status");
   });
 
   it("shows error state on fetch failure with Retry button", async () => {
@@ -151,6 +152,7 @@ describe("SectorPage", () => {
       expect(screen.getByText("API Error")).toBeInTheDocument();
     });
     expect(screen.getByText("Retry")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
   });
 
   it("shows empty state when response has no sectors", async () => {
@@ -161,8 +163,11 @@ describe("SectorPage", () => {
     });
     render(() => <SectorPage />);
     await waitFor(() => {
-      expect(screen.getByText("No sector data available for this market.")).toBeInTheDocument();
+      expect(
+        screen.getByText("No sector data available for this market. Try another market or refresh."),
+      ).toBeInTheDocument();
     });
+    expect(screen.getByTestId("sector-overview-empty")).toHaveAttribute("role", "status");
   });
 
   it("renders Top Sector card with sector name", async () => {
@@ -174,18 +179,26 @@ describe("SectorPage", () => {
     expect(screen.getByText("IT")).toBeInTheDocument();
   });
 
-  it("keeps the top sector name whole at 390 — no mid-word ellipsis, full name in the title", async () => {
+  it("keeps the top sector name whole at 390 and shows the matching change", async () => {
     mockFetchSectorPerformance.mockResolvedValue({
       ...mockResponse,
-      sectors: [{ ...mockSectors[0], sector: "Technology" }, ...mockSectors.slice(1)],
+      sectors: [{ ...mockSectors[0], sector: "Technology", avg_change: 4.05 }, ...mockSectors.slice(1)],
     });
     render(() => <SectorPage />);
     const name = (await screen.findByTestId("sector-top-summary-name")) as HTMLElement;
     expect(name).toHaveTextContent("Technology");
     expect(name).toHaveAttribute("title", "Technology");
-    expect(name).toHaveClass("w-full");
-    expect(name).toHaveClass("whitespace-nowrap");
-    expect(name.className).not.toMatch(/\btruncate\b/);
+    expect(name.className).not.toMatch(/\btruncate\b|\bhidden\b/);
+
+    // Both ends of the strip expose the same fields; the top change used to be
+    // hidden below sm while the weakest change stayed visible.
+    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent(
+      "Avg Change: +4.05%",
+    );
+    expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent(
+      "Avg Change: -1.00%",
+    );
+    expect(screen.getByTestId("sector-top-summary-change").className).not.toMatch(/\bhidden\b/);
   });
 
   it("renders Top Sector card with avg change value", async () => {
@@ -458,6 +471,10 @@ describe("SectorPage", () => {
 
     fireEvent.keyDown(tile, { key: "Enter" });
     expect(dockOpen).toHaveBeenCalledTimes(2);
+    expect(dockOpen).toHaveBeenLastCalledWith("RELIANCE", "chart", "india");
+
+    fireEvent.keyDown(tile, { key: " " });
+    expect(dockOpen).toHaveBeenCalledTimes(3);
     expect(dockOpen).toHaveBeenLastCalledWith("RELIANCE", "chart", "india");
   });
 

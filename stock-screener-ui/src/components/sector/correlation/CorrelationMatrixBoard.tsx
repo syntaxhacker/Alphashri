@@ -28,18 +28,75 @@ export const CORRELATION_STOPS = [
 const NIFTY_PREFIX = "NIFTY ";
 const BASE_INDEX = "NIFTY 50";
 const BASE_INDEX_LABEL = "N50";
-const LABEL_CHARS = 6;
-/** Seven columns fit a 390px panel; the cue covers larger universes. */
-const LABEL_COL_PX = 88;
-const MIN_CELL_PX = 38;
+/** A 10-column India matrix fits inside a 748px panel at 34–38px cells. */
+const LABEL_COL_PX = 104;
+// 48px carries a 6-letter header ("PHARMA", "ENERGY") at the 12px floor; 38px
+// let those labels overprint the neighbouring header on a 390 phone.
+const MIN_CELL_PX = 48;
 
-/** Keep headers horizontal: strip a shared NIFTY prefix, then cap the width. */
+/**
+ * NSE index names are long ("NIFTY CONSUMPTION") while a matrix header cell is
+ * ~60px. Financial shorthand stays readable where a six-character slice read
+ * "CONSU…" at every width. Row labels keep the stripped full name.
+ */
+const HEADER_LABELS: Record<string, string> = {
+  "NIFTY 50": "N50",
+  "NIFTY BANK": "BANK",
+  "NIFTY IT": "IT",
+  "NIFTY FMCG": "FMCG",
+  "NIFTY PHARMA": "PHARMA",
+  "NIFTY AUTO": "AUTO",
+  "NIFTY ENERGY": "ENERGY",
+  "NIFTY REALTY": "REALTY",
+  "NIFTY METAL": "METAL",
+  "NIFTY CONSUMPTION": "CONS.",
+  "NIFTY FIN SERVICE": "FIN SVC",
+  "NIFTY FINANCIAL SERVICES": "FIN SVC",
+  "NIFTY CONSUMER DURABLES": "CONS DUR",
+  "NIFTY CONSUMER NON DURABLES": "CONS N-D",
+  "NIFTY CONSUMER SERVICES": "CONS SVC",
+  "NIFTY TECHNOLOGY SERVICES": "TECH SVC",
+  "NIFTY HEALTH TECHNOLOGY": "HLTH TEC",
+  "NIFTY ELECTRONIC TECHNOLOGY": "ELEC TEC",
+  "NIFTY PRODUCER MANUFACTURING": "PROD MFG",
+  "NIFTY COMMERCIAL SERVICES": "COMM SVC",
+  "NIFTY DISTRIBUTION SERVICES": "DIST SVC",
+  "NIFTY INDUSTRIAL SERVICES": "INDL SVC",
+  "NIFTY NON ENERGY MINERALS": "NON-EN",
+  "NIFTY ENERGY MINERALS": "ENERGY",
+  "NIFTY PROCESS INDUSTRIES": "PROCESS",
+  "NIFTY RETAIL TRADE": "RETAIL",
+  "NIFTY HEALTH SERVICES": "HEALTH",
+  "NIFTY MISCELLANEOUS": "MISC",
+  "NIFTY COMMUNICATIONS": "COMMS",
+  "NIFTY TRANSPORTATION": "TRANSP",
+};
+
+function stripNifty(name: string, names: string[]): string {
+  const strip = names.length > 1 && names.every((item) => item.startsWith(NIFTY_PREFIX));
+  return strip && name.startsWith(NIFTY_PREFIX) ? name.slice(NIFTY_PREFIX.length) : name;
+}
+
+/** Keep headers horizontal: strip a shared NIFTY prefix, then use finance shorthand. */
 export function shortSectorLabel(name: string, names: string[]): string {
   // The base index must not read like a correlation value once "NIFTY " is gone.
   if (name === BASE_INDEX) return BASE_INDEX_LABEL;
-  const strip = names.length > 1 && names.every((item) => item.startsWith(NIFTY_PREFIX));
-  const base = strip && name.startsWith(NIFTY_PREFIX) ? name.slice(NIFTY_PREFIX.length) : name;
-  return base.length > LABEL_CHARS ? `${base.slice(0, LABEL_CHARS - 1)}…` : base;
+  const base = stripNifty(name, names);
+  const stripped = base !== name;
+  const normalized = base.toUpperCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const mapped = stripped
+    ? (HEADER_LABELS[normalized] ?? HEADER_LABELS[`NIFTY ${normalized}`])
+    : undefined;
+  if (mapped) return mapped;
+  if (base.length <= 7) return base;
+  return `${base.slice(0, 6)}…`;
+}
+
+/** Row rail labels: full name once the shared NIFTY prefix is removed. */
+export function rowSectorLabel(name: string, names: string[]): string {
+  if (name === BASE_INDEX) return BASE_INDEX_LABEL;
+  const base = stripNifty(name, names);
+  return base.length > 14 ? `${base.slice(0, 13)}…` : base;
 }
 
 function fillFor(value: number): string {
@@ -59,12 +116,14 @@ export interface MatrixCell {
 export function buildMatrixModel(matrix: number[][], symbols: string[]): {
   names: string[];
   labels: string[];
+  rowLabels: string[];
   cells: MatrixCell[][];
 } {
   const names = [...symbols];
   return {
     names,
     labels: names.map((name) => shortSectorLabel(name, names)),
+    rowLabels: names.map((name) => rowSectorLabel(name, names)),
     cells: names.map((row, i) =>
       names.map((col, j) => {
         const raw = matrix[i]?.[j];
@@ -88,6 +147,11 @@ export function CorrelationMatrixBoard(props: {
   const hint = useScrollHint();
   const template = () =>
     `${LABEL_COL_PX}px repeat(${Math.max(1, model().names.length)}, minmax(${MIN_CELL_PX}px, 1fr))`;
+  // Keep the full matrix inside a ~748px panel at 900/1100; only a phone needs
+  // the horizontal scroller. Previously `w-max` let every 1fr track claim its
+  // widest content, so the 10th column clipped even at 1600.
+  const minWidth = () =>
+    LABEL_COL_PX + Math.max(1, model().names.length) * MIN_CELL_PX + model().names.length;
 
   return (
     <div
@@ -146,8 +210,11 @@ export function CorrelationMatrixBoard(props: {
       >
         <div
           data-testid="correlation-matrix-grid"
-          class="grid w-max min-w-full gap-px"
-          style={{ "grid-template-columns": template() }}
+          class="grid w-full min-w-0 gap-px"
+          style={{
+            "grid-template-columns": template(),
+            "min-width": `${minWidth()}px`,
+          }}
         >
           <div
             data-testid="correlation-matrix-corner"
@@ -179,7 +246,7 @@ export function CorrelationMatrixBoard(props: {
                   aria-label={model().names[rowIndex()]}
                   class="sticky left-0 z-10 flex min-w-0 items-center overflow-hidden text-ellipsis whitespace-nowrap bg-fin-surface px-1 text-ui-micro text-fin-text-muted"
                 >
-                  {model().names[rowIndex()]}
+                  {model().rowLabels[rowIndex()]}
                 </div>
                 <For each={cells}>
                   {(cell, colIndex) => {

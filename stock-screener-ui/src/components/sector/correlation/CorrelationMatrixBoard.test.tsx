@@ -33,10 +33,10 @@ describe("shortSectorLabel", () => {
       "N50",
       "BANK",
       "IT",
-      "FIN_S…",
-      "CONSU…",
+      "FIN SVC",
+      "CONS.",
     ]);
-    expect(shortSectorLabel("NIFTY IT", ["NIFTY IT", "SPY"])).toBe("NIFTY…");
+    expect(shortSectorLabel("NIFTY IT", ["NIFTY IT", "SPY"])).toBe("NIFTY …");
     expect(shortSectorLabel("XLK", ["SPY", "XLK"])).toBe("XLK");
   });
 
@@ -45,6 +45,7 @@ describe("shortSectorLabel", () => {
     expect(model.cells[0]?.[0]).toMatchObject({ value: 1, diagonal: true });
     expect(model.cells[1]?.[1]?.value).toBeNull();
     expect(model.labels).toEqual(["N50", "SPY"]);
+    expect(model.rowLabels).toEqual(["N50", "SPY"]);
   });
 });
 
@@ -74,7 +75,7 @@ describe("CorrelationMatrixBoard", () => {
     expect(board.querySelector("canvas")).toBeNull();
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("grid");
     expect(screen.getByTestId("correlation-matrix-grid").style.gridTemplateColumns).toContain(
-      "repeat(5, minmax(38px, 1fr))",
+      "repeat(5, minmax(48px, 1fr))",
     );
   });
 
@@ -135,16 +136,19 @@ describe("CorrelationMatrixBoard", () => {
     expect(scroll.className).not.toContain("flex-1");
     expect(scroll).toHaveAttribute("role", "region");
     expect(scroll).toHaveAttribute("tabindex", "0");
-    expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("w-max");
-    expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("min-w-full");
+    expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("w-full");
+    expect(screen.getByTestId("correlation-matrix-grid")).not.toHaveClass("w-max");
     expect(screen.getByTestId("correlation-matrix-grid").style.gridTemplateColumns).toContain(
-      "88px",
+      "104px",
     );
+    // The grid keeps a phone-sized minimum so the scroll owner still works,
+    // while 900/1100 stretch the flexible tracks to fit all ten columns.
+    expect(screen.getByTestId("correlation-matrix-grid").style.minWidth).toBe("349px");
     const row = screen.getByTestId("correlation-matrix-row-0");
     expect(row).toHaveClass("sticky");
     expect(row).toHaveClass("left-0");
     expect(row).toHaveClass("text-ellipsis");
-    expect(row).toHaveTextContent(NAMES[0]);
+    expect(row).toHaveTextContent("N50");
     expect(row).toHaveAttribute("title", NAMES[0]);
     expect(row).toHaveAttribute("aria-label", NAMES[0]);
     expect(screen.getByTestId("correlation-matrix-corner")).toHaveClass("sticky");
@@ -171,7 +175,39 @@ describe("CorrelationMatrixBoard", () => {
     expect(hint).toHaveTextContent("Scroll ←");
   });
 
-  test("seven columns fit a 390 panel and every header stays reachable", () => {
+  test("a 10-column matrix fits the 900/1100 panel without an inner scroll", () => {
+    const TEN = [
+      "NIFTY 50",
+      "NIFTY BANK",
+      "NIFTY IT",
+      "NIFTY FMCG",
+      "NIFTY PHARMA",
+      "NIFTY AUTO",
+      "NIFTY ENERGY",
+      "NIFTY REALTY",
+      "NIFTY METAL",
+      "NIFTY CONSUMPTION",
+    ];
+    render(() => (
+      <CorrelationMatrixBoard
+        matrix={TEN.map(() => TEN.map(() => 0.5))}
+        symbols={TEN}
+        isDark={false}
+      />
+    ));
+    const grid = screen.getByTestId("correlation-matrix-grid");
+    expect(grid.style.gridTemplateColumns).toBe(
+      "104px repeat(10, minmax(48px, 1fr))",
+    );
+    // 900px viewport minus the section/page rails leaves ~748px for the panel;
+    // 1100 leaves ~934px. The 594px minimum then never forces a scroll there.
+    expect(grid.style.minWidth).toBe("594px");
+    expect(594).toBeLessThanOrEqual(748);
+    expect(594).toBeLessThanOrEqual(934);
+    expect(screen.getByTestId("correlation-matrix-header-9")).toHaveTextContent("CONS.");
+  });
+
+  test("seven columns stay readable and reachable through the 390 scroll viewport", () => {
     const SEVEN = [
       "NIFTY 50",
       "NIFTY BANK",
@@ -190,9 +226,11 @@ describe("CorrelationMatrixBoard", () => {
     ));
 
     const grid = screen.getByTestId("correlation-matrix-grid");
-    expect(grid.style.gridTemplateColumns).toContain("repeat(7, minmax(38px, 1fr))");
-    // 88px sticky labels + 7 x 38px cells + 7px gaps fit a ~374px panel body.
-    expect(88 + 7 * 38 + 7).toBeLessThanOrEqual(374);
+    expect(grid.style.gridTemplateColumns).toContain("repeat(7, minmax(48px, 1fr))");
+    // 104px sticky rail + 7 x 48px cells no longer fit a ~374px phone body;
+    // the matrix is allowed to scroll (with a cue) rather than overprint.
+    expect(104 + 7 * 48 + 7).toBeGreaterThan(374);
+    expect(grid.style.minWidth).toBe("447px");
     const scroll = screen.getByTestId("correlation-matrix-scroll");
     const headers = screen.getAllByTestId(/^correlation-matrix-header-/);
     expect(headers).toHaveLength(SEVEN.length);

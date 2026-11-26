@@ -30,7 +30,7 @@ import type { HeatmapStock } from "../../api/heatmap";
 import { subscribeToHolidays, isMarketOpenNow } from "../../state/holidays";
 import type { SectorResponse, SectorItem, StockMover } from "../../types/sector";
 import { CompactPanel } from "../common/compact";
-import { formatPercentage } from "../../utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { detectSectorAlerts, detectIntervalMovers } from "./SectorHelpers";
 import type { SectorAlert, InternalStockMover } from "./SectorHelpers";
 import { SectorHeatmapView } from "./SectorHeatmapView";
@@ -189,8 +189,12 @@ function TopStocksCard(props: {
     >
       <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
         <Show when={props.topStocks.length > 0} fallback={
-          <Box className="flex items-center justify-center p-1">
-            <Text size="xs" c="dimmed">No movers</Text>
+          <Box
+            data-testid="sector-top-stocks-empty"
+            role="status"
+            className="flex items-center justify-center p-2"
+          >
+            <Text size="xs" c="dimmed">No top movers in this snapshot.</Text>
           </Box>
         }>
           <Stack spacing={0.25}>
@@ -259,43 +263,53 @@ function AlertsAndMovers(props: {
 
 function LoadingPanel() {
   return (
-    <CompactPanel
-      title={
-        <Group gap="xs" wrap="nowrap" align="center">
-          <Loader size="sm" />
-          <Text fw={600} size="sm">
-            Fetching sector performance
-          </Text>
-        </Group>
-      }
-      description="Loading live sector breadth and movers."
-      className="flex min-h-[140px] flex-col"
-    />
+    <Box
+      data-testid="sector-overview-loading"
+      role="status"
+      aria-label="Loading sector performance"
+    >
+      <CompactPanel
+        title={
+          <Group gap="xs" wrap="nowrap" align="center">
+            <Loader size="sm" />
+            <Text fw={600} size="sm">
+              Fetching sector performance
+            </Text>
+          </Group>
+        }
+        description="Loading live sector breadth and movers."
+        className="flex min-h-[140px] flex-col"
+      />
+    </Box>
   );
 }
 
 function ErrorPanel(props: { error: string; onRetry: () => void }) {
   return (
-    <CompactPanel
-      title="Error"
-      description={props.error}
-      className="flex min-h-0 flex-col"
-      action={
-        <Button variant="filled" color="error" size="sm" onClick={props.onRetry}>
-          Retry
-        </Button>
-      }
-    />
+    <Box data-testid="sector-overview-error" role="alert">
+      <CompactPanel
+        title="Sector data unavailable"
+        description={props.error}
+        className="flex min-h-0 flex-col"
+        action={
+          <Button variant="filled" color="error" size="sm" onClick={props.onRetry}>
+            Retry
+          </Button>
+        }
+      />
+    </Box>
   );
 }
 
 function EmptyPanel() {
   return (
-    <CompactPanel
-      title="No sector data"
-      description="No sector data available for this market."
-      className="flex min-h-0 flex-col"
-    />
+    <Box data-testid="sector-overview-empty" role="status">
+      <CompactPanel
+        title="No sector data"
+        description="No sector data available for this market. Try another market or refresh."
+        className="flex min-h-0 flex-col"
+      />
+    </Box>
   );
 }
 
@@ -430,7 +444,7 @@ function SectorPerformancePanel(props: {
   );
 }
 
-function SectorHeatmapPanel(props: {
+interface SectorHeatmapPanelProps {
   data: SectorResponse;
   viewMode: ViewMode;
   stocks: HeatmapStock[];
@@ -438,11 +452,33 @@ function SectorHeatmapPanel(props: {
   stockSectorFilter: string | null;
   sectorOptions: { value: string; label: string }[];
   loading: boolean;
+  error: string | null;
   onViewModeChange: (mode: ViewMode) => void;
   onMetricChange: (metric: string) => void;
   onSectorFilterChange: (sector: string | null) => void;
   onSymbolClick: (symbol: string) => void;
-}) {
+}
+
+/**
+ * A stock-layer request with no tiles is a message, not a 620px empty canvas.
+ * `Show` swaps the whole shell so the sparse state can be genuinely short; a
+ * reactive inline height object would have been captured once at mount.
+ */
+function SectorHeatmapPanel(props: SectorHeatmapPanelProps) {
+  const sparseStockState = () =>
+    props.viewMode === "stock" &&
+    (props.loading || props.error != null || props.stocks.length === 0);
+  return (
+    <Show
+      when={!sparseStockState()}
+      fallback={<HeatmapPanelBody {...props} height="clamp(190px, 28vh, 260px)" />}
+    >
+      <HeatmapPanelBody {...props} height="clamp(480px, 62vh, 640px)" />
+    </Show>
+  );
+}
+
+function HeatmapPanelBody(props: SectorHeatmapPanelProps & { height: string }) {
   return (
     <CompactPanel
       id="sector-heatmap-panel"
@@ -450,8 +486,9 @@ function SectorHeatmapPanel(props: {
       padded={false}
       scrollable
       // A definite height is required: the heatmap view fills 100% of its
-      // parent, and a min-height leaves that percentage unresolvable.
-      style={{ height: "clamp(320px, 42vh, 480px)", flex: "0 0 auto" }}
+      // parent, and a min-height leaves that percentage unresolvable. The
+      // extra band pays for the visible sector legend under the chart.
+      style={{ height: props.height, flex: "0 0 auto" }}
       className="flex min-w-0 flex-col"
       title={
         <Box className="flex items-center justify-between gap-2">
@@ -469,7 +506,7 @@ function SectorHeatmapPanel(props: {
     >
       <Box
         data-testid="sector-heatmap-controls"
-        className="flex w-full min-w-0 shrink-0 items-center overflow-x-auto border-b border-fin-border px-2 py-1"
+        className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-fin-border px-2 py-1"
       >
         <SectorHeatmapControls
           viewMode={props.viewMode}
@@ -480,6 +517,7 @@ function SectorHeatmapPanel(props: {
           sectorOptions={props.sectorOptions}
           onSectorFilterChange={props.onSectorFilterChange}
           loading={props.loading}
+          error={props.error}
         />
       </Box>
       <SectorHeatmapView
@@ -487,6 +525,8 @@ function SectorHeatmapPanel(props: {
         sectors={props.data.sectors}
         stocks={props.stocks}
         metric={props.metric}
+        loading={props.loading}
+        error={props.error}
         onSymbolClick={props.onSymbolClick}
       />
     </CompactPanel>
@@ -505,6 +545,7 @@ function DashboardContent(props: {
   stockSectorFilter: string | null;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
+  heatmapError: string | null;
   onViewModeChange: (mode: ViewMode) => void;
   onHeatmapMetricChange: (metric: string) => void;
   onStockSectorFilterChange: (sector: string | null) => void;
@@ -550,6 +591,7 @@ function DashboardContent(props: {
             stockSectorFilter={props.stockSectorFilter}
             sectorOptions={props.sectorOptions}
             loading={props.heatmapLoading}
+            error={props.heatmapError}
             onViewModeChange={props.onViewModeChange}
             onMetricChange={props.onHeatmapMetricChange}
             onSectorFilterChange={props.onStockSectorFilterChange}
@@ -862,23 +904,30 @@ function SectorContextBar(props: {
     >
       <Show when={top() && bottom()}>
         <Box data-testid="sector-summary-strip" className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <Box className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+          <Box
+            data-testid="sector-top-summary"
+            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+          >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Top Sector
             </Text>
-            {/* A single-word sector must not be ellipsised mid-word at 390.
-                Dropping the inline change on narrow screens leaves room for the
-                full name; the number stays in the Sector Performance table. */}
+            {/* Both ends of the strip carry the same fields. Hiding only the
+                top change made 390 read as an asymmetric pair; the name now
+                wraps instead of stealing the number's slot. */}
             <Text
               fw={700}
               c="success"
-              className="text-ui-micro min-w-0 w-full whitespace-nowrap sm:w-auto sm:whitespace-normal"
+              className="text-ui-micro min-w-0 break-words"
               title={top()!.sector}
               data-testid="sector-top-summary-name"
             >
               {top()!.sector}
             </Text>
-            <Text c="dimmed" className="text-ui-micro font-mono tabular-nums whitespace-nowrap hidden sm:inline">
+            <Text
+              c="dimmed"
+              data-testid="sector-top-summary-change"
+              className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
+            >
               Avg Change: {formatPercentage(top()!.avg_change)}
             </Text>
           </Box>
@@ -893,14 +942,21 @@ function SectorContextBar(props: {
               {declines()} DOWN
             </Text>
           </Box>
-          <Box className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+          <Box
+            data-testid="sector-bottom-summary"
+            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+          >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Weakest Sector
             </Text>
             <Text fw={700} c="error" className="text-ui-micro min-w-0 break-words" title={bottom()!.sector}>
               {bottom()!.sector}
             </Text>
-            <Text c="dimmed" className="text-ui-micro font-mono tabular-nums whitespace-nowrap">
+            <Text
+              c="dimmed"
+              data-testid="sector-bottom-summary-change"
+              className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
+            >
               Avg Change: {formatPercentage(bottom()!.avg_change)}
             </Text>
           </Box>
@@ -936,6 +992,7 @@ function DashboardSectionContent(props: {
   stockSectorFilter: string | null;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
+  heatmapError: string | null;
   onViewModeChange: (mode: ViewMode) => void;
   onHeatmapMetricChange: (metric: string) => void;
   onStockSectorFilterChange: (sector: string | null) => void;
@@ -957,6 +1014,7 @@ function DashboardSectionContent(props: {
             stockSectorFilter={props.stockSectorFilter}
             sectorOptions={props.sectorOptions}
             heatmapLoading={props.heatmapLoading}
+            heatmapError={props.heatmapError}
             onViewModeChange={props.onViewModeChange}
             onHeatmapMetricChange={props.onHeatmapMetricChange}
             onStockSectorFilterChange={props.onStockSectorFilterChange}
@@ -1090,6 +1148,7 @@ export function SectorPage() {
   const [stockSectorFilter, setStockSectorFilter] = createSignal<string | null>(null);
   const [heatmapStocks, setHeatmapStocks] = createSignal<HeatmapStock[]>([]);
   const [heatmapLoading, setHeatmapLoading] = createSignal(false);
+  const [heatmapError, setHeatmapError] = createSignal<string | null>(null);
 
   createEffect(() => {
     const currentView = viewMode();
@@ -1098,15 +1157,19 @@ export function SectorPage() {
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     setHeatmapLoading(true);
+    setHeatmapError(null);
     fetchHeatmapData(undefined, undefined, filter || undefined, 500, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
         setHeatmapStocks(res.stocks);
         setHeatmapLoading(false);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setHeatmapStocks([]);
+        setHeatmapError(
+          error instanceof Error ? error.message : "Stock heatmap is unavailable",
+        );
         setHeatmapLoading(false);
       });
   });
@@ -1161,6 +1224,7 @@ export function SectorPage() {
             stockSectorFilter={stockSectorFilter()}
             sectorOptions={sectorOptions()}
             heatmapLoading={heatmapLoading()}
+            heatmapError={heatmapError()}
             onViewModeChange={setViewMode}
             onHeatmapMetricChange={setHeatmapMetric}
             onStockSectorFilterChange={setStockSectorFilter}
@@ -1171,15 +1235,21 @@ export function SectorPage() {
         <SectionShell
           id="rotation"
           mounted={nav.mounted().rotation}
-          contentClass="h-[900px] lg:h-[720px] overflow-hidden"
+          // The 2x2 desk needs a definite desktop height so the four panels
+          // share two rows. Below lg the panels stack and the section grows
+          // with the page instead of hiding the matrix/board/detail.
+          contentClass="overflow-visible lg:h-[900px] lg:overflow-hidden"
         >
           <RotationTab market={state.market()} />
         </SectionShell>
 
+        {/* Correlation and history size to their content. Fixed section heights
+            used to clip the last board / RS table between the 900–1100 widths,
+            and an inner scrollport is not discoverable on a single-page desk. */}
         <SectionShell
           id="correlation"
           mounted={nav.mounted().correlation}
-          contentClass="h-[1100px] lg:h-[900px] overflow-hidden"
+          contentClass="overflow-visible"
         >
           <SectorCorrelationTab />
         </SectionShell>
@@ -1187,7 +1257,7 @@ export function SectorPage() {
         <SectionShell
           id="history"
           mounted={nav.mounted().history}
-          contentClass="h-[1050px] lg:h-[880px] overflow-hidden"
+          contentClass="overflow-visible"
         >
           <Suspense fallback={<HistoryTabFallback />}>
             <SectorHistoryTab market={state.market()} />

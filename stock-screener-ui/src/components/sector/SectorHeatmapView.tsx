@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createUniqueId, onCleanup } from "solid-js";
 import type * as ECharts from "echarts";
 import { Box, Text, useColorScheme, typeSize } from "@/ui";
+import { useMediaQuery } from "@/ui/hooks";
 import { pickTextColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { SectorItem } from "../../types/sector";
@@ -25,7 +26,7 @@ import {
   TEXT_ON_ACCENT,
   BG,
 } from "../../config/colors";
-import { formatPercentage } from "../../utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 
 export type ViewMode = "sector" | "stock";
 
@@ -34,6 +35,9 @@ export interface SectorHeatmapViewProps {
   sectors: SectorItem[];
   stocks: HeatmapStock[];
   metric: string;
+  /** Stock-layer request state; the selector and the chart body share it. */
+  loading?: boolean;
+  error?: string | null;
   onSymbolClick?: (symbol: string) => void;
 }
 
@@ -80,16 +84,82 @@ function withReadableTileInk<T extends { series: { data: TileLabelData[] }[] }>(
   return option;
 }
 
-function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
+/**
+ * A treemap tile is only as wide as its stock-count share, so the full NSE
+ * sector name cannot survive on a phone. These are direct labels, not a
+ * separate legend: the compact map fits the biggest tiles, and the full name
+ * stays on the tile tooltip / aria description.
+ */
+const SECTOR_TILE_NAMES: Record<string, string> = {
+  "Technology Services": "Technology",
+  "Energy Minerals": "Energy",
+  "Non-Energy Minerals": "Non-Energy",
+  "Commercial Services": "Commercial",
+  "Producer Manufacturing": "Manufacturing",
+  "Finance": "Finance",
+  "Health Technology": "Health Tech",
+  "Industrial Services": "Industrial",
+  "Utilities": "Utilities",
+  "Distribution Services": "Distribution",
+  "Process Industries": "Process",
+  "Electronic Technology": "Electronics",
+  "Health Services": "Health",
+  "Consumer Durables": "Cons. Durables",
+  "Communications": "Comms",
+  "Consumer Non-Durables": "Cons. Non-Dur.",
+  "Transportation": "Transport",
+  "Retail Trade": "Retail",
+  "Consumer Services": "Cons. Services",
+  "Miscellaneous": "Miscellaneous",
+};
+
+const SECTOR_TILE_NAMES_COMPACT: Record<string, string> = {
+  "Technology Services": "Tech",
+  "Energy Minerals": "Energy",
+  "Non-Energy Minerals": "Non-En.",
+  "Commercial Services": "Comm.",
+  "Producer Manufacturing": "Mfg.",
+  "Finance": "Finance",
+  "Health Technology": "Health",
+  "Industrial Services": "Indust.",
+  "Utilities": "Util.",
+  "Distribution Services": "Distrib.",
+  "Electronic Technology": "Elec.",
+  "Health Services": "Health",
+  "Consumer Durables": "Dur.",
+  "Communications": "Comms",
+  "Consumer Non-Durables": "NonDur",
+  "Transportation": "Tran.",
+  "Retail Trade": "Retail",
+  "Consumer Services": "Cons.",
+  "Miscellaneous": "Misc.",
+  "Process Industries": "Proc.",
+};
+
+export function sectorTileName(name: string, compact: boolean): string {
+  return (compact ? SECTOR_TILE_NAMES_COMPACT : SECTOR_TILE_NAMES)[name] ?? name;
+}
+
+function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compact = false) {
   const changes = sectors.map((s) => s.avg_change);
   const minChange = changes.length ? Math.min(...changes) : 0;
   const maxChange = changes.length ? Math.max(...changes) : 1;
   const neutralInk = sectorTileTextColor(getSignedMetricColor(0, minChange, maxChange));
+  // Tiny tiles get a colour and tooltip but no 2-character label ("Di", "H").
+  // On a phone a 12-stock sector can still be a tall 110px tile (Technology),
+  // so count is a better visibility floor than area share; squarify can make a
+  // 5-stock tile wider than a 12-stock strip. The visible legend below the
+  // treemap names every tile that is too small for a direct label.
+  const showLabel = (sector: SectorItem): boolean =>
+    compact
+      ? (sector.stock_count || 0) >= 13 || sector.sector === "Technology Services"
+      : (sector.stock_count || 0) >= 5;
 
   const data = sectors.map((s) => {
     const color = getSignedMetricColor(s.avg_change, minChange, maxChange);
     return {
       name: s.sector,
+      displayName: sectorTileName(s.sector, compact),
       value: Math.max(s.stock_count, 1),
       avg_change: s.avg_change,
       stock_count: s.stock_count,
@@ -98,7 +168,11 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
       avg_rsi: s.avg_rsi,
       avg_adx: s.avg_adx,
       top_movers: s.top_movers,
-      label: { color: sectorTileTextColor(color) },
+      label: {
+        color: sectorTileTextColor(color),
+        show: showLabel(s),
+        lineHeight: 13,
+      },
       itemStyle: { color },
     };
   });
@@ -151,8 +225,15 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
         squareRatio: 1,
         label: {
           show: true,
-          formatter: (params: { name?: string; data?: { avg_change?: number } }) =>
-            `${params.name}\n${params.data?.avg_change != null ? formatPercentage(params.data.avg_change, 2, false) : ""}`,
+          formatter: (params: {
+            name?: string;
+            data?: { avg_change?: number; displayName?: string };
+          }) =>
+            `${params.data?.displayName ?? params.name ?? ""}\n${
+              params.data?.avg_change != null
+                ? formatPercentage(params.data.avg_change, 2, false)
+                : ""
+            }`,
           color: neutralInk,
           fontSize: typeSize("micro"),
           fontWeight: 600,
@@ -186,11 +267,39 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
 
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const { isDark } = useColorScheme();
+  const compact = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
   const descriptionId = `sector-heatmap-description-${createUniqueId()}`;
 
   const isSectorMode = () => props.viewMode === "sector";
+  const sectorMin = createMemo(() => {
+    const values = props.sectors.map((sector) => sector.avg_change);
+    return values.length ? Math.min(...values) : 0;
+  });
+  const sectorMax = createMemo(() => {
+    const values = props.sectors.map((sector) => sector.avg_change);
+    return values.length ? Math.max(...values) : 1;
+  });
   const chartLabel = () =>
     isSectorMode() ? "Sector performance heatmap" : "Stock performance heatmap";
+  const stockState = createMemo<"loading" | "error" | "empty" | null>(() => {
+    if (isSectorMode()) return null;
+    if (props.loading) return "loading";
+    if (props.error) return "error";
+    if (props.stocks.length === 0) return "empty";
+    return null;
+  });
+  const stockStateMessage = createMemo(() => {
+    switch (stockState()) {
+      case "loading":
+        return "Loading stock heatmap…";
+      case "error":
+        return "Stock heatmap unavailable. Keep the sector layer or retry the refresh.";
+      case "empty":
+        return "No stocks match this sector filter.";
+      default:
+        return "";
+    }
+  });
   const chartDescription = () => {
     if (isSectorMode()) {
       const count = props.sectors.length;
@@ -211,7 +320,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const option = createMemo(() =>
     withReadableTileInk(
       props.viewMode === "sector"
-        ? buildSectorTreemapOption(props.sectors, isDark())
+        ? buildSectorTreemapOption(props.sectors, isDark(), compact())
         : buildStockTreemapOption(
             props.stocks,
             props.metric,
@@ -311,7 +420,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         </Box>
       </Show>
       <Box
-        className="flex min-h-0 w-full flex-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+        className="relative flex min-h-0 w-full flex-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
         data-testid="sector-heatmap-chart"
         role="img"
         aria-label={chartLabel()}
@@ -324,10 +433,53 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
           style={{ "min-width": 0 }}
           aria-hidden="true"
         />
+        <Show when={stockState()}>
+          <div
+            data-testid={`sector-heatmap-state-${stockState()}`}
+            role={stockState() === "error" ? "alert" : "status"}
+            class="absolute inset-0 z-10 flex items-center justify-center bg-fin-surface px-4 text-center text-ui-micro text-fin-text-muted"
+          >
+            {stockStateMessage()}
+          </div>
+        </Show>
       </Box>
       <p id={descriptionId} class="sr-only" data-testid="sector-heatmap-description">
         {chartDescription()}
       </p>
+      <Show when={isSectorMode() && props.sectors.length > 0}>
+        <div
+          data-testid="sector-heatmap-legend"
+          class="grid shrink-0 grid-cols-2 gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1 sm:grid-cols-4 xl:grid-cols-5"
+        >
+          <For each={props.sectors}>
+            {(sector) => (
+              <div
+                data-testid={`sector-heatmap-legend-${sector.sector}`}
+                class="flex min-w-0 items-baseline gap-1 text-ui-micro"
+                title={`${sector.sector} · ${formatPercentage(sector.avg_change)}`}
+              >
+                <span
+                  aria-hidden="true"
+                  class="inline-block size-[6px] shrink-0 rounded-full"
+                  style={{
+                    "background-color": getSignedMetricColor(
+                      sector.avg_change,
+                      sectorMin(),
+                      sectorMax(),
+                    ),
+                  }}
+                />
+                <span class="min-w-0 truncate text-fin-text-muted">
+                  {sectorTileName(sector.sector, compact())}
+                </span>
+                <span class="ml-auto shrink-0 font-mono tabular-nums text-fin-text">
+                  {formatPercentage(sector.avg_change)}
+                </span>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
       <Show when={isSectorMode() && props.sectors.length > 0}>
         <table class="sr-only" data-testid="sector-heatmap-data">
           <caption>Sector heatmap data: average change and stock count by sector</caption>

@@ -91,7 +91,7 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
               >
                 <span
                   data-testid={`rotation-matrix-name-${row.id}`}
-                  class="col-span-7 min-w-0 truncate pr-1 text-ui-micro font-semibold text-fin-text sm:col-span-1"
+                  class="col-span-7 min-w-0 whitespace-normal break-words pr-1 text-ui-micro font-semibold leading-[1.2] text-fin-text sm:col-span-1"
                   title={row.name}
                 >
                   {row.name}
