@@ -107,11 +107,14 @@ function RiskBarRow(props: { row: RiskRow }) {
             class="absolute inset-y-0 right-0 w-px bg-fin-border"
           />
         </div>
-        <span
-          data-testid={`sector-history-risk-max-dd-${name()}`}
-          class={`w-[52px] shrink-0 text-right font-mono text-ui-micro tabular-nums ${maxTone()}`}
-        >
-          {maxLabel()}
+        <span class="flex w-[52px] shrink-0 flex-col items-end leading-tight">
+          <span class="text-ui-micro text-fin-text-muted">Max DD</span>
+          <span
+            data-testid={`sector-history-risk-max-dd-${name()}`}
+            class={`font-mono text-ui-micro tabular-nums ${maxTone()}`}
+          >
+            {maxLabel()}
+          </span>
         </span>
       </div>
 
@@ -142,19 +145,22 @@ function RiskBarRow(props: { row: RiskRow }) {
 
       <div
         data-testid={`sector-history-risk-spark-${name()}`}
-        class="col-span-2 flex min-w-0 items-center justify-between gap-2 lg:col-span-1 lg:justify-end"
+        class="col-span-2 flex min-w-0 flex-col gap-0.5 lg:col-span-1 lg:items-end"
         title={cumulativeTitle()}
         aria-label={cumulativeTitle()}
         role="group"
       >
-        <MiniSparkline values={props.row.spark} width={72} height={18} tone="neutral" />
-        <span
-          data-testid={`sector-history-risk-cumulative-${name()}`}
-          class="font-mono text-ui-micro tabular-nums whitespace-nowrap"
-          style={{ color: cumulativeColor() }}
-        >
-          {cumulativeText()}
-        </span>
+        <span class="text-ui-micro leading-tight text-fin-text-muted">Cum ret</span>
+        <div class="flex w-full min-w-0 items-center justify-between gap-2 lg:w-auto lg:justify-end">
+          <MiniSparkline values={props.row.spark} width={72} height={18} tone="neutral" />
+          <span
+            data-testid={`sector-history-risk-cumulative-${name()}`}
+            class="font-mono text-ui-micro tabular-nums whitespace-nowrap"
+            style={{ color: cumulativeColor() }}
+          >
+            {cumulativeText()}
+          </span>
+        </div>
       </div>
     </li>
   );
