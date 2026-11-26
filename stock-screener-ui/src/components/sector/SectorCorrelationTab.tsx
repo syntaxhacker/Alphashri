@@ -26,10 +26,12 @@ import {
 } from "./SectorCorrelationCharts";
 import { CorrelationMatrixBoard } from "./correlation/CorrelationMatrixBoard";
 
+// 90 is the store's default; the previous 66-day "3M" option left the Select
+// showing no valid value for the data that was actually fetched.
 const LOOKBACK_OPTIONS = [
   { label: "5D", value: 5 },
   { label: "1M", value: 22 },
-  { label: "3M", value: 66 },
+  { label: "3M", value: 90 },
   { label: "6M", value: 132 },
   { label: "1Y", value: 252 },
 ];
