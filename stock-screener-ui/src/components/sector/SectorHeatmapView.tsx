@@ -1,6 +1,7 @@
-import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createUniqueId, onCleanup } from "solid-js";
 import type * as ECharts from "echarts";
 import { Box, Text, useColorScheme, typeSize } from "@/ui";
+import { pickTextColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { SectorItem } from "../../types/sector";
 import type { HeatmapStock } from "../../api/heatmap";
@@ -21,6 +22,8 @@ import {
   TRADING_RED,
   CREAM,
   BROWN_DARK,
+  TEXT_ON_ACCENT,
+  BG,
 } from "../../config/colors";
 import { formatPercentage } from "../../utils/ui-helpers";
 
@@ -49,10 +52,39 @@ const SECTOR_STOCK_TREEMAP_STYLE: StockTreemapStyle = {
   changeNegative: TRADING_RED,
 };
 
+/**
+ * CREAM misses AA on the ramp's mid green/red stops (4.05 and 4.16:1), so the
+ * tile label picks white or the page black per fill instead. Those anchors
+ * clear 4.5:1 at every interpolated stop while the fill keeps direction.
+ */
+export function sectorTileTextColor(fill: string): string {
+  return pickTextColor(fill, TEXT_ON_ACCENT, BG);
+}
+
+type TileLabelData = {
+  itemStyle?: { color?: string };
+  label?: { color?: string };
+};
+
+/**
+ * The shared stock builder uses a luminance heuristic that leaves CREAM on the
+ * mid-green stops (~2.9:1). Re-derive every label from its own fill here so the
+ * sector page's stock mode reaches the same AA floor as its sector mode.
+ */
+function withReadableTileInk<T extends { series: { data: TileLabelData[] }[] }>(option: T): T {
+  for (const tile of option.series[0]?.data ?? []) {
+    const fill = tile.itemStyle?.color;
+    if (typeof fill !== "string") continue;
+    tile.label = { ...tile.label, color: sectorTileTextColor(fill) };
+  }
+  return option;
+}
+
 function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
   const changes = sectors.map((s) => s.avg_change);
   const minChange = changes.length ? Math.min(...changes) : 0;
   const maxChange = changes.length ? Math.max(...changes) : 1;
+  const neutralInk = sectorTileTextColor(getSignedMetricColor(0, minChange, maxChange));
 
   const data = sectors.map((s) => {
     const color = getSignedMetricColor(s.avg_change, minChange, maxChange);
@@ -66,7 +98,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
       avg_rsi: s.avg_rsi,
       avg_adx: s.avg_adx,
       top_movers: s.top_movers,
-      label: { color: CREAM },
+      label: { color: sectorTileTextColor(color) },
       itemStyle: { color },
     };
   });
@@ -121,7 +153,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
           show: true,
           formatter: (params: { name?: string; data?: { avg_change?: number } }) =>
             `${params.name}\n${params.data?.avg_change != null ? formatPercentage(params.data.avg_change, 2, false) : ""}`,
-          color: CREAM,
+          color: neutralInk,
           fontSize: typeSize("micro"),
           fontWeight: 600,
           lineHeight: 13,
@@ -154,23 +186,41 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean) {
 
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const { isDark } = useColorScheme();
+  const descriptionId = `sector-heatmap-description-${createUniqueId()}`;
+
+  const isSectorMode = () => props.viewMode === "sector";
+  const chartLabel = () =>
+    isSectorMode() ? "Sector performance heatmap" : "Stock performance heatmap";
+  const chartDescription = () => {
+    if (isSectorMode()) {
+      const count = props.sectors.length;
+      return count
+        ? `Sector heatmap showing average change and stock count for ${count} sector${count === 1 ? "" : "s"}. Green tiles are positive and red tiles are negative; the same values follow in a text table.`
+        : "Sector heatmap with no sector data available.";
+    }
+    const count = props.stocks.length;
+    return count
+      ? `Stock heatmap showing ${count} stock${count === 1 ? "" : "s"} coloured by ${props.metric}.`
+      : "Stock heatmap with no stock data available.";
+  };
 
   let chartEl: HTMLDivElement | undefined;
   let chart: ECharts.ECharts | undefined;
   let disposed = false;
 
-  const option = createMemo(() => {
-    if (props.viewMode === "sector") {
-      return buildSectorTreemapOption(props.sectors, isDark());
-    }
-    return buildStockTreemapOption(
-      props.stocks,
-      props.metric,
-      SECTOR_STOCK_METRICS,
-      isDark(),
-      SECTOR_STOCK_TREEMAP_STYLE,
-    );
-  });
+  const option = createMemo(() =>
+    withReadableTileInk(
+      props.viewMode === "sector"
+        ? buildSectorTreemapOption(props.sectors, isDark())
+        : buildStockTreemapOption(
+            props.stocks,
+            props.metric,
+            SECTOR_STOCK_METRICS,
+            isDark(),
+            SECTOR_STOCK_TREEMAP_STYLE,
+          ),
+    ),
+  );
 
   // The canvas itself cannot take focus. A compact, keyboard-operable symbol
   // rail exposes the same chart action; keep it bounded so a 500-row snapshot
@@ -260,9 +310,47 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
           </For>
         </Box>
       </Show>
-      <Box className="flex min-h-0 w-full flex-1" data-testid="sector-heatmap-chart">
-        <div ref={(el) => (chartEl = el)} class="h-full w-full" style={{ "min-width": 0 }} />
+      <Box
+        className="flex min-h-0 w-full flex-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+        data-testid="sector-heatmap-chart"
+        role="img"
+        aria-label={chartLabel()}
+        aria-describedby={descriptionId}
+        tabIndex={0}
+      >
+        <div
+          ref={(el) => (chartEl = el)}
+          class="h-full w-full"
+          style={{ "min-width": 0 }}
+          aria-hidden="true"
+        />
       </Box>
+      <p id={descriptionId} class="sr-only" data-testid="sector-heatmap-description">
+        {chartDescription()}
+      </p>
+      <Show when={isSectorMode() && props.sectors.length > 0}>
+        <table class="sr-only" data-testid="sector-heatmap-data">
+          <caption>Sector heatmap data: average change and stock count by sector</caption>
+          <thead>
+            <tr>
+              <th scope="col">Sector</th>
+              <th scope="col">Average change</th>
+              <th scope="col">Stocks</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={props.sectors}>
+              {(sector) => (
+                <tr data-testid="sector-heatmap-data-row">
+                  <th scope="row">{sector.sector}</th>
+                  <td>{formatPercentage(sector.avg_change)}</td>
+                  <td>{sector.stock_count}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Show>
     </Box>
   );
 }
