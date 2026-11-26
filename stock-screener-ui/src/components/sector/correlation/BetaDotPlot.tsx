@@ -1,5 +1,5 @@
 import { For, createMemo } from "solid-js";
-import { alpha, CHART_CURRENT, CHART_NEGATIVE, CHART_POSITIVE, TEXT_MUTED } from "@/ui/palette";
+import { alpha, CHART_CURRENT, TEXT_MUTED } from "@/ui/palette";
 import { betaRows, type CorrelationSector } from "./model";
 
 /** Marks occupy part of the track; the rest is the direct-label gutter. */
@@ -55,7 +55,7 @@ export function BetaDotPlot(props: {
 
       <div class="grid min-w-0 grid-cols-[minmax(64px,1fr)_minmax(0,1.8fr)] gap-1 px-1">
         <span />
-        <span class="relative h-3" aria-hidden="true">
+        <span class="relative h-3">
           <span
             data-testid="correlation-beta-rail-label"
             class="absolute -translate-x-1/2 text-ui-micro text-fin-text-muted"
@@ -72,7 +72,6 @@ export function BetaDotPlot(props: {
             const beta = sector.beta_vs_index;
             const dot = () => pct(beta);
             const rail = () => railPct();
-            const above = beta >= 1;
             const stemLeft = () => Math.min(dot(), rail());
             const stemWidth = () => Math.abs(dot() - rail());
             return (
@@ -85,8 +84,9 @@ export function BetaDotPlot(props: {
                 <span class="truncate text-ui-micro text-fin-text" title={sector.name}>
                   {sector.name}
                 </span>
-                <span class="relative h-4 min-w-0" aria-hidden="true">
+                <span class="relative h-4 min-w-0">
                   <span
+                    aria-hidden="true"
                     data-testid={`correlation-beta-rail-${index()}`}
                     class="absolute inset-y-0 border-l border-dashed"
                     style={{
@@ -95,18 +95,17 @@ export function BetaDotPlot(props: {
                     }}
                   />
                   <span
+                    aria-hidden="true"
                     data-testid={`correlation-beta-stem-${index()}`}
                     class="absolute top-1/2 h-px -translate-y-1/2"
                     style={{
                       left: `${stemLeft()}%`,
                       width: `${stemWidth()}%`,
-                      "background-color": alpha(
-                        above ? CHART_POSITIVE : CHART_NEGATIVE,
-                        0.8,
-                      ),
+                      "background-color": alpha(TEXT_MUTED, 0.8),
                     }}
                   />
                   <span
+                    aria-hidden="true"
                     data-testid={`correlation-beta-dot-${index()}`}
                     class="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border"
                     style={{

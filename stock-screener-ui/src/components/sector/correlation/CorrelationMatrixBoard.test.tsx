@@ -84,12 +84,12 @@ describe("CorrelationMatrixBoard", () => {
     const diagonal = document.querySelectorAll('[data-diagonal="true"]');
     expect(diagonal).toHaveLength(NAMES.length);
     for (const cell of diagonal) {
-      expect(cell).toHaveTextContent("1.0");
+      expect(cell).toHaveTextContent("100");
       expect(cell.getAttribute("style")?.toLowerCase()).toContain(CHART_TOP3.toLowerCase());
     }
     expect(screen.getByTestId("correlation-matrix-cell-0-1")).toHaveTextContent("80");
     expect(screen.getByTestId("correlation-matrix-cell-0-1")).toHaveAttribute("data-diagonal", "false");
-    expect(screen.getByTestId("correlation-matrix-diagonal-key")).toHaveTextContent("diagonal = 1.0");
+    expect(screen.getByTestId("correlation-matrix-diagonal-key")).toHaveTextContent("diagonal = 100%");
   });
 
   test("accessible names contain the exact visible cell text", () => {
@@ -102,9 +102,9 @@ describe("CorrelationMatrixBoard", () => {
     ));
 
     const diagonal = screen.getByTestId("correlation-matrix-cell-0-0");
-    expect(diagonal).toHaveTextContent("1.0");
-    expect(diagonal).toHaveAttribute("aria-label", "IT × IT: 1.0 self");
-    expect(diagonal).toHaveAttribute("title", "IT × IT: 1.0 self");
+    expect(diagonal).toHaveTextContent("100");
+    expect(diagonal).toHaveAttribute("aria-label", "IT × IT: 100% self");
+    expect(diagonal).toHaveAttribute("title", "IT × IT: 100% self");
 
     const missing = screen.getByTestId("correlation-matrix-cell-0-1");
     expect(missing).toHaveTextContent("—");
