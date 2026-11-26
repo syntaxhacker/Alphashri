@@ -1,26 +1,26 @@
 {
   "feature": "sector-single-page",
   "route": "/sector",
-  "head": "f9feac983ac3e237ae26c22d6130ad9564d342bb",
+  "head": "a3297cd32ccd0846d498e849bc8db2b7ca2424ef",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "overview-1600.png": "302d64243d2c7ab76c340ffe29b2447fbe5c2bbec15e36ab5652e8948a19c723",
-    "rotation-1600.png": "6f4499dea5a39dad6adb33c3ab7ff04fe447c6cdeffcbad690b3d9908b9cfa62",
-    "rotation-board-1600.png": "d0e2573bb948655a4b21cd6da741283ab825eb7a7b0a14a1a68ed2579f56f809",
-    "correlation-1600.png": "b1414f003dc6d7b821c3df46b09294c723678af57e013f8c5123ea805c2e9145",
-    "correlation-rs-1600.png": "6dc381189a6e1a4727bcf275db886c6f820984c8cb82d862992b4f92def02dd1",
-    "history-1600.png": "456441910bdf90293b763602a50b39e457f4a487c9a173231a95cc579a0cbe92",
-    "history-risk-1600.png": "cc44e15c9e159e1e60fb5cc09c46da64df7d6b8702d641233ac5c94d43f01ced",
-    "overview-390.png": "dd8b945b004a0e292ebab6c08dc005a09f59ae39651de41979d488760d9a287b",
-    "rotation-390.png": "f1d50ab2bf521e1fdaecbf4a5a2910a9e46eef0d24f223ca9188b035cc2b9366",
-    "rotation-board-390.png": "a684a84c738da91a29055138b6cf6b0939cb18a98409bc79bb460975e8d2e5a6",
-    "correlation-390.png": "6f773b714394a7bbb1d3033c2eac25d0dd44fe643620d4f09f753e9c7bfee28d",
-    "correlation-rs-390.png": "e04636aaa25f25d5e05638d0bedf7d5a5c41e763cd4630430e34e1f5363caf0d",
-    "history-390.png": "d051c15818a8f59e9f364d760f48f1875c66d926c113a4c7ec8de49849450167",
-    "history-risk-390.png": "4e742b5ff0a5e30326903cbec51768ca068198160257719d3f6ab387c6bf6bf0"
+    "overview-1600.png": "838fcb5707177b5873f4113d3b68ae613a4257f8447353c88407ca7042931a97",
+    "rotation-1600.png": "7e4de2933061af38df830c9fea42f56a5b981d1f6579d1823c91164dfb386472",
+    "rotation-board-1600.png": "19c6bea5bdb3eec315d6e612e58bc5c665229b832e9109f05354a8c22fe89bd9",
+    "correlation-1600.png": "0e675f47af705b0cf89a78079c2632e800de9462f8d733ea91043fa22a32c3fa",
+    "correlation-rs-1600.png": "9a45efecf83dc68a14aace81e0a5feced33f6ac49b30bd1cc708cb1792318e9e",
+    "history-1600.png": "46c78572099e1b7cbfb5c6df6b8b015ee9af0066b3553e60b5d0365242afa59c",
+    "history-risk-1600.png": "3d3d8fb36be4ba3012182ddc4beba77ea3420c67603c9d216103d2650a05b061",
+    "overview-390.png": "43f89c18bee6828223ca983365e4efa70d6044dbec82d2e54921628aec7c3a7b",
+    "rotation-390.png": "b5e11e87b287b13d8da2955e369c81cce218db8a14f83d4801dd3dbd9adf0855",
+    "rotation-board-390.png": "d48a2faf3de72e2e1ebc1a8ec760efad9fed197507a29fd4d7cc5994917c2fd4",
+    "correlation-390.png": "5cbc23b40a09206755660df3abefb58bdc83abb6d6c675dc1417003e0ca7a785",
+    "correlation-rs-390.png": "caf369c75c2849e332c67bf0b031e9f74bc2c2468bb0bceb2a3455315b6e4c4c",
+    "history-390.png": "4f76061210e22c809571b43a38ba5a8df028163d8bef0f38cc434c5f83767fe0",
+    "history-risk-390.png": "12350176691b722c37a2ac0e471c6fc921449aebcfa95c566ed0e257a382cc02"
   },
   "states": [
     {
