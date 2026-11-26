@@ -117,6 +117,32 @@ test.describe("Sector Dashboard - Overview Section", () => {
     await expect(page.getByTestId("sector-table-container")).toHaveCount(0);
   });
 
+  test("heatmap canvas keeps a real height at 1600 and 390", async ({ page }) => {
+    for (const viewport of [
+      { width: 1600, height: 1000 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await gotoSector(page);
+      const chart = page.getByTestId("sector-heatmap-chart");
+      const canvas = chart.locator("canvas").first();
+      await expect(chart).toBeVisible({ timeout: 15000 });
+      await expect(canvas).toBeVisible({ timeout: 15000 });
+
+      const chartBox = await chart.boundingBox();
+      expect(chartBox, `chart box at ${viewport.width}`).not.toBeNull();
+      expect(chartBox!.height, `chart height at ${viewport.width}`).toBeGreaterThan(100);
+
+      const canvasBox = await canvas.boundingBox();
+      expect(canvasBox, `canvas box at ${viewport.width}`).not.toBeNull();
+      expect(canvasBox!.height, `canvas height at ${viewport.width}`).toBeGreaterThan(100);
+
+      if (viewport.width === 1600) {
+        expect(chartBox!.height).toBeGreaterThanOrEqual(300);
+      }
+    }
+  });
+
   test("should display sector performance table with headers in table mode", async ({ page }) => {
     await gotoSector(page);
     await page
