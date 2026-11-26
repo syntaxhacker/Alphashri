@@ -1,13 +1,13 @@
 {
   "feature": "sector-single-page",
   "route": "/sector",
-  "head": "29a03bce05986c467d0354c799a616c0f2c71da5",
+  "head": "c5769912fb9c261fc9e31394ec4138242fbc0a25",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "overview-loading-1600.png": "b376d6f964e341237f5c5fbff71094588a132498ea3071366d71658c7803890e",
+    "overview-loading-1600.png": "dfdd7e7e9f92c97701ca9a7659a7331b465b1970eb230127de4e41e54e2aeb98",
     "overview-error-1600.png": "c80047faab2ccde1bd5b3b361153fe045fba2166b936ddb063bb5d7326ddb477",
     "overview-empty-1600.png": "81ae5313e9e00f700ad6f4c10b3525f3a2b7b023cbf63aca2ff64202e93821f4",
     "rotation-loading-1600.png": "dd95944b21349412e6ec40e5b0b89f6c489968c61ba5f7867acf97493d7caa67",
@@ -19,7 +19,7 @@
     "history-loading-1600.png": "b4c7796daed1b71f528a36035543ca1bb4e94479f45da23575dd1b2f6ac941b5",
     "history-error-1600.png": "f95c33e6b640bfa99c47471d3f81306415c604594469900d59e4b29356cd151f",
     "history-empty-1600.png": "10ad5a2aad1b96a1b6619c46a8bc52c353facb3a8a0e7b489c6285e8ab3daf1e",
-    "overview-loading-390.png": "3eba3e38a20dca021cc827bc37c6e675a177ec379d143b9b707598b6784bfc86",
+    "overview-loading-390.png": "6de7a715392e8d00416678eba188d0ff16fa23d6e339994045a10e8a5d11fa6b",
     "overview-error-390.png": "4424835c930f9bb5eaf1a1e67407f1df453edcea78e97dc2045499821b2ed37e",
     "overview-empty-390.png": "11af88ecc25ee7354adaa887a2bd5fed4478732582c9b767d5e6e347f60d7200",
     "rotation-loading-390.png": "e853db3b29dd5883f43c0f50ced6ec892b24d560c582189ebc09c6dc874571af",
