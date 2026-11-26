@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatSectorPercentage } from "./sectorUtils";
+import { formatSectorPercentage, normalizePercentText } from "./sectorUtils";
 
 describe("formatSectorPercentage", () => {
   test("normalizes signed zero after rounding", () => {
@@ -14,6 +14,15 @@ describe("formatSectorPercentage", () => {
     expect(formatSectorPercentage(0.05, 1)).toBe("+0.1%");
     expect(formatSectorPercentage(-0.05, 1)).toBe("-0.1%");
     expect(formatSectorPercentage(4.05)).toBe("+4.05%");
+  });
+
+  test("normalizes preformatted backend percentages without losing precision", () => {
+    expect(normalizePercentText("-0.0%")).toBe("0.0%");
+    expect(normalizePercentText("-0.00%")).toBe("0.00%");
+    expect(normalizePercentText("+0.0%")).toBe("0.0%");
+    expect(normalizePercentText("-0.01%")).toBe("-0.01%");
+    expect(normalizePercentText("+6.3%")).toBe("+6.3%");
+    expect(normalizePercentText("not-a-percent")).toBe("not-a-percent");
   });
 
   test("supports the no-plus variant and missing values", () => {

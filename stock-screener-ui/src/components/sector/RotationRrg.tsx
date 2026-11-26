@@ -465,14 +465,30 @@ export function RotationRrg(props: RotationRrgProps) {
                 const r = dotRadius(row) + (selected ? 2 : 0);
                 const px = x(row.rs_pct);
                 const py = y(row.mom_pct);
+                // `100%` would put half the mark outside the plot. Keep the
+                // whole dot (plus its selected ring) inside the chart box at
+                // every viewport; the axis still labels the true 100 edge.
+                const center = () => {
+                  const width = plotSize().w;
+                  const height = plotSize().h;
+                  const margin = r + (selected ? 4 : 2);
+                  return {
+                    x: Math.max(margin, Math.min(width - margin, (px / 100) * width)),
+                    y: Math.max(
+                      margin,
+                      Math.min(height - margin, (1 - py / 100) * height),
+                    ),
+                  };
+                };
                 return (
                   <>
                     <Box
+                      data-testid={`rotation-rrg-dot-anchor-${row.id}`}
                       className="absolute"
                       style={{
-                        left: `${px}%`,
-                        bottom: `${py}%`,
-                        transform: "translate(-50%, 50%)",
+                        left: `${center().x}px`,
+                        top: `${center().y}px`,
+                        transform: "translate(-50%, -50%)",
                         "z-index": selected ? 6 : 3,
                       }}
                     >

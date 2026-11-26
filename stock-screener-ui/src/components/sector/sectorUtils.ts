@@ -7,6 +7,19 @@ import type { SectorItem, StockMover } from "../../types/sector";
  * `-0.0%` on a flat row. Sector rows treat a value that rounds to zero as
  * exactly zero: no leading minus and no leading plus (`0.0%`).
  */
+/** Backend mover strings arrive preformatted (e.g. `TCS(-0.0%)`). */
+export function normalizePercentText(raw: string): string {
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?%$/.exec(raw.trim());
+  if (!match) return raw;
+  const decimals = match[3]?.length ?? 0;
+  const value = Number(`${match[1]}${match[2]}${match[3] ? `.${match[3]}` : ""}`);
+  if (!Number.isFinite(value)) return raw;
+  const rounded = Number(value.toFixed(decimals));
+  return Object.is(rounded, -0) || rounded === 0
+    ? `${(0).toFixed(decimals)}%`
+    : raw;
+}
+
 export function formatSectorPercentage(
   value: number | null | undefined,
   precision: number = 2,

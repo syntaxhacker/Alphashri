@@ -11,6 +11,7 @@ import {
   sortRowsByPeriod,
   type ReturnTone,
 } from "./returnVisuals";
+import { useVerticalScrollCue } from "./useVerticalScrollCue";
 
 function deltaTone(delta: number): ReturnTone {
   if (!Number.isFinite(delta) || delta === 0) return "dimmed";
@@ -98,6 +99,7 @@ export function RankedBoard(props: RankedBoardProps) {
     ),
   );
 
+  const cue = useVerticalScrollCue();
   const select = (id: string) => props.onSelect(id);
   const onRowKeyDown = (event: KeyboardEvent, id: string) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -110,9 +112,10 @@ export function RankedBoard(props: RankedBoardProps) {
     <div
       data-testid="rotation-board"
       data-period={props.period}
-      class="flex h-full min-h-[300px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0"
+      class="relative flex h-full min-h-[300px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0"
     >
       <div
+        ref={cue.setRef}
         data-testid="rotation-board-scroller"
         class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
         style={{
@@ -226,6 +229,15 @@ export function RankedBoard(props: RankedBoardProps) {
           <div class="px-2 py-3 text-center text-ui-micro text-fin-text-muted">No groups</div>
         </Show>
       </div>
+      <Show when={cue.overflowing() && !cue.atEnd()}>
+        <div
+          data-testid="rotation-board-scroll-cue"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center bg-gradient-to-t from-fin-bg via-fin-bg/90 to-transparent pb-0.5 pt-3 text-ui-micro font-semibold text-fin-text-muted"
+        >
+          Scroll ↓
+        </div>
+      </Show>
     </div>
   );
 }

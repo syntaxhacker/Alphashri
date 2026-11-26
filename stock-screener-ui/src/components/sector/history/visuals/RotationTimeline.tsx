@@ -357,7 +357,7 @@ export function RotationTimeline(props: RotationTimelineProps) {
           data-testid="history-rotation-scroll-hint"
           class={`mb-0.5 items-center justify-end ${hint.overflowing() ? "flex" : "hidden"}`}
         >
-          <span class="text-ui-micro text-fin-text-muted">
+          <span class="rounded-[1px] border border-fin-border bg-fin-surface-alt px-1 py-px text-ui-micro text-fin-text-muted">
             {hint.atEnd() ? "Scroll ←" : "Scroll →"}
           </span>
         </div>

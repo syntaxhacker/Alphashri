@@ -7,6 +7,7 @@ import {
   returnHeat,
   sortRowsByPeriod,
 } from "./returnVisuals";
+import { useVerticalScrollCue } from "./useVerticalScrollCue";
 
 const ROW_GRID =
   "grid grid-cols-[repeat(7,minmax(0,1fr))] items-center gap-x-[2px] gap-y-[2px] " +
@@ -24,6 +25,7 @@ export interface MultiPeriodHeatmapProps {
  */
 export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
   const sortedRows = createMemo(() => sortRowsByPeriod(props.rows, "1M"));
+  const cue = useVerticalScrollCue();
 
   const select = (id: string) => props.onSelect(id);
   const onRowKeyDown = (event: KeyboardEvent, id: string) => {
@@ -36,7 +38,7 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
   return (
     <div
       data-testid="rotation-matrix"
-      class="flex h-full min-h-[260px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0"
+      class="relative flex h-full min-h-[260px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0"
     >
       <div
         data-testid="rotation-matrix-header"
@@ -65,6 +67,7 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
       </div>
 
       <div
+        ref={cue.setRef}
         data-testid="rotation-matrix-rows"
         class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
@@ -123,6 +126,15 @@ export function MultiPeriodHeatmap(props: MultiPeriodHeatmapProps) {
           <div class="px-2 py-3 text-center text-ui-micro text-fin-text-muted">No groups</div>
         </Show>
       </div>
+      <Show when={cue.overflowing() && !cue.atEnd()}>
+        <div
+          data-testid="rotation-matrix-scroll-cue"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center bg-gradient-to-t from-fin-bg via-fin-bg/90 to-transparent pb-0.5 pt-3 text-ui-micro font-semibold text-fin-text-muted"
+        >
+          Scroll ↓
+        </div>
+      </Show>
     </div>
   );
 }

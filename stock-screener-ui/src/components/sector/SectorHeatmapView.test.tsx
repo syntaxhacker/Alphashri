@@ -9,6 +9,7 @@ import {
   SectorHeatmapView,
   sectorTileName,
   sectorTileTextColor,
+  treemapLabelFits,
   type ViewMode,
 } from "./SectorHeatmapView";
 import type { HeatmapStock } from "../../api/heatmap";
@@ -225,6 +226,44 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     expect(sectorTileName("Consumer Non-Durables", true)).toBe("NonDur");
     expect(sectorTileName("Communications", false)).toBe("Comms");
     expect(sectorTileName("Unknown Sector", true)).toBe("Unknown Sector");
+  });
+
+  test("keeps compact legend names unique", () => {
+    const names = [
+      "Technology Services",
+      "Energy Minerals",
+      "Non-Energy Minerals",
+      "Commercial Services",
+      "Producer Manufacturing",
+      "Finance",
+      "Health Technology",
+      "Industrial Services",
+      "Utilities",
+      "Distribution Services",
+      "Process Industries",
+      "Electronic Technology",
+      "Health Services",
+      "Consumer Durables",
+      "Communications",
+      "Consumer Non-Durables",
+      "Transportation",
+      "Retail Trade",
+      "Consumer Services",
+      "Miscellaneous",
+    ];
+    const compact = names.map((name) => sectorTileName(name, true));
+    expect(new Set(compact).size).toBe(compact.length);
+    expect(sectorTileName("Health Technology", true)).toBe("HealthTech");
+    expect(sectorTileName("Health Services", true)).toBe("HealthSvcs");
+  });
+
+  test("requires the real tile rect to fit both label lines", () => {
+    // The 390 failure case: a 37px-wide Technology/Utilities tile.
+    expect(treemapLabelFits("Tech", "4.02%", 37, 135)).toBe(false);
+    expect(treemapLabelFits("Util.", "0.14%", 37, 86)).toBe(false);
+    // A tall Finance tile carries the same two lines comfortably.
+    expect(treemapLabelFits("Finance", "0.18%", 212, 143)).toBe(true);
+    expect(treemapLabelFits("Cons. Non-Dur.", "-0.97%", 208, 68)).toBe(true);
   });
 
   test("shows a visible direct-label legend for sector tiles too small to label", () => {
