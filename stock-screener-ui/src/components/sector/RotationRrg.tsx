@@ -13,7 +13,7 @@ import {
   TEXT_MUTED,
 } from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
-import { formatPercentage } from "@/utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import type { RotationQuadrant, RotationRow } from "@/types/rotation";
 
 const QUADRANT_COLORS: Record<RotationQuadrant, string> = {
@@ -103,25 +103,30 @@ function boxesIntersect(a: RrgLabelBox, b: RrgLabelBox): boolean {
 }
 
 function labelWidth(name: string, compact: boolean): number {
-  return Math.min(compact ? 110 : 132, Math.max(44, name.length * 6.4 + 10));
+  // 12px UI sans advances ~7.2px; the extra 16px is the two 4px paddings plus
+  // the rounding slack that used to turn every 12-character compact label into
+  // "Consumer N…". A box must be wide enough for the text it was measured for.
+  return Math.min(compact ? 172 : 168, Math.max(52, name.length * 7.8 + 16));
 }
 
 /**
  * Pixel-space label layout: selected first (always placed), then the most
  * extreme groups. A candidate is dropped when neither side stays inside the
- * plot and clear of every placed box, so compact plots cannot stack labels.
+ * plot and clear of every placed box or reserved quadrant caption, so compact
+ * plots cannot stack labels on top of LEADING/WEAKENING.
  */
 export function layoutRrgLabels(
   candidates: RrgLabelCandidate[],
   width: number,
   height: number,
   compact: boolean,
+  obstacles: RrgLabelBox[] = [],
 ): RrgLabelBox[] {
   if (width <= 0 || height <= 0) return [];
   const placed: RrgLabelBox[] = [];
 
   for (const candidate of candidates) {
-    const display = shortName(candidate.name, compact ? 12 : 22);
+    const display = shortName(candidate.name, compact ? 20 : 22);
     const h = RRG_LABEL_HEIGHT;
     const w = Math.min(labelWidth(display, compact), Math.max(24, width - LABEL_PAD * 2));
     const dotX = (candidate.px / 100) * width;
@@ -151,7 +156,10 @@ export function layoutRrgLabels(
         h,
         below,
       };
-      if (!placed.some((other) => boxesIntersect(other, next))) {
+      if (
+        !placed.some((other) => boxesIntersect(other, next)) &&
+        !obstacles.some((other) => boxesIntersect(other, next))
+      ) {
         box = next;
         break;
       }
@@ -231,6 +239,40 @@ export function RotationRrg(props: RotationRrgProps) {
     return out;
   });
 
+  // The quadrant captions are part of the plot, so a sector label that lands on
+  // LEADING/WEAKENING is as unreadable as a label-on-label overlap.
+  const quadrantCaptionBoxes = createMemo<RrgLabelBox[]>(() => {
+    const w = plotSize().w;
+    const h = plotSize().h;
+    if (w <= 0 || h <= 0) return [];
+    const pad = compact() ? 30 : 12;
+    const crossY = (1 - y(50) / 100) * h;
+    const caption = (name: string, leftSide: boolean, bottomSide: boolean) => {
+      const boxW = Math.min(104, name.length * 7.8 + 16);
+      const boxH = 16;
+      const boxY = Math.max(
+        LABEL_PAD,
+        Math.min(bottomSide ? crossY + 4 : crossY - 4 - boxH, h - TICK_RESERVE - boxH),
+      );
+      return {
+        id: `quadrant:${name}`,
+        name,
+        selected: false,
+        x: leftSide ? pad : Math.max(pad, w - pad - boxW),
+        y: boxY,
+        w: boxW,
+        h: boxH,
+        below: bottomSide,
+      } satisfies RrgLabelBox;
+    };
+    return [
+      caption("IMPROVING", true, false),
+      caption("LEADING", false, false),
+      caption("LAGGING", true, true),
+      caption("WEAKENING", false, true),
+    ];
+  });
+
   const labelBoxes = createMemo(() =>
     layoutRrgLabels(
       labelCandidates().map((row) => ({
@@ -243,6 +285,7 @@ export function RotationRrg(props: RotationRrgProps) {
       plotSize().w,
       plotSize().h,
       compact(),
+      quadrantCaptionBoxes(),
     ),
   );
 
@@ -354,6 +397,16 @@ export function RotationRrg(props: RotationRrgProps) {
                         // The tint is the area, never the ink: saturated
                         // quadrant colours fail 4.5:1 on the tinted fill.
                         color: TEXT,
+                        // A dot can land anywhere in the quadrant. The caption
+                        // owns its 16px strip so a mark behind it cannot turn
+                        // LEADING into a smudge.
+                        "background-color": SURFACE,
+                        // Above the selected dot (z=6): a caption must stay
+                        // readable even when a mark lands on the crosshair.
+                        "z-index": 8,
+                        padding: "0 6px",
+                        "line-height": "16px",
+                        "box-shadow": `0 0 0 2px ${SURFACE}`,
                       }}
                     >
                       {QUADRANT_LABELS[key]}
@@ -518,7 +571,7 @@ export function RotationRrg(props: RotationRrgProps) {
       <Show when={rows().length > 0}>
         <Box
           data-testid="rotation-rrg-compact-summary"
-          className="flex min-w-0 items-center gap-1.5 px-2 pb-1 sm:hidden"
+          className="flex min-w-0 items-center gap-1.5 px-2 pb-1 xl:hidden"
         >
           <Show when={selectedRow()}>
             {(row) => (
@@ -546,7 +599,7 @@ export function RotationRrg(props: RotationRrgProps) {
       <Show when={rows().length > 0}>
         <Box
           data-testid="rotation-rrg-legend"
-          className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1 sm:flex"
+          className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1 xl:flex"
         >
           <For each={rows()}>
             {(row) => (
@@ -559,7 +612,7 @@ export function RotationRrg(props: RotationRrgProps) {
                   style={{ "background-color": QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED }}
                 />
                 <Text className="text-ui-micro text-fin-text-muted">
-                  {shortName(row.name, 12)}
+                  {shortName(row.name, 22)}
                 </Text>
               </Box>
             )}

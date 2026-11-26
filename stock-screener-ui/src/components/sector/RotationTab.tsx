@@ -21,7 +21,8 @@ import type {
 } from "../../types/rotation";
 import type { RotationOverviewResponse } from "../../types/rotation";
 import { fetchRotationOverview } from "../../api/rotation";
-import { formatPercentage, formatTimeOnly } from "../../utils/ui-helpers";
+import { formatTimeOnly } from "../../utils/ui-helpers";
+import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { RotationRrg } from "./RotationRrg";
 import { RotationMatrix } from "./RotationMatrix";
 import { RotationBoard } from "./RotationBoard";
@@ -214,7 +215,7 @@ export function RotationTab(props: { market: "india" | "america" }) {
   return (
     <Box
       data-testid="rotation-tab"
-      className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-fin-bg"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-fin-bg"
     >
       <ToolbarRow
         gap={8}

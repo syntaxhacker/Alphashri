@@ -9,7 +9,7 @@ import {
 import { rankChangeRows, signed, signTone, type CorrelationSector } from "./model";
 
 /** Bars stop short of the edge so the signed value can sit beside the bar end. */
-const BAR_MAX_PCT = 38;
+const BAR_MAX_PCT = 34;
 
 export function RankChangeBoard(props: {
   sectors: CorrelationSector[];

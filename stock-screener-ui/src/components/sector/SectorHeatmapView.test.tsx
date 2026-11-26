@@ -5,7 +5,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { UIProvider } from "@/ui";
 import { lerpRgb } from "@/components/heatmap/heatmapUtils";
 import { contrastRatio } from "@/utils/contrast";
-import { SectorHeatmapView, sectorTileTextColor, type ViewMode } from "./SectorHeatmapView";
+import {
+  SectorHeatmapView,
+  sectorTileName,
+  sectorTileTextColor,
+  type ViewMode,
+} from "./SectorHeatmapView";
 import type { HeatmapStock } from "../../api/heatmap";
 import type { SectorItem } from "../../types/sector";
 
@@ -77,7 +82,7 @@ const SIX_SECTOR_TABLE = [
   ["Banking", "-1.25%", 40],
   ["Pharma", "+0.40%", 35],
   ["Auto", "-0.35%", 30],
-  ["FMCG", "+0.00%", 25],
+  ["FMCG", "0.00%", 25],
   ["Energy", "+3.10%", 20],
 ] as const;
 
@@ -214,6 +219,26 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
       expect(row).toHaveTextContent(avgChange);
       expect(row).toHaveTextContent(String(stockCount));
     }
+  });
+
+  test("uses compact tile labels that fit a phone tile", () => {
+    expect(sectorTileName("Consumer Non-Durables", true)).toBe("NonDur");
+    expect(sectorTileName("Communications", false)).toBe("Comms");
+    expect(sectorTileName("Unknown Sector", true)).toBe("Unknown Sector");
+  });
+
+  test("shows a visible direct-label legend for sector tiles too small to label", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const legend = screen.getByTestId("sector-heatmap-legend");
+    expect(screen.getAllByTestId(/^sector-heatmap-legend-/)).toHaveLength(SIX_SECTORS.length);
+    for (const [name, avgChange] of SIX_SECTOR_TABLE) {
+      expect(legend).toHaveTextContent(name === "FMCG" ? "FMCG" : name);
+      expect(legend).toHaveTextContent(avgChange);
+    }
+    expect(within(legend).getByTestId("sector-heatmap-legend-FMCG")).toHaveTextContent(
+      "0.00%",
+    );
   });
 
   test("every rendered sector tile label ink clears 4.5:1 against its fill", async () => {

@@ -185,23 +185,23 @@ describe("SectorCorrelationTab layout", () => {
 
     const grid = screen.getByTestId("sector-correlation-grid");
     expect(grid).toHaveClass("grid-cols-1");
-    expect(grid).toHaveClass("xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]");
+    expect(grid).toHaveClass("xl:grid-cols-2");
     expect(grid).toHaveClass("items-start");
     expect(grid.className).not.toContain("lg:grid-cols-2");
     expect(grid.className).not.toContain("h-[400px]");
     expect(grid.className).not.toContain("h-[560px]");
-    const rightColumn = grid.children[1] as HTMLElement;
-    expect(rightColumn).toHaveClass("xl:grid-rows-2");
-    expect(rightColumn.className).not.toContain("xl:h-full");
 
+    // The matrix owns the full row at every width; the two ranked boards share
+    // the next row only at xl, so the 10-column matrix never gets a 1.1fr clip.
     const matrixPanel = screen.getByTestId("sector-correlation-heatmap");
     expect(matrixPanel).toHaveClass("min-w-0");
+    expect(matrixPanel).toHaveClass("xl:col-span-2");
     expect(matrixPanel.className).not.toContain("xl:h-full");
     expect(matrixPanel.style.height).toBe("");
     for (const id of ["sector-beta-chart", "rotation-timeline"]) {
       const panel = screen.getByTestId(id);
       expect(panel).toHaveClass("min-w-0");
-      expect(panel).toHaveClass("h-[280px]");
+      expect(panel).toHaveClass("h-[320px]");
       expect(panel.className).not.toMatch(/w-\[\d{4}px\]/);
     }
     expect(screen.getByTestId("relative-strength-table")).toHaveClass("min-w-0");
@@ -224,7 +224,9 @@ describe("SectorCorrelationTab lookback coherence", () => {
     expect(values).toContain("90");
     expect(values).not.toContain("66");
 
-    fireEvent.change(select, { target: { value: "132" } });
+    // Select is a native <select> listening on `input`; `change` alone did not
+    // reach the store in happy-dom.
+    fireEvent.input(select, { target: { value: "132" } });
     expect(store.lookbackDays).toBe(132);
     expect(fetchMock).toHaveBeenCalled();
     expect(select).toHaveValue("132");

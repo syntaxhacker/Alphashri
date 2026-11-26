@@ -336,7 +336,10 @@ describe("RotationTab", () => {
     await screen.findByTestId("rotation-board");
 
     const root = screen.getByTestId("rotation-tab");
-    for (const cls of ["flex-1", "min-h-0", "flex-col", "overflow-hidden"]) {
+    // h-full lets the desktop SectionShell (lg:h-[900px]) size the 2x2 grid;
+    // below lg the percentage resolves against an auto-height parent and the
+    // panel column grows with the page.
+    for (const cls of ["h-full", "min-h-0", "flex-col", "overflow-hidden"]) {
       expect(root).toHaveClass(cls);
     }
 

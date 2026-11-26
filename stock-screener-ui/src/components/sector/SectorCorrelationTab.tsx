@@ -180,13 +180,14 @@ export function SectorCorrelationTab() {
             <Box data-testid="sector-correlation-scroll" className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-1">
               <Stack spacing={0.5} className="w-full min-w-0">
                 {/*
-                 * Two deliberate columns on wide screens: the matrix keeps its
-                 * own height while the ranked boards share the other column.
-                 * Narrow screens get one column and page-level vertical scroll.
+                 * The 10-column matrix gets the full row: at 900/1100 a
+                 * 1.1fr/1fr split made it wider than its panel and clipped the
+                 * last index. The two ranked boards share the row underneath on
+                 * wide screens and stack below xl.
                  */}
                 <div
                   data-testid="sector-correlation-grid"
-                  className="grid min-w-0 grid-cols-1 items-start gap-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+                  className="grid min-w-0 grid-cols-1 items-start gap-1 xl:grid-cols-2"
                 >
                   <CompactPanel
                     flush
@@ -194,7 +195,7 @@ export function SectorCorrelationTab() {
                     id="sector-correlation-heatmap"
                     testId="sector-correlation-heatmap"
                     title={<Text className="text-ui-micro font-bold">Cross-Sector Correlation</Text>}
-                    className={PANEL_CLASS}
+                    className={`${PANEL_CLASS} xl:col-span-2`}
                   >
                     <Box className="w-full min-w-0 p-1">
                       <CorrelationMatrixBoard
@@ -204,38 +205,36 @@ export function SectorCorrelationTab() {
                       />
                     </Box>
                   </CompactPanel>
-                  <div className="grid min-w-0 grid-cols-1 gap-1 xl:grid-rows-2">
-                    <CompactPanel
-                      scrollable
-                      flush
-                      padded={false}
-                      id="sector-beta-chart"
-                      testId="sector-beta-chart"
-                      title={<Text className="text-ui-micro font-bold">Sector Beta vs Benchmark</Text>}
-                      className={`${PANEL_CLASS} h-[280px]`}
-                    >
-                      <Box className="flex min-h-0 w-full flex-1 p-1">
-                        <SectorBetaChart
-                          sectors={sortedSectors()}
-                          benchmark={store().market === "india" ? "NIFTY 50" : "SPY"}
-                          isDark={isDark()}
-                        />
-                      </Box>
-                    </CompactPanel>
-                    <CompactPanel
-                      scrollable
-                      flush
-                      padded={false}
-                      id="rotation-timeline"
-                      testId="rotation-timeline"
-                      title={<Text className="text-ui-micro font-bold">Sector Rotation (1-Month Rank Change)</Text>}
-                      className={`${PANEL_CLASS} h-[280px]`}
-                    >
-                      <Box className="flex min-h-0 w-full flex-1 p-1">
-                        <RotationTimeline sectors={sortedSectors()} isDark={isDark()} />
-                      </Box>
-                    </CompactPanel>
-                  </div>
+                  <CompactPanel
+                    scrollable
+                    flush
+                    padded={false}
+                    id="sector-beta-chart"
+                    testId="sector-beta-chart"
+                    title={<Text className="text-ui-micro font-bold">Sector Beta vs Benchmark</Text>}
+                    className={`${PANEL_CLASS} h-[320px]`}
+                  >
+                    <Box className="flex min-h-0 w-full flex-1 p-1">
+                      <SectorBetaChart
+                        sectors={sortedSectors()}
+                        benchmark={store().market === "india" ? "NIFTY 50" : "SPY"}
+                        isDark={isDark()}
+                      />
+                    </Box>
+                  </CompactPanel>
+                  <CompactPanel
+                    scrollable
+                    flush
+                    padded={false}
+                    id="rotation-timeline"
+                    testId="rotation-timeline"
+                    title={<Text className="text-ui-micro font-bold">Sector Rotation (1-Month Rank Change)</Text>}
+                    className={`${PANEL_CLASS} h-[320px]`}
+                  >
+                    <Box className="flex min-h-0 w-full flex-1 p-1">
+                      <RotationTimeline sectors={sortedSectors()} isDark={isDark()} />
+                    </Box>
+                  </CompactPanel>
                 </div>
                 <CompactPanel
                   flush
