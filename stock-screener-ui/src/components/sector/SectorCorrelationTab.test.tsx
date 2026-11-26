@@ -167,6 +167,7 @@ describe("SectorCorrelationTab layout", () => {
     const grid = screen.getByTestId("sector-correlation-grid");
     expect(grid).toHaveClass("grid-cols-1");
     expect(grid).toHaveClass("xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]");
+    expect(grid).toHaveClass("items-start");
     expect(grid.className).not.toContain("lg:grid-cols-2");
     expect(grid.className).not.toContain("h-[400px]");
     expect(grid.className).not.toContain("h-[560px]");
@@ -177,7 +178,7 @@ describe("SectorCorrelationTab layout", () => {
     const matrixPanel = screen.getByTestId("sector-correlation-heatmap");
     expect(matrixPanel).toHaveClass("min-w-0");
     expect(matrixPanel.className).not.toContain("xl:h-full");
-    expect(matrixPanel.style.height).toBe("240px");
+    expect(matrixPanel.style.height).toBe("");
     for (const id of ["sector-beta-chart", "rotation-timeline"]) {
       const panel = screen.getByTestId(id);
       expect(panel).toHaveClass("min-w-0");
@@ -202,6 +203,25 @@ describe("SectorCorrelationTab ranked boards", () => {
     expect(board.querySelector(".rotate-45")).toBeNull();
     expect(screen.getByTestId("correlation-matrix-header-0")).toHaveAttribute("title", "IT");
     expect(screen.getByTestId("correlation-matrix-cell-0-0")).toHaveAttribute("data-diagonal", "true");
+  });
+
+  test("matrix panel ends at the last row instead of stretching to the grid cell", () => {
+    render(() => <SectorCorrelationTab />);
+
+    const panel = screen.getByTestId("sector-correlation-heatmap");
+    const board = screen.getByTestId("correlation-matrix-board");
+    const scroll = screen.getByTestId("correlation-matrix-scroll");
+    const grid = screen.getByTestId("correlation-matrix-grid");
+
+    expect(screen.getByTestId("sector-correlation-grid")).toHaveClass("items-start");
+    expect(panel.style.height).toBe("");
+    expect(board.className).not.toContain("flex-1");
+    expect(scroll.className).not.toContain("flex-1");
+    // No filler row or spacer follows the data: the bottom-right cell is last.
+    expect(grid.lastElementChild).toBe(screen.getByTestId("correlation-matrix-cell-4-4"));
+    const content = panel.querySelector("[data-compact-card-content]");
+    expect(content?.children).toHaveLength(2);
+    expect(content?.lastElementChild?.children).toHaveLength(1);
   });
 
   test("renders the relative-strength board without a TanStack table", () => {
