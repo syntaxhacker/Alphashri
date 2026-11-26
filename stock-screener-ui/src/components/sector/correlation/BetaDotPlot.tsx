@@ -2,6 +2,10 @@ import { For, createMemo } from "solid-js";
 import { alpha, CHART_CURRENT, CHART_NEGATIVE, CHART_POSITIVE, TEXT_MUTED } from "@/ui/palette";
 import { betaRows, type CorrelationSector } from "./model";
 
+/** Marks occupy part of the track; the rest is the direct-label gutter. */
+const PLOT_SPAN = 0.72;
+const LABEL_GAP_PX = 8;
+
 /** Lollipop domain: keep 1.0 inside it and leave room for the direct label. */
 function betaDomain(values: number[]): { min: number; max: number } {
   const observed = values.filter((value) => Number.isFinite(value));
@@ -22,7 +26,7 @@ export function BetaDotPlot(props: {
   );
   const pct = (beta: number) => {
     const { min, max } = domain();
-    return ((beta - min) / (max - min)) * 100;
+    return ((beta - min) / (max - min)) * PLOT_SPAN * 100;
   };
   const railPct = () => pct(1);
 
@@ -32,11 +36,14 @@ export function BetaDotPlot(props: {
       data-theme={props.isDark ? "dark" : "light"}
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-auto"
     >
-      <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-1">
-        <span class="text-ui-micro font-semibold text-fin-text">
+      <div
+        data-testid="correlation-beta-header"
+        class="flex flex-col items-start gap-0.5 px-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-x-2"
+      >
+        <span class="min-w-0 text-ui-micro font-semibold text-fin-text">
           Beta vs Benchmark · {props.benchmark}
         </span>
-        <span class="inline-flex items-center gap-1 text-ui-micro text-fin-text-muted">
+        <span class="inline-flex min-w-0 items-center gap-1 whitespace-nowrap text-ui-micro text-fin-text-muted">
           <span
             aria-hidden="true"
             class="inline-block h-3 w-0 border-l border-dashed"
@@ -111,7 +118,7 @@ export function BetaDotPlot(props: {
                   <span
                     data-testid={`correlation-beta-value-${index()}`}
                     class="absolute top-1/2 -translate-y-1/2 whitespace-nowrap font-mono text-ui-micro tabular-nums text-fin-text"
-                    style={{ left: `calc(${dot()}% + 9px)` }}
+                    style={{ left: `calc(${dot()}% + ${LABEL_GAP_PX}px)` }}
                   >
                     {beta.toFixed(2)}
                   </span>
