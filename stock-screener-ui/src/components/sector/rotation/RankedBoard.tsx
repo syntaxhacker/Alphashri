@@ -1,31 +1,30 @@
 import { For, Show, createMemo } from "solid-js";
 import { Text } from "@/ui";
 import { alpha, CHART_TOP3, NEGATIVE, POSITIVE, PRIMARY } from "@/ui/palette";
-import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
 import { ROTATION_STATUS_COLORS_BOARD, ROTATION_STATUS_LABELS } from "../rotationStatus";
-import { finiteReturn, signedBarScale, sortRowsByPeriod } from "./returnVisuals";
+import {
+  finiteReturn,
+  formatReturn,
+  returnTone,
+  signedBarScale,
+  sortRowsByPeriod,
+  type ReturnTone,
+} from "./returnVisuals";
 
-type Tone = "success" | "error" | "dimmed" | "default";
-
-function returnTone(value: number | null | undefined): Tone {
-  const safe = finiteReturn(value);
-  return safe === null ? "dimmed" : getPnLTextColor(safe);
-}
-
-function deltaTone(delta: number): Tone {
+function deltaTone(delta: number): ReturnTone {
   if (!Number.isFinite(delta) || delta === 0) return "dimmed";
   return delta > 0 ? "success" : "error";
 }
 
-function breadthTone(breadth: number): Tone {
+function breadthTone(breadth: number): ReturnTone {
   if (!Number.isFinite(breadth)) return "dimmed";
   if (breadth >= 55) return "success";
   if (breadth <= 45) return "error";
   return "dimmed";
 }
 
-function Micro(props: { label: string; value: string; tone: Tone }) {
+function Micro(props: { label: string; value: string; tone: ReturnTone }) {
   return (
     <span class="inline-flex items-baseline gap-[3px] whitespace-nowrap">
       <span class="text-ui-micro text-fin-text-muted">{props.label}</span>
@@ -43,19 +42,22 @@ function SignedBar(props: { value: number; maxAbs: number; testId: string }) {
       data-testid={props.testId}
       data-value={props.value}
       data-negative={scale().negative ? "true" : "false"}
+      data-zero={scale().zero ? "true" : "false"}
       data-width={scale().width}
       aria-hidden="true"
       class="relative block h-[6px] min-w-[52px] flex-1 overflow-hidden rounded-[2px] bg-fin-surface-alt"
     >
       <span class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-fin-border" />
-      <span
-        class="absolute inset-y-0 rounded-[1px]"
-        style={{
-          left: scale().negative ? `${50 - scale().width}%` : "50%",
-          width: `${scale().width}%`,
-          "background-color": scale().negative ? NEGATIVE : POSITIVE,
-        }}
-      />
+      <Show when={!scale().zero}>
+        <span
+          class="absolute inset-y-0 rounded-[1px]"
+          style={{
+            left: scale().negative ? `${50 - scale().width}%` : "50%",
+            width: `${scale().width}%`,
+            "background-color": scale().negative ? NEGATIVE : POSITIVE,
+          }}
+        />
+      </Show>
     </span>
   );
 }
@@ -110,13 +112,20 @@ export function RankedBoard(props: RankedBoardProps) {
       data-period={props.period}
       class="flex h-full min-h-[300px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0"
     >
-      <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div
+        data-testid="rotation-board-scroller"
+        class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
+        style={{
+          "scrollbar-width": "thin",
+          "scrollbar-color": "var(--color-fin-border) transparent",
+        }}
+      >
         <For each={sortedRows()}>
           {(row, index) => {
             const rank = () => index() + 1;
             const selected = () => row.id === props.selectedId;
             const value = () => row.returns[props.period];
-            const pnl = () => formatPercentage(value(), 1, true);
+            const pnl = () => formatReturn(value(), 1);
             return (
               <button
                 type="button"
@@ -125,7 +134,7 @@ export function RankedBoard(props: RankedBoardProps) {
                 aria-pressed={selected()}
                 onClick={() => select(row.id)}
                 onKeyDown={(event) => onRowKeyDown(event, row.id)}
-                class="grid w-full min-w-0 cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-[3px] border-0 border-b border-fin-border/50 bg-transparent px-1.5 py-1 text-left transition-colors last:border-b-0 hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt"
+                class="grid w-full min-w-0 cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-[2px] border-0 border-b border-fin-border/50 bg-transparent px-1.5 py-[3px] text-left transition-colors last:border-b-0 hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt"
                 style={
                   selected()
                     ? {
@@ -176,17 +185,17 @@ export function RankedBoard(props: RankedBoardProps) {
                   />
                   <Micro
                     label="1D"
-                    value={formatPercentage(row.returns["1D"], 1, true)}
+                    value={formatReturn(row.returns["1D"], 1)}
                     tone={returnTone(row.returns["1D"])}
                   />
                   <Micro
                     label="1W"
-                    value={formatPercentage(row.returns["1W"], 1, true)}
+                    value={formatReturn(row.returns["1W"], 1)}
                     tone={returnTone(row.returns["1W"])}
                   />
                   <Micro
                     label="1M"
-                    value={formatPercentage(row.returns["1M"], 1, true)}
+                    value={formatReturn(row.returns["1M"], 1)}
                     tone={returnTone(row.returns["1M"])}
                   />
                   <Micro

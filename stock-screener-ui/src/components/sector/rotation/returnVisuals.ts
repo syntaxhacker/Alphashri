@@ -41,8 +41,27 @@ export function formatHeatReturn(value: number | null | undefined): string {
   return formatPercentage(safe, Math.abs(safe) >= 100 ? 0 : 1, true);
 }
 
+/**
+ * Signed return label with a unit. Zero is neutral: "0.0%", never "+0.0%".
+ */
+export function formatReturn(value: number | null | undefined, precision = 1): string {
+  const safe = finiteReturn(value);
+  if (safe === null) return "—";
+  return formatPercentage(safe, precision, safe !== 0);
+}
+
+export type ReturnTone = "success" | "error" | "dimmed";
+
+/** Zero and missing returns are neutral ink, never the green "positive" tone. */
+export function returnTone(value: number | null | undefined): ReturnTone {
+  const safe = finiteReturn(value);
+  if (safe === null || safe === 0) return "dimmed";
+  return safe > 0 ? "success" : "error";
+}
+
 export interface SignedBarScale {
   negative: boolean;
+  zero: boolean;
   /** Percentage points of the full track (0–50), measured from the centre. */
   width: number;
 }
@@ -55,6 +74,7 @@ export function signedBarScale(
   const bound = Math.max(1e-9, Math.abs(finiteReturn(maxAbs) ?? 0));
   return {
     negative: safe < 0,
+    zero: safe === 0,
     width: Math.max(0, Math.min(1, Math.abs(safe) / bound)) * 50,
   };
 }
