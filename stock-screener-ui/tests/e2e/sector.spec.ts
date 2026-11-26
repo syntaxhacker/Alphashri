@@ -8,7 +8,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
@@ -404,24 +404,41 @@ test.describe("Sector Dashboard - Navigation State", () => {
 
 // --- Gated evidence captures -------------------------------------------------
 
-const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
+const REAL_EVIDENCE = process.env.SECTOR_EVIDENCE_REAL === "1";
+const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1" && !REAL_EVIDENCE;
 const REPO_ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page");
+const REAL_EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page-real");
+const REAL_API_BASE = "http://127.0.0.1:8765";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
   { width: 390, height: 844 },
 ] as const;
+
+type CaptureMode = "loaded" | "loading" | "error" | "empty";
 type EvidenceStateId =
   | SectionId
+  | "rotation-themes-empty"
   | "rotation-board"
   | "correlation-rs"
-  | "history-risk";
+  | "history-risk"
+  | "overview-table"
+  | "rotation-themes-3m"
+  | "correlation-us-1y"
+  | "history-3y"
+  | "history-lab"
+  | `${SectionId}-loading`
+  | `${SectionId}-error`
+  | `${SectionId}-empty`;
 
 interface EvidenceState {
   id: EvidenceStateId;
   section: SectionId;
   ready: string;
   covers: string;
+  mode: CaptureMode;
+  kind?: string;
+  period?: string;
 }
 
 const EVIDENCE_STATES: readonly EvidenceState[] = [
@@ -429,6 +446,7 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     id: "overview",
     section: "overview",
     ready: "sector-summary-strip",
+    mode: "loaded",
     covers:
       "Overview at the top of /sector: summary strip, full-width sector heatmap and the alerts/movers column.",
   },
@@ -436,12 +454,14 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     id: "rotation",
     section: "rotation",
     ready: "rotation-tab",
+    mode: "loaded",
     covers: "Rotation section after anchor navigation: regime, board and matrix.",
   },
   {
     id: "rotation-board",
     section: "rotation",
     ready: "rotation-board-panel",
+    mode: "loaded",
     covers:
       "Rotation board after scrolling it into view: every RRG quadrant and the sorted group rows.",
   },
@@ -449,12 +469,14 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     id: "correlation",
     section: "correlation",
     ready: "sector-correlation-header",
+    mode: "loaded",
     covers: "Correlation section after anchor navigation: heatmap and relative strength.",
   },
   {
     id: "correlation-rs",
     section: "correlation",
     ready: "relative-strength-table",
+    mode: "loaded",
     covers:
       "Relative Strength Rankings after scrolling the board into view: rank, 5D/1M/3M RS and beta.",
   },
@@ -462,19 +484,493 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     id: "history",
     section: "history",
     ready: "sector-history-overview",
+    mode: "loaded",
     covers: "History section after anchor navigation: lazy chunk mounted with overview data.",
   },
   {
     id: "history-risk",
     section: "history",
     ready: "sector-history-risk-panel",
+    mode: "loaded",
     covers:
       "History risk panel after scrolling it into view: max/current drawdown, recovery, Sharpe and volatility.",
   },
+  {
+    id: "overview-table",
+    section: "overview",
+    ready: "sector-table-container",
+    mode: "loaded",
+    covers:
+      "Overview in Table view (dash=table): performance table, MOVE scale and the summary strip.",
+  },
+  {
+    id: "rotation-themes-3m",
+    section: "rotation",
+    ready: "rotation-grid",
+    mode: "loaded",
+    covers:
+      "Rotation with Themes kind and 3M period from the query string: RRG, matrix and board under changed selectors.",
+  },
+  {
+    id: "correlation-us-1y",
+    section: "correlation",
+    ready: "relative-strength-table",
+    mode: "loaded",
+    covers:
+      "Correlation after selecting US market and 1Y lookback: matrix, beta, rotation timeline and RS rankings.",
+  },
+  {
+    id: "history-3y",
+    section: "history",
+    ready: "sector-history-overview",
+    mode: "loaded",
+    covers: "History with the 3Y lookback from hyears=3: rank overview, seasonality and risk panels.",
+  },
+  {
+    id: "history-lab",
+    section: "history",
+    ready: "sector-history-lab",
+    mode: "loaded",
+    covers: "History Rotation Lab view (hview=lab): transition matrix and lab boards.",
+  },
+  {
+    id: "rotation-themes-empty",
+    section: "rotation",
+    ready: "rotation-empty",
+    mode: "empty",
+    kind: "theme",
+    period: "3M",
+    covers:
+      "Rotation Themes selector (kind=theme, period=3M) from the real API: empty because backend returned 0 theme rows.",
+  },
+  {
+    id: "overview-loading",
+    section: "overview",
+    ready: "sector-section-overview",
+    mode: "loading",
+    covers: "Overview while /api/sector is delayed: loading panel replaces the heatmap and summary strip.",
+  },
+  {
+    id: "overview-error",
+    section: "overview",
+    ready: "sector-section-overview",
+    mode: "error",
+    covers: "Overview when /api/sector returns 500: error panel with Retry.",
+  },
+  {
+    id: "overview-empty",
+    section: "overview",
+    ready: "sector-section-overview",
+    mode: "empty",
+    covers: "Overview when /api/sector returns an empty sector list: no-data panel.",
+  },
+  {
+    id: "rotation-loading",
+    section: "rotation",
+    ready: "rotation-loading",
+    mode: "loading",
+    covers: "Rotation while /api/rotation/overview is delayed: loading panel.",
+  },
+  {
+    id: "rotation-error",
+    section: "rotation",
+    ready: "rotation-error",
+    mode: "error",
+    covers: "Rotation when /api/rotation/overview returns 500: error alert with Retry.",
+  },
+  {
+    id: "rotation-empty",
+    section: "rotation",
+    ready: "rotation-empty",
+    mode: "empty",
+    covers: "Rotation when /api/rotation/overview returns no rows: empty panel.",
+  },
+  {
+    id: "correlation-loading",
+    section: "correlation",
+    ready: "sector-correlation-loading",
+    mode: "loading",
+    covers: "Correlation while /api/sector/correlation is delayed: loading panel.",
+  },
+  {
+    id: "correlation-error",
+    section: "correlation",
+    ready: "sector-correlation-error",
+    mode: "error",
+    covers: "Correlation when /api/sector/correlation returns 500: error panel with Retry.",
+  },
+  {
+    id: "correlation-empty",
+    section: "correlation",
+    ready: "sector-correlation-empty",
+    mode: "empty",
+    covers: "Correlation when /api/sector/correlation returns empty names: no-data panel.",
+  },
+  {
+    id: "history-loading",
+    section: "history",
+    ready: "sector-history-loading",
+    mode: "loading",
+    covers: "History while /api/sector/history is delayed: loading panel.",
+  },
+  {
+    id: "history-error",
+    section: "history",
+    ready: "sector-history-error",
+    mode: "error",
+    covers: "History when /api/sector/history returns 500: error panel with Retry and Details.",
+  },
+  {
+    id: "history-empty",
+    section: "history",
+    ready: "sector-history-empty",
+    mode: "empty",
+    covers: "History when /api/sector/history returns an empty payload: no-history panel.",
+  },
 ];
+
+const SECTION_STATE_STATES = EVIDENCE_STATES.filter((state) =>
+  [
+    "overview-loading",
+    "overview-error",
+    "overview-empty",
+    "rotation-loading",
+    "rotation-error",
+    "rotation-empty",
+    "correlation-loading",
+    "correlation-error",
+    "correlation-empty",
+    "history-loading",
+    "history-error",
+    "history-empty",
+  ].includes(state.id),
+);
+const REAL_STATES = EVIDENCE_STATES.filter((state) =>
+  [
+    "overview",
+    "rotation",
+    "rotation-board",
+    "correlation",
+    "correlation-rs",
+    "correlation-us-1y",
+    "history",
+    "history-risk",
+    "overview-table",
+    "history-3y",
+    "history-lab",
+    "rotation-themes-empty",
+  ].includes(state.id),
+);
+
+const REAL_VARIANT_URL: Partial<Record<EvidenceStateId, string>> = {
+  "overview-table": "/sector?dash=table",
+  "history-3y": "/sector?hyears=3#history",
+  "history-lab": "/sector?hview=lab#history",
+  "rotation-themes-empty": "/sector?kind=theme&period=3M#rotation",
+};
 
 function json(body: unknown) {
   return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
+}
+
+const SECTION_API_PATH: Record<SectionId, string> = {
+  overview: "/api/sector",
+  rotation: "/api/rotation/overview",
+  correlation: "/api/sector/correlation",
+  history: "/api/sector/history",
+};
+
+const SECTION_URL: Record<SectionId, string> = {
+  overview: "/sector",
+  rotation: "/sector#rotation",
+  correlation: "/sector#correlation",
+  history: "/sector#history",
+};
+
+const SECTION_TITLE: Record<SectionId, string> = {
+  overview: "Overview",
+  rotation: "Rotation",
+  correlation: "Correlation",
+  history: "History",
+};
+
+const EMPTY_PAYLOADS: Record<SectionId, unknown> = {
+  overview: {
+    market: "india",
+    sectors: [],
+    top_stock_movers: [],
+    last_updated: new Date().toISOString(),
+  },
+  rotation: {
+    market: "india",
+    kind: "sector",
+    period: "1M",
+    rows: [],
+    last_updated: new Date().toISOString(),
+  },
+  correlation: {
+    sectors: [],
+    sector_names: [],
+    correlation_matrix: [],
+    last_updated: new Date().toISOString(),
+  },
+  history: {
+    market: "india",
+    years: 5,
+    months: [],
+    universe: [],
+    series: [],
+    risk: [],
+    seasonality: [],
+    persistence: { transition_matrix: [] },
+    cached: false,
+    as_of: "",
+    last_updated: "",
+    source: "evidence-empty-fixture",
+    disclaimer: "",
+  },
+};
+
+/** Exact-path matching keeps the broad /api/sector mock out of the section overrides. */
+function routePath(pathname: string) {
+  return (url: URL) => url.pathname === pathname;
+}
+
+/** Holds a response until the frame is captured, so loading never needs a sleep. */
+function deferredGate() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
+
+async function registerSectionState(
+  page: Page,
+  section: SectionId,
+  mode: "loading" | "error" | "empty",
+): Promise<() => void> {
+  const pathname = SECTION_API_PATH[section];
+  if (mode === "loading") {
+    const { gate, release } = deferredGate();
+    await page.route(routePath(pathname), async (route) => {
+      await gate;
+      // Navigation can abort the held request before the gate opens.
+      await route.fulfill(json(EMPTY_PAYLOADS[section])).catch(() => {});
+    });
+    return release;
+  }
+  await page.route(routePath(pathname), (route) =>
+    mode === "error"
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "evidence fixture: upstream 500" }),
+        })
+      : route.fulfill(json(EMPTY_PAYLOADS[section])),
+  );
+  return () => {};
+}
+
+async function gotoPath(page: Page, url: string) {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("sector-analysis-view")).toBeVisible();
+}
+
+/** The correlation store survives same-document hash navigation, so a repeated
+ *  selectOption on the current value emits no change event. Step through a real
+ *  option first, then let each refetch finish before driving the next control. */
+async function selectCorrelationUsOneYear(page: Page) {
+  const lookback = page.getByTestId("lookback-segment").getByRole("combobox");
+  const market = page.getByTestId("market-segment").getByRole("combobox");
+  const responseFor = (m: string, days: string) =>
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/sector/correlation" &&
+        url.searchParams.get("market") === m &&
+        url.searchParams.get("lookback_days") === days &&
+        response.status() === 200
+      );
+    });
+  const settled = async (days: string, m: string) => {
+    await expect(page.getByTestId("sector-correlation-loading")).toHaveCount(0);
+    await expect(page.getByTestId("sector-correlation-header")).toBeVisible();
+    await expect(lookback).toBeEnabled();
+    await expect(market).toBeEnabled();
+    await expect(lookback).toHaveValue(days);
+    await expect(market).toHaveValue(m);
+  };
+
+  const currentMarket = await market.inputValue();
+  // The real API rejects lookbacks below 30 days, so step through 90/132 only.
+  const alternate = (await lookback.inputValue()) === "90" ? "132" : "90";
+  const reset = responseFor(currentMarket, alternate);
+  await lookback.selectOption(alternate);
+  await reset;
+  await settled(alternate, currentMarket);
+
+  const lookbackResponse = responseFor(currentMarket, "252");
+  await lookback.selectOption("252");
+  await lookbackResponse;
+  await settled("252", currentMarket);
+
+  if (currentMarket !== "america") {
+    const marketResponse = responseFor("america", "252");
+    await market.selectOption("america");
+    await marketResponse;
+    await settled("252", "america");
+  }
+  await expect(market).toHaveValue("america");
+  await expect(lookback).toHaveValue("252");
+}
+
+/** State panels sit below the overview at 390; center them clear of the sticky nav. */
+async function scrollStateIntoView(page: Page, state: EvidenceState) {
+  const nav = page.getByTestId(`sector-nav-${state.section}`);
+  const section = page.getByTestId(`sector-section-${state.section}`);
+  await expect(nav).toHaveAttribute("aria-current", "location");
+  await expect(section).toBeInViewport();
+  await expect(section.getByText(SECTION_TITLE[state.section], { exact: true }).first()).toBeVisible();
+  const locator = state.section === "overview" ? section : page.getByTestId(state.ready);
+  await page.locator("#sector-page").evaluate(
+    (scroller, sectionId) => {
+      const target = scroller.querySelector(`section[data-section="${sectionId}"]`);
+      if (!target) return;
+      const delta =
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 48;
+      scroller.scrollTop += delta;
+    },
+    state.section,
+  );
+  await expect(locator).toBeInViewport({ ratio: state.section === "overview" ? 0 : 1 });
+  // The section must win the active-link observer, not the preceding section.
+  await expect(nav).toHaveAttribute("aria-current", "location");
+}
+
+async function frame(
+  page: Page,
+  dir: string,
+  id: string,
+  width: number,
+  waitForNetwork = true,
+) {
+  if (waitForNetwork) await page.waitForLoadState("networkidle");
+  await page.screenshot({
+    path: path.join(dir, `${id}-${width}.png`),
+    animations: "disabled",
+  });
+}
+
+async function waitStateReady(page: Page, state: EvidenceState) {
+  const section = page.getByTestId(`sector-section-${state.section}`);
+  switch (state.id) {
+    case "overview-loading":
+      await expect(section.getByText("Fetching sector performance")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
+      break;
+    case "overview-error":
+      await expect(section.getByText("Error", { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
+      break;
+    case "overview-empty":
+      await expect(section.getByText("No sector data available for this market.")).toBeVisible({
+        timeout: 20000,
+      });
+      break;
+    case "rotation-loading":
+      await expect(page.getByTestId("rotation-loading")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("rotation-grid")).toHaveCount(0);
+      break;
+    case "rotation-error":
+      await expect(page.getByTestId("rotation-error")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("rotation-error")).toContainText("Rotation data unavailable");
+      break;
+    case "rotation-empty":
+      await expect(page.getByTestId("rotation-empty")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("rotation-grid")).toHaveCount(0);
+      break;
+    case "correlation-loading":
+      await expect(page.getByTestId("sector-correlation-loading")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-correlation-header")).toHaveCount(0);
+      break;
+    case "correlation-error":
+      await expect(page.getByTestId("sector-correlation-error")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-correlation-header")).toHaveCount(0);
+      break;
+    case "correlation-empty":
+      await expect(page.getByTestId("sector-correlation-empty")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-correlation-header")).toHaveCount(0);
+      break;
+    case "history-loading":
+      await expect(page.getByTestId("sector-history-loading")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-history-overview")).toHaveCount(0);
+      break;
+    case "history-error":
+      await expect(page.getByTestId("sector-history-error")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-history-retry")).toBeVisible();
+      break;
+    case "history-empty":
+      await expect(page.getByTestId("sector-history-empty")).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTestId("sector-history-overview")).toHaveCount(0);
+      break;
+    default:
+      await expect(page.getByTestId(state.ready)).toBeVisible({ timeout: 20000 });
+  }
+}
+
+function writeEvidenceManifest(
+  dir: string,
+  feature: string,
+  states: readonly EvidenceState[],
+  mock: boolean,
+) {
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  }).trim();
+  const sha256 = Object.fromEntries(
+    VIEWPORTS.flatMap((viewport) =>
+      states.map((state) => {
+        const name = `${state.id}-${viewport.width}.png`;
+        const digest = createHash("sha256")
+          .update(readFileSync(path.join(dir, name)))
+          .digest("hex");
+        return [name, digest] as const;
+      }),
+    ),
+  );
+  const manifestStates = states.map((state) => ({
+    id: state.mode === "loaded" ? `${state.id}-loaded` : state.id,
+    files: Object.fromEntries(
+      VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`]),
+    ),
+    covers: state.covers,
+    mock,
+    ...(state.kind ? { kind: state.kind } : {}),
+    ...(state.period ? { period: state.period } : {}),
+  }));
+  const keep = new Set(Object.keys(sha256));
+  for (const name of readdirSync(dir)) {
+    if (name.endsWith(".png") && !keep.has(name)) rmSync(path.join(dir, name));
+  }
+  writeFileSync(
+    path.join(dir, "manifest.json"),
+    `${JSON.stringify(
+      {
+        feature,
+        route: "/sector",
+        head,
+        viewports: VIEWPORTS.map((viewport) => viewport.width),
+        sha256,
+        states: manifestStates,
+        source: mock ? "route-mocks" : "real-api",
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  return { sha256, states: manifestStates };
 }
 
 /** Rotation and history own endpoints outside setupSectorMocks; keep panels non-blank. */
@@ -662,31 +1158,159 @@ async function mockLazySectionApis(page: Page) {
   );
 }
 
-test.describe.serial("Sector single-page evidence", () => {
+test.describe.serial("Sector single-page evidence (mocked)", () => {
   test.beforeEach(async ({ page }) => {
-    test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+    test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write mocked evidence captures");
     mkdirSync(EVIDENCE_DIR, { recursive: true });
     await setupSectorTest(page);
     await mockLazySectionApis(page);
-    await gotoSector(page);
-    await expect(page.getByTestId("sector-summary-strip")).toBeVisible({
-      timeout: 20000,
+  });
+
+  for (const state of SECTION_STATE_STATES) {
+    test(`captures the ${state.id} ${state.mode} state at 1600 and 390`, async ({ browser }) => {
+      // Each viewport needs an isolated page: a same-document navigation reuses
+      // the module store, so a delayed/error/empty response would not re-fire.
+      for (const viewport of VIEWPORTS) {
+        const context = await browser.newContext({ viewport });
+        const freshPage = await context.newPage();
+        try {
+          await setupSectorTest(freshPage);
+          await mockLazySectionApis(freshPage);
+          const release = await registerSectionState(
+            freshPage,
+            state.section,
+            state.mode as Exclude<CaptureMode, "loaded">,
+          );
+          try {
+            await gotoPath(freshPage, SECTION_URL[state.section]);
+            if (state.section !== "overview") {
+              const nav = freshPage.getByTestId(`sector-nav-${state.section}`);
+              await nav.click();
+              await expect(nav).toHaveAttribute("aria-current", "location");
+              await expect(freshPage.getByTestId(`sector-section-${state.section}`)).toBeInViewport();
+            }
+            await waitStateReady(freshPage, state);
+            await scrollStateIntoView(freshPage, state);
+            await frame(
+              freshPage,
+              EVIDENCE_DIR,
+              state.id,
+              viewport.width,
+              state.mode !== "loading",
+            );
+          } finally {
+            release();
+          }
+        } finally {
+          await context.close();
+        }
+      }
     });
-    await expect(page.getByTestId("sector-heatmap-view")).toBeVisible({
-      timeout: 20000,
+  }
+
+  test("writes the manifest for the twenty-four mocked state frames", async () => {
+    const { sha256, states } = writeEvidenceManifest(
+      EVIDENCE_DIR,
+      "sector-single-page",
+      SECTION_STATE_STATES,
+      true,
+    );
+    expect(states).toHaveLength(12);
+    expect(Object.keys(sha256)).toHaveLength(24);
+    for (const state of states) expect(state.mock).toBe(true);
+  });
+});
+
+test.describe.serial("Sector single-page evidence (real API)", () => {
+  test.beforeEach(async ({ page, request }) => {
+    test.skip(!REAL_EVIDENCE, "set SECTOR_EVIDENCE_REAL=1 to capture real-API evidence");
+    mkdirSync(REAL_EVIDENCE_DIR, { recursive: true });
+    const login = await request.post(`${REAL_API_BASE}/api/auth/login`, {
+      data: { email: "qa@test.com", password: "qa123" },
     });
+    if (!login.ok()) {
+      throw new Error(
+        `Real API login failed (${login.status()}): ${(await login.text()).slice(0, 500)}`,
+      );
+    }
+    const credentials = await login.json();
+    const token = credentials.access_token;
+    const refreshToken = credentials.refresh_token;
+    if (!token || !refreshToken) {
+      throw new Error("Real API login response is missing access_token or refresh_token");
+    }
+    const me = await request.get(`${REAL_API_BASE}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!me.ok()) {
+      throw new Error(`Real API /auth/me failed (${me.status()}): ${(await me.text()).slice(0, 500)}`);
+    }
+    const user = await me.json();
+    await page.addInitScript((session) => {
+      localStorage.setItem("alphashri_token", session.token);
+      localStorage.setItem("alphashri_refresh_token", session.refreshToken);
+      localStorage.setItem("alphashri_user", JSON.stringify(session.user));
+    }, { token, refreshToken, user });
   });
 
   for (const viewport of VIEWPORTS) {
-    test(`captures ${viewport.width}x${viewport.height} overview and the three section boards`, async ({
+    test(`captures real-API ${viewport.width}x${viewport.height} overview and section boards`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
-      for (const state of EVIDENCE_STATES) {
+      await page.goto("/sector", { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("sector-analysis-view")).toBeVisible({ timeout: 30000 });
+      for (const state of REAL_STATES) {
         await page.locator("#sector-page").evaluate((node) => {
           node.scrollTop = 0;
         });
-        if (state.section === "overview") {
+        const variantUrl = REAL_VARIANT_URL[state.id];
+        if (variantUrl) {
+          await gotoPath(page, variantUrl);
+          if (state.section !== "overview") {
+            const nav = page.getByTestId(`sector-nav-${state.section}`);
+            await nav.click();
+            await expect(nav).toHaveAttribute("aria-current", "location");
+            await expect(page.getByTestId(`sector-section-${state.section}`)).toBeInViewport();
+          }
+          switch (state.id) {
+            case "overview-table":
+              await expect(
+                page
+                  .getByTestId("sector-dashboard-view-toggle")
+                  .getByRole("button", { name: "Table", exact: true }),
+              ).toHaveAttribute("aria-pressed", "true");
+              await expect(page.getByTestId("sector-table-container")).toBeVisible({
+                timeout: 30000,
+              });
+              break;
+            case "rotation-themes-empty":
+              await expect(
+                page.getByTestId("rotation-kind").getByRole("button", { name: "Themes" }),
+              ).toHaveAttribute("aria-pressed", "true");
+              await expect(
+                page.getByTestId("rotation-period").getByRole("button", { name: "3M" }),
+              ).toHaveAttribute("aria-pressed", "true");
+              await expect(page.getByTestId("rotation-empty")).toBeVisible({ timeout: 30000 });
+              await expect(page.getByTestId("rotation-empty")).toContainText(
+                "No theme groups with at least 3 members.",
+              );
+              break;
+            case "history-3y":
+              await expect(page.getByTestId("sector-history-years").locator("select")).toHaveValue(
+                "3",
+              );
+              break;
+            case "history-lab":
+              await expect(
+                page
+                  .getByTestId("sector-history-view-toggle")
+                  .getByRole("button", { name: "Rotation Lab" }),
+              ).toHaveAttribute("aria-pressed", "true");
+              await expect(page.getByTestId("sector-history-lab")).toBeVisible({ timeout: 30000 });
+              break;
+          }
+        } else if (state.section === "overview") {
           await expect(page.getByTestId("sector-nav-overview")).toHaveAttribute(
             "aria-current",
             "location",
@@ -698,20 +1322,27 @@ test.describe.serial("Sector single-page evidence", () => {
             "aria-current",
             "location",
           );
-          await expect(page.getByTestId(state.ready)).toBeVisible({ timeout: 20000 });
+          await expect(page.getByTestId(state.ready)).toBeVisible({ timeout: 30000 });
         }
 
-        // Reject an evidence frame whose panel body never mounted.
         if (state.section === "overview") {
           await expect(page.getByTestId("sector-summary-strip")).toBeVisible();
-          await expect(page.getByTestId("sector-heatmap-view")).toBeVisible();
-          await expect(
-            page.getByTestId("sector-heatmap-chart").locator("canvas").first(),
-          ).toBeVisible({ timeout: 20000 });
-          await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
+          if (state.id === "overview-table") {
+            await expect(page.getByTestId("sector-table-container")).toBeVisible();
+          } else {
+            await expect(page.getByTestId("sector-heatmap-view")).toBeVisible();
+            await expect(
+              page.getByTestId("sector-heatmap-chart").locator("canvas").first(),
+            ).toBeVisible({ timeout: 30000 });
+            await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
+          }
         } else if (state.section === "rotation") {
-          await expect(page.getByTestId("rotation-grid")).toBeVisible();
-          await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
+          if (state.id === "rotation-themes-empty") {
+            await expect(page.getByTestId("rotation-empty")).toBeVisible();
+          } else {
+            await expect(page.getByTestId("rotation-grid")).toBeVisible();
+            await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
+          }
         } else if (state.section === "correlation") {
           const matrix = page
             .getByTestId("sector-correlation-heatmap")
@@ -723,17 +1354,17 @@ test.describe.serial("Sector single-page evidence", () => {
               .getByTestId("relative-strength-table")
               .locator('[data-testid^="correlation-rs-row-"]')
               .count(),
+            "Real API returned no relative-strength rows",
           ).toBeGreaterThan(0);
         } else {
           await expect(page.getByTestId("sector-history-error-details")).toHaveCount(0);
-          await expect(page.getByTestId("sector-history-overview")).toBeVisible();
+          if (state.id === "history-lab") {
+            await expect(page.getByTestId("sector-history-lab")).toBeVisible();
+          } else {
+            await expect(page.getByTestId("sector-history-overview")).toBeVisible();
+          }
         }
 
-        // The base section shots stay at the section top; the board/risk shots
-        // scroll their panel into view so the 390 frame grades the actual panel.
-        // At 1600 the board is already on screen, so scrollIntoViewIfNeeded is a
-        // no-op and the frame would byte-match the base section shot; align the
-        // panel to the top of its scroll parent instead.
         if (state.id === "rotation-board") {
           const board = page.getByTestId("rotation-board-panel");
           if (viewport.width === 1600) {
@@ -760,65 +1391,47 @@ test.describe.serial("Sector single-page evidence", () => {
             node.scrollTop = node.scrollHeight;
           });
           const riskPanel = page.getByTestId("sector-history-risk-panel");
-          await riskPanel.evaluate((node) =>
-            node.scrollIntoView({ block: "end", inline: "nearest" }),
+          // Real data has more rows than fit on a 390px screen: align the top of
+          // the panel on narrow viewports so the first graded row is on screen.
+          await riskPanel.evaluate(
+            (node, align) => node.scrollIntoView({ block: align, inline: "nearest" }),
+            viewport.width === 1600 ? "end" : "start",
           );
           await expect(riskPanel).toBeInViewport();
-
           const riskRows = riskPanel.locator('[data-testid^="sector-history-risk-row-"]');
           await expect(riskRows.first()).toBeVisible();
           const riskRowCount = await riskRows.count();
-          expect(riskRowCount).toBeGreaterThan(0);
-          for (let index = 0; index < riskRowCount; index++) {
-            await expect(riskRows.nth(index)).toBeInViewport({ ratio: 1 });
-          }
+          expect(riskRowCount, "Real API returned no history risk rows").toBeGreaterThan(0);
+          await expect(riskRows.first()).toBeInViewport({ ratio: 1 });
         }
 
-        await page.waitForLoadState("networkidle");
-        await page.screenshot({
-          path: path.join(EVIDENCE_DIR, `${state.id}-${viewport.width}.png`),
-          animations: "disabled",
-        });
+        if (state.id === "correlation-us-1y") {
+          await page.getByTestId("sector-correlation-scroll").evaluate((node) => {
+            node.scrollTop = 0;
+          });
+          await selectCorrelationUsOneYear(page);
+          await expect(page.getByTestId("sector-correlation-header")).toBeVisible();
+          const matrix = page
+            .getByTestId("sector-correlation-heatmap")
+            .getByTestId("correlation-matrix-board");
+          await expect(matrix).toBeVisible();
+          await expect(matrix.locator('[data-diagonal="true"]').first()).toBeVisible();
+        }
+
+        await frame(page, REAL_EVIDENCE_DIR, state.id, viewport.width);
       }
     });
   }
 
-  test("writes the manifest for the fourteen captured frames", async () => {
-    const head = execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-    }).trim();
-    const sha256 = Object.fromEntries(
-      VIEWPORTS.flatMap((viewport) =>
-        EVIDENCE_STATES.map((state) => {
-          const name = `${state.id}-${viewport.width}.png`;
-          const digest = createHash("sha256")
-            .update(readFileSync(path.join(EVIDENCE_DIR, name)))
-            .digest("hex");
-          return [name, digest] as const;
-        }),
-      ),
+  test("writes the real-API manifest for twenty-four captured frames", async () => {
+    const { sha256, states } = writeEvidenceManifest(
+      REAL_EVIDENCE_DIR,
+      "sector-single-page-real",
+      REAL_STATES,
+      false,
     );
-    const states = EVIDENCE_STATES.map((state) => ({
-      id: `${state.id}-loaded`,
-      files: Object.fromEntries(VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`])),
-      covers: state.covers,
-    }));
-    writeFileSync(
-      path.join(EVIDENCE_DIR, "manifest.json"),
-      `${JSON.stringify(
-        {
-          feature: "sector-single-page",
-          route: "/sector",
-          head,
-          viewports: VIEWPORTS.map((viewport) => viewport.width),
-          sha256,
-          states,
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    expect(Object.keys(sha256)).toHaveLength(14);
+    expect(states).toHaveLength(12);
+    expect(Object.keys(sha256)).toHaveLength(24);
+    for (const state of states) expect(state.mock).toBe(false);
   });
 });
