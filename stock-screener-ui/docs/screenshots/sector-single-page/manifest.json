@@ -1,20 +1,26 @@
 {
   "feature": "sector-single-page",
   "route": "/sector",
-  "head": "bafeaac6e4126a9f76a364aed650e62efb5d427f",
+  "head": "f9feac983ac3e237ae26c22d6130ad9564d342bb",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "overview-1600.png": "5474f84ffef3e1f72f37638fb0e4529f40efc0ad814a8a55c9ea6a2c7a369bdc",
-    "rotation-1600.png": "90f1f84c1fd9ebae11f11f8fb4d5b2100dc0632a2cfcb092e93866322ffd5d58",
-    "correlation-1600.png": "fdaee9725bd94297381c8052cb514680da794941a004baa934e42c4310fe0ce1",
-    "history-1600.png": "bdb6971470ab253056bc074c0620d45641cbf4469ee64b97b36763f8fb605787",
-    "overview-390.png": "bb8214e248ebd0d7c9f9ffbfc0341f0347c6e80a61a56e3d70ac060194ab48b4",
-    "rotation-390.png": "f265b0a17d6bd6ee3fed49f5f5b57645e375846c632afe8cb9b080f303acdd99",
-    "correlation-390.png": "8c56aa4954086dd64cc770d24353924a965b9ce378e95abf77649d57e9dc911d",
-    "history-390.png": "77d0c6a6d70f936ee51983f28d96828e29280371a40a5b37b1953139665cbfff"
+    "overview-1600.png": "302d64243d2c7ab76c340ffe29b2447fbe5c2bbec15e36ab5652e8948a19c723",
+    "rotation-1600.png": "6f4499dea5a39dad6adb33c3ab7ff04fe447c6cdeffcbad690b3d9908b9cfa62",
+    "rotation-board-1600.png": "d0e2573bb948655a4b21cd6da741283ab825eb7a7b0a14a1a68ed2579f56f809",
+    "correlation-1600.png": "b1414f003dc6d7b821c3df46b09294c723678af57e013f8c5123ea805c2e9145",
+    "correlation-rs-1600.png": "6dc381189a6e1a4727bcf275db886c6f820984c8cb82d862992b4f92def02dd1",
+    "history-1600.png": "456441910bdf90293b763602a50b39e457f4a487c9a173231a95cc579a0cbe92",
+    "history-risk-1600.png": "cc44e15c9e159e1e60fb5cc09c46da64df7d6b8702d641233ac5c94d43f01ced",
+    "overview-390.png": "dd8b945b004a0e292ebab6c08dc005a09f59ae39651de41979d488760d9a287b",
+    "rotation-390.png": "f1d50ab2bf521e1fdaecbf4a5a2910a9e46eef0d24f223ca9188b035cc2b9366",
+    "rotation-board-390.png": "a684a84c738da91a29055138b6cf6b0939cb18a98409bc79bb460975e8d2e5a6",
+    "correlation-390.png": "6f773b714394a7bbb1d3033c2eac25d0dd44fe643620d4f09f753e9c7bfee28d",
+    "correlation-rs-390.png": "e04636aaa25f25d5e05638d0bedf7d5a5c41e763cd4630430e34e1f5363caf0d",
+    "history-390.png": "d051c15818a8f59e9f364d760f48f1875c66d926c113a4c7ec8de49849450167",
+    "history-risk-390.png": "4e742b5ff0a5e30326903cbec51768ca068198160257719d3f6ab387c6bf6bf0"
   },
   "states": [
     {
@@ -23,7 +29,7 @@
         "390": "overview-390.png",
         "1600": "overview-1600.png"
       },
-      "covers": "Overview at the top of /sector: summary strip, MOVE table and alerts."
+      "covers": "Overview at the top of /sector: summary strip, full-width sector heatmap and the alerts/movers column."
     },
     {
       "id": "rotation-loaded",
@@ -34,6 +40,14 @@
       "covers": "Rotation section after anchor navigation: regime, board and matrix."
     },
     {
+      "id": "rotation-board-loaded",
+      "files": {
+        "390": "rotation-board-390.png",
+        "1600": "rotation-board-1600.png"
+      },
+      "covers": "Rotation board after scrolling it into view: every RRG quadrant and the sorted group rows."
+    },
+    {
       "id": "correlation-loaded",
       "files": {
         "390": "correlation-390.png",
@@ -42,12 +56,28 @@
       "covers": "Correlation section after anchor navigation: heatmap and relative strength."
     },
     {
+      "id": "correlation-rs-loaded",
+      "files": {
+        "390": "correlation-rs-390.png",
+        "1600": "correlation-rs-1600.png"
+      },
+      "covers": "Relative Strength Rankings after scrolling the board into view: rank, 5D/1M/3M RS and beta."
+    },
+    {
       "id": "history-loaded",
       "files": {
         "390": "history-390.png",
         "1600": "history-1600.png"
       },
       "covers": "History section after anchor navigation: lazy chunk mounted with overview data."
+    },
+    {
+      "id": "history-risk-loaded",
+      "files": {
+        "390": "history-risk-390.png",
+        "1600": "history-risk-1600.png"
+      },
+      "covers": "History risk panel after scrolling it into view: max/current drawdown, recovery, Sharpe and volatility."
     }
   ]
 }
