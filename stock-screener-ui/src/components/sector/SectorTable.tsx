@@ -6,7 +6,7 @@ import { TanStackTable } from "../common/TanStackTable";
 import { SymbolLink } from "../common/SymbolLink";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { getPnLTextColor } from "../../utils/ui-helpers";
-import { formatSectorPercentage } from "./sectorUtils";
+import { formatSectorPercentage, normalizePercentText } from "./sectorUtils";
 import { POSITIVE, NEGATIVE, TEXT_MUTED } from "@/ui/palette";
 
 interface SectorTableProps {
@@ -79,7 +79,7 @@ function TopMoversCell(props: { text: string; onOpen?: (symbol: string) => void 
         <For each={parts()}>
           {(part) => {
             const symbol = part[1];
-            const raw = part[2];
+            const raw = normalizePercentText(part[2]);
             return (
               <Text span className="text-ui-micro font-mono tabular-nums">
                 {link(symbol)}

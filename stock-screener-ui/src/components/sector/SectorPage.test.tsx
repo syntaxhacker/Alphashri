@@ -604,14 +604,25 @@ describe("SectorPage", () => {
     expect(screen.getByTestId("sector-nav-overview")).toHaveAttribute("aria-current", "location");
   });
 
-  it("deep-links a history hash and force-mounts the lazy chunk", () => {
+  it("deep-links a history hash, mounts the lazy chunk and scrolls it into view", async () => {
     window.history.replaceState({}, "", "/sector#history");
     mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
     render(() => <SectorPage />);
 
-    expect(screen.getByTestId("sector-history-tab")).toBeInTheDocument();
+    const target = screen.getByTestId("sector-section-history");
+
+    expect(await screen.findByTestId("sector-history-tab")).toBeInTheDocument();
     expect(screen.getByText("SectorHistoryTab india")).toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByTestId("sector-section-history"));
+    expect(document.activeElement).toBe(target);
+    expect(screen.getByTestId("sector-nav-history")).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+    // The section is actually scrolled, not merely focused in the DOM.
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({
+      behavior: "auto",
+      block: "start",
+    });
   });
 
   it("makes the focusable region the sole horizontal scroller with a sideways cue", async () => {

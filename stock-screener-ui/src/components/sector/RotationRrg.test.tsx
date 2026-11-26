@@ -6,6 +6,7 @@ import { UIProvider } from "@/ui";
 import type { RotationRow } from "../../types/rotation";
 import {
   RRG_COMPACT_FALLBACK,
+  RRG_DESKTOP_FALLBACK,
   RRG_LABEL_HEIGHT,
   RotationRrg,
   layoutRrgLabels,
@@ -204,6 +205,26 @@ describe("RotationRrg quadrant labels", () => {
     } finally {
       restore();
     }
+  });
+
+  test("clamps edge dots fully inside the plot at 100/100", () => {
+    renderRrg([
+      row({ id: "edge", name: "Edge Group", rs_pct: 100, mom_pct: 100, quadrant: "leading" }),
+    ]);
+    const chart = screen.getByTestId("rotation-rrg-chart");
+    const width = Number(chart.dataset.plotWidth);
+    const height = Number(chart.dataset.plotHeight);
+    expect(width).toBe(RRG_DESKTOP_FALLBACK.w);
+    expect(height).toBe(RRG_DESKTOP_FALLBACK.h);
+    const anchor = screen.getByTestId("rotation-rrg-dot-anchor-edge");
+    const dot = screen.getByTestId("rotation-rrg-dot-edge");
+    const radius = Number.parseFloat(dot.style.width) / 2;
+    const cx = Number.parseFloat(anchor.style.left);
+    const cy = Number.parseFloat(anchor.style.top);
+    expect(cx - radius).toBeGreaterThanOrEqual(0);
+    expect(cx + radius).toBeLessThanOrEqual(width);
+    expect(cy - radius).toBeGreaterThanOrEqual(0);
+    expect(cy + radius).toBeLessThanOrEqual(height);
   });
 
   test("moves a label out of a reserved quadrant caption box", () => {

@@ -91,6 +91,18 @@ describe("SectorTable rendering", () => {
     expect(screen.getByText("Neutral")).toBeInTheDocument();
   });
 
+  it("normalizes a backend-supplied -0.0% top mover", () => {
+    render(() => (
+      <SectorTable
+        sectors={[{ ...mockSectors[0], top_movers: "TCS(-0.0%) INFY(+1.2%)" }]}
+      />
+    ));
+    expect(screen.getByTestId("sector-top-mover-TCS")).toBeInTheDocument();
+    expect(screen.queryByText("(-0.0%)")).not.toBeInTheDocument();
+    expect(screen.getByText("(0.0%)")).toBeInTheDocument();
+    expect(screen.getByText("(+1.2%)")).toBeInTheDocument();
+  });
+
   it("renders each top mover as a focusable symbol button", () => {
     render(() => <SectorTable sectors={mockSectors} />);
     expect(screen.getByTestId("sector-top-mover-TCS").tagName).toBe("BUTTON");

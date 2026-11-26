@@ -120,12 +120,12 @@ const SECTOR_TILE_NAMES_COMPACT: Record<string, string> = {
   "Commercial Services": "Comm.",
   "Producer Manufacturing": "Mfg.",
   "Finance": "Finance",
-  "Health Technology": "Health",
+  "Health Technology": "HealthTech",
+  "Health Services": "HealthSvcs",
   "Industrial Services": "Indust.",
   "Utilities": "Util.",
   "Distribution Services": "Distrib.",
   "Electronic Technology": "Elec.",
-  "Health Services": "Health",
   "Consumer Durables": "Dur.",
   "Communications": "Comms",
   "Consumer Non-Durables": "NonDur",
@@ -138,6 +138,30 @@ const SECTOR_TILE_NAMES_COMPACT: Record<string, string> = {
 
 export function sectorTileName(name: string, compact: boolean): string {
   return (compact ? SECTOR_TILE_NAMES_COMPACT : SECTOR_TILE_NAMES)[name] ?? name;
+}
+
+/** Approximate advance of the 12px UI sans used by treemap labels. */
+const TREEMAP_CHAR_PX = 7.6;
+const TREEMAP_LABEL_PAD = 14;
+const TREEMAP_LABEL_MIN_HEIGHT = 30;
+
+/**
+ * The treemap gives the label exactly the tile's content box. Two lines need
+ * that box to be both wide enough for the longer line and tall enough for the
+ * two 13px rows. Technology/Utilities tiles can be ~37px wide on a phone while
+ * still being tall, which is how "Te..." / "Util. / 0...." survived a
+ * stock-count-only gate. Decide from the real tile rect instead.
+ */
+export function treemapLabelFits(
+  displayName: string,
+  changeLabel: string,
+  width: number,
+  height: number,
+): boolean {
+  if (!displayName || width <= 0 || height <= 0) return false;
+  const longest = Math.max(displayName.length, changeLabel.length);
+  return width >= longest * TREEMAP_CHAR_PX + TREEMAP_LABEL_PAD &&
+    height >= TREEMAP_LABEL_MIN_HEIGHT;
 }
 
 function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compact = false) {
@@ -168,6 +192,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
       avg_rsi: s.avg_rsi,
       avg_adx: s.avg_adx,
       top_movers: s.top_movers,
+      labelBaseShow: showLabel(s),
       label: {
         color: sectorTileTextColor(color),
         show: showLabel(s),
@@ -265,6 +290,73 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
   };
 }
 
+interface TreemapNodeLike {
+  getModel?: () => { get?: (key: string) => unknown } | undefined;
+  getLayout?: () => { width?: number; height?: number } | undefined;
+}
+
+interface SectorTreemapDatum {
+  name?: string;
+  displayName?: string;
+  avg_change?: number;
+  labelBaseShow?: boolean;
+  label?: { show?: boolean; color?: string; lineHeight?: number };
+}
+
+function treemapRects(chart: unknown): Map<string, { width: number; height: number }> {
+  const rects = new Map<string, { width: number; height: number }>();
+  try {
+    const model = (chart as { getModel?: () => { getSeriesByIndex?: (index: number) => { getData?: () => { tree?: { root?: { children?: TreemapNodeLike[] } } } } } }).getModel?.();
+    const nodes = model?.getSeriesByIndex?.(0)?.getData?.()?.tree?.root?.children ?? [];
+    for (const node of nodes) {
+      const name = node.getModel?.()?.get?.("name");
+      const layout = node.getLayout?.();
+      if (typeof name !== "string" || !layout) continue;
+      if (typeof layout.width === "number" && typeof layout.height === "number") {
+        rects.set(name, { width: layout.width, height: layout.height });
+      }
+    }
+  } catch {
+    // A test double or an ECharts upgrade can omit the layout model; the
+    // conservative count gate remains a safe fallback.
+  }
+  return rects;
+}
+
+/**
+ * ECharts sizes a treemap label to its tile's content box and then truncates
+ * with an ellipsis. Re-check the real rects after layout and suppress labels
+ * that cannot carry both lines; the legend names every sector anyway.
+ */
+export function fitTreemapLabelVisibility(chart: unknown, option: unknown): boolean {
+  const series = (option as { series?: Array<{ type?: string; data?: SectorTreemapDatum[] }> })
+    .series?.[0];
+  if (!series || series.type !== "treemap" || !Array.isArray(series.data)) return false;
+  const rects = treemapRects(chart);
+  if (rects.size === 0) return false;
+  let changed = false;
+  for (const item of series.data) {
+    const rect = item.name ? rects.get(item.name) : undefined;
+    if (!rect) continue;
+    const changeLabel =
+      item.avg_change != null ? formatPercentage(item.avg_change, 2, false) : "";
+    const show =
+      Boolean(item.labelBaseShow) &&
+      treemapLabelFits(String(item.displayName ?? item.name ?? ""), changeLabel, rect.width, rect.height);
+    if (item.label?.show !== show) {
+      item.label = { ...item.label, show };
+      changed = true;
+    }
+  }
+  if (changed) {
+    (chart as { setOption?: (option: unknown, opts?: unknown) => void }).setOption?.(
+      { series: [{ data: series.data }] },
+      { lazyUpdate: false },
+    );
+  }
+  return changed;
+}
+
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const { isDark } = useColorScheme();
   const compact = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
@@ -315,6 +407,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
 
   let chartEl: HTMLDivElement | undefined;
   let chart: ECharts.ECharts | undefined;
+  let appliedOption: ReturnType<typeof option> | undefined;
   let disposed = false;
 
   const option = createMemo(() =>
@@ -365,6 +458,19 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
     }
     chart.setOption(next as Record<string, unknown>, true);
     chart.resize();
+    appliedOption = next;
+    // Treemap nodes receive their final rects during the render step, not in
+    // the setOption call itself. Measure on the next frame, then hide labels
+    // that cannot carry their two lines.
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!disposed && chart && appliedOption) {
+          fitTreemapLabelVisibility(chart, appliedOption);
+        }
+      });
+    } else {
+      fitTreemapLabelVisibility(chart, next);
+    }
   }
 
   createEffect(() => {
@@ -372,7 +478,16 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   });
 
   createEffect(() => {
-    const handleResize = () => chart?.resize();
+    const handleResize = () => {
+      chart?.resize();
+      if (chart && appliedOption && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (!disposed && chart && appliedOption) {
+            fitTreemapLabelVisibility(chart, appliedOption);
+          }
+        });
+      }
+    };
     window.addEventListener("resize", handleResize);
     onCleanup(() => window.removeEventListener("resize", handleResize));
   });
