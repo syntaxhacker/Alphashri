@@ -30,7 +30,7 @@ afterEach(() => cleanup());
 describe("shortSectorLabel", () => {
   test("strips a shared NIFTY prefix and caps headers without rotating them", () => {
     expect(NAMES.map((name) => shortSectorLabel(name, NAMES))).toEqual([
-      "50",
+      "N50",
       "BANK",
       "IT",
       "FIN_S…",
@@ -44,7 +44,7 @@ describe("shortSectorLabel", () => {
     const model = buildMatrixModel([[1], []], ["NIFTY 50", "SPY"]);
     expect(model.cells[0]?.[0]).toMatchObject({ value: 1, diagonal: true });
     expect(model.cells[1]?.[1]?.value).toBeNull();
-    expect(model.labels).toEqual(["NIFTY…", "SPY"]);
+    expect(model.labels).toEqual(["N50", "SPY"]);
   });
 });
 
@@ -61,6 +61,9 @@ describe("CorrelationMatrixBoard", () => {
       expect(within(header).getByText(shortSectorLabel(full, NAMES))).toBeInTheDocument();
     }
     expect(board.className).not.toContain("rotate");
+    const baseHeader = screen.getByTestId("correlation-matrix-header-0");
+    expect(baseHeader).toHaveTextContent("N50");
+    expect(baseHeader).not.toHaveTextContent(/^50$/);
   });
 
   test("is a CSS grid, not a table or an ECharts canvas", () => {
@@ -133,8 +136,16 @@ describe("CorrelationMatrixBoard", () => {
     expect(scroll).toHaveAttribute("tabindex", "0");
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("w-max");
     expect(screen.getByTestId("correlation-matrix-grid")).toHaveClass("min-w-full");
-    expect(screen.getByTestId("correlation-matrix-row-0")).toHaveClass("sticky");
-    expect(screen.getByTestId("correlation-matrix-row-0")).toHaveClass("left-0");
+    expect(screen.getByTestId("correlation-matrix-grid").style.gridTemplateColumns).toContain(
+      "128px",
+    );
+    const row = screen.getByTestId("correlation-matrix-row-0");
+    expect(row).toHaveClass("sticky");
+    expect(row).toHaveClass("left-0");
+    expect(row).toHaveClass("text-ellipsis");
+    expect(row).toHaveTextContent(NAMES[0]);
+    expect(row).toHaveAttribute("title", NAMES[0]);
+    expect(row).toHaveAttribute("aria-label", NAMES[0]);
     expect(screen.getByTestId("correlation-matrix-corner")).toHaveClass("sticky");
   });
 });
