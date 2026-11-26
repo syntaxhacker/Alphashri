@@ -106,6 +106,33 @@ const energyRow: RotationRow = {
 
 const rows = [row, financialsRow, energyRow];
 
+const flatRow: RotationRow = {
+  ...row,
+  id: "sector:flat",
+  name: "Flat",
+  category: "Flat",
+  returns: {
+    "1D": 0,
+    "1W": 0,
+    "1M": 0,
+    "3M": 0,
+    "6M": 0,
+    YTD: 0,
+    "1Y": 0,
+  },
+  rs_1m: 0,
+  rs_1w: 0,
+  rs_pct: 50,
+  mom_pct: 50,
+  rank: 1,
+  rank_delta: 0,
+  breadth: 50,
+  rel_volume: 1,
+  quadrant: "leading",
+  status: "neutral",
+  top_movers: [],
+};
+
 function response(overrides: Partial<RotationOverviewResponse> = {}): RotationOverviewResponse {
   return {
     market: "india",
@@ -240,6 +267,27 @@ describe("RotationTab", () => {
     const board = screen.getByTestId("rotation-board");
     expect(board).toHaveClass("min-w-0");
     expect(board).toHaveClass("overflow-hidden");
+  });
+
+  test("detail period returns carry units and render zero neutrally", async () => {
+    mockFetchRotationOverview.mockResolvedValue(response({ rows: [flatRow] }));
+    renderTab();
+    await screen.findByTestId("rotation-detail");
+
+    const detail = screen.getByTestId("rotation-detail");
+    expect(detail).toHaveTextContent("0.00%");
+    expect(detail).not.toHaveTextContent("+0.00%");
+    expect(detail).not.toHaveTextContent("+0.0%");
+
+    for (const period of ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"]) {
+      const value = screen.getByTestId(`rotation-detail-return-${period}`);
+      expect(value).toHaveTextContent("0.0%");
+      expect(value).toHaveAttribute("data-zero", "true");
+      expect(screen.getByTestId(`rotation-detail-bar-${period}`)).toHaveAttribute(
+        "data-zero",
+        "true",
+      );
+    }
   });
 
   test("kind switch refetches themes and keeps the detail panel populated", async () => {

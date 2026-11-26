@@ -160,6 +160,47 @@ describe("RotationBoard", () => {
 
     const flat = screen.getByTestId("rotation-board-bar-flat");
     expect(flat).toHaveAttribute("data-width", "0");
+    expect(flat).toHaveAttribute("data-zero", "true");
+  });
+
+  test("renders zero returns with no plus and neutral ink/bar", () => {
+    const flat = makeRow(
+      "flat",
+      "Flat",
+      { "1D": 0, "1W": 0, "1M": 0 },
+      { rs_1m: 0, rank_delta: 0, breadth: 50 },
+    );
+    renderBoard([flat], "1M");
+
+    const value = screen.getByTestId("rotation-board-value-flat");
+    expect(value).toHaveTextContent("0.0%");
+    expect(value).not.toHaveTextContent("+0.0%");
+    expect(value).not.toHaveClass("text-fin-positive");
+    expect(value).toHaveClass("text-fin-text-muted");
+
+    const row = screen.getByTestId("rotation-row-flat");
+    expect(within(row).getAllByText("0.0%")).toHaveLength(4);
+
+    const bar = screen.getByTestId("rotation-board-bar-flat");
+    expect(bar).toHaveAttribute("data-zero", "true");
+    expect(bar).toHaveAttribute("data-width", "0");
+    // Only the centre line remains — no green fill for a flat return.
+    expect(bar.querySelectorAll("span")).toHaveLength(1);
+  });
+
+  test("keeps six rows compact and exposes a thin scroll affordance", () => {
+    const rows = Array.from({ length: 8 }, (_, index) =>
+      makeRow(`r${index}`, `Row ${index}`, { "1M": 8 - index }),
+    );
+    renderBoard(rows, "1M");
+
+    const scroller = screen.getByTestId("rotation-board-scroller");
+    expect(scroller).toHaveClass("overflow-y-auto");
+    expect(scroller.getAttribute("style") ?? "").toContain("scrollbar-width:thin");
+
+    const first = screen.getByTestId("rotation-row-r0");
+    expect(first).toHaveClass("py-[3px]");
+    expect(first).toHaveClass("gap-y-[2px]");
   });
 
   test("click selects the group id exactly once", () => {

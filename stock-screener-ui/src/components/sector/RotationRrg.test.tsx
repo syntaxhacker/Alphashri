@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { RotationRow } from "../../types/rotation";
-import { RotationRrg } from "./RotationRrg";
+import { RotationRrg, labelEdgeStyle } from "./RotationRrg";
 
 const returns = {
   "1D": 1,
@@ -40,22 +40,39 @@ function row(overrides: Partial<RotationRow>): RotationRow {
   };
 }
 
+function renderRrg(rows: RotationRow[], selectedId: string | null = null) {
+  return render(() => (
+    <UIProvider>
+      <RotationRrg rows={rows} selectedId={selectedId} onSelect={() => {}} />
+    </UIProvider>
+  ));
+}
+
+function stubCompactMatchMedia(): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("max-width: 640px"),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = original;
+  };
+}
+
 afterEach(() => cleanup());
 
 describe("RotationRrg quadrant labels", () => {
   test("keeps quadrant labels by the crosshair and clear of the month axis", () => {
-    render(() => (
-      <UIProvider>
-        <RotationRrg
-          rows={[
-            row({ id: "leading", name: "Lead", rs_pct: 70, mom_pct: 70, quadrant: "leading" }),
-            row({ id: "lagging", name: "Lag", rs_pct: 30, mom_pct: 30, quadrant: "lagging" }),
-          ]}
-          selectedId={null}
-          onSelect={() => {}}
-        />
-      </UIProvider>
-    ));
+    renderRrg([
+      row({ id: "leading", name: "Lead", rs_pct: 70, mom_pct: 70, quadrant: "leading" }),
+      row({ id: "lagging", name: "Lag", rs_pct: 30, mom_pct: 30, quadrant: "lagging" }),
+    ]);
 
     const leading = screen.getAllByText("LEADING").find((node) => node.style.bottom === "4px")!;
     const lagging = screen.getAllByText("LAGGING").find((node) => node.style.top === "4px")!;
@@ -68,19 +85,11 @@ describe("RotationRrg quadrant labels", () => {
   });
 
   test("renders a compact legend naming every plotted sector", () => {
-    render(() => (
-      <UIProvider>
-        <RotationRrg
-          rows={[
-            row({ id: "technology", name: "Technology", quadrant: "leading" }),
-            row({ id: "financials", name: "Financials", quadrant: "improving" }),
-            row({ id: "energy", name: "Energy", quadrant: "lagging" }),
-          ]}
-          selectedId={null}
-          onSelect={() => {}}
-        />
-      </UIProvider>
-    ));
+    renderRrg([
+      row({ id: "technology", name: "Technology", quadrant: "leading" }),
+      row({ id: "financials", name: "Financials", quadrant: "improving" }),
+      row({ id: "energy", name: "Energy", quadrant: "lagging" }),
+    ]);
 
     const legend = screen.getByTestId("rotation-rrg-legend");
     expect(legend).toHaveClass("sm:hidden");
@@ -90,19 +99,11 @@ describe("RotationRrg quadrant labels", () => {
     expect(legend).toHaveTextContent("Energy");
   });
 
-  test("fits the chart and inward edge labels inside a 390 panel", () => {
-    render(() => (
-      <UIProvider>
-        <RotationRrg
-          rows={[
-            row({ id: "lead", name: "Lead", rs_pct: 60, mom_pct: 70, quadrant: "leading" }),
-            row({ id: "lag", name: "Lag", rs_pct: 26, mom_pct: 30, quadrant: "lagging" }),
-          ]}
-          selectedId={null}
-          onSelect={() => {}}
-        />
-      </UIProvider>
-    ));
+  test("fits the chart, axis title and y ticks in separate gutters at 390", () => {
+    renderRrg([
+      row({ id: "lead", name: "Lead", rs_pct: 60, mom_pct: 70, quadrant: "leading" }),
+      row({ id: "lag", name: "Lag", rs_pct: 26, mom_pct: 30, quadrant: "lagging" }),
+    ]);
 
     const root = screen.getByTestId("rotation-rrg");
     expect(root).toHaveClass("w-full");
@@ -111,9 +112,14 @@ describe("RotationRrg quadrant labels", () => {
     expect(root).toHaveClass("overflow-hidden");
 
     const plot = screen.getByTestId("rotation-rrg-plot");
-    expect(plot).toHaveClass("grid-cols-[16px_minmax(0,1fr)]");
+    expect(plot).toHaveClass("grid-cols-[16px_28px_minmax(0,1fr)]");
     expect(plot).toHaveClass("min-w-0");
     expect(plot).toHaveClass("overflow-hidden");
+
+    const title = screen.getByTestId("rotation-rrg-axis-title");
+    expect(title).toHaveTextContent("Momentum");
+    expect(title.style.writingMode).toBe("vertical-rl");
+    expect(title.style.transform).toBe("rotate(180deg)");
 
     const chart = screen.getByTestId("rotation-rrg-chart");
     expect(chart).toHaveClass("w-full");
@@ -129,42 +135,56 @@ describe("RotationRrg quadrant labels", () => {
       right: "10px",
       bottom: "6px",
     });
-    expect(screen.getByTestId("rotation-rrg-y-tick-hi")).toHaveStyle({
-      right: "10px",
-      top: "8px",
-    });
-    expect(screen.getByTestId("rotation-rrg-y-tick-lo")).toHaveStyle({
-      right: "10px",
-      bottom: "8px",
-    });
+
+    const yAxis = screen.getByTestId("rotation-rrg-y-axis");
+    const yHi = screen.getByTestId("rotation-rrg-y-tick-hi");
+    const yLo = screen.getByTestId("rotation-rrg-y-tick-lo");
+    expect(yAxis.contains(yHi)).toBe(true);
+    expect(yAxis.contains(yLo)).toBe(true);
+    expect(chart.contains(yHi)).toBe(false);
+    expect(chart.contains(yLo)).toBe(false);
+    expect(yHi).toHaveStyle({ right: "4px", top: "6px" });
+    expect(yHi.style.bottom).toBe("auto");
+    expect(yLo).toHaveStyle({ right: "4px", bottom: "6px" });
+    expect(yLo.style.top).toBe("auto");
   });
 
-  test("keeps the 78/75 ticks and quadrant labels clear at 390", () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: query.includes("max-width: 640px"),
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
+  test("keeps x-hi 78 and y-lo 13 in disjoint tick boxes at 390 and 1600", () => {
+    // x domain [50, 74.5] rounds hi to 78; y domain [18, 51] rounds lo to 13 —
+    // the pair that overprinted when both axes shared the bottom-right corner.
+    for (const width of [390, 1600]) {
+      renderRrg([
+        row({ id: `lead-${width}`, name: "Lead", rs_pct: 74.5, mom_pct: 51, quadrant: "leading" }),
+        row({ id: `lag-${width}`, name: "Lag", rs_pct: 50, mom_pct: 18, quadrant: "lagging" }),
+      ]);
 
+      const xHi = screen.getByTestId("rotation-rrg-x-tick-hi");
+      const yLo = screen.getByTestId("rotation-rrg-y-tick-lo");
+      expect(xHi).toHaveTextContent("78");
+      expect(yLo).toHaveTextContent("13");
+      expect(xHi).toHaveStyle({ right: "10px", bottom: "6px" });
+
+      const chart = screen.getByTestId("rotation-rrg-chart");
+      const yAxis = screen.getByTestId("rotation-rrg-y-axis");
+      // The gutter is the plot's second track and the chart its third; a box in
+      // column 2 ends before column 3 starts, so their boxes cannot intersect.
+      expect(yAxis.nextElementSibling).toBe(chart);
+      expect(chart.contains(xHi)).toBe(true);
+      expect(yAxis.contains(yLo)).toBe(true);
+      expect(chart.contains(yLo)).toBe(false);
+      expect(yAxis.contains(xHi)).toBe(false);
+
+      cleanup();
+    }
+  });
+
+  test("keeps the 78/75 high ticks and quadrant labels clear at 390", () => {
+    const restore = stubCompactMatchMedia();
     try {
-      render(() => (
-        <UIProvider>
-          <RotationRrg
-            rows={[
-              row({ id: "lead", name: "Lead", rs_pct: 74.5, mom_pct: 71.8, quadrant: "leading" }),
-              row({ id: "lag", name: "Lag", rs_pct: 50, mom_pct: 50, quadrant: "lagging" }),
-            ]}
-            selectedId={null}
-            onSelect={() => {}}
-          />
-        </UIProvider>
-      ));
+      renderRrg([
+        row({ id: "lead", name: "Lead", rs_pct: 74.5, mom_pct: 71.8, quadrant: "leading" }),
+        row({ id: "lag", name: "Lag", rs_pct: 50, mom_pct: 50, quadrant: "lagging" }),
+      ]);
 
       const xHi = screen.getByTestId("rotation-rrg-x-tick-hi");
       expect(xHi).toHaveTextContent("78");
@@ -173,7 +193,7 @@ describe("RotationRrg quadrant labels", () => {
 
       const yHi = screen.getByTestId("rotation-rrg-y-tick-hi");
       expect(yHi).toHaveTextContent("75");
-      expect(yHi).toHaveStyle({ right: "10px", top: "8px" });
+      expect(yHi).toHaveStyle({ right: "4px", top: "6px" });
       expect(yHi.style.bottom).toBe("auto");
 
       const leading = screen.getAllByText("LEADING").find((node) => node.style.bottom === "4px")!;
@@ -186,27 +206,55 @@ describe("RotationRrg quadrant labels", () => {
       expect(improving).toHaveStyle({ left: "30px" });
       expect(lagging).toHaveStyle({ left: "30px" });
     } finally {
-      window.matchMedia = originalMatchMedia;
+      restore();
     }
   });
 
+  test("clamps top/bottom data labels inside the plot and uses opaque surfaces", () => {
+    renderRrg(
+      [
+        row({ id: "top", name: "Technology", rs_pct: 90, mom_pct: 96, quadrant: "leading" }),
+        row({ id: "bottom", name: "Materials", rs_pct: 10, mom_pct: 4, quadrant: "lagging" }),
+        row({ id: "right", name: "Energy", rs_pct: 99, mom_pct: 50, quadrant: "improving" }),
+      ],
+      "top",
+    );
+
+    const top = screen.getByTestId("rotation-rrg-label-top");
+    expect(top).toHaveAttribute("data-side", "below");
+    expect(top).toHaveAttribute("data-surface", "raised");
+    expect(top.style.bottom).toBe("auto");
+    expect(top.getAttribute("style") ?? "").toContain("background-color");
+    expect(top.getAttribute("style") ?? "").not.toContain("background.paper");
+
+    const bottom = screen.getByTestId("rotation-rrg-label-bottom");
+    expect(bottom).toHaveAttribute("data-side", "above");
+    expect(bottom).toHaveAttribute("data-surface", "panel");
+    expect(bottom.style.top).toBe("auto");
+
+    // happy-dom drops CSS min(); assert the clamp formula directly.
+    const belowEdge = labelEdgeStyle(96, 18, true);
+    expect(belowEdge.top).toContain("min(calc(");
+    expect(belowEdge.top).toContain("calc(100% - 22px)");
+    expect(belowEdge.bottom).toBe("auto");
+    const aboveEdge = labelEdgeStyle(4, 18, false);
+    expect(aboveEdge.bottom).toContain("min(calc(");
+    expect(aboveEdge.bottom).toContain("calc(100% - 22px)");
+    expect(aboveEdge.top).toBe("auto");
+
+    const right = screen.getByTestId("rotation-rrg-label-right");
+    expect(right).toHaveStyle({ transform: "translateX(-100%)" });
+  });
+
   test("wraps all four quadrant counts inside the panel at 390", () => {
-    render(() => (
-      <UIProvider>
-        <RotationRrg
-          rows={[
-            row({ id: "lead-1", name: "Lead 1", quadrant: "leading" }),
-            row({ id: "lead-2", name: "Lead 2", quadrant: "leading" }),
-            row({ id: "improve-1", name: "Improve 1", quadrant: "improving" }),
-            row({ id: "weaken-1", name: "Weaken 1", quadrant: "weakening" }),
-            row({ id: "lag-1", name: "Lag 1", quadrant: "lagging" }),
-            row({ id: "lag-2", name: "Lag 2", quadrant: "lagging" }),
-          ]}
-          selectedId={null}
-          onSelect={() => {}}
-        />
-      </UIProvider>
-    ));
+    renderRrg([
+      row({ id: "lead-1", name: "Lead 1", quadrant: "leading" }),
+      row({ id: "lead-2", name: "Lead 2", quadrant: "leading" }),
+      row({ id: "improve-1", name: "Improve 1", quadrant: "improving" }),
+      row({ id: "weaken-1", name: "Weaken 1", quadrant: "weakening" }),
+      row({ id: "lag-1", name: "Lag 1", quadrant: "lagging" }),
+      row({ id: "lag-2", name: "Lag 2", quadrant: "lagging" }),
+    ]);
 
     const footer = screen.getByTestId("rotation-rrg-footer");
     expect(footer).toHaveClass("flex-col");
@@ -247,13 +295,7 @@ describe("RotationRrg quadrant labels", () => {
       mom_pct: 50,
     });
 
-    expect(() =>
-      render(() => (
-        <UIProvider>
-          <RotationRrg rows={[broken]} selectedId={null} onSelect={() => {}} />
-        </UIProvider>
-      )),
-    ).not.toThrow();
+    expect(() => renderRrg([broken])).not.toThrow();
 
     const dot = screen.getByRole("button", { name: /Broken/ });
     expect(dot.style.backgroundColor).toMatch(/^rgba\(/);
