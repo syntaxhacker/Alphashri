@@ -123,13 +123,16 @@ export function RotationRrg(props: RotationRrgProps) {
   return (
     <Box
       data-testid="rotation-rrg"
-      className="flex flex-col flex-1 h-full min-h-0 min-w-0"
+      className="flex w-full max-w-full flex-col flex-1 h-full min-h-0 min-w-0 overflow-hidden"
     >
-      <Box className="flex-1 min-h-0 flex gap-[6px] p-2 pb-[4px]">
-        <Box className="w-[12px] shrink-0 flex items-center justify-center">
+      <Box
+        data-testid="rotation-rrg-plot"
+        className="grid w-full min-w-0 flex-1 min-h-0 grid-cols-[16px_minmax(0,1fr)] gap-x-[6px] overflow-hidden p-2 pb-[4px]"
+      >
+        <Box className="flex h-full w-[16px] min-w-0 items-center justify-center overflow-hidden">
           <Box
             component="span"
-            className="writing-mode-vertical-rl rotate-180 text-ui-micro tracking-[0.6px] uppercase text-fin-text-muted whitespace-nowrap"
+            className="writing-mode-vertical-rl rotate-180 text-ui-micro leading-none tracking-[0.6px] uppercase text-fin-text-muted whitespace-nowrap"
           >
             Momentum
           </Box>
@@ -137,7 +140,7 @@ export function RotationRrg(props: RotationRrgProps) {
 
         <Box
           data-testid="rotation-rrg-chart"
-          className="relative flex-1 min-w-0 min-h-0 border border-fin-border rounded-[1px] overflow-hidden bg-fin-surface"
+          className="relative h-full w-full max-w-full flex-1 min-w-0 min-h-0 border border-fin-border rounded-[1px] overflow-hidden bg-fin-surface"
         >
           <Show when={rows().length === 0} fallback={
             <>
@@ -211,11 +214,12 @@ export function RotationRrg(props: RotationRrgProps) {
                 const isHi = tick === xDomain().hi;
                 return (
                   <Box
+                    data-testid={`rotation-rrg-x-tick-${isLo ? "lo" : isHi ? "hi" : "mid"}`}
                     className="font-mono absolute pointer-events-none text-ui-micro text-fin-text-muted tabular-nums"
                     style={{
-                      left: isLo ? "4px" : isHi ? "auto" : `${x(tick)}%`,
-                      right: isHi ? "4px" : "auto",
-                      bottom: "3px",
+                      left: isLo ? "8px" : isHi ? "auto" : `${x(tick)}%`,
+                      right: isHi ? "8px" : "auto",
+                      bottom: "6px",
                       transform: isLo || isHi ? "none" : "translateX(-50%)",
                     }}
                   >
@@ -230,11 +234,12 @@ export function RotationRrg(props: RotationRrgProps) {
                 const isHi = tick === yDomain().hi;
                 return (
                   <Box
+                    data-testid={`rotation-rrg-y-tick-${isLo ? "lo" : isHi ? "hi" : "mid"}`}
                     className="font-mono absolute pointer-events-none text-ui-micro text-fin-text-muted tabular-nums"
                     style={{
-                      right: "4px",
-                      bottom: isLo ? "2px" : isHi ? "auto" : `${y(tick)}%`,
-                      top: isHi ? "2px" : "auto",
+                      right: "8px",
+                      bottom: isLo ? "8px" : isHi ? "auto" : `${y(tick)}%`,
+                      top: isHi ? "8px" : "auto",
                       transform: isLo || isHi ? "none" : "translateY(50%)",
                     }}
                   >
