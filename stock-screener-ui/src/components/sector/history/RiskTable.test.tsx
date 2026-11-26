@@ -81,10 +81,11 @@ describe("RiskTable", () => {
     const technology = screen.getByTestId("sector-history-risk-row-Technology");
     expect(within(technology).getByText("Technology")).toBeInTheDocument();
     expect(within(technology).getByText("-18.4%")).toBeInTheDocument();
-    for (const label of ["Cur DD", "Recovery", "Sharpe", "Vol"]) {
-      expect(within(technology).getByText(label)).toBeInTheDocument();
+    for (const label of ["Max DD", "Cur DD", "Recovery", "Sharpe", "Vol", "Cum ret"]) {
+      const visible = within(technology).getByText(label);
+      expect(visible).toBeInTheDocument();
+      expect(visible).not.toHaveClass("sr-only");
     }
-    expect(within(panel).queryByText("Max DD")).not.toBeInTheDocument();
   });
 
   test("orders rows worst drawdown first and null drawdowns last", () => {

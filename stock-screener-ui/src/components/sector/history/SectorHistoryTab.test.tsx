@@ -249,7 +249,12 @@ describe("SectorHistoryTab", () => {
     expect(screen.getByTestId("rotation-timeline")).toBeInTheDocument();
     expect(screen.getByTestId("sector-history-risk-table")).toBeInTheDocument();
     expect(screen.getByTestId("sector-history-asof")).toHaveTextContent("As of 2026-03-31");
-    expect(screen.getByTestId("sector-history-cached")).toHaveTextContent("LIVE");
+    expect(screen.getByTestId("sector-history-cached")).toHaveTextContent("LATEST");
+    expect(screen.getByTestId("sector-history-cached")).not.toHaveTextContent("LIVE");
+    expect(screen.getByTestId("sector-history-cached")).toHaveAttribute(
+      "title",
+      "Latest completed month",
+    );
     expect(screen.getByTestId("sector-history-disclaimer")).toHaveTextContent(
       "Past performance is not indicative of future results.",
     );
@@ -274,6 +279,16 @@ describe("SectorHistoryTab", () => {
     const cumulative = screen.getByTestId("sector-history-risk-cumulative-Technology");
     expect(cumulative).toHaveStyle({ color: CHART_POSITIVE });
     expect(cumulative).not.toHaveClass("text-fin-positive");
+  });
+
+  test("labels a cached month-end payload as CACHED, never LIVE", async () => {
+    mockFetchSectorHistory.mockResolvedValue(response({ cached: true }));
+    renderTab();
+
+    const badge = await screen.findByTestId("sector-history-cached");
+    expect(badge).toHaveTextContent("CACHED");
+    expect(badge).not.toHaveTextContent("LIVE");
+    expect(badge).toHaveAttribute("title", "Cached month-end history");
   });
 
   test("passes the exact transition_n from the payload to the persistence matrix", async () => {
