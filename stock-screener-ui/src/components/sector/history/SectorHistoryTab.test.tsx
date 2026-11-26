@@ -455,6 +455,8 @@ describe("SectorHistoryTab", () => {
 
     const overview = screen.getByTestId("sector-history-overview");
     expect(overview).toHaveClass("overflow-y-auto");
+    expect(overview).toHaveClass("scroll-pb-4");
+    expect(screen.getByTestId("sector-history-risk-row-Banking")).toHaveClass("py-1");
     for (const testId of [
       "sector-history-rank-panel",
       "sector-history-rotation-panel",
