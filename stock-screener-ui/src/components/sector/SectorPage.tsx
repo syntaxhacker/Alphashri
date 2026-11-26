@@ -94,18 +94,138 @@ function sectionFromHash(): SectorSectionId {
 }
 
 function readDashboardView(): DashboardView {
-  if (typeof window === "undefined") return "table";
-  return new URLSearchParams(window.location.search).get("dash") === "visual" ? "visual" : "table";
+  if (typeof window === "undefined") return "visual";
+  // Only an explicit table link opts out of the visual-first overview.
+  return new URLSearchParams(window.location.search).get("dash") === "table" ? "table" : "visual";
 }
 
 function writeDashboardView(view: DashboardView): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
-  if (view === "visual") url.searchParams.set("dash", "visual");
+  if (view === "table") url.searchParams.set("dash", "table");
   else url.searchParams.delete("dash");
   window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
+function SectorAlertsCard(props: {
+  alerts: SectorAlert[];
+  sectors: SectorItem[];
+  onSymbolClick: (symbol: string) => void;
+}) {
+  const sectorSymbol = (sector: string): string | null => {
+    const top = props.sectors.find((item) => item.sector === sector)?.top_movers ?? "";
+    const withChange = top.match(/([A-Za-z0-9&._-]+)\(/);
+    return withChange?.[1] ?? (top.split(",")[0]?.trim() || null);
+  };
+
+  return (
+    <CompactPanel
+      id="sector-alerts-card"
+      data-testid="sector-alerts-card"
+      className="flex min-w-0 flex-col"
+      title={
+        <Box className="flex items-center justify-between gap-2">
+          <Text fw={600} className="text-ui-micro">Real-time Alerts</Text>
+          <IconBellRinging size={14} color="var(--color-fin-warning)" />
+        </Box>
+      }
+    >
+      <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
+        <SectorAlertsList
+          alerts={props.alerts}
+          onSectorClick={(sector) => {
+            const symbol = sectorSymbol(sector);
+            if (symbol) props.onSymbolClick(symbol);
+          }}
+        />
+      </ScrollArea>
+    </CompactPanel>
+  );
+}
+
+function IntervalMoversCard(props: {
+  intervalMovers: InternalStockMover[];
+  market: "india" | "america";
+  onSymbolClick: (symbol: string) => void;
+}) {
+  return (
+    <CompactPanel
+      id="sector-interval-movers-card"
+      data-testid="sector-interval-movers-card"
+      className="flex min-w-0 flex-col"
+      title={
+        <Box className="flex items-center justify-between gap-2">
+          <Text fw={600} className="text-ui-micro">Interval Movers</Text>
+          <IconTrendingUp size={14} color="var(--color-fin-primary)" />
+        </Box>
+      }
+    >
+      <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
+        <IntervalMoversTable
+          movers={props.intervalMovers}
+          market={props.market === "america" ? "usa" : "india"}
+          onSymbolClick={props.onSymbolClick}
+        />
+      </ScrollArea>
+    </CompactPanel>
+  );
+}
+
+function TopStocksCard(props: {
+  topStocks: StockMover[];
+  onSymbolClick: (symbol: string) => void;
+}) {
+  return (
+    <CompactPanel
+      id="sector-top-stocks-card"
+      data-testid="sector-top-stocks-card"
+      className="flex min-w-0 flex-col"
+      title={
+        <Box className="flex items-center justify-between gap-2">
+          <Text fw={600} className="text-ui-micro">Top Gainers</Text>
+          <IconTrendingUp size={14} color="var(--color-fin-positive)" />
+        </Box>
+      }
+    >
+      <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
+        <Show when={props.topStocks.length > 0} fallback={
+          <Box className="flex items-center justify-center p-1">
+            <Text size="xs" c="dimmed">No movers</Text>
+          </Box>
+        }>
+          <Stack spacing={0.25}>
+            <For each={props.topStocks.slice(0, 10)}>
+              {(stock) => (
+                <Box
+                  className="flex min-w-0 items-center gap-1.5 px-1 py-[2px]"
+                >
+                  <SymbolLink
+                    symbol={stock.symbol}
+                    inAppText
+                    tvLink={false}
+                    showChart={false}
+                    showOptions={false}
+                    size="xs"
+                    weight={600}
+                    testId={`sector-top-stock-${stock.symbol}`}
+                    onTextClick={(sym) => props.onSymbolClick(sym)}
+                    className="min-w-0"
+                  />
+                  <Box className="flex-1" />
+                  <Text c={stock.change >= 0 ? "success" : "error"} className="text-ui-micro tabular-nums font-mono">
+                    {formatPercentage(stock.change)}
+                  </Text>
+                </Box>
+              )}
+            </For>
+          </Stack>
+        </Show>
+      </ScrollArea>
+    </CompactPanel>
+  );
+}
+
+/** Table mode keeps the three cards in one rail; visual mode splits them below the heatmap. */
 function AlertsAndMovers(props: {
   alerts: SectorAlert[];
   intervalMovers: InternalStockMover[];
@@ -114,107 +234,25 @@ function AlertsAndMovers(props: {
   market: "india" | "america";
   onSymbolClick: (symbol: string) => void;
 }) {
-  const openSymbol = (symbol: string) => props.onSymbolClick(symbol);
-
-  const sectorSymbol = (sector: string): string | null => {
-    const top = props.sectors.find((item) => item.sector === sector)?.top_movers ?? "";
-    const withChange = top.match(/([A-Za-z0-9&._-]+)\(/);
-    return withChange?.[1] ?? (top.split(",")[0]?.trim() || null);
-  };
-
   return (
     <Stack
       spacing={0.5}
       className="flex w-full min-w-0 items-stretch"
     >
-      <CompactPanel
-        id="sector-alerts-card"
-        data-testid="sector-alerts-card"
-        className="flex min-w-0 flex-col"
-        title={
-          <Box className="flex items-center justify-between gap-2">
-            <Text fw={600} className="text-ui-micro">Real-time Alerts</Text>
-            <IconBellRinging size={14} color="var(--color-fin-warning)" />
-          </Box>
-        }
-      >
-        <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
-          <SectorAlertsList
-            alerts={props.alerts}
-            onSectorClick={(sector) => {
-              const symbol = sectorSymbol(sector);
-              if (symbol) openSymbol(symbol);
-            }}
-          />
-        </ScrollArea>
-      </CompactPanel>
-
-      <CompactPanel
-        id="sector-interval-movers-card"
-        data-testid="sector-interval-movers-card"
-        className="flex min-w-0 flex-col"
-        title={
-          <Box className="flex items-center justify-between gap-2">
-            <Text fw={600} className="text-ui-micro">Interval Movers</Text>
-            <IconTrendingUp size={14} color="var(--color-fin-primary)" />
-          </Box>
-        }
-      >
-        <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
-          <IntervalMoversTable
-            movers={props.intervalMovers}
-            market={props.market === "america" ? "usa" : "india"}
-            onSymbolClick={openSymbol}
-          />
-        </ScrollArea>
-      </CompactPanel>
-
-      <CompactPanel
-        id="sector-top-stocks-card"
-        data-testid="sector-top-stocks-card"
-        className="flex min-w-0 flex-col"
-        title={
-          <Box className="flex items-center justify-between gap-2">
-            <Text fw={600} className="text-ui-micro">Top Gainers</Text>
-            <IconTrendingUp size={14} color="var(--color-fin-positive)" />
-          </Box>
-        }
-      >
-        <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
-          <Show when={props.topStocks.length > 0} fallback={
-            <Box className="flex items-center justify-center p-1">
-              <Text size="xs" c="dimmed">No movers</Text>
-            </Box>
-          }>
-            <Stack spacing={0.25}>
-              <For each={props.topStocks.slice(0, 10)}>
-                {(stock) => (
-                  <Box
-                    className="flex min-w-0 items-center gap-1.5 px-1 py-[2px]"
-                  >
-                    <SymbolLink
-                      symbol={stock.symbol}
-                      inAppText
-                      tvLink={false}
-                      showChart={false}
-                      showOptions={false}
-                      size="xs"
-                      weight={600}
-                      testId={`sector-top-stock-${stock.symbol}`}
-                      onTextClick={(sym) => openSymbol(sym)}
-                      className="min-w-0"
-                    />
-                    <Box className="flex-1" />
-                    <Text c={stock.change >= 0 ? "success" : "error"} className="text-ui-micro tabular-nums font-mono">
-                      {formatPercentage(stock.change)}
-                    </Text>
-                  </Box>
-                )}
-              </For>
-            </Stack>
-          </Show>
-        </ScrollArea>
-      </CompactPanel>
+      <SectorAlertsCard
+        alerts={props.alerts}
+        sectors={props.sectors}
+        onSymbolClick={props.onSymbolClick}
+      />
+      <IntervalMoversCard
+        intervalMovers={props.intervalMovers}
+        market={props.market}
+        onSymbolClick={props.onSymbolClick}
+      />
+      <TopStocksCard
+        topStocks={props.topStocks}
+        onSymbolClick={props.onSymbolClick}
+      />
     </Stack>
   );
 }
@@ -392,6 +430,67 @@ function SectorPerformancePanel(props: {
   );
 }
 
+function SectorHeatmapPanel(props: {
+  data: SectorResponse;
+  viewMode: ViewMode;
+  stocks: HeatmapStock[];
+  metric: string;
+  stockSectorFilter: string | null;
+  sectorOptions: { value: string; label: string }[];
+  loading: boolean;
+  onViewModeChange: (mode: ViewMode) => void;
+  onMetricChange: (metric: string) => void;
+  onSectorFilterChange: (sector: string | null) => void;
+  onSymbolClick: (symbol: string) => void;
+}) {
+  return (
+    <CompactPanel
+      id="sector-heatmap-panel"
+      data-testid="sector-heatmap-panel"
+      padded={false}
+      scrollable
+      style={{ "min-height": "clamp(320px, 42vh, 480px)" }}
+      className="flex min-w-0 flex-col"
+      title={
+        <Box className="flex items-center justify-between gap-2">
+          <Text fw={600} className="text-ui-micro">Market Heatmap</Text>
+          <Show when={props.data.last_updated}>
+            <Box className="flex items-center gap-1">
+              <IconClock size={12} color="var(--color-fin-text-muted)" />
+              <Text c="dimmed" className="text-ui-micro font-mono tabular-nums">
+                {new Date(props.data.last_updated!).toLocaleTimeString()}
+              </Text>
+            </Box>
+          </Show>
+        </Box>
+      }
+    >
+      <Box
+        data-testid="sector-heatmap-controls"
+        className="flex w-full min-w-0 shrink-0 items-center overflow-x-auto border-b border-fin-border px-2 py-1"
+      >
+        <SectorHeatmapControls
+          viewMode={props.viewMode}
+          onViewModeChange={props.onViewModeChange}
+          metric={props.metric}
+          onMetricChange={props.onMetricChange}
+          sectorFilter={props.stockSectorFilter}
+          sectorOptions={props.sectorOptions}
+          onSectorFilterChange={props.onSectorFilterChange}
+          loading={props.loading}
+        />
+      </Box>
+      <SectorHeatmapView
+        viewMode={props.viewMode}
+        sectors={props.data.sectors}
+        stocks={props.stocks}
+        metric={props.metric}
+        onSymbolClick={props.onSymbolClick}
+      />
+    </CompactPanel>
+  );
+}
+
 function DashboardContent(props: {
   data: SectorResponse;
   alerts: SectorAlert[];
@@ -401,9 +500,16 @@ function DashboardContent(props: {
   heatmapMetric: string;
   dashboardView: DashboardView;
   market: "india" | "america";
+  stockSectorFilter: string | null;
+  sectorOptions: { value: string; label: string }[];
+  heatmapLoading: boolean;
+  onViewModeChange: (mode: ViewMode) => void;
+  onHeatmapMetricChange: (metric: string) => void;
+  onStockSectorFilterChange: (sector: string | null) => void;
   onSymbolClick: (symbol: string) => void;
 }) {
   const data = () => props.data;
+  const topStocks = () => data().top_stock_movers;
 
   return (
     <Box
@@ -422,7 +528,7 @@ function DashboardContent(props: {
             <AlertsAndMovers
               alerts={props.alerts}
               intervalMovers={props.intervalMovers}
-              topStocks={data().top_stock_movers}
+              topStocks={topStocks()}
               sectors={data().sectors}
               market={props.market}
               onSymbolClick={props.onSymbolClick}
@@ -431,53 +537,45 @@ function DashboardContent(props: {
         </Box>
       }>
         <Box
-          className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,2.4fr)_minmax(320px,1fr)]"
+          data-testid="sector-visual-layout"
+          className="flex w-full min-w-0 flex-col gap-[2px]"
         >
-          <CompactPanel
-            id="sector-heatmap-panel"
-            data-testid="sector-heatmap-panel"
-            padded={false}
-            scrollable
-            style={{ "min-height": "320px" }}
-            className="flex flex-col"
-            title={
-              <Box className="flex items-center justify-between gap-2">
-                <Text fw={600} className="text-ui-micro">Market Heatmap</Text>
-                <Show when={data().last_updated}>
-                  <Box className="flex items-center gap-1">
-                    <IconClock size={12} color="var(--color-fin-text-muted)" />
-                    <Text c="dimmed" className="text-ui-micro font-mono tabular-nums">
-                      {new Date(data().last_updated!).toLocaleTimeString()}
-                    </Text>
-                  </Box>
-                </Show>
-              </Box>
-            }
-          >
-            <SectorHeatmapView
-              viewMode={props.viewMode}
-              sectors={data().sectors}
-              stocks={props.heatmapStocks}
-              metric={props.heatmapMetric}
-              onSymbolClick={props.onSymbolClick}
-            />
-          </CompactPanel>
-
-          <SectorPerformancePanel
-            sectors={data().sectors}
-            market={props.market}
+          <SectorHeatmapPanel
+            data={data()}
+            viewMode={props.viewMode}
+            stocks={props.heatmapStocks}
+            metric={props.heatmapMetric}
+            stockSectorFilter={props.stockSectorFilter}
+            sectorOptions={props.sectorOptions}
+            loading={props.heatmapLoading}
+            onViewModeChange={props.onViewModeChange}
+            onMetricChange={props.onHeatmapMetricChange}
+            onSectorFilterChange={props.onStockSectorFilterChange}
             onSymbolClick={props.onSymbolClick}
           />
 
-          <Box className="min-w-0 flex flex-col">
-            <AlertsAndMovers
-              alerts={props.alerts}
-              intervalMovers={props.intervalMovers}
-              topStocks={data().top_stock_movers}
-              sectors={data().sectors}
-              market={props.market}
-              onSymbolClick={props.onSymbolClick}
-            />
+          <Box
+            data-testid="sector-visual-grid"
+            className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+          >
+            <Stack spacing={0.5} className="flex w-full min-w-0 items-stretch">
+              <SectorAlertsCard
+                alerts={props.alerts}
+                sectors={data().sectors}
+                onSymbolClick={props.onSymbolClick}
+              />
+              <IntervalMoversCard
+                intervalMovers={props.intervalMovers}
+                market={props.market}
+                onSymbolClick={props.onSymbolClick}
+              />
+            </Stack>
+            <Box className="min-w-0 flex flex-col">
+              <TopStocksCard
+                topStocks={topStocks()}
+                onSymbolClick={props.onSymbolClick}
+              />
+            </Box>
           </Box>
         </Box>
       </Show>
@@ -747,14 +845,6 @@ function SectorContextBar(props: {
   data: SectorResponse | null;
   dashboardView: DashboardView;
   onDashboardViewChange: (view: DashboardView) => void;
-  viewMode: ViewMode;
-  onViewModeChange: (mode: ViewMode) => void;
-  heatmapMetric: string;
-  onHeatmapMetricChange: (metric: string) => void;
-  stockSectorFilter: string | null;
-  onStockSectorFilterChange: (sector: string | null) => void;
-  sectorOptions: { value: string; label: string }[];
-  heatmapLoading: boolean;
 }) {
   const sectors = () => props.data?.sectors ?? [];
   const top = () => sectors()[0];
@@ -814,18 +904,6 @@ function SectorContextBar(props: {
           </Box>
         </Box>
       </Show>
-      <Show when={props.dashboardView === "visual"}>
-        <SectorHeatmapControls
-          viewMode={props.viewMode}
-          onViewModeChange={props.onViewModeChange}
-          metric={props.heatmapMetric}
-          onMetricChange={props.onHeatmapMetricChange}
-          sectorFilter={props.stockSectorFilter}
-          sectorOptions={props.sectorOptions}
-          onSectorFilterChange={props.onStockSectorFilterChange}
-          loading={props.heatmapLoading}
-        />
-      </Show>
       <Box className="flex-1" />
       <CompactToggle
         testId="sector-dashboard-view-toggle"
@@ -853,6 +931,12 @@ function DashboardSectionContent(props: {
   heatmapStocks: HeatmapStock[];
   heatmapMetric: string;
   dashboardView: DashboardView;
+  stockSectorFilter: string | null;
+  sectorOptions: { value: string; label: string }[];
+  heatmapLoading: boolean;
+  onViewModeChange: (mode: ViewMode) => void;
+  onHeatmapMetricChange: (metric: string) => void;
+  onStockSectorFilterChange: (sector: string | null) => void;
   onSymbolClick: (symbol: string) => void;
 }) {
   return (
@@ -868,6 +952,12 @@ function DashboardSectionContent(props: {
             heatmapMetric={props.heatmapMetric}
             dashboardView={props.dashboardView}
             market={props.market}
+            stockSectorFilter={props.stockSectorFilter}
+            sectorOptions={props.sectorOptions}
+            heatmapLoading={props.heatmapLoading}
+            onViewModeChange={props.onViewModeChange}
+            onHeatmapMetricChange={props.onHeatmapMetricChange}
+            onStockSectorFilterChange={props.onStockSectorFilterChange}
             onSymbolClick={props.onSymbolClick}
           />
         </Show>
@@ -1052,14 +1142,6 @@ export function SectorPage() {
                 setDashboardView(view);
                 writeDashboardView(view);
               }}
-              viewMode={viewMode()}
-              onViewModeChange={setViewMode}
-              heatmapMetric={heatmapMetric()}
-              onHeatmapMetricChange={setHeatmapMetric}
-              stockSectorFilter={stockSectorFilter()}
-              onStockSectorFilterChange={setStockSectorFilter}
-              sectorOptions={sectorOptions()}
-              heatmapLoading={heatmapLoading()}
             />
           </Show>
           <DashboardSectionContent
@@ -1074,6 +1156,12 @@ export function SectorPage() {
             heatmapStocks={heatmapStocks()}
             heatmapMetric={heatmapMetric()}
             dashboardView={dashboardView()}
+            stockSectorFilter={stockSectorFilter()}
+            sectorOptions={sectorOptions()}
+            heatmapLoading={heatmapLoading()}
+            onViewModeChange={setViewMode}
+            onHeatmapMetricChange={setHeatmapMetric}
+            onStockSectorFilterChange={setStockSectorFilter}
             onSymbolClick={openSymbol}
           />
         </SectionShell>
