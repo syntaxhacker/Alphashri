@@ -84,7 +84,7 @@ test.describe("Sector Dashboard - Navigation and Display", () => {
 
   test("should display Refresh button", async ({ page }) => {
     await gotoSector(page);
-    await expect(page.getByTestId("sector-table-container").locator("table")).toBeVisible({
+    await expect(page.getByTestId("sector-heatmap-view")).toBeVisible({
       timeout: 15000,
     });
     const refreshBtn = page.getByTestId("sector-refresh-btn");
@@ -108,8 +108,21 @@ test.describe("Sector Dashboard - Overview Section", () => {
     await expect(page).toHaveURL(/\/sector#overview$/);
   });
 
-  test("should display sector performance table with headers", async ({ page }) => {
+  test("should default to the visual overview with the heatmap and no performance table", async ({
+    page,
+  }) => {
     await gotoSector(page);
+    await expect(page.getByTestId("sector-heatmap-view")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId("sector-visual-layout")).toBeVisible();
+    await expect(page.getByTestId("sector-table-container")).toHaveCount(0);
+  });
+
+  test("should display sector performance table with headers in table mode", async ({ page }) => {
+    await gotoSector(page);
+    await page
+      .getByTestId("sector-dashboard-view-toggle")
+      .getByRole("button", { name: "Table", exact: true })
+      .click();
     const table = page.getByTestId("sector-table-container").locator("table");
     await expect(table).toBeVisible();
     for (const header of ["Sector", "Change", "A/D", "ADX"]) {
@@ -117,8 +130,12 @@ test.describe("Sector Dashboard - Overview Section", () => {
     }
   });
 
-  test("should show a MOVE scale and signed deltas on the bars", async ({ page }) => {
+  test("should show a MOVE scale and signed deltas on the bars in table mode", async ({ page }) => {
     await gotoSector(page);
+    await page
+      .getByTestId("sector-dashboard-view-toggle")
+      .getByRole("button", { name: "Table", exact: true })
+      .click();
     await expect(page.getByTestId("sector-move-scale")).toHaveText("MOVE −3% · 0 · +3%");
     const delta = page.getByTestId("sector-move-delta").first();
     await expect(delta).toBeVisible();
@@ -165,7 +182,7 @@ test.describe("Sector Dashboard - Section Navigation", () => {
     expect(await scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     // Sections stack: navigating does not unmount the earlier section.
     await expect(page.getByTestId("sector-section-overview")).toBeAttached();
-    await expect(page.getByTestId("sector-table-container")).toBeAttached();
+    await expect(page.getByTestId("sector-visual-layout")).toBeAttached();
   });
 
   test("a deep hash mounts the target section directly", async ({ page }) => {
@@ -233,7 +250,7 @@ test.describe("Sector Dashboard - Refresh Button", () => {
 
   test("should display refresh button and be clickable", async ({ page }) => {
     await gotoSector(page);
-    await expect(page.getByTestId("sector-table-container").locator("table")).toBeVisible({
+    await expect(page.getByTestId("sector-heatmap-view")).toBeVisible({
       timeout: 15000,
     });
     const refreshBtn = page.getByTestId("sector-refresh-btn");
@@ -369,7 +386,8 @@ const VIEWPORTS = [
   { width: 390, height: 844 },
 ] as const;
 const STATE_COVERS: Record<SectionId, string> = {
-  overview: "Overview at the top of /sector: summary strip, MOVE table and alerts.",
+  overview:
+    "Overview at the top of /sector: summary strip, full-width sector heatmap and the alerts/movers column.",
   rotation: "Rotation section after anchor navigation: regime, board and matrix.",
   correlation: "Correlation section after anchor navigation: heatmap and relative strength.",
   history: "History section after anchor navigation: lazy chunk mounted with overview data.",
@@ -498,7 +516,10 @@ test.describe.serial("Sector single-page evidence", () => {
     await setupSectorTest(page);
     await mockLazySectionApis(page);
     await gotoSector(page);
-    await expect(page.getByTestId("sector-table-container").locator("table")).toBeVisible({
+    await expect(page.getByTestId("sector-summary-strip")).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByTestId("sector-heatmap-view")).toBeVisible({
       timeout: 20000,
     });
   });
@@ -529,9 +550,12 @@ test.describe.serial("Sector single-page evidence", () => {
 
         // Reject an evidence frame whose panel body never mounted.
         if (state === "overview") {
-          expect(
-            await page.getByTestId("sector-table-container").locator("tbody tr").count(),
-          ).toBeGreaterThan(0);
+          await expect(page.getByTestId("sector-summary-strip")).toBeVisible();
+          await expect(page.getByTestId("sector-heatmap-view")).toBeVisible();
+          await expect(
+            page.getByTestId("sector-heatmap-chart").locator("canvas").first(),
+          ).toBeVisible({ timeout: 20000 });
+          await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
         } else if (state === "rotation") {
           await expect(page.getByTestId("rotation-grid")).toBeVisible();
           await expect(page.getByTestId("rotation-empty")).toHaveCount(0);

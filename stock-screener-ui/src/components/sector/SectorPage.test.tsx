@@ -273,7 +273,7 @@ describe("SectorPage", () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
 
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("sector-heatmap-view")).toBeInTheDocument());
     mockFetchSectorPerformance.mockClear();
 
     fireEvent.click(screen.getByTestId("sector-refresh-btn"));
@@ -286,7 +286,7 @@ describe("SectorPage", () => {
   it("fetches sector performance once on mount and not on section navigation", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("sector-heatmap-view")).toBeInTheDocument());
     expect(mockFetchSectorPerformance).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId("sector-nav-rotation"));
@@ -314,7 +314,7 @@ describe("SectorPage", () => {
   it("collapses sparse side-panel bodies instead of leaving large blank cards", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("sector-alerts-card")).toBeInTheDocument());
 
     for (const cardId of ["sector-alerts-card", "sector-interval-movers-card", "sector-top-stocks-card"]) {
       const card = screen.getByTestId(cardId);
@@ -328,6 +328,7 @@ describe("SectorPage", () => {
   });
 
   it("shows the MOVE scale so the bars have a readable range", async () => {
+    window.history.replaceState({}, "", "/sector?dash=table");
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
@@ -336,28 +337,120 @@ describe("SectorPage", () => {
     expect(scale.className).not.toMatch(/\bhidden\b|sm:inline/);
   });
 
-  it("switches between the dense table view and the visual heatmap view", async () => {
+  it("switches from the default visual overview to the dense table and back", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
 
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
+    expect(await screen.findByTestId("sector-heatmap-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Table"));
+    expect(await screen.findByTestId("sector-table-container")).toBeInTheDocument();
     expect(screen.queryByTestId("sector-heatmap-view")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Visual"));
     expect(await screen.findByTestId("sector-heatmap-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+  });
+
+  it("defaults to the visual overview with no performance table", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    expect(await screen.findByTestId("sector-heatmap-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sector Performance")).not.toBeInTheDocument();
+  });
+
+  it("renders the dense performance table for ?dash=table and no heatmap", async () => {
+    window.history.replaceState({}, "", "/sector?dash=table");
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    expect(await screen.findByTestId("sector-table-container")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-table")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-heatmap-view")).not.toBeInTheDocument();
+  });
+
+  it("keeps the visual overview for old ?dash=visual links", async () => {
+    window.history.replaceState({}, "", "/sector?dash=visual");
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    expect(await screen.findByTestId("sector-heatmap-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+  });
+
+  it("writes dash=table for Table and removes it for Visual, persisting through a remount", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+    await screen.findByTestId("sector-heatmap-view");
+    expect(new URLSearchParams(window.location.search).get("dash")).toBeNull();
 
     fireEvent.click(screen.getByText("Table"));
-    await waitFor(() => {
-      expect(screen.queryByTestId("sector-heatmap-view")).not.toBeInTheDocument();
-    });
+    await screen.findByTestId("sector-table-container");
+    expect(new URLSearchParams(window.location.search).get("dash")).toBe("table");
+
+    fireEvent.click(screen.getByText("Visual"));
+    await screen.findByTestId("sector-heatmap-view");
+    expect(new URLSearchParams(window.location.search).get("dash")).toBeNull();
+    expect(window.location.search).not.toContain("dash=");
+
+    cleanup();
+    render(() => <SectorPage />);
+    expect(await screen.findByTestId("sector-heatmap-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+  });
+
+  it("restores table mode from ?dash=table after a refresh", async () => {
+    window.history.replaceState({}, "", "/sector?dash=table");
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+    await screen.findByTestId("sector-table-container");
+
+    cleanup();
+    render(() => <SectorPage />);
+    expect(await screen.findByTestId("sector-table-container")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-heatmap-view")).not.toBeInTheDocument();
+  });
+
+  it("puts the heatmap first and splits alerts/movers and top stocks into the visual grid", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    const layout = await screen.findByTestId("sector-visual-layout");
+    const panel = screen.getByTestId("sector-heatmap-panel");
+    expect(layout.firstElementChild).toBe(panel);
+    expect(within(panel).getByTestId("sector-heatmap-context")).toBeInTheDocument();
+
+    const grid = screen.getByTestId("sector-visual-grid");
+    expect(within(grid).getByTestId("sector-alerts-card")).toBeInTheDocument();
+    expect(within(grid).getByTestId("sector-interval-movers-card")).toBeInTheDocument();
+    expect(within(grid).getByTestId("sector-top-stocks-card")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-summary-strip")).toBeInTheDocument();
+    expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sector Performance")).not.toBeInTheDocument();
+  });
+
+  it("stacks the visual overview in one column at 390 with no fixed page width", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    const grid = await screen.findByTestId("sector-visual-grid");
+    expect(grid).toHaveClass("grid-cols-[minmax(0,1fr)]");
+    expect(grid).toHaveClass("lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
+
+    const layout = screen.getByTestId("sector-visual-layout");
+    const page = screen.getByTestId("sector-analysis-view");
+    for (const node of [grid, layout, page]) {
+      expect(node.className).not.toMatch(/(^|\s)(w|min-w|max-w)-\[\d+px\]/);
+      expect((node as HTMLElement).style.width).toBe("");
+    }
   });
 
   it("opens the app-wide dock from a visual heatmap tile by click and Enter", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     renderWithDock();
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
-
-    fireEvent.click(screen.getByText("Visual"));
     const tile = await screen.findByTestId("sector-heatmap-tile");
 
     fireEvent.click(tile);
@@ -374,9 +467,7 @@ describe("SectorPage", () => {
       top_stock_movers: [{ symbol: "RELIANCE", change: 1.2 }],
     });
     renderWithDock();
-    await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
-
-    const button = screen.getByTestId("sector-top-stock-RELIANCE");
+    const button = await screen.findByTestId("sector-top-stock-RELIANCE");
     expect(button.tagName).toBe("BUTTON");
     expect(document.querySelector('a[href="/chart/RELIANCE"]')).toBeNull();
 
@@ -507,6 +598,7 @@ describe("SectorPage", () => {
   });
 
   it("makes the focusable region the sole horizontal scroller with a sideways cue", async () => {
+    window.history.replaceState({}, "", "/sector?dash=table");
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
@@ -524,6 +616,7 @@ describe("SectorPage", () => {
   });
 
   it("scrolls the focused table region itself with arrow keys", async () => {
+    window.history.replaceState({}, "", "/sector?dash=table");
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByText("Sector Performance")).toBeInTheDocument());
