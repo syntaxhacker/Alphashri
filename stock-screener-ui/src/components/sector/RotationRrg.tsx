@@ -171,11 +171,13 @@ export function RotationRrg(props: RotationRrgProps) {
                       className="absolute font-bold tracking-[0.6px] whitespace-nowrap text-ui-micro"
                       style={{
                         // Both rows hug the 50/50 crosshair, never the outer
-                        // axis where the month and benchmark ticks live.
+                        // axis where the month and benchmark ticks live. At
+                        // compact widths the labels shift in far enough to
+                        // clear the inset x/y tick labels in the corners.
                         top: topSide ? "auto" : "4px",
                         bottom: topSide ? "4px" : "auto",
-                        left: leftSide ? "12px" : "auto",
-                        right: leftSide ? "auto" : "12px",
+                        left: leftSide ? (compact() ? "30px" : "12px") : "auto",
+                        right: leftSide ? "auto" : compact() ? "30px" : "12px",
                         // The tint is the area, never the ink: saturated
                         // quadrant colours fail 4.5:1 on the tinted fill.
                         color: TEXT,
@@ -218,7 +220,7 @@ export function RotationRrg(props: RotationRrgProps) {
                     className="font-mono absolute pointer-events-none text-ui-micro text-fin-text-muted tabular-nums"
                     style={{
                       left: isLo ? "8px" : isHi ? "auto" : `${x(tick)}%`,
-                      right: isHi ? "8px" : "auto",
+                      right: isHi ? "10px" : "auto",
                       bottom: "6px",
                       transform: isLo || isHi ? "none" : "translateX(-50%)",
                     }}
@@ -237,7 +239,7 @@ export function RotationRrg(props: RotationRrgProps) {
                     data-testid={`rotation-rrg-y-tick-${isLo ? "lo" : isHi ? "hi" : "mid"}`}
                     className="font-mono absolute pointer-events-none text-ui-micro text-fin-text-muted tabular-nums"
                     style={{
-                      right: "8px",
+                      right: "10px",
                       bottom: isLo ? "8px" : isHi ? "auto" : `${y(tick)}%`,
                       top: isHi ? "8px" : "auto",
                       transform: isLo || isHi ? "none" : "translateY(50%)",
@@ -376,15 +378,22 @@ export function RotationRrg(props: RotationRrgProps) {
       </Show>
 
       <Box
-        className="flex items-center justify-between gap-2 px-2 pb-[6px] min-w-0"
+        data-testid="rotation-rrg-footer"
+        className="flex w-full min-w-0 flex-col gap-y-0.5 px-2 pb-[6px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-2"
       >
-        <Text className="text-ui-micro tracking-[0.6px] uppercase text-fin-text-muted">
+        <Text className="shrink-0 whitespace-nowrap text-ui-micro tracking-[0.6px] uppercase text-fin-text-muted">
           RS 1M percentile
         </Text>
-        <Box className="flex items-center gap-2 min-w-0 overflow-hidden">
+        <Box
+          data-testid="rotation-rrg-count-legend"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
+        >
           <For each={["leading", "improving", "weakening", "lagging"] as RotationQuadrant[]}>
             {(key) => (
-            <Box className="inline-flex items-center gap-[3.2px]">
+            <Box
+              data-testid={`rotation-rrg-count-${key}`}
+              className="inline-flex shrink-0 items-center gap-[3.2px]"
+            >
               <Box className="size-[5px] rounded-full shrink-0" style={{ "background-color": QUADRANT_COLORS[key] }} />
               <Text className="text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted">
                 {QUADRANT_LABELS[key]}
