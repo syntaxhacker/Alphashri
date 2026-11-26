@@ -731,13 +731,28 @@ test.describe.serial("Sector single-page evidence", () => {
 
         // The base section shots stay at the section top; the board/risk shots
         // scroll their panel into view so the 390 frame grades the actual panel.
+        // At 1600 the board is already on screen, so scrollIntoViewIfNeeded is a
+        // no-op and the frame would byte-match the base section shot; align the
+        // panel to the top of its scroll parent instead.
         if (state.id === "rotation-board") {
           const board = page.getByTestId("rotation-board-panel");
-          await board.scrollIntoViewIfNeeded();
+          if (viewport.width === 1600) {
+            await board.evaluate((node) =>
+              node.scrollIntoView({ block: "start", inline: "nearest" }),
+            );
+          } else {
+            await board.scrollIntoViewIfNeeded();
+          }
           await expect(board).toBeInViewport();
         } else if (state.id === "correlation-rs") {
           const rsBoard = page.getByTestId("relative-strength-table");
-          await rsBoard.scrollIntoViewIfNeeded();
+          if (viewport.width === 1600) {
+            await rsBoard.evaluate((node) =>
+              node.scrollIntoView({ block: "start", inline: "nearest" }),
+            );
+          } else {
+            await rsBoard.scrollIntoViewIfNeeded();
+          }
           await expect(rsBoard).toBeInViewport();
         } else if (state.id === "history-risk") {
           const historyScroller = page.getByTestId("sector-history-overview");
