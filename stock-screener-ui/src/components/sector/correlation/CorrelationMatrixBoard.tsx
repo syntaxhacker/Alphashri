@@ -25,12 +25,16 @@ export const CORRELATION_STOPS = [
 ] as const;
 
 const NIFTY_PREFIX = "NIFTY ";
+const BASE_INDEX = "NIFTY 50";
+const BASE_INDEX_LABEL = "N50";
 const LABEL_CHARS = 6;
-const LABEL_COL_PX = 64;
+const LABEL_COL_PX = 128;
 const MIN_CELL_PX = 40;
 
 /** Keep headers horizontal: strip a shared NIFTY prefix, then cap the width. */
 export function shortSectorLabel(name: string, names: string[]): string {
+  // The base index must not read like a correlation value once "NIFTY " is gone.
+  if (name === BASE_INDEX) return BASE_INDEX_LABEL;
   const strip = names.length > 1 && names.every((item) => item.startsWith(NIFTY_PREFIX));
   const base = strip && name.startsWith(NIFTY_PREFIX) ? name.slice(NIFTY_PREFIX.length) : name;
   return base.length > LABEL_CHARS ? `${base.slice(0, LABEL_CHARS - 1)}…` : base;
@@ -159,7 +163,7 @@ export function CorrelationMatrixBoard(props: {
                   data-sector={model().names[rowIndex()]}
                   title={model().names[rowIndex()]}
                   aria-label={model().names[rowIndex()]}
-                  class="sticky left-0 z-10 flex items-center truncate bg-fin-surface px-1 text-ui-micro text-fin-text-muted"
+                  class="sticky left-0 z-10 flex min-w-0 items-center overflow-hidden text-ellipsis whitespace-nowrap bg-fin-surface px-1 text-ui-micro text-fin-text-muted"
                 >
                   {model().names[rowIndex()]}
                 </div>
