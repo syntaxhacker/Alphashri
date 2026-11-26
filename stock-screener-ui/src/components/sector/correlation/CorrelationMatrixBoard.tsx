@@ -12,6 +12,7 @@ import {
 } from "../../../config/colors";
 import { interpolateHex } from "../../../utils/color";
 import { pickTextColor } from "../../../utils/contrast";
+import { useScrollHint } from "../history/visuals/matrices/useScrollHint";
 
 /** Same red → neutral → green scale the correlation heatmap uses. */
 export const CORRELATION_STOPS = [
@@ -28,8 +29,9 @@ const NIFTY_PREFIX = "NIFTY ";
 const BASE_INDEX = "NIFTY 50";
 const BASE_INDEX_LABEL = "N50";
 const LABEL_CHARS = 6;
-const LABEL_COL_PX = 128;
-const MIN_CELL_PX = 40;
+/** Seven columns fit a 390px panel; the cue covers larger universes. */
+const LABEL_COL_PX = 88;
+const MIN_CELL_PX = 38;
 
 /** Keep headers horizontal: strip a shared NIFTY prefix, then cap the width. */
 export function shortSectorLabel(name: string, names: string[]): string {
@@ -83,6 +85,7 @@ export function CorrelationMatrixBoard(props: {
   isDark: boolean;
 }) {
   const model = createMemo(() => buildMatrixModel(props.matrix, props.symbols));
+  const hint = useScrollHint();
   const template = () =>
     `${LABEL_COL_PX}px repeat(${Math.max(1, model().names.length)}, minmax(${MIN_CELL_PX}px, 1fr))`;
 
@@ -124,6 +127,17 @@ export function CorrelationMatrixBoard(props: {
       </div>
 
       <div
+        data-testid="correlation-matrix-scroll-hint"
+        aria-hidden="true"
+        class={`mb-0.5 justify-end ${hint.overflowing() ? "flex" : "hidden"}`}
+      >
+        <span class="text-ui-micro text-fin-text-muted">
+          {hint.atEnd() ? "Scroll ←" : "Scroll →"}
+        </span>
+      </div>
+
+      <div
+        ref={(el) => hint.setRef(el)}
         data-testid="correlation-matrix-scroll"
         role="region"
         tabIndex={0}
