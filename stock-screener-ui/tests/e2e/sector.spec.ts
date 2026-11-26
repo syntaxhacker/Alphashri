@@ -411,19 +411,67 @@ const VIEWPORTS = [
   { width: 1600, height: 1000 },
   { width: 390, height: 844 },
 ] as const;
-const STATE_COVERS: Record<SectionId, string> = {
-  overview:
-    "Overview at the top of /sector: summary strip, full-width sector heatmap and the alerts/movers column.",
-  rotation: "Rotation section after anchor navigation: regime, board and matrix.",
-  correlation: "Correlation section after anchor navigation: heatmap and relative strength.",
-  history: "History section after anchor navigation: lazy chunk mounted with overview data.",
-};
-const STATE_READY: Record<SectionId, string> = {
-  overview: "sector-summary-strip",
-  rotation: "rotation-tab",
-  correlation: "sector-correlation-header",
-  history: "sector-history-overview",
-};
+type EvidenceStateId =
+  | SectionId
+  | "rotation-board"
+  | "correlation-rs"
+  | "history-risk";
+
+interface EvidenceState {
+  id: EvidenceStateId;
+  section: SectionId;
+  ready: string;
+  covers: string;
+}
+
+const EVIDENCE_STATES: readonly EvidenceState[] = [
+  {
+    id: "overview",
+    section: "overview",
+    ready: "sector-summary-strip",
+    covers:
+      "Overview at the top of /sector: summary strip, full-width sector heatmap and the alerts/movers column.",
+  },
+  {
+    id: "rotation",
+    section: "rotation",
+    ready: "rotation-tab",
+    covers: "Rotation section after anchor navigation: regime, board and matrix.",
+  },
+  {
+    id: "rotation-board",
+    section: "rotation",
+    ready: "rotation-board-panel",
+    covers:
+      "Rotation board after scrolling it into view: every RRG quadrant and the sorted group rows.",
+  },
+  {
+    id: "correlation",
+    section: "correlation",
+    ready: "sector-correlation-header",
+    covers: "Correlation section after anchor navigation: heatmap and relative strength.",
+  },
+  {
+    id: "correlation-rs",
+    section: "correlation",
+    ready: "relative-strength-table",
+    covers:
+      "Relative Strength Rankings after scrolling the board into view: rank, 5D/1M/3M RS and beta.",
+  },
+  {
+    id: "history",
+    section: "history",
+    ready: "sector-history-overview",
+    covers: "History section after anchor navigation: lazy chunk mounted with overview data.",
+  },
+  {
+    id: "history-risk",
+    section: "history",
+    ready: "sector-history-risk-panel",
+    covers:
+      "History risk panel after scrolling it into view: max/current drawdown, recovery, Sharpe and volatility.",
+  },
+];
 
 function json(body: unknown) {
   return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
@@ -433,28 +481,41 @@ function json(body: unknown) {
 async function mockLazySectionApis(page: Page) {
   const periods = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"];
   const names = ["Technology", "Financials", "Energy", "Healthcare", "Industrials", "Materials"];
-  const rows = names.map((name, index) => ({
-    id: `sector-${index}`,
-    name,
-    kind: "sector",
-    members: 12 + index,
-    covered: 12 + index,
-    returns: Object.fromEntries(periods.map((period, i) => [period, (index + i) % 5 - 2])),
-    rs_1m: 1.2 - index * 0.3,
-    rs_1w: 0.4 - index * 0.2,
-    rs_pct: 60 - index * 6,
-    mom_pct: 2.4 - index * 0.7,
-    rank: index + 1,
-    rank_delta: index % 2 === 0 ? 1 : -1,
-    breadth: 0.6 - index * 0.05,
-    rel_volume: 1.1 - index * 0.1,
-    quadrant: index < 3 ? "leading" : "improving",
-    status: index < 2 ? "booming" : index < 4 ? "heating" : "neutral",
-    top_movers: [
-      { symbol: "TCS", change: 1.5 },
-      { symbol: "INFY", change: 0.8 },
-    ],
-  }));
+  // RRG coordinates are percentiles (0–100), not percent changes: keep the
+  // groups spread across all four quadrants instead of clustering at zero.
+  const rrg: Array<[rs: number, mom: number, quadrant: string, status: string]> = [
+    [72, 68, "leading", "booming"],
+    [58, 55, "leading", "heating"],
+    [45, 52, "improving", "heating"],
+    [38, 44, "lagging", "dumping"],
+    [62, 35, "weakening", "cooling"],
+    [28, 20, "lagging", "neutral"],
+  ];
+  const rows = names.map((name, index) => {
+    const [rsPct, momPct, quadrant, status] = rrg[index] ?? [50, 50, "neutral", "neutral"];
+    return {
+      id: `sector-${index}`,
+      name,
+      kind: "sector",
+      members: 12 + index,
+      covered: 12 + index,
+      returns: Object.fromEntries(periods.map((period, i) => [period, (index + i) % 5 - 2])),
+      rs_1m: 1.2 - index * 0.3,
+      rs_1w: 0.4 - index * 0.2,
+      rs_pct: rsPct,
+      mom_pct: momPct,
+      rank: index + 1,
+      rank_delta: index % 2 === 0 ? 1 : -1,
+      breadth: 0.6 - index * 0.05,
+      rel_volume: 1.1 - index * 0.1,
+      quadrant,
+      status,
+      top_movers: [
+        { symbol: "TCS", change: 1.5 },
+        { symbol: "INFY", change: 0.8 },
+      ],
+    };
+  });
   await page.route(apiRoute("rotation/overview"), (route) =>
     route.fulfill(
       json({
@@ -472,8 +533,74 @@ async function mockLazySectionApis(page: Page) {
           breadth: 0.55,
           label: "Risk-on",
         },
-        counts: { booming: 2, heating: 2, cooling: 0, dumping: 0, neutral: 2 },
+        counts: { booming: 1, heating: 2, cooling: 1, dumping: 1, neutral: 1 },
         rows,
+      }),
+    ),
+  );
+
+  // setupSectorMocks only supplies three sectors; a six-sector board keeps the
+  // visual overview evidence from looking artificially sparse. Registered
+  // before the correlation/history routes so their specific matches win.
+  await page.route(apiRoute("sector"), (route) =>
+    route.fulfill(
+      json({
+        market: "india",
+        sectors: [
+          { sector: "Technology", avg_change: 2.45, stock_count: 45, advances: 35, declines: 10, avg_rsi: 62.5, avg_adx: 28.3, top_movers: "TCS(+3.2%) INFY(+2.8%) WIPRO(+1.9%)" },
+          { sector: "Finance", avg_change: 1.2, stock_count: 38, advances: 25, declines: 13, avg_rsi: 58.0, avg_adx: 22.1, top_movers: "HDFC(+2.1%) ICICI(+1.5%) SBI(+0.8%)" },
+          { sector: "Energy", avg_change: -0.85, stock_count: 22, advances: 8, declines: 14, avg_rsi: 45.2, avg_adx: 18.5, top_movers: "RELIANCE(+0.5%) ONGC(-1.2%) BPCL(-2.0%)" },
+          { sector: "Healthcare", avg_change: 0.65, stock_count: 28, advances: 16, declines: 12, avg_rsi: 54.0, avg_adx: 21.4, top_movers: "SUNPHARMA(+1.8%) CIPLA(+0.9%) DRREDDY(-0.4%)" },
+          { sector: "Auto", avg_change: 1.75, stock_count: 24, advances: 18, declines: 6, avg_rsi: 60.2, avg_adx: 25.7, top_movers: "MARUTI(+2.4%) M&M(+1.9%) TATAMOTORS(+1.2%)" },
+          { sector: "Metals", avg_change: -1.4, stock_count: 20, advances: 7, declines: 13, avg_rsi: 42.8, avg_adx: 17.9, top_movers: "TATASTEEL(-1.8%) HINDALCO(-1.4%) JSWSTEEL(-0.9%)" },
+        ],
+        top_stock_movers: [
+          { symbol: "TCS", change: 3.2 },
+          { symbol: "INFY", change: 2.8 },
+          { symbol: "HDFC", change: 2.1 },
+          { symbol: "MARUTI", change: 1.9 },
+          { symbol: "ICICI", change: 1.5 },
+          { symbol: "RELIANCE", change: 0.5 },
+        ],
+        last_updated: new Date().toISOString(),
+      }),
+    ),
+  );
+
+  const correlationNames = [
+    "NIFTY 50",
+    "NIFTY BANK",
+    "NIFTY IT",
+    "NIFTY FMCG",
+    "NIFTY AUTO",
+    "NIFTY PHARMA",
+    "NIFTY METAL",
+  ];
+  const correlationMatrix = [
+    [1.0, 0.88, 0.64, 0.52, 0.71, 0.43, 0.66],
+    [0.88, 1.0, 0.55, 0.41, 0.67, 0.32, 0.58],
+    [0.64, 0.55, 1.0, 0.47, 0.38, 0.34, 0.29],
+    [0.52, 0.41, 0.47, 1.0, 0.36, 0.44, 0.22],
+    [0.71, 0.67, 0.38, 0.36, 1.0, 0.31, 0.63],
+    [0.43, 0.32, 0.34, 0.44, 0.31, 1.0, 0.18],
+    [0.66, 0.58, 0.29, 0.22, 0.63, 0.18, 1.0],
+  ];
+  const correlationRows = [
+    { name: "NIFTY 50", beta_vs_index: 1.0, relative_strength_5d: 0.42, relative_strength_1m: 1.15, relative_strength_3m: 2.3, rank_current: 3, rank_change_1m: 0 },
+    { name: "NIFTY BANK", beta_vs_index: 1.18, relative_strength_5d: 1.05, relative_strength_1m: 2.4, relative_strength_3m: 3.8, rank_current: 1, rank_change_1m: 1 },
+    { name: "NIFTY IT", beta_vs_index: 0.92, relative_strength_5d: -0.28, relative_strength_1m: 0.65, relative_strength_3m: 1.45, rank_current: 4, rank_change_1m: -1 },
+    { name: "NIFTY FMCG", beta_vs_index: 0.74, relative_strength_5d: 0.18, relative_strength_1m: 0.55, relative_strength_3m: 0.95, rank_current: 5, rank_change_1m: 0 },
+    { name: "NIFTY AUTO", beta_vs_index: 1.09, relative_strength_5d: 0.86, relative_strength_1m: 1.72, relative_strength_3m: 2.6, rank_current: 2, rank_change_1m: 2 },
+    { name: "NIFTY PHARMA", beta_vs_index: 0.68, relative_strength_5d: -0.35, relative_strength_1m: -0.8, relative_strength_3m: -1.2, rank_current: 6, rank_change_1m: -1 },
+    { name: "NIFTY METAL", beta_vs_index: 1.22, relative_strength_5d: -0.95, relative_strength_1m: -1.85, relative_strength_3m: -2.7, rank_current: 7, rank_change_1m: 0 },
+  ];
+  await page.route(apiRoute("sector/correlation"), (route) =>
+    route.fulfill(
+      json({
+        sectors: correlationRows,
+        correlation_matrix: correlationMatrix,
+        sector_names: correlationNames,
+        last_updated: new Date().toISOString(),
       }),
     ),
   );
@@ -551,41 +678,41 @@ test.describe.serial("Sector single-page evidence", () => {
   });
 
   for (const viewport of VIEWPORTS) {
-    test(`captures ${viewport.width}x${viewport.height} overview, rotation, correlation and history`, async ({
+    test(`captures ${viewport.width}x${viewport.height} overview and the three section boards`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
-      for (const state of SECTION_IDS) {
+      for (const state of EVIDENCE_STATES) {
         await page.locator("#sector-page").evaluate((node) => {
           node.scrollTop = 0;
         });
-        if (state === "overview") {
+        if (state.section === "overview") {
           await expect(page.getByTestId("sector-nav-overview")).toHaveAttribute(
             "aria-current",
             "location",
           );
         } else {
-          await page.getByTestId(`sector-nav-${state}`).click();
-          await expect(page.getByTestId(`sector-section-${state}`)).toBeInViewport();
-          await expect(page.getByTestId(`sector-nav-${state}`)).toHaveAttribute(
+          await page.getByTestId(`sector-nav-${state.section}`).click();
+          await expect(page.getByTestId(`sector-section-${state.section}`)).toBeInViewport();
+          await expect(page.getByTestId(`sector-nav-${state.section}`)).toHaveAttribute(
             "aria-current",
             "location",
           );
-          await expect(page.getByTestId(`${STATE_READY[state]}`)).toBeVisible({ timeout: 20000 });
+          await expect(page.getByTestId(state.ready)).toBeVisible({ timeout: 20000 });
         }
 
         // Reject an evidence frame whose panel body never mounted.
-        if (state === "overview") {
+        if (state.section === "overview") {
           await expect(page.getByTestId("sector-summary-strip")).toBeVisible();
           await expect(page.getByTestId("sector-heatmap-view")).toBeVisible();
           await expect(
             page.getByTestId("sector-heatmap-chart").locator("canvas").first(),
           ).toBeVisible({ timeout: 20000 });
           await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
-        } else if (state === "rotation") {
+        } else if (state.section === "rotation") {
           await expect(page.getByTestId("rotation-grid")).toBeVisible();
           await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
-        } else if (state === "correlation") {
+        } else if (state.section === "correlation") {
           await expect(
             page.getByTestId("sector-correlation-heatmap").locator("canvas").first(),
           ).toBeVisible();
@@ -597,24 +724,40 @@ test.describe.serial("Sector single-page evidence", () => {
           await expect(page.getByTestId("sector-history-overview")).toBeVisible();
         }
 
+        // The base section shots stay at the section top; the board/risk shots
+        // scroll their panel into view so the 390 frame grades the actual panel.
+        if (state.id === "rotation-board") {
+          const board = page.getByTestId("rotation-board-panel");
+          await board.scrollIntoViewIfNeeded();
+          await expect(board).toBeInViewport();
+        } else if (state.id === "correlation-rs") {
+          const rsBoard = page.getByTestId("relative-strength-table");
+          await rsBoard.scrollIntoViewIfNeeded();
+          await expect(rsBoard).toBeInViewport();
+        } else if (state.id === "history-risk") {
+          const riskPanel = page.getByTestId("sector-history-risk-panel");
+          await riskPanel.scrollIntoViewIfNeeded();
+          await expect(riskPanel).toBeInViewport();
+        }
+
         await page.waitForLoadState("networkidle");
         await page.screenshot({
-          path: path.join(EVIDENCE_DIR, `${state}-${viewport.width}.png`),
+          path: path.join(EVIDENCE_DIR, `${state.id}-${viewport.width}.png`),
           animations: "disabled",
         });
       }
     });
   }
 
-  test("writes the manifest for the eight captured frames", async () => {
+  test("writes the manifest for the fourteen captured frames", async () => {
     const head = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
     }).trim();
     const sha256 = Object.fromEntries(
       VIEWPORTS.flatMap((viewport) =>
-        SECTION_IDS.map((state) => {
-          const name = `${state}-${viewport.width}.png`;
+        EVIDENCE_STATES.map((state) => {
+          const name = `${state.id}-${viewport.width}.png`;
           const digest = createHash("sha256")
             .update(readFileSync(path.join(EVIDENCE_DIR, name)))
             .digest("hex");
@@ -622,10 +765,10 @@ test.describe.serial("Sector single-page evidence", () => {
         }),
       ),
     );
-    const states = SECTION_IDS.map((state) => ({
-      id: `${state}-loaded`,
-      files: Object.fromEntries(VIEWPORTS.map((viewport) => [String(viewport.width), `${state}-${viewport.width}.png`])),
-      covers: STATE_COVERS[state],
+    const states = EVIDENCE_STATES.map((state) => ({
+      id: `${state.id}-loaded`,
+      files: Object.fromEntries(VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`])),
+      covers: state.covers,
     }));
     writeFileSync(
       path.join(EVIDENCE_DIR, "manifest.json"),
@@ -642,6 +785,6 @@ test.describe.serial("Sector single-page evidence", () => {
         2,
       )}\n`,
     );
-    expect(Object.keys(sha256)).toHaveLength(8);
+    expect(Object.keys(sha256)).toHaveLength(14);
   });
 });
