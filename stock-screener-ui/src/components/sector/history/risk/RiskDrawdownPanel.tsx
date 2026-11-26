@@ -73,7 +73,7 @@ function RiskBarRow(props: { row: RiskRow }) {
       data-testid={`sector-history-risk-row-${name()}`}
       data-sector={name()}
       data-null-drawdown={hasDrawdown() ? undefined : "true"}
-      class="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-1 border-b border-fin-border py-2 last:border-b-0 lg:grid-cols-[minmax(140px,220px)_minmax(0,1fr)_auto_auto]"
+      class="grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-1 border-b border-fin-border py-1 last:border-b-0 lg:grid-cols-[minmax(140px,220px)_minmax(0,1fr)_auto_auto]"
     >
       <span
         class="col-span-2 min-w-0 truncate text-ui-micro font-semibold text-fin-text lg:col-span-1"
