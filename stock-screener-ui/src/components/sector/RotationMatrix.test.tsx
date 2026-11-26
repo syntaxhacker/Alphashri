@@ -166,6 +166,23 @@ describe("RotationMatrix", () => {
     expect(other).not.toHaveAttribute("data-active");
   });
 
+  test("gives group names the full row width at 390", () => {
+    renderMatrix([makeRow("sector:financial-services", "Financial Services")]);
+
+    const name = screen.getByTestId("rotation-matrix-name-sector:financial-services");
+    expect(name).toHaveTextContent("Financial Services");
+    expect(name).toHaveAttribute("title", "Financial Services");
+    expect(name).toHaveClass("col-span-7");
+    expect(name).toHaveClass("sm:col-span-1");
+
+    const row = screen.getByTestId("rotation-matrix-row-sector:financial-services");
+    expect(row).toHaveClass("grid-cols-[repeat(7,minmax(0,1fr))]");
+    expect(row).toHaveClass("sm:grid-cols-[minmax(96px,1.35fr)_repeat(7,minmax(0,1fr))]");
+
+    const header = screen.getByTestId("rotation-matrix-header");
+    expect(header.querySelector(".col-span-7")).toHaveTextContent("Group");
+  });
+
   test("keeps a minmax grid with no fixed width at 390", () => {
     renderMatrix([makeRow("sector:tech", "Technology")]);
 
@@ -177,7 +194,8 @@ describe("RotationMatrix", () => {
     expect(rows).toHaveClass("overflow-x-hidden");
 
     const grid = screen.getByTestId("rotation-matrix-row-sector:tech");
-    expect(grid).toHaveClass("grid-cols-[62px_repeat(7,minmax(0,1fr))]");
+    expect(grid).toHaveClass("grid-cols-[repeat(7,minmax(0,1fr))]");
+    expect(grid).toHaveClass("sm:grid-cols-[minmax(96px,1.35fr)_repeat(7,minmax(0,1fr))]");
     expect(grid.getAttribute("style") ?? "").not.toMatch(/min-width/i);
   });
 });
