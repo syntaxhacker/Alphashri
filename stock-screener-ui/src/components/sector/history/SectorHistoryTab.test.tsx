@@ -433,6 +433,28 @@ describe("SectorHistoryTab", () => {
     expect(screen.getByTestId("sector-history-risk-bar-Technology")).toBeInTheDocument();
   });
 
+  test("keeps the overview sections non-shrinking so the last risk row stays reachable", async () => {
+    mockFetchSectorHistory.mockResolvedValue(response());
+    renderTab();
+    await screen.findByTestId("sector-history-risk-table");
+
+    const overview = screen.getByTestId("sector-history-overview");
+    expect(overview).toHaveClass("overflow-y-auto");
+    for (const testId of [
+      "sector-history-rank-panel",
+      "sector-history-rotation-panel",
+      "sector-history-risk-panel",
+    ]) {
+      expect(screen.getByTestId(testId)).toHaveClass("shrink-0");
+    }
+    expect(screen.getByTestId("sector-history-risk-panel").parentElement).toBe(overview);
+
+    const bars = screen.getByTestId("sector-history-risk-bars");
+    const rows = within(bars).getAllByTestId(/^sector-history-risk-row-/);
+    expect(rows.at(-1)).toHaveAttribute("data-sector", "Banking");
+    expect(bars.lastElementChild).toBe(rows.at(-1));
+  });
+
   test("Rotation Lab shows all six advanced panels", async () => {
     mockFetchSectorHistory.mockResolvedValue(response());
     renderTab();
