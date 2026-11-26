@@ -449,7 +449,9 @@ function SectorHeatmapPanel(props: {
       data-testid="sector-heatmap-panel"
       padded={false}
       scrollable
-      style={{ "min-height": "clamp(320px, 42vh, 480px)" }}
+      // A definite height is required: the heatmap view fills 100% of its
+      // parent, and a min-height leaves that percentage unresolvable.
+      style={{ height: "clamp(320px, 42vh, 480px)", flex: "0 0 auto" }}
       className="flex min-w-0 flex-col"
       title={
         <Box className="flex items-center justify-between gap-2">
