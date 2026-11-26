@@ -90,6 +90,55 @@ describe("RotationRrg quadrant labels", () => {
     expect(legend).toHaveTextContent("Energy");
   });
 
+  test("fits the chart and inward edge labels inside a 390 panel", () => {
+    render(() => (
+      <UIProvider>
+        <RotationRrg
+          rows={[
+            row({ id: "lead", name: "Lead", rs_pct: 60, mom_pct: 70, quadrant: "leading" }),
+            row({ id: "lag", name: "Lag", rs_pct: 26, mom_pct: 30, quadrant: "lagging" }),
+          ]}
+          selectedId={null}
+          onSelect={() => {}}
+        />
+      </UIProvider>
+    ));
+
+    const root = screen.getByTestId("rotation-rrg");
+    expect(root).toHaveClass("w-full");
+    expect(root).toHaveClass("max-w-full");
+    expect(root).toHaveClass("min-w-0");
+    expect(root).toHaveClass("overflow-hidden");
+
+    const plot = screen.getByTestId("rotation-rrg-plot");
+    expect(plot).toHaveClass("grid-cols-[16px_minmax(0,1fr)]");
+    expect(plot).toHaveClass("min-w-0");
+    expect(plot).toHaveClass("overflow-hidden");
+
+    const chart = screen.getByTestId("rotation-rrg-chart");
+    expect(chart).toHaveClass("w-full");
+    expect(chart).toHaveClass("max-w-full");
+    expect(chart).toHaveClass("min-w-0");
+    expect(chart).toHaveClass("overflow-hidden");
+
+    expect(screen.getByTestId("rotation-rrg-x-tick-lo")).toHaveStyle({
+      left: "8px",
+      bottom: "6px",
+    });
+    expect(screen.getByTestId("rotation-rrg-x-tick-hi")).toHaveStyle({
+      right: "8px",
+      bottom: "6px",
+    });
+    expect(screen.getByTestId("rotation-rrg-y-tick-hi")).toHaveStyle({
+      right: "8px",
+      top: "8px",
+    });
+    expect(screen.getByTestId("rotation-rrg-y-tick-lo")).toHaveStyle({
+      right: "8px",
+      bottom: "8px",
+    });
+  });
+
   test("survives a group with an unknown quadrant colour", () => {
     const broken = row({
       id: "broken",
