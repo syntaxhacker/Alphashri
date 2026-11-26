@@ -740,9 +740,23 @@ test.describe.serial("Sector single-page evidence", () => {
           await rsBoard.scrollIntoViewIfNeeded();
           await expect(rsBoard).toBeInViewport();
         } else if (state.id === "history-risk") {
+          const historyScroller = page.getByTestId("sector-history-overview");
+          await historyScroller.evaluate((node) => {
+            node.scrollTop = node.scrollHeight;
+          });
           const riskPanel = page.getByTestId("sector-history-risk-panel");
-          await riskPanel.scrollIntoViewIfNeeded();
+          await riskPanel.evaluate((node) =>
+            node.scrollIntoView({ block: "end", inline: "nearest" }),
+          );
           await expect(riskPanel).toBeInViewport();
+
+          const riskRows = riskPanel.locator('[data-testid^="sector-history-risk-row-"]');
+          await expect(riskRows.first()).toBeVisible();
+          const riskRowCount = await riskRows.count();
+          expect(riskRowCount).toBeGreaterThan(0);
+          for (let index = 0; index < riskRowCount; index++) {
+            await expect(riskRows.nth(index)).toBeInViewport({ ratio: 1 });
+          }
         }
 
         await page.waitForLoadState("networkidle");
