@@ -93,7 +93,7 @@ export function CorrelationMatrixBoard(props: {
     <div
       data-testid="correlation-matrix-board"
       data-theme={props.isDark ? "dark" : "light"}
-      class="flex min-h-0 min-w-0 flex-1 flex-col gap-1"
+      class="flex min-h-0 min-w-0 flex-col gap-1"
     >
       <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-ui-micro text-fin-text-muted">
         <span>correlation %</span>
@@ -142,7 +142,7 @@ export function CorrelationMatrixBoard(props: {
         role="region"
         tabIndex={0}
         aria-label="Cross-sector correlation matrix. Scroll sideways for all sectors."
-        class="min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+        class="min-h-0 min-w-0 overflow-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
       >
         <div
           data-testid="correlation-matrix-grid"
