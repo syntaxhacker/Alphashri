@@ -625,6 +625,72 @@ describe("SectorPage", () => {
     });
   });
 
+  it("settles Correlation after a lazy Rotation expands above it", async () => {
+    window.history.replaceState({}, "", "/sector#history");
+    mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
+    render(() => <SectorPage />);
+
+    const layout = { scrollTop: 0, rotationHeight: 700 };
+    const root = screen.getByTestId("sector-tab-content") as HTMLElement;
+    const overview = screen.getByTestId("sector-section-overview");
+    const rotation = screen.getByTestId("sector-section-rotation");
+    const correlation = screen.getByTestId("sector-section-correlation");
+    const history = screen.getByTestId("sector-section-history");
+    const mobile = { width: 390, height: 844, x: 0, y: 0 } as DOMRect;
+    const rect = (top: number): DOMRect =>
+      ({ ...mobile, top, bottom: top + 1000, left: 0, right: 390 }) as DOMRect;
+
+    root.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+      layout.scrollTop = Math.max(0, top ?? 0);
+    }) as unknown as typeof root.scrollTo;
+    Object.defineProperty(root, "scrollTop", {
+      configurable: true,
+      get: () => layout.scrollTop,
+      set: (value: number) => {
+        layout.scrollTop = value;
+      },
+    });
+    const restores = [
+      vi.spyOn(root, "getBoundingClientRect").mockImplementation(() => rect(0)),
+      vi.spyOn(overview, "getBoundingClientRect").mockImplementation(() => rect(-layout.scrollTop)),
+      vi.spyOn(rotation, "getBoundingClientRect").mockImplementation(() => rect(700 - layout.scrollTop)),
+      vi.spyOn(correlation, "getBoundingClientRect").mockImplementation(() =>
+        rect(700 + layout.rotationHeight - layout.scrollTop),
+      ),
+      vi.spyOn(history, "getBoundingClientRect").mockImplementation(() =>
+        rect(700 + layout.rotationHeight + 1000 - layout.scrollTop),
+      ),
+    ];
+
+    try {
+      // Let the initial History settle reach the sticky offset.
+      await waitFor(() => {
+        const top = history.getBoundingClientRect().top - root.getBoundingClientRect().top;
+        expect(Math.round(top)).toBe(48);
+      });
+
+      fireEvent.click(screen.getByTestId("sector-nav-correlation"));
+      // The mocked RotationTab lazy body expands after the click, moving the
+      // Correlation target down by 1,700px.
+      layout.rotationHeight = 2400;
+
+      await waitFor(
+        () => {
+          const top = correlation.getBoundingClientRect().top - root.getBoundingClientRect().top;
+          expect(Math.round(top)).toBe(48);
+        },
+        { timeout: 3000 },
+      );
+      expect(screen.getByTestId("sector-nav-correlation")).toHaveAttribute(
+        "aria-current",
+        "location",
+      );
+      expect(document.activeElement).toBe(correlation);
+    } finally {
+      for (const restore of restores) restore.mockRestore();
+    }
+  });
+
   it("makes the focusable region the sole horizontal scroller with a sideways cue", async () => {
     window.history.replaceState({}, "", "/sector?dash=table");
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
