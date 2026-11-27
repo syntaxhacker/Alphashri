@@ -1035,10 +1035,19 @@ function useSectionNavigation(initial: SectorSectionId) {
     history: initial === "history",
   });
   const scrollRoot = { current: null as HTMLElement | null };
-  let cancelInitialSettle: () => void = () => {};
+  let settleTo: (id: SectorSectionId) => void = () => {};
 
   const forceMount = (id: SectorSectionId) =>
     setMounted((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+
+  /** A lazy section above the target can expand after the first scroll. */
+  const forceMountThrough = (id: SectorSectionId) => {
+    const targetIndex = SECTOR_SECTIONS.findIndex((section) => section.id === id);
+    if (targetIndex < 0) return;
+    for (const section of SECTOR_SECTIONS.slice(0, targetIndex + 1)) {
+      forceMount(section.id);
+    }
+  };
 
   const focusSection = (id: SectorSectionId) => {
     const target = document.getElementById(id);
@@ -1049,17 +1058,16 @@ function useSectionNavigation(initial: SectorSectionId) {
     target.scrollIntoView?.({ behavior: "auto", block: "start" });
     const root = scrollRoot.current;
     if (root) {
+      const desired = id === "overview" ? 0 : 48;
       const offset = target.getBoundingClientRect().top - root.getBoundingClientRect().top;
-      if (Math.abs(offset - 48) > 4) {
-        root.scrollTo?.({ top: root.scrollTop + offset - 48, behavior: "auto" });
+      if (Math.abs(offset - desired) > 4) {
+        root.scrollTo?.({ top: root.scrollTop + offset - desired, behavior: "auto" });
       }
     }
     target.focus({ preventScroll: true });
   };
 
   const goTo = (id: SectorSectionId, push = true) => {
-    cancelInitialSettle();
-    forceMount(id);
     setActive(id);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -1068,27 +1076,17 @@ function useSectionNavigation(initial: SectorSectionId) {
       if (push) window.history.pushState(window.history.state, "", target);
       else window.history.replaceState(window.history.state, "", target);
     }
-    focusSection(id);
+    // All navigation goes through the same settle loop. The old one-shot
+    // focus was correct for the initial hash but not after a lazy section above
+    // the target expanded.
+    settleTo(id);
   };
 
   onMount(() => {
     const root = scrollRoot.current;
-    // A deep link to a lazy section is focused before its Suspense chunk
-    // settles. The section can move several screens while the overview above
-    // it grows, so the first focus often lands at scrollTop 0. Keep the nav
-    // pinned to the requested section and retry until it is actually at the
-    // 48px sticky offset (or the page stops changing).
-    let settlingInitial = initial !== "overview";
+    let settleTarget: SectorSectionId | null = null;
+    let settleToken = 0;
     let settleTimer: number | undefined;
-    let settleAttempt = 0;
-    const stopInitialSettle = () => {
-      settlingInitial = false;
-      if (settleTimer !== undefined) {
-        window.clearTimeout(settleTimer);
-        settleTimer = undefined;
-      }
-    };
-    cancelInitialSettle = stopInitialSettle;
 
     const onScroll = () => {
       for (const section of SECTOR_SECTIONS) forceMount(section.id);
@@ -1097,7 +1095,7 @@ function useSectionNavigation(initial: SectorSectionId) {
     scroller.addEventListener("scroll", onScroll, { once: true, passive: true });
 
     const syncActive = () => {
-      if (settlingInitial) return;
+      if (settleTarget) return;
       const atEnd =
         !!root && root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
       if (atEnd) {
@@ -1114,37 +1112,78 @@ function useSectionNavigation(initial: SectorSectionId) {
     };
     scroller.addEventListener("scroll", syncActive, { passive: true });
 
-    const settleInitial = () => {
-      if (!settlingInitial) return;
-      const target = document.getElementById(initial);
-      const currentRoot = scrollRoot.current;
-      if (!currentRoot || !target) {
-        if (++settleAttempt > 100) stopInitialSettle();
-        else settleTimer = window.setTimeout(settleInitial, 50);
-        return;
+    const stopSettle = (notify: boolean) => {
+      const wasSettling = settleTarget !== null;
+      settleTarget = null;
+      settleToken += 1;
+      if (settleTimer !== undefined) {
+        window.clearTimeout(settleTimer);
+        settleTimer = undefined;
       }
-      setActive(initial);
-      focusSection(initial);
-      const top = target.getBoundingClientRect().top - currentRoot.getBoundingClientRect().top;
-      // A section focused at the sticky offset lands at ~48px. A 0px rect is
-      // the unmeasured jsdom/initial case, not a success.
-      if (top >= 36 && top <= 60) {
-        settleAttempt = 0;
-        stopInitialSettle();
-        syncActive();
-        return;
-      }
-      if (++settleAttempt > 100) {
-        stopInitialSettle();
-        return;
-      }
-      settleTimer = window.setTimeout(settleInitial, 50);
+      if (notify && wasSettling) syncActive();
     };
-    // Any deliberate scroll wins over the deep-link correction.
-    const cancelSettle = () => stopInitialSettle();
-    root?.addEventListener("wheel", cancelSettle, { passive: true, once: true });
-    root?.addEventListener("touchstart", cancelSettle, { passive: true, once: true });
-    root?.addEventListener("keydown", cancelSettle, { once: true });
+
+    // User intent, not the programmatic scroll, ends the correction loop.
+    const cancelOnIntent = () => {
+      if (settleTarget) stopSettle(true);
+    };
+    const cancelHost: HTMLElement | Window = root ?? window;
+    cancelHost.addEventListener("wheel", cancelOnIntent, { passive: true });
+    cancelHost.addEventListener("touchstart", cancelOnIntent, { passive: true });
+    cancelHost.addEventListener("pointerdown", cancelOnIntent, { passive: true });
+    cancelHost.addEventListener("keydown", cancelOnIntent);
+
+    const beginSettle = (id: SectorSectionId) => {
+      stopSettle(false);
+      const token = ++settleToken;
+      const startedAt = Date.now();
+      let stableSince = 0;
+      settleTarget = id;
+      forceMountThrough(id);
+      setActive(id);
+      focusSection(id);
+
+      const tick = () => {
+        if (token !== settleToken || settleTarget !== id) return;
+        const currentRoot = scrollRoot.current;
+        const target = document.getElementById(id);
+        if (!currentRoot || !target) {
+          if (Date.now() - startedAt >= 8000) {
+            setActive(id);
+            stopSettle(true);
+            return;
+          }
+          settleTimer = window.setTimeout(tick, 50);
+          return;
+        }
+        const desired = id === "overview" ? 0 : 48;
+        const top =
+          target.getBoundingClientRect().top -
+          currentRoot.getBoundingClientRect().top;
+        if (Math.abs(top - desired) > 4) {
+          focusSection(id);
+          stableSince = 0;
+        } else if (stableSince === 0) {
+          stableSince = Date.now();
+        }
+        const now = Date.now();
+        // Keep correcting through lazy expansion above the target. The 48px
+        // offset is the invariant; 600ms of stability is the completion bar.
+        if (
+          (stableSince !== 0 && now - stableSince >= 600) ||
+          now - startedAt >= 8000
+        ) {
+          setActive(id);
+          stopSettle(true);
+          return;
+        }
+        settleTimer = window.setTimeout(tick, 50);
+      };
+      settleTimer = window.setTimeout(tick, 50);
+    };
+    settleTo = beginSettle;
+
+    if (initial !== "overview") beginSettle(initial);
 
     let observer: IntersectionObserver | undefined;
     if (root && typeof IntersectionObserver !== "undefined") {
@@ -1165,26 +1204,18 @@ function useSectionNavigation(initial: SectorSectionId) {
     }
 
     const syncFromUrl = () => {
-      cancelInitialSettle();
-      const id = sectionFromHash();
-      setActive(id);
-      forceMount(id);
-      focusSection(id);
+      settleTo(sectionFromHash());
     };
     window.addEventListener("hashchange", syncFromUrl);
     window.addEventListener("popstate", syncFromUrl);
-    if (settlingInitial) {
-      // Focus immediately so keyboard users land in the section, then keep
-      // correcting as the lazy body and the sections above it settle.
-      settleInitial();
-    }
 
     onCleanup(() => {
-      stopInitialSettle();
-      cancelInitialSettle = () => {};
-      root?.removeEventListener("wheel", cancelSettle);
-      root?.removeEventListener("touchstart", cancelSettle);
-      root?.removeEventListener("keydown", cancelSettle);
+      stopSettle(false);
+      settleTo = () => {};
+      cancelHost.removeEventListener("wheel", cancelOnIntent);
+      cancelHost.removeEventListener("touchstart", cancelOnIntent);
+      cancelHost.removeEventListener("pointerdown", cancelOnIntent);
+      cancelHost.removeEventListener("keydown", cancelOnIntent);
       scroller.removeEventListener("scroll", onScroll);
       scroller.removeEventListener("scroll", syncActive);
       observer?.disconnect();
