@@ -1,0 +1,135 @@
+{
+  "feature": "viz-options-dock",
+  "route": "/?tab=market (1600 dock) · /screener/fno (390 dock) · /options (IV skew SVG)",
+  "head": "6bb73abf486bd0b6be3a4766f2c97a4f509bde04",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "payoff-empty-1600.png": "2200d86298bda3813cf447d84e80819955d66c8ab03b8ec2b6724ed95ab84674",
+    "payoff-empty-390.png": "ba944cf95a963f1166a34d003370ea2a327c5681584244835ceadec8a4b3a238",
+    "payoff-1600.png": "a2a2508e99621c1eeb03fb7d283b4772302e49d2113fa9f80b89036963c63b2c",
+    "payoff-390.png": "6c9ceae5f2df8a0df2d00db3fb35a085cb1b24002cda55ddbd8a5639be61346b",
+    "smile-1600.png": "b016984d3f8bdd0888e774f921bc1094c02f6eb9eb951629f83e4d530446f223",
+    "smile-390.png": "bede02314eb84ecb9616874535fe35bc240dc45570adeb7e5b8ecc93a881ba96",
+    "prob-1600.png": "b6a4db38c27a2d39a3cd5c2a58046cac14cae91672fc3fef6741b5714c790dc4",
+    "prob-390.png": "f0cd1e74ef584e0bb2634363e1f7c41b9b80207c5e54b7fcbaa51fd8f3ecbe8d",
+    "contract-1600.png": "433acc819ddbf278cd9758da9f7b00faf2cd597dfe8f10080ae2ae75a8b6bf94",
+    "contract-390.png": "5b43cba18c60abdc2923c4edc2890306e4235e2fe082a6e48049cad88877ac5d",
+    "iv-skew-1600.png": "64872663b81670b757fa50aa29635e4cc94b1ab776f1030f6b5318d8a2bef13c",
+    "iv-skew-390.png": "868b428e2e996a620da756213aef30045e6f0780d81ca68b4f7660f95930258f",
+    "analytics-loading-1600.png": "3d0c9232ed2b42edee63b2e8f1e7291df2df3813f1c1310007293b26d53a6d96",
+    "analytics-loading-390.png": "bc1bc21ccbae9ca331834802f1007b961730ebb453c455903b962f2eee8f68a5",
+    "analytics-error-1600.png": "5382c894254bbffea652970991daf15e52b20a31f1e4cb42e425cfeee0580ae5",
+    "analytics-error-390.png": "da3e8ebbaf4d531b5f46f74db9580d18016f24a5966db708c6e0b55ae9da1227",
+    "contract-loading-1600.png": "baa302271e5954ef61f99553df9addc285a1eb8e2b8d83c53d6f100d88cef6bf",
+    "contract-loading-390.png": "80022f6ee9e39e468b6dcbd4b982cb2219ec224f77105edb18f5af41ae5af133",
+    "contract-error-1600.png": "0351d1b0a79cb424a34f91619f1c9974839ea698900a03f2d3a7c12c0cae6eb8",
+    "contract-error-390.png": "f386a8ae886b4ce170e53fe12eb93b95d4e2f6622f638e59d15492441576f87d"
+  },
+  "states": [
+    {
+      "id": "payoff-empty",
+      "files": {
+        "390": "payoff-empty-390.png",
+        "1600": "payoff-empty-1600.png"
+      },
+      "covers": "Options dock with no legs: the PAYOFF placeholder and tab strip render instead of a payoff canvas.",
+      "mock": true,
+      "primary": "options-payoff-placeholder"
+    },
+    {
+      "id": "payoff",
+      "files": {
+        "390": "payoff-390.png",
+        "1600": "payoff-1600.png"
+      },
+      "covers": "One 1420 CE leg in the maximized dock: payoff curve, spot and max-pain guides, and the four-cell footer from the consolidated payoff math.",
+      "mock": true,
+      "primary": "options-payoff-chart"
+    },
+    {
+      "id": "smile",
+      "files": {
+        "390": "smile-390.png",
+        "1600": "smile-1600.png"
+      },
+      "covers": "Analytics tab IV BY STRIKE (SmilePanel) in the maximized dock, using the shared canvas core and chart defaults.",
+      "mock": true,
+      "primary": "smile-chart"
+    },
+    {
+      "id": "prob",
+      "files": {
+        "390": "prob-390.png",
+        "1600": "prob-1600.png"
+      },
+      "covers": "Analytics tab POSITION ODDS (ProbPanel) showing the shaded payoff, flat/skew POP, expected P&L and move cells.",
+      "mock": true,
+      "primary": "prob-chart"
+    },
+    {
+      "id": "contract",
+      "files": {
+        "390": "contract-390.png",
+        "1600": "contract-1600.png"
+      },
+      "covers": "ContractChartPanel for RELIANCE 1420 CE with premium line and volume bars painted through the shared AnalyticsChartCore.",
+      "mock": true,
+      "primary": "contract-chart"
+    },
+    {
+      "id": "iv-skew",
+      "files": {
+        "390": "iv-skew-390.png",
+        "1600": "iv-skew-1600.png"
+      },
+      "covers": "SVG-rendered IVSkewChart in the standalone /options Deep OI Analysis view, confirming ECharts SVG paths are painted (the dock's Smile tab uses the canvas core).",
+      "mock": true,
+      "primary": "options-iv-skew-chart"
+    },
+    {
+      "id": "analytics-loading",
+      "files": {
+        "390": "analytics-loading-390.png",
+        "1600": "analytics-loading-1600.png"
+      },
+      "covers": "TERM analytics tab while the route-mocked analytics payload is held in flight: loading indicator with no term panel and no error banner.",
+      "mock": true,
+      "primary": "analytics-loading"
+    },
+    {
+      "id": "analytics-error",
+      "files": {
+        "390": "analytics-error-390.png",
+        "1600": "analytics-error-1600.png"
+      },
+      "covers": "Analytics error state from a failing (404) analytics payload: error banner naming options_analytics_unavailable while the chain-only smile plot still paints.",
+      "mock": true,
+      "primary": "analytics-error"
+    },
+    {
+      "id": "contract-loading",
+      "files": {
+        "390": "contract-loading-390.png",
+        "1600": "contract-loading-1600.png"
+      },
+      "covers": "Contract chart panel for 1420 CE while the route-mocked candle payload is held in flight: loading indicator with no chart rendered.",
+      "mock": true,
+      "primary": "contract-loading"
+    },
+    {
+      "id": "contract-error",
+      "files": {
+        "390": "contract-error-390.png",
+        "1600": "contract-error-1600.png"
+      },
+      "covers": "Contract chart panel from a failing (404) candle payload: service-unavailable error banner and retry control with no chart rendered.",
+      "mock": true,
+      "primary": "contract-chart-error"
+    }
+  ],
+  "source": "route-mocks",
+  "configIsolated": true
+}

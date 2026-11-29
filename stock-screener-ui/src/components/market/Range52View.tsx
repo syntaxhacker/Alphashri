@@ -7,13 +7,16 @@ import {
   VIZ_GRID,
   VIZ_MUTED,
   VIZ_PANEL,
-  VIZ_SCALE_PNL,
   VIZ_TEXT,
   VIZ_UP,
   VIZ_DOWN,
 } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
+import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
+
+export { pnlScaleColor };
 
 /**
  * Market → Vis "52-week range": the D3 gallery's Range plot / Dot plot form —
@@ -30,18 +33,14 @@ const INITIAL_ROWS = 150;
 const LOAD_STEP = 150;
 const MAX_CEILING = 600;
 const BIN_COUNT = 10;
-const NEUTRAL_STOP = 4;
 
 export const RANGE52_FILTERS = [
   { id: "all", label: "All", threshold: null },
-  { id: "2", label: "within 2%", threshold: 2 },
-  { id: "5", label: "within 5%", threshold: 5 },
-  { id: "10", label: "within 10%", threshold: 10 },
+  { id: "2", label: "within 2% of high", threshold: 2 },
+  { id: "5", label: "within 5% of high", threshold: 5 },
+  { id: "10", label: "within 10% of high", threshold: 10 },
 ] as const;
 export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 type RangedRow = MarketRow & { close: number; high52w: number; low52w: number };
 
@@ -96,15 +95,6 @@ export function toHighText(row: MarketRow): string {
 export function positionText(row: MarketRow): string {
   const value = positionPct(row);
   return value === null ? "n/a" : formatPct(value, 0);
-}
-
-/** Loss red → neutral → gain green; never invert the P&L direction. */
-export function pnlScaleColor(change: number | null, extent: number): string {
-  if (!finite(change)) return VIZ_SCALE_PNL[NEUTRAL_STOP];
-  const span = finite(extent) && extent > 0 ? extent : 1;
-  const t = Math.max(-1, Math.min(1, change / span));
-  const index = Math.round(((t + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
-  return VIZ_SCALE_PNL[index];
 }
 
 export interface PosHistogram {
@@ -213,12 +203,10 @@ export function Range52View(props: VisRenderProps) {
         style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
         data-testid="range52-toolbar"
       >
-        <Text size="xs" fw={600} c={VIZ_TEXT} className="whitespace-nowrap">
-          52-week range
-        </Text>
+        <VisTitle>52-week range</VisTitle>
         {/* Four unshrinkable chips clipped the count at 390px; one bounded,
-            scrollable rail keeps every proximity option reachable. The unit
-            label cannot share this cell: the rail's scroll cue covered it. */}
+            scrollable rail keeps every proximity option reachable. The unit is
+            part of each chip label, so no standalone fragment can be orphaned. */}
         <Box
           className="flex-1 min-w-0"
           title="Proximity to 52-week high — within % of high"
@@ -235,17 +223,6 @@ export function Range52View(props: VisRenderProps) {
             data-testid="range52-filter-selector"
           />
         </Box>
-        {/* Its own line at 390: the scrollable chip rail's cue covers a unit
-            label that shares its bounded cell. Full width restores the inline
-            placement once the toolbar has room at 900px and above. */}
-        <Text
-          size="xs"
-          c={VIZ_MUTED}
-          className="w-full shrink-0 whitespace-nowrap text-right min-[900px]:w-auto min-[900px]:text-left"
-          data-testid="range52-of-high"
-        >
-          of high
-        </Text>
         <Box
           className="flex items-center gap-2 w-full sm:w-auto min-w-0"
           data-testid="range52-footer"
@@ -277,7 +254,7 @@ export function Range52View(props: VisRenderProps) {
         when={filtered().length > 0}
         fallback={
           <Box
-            className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+            className={VIS_EMPTY_CLASS}
             data-testid="range52-empty"
           >
             <Text size="sm" c={VIZ_MUTED}>

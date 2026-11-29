@@ -213,7 +213,7 @@ describe("ContractChartPanel fetching", () => {
 });
 
 describe("buildContractChartOption", () => {
-  test("uses two containLabel grids, 10px time labels and premium + volume series", () => {
+  test("uses two containLabel grids, 12px time labels and premium + volume series", () => {
     const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
     const grid = option.grid as Array<Record<string, unknown>>;
     const xAxis = option.xAxis as Array<Record<string, unknown>>;
@@ -222,14 +222,56 @@ describe("buildContractChartOption", () => {
     expect(grid).toHaveLength(2);
     expect(grid.every((item) => item.containLabel === true)).toBe(true);
     expect(xAxis).toHaveLength(2);
-    expect((xAxis[1].axisLabel as Record<string, unknown>).fontSize).toBe(12);
-    expect((xAxis[1].axisLabel as Record<string, unknown>).color).toBe(palette.CHART_MUTED);
+    expect((xAxis[0].axisLabel as Record<string, unknown>).fontSize).toBe(12);
+    expect((xAxis[0].axisLabel as Record<string, unknown>).color).toBe(palette.CHART_MUTED);
     expect(series.map((item) => item.type)).toEqual(["line", "bar"]);
     expect(series[0].data).toEqual([
       [Date.parse("2026-11-17T09:15:00+05:30"), 3.4],
       [Date.parse("2026-11-17T09:16:00+05:30"), 3.6],
       [Date.parse("2026-11-17T09:18:00+05:30"), 3.7],
     ]);
+  });
+
+  test("formats time-axis ticks as clock-only labels so neither edge clips", () => {
+    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
+    const xAxis = option.xAxis as Array<Record<string, unknown>>;
+    const axisLabel = xAxis[1].axisLabel as Record<string, unknown>;
+    const pointer = xAxis[1].axisPointer as { label: { formatter: (v: unknown) => string } };
+    const first = Date.parse("2026-11-17T09:15:00+05:30");
+
+    const formatter = axisLabel.formatter as (v: unknown) => string;
+    expect(formatter(first)).toBe("09:15");
+    expect(formatter(first)).not.toContain("Nov");
+    expect(pointer.label.formatter(first)).toBe("09:15");
+    expect(formatter("not-a-time")).toBe("");
+  });
+
+  test("the volume grid sits directly under the premium time axis", () => {
+    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
+    const [premium, volume] = option.grid as Array<Record<string, unknown>>;
+    const premiumBottom = Number.parseFloat(premium.height as string) + 1; // 8px top ≈ 1%
+    const volumeTop = Number.parseFloat(volume.top as string);
+
+    // 78% opened a ~160px unlabeled gap after the premium ticks; the bars must
+    // read against the same time reference, not a distant second plot.
+    expect(volumeTop).toBeGreaterThanOrEqual(premiumBottom);
+    expect(volumeTop - premiumBottom).toBeLessThan(4);
+    expect(Number.parseFloat(volume.height as string)).toBeGreaterThan(25);
+  });
+
+  test("the premium grid owns sparse time ticks and drops the clipped edge labels", () => {
+    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
+    const xAxis = option.xAxis as Array<Record<string, unknown>>;
+    const premium = xAxis[0].axisLabel as Record<string, unknown>;
+    const volume = xAxis[1].axisLabel as Record<string, unknown>;
+
+    expect(premium.show).not.toBe(false);
+    expect(premium.hideOverlap).toBe(true);
+    expect(premium.showMinLabel).toBe(false);
+    expect(premium.showMaxLabel).toBe(false);
+    expect(typeof premium.formatter).toBe("function");
+    // No second row of labels 160px below the premium curve.
+    expect(volume.show).toBe(false);
   });
 
   test("adds the OI line on a secondary right-hand axis only when toggled on", () => {

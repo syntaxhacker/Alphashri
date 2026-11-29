@@ -45,8 +45,10 @@ function LoadingSkeleton() {
  * and the store's LRU serves every later open.
  *
  * SMILE and PROB are chain-only and paint while the request is still in flight;
- * TERM and SURFACE need the analytics payload. The strip owns the shared shell
- * (context, verdicts, expiry picker and help) for every analytics tab.
+ * TERM and SURFACE need the analytics payload. After a failed load the retained
+ * frame is never handed to a panel or the strip: chain-only tabs keep their
+ * chain-derived view under an explicit staleness caption instead. The strip owns
+ * the shared shell (context, verdicts, expiry picker and help) for every tab.
  */
 export function AnalyticsPanel(props: {
   tab: AnalyticsContentTab;
@@ -88,6 +90,9 @@ export function AnalyticsPanel(props: {
 
   const data = () => optionsAnalyticsState.data;
   const ready = () => optionsAnalyticsState.status === "ready" && data() != null;
+  // A failed refresh keeps the last frame in the store; consumers here only get
+  // it while it is actually ready, never as a live analytics read.
+  const liveData = () => (ready() ? data() : null);
 
   return (
     <UiBox className="flex min-h-0 flex-1 flex-col" data-testid="analytics-panel">
@@ -98,7 +103,7 @@ export function AnalyticsPanel(props: {
         onRefresh={props.onRefresh}
         refreshing={props.refreshing}
         context={props.context}
-        data={data()}
+        data={liveData()}
         maxPain={props.maxPain}
         expiryOptions={props.expiryOptions}
         selectedExpiry={props.selectedExpiry}
@@ -135,15 +140,40 @@ export function AnalyticsPanel(props: {
         </UiBox>
       </Show>
 
+      <Show
+        when={
+          optionsAnalyticsState.status === "error" &&
+          (props.tab === "smile" || props.tab === "prob")
+        }
+      >
+        <UiBox
+          className="flex h-[18px] shrink-0 items-center border-b border-fin-border px-2"
+          data-testid="analytics-stale-caption"
+        >
+          <UiText
+            size="xs"
+            c="dimmed"
+            className="truncate font-mono uppercase"
+            style={{ "font-size": `${typeSize("micro")}px` }}
+          >
+            Showing chain data — analytics unavailable
+          </UiText>
+        </UiBox>
+      </Show>
+
+      {/* Not-ready wins over the analytics-only tabs; chain-only tabs are the exception below. */}
       <Switch>
+        <Match when={!ready() && props.tab !== "smile" && props.tab !== "prob"}>
+          <LoadingSkeleton />
+        </Match>
         <Match when={props.tab === "smile"}>
           <SmilePanel
             rows={props.rows}
             spot={props.spot}
             atmIv={props.atmIv}
             legs={props.legs}
-            bf25={data()?.expiries.find((expiry) => expiry.date === props.selectedExpiry)?.bf25 ?? null}
-            data={data()}
+            bf25={liveData()?.expiries.find((expiry) => expiry.date === props.selectedExpiry)?.bf25 ?? null}
+            data={liveData()}
           />
         </Match>
         <Match when={props.tab === "prob"}>
@@ -152,17 +182,14 @@ export function AnalyticsPanel(props: {
             spot={props.spot}
             iv={props.atmIv}
             dteYears={props.dteYears}
-            data={data()}
+            data={liveData()}
           />
         </Match>
-        <Match when={!ready()}>
-          <LoadingSkeleton />
-        </Match>
         <Match when={props.tab === "term"}>
-          <TermPanel data={data()!} selectedExpiry={props.selectedExpiry} />
+          <TermPanel data={liveData()!} selectedExpiry={props.selectedExpiry} />
         </Match>
         <Match when={props.tab === "surface"}>
-          <SurfacePanel data={data()!} selectedExpiry={props.selectedExpiry} />
+          <SurfacePanel data={liveData()!} selectedExpiry={props.selectedExpiry} />
         </Match>
       </Switch>
     </UiBox>

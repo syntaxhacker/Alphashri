@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { UIProvider, typeSize } from "@/ui";
 import { VIZ_MUTED, VIZ_PANEL } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
@@ -249,15 +249,16 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 
-  test("no plottable indicators renders the honest empty state", () => {
+  test("no plottable indicators renders a collapsed honest empty state", () => {
     render(() => (
       <UIProvider>
         <RsiAdxScatterView rows={[row("X", null, null, 0), row("Y", 50, null, 1)]} />
       </UIProvider>
     ));
-    expect(screen.getByTestId("rsi-adx-empty")).toHaveTextContent(
-      "No RSI/ADX data in the current filter.",
-    );
+    const empty = screen.getByTestId("rsi-adx-empty");
+    expect(empty).toHaveTextContent("No RSI/ADX data in the current filter.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryByTestId("rsi-adx-canvas")).not.toBeInTheDocument();
   });
 
@@ -291,5 +292,93 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
       `${MAX_RSI_ADX_POINTS} of ${(MAX_RSI_ADX_POINTS + 1).toLocaleString()} eligible rows plotted (largest caps first)`,
     );
     expect(data()[0]!.name).toBe(`S${String(MAX_RSI_ADX_POINTS).padStart(4, "0")}`);
+  });
+});
+
+describe("RsiAdxScatterView — defect fixes F5 and F10", () => {
+  test("F5: at 390 the four threshold labels sit outside the plot, not over a point", async () => {
+    let emitWidth: ((width: number) => void) | null = null;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: (entries: any[], observer: any) => void) {
+          emitWidth = (width: number) =>
+            callback([{ contentRect: { width, height: 300 } }], {} as any);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      await renderScatter(fixture());
+      expect(screen.queryByTestId("rsi-adx-thresholds")).toBeNull();
+      expect(captured.option.series[0].markLine.label.show).toBe(true);
+
+      emitWidth!(360);
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("rsi-adx-thresholds")).toBeInTheDocument(),
+      );
+      const thresholds = screen.getByTestId("rsi-adx-thresholds");
+      for (const label of [
+        "RSI 50 · weak",
+        "RSI 70 · overbought",
+        "ADX 20",
+        "ADX 25 · trend",
+      ]) {
+        expect(thresholds).toHaveTextContent(label);
+      }
+      await vi.waitFor(() =>
+        expect(captured.option.series[0].markLine.label.show).toBe(false),
+      );
+
+      emitWidth!(900);
+      await vi.waitFor(() =>
+        expect(screen.queryByTestId("rsi-adx-thresholds")).toBeNull(),
+      );
+      await vi.waitFor(() =>
+        expect(captured.option.series[0].markLine.label.show).toBe(true),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("F10: plotted squares have direct ranked labels with click parity", async () => {
+    const onSymbolClick = await renderScatter(fixture());
+    const ranks = screen.getByTestId("rsi-adx-ranks");
+    const entries = Array.from(
+      ranks.querySelectorAll<HTMLElement>("[data-testid^='rsi-adx-rank-']"),
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries.map((entry) => entry.textContent)).toEqual([
+      expect.stringContaining("AAA"),
+      expect.stringContaining("BBB"),
+    ]);
+    expect(entries[0]!.textContent).toContain("RSI 62");
+    expect(entries[0]!.textContent).toContain("ADX 28");
+    expect(ranks.className).toContain("overflow-y-auto");
+
+    fireEvent.click(entries[0]!);
+    fireEvent.click(entries[1]!);
+    expect(onSymbolClick).toHaveBeenCalledTimes(2);
+    expect(onSymbolClick).toHaveBeenNthCalledWith(1, "AAA");
+    expect(onSymbolClick).toHaveBeenNthCalledWith(2, "BBB");
+  });
+
+  test("D2: the 390 rank rail is an exact whole number of 20px rows", async () => {
+    await renderScatter(fixture());
+    const ranks = screen.getByTestId("rsi-adx-ranks");
+    // 1px border + 4px top padding + 16px header + 4 x 20px rows, no bottom padding.
+    expect(ranks.className).toContain("max-h-[101px]");
+    expect(ranks.className).toContain("pb-0");
+    expect(ranks.className).toContain("min-[900px]:pb-1");
+    expect(ranks.className).not.toContain("max-h-28");
+    expect(ranks.querySelector<HTMLElement>("span")!).toHaveClass("leading-4");
+    for (const entry of ranks.querySelectorAll<HTMLElement>("[data-testid^='rsi-adx-rank-']")) {
+      expect(entry).toHaveClass("leading-4", "py-0.5");
+      for (const cell of entry.querySelectorAll<HTMLElement>("span")) {
+        expect(cell).toHaveClass("leading-4");
+      }
+    }
   });
 });

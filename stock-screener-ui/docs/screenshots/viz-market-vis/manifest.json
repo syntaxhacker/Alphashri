@@ -1,0 +1,344 @@
+{
+  "feature": "viz-market-vis",
+  "route": "/screener?view=vis",
+  "head": "a02b03f5619e30b7b738dcf144642dff81db3249",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "money-flow-1600.png": "c499d30e75acc6af6b5bca0c6ae6e2ab142a0fe1f549ecd8429ad2f4de93d2c3",
+    "money-flow-390.png": "2f7fc3b5f5f747d19578a83089a0f2c17c5586a261b442b446d0d07fdb4760ac",
+    "range-52-1600.png": "a92d95cb4f2874fa6f3174f42b5a089141e0a6bb3d8e72daf54352869a568d8d",
+    "range-52-390.png": "f51d583d66e4bb99630bdbc29ae4d0816f791ef99a4ddc7028ca557da04e2e69",
+    "rel-vol-1600.png": "ac14ae2c366ff90530fab221921e79e6b892abe4e876dd03a8670c79adb6d4d2",
+    "rel-vol-390.png": "5815bfe858a7a6d8ea33a2a68c1b1f174799b8cd155e3274d6b4341ea7e57ebe",
+    "rsi-adx-1600.png": "ad7ce7d707f989c2003c66b01c73e0609a6fab2b11022ffc3c95dafcb2b4e62e",
+    "rsi-adx-390.png": "4a662ba1a8f6d1dbf3e7e43f2725f45adf50be200f39b354ffb1f9becbd4d748",
+    "sector-52-breadth-1600.png": "7b794a279ceb77af0aa88b1b320ae8fe41ea73df97cc24d299125a7bba259b79",
+    "sector-52-breadth-390.png": "2836432bfc3d860eb1e85d4549cd74b197a33b17694f461aa26ff579e8b55b6b",
+    "money-flow-empty-1600.png": "8b5c16b18be77e32bccaef3878f17fe871c0eed2d480d902d6e8e356262c96d6",
+    "money-flow-empty-390.png": "35ede5ac1ce81ec864a8778a547b8b6832bf53106b9674c5e688f59f9702dcef",
+    "range-52-empty-1600.png": "085507b36d192d0bc66d13be84a21271a28a7033d04fb02a93a222f7feac78bf",
+    "range-52-empty-390.png": "e356adbda74018cc50c47cd815508491af06417497b4698b4e2101d5b1de94cb",
+    "rel-vol-empty-1600.png": "4ce801e5e5e41a99d4c550d371f3ae3a89ae52044c19e7cb65e46e2e2ce66667",
+    "rel-vol-empty-390.png": "ad289544a147f5856b622504609ca2e66ebecc51a944a2405b41682eab12f786",
+    "rsi-adx-empty-1600.png": "93f669f5ea0f247772ba0c534f6a15a8fce6f5831f1054e784bc0e8b5b41e3cd",
+    "rsi-adx-empty-390.png": "3517955c803ef346de74b285ee12cf32ab120867bb910685afdf1a574ad484f5",
+    "sector-52-breadth-empty-1600.png": "71e6b0e9c4b8c72171ae624348de64ef7ee3caf99a7cb31b38d98fb6341a1f8f",
+    "sector-52-breadth-empty-390.png": "cb7158dc2347715b12ed913b385daf8c391aaf5bd46c3e360826b57d0c662dbb",
+    "money-flow-loading-1600.png": "fa06b366a36f964faa5f26bd05977f11ec1a75728d7c3200469c7249bc4a8508",
+    "money-flow-loading-390.png": "3720051f89afda943c7c0d0d01dbadd185f6fc68df307fcf980d58788d0b82e4",
+    "range-52-loading-1600.png": "fa06b366a36f964faa5f26bd05977f11ec1a75728d7c3200469c7249bc4a8508",
+    "range-52-loading-390.png": "3720051f89afda943c7c0d0d01dbadd185f6fc68df307fcf980d58788d0b82e4",
+    "rel-vol-loading-1600.png": "fa06b366a36f964faa5f26bd05977f11ec1a75728d7c3200469c7249bc4a8508",
+    "rel-vol-loading-390.png": "3720051f89afda943c7c0d0d01dbadd185f6fc68df307fcf980d58788d0b82e4",
+    "rsi-adx-loading-1600.png": "fa06b366a36f964faa5f26bd05977f11ec1a75728d7c3200469c7249bc4a8508",
+    "rsi-adx-loading-390.png": "3720051f89afda943c7c0d0d01dbadd185f6fc68df307fcf980d58788d0b82e4",
+    "sector-52-breadth-loading-1600.png": "fa06b366a36f964faa5f26bd05977f11ec1a75728d7c3200469c7249bc4a8508",
+    "sector-52-breadth-loading-390.png": "3720051f89afda943c7c0d0d01dbadd185f6fc68df307fcf980d58788d0b82e4",
+    "money-flow-error-1600.png": "0503fac3aa62ea241bbcf5217eb6f560e958c97ee0afb93dd8c75606fd9e8066",
+    "money-flow-error-390.png": "a05d725eb9e39427fed3f95997cf7919340ff0bf27477c94f9ea26bd3b84812b",
+    "range-52-error-1600.png": "0503fac3aa62ea241bbcf5217eb6f560e958c97ee0afb93dd8c75606fd9e8066",
+    "range-52-error-390.png": "a05d725eb9e39427fed3f95997cf7919340ff0bf27477c94f9ea26bd3b84812b",
+    "rel-vol-error-1600.png": "0503fac3aa62ea241bbcf5217eb6f560e958c97ee0afb93dd8c75606fd9e8066",
+    "rel-vol-error-390.png": "a05d725eb9e39427fed3f95997cf7919340ff0bf27477c94f9ea26bd3b84812b",
+    "rsi-adx-error-1600.png": "0503fac3aa62ea241bbcf5217eb6f560e958c97ee0afb93dd8c75606fd9e8066",
+    "rsi-adx-error-390.png": "a05d725eb9e39427fed3f95997cf7919340ff0bf27477c94f9ea26bd3b84812b",
+    "sector-52-breadth-error-1600.png": "0503fac3aa62ea241bbcf5217eb6f560e958c97ee0afb93dd8c75606fd9e8066",
+    "sector-52-breadth-error-390.png": "a05d725eb9e39427fed3f95997cf7919340ff0bf27477c94f9ea26bd3b84812b",
+    "range-52-all-1600.png": "a92d95cb4f2874fa6f3174f42b5a089141e0a6bb3d8e72daf54352869a568d8d",
+    "range-52-all-390.png": "f51d583d66e4bb99630bdbc29ae4d0816f791ef99a4ddc7028ca557da04e2e69",
+    "range-52-within-2-1600.png": "b92138b86d1b19f82a5d1a6e7fbd8ab633b33a796c64563fa2604c1e5b2c96ed",
+    "range-52-within-2-390.png": "5d58e24112220f3ed0b42ae39f3c944c9229e00ac3d15f0d85083f1a43d25f90",
+    "range-52-within-5-1600.png": "280e42bf930ab2bf09a3fbd0e144be8ec7abe0689b5063a5c6ad164ea12eaa0c",
+    "range-52-within-5-390.png": "7d3c6d72a6e7a353b62051ca3e11d19cec7638bddbeb800fa7cdb808239bfb55",
+    "range-52-within-10-1600.png": "965f8830d2ab151702f0e6a3fa4a0746554630e47fdd1b488ce338ef66bdeb5c",
+    "range-52-within-10-390.png": "2f11302954111994029717b5553918f0f3291aafaf0d94990e72638a1b65f041",
+    "rel-vol-all-1600.png": "ac14ae2c366ff90530fab221921e79e6b892abe4e876dd03a8670c79adb6d4d2",
+    "rel-vol-all-390.png": "5815bfe858a7a6d8ea33a2a68c1b1f174799b8cd155e3274d6b4341ea7e57ebe",
+    "rel-vol-gte2-1600.png": "3a0a5ae229283198775230e96409ac9e13dcd138bc3603ef1b4bc4ff46838328",
+    "rel-vol-gte2-390.png": "35112c62c75f2b8712bc3dc5866ab7be36266605f159450e88f8ef487abea161",
+    "rel-vol-gte3-1600.png": "09a69aa6cc770eb69eeb940a79285d3d011a568be417bf7f901178ad19e12ec6",
+    "rel-vol-gte3-390.png": "8167dc651f1754dc807a9f842d787a59be498e0b20ef8238917f7304c6ada575",
+    "sector-52-breadth-near-high-1600.png": "7b794a279ceb77af0aa88b1b320ae8fe41ea73df97cc24d299125a7bba259b79",
+    "sector-52-breadth-near-high-390.png": "2836432bfc3d860eb1e85d4549cd74b197a33b17694f461aa26ff579e8b55b6b",
+    "sector-52-breadth-near-low-1600.png": "eb8038438404ee0d9b43bfb65fb5054f30ade3f28122ff662a8804a75943a900",
+    "sector-52-breadth-near-low-390.png": "87d99625d63e81f4f0c92b306608b88858374da0811c8e093b9d539c2c9d04ee"
+  },
+  "states": [
+    {
+      "id": "money-flow",
+      "files": {
+        "390": "money-flow-390.png",
+        "1600": "money-flow-1600.png"
+      },
+      "covers": "Money flow (VIS value `flow`) loaded from the 15-row mocked NSE snapshot: sector ring arcs, turnover tiles and the shared scale legend.",
+      "mock": true
+    },
+    {
+      "id": "range-52",
+      "files": {
+        "390": "range-52-390.png",
+        "1600": "range-52-1600.png"
+      },
+      "covers": "52W range (`range52`) loaded: 10-bin position histogram, All filter, 15 rows and the showing-count treatment.",
+      "mock": true
+    },
+    {
+      "id": "rel-vol",
+      "files": {
+        "390": "rel-vol-390.png",
+        "1600": "rel-vol-1600.png"
+      },
+      "covers": "Relative volume (`relvol`) loaded: 15 lollipop rows, tracks, dots, 2x reference line and legend.",
+      "mock": true
+    },
+    {
+      "id": "rsi-adx",
+      "files": {
+        "390": "rsi-adx-390.png",
+        "1600": "rsi-adx-1600.png"
+      },
+      "covers": "RSI x ADX (`rsiadx`) loaded: 15 eligible rows painted as an ECharts scatter canvas with quadrant bands and scale legend.",
+      "mock": true
+    },
+    {
+      "id": "sector-52-breadth",
+      "files": {
+        "390": "sector-52-breadth-390.png",
+        "1600": "sector-52-breadth-1600.png"
+      },
+      "covers": "Sector 52W (`sector52`) loaded: Near high default, eight sector rows and bars with cohort counts.",
+      "mock": true
+    },
+    {
+      "id": "money-flow-empty",
+      "files": {
+        "390": "money-flow-empty-390.png",
+        "1600": "money-flow-empty-1600.png"
+      },
+      "covers": "Money flow empty: sector and change nulled on every mocked row; exact no-sector-data message and no series.",
+      "mock": true
+    },
+    {
+      "id": "range-52-empty",
+      "files": {
+        "390": "range-52-empty-390.png",
+        "1600": "range-52-empty-1600.png"
+      },
+      "covers": "52W range empty: zero-row mocked snapshot; exact no-52-week-data message and no rows or histogram bars.",
+      "mock": true
+    },
+    {
+      "id": "rel-vol-empty",
+      "files": {
+        "390": "rel-vol-empty-390.png",
+        "1600": "rel-vol-empty-1600.png"
+      },
+      "covers": "Relative volume empty: relative_volume nulled on every row; exact no-relative-volume-data message and no lollipops.",
+      "mock": true
+    },
+    {
+      "id": "rsi-adx-empty",
+      "files": {
+        "390": "rsi-adx-empty-390.png",
+        "1600": "rsi-adx-empty-1600.png"
+      },
+      "covers": "RSI x ADX empty: rsi/adx nulled on every row; exact no-RSI/ADX-data message and no canvas series.",
+      "mock": true
+    },
+    {
+      "id": "sector-52-breadth-empty",
+      "files": {
+        "390": "sector-52-breadth-empty-390.png",
+        "1600": "sector-52-breadth-empty-1600.png"
+      },
+      "covers": "Sector 52W empty: to_52w_high_pct/from_52w_low_pct nulled on every row; exact no-52-week-breadth-data message and no bars.",
+      "mock": true
+    },
+    {
+      "id": "money-flow-loading",
+      "files": {
+        "390": "money-flow-loading-390.png",
+        "1600": "money-flow-loading-1600.png"
+      },
+      "covers": "Money flow pending snapshot: the shared MarketScreenerPanel skeleton while the market/snapshot request is held open. Panel-level state; the Vis region is replaced entirely.",
+      "mock": true
+    },
+    {
+      "id": "range-52-loading",
+      "files": {
+        "390": "range-52-loading-390.png",
+        "1600": "range-52-loading-1600.png"
+      },
+      "covers": "52W range pending snapshot: panel-level skeleton with the request held open; no Vis selector or series is mounted yet.",
+      "mock": true,
+      "aliasOf": "money-flow-loading"
+    },
+    {
+      "id": "rel-vol-loading",
+      "files": {
+        "390": "rel-vol-loading-390.png",
+        "1600": "rel-vol-loading-1600.png"
+      },
+      "covers": "Relative volume pending snapshot: panel-level skeleton with the request held open; no Vis selector or series is mounted yet.",
+      "mock": true,
+      "aliasOf": "money-flow-loading"
+    },
+    {
+      "id": "rsi-adx-loading",
+      "files": {
+        "390": "rsi-adx-loading-390.png",
+        "1600": "rsi-adx-loading-1600.png"
+      },
+      "covers": "RSI x ADX pending snapshot: panel-level skeleton with the request held open; no scatter canvas is mounted yet.",
+      "mock": true,
+      "aliasOf": "money-flow-loading"
+    },
+    {
+      "id": "sector-52-breadth-loading",
+      "files": {
+        "390": "sector-52-breadth-loading-390.png",
+        "1600": "sector-52-breadth-loading-1600.png"
+      },
+      "covers": "Sector 52W pending snapshot: panel-level skeleton with the request held open; no breadth bars are mounted yet.",
+      "mock": true,
+      "aliasOf": "money-flow-loading"
+    },
+    {
+      "id": "money-flow-error",
+      "files": {
+        "390": "money-flow-error-390.png",
+        "1600": "money-flow-error-1600.png"
+      },
+      "covers": "Money flow failed snapshot: app market-error alert consuming an injected HTTP 500 detail; panel-level state with no series.",
+      "mock": true
+    },
+    {
+      "id": "range-52-error",
+      "files": {
+        "390": "range-52-error-390.png",
+        "1600": "range-52-error-1600.png"
+      },
+      "covers": "52W range failed snapshot: app market-error alert and retry from the injected HTTP 500; no rows or bars.",
+      "mock": true,
+      "aliasOf": "money-flow-error"
+    },
+    {
+      "id": "rel-vol-error",
+      "files": {
+        "390": "rel-vol-error-390.png",
+        "1600": "rel-vol-error-1600.png"
+      },
+      "covers": "Relative volume failed snapshot: app market-error alert and retry from the injected HTTP 500; no lollipops.",
+      "mock": true,
+      "aliasOf": "money-flow-error"
+    },
+    {
+      "id": "rsi-adx-error",
+      "files": {
+        "390": "rsi-adx-error-390.png",
+        "1600": "rsi-adx-error-1600.png"
+      },
+      "covers": "RSI x ADX failed snapshot: app market-error alert and retry from the injected HTTP 500; no scatter canvas.",
+      "mock": true,
+      "aliasOf": "money-flow-error"
+    },
+    {
+      "id": "sector-52-breadth-error",
+      "files": {
+        "390": "sector-52-breadth-error-390.png",
+        "1600": "sector-52-breadth-error-1600.png"
+      },
+      "covers": "Sector 52W failed snapshot: app market-error alert and retry from the injected HTTP 500; no breadth bars.",
+      "mock": true,
+      "aliasOf": "money-flow-error"
+    },
+    {
+      "id": "range-52-all",
+      "files": {
+        "390": "range-52-all-390.png",
+        "1600": "range-52-all-1600.png"
+      },
+      "covers": "52W range All chip re-clicked: all 15 rows, histogram and showing 15 of 15 count retained.",
+      "mock": true,
+      "aliasOf": "range-52"
+    },
+    {
+      "id": "range-52-within-2",
+      "files": {
+        "390": "range-52-within-2-390.png",
+        "1600": "range-52-within-2-1600.png"
+      },
+      "covers": "52W range narrowed to within 2% of the 52-week high: two eligible rows and a rebuilt histogram.",
+      "mock": true
+    },
+    {
+      "id": "range-52-within-5",
+      "files": {
+        "390": "range-52-within-5-390.png",
+        "1600": "range-52-within-5-1600.png"
+      },
+      "covers": "52W range narrowed to within 5% of the 52-week high: nine eligible rows and a rebuilt histogram.",
+      "mock": true
+    },
+    {
+      "id": "range-52-within-10",
+      "files": {
+        "390": "range-52-within-10-390.png",
+        "1600": "range-52-within-10-1600.png"
+      },
+      "covers": "52W range narrowed to within 10% of the 52-week high: twelve eligible rows and a rebuilt histogram.",
+      "mock": true
+    },
+    {
+      "id": "rel-vol-all",
+      "files": {
+        "390": "rel-vol-all-390.png",
+        "1600": "rel-vol-all-1600.png"
+      },
+      "covers": "Relative volume All chip re-clicked: all 15 rows, tracks and dots retained.",
+      "mock": true,
+      "aliasOf": "rel-vol"
+    },
+    {
+      "id": "rel-vol-gte2",
+      "files": {
+        "390": "rel-vol-gte2-390.png",
+        "1600": "rel-vol-gte2-1600.png"
+      },
+      "covers": "Relative volume restricted to the >=2x chip: nine eligible rows with redrawn tracks and dots.",
+      "mock": true
+    },
+    {
+      "id": "rel-vol-gte3",
+      "files": {
+        "390": "rel-vol-gte3-390.png",
+        "1600": "rel-vol-gte3-1600.png"
+      },
+      "covers": "Relative volume restricted to the >=3x chip: five eligible rows with redrawn tracks and dots.",
+      "mock": true
+    },
+    {
+      "id": "sector-52-breadth-near-high",
+      "files": {
+        "390": "sector-52-breadth-near-high-390.png",
+        "1600": "sector-52-breadth-near-high-1600.png"
+      },
+      "covers": "Sector 52W Near high segmented option re-clicked: eight sector rows and ramp-coloured bars retained.",
+      "mock": true,
+      "aliasOf": "sector-52-breadth"
+    },
+    {
+      "id": "sector-52-breadth-near-low",
+      "files": {
+        "390": "sector-52-breadth-near-low-390.png",
+        "1600": "sector-52-breadth-near-low-1600.png"
+      },
+      "covers": "Sector 52W switched to Near low: eight sector rows with repainted bars and the same cohort count.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks"
+}

@@ -116,6 +116,14 @@ describe("SimulatorPanel", () => {
     expect(screen.getByText("Credit ₹40.00")).toBeInTheDocument();
   });
 
+  it("renders an empty strategy's zero max loss without a negative sign", () => {
+    renderPanel();
+    const label = screen.getByText("Max loss");
+    const value = label.parentElement?.children[1]?.textContent ?? "";
+    expect(value).toBe("₹0.00");
+    expect(value).not.toContain("-₹");
+  });
+
   it("adds and removes legs", async () => {
     renderPanel();
     fireEvent.click(screen.getByTestId("simulator-add-leg"));
