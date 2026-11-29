@@ -74,14 +74,13 @@ journal sample](../../experiments/data/orderflow_journal/fyers_tbt_ICICIBANK_202
 
 ## 5. A TBT 403 handshake can leak Cloudflare cookies
 
-The local TBT log shows `403 Forbidden` handshakes and the raw response can
+A past TBT capture showed `403 Forbidden` handshakes whose raw response could
 contain `__cf_bm`, `_cfuvid`, and `cf-ray`. The cookie values are credential-
 adjacent: **never log, return, or show them**. The repository's transport
 redaction filter and tests exist specifically because `websockets` emits the
-raw response before adapter error handling. [Local evidence (values
-intentionally omitted)](../../fyersTBTSocket.log#L70-L84) ·
-[`orderflow_logging.py`](../../api/orderflow_logging.py#L1-L49) ·
-[`test_orderflow_log_redaction.py`](../../tests/test_orderflow_log_redaction.py#L1-L76)
+raw response before adapter error handling.
+[`log_redaction.py`](../../api/log_redaction.py) ·
+[`test_log_redaction.py`](../../tests/test_log_redaction.py)
 
 A 403 in this setup commonly follows a stale token; the data socket separately
 reports `Token is expired` as code `-99`. Treat 401/403/token-expired as
