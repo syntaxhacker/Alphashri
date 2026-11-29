@@ -10,8 +10,13 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
+import { displaySymbol } from "@/config/tvSymbols";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
+import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import { formatSignedPct } from "./vis/visScale";
+
+export { formatSignedPct as formatTrendChange } from "./vis/visScale";
 
 export type MaState = "above" | "below" | "null";
 export type TrendFilter = "all" | "3/3" | "2+" | "below200";
@@ -98,12 +103,6 @@ export function trendDotColor(state: MaState): string {
 }
 
 const stateLabel = (state: MaState) => (state === "null" ? "n/a" : state);
-
-export function formatTrendChange(value: number | null): string {
-  if (value === null) return "—";
-  const rounded = Math.abs(value) < 0.005 ? 0 : value;
-  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}%`;
-}
 
 function changeColor(value: number | null): string {
   if (value === null) return VIZ_MUTED;
@@ -226,7 +225,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
       <Show
         when={aligned().length > 0}
         fallback={
-          <Box className="flex-1 flex items-center justify-center p-4" data-testid="trend-empty">
+          <Box className={VIS_EMPTY_CLASS} data-testid="trend-empty">
             <Text size="sm" c="dimmed">
               No moving-average data.
             </Text>
@@ -236,7 +235,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
         <Show
           when={shown().length > 0}
           fallback={
-            <Box className="flex-1 flex items-center justify-center p-4" data-testid="trend-empty-filter">
+            <Box className={VIS_EMPTY_CLASS} data-testid="trend-empty-filter">
               <Text size="sm" c="dimmed">
                 No stocks match this filter.
               </Text>
@@ -254,7 +253,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
                   type="button"
                   data-testid="trend-row"
                   data-symbol={item.symbol}
-                  className="w-full min-w-0 flex items-center gap-2 px-2 py-1 text-left hover:bg-fin-surface-alt"
+                  className="w-full min-w-0 flex items-center gap-2 px-2 py-1 text-left hover:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-1"
                   style={{ "border-bottom": `1px solid ${VIZ_GRID}`, color: VIZ_TEXT, cursor: "pointer" }}
                   onClick={() => props.onSymbolClick?.(item.symbol)}
                 >
@@ -263,9 +262,9 @@ export function TrendAlignmentView(props: VisRenderProps) {
                     span
                     className="min-w-0 flex-1 truncate font-mono"
                     data-testid="trend-symbol"
-                    title={item.symbol}
+                    title={displaySymbol(item.symbol)}
                   >
-                    {item.symbol}
+                    {displaySymbol(item.symbol)}
                   </Text>
                   <Box className="flex shrink-0 justify-end gap-1 w-10">
                     <For each={MA_PERIODS}>
@@ -302,7 +301,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
                     data-testid="trend-change"
                     style={{ color: changeColor(item.change) }}
                   >
-                    {formatTrendChange(item.change)}
+                    {formatSignedPct(item.change)}
                   </Text>
                 </Box>
               )}

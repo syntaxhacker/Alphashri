@@ -7,13 +7,14 @@ export const SCREENER_NARROW_QUERY = `(max-width: ${SCREENER_NARROW_BREAKPOINT -
 
 /**
  * Primary metrics in reading order: identity, then change and price (the two
- * numbers a row cannot be read without), then sector and volume if they fit.
- * At 390 all four fit inside the 356px results panel.
+ * numbers a row cannot be read without), then volume if it fits. At 390 the
+ * 356px results panel fits identity, CHG% and a full `₹2940.00`-style price;
+ * sector is dropped from narrow tables because it cannot share that budget
+ * without ellipsising the price.
  */
 const PRIMARY_METRICS: ReadonlyArray<{ keys: readonly string[]; min: number }> = [
   { keys: ["day_change", "chg", "change", "change_pct"], min: 58 },
-  { keys: ["upstox_price", "ltp", "last_price", "tv_price", "price", "close"], min: 62 },
-  { keys: ["sector"], min: 70 },
+  { keys: ["upstox_price", "ltp", "last_price", "tv_price", "price", "close"], min: 80 },
   { keys: ["volume_m", "turnover", "volume", "relative_volume", "volume_surge"], min: 52 },
 ];
 
@@ -106,9 +107,9 @@ export function narrowMetricColumns(columns: ColumnDef[]): ColumnDef[] {
 }
 
 /**
- * Explicit column widths in px. Fixed sizing keeps the last column (sector)
- * inside the panel instead of letting auto layout spill it past the right edge,
- * and keeps the narrow table inside one viewport with no sideways hunting.
+ * Explicit column widths in px. Fixed sizing keeps the last metric inside the
+ * panel instead of letting auto layout spill it past the right edge, and keeps
+ * the narrow table inside one viewport with no sideways hunting.
  */
 export function screenerColumnWidths(
   columns: ColumnDef[],
