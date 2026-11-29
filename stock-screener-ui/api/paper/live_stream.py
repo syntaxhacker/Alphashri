@@ -25,15 +25,15 @@ router = APIRouter(prefix="/api/paper/live", tags=["Paper Trading Live"])
 
 
 def _get_upstox_token() -> Optional[str]:
-    """Get Upstox access token.
+    """Get a token for the read-only LTP WebSocket feed.
 
-    DB first (OAuth token), then .upstox_token.json file. Environment
-    variable is NOT checked to avoid using expired manual tokens after
-    disconnect. Never raises; returns None when no token is configured.
+    ``UPSTOX_ANALYTICS_TOKEN`` wins when configured, then DB (OAuth) ->
+    .upstox_token.json. The generic ``UPSTOX_ACCESS_TOKEN`` env stays excluded
+    so a stale manual token cannot revive a disconnected feed. Never raises.
     """
-    from api.upstox_token import resolve_upstox_token
+    from api.upstox_token import resolve_analytics_token, resolve_upstox_token
 
-    return resolve_upstox_token(use_env=False)
+    return resolve_analytics_token() or resolve_upstox_token(use_env=False)
 
 
 def _get_instrument_keys(user_id: int) -> tuple[list[str], dict[str, str]]:
