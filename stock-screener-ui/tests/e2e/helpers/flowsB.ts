@@ -30,8 +30,10 @@ export function collectConsoleErrors(page: Page, extraIgnorePatterns: string[] =
     if (ignorePatterns.some((pattern) => text.includes(pattern))) return;
     errors.push(text);
   });
-  // Unhandled rejections in async init/dispose never reach the console stream,
-  // so they need their own listener to reach the caller's `toEqual([])` gate.
+  // Uncaught async init/dispose exceptions never reach `console`, so a capture
+  // can look clean while the app is broken. Keep them in the same zero-error
+  // assertion with a distinguishable prefix; String() also covers non-Error
+  // rejections, whose `.message` would be undefined.
   page.on("pageerror", (error) => {
     const text = `pageerror: ${String(error)}`;
     if (ignorePatterns.some((pattern) => text.includes(pattern))) return;

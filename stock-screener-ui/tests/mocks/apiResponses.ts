@@ -1276,9 +1276,12 @@ export async function setupOptionsMocks(page: import("@playwright/test").Page) {
         status: "ok",
         underlying: "NIFTY",
         expiry: "2026-03-12",
-        spot: 24000.5,
-        // Fixed so the chain's HH:mm:ss badge and "as of" label are reproducible.
-        timestamp: "2026-03-12T09:15:00+05:30",
+        // Spot sits midway between the 23,900 put and 24,000 call strikes;
+        // the ladder below leaves three OTM quotes per side for the IV smile.
+        spot: 23950,
+        // Fixed clock: the chain panel renders this as an HH:mm:ss badge, so a
+        // live timestamp makes two evidence runs differ byte-for-byte.
+        timestamp: "2026-03-10T04:45:00.000Z",
         summary: {
           pcr: 0.95,
           max_pain: 24000,
@@ -1288,6 +1291,72 @@ export async function setupOptionsMocks(page: import("@playwright/test").Page) {
           dte: 2,
         },
         chain: [
+          {
+            strike: 23700,
+            ce: {
+              trading_symbol: "NIFTY26MAR23700CE",
+              strike_price: 23700,
+              instrument_type: "CE",
+              market_data: {
+                ltp: 12,
+                volume: 4000,
+                oi: 12000,
+                prev_oi: 10000,
+                bid_price: 11,
+                ask_price: 13,
+              },
+              option_greeks: { delta: 0.12, iv: 24.5, theta: -3, gamma: 0.0006, vega: 6 },
+              sentiment: { type: "Short Buildup", color: "red", label: "SB" },
+            },
+            pe: {
+              trading_symbol: "NIFTY26MAR23700PE",
+              strike_price: 23700,
+              instrument_type: "PE",
+              market_data: {
+                ltp: 6,
+                volume: 3000,
+                oi: 14000,
+                prev_oi: 11000,
+                bid_price: 5.5,
+                ask_price: 6.5,
+              },
+              option_greeks: { delta: -0.12, iv: 24.5, theta: -3, gamma: 0.0006, vega: 6 },
+              sentiment: { type: "Long Buildup", color: "green", label: "LB" },
+            },
+          },
+          {
+            strike: 23800,
+            ce: {
+              trading_symbol: "NIFTY26MAR23800CE",
+              strike_price: 23800,
+              instrument_type: "CE",
+              market_data: {
+                ltp: 30,
+                volume: 7000,
+                oi: 18000,
+                prev_oi: 15000,
+                bid_price: 29,
+                ask_price: 31,
+              },
+              option_greeks: { delta: 0.22, iv: 21.5, theta: -4, gamma: 0.0009, vega: 8 },
+              sentiment: { type: "Short Buildup", color: "red", label: "SB" },
+            },
+            pe: {
+              trading_symbol: "NIFTY26MAR23800PE",
+              strike_price: 23800,
+              instrument_type: "PE",
+              market_data: {
+                ltp: 14,
+                volume: 4500,
+                oi: 18000,
+                prev_oi: 15000,
+                bid_price: 13,
+                ask_price: 15,
+              },
+              option_greeks: { delta: -0.22, iv: 21.5, theta: -4, gamma: 0.0009, vega: 8 },
+              sentiment: { type: "Long Buildup", color: "green", label: "LB" },
+            },
+          },
           {
             strike: 23900,
             ce: {
@@ -1354,6 +1423,72 @@ export async function setupOptionsMocks(page: import("@playwright/test").Page) {
               sentiment: { type: "Short Buildup", color: "red", label: "SB" },
             },
           },
+          {
+            strike: 24100,
+            ce: {
+              trading_symbol: "NIFTY26MAR24100CE",
+              strike_price: 24100,
+              instrument_type: "CE",
+              market_data: {
+                ltp: 45,
+                volume: 12000,
+                oi: 65000,
+                prev_oi: 60000,
+                bid_price: 44,
+                ask_price: 46,
+              },
+              option_greeks: { delta: 0.33, iv: 19, theta: -5, gamma: 0.0016, vega: 10 },
+              sentiment: { type: "Long Buildup", color: "green", label: "LB" },
+            },
+            pe: {
+              trading_symbol: "NIFTY26MAR24100PE",
+              strike_price: 24100,
+              instrument_type: "PE",
+              market_data: {
+                ltp: 110,
+                volume: 10000,
+                oi: 55000,
+                prev_oi: 58000,
+                bid_price: 108,
+                ask_price: 112,
+              },
+              option_greeks: { delta: -0.33, iv: 20, theta: -4, gamma: 0.0016, vega: 9 },
+              sentiment: { type: "Short Buildup", color: "red", label: "SB" },
+            },
+          },
+          {
+            strike: 24200,
+            ce: {
+              trading_symbol: "NIFTY26MAR24200CE",
+              strike_price: 24200,
+              instrument_type: "CE",
+              market_data: {
+                ltp: 20,
+                volume: 8000,
+                oi: 40000,
+                prev_oi: 35000,
+                bid_price: 19,
+                ask_price: 21,
+              },
+              option_greeks: { delta: 0.18, iv: 22, theta: -4, gamma: 0.001, vega: 7 },
+              sentiment: { type: "Long Buildup", color: "green", label: "LB" },
+            },
+            pe: {
+              trading_symbol: "NIFTY26MAR24200PE",
+              strike_price: 24200,
+              instrument_type: "PE",
+              market_data: {
+                ltp: 180,
+                volume: 6000,
+                oi: 30000,
+                prev_oi: 32000,
+                bid_price: 178,
+                ask_price: 182,
+              },
+              option_greeks: { delta: -0.18, iv: 23, theta: -3, gamma: 0.001, vega: 7 },
+              sentiment: { type: "Short Buildup", color: "red", label: "SB" },
+            },
+          },
         ],
       }),
     });
@@ -1379,7 +1514,7 @@ export async function setupOptionsMocks(page: import("@playwright/test").Page) {
       body: JSON.stringify({
         status: "ok",
         underlying: "NIFTY",
-        spot: 24000.5,
+        spot: 23950,
       }),
     });
   });

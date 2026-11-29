@@ -353,7 +353,7 @@ export function SimulatorPanel(props: SimulatorPanelProps) {
     },
     {
       label: "Max loss",
-      value: stats().maxLoss == null ? "Open" : `-${inr(Math.abs(stats().maxLoss!))}`,
+      value: stats().maxLoss == null ? "Open" : pnlText(stats().maxLoss!),
       tone: stats().maxLoss == null ? "secondary" : "error",
     },
     {

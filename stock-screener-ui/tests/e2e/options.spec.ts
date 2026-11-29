@@ -64,10 +64,12 @@ test.describe("Options View - Option Chain", () => {
     // array equality.
     const strikeCells = page.locator('[data-testid="strike-cell"]');
     await expect(strikeCells.first()).toBeVisible({ timeout: 10000 });
-    await expect(strikeCells).toHaveCount(2);
+    await expect(strikeCells).toHaveCount(6);
 
-    await expect(strikeCells.nth(0)).toContainText("23900");
-    await expect(strikeCells.nth(1)).toContainText("24000");
+    const strikes = (await strikeCells.allTextContents())
+      .map((text) => text.replace("ATM", "").trim())
+      .sort();
+    expect(strikes).toEqual(["23700", "23800", "23900", "24000", "24100", "24200"]);
     await expect(page.locator('[data-testid="options-chain-atm-badge"]')).toBeVisible();
   });
 
