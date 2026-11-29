@@ -87,15 +87,6 @@
 - [x] hides spinner when showSpinner=false
 - [x] renders children instead of message
 
-## ClickableSymbol
-- [x] renders symbol as clickable Anchor
-- [x] navigates to /chart/{symbol} on click
-- [x] calls onClick when provided
-- [x] stops click propagation when stopClickPropagation=true
-- [x] shows preview chart on hover when showPreview=true
-- [x] hides preview chart on mouse leave
-- [x] debounces hover preview with timeout
-
 ## CompactPage
 - [x] renders children
 - [x] renders string title

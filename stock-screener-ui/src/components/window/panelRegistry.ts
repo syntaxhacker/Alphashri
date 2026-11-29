@@ -141,7 +141,7 @@ const SECTOR_ROTATION_PANEL = lazyPanelSpec(
   () => import("./panels/sectorRotation").then((mod) => mod.SECTOR_ROTATION_PANEL),
 );
 
-/** Windows mount exactly the specs DockHost mounts — no parallel panel shape. */
+/** Windows mount exactly the registry specs the report desk mounts — one panel shape. */
 export const WINDOW_PANELS: DockPanelSpec[] = [
   CATALYST_RADAR_PANEL,
   MARKET_HEATMAP_PANEL,

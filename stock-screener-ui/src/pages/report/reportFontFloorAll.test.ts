@@ -58,7 +58,7 @@ describe("report surface typography floor (all files)", () => {
     expect(SOURCE_FILES).toContain("NiftyWallMigration.tsx");
     expect(SOURCE_FILES).toContain("NiftyVolumeProfile.tsx");
     expect(SOURCE_FILES).toContain("ReportWorkspace.tsx");
-    expect(SOURCE_FILES).toContain("sim/SimPayoff.tsx");
+    expect(SOURCE_FILES).toContain("NiftyWallsCard.tsx");
   });
 
   it("REPORT_FONT.micro is the 12px floor", () => {
