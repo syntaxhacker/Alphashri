@@ -47,6 +47,28 @@ function isNarrow(page: Page): boolean {
   return (page.viewportSize()?.width ?? 1280) < 900;
 }
 
+/** Pin glyph rasterisation before first paint; LCD/grayscale drift otherwise
+ *  makes two identical frames differ by a thousand antialiased pixels. */
+async function pinTextRendering(page: Page) {
+  await page.addInitScript(() => {
+    const css =
+      "*,*::before,*::after{-webkit-font-smoothing:antialiased!important;-moz-osx-font-smoothing:grayscale!important;text-rendering:geometricPrecision!important;}";
+    const install = () => {
+      if (!document.head) return false;
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.appendChild(style);
+      return true;
+    };
+    if (!install()) {
+      const observer = new MutationObserver(() => {
+        if (install()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  });
+}
+
 async function mockMarketSnapshot(page: Page) {
   await page.route(apiRoute("market/snapshot"), async (route) => {
     await route.fulfill({
@@ -80,6 +102,7 @@ async function mockPatternLookup(page: Page) {
 }
 
 async function setupOptionsPage(page: Page) {
+  await pinTextRendering(page);
   await blockCaptureNoise(page);
   await setupApiMocks(page);
   await loginAsTestUser(page);
@@ -90,6 +113,7 @@ async function setupOptionsPage(page: Page) {
 }
 
 async function setupDockError(page: Page) {
+  await pinTextRendering(page);
   await blockCaptureNoise(page);
   await setupApiMocks(page);
   await loginAsTestUser(page);
@@ -187,7 +211,7 @@ async function expectPaintedCanvas(page: Page, testId: string) {
     .toBe(true);
 }
 
-/** Leave the document unshifted; the controls band may keep its intentional scroll. */
+/** Leave the document unshifted and every scroller on a whole pixel. */
 async function resetHorizontalScroll(page: Page, allow: string[] = []) {
   const check = await page.evaluate((keepIds: string[]) => {
     const keep = new Set(keepIds);
@@ -196,6 +220,14 @@ async function resetHorizontalScroll(page: Page, allow: string[] = []) {
       document.body,
       ...Array.from(document.querySelectorAll<HTMLElement>("*")),
     ];
+    // Fractional scroll tops re-rasterise every glyph with different coverage;
+    // snapping them is what makes two native-viewport runs byte-identical.
+    for (const node of nodes) {
+      if (!keep.has(node.id) && !keep.has(node.getAttribute("data-testid") ?? "")) {
+        node.scrollTop = Math.round(node.scrollTop);
+      }
+    }
+    window.scrollTo({ top: Math.round(window.scrollY), behavior: "instant" });
     const describe = (node: HTMLElement) => ({
       tag: node.tagName,
       testId: node.getAttribute("data-testid"),
@@ -243,6 +275,63 @@ async function capture(page: Page, state: string, allowScroll: string[] = []) {
   return file;
 }
 
+/** Measure the pixels a DOM rect actually paints in a native-viewport frame. */
+async function readBackRegion(
+  page: Page,
+  shotBase64: string,
+  rect: { left: number; top: number; width: number; height: number },
+) {
+  return page.evaluate(
+    async ({ base64, box }) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("2d context unavailable");
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const x0 = Math.max(0, Math.round(box.left));
+      const y0 = Math.max(0, Math.round(box.top));
+      const w = Math.min(canvas.width - x0, Math.ceil(box.width));
+      const h = Math.min(canvas.height - y0, Math.ceil(box.height));
+      if (w <= 0 || h <= 0) return { ink: 0, chromatic: 0, spread: 0, width: w, height: h };
+      const { data } = ctx.getImageData(x0, y0, w, h);
+      let ink = 0;
+      let chromatic = 0;
+      let minInkX = w;
+      let maxInkX = -1;
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const i = (y * w + x) * 4;
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const painted = r > 110 || g > 110 || b > 110;
+          if (painted) {
+            ink += 1;
+            minInkX = Math.min(minInkX, x);
+            maxInkX = Math.max(maxInkX, x);
+          }
+          const coloured =
+            (r > 110 && r > g * 1.35 && r > b * 1.35) ||
+            (g > 90 && g > r * 1.35 && g > b * 1.35);
+          if (coloured) chromatic += 1;
+        }
+      }
+      return {
+        ink,
+        chromatic,
+        inkSpread: maxInkX - minInkX + 1,
+        width: w,
+        height: h,
+      };
+    },
+    { base64: shotBase64, box: rect },
+  );
+}
+
 test.describe("option UI honesty evidence (native viewport)", () => {
   for (const viewport of VIEWPORTS) {
     test.describe(`${viewport.width}px`, () => {
@@ -281,6 +370,102 @@ test.describe("option UI honesty evidence (native viewport)", () => {
         // itself must stay unshifted.
         await capture(page, "type-label", ["options-chain-controls-bar"]);
       });
+
+      // A native <select> popup is browser chrome and never lands in a viewport
+      // PNG, so each renamed option is photographed as the closed control's
+      // selected text instead.
+      for (const variant of [
+        { state: "type-calls", option: "CE", label: "Calls" },
+        { state: "type-puts", option: "PE", label: "Puts" },
+      ] as const) {
+        test(`option type label — ${variant.label} selected`, async ({ page }) => {
+          await setupOptionsPage(page);
+          const select = page.locator("#option-type-select");
+          await expect(select).toBeVisible();
+          await select.selectOption(variant.option);
+          await expect(select).toHaveValue(variant.option);
+          await expect(select.locator("option:checked")).toHaveText(variant.label);
+          await revealInViewport(page, "option-type-select");
+          await capture(page, variant.state, ["options-chain-controls-bar"]);
+        });
+      }
+
+      if (viewport.width === 390) {
+        test("chain summary compact card is not clipped at 390", async ({ page }) => {
+          await setupOptionsPage(page);
+          await revealInViewport(page, "chain-summary");
+          const geometry = await page.evaluate(() => {
+            const panel = document.querySelector(
+              '[data-testid="chain-summary-compact-row"]',
+            ) as HTMLElement;
+            const row = panel.firstElementChild?.firstElementChild as HTMLElement;
+            const ring = row.querySelector("svg") as SVGSVGElement;
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+            let valueText: Text | null = null;
+            while (walker.nextNode()) {
+              if (walker.currentNode.textContent?.trim() === "23800 - 24200") {
+                valueText = walker.currentNode as Text;
+                break;
+              }
+            }
+            const lineBoxes = document.createRange();
+            if (valueText) lineBoxes.selectNodeContents(valueText);
+            const rect = (el: Element) => {
+              const r = el.getBoundingClientRect();
+              return {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+                width: r.width,
+                height: r.height,
+              };
+            };
+            return {
+              viewportWidth: window.innerWidth,
+              panel: rect(panel),
+              row: rect(row),
+              ring: rect(ring),
+              range: valueText?.parentElement ? rect(valueText.parentElement) : null,
+              rangeLines: valueText ? lineBoxes.getClientRects().length : 0,
+            };
+          });
+
+          expect(geometry.panel.width, "summary must span the narrow column").toBeGreaterThan(
+            geometry.viewportWidth * 0.8,
+          );
+          for (const [name, part] of Object.entries({
+            row: geometry.row,
+            ring: geometry.ring,
+            range: geometry.range,
+          })) {
+            if (!part) continue;
+            expect(part.left, `${name} starts left of the summary panel`).toBeGreaterThanOrEqual(
+              geometry.panel.left - 1,
+            );
+            expect(part.right, `${name} runs past the summary panel`).toBeLessThanOrEqual(
+              geometry.panel.right + 1,
+            );
+          }
+          expect(geometry.ring.width, "the 44px ring must be laid out in full").toBeGreaterThanOrEqual(40);
+          expect(geometry.range, "the range value must exist").not.toBeNull();
+          expect(geometry.rangeLines, "the range value must not fragment").toBe(1);
+          expect(geometry.range!.height).toBeLessThanOrEqual(24);
+
+          await parkPointer(page);
+          await waitForSettled(page, "body");
+          await freezeMotion(page);
+          const shot = await page
+            .screenshot({ animations: "disabled", caret: "hide" })
+            .then((buffer) => buffer.toString("base64"));
+          const rangePixels = await readBackRegion(page, shot, geometry.range!);
+          expect(rangePixels.width, "the frame must cover the range value").toBeGreaterThan(60);
+          expect(rangePixels.ink, "the range value must be painted").toBeGreaterThan(40);
+          const ringPixels = await readBackRegion(page, shot, geometry.ring);
+          expect(ringPixels.chromatic, "the ring must be painted").toBeGreaterThan(20);
+          expect(ringPixels.inkSpread, "the ring must not be a clipped sliver").toBeGreaterThanOrEqual(30);
+        });
+      }
 
       test("analytics stale caption", async ({ page }) => {
         await setupDockError(page);

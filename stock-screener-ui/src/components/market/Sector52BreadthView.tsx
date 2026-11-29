@@ -4,7 +4,7 @@ import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from 
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { isFiniteNumber } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
 
 /**
  * Market → Vis "52W breadth": a horizontal bar chart (the D3 gallery "Bar
@@ -82,7 +82,6 @@ export function breadthBarColor(mode: BreadthMode, ratio: number): string {
 }
 
 const pctText = (value: number): string => `${value.toFixed(1)}%`;
-const changeText = (value: number): string => `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 export function Sector52BreadthView(props: VisRenderProps) {
@@ -133,7 +132,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
               const ratio = () => value() / extent();
               const title = () =>
                 `${row.sector} · n ${row.n} · near high ${pctText(row.nearHighPct)} · ` +
-                `near low ${pctText(row.nearLowPct)} · median ${changeText(row.medianChange)}`;
+                `near low ${pctText(row.nearLowPct)} · median ${formatSignedPct(row.medianChange)}`;
               return (
                 <Box
                   title={title()}

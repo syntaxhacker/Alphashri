@@ -415,6 +415,8 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     const empty = screen.getByTestId("market-sector-map-empty");
     expect(empty).toBeInTheDocument();
     expect(empty).toHaveTextContent("No sector data in the current filter.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryByTestId("market-sector-map-canvas")).not.toBeInTheDocument();
   });
 

@@ -69,6 +69,7 @@ import {
   VIS_OPTIONS,
   VIS_RENDERERS,
   normalizeMarketView,
+  normalizeVis,
   type MarketViewMode,
   type VisMode,
 } from "./MarketMapView";
@@ -604,6 +605,9 @@ export function MarketGrid(props: {
 export interface MarketScreenerPanelProps {
   initialView?: MarketViewMode;
   onViewChange?: (view: MarketViewMode) => void;
+  /** Vis tab selected by `?vis=`; unknown ids fall back to the registry default. */
+  initialVis?: VisMode;
+  onVisChange?: (vis: VisMode) => void;
   onOpenScan?: (panelId: string, symbols: string[]) => void;
   /** Symbols captured from a Dashboard "Open scan" — the table narrows to these names. */
   symbolAllowlist?: string[] | null;
@@ -627,10 +631,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // vocabularies stay unchanged, and leaving the tab restores the previous view.
   const [sectionsActive, setSectionsActive] = createSignal(false);
   const activeTab = (): ScreenerTab => (sectionsActive() ? "sections" : viewMode());
-  // The Vis tab renders through the registry. The selector writes this signal;
-  // it is intentionally local state — a viz choice is not a saved config, and
-  // must never echo back through save()/scheduleSave().
-  const [visMode, setVisMode] = createSignal<VisMode>(VIS_OPTIONS[0]!.value);
+  // The Vis tab renders through the registry. The shell owns `?vis=` (mirroring
+  // `?view=`): this signal is seeded from it and reports every change so a
+  // reload restores the same renderer. It is still never a saved config — the
+  // choice must not echo back through save()/scheduleSave().
+  const [visMode, setVisMode] = createSignal<VisMode>(normalizeVis(props.initialVis));
   // The full-snapshot heatmap needs tile areas that vary enough for the
   // treemap's label policy to keep names visible; day change makes ~3600 tiles
   // nearly equal and the map becomes an unlabelled colour field. Saved config
@@ -1595,7 +1600,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       >
                         <SegmentedControl
                           value={visMode()}
-                          onChange={(value) => setVisMode(value as VisMode)}
+                          onChange={(value) => {
+                            const mode = normalizeVis(value);
+                            setVisMode(mode);
+                            props.onVisChange?.(mode);
+                          }}
                           data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                           size="xs"
                           scrollable

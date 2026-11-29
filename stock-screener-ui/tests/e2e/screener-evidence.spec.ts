@@ -61,7 +61,8 @@ for (const [width, height] of [
       expect(layout.overflow).toBeLessThanOrEqual(0);
       expect(layout.panel).toBeGreaterThan(350);
       expect(layout.headers).toContain("symbol");
-      expect(layout.headers).toContain("sector");
+      expect(layout.headers).toContain("upstox_price");
+      expect(layout.headers).not.toContain("sector");
     }
 
     await waitForSettled(page, TABLE_ROWS);
