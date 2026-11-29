@@ -111,6 +111,18 @@ export const VIS_OPTIONS = [
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
+const VIS_IDS: ReadonlySet<string> = new Set(VIS_OPTIONS.map((o) => o.value));
+export const DEFAULT_VIS_MODE: VisMode = VIS_OPTIONS[0]!.value;
+
+/**
+ * Viz ids are the stable registry values, never display labels. A missing or
+ * unknown id (stale bookmark, hand-edited URL) falls back to the first option
+ * so the Vis panel always has a renderer to mount.
+ */
+export function normalizeVis(raw: unknown): VisMode {
+  return typeof raw === "string" && VIS_IDS.has(raw) ? (raw as VisMode) : DEFAULT_VIS_MODE;
+}
+
 export interface VisRenderProps {
   /** Filtered rows: the heatmap and sector treemap tile only what is in view. */
   rows: MarketRow[];
