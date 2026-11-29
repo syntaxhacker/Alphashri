@@ -1277,7 +1277,8 @@ export async function setupOptionsMocks(page: import("@playwright/test").Page) {
         underlying: "NIFTY",
         expiry: "2026-03-12",
         spot: 24000.5,
-        timestamp: new Date().toISOString(),
+        // Fixed so the chain's HH:mm:ss badge and "as of" label are reproducible.
+        timestamp: "2026-03-12T09:15:00+05:30",
         summary: {
           pcr: 0.95,
           max_pain: 24000,
