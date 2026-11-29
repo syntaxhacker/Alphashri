@@ -11,6 +11,7 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
+import { displaySymbol } from "@/config/tvSymbols";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
@@ -582,7 +583,7 @@ export function ThemeBoard(props: VisRenderProps) {
               {(member) => {
                 const fill = () => themeBarColor(member().change, memberExtent());
                 const label = () =>
-                  `${member().name} (${member().symbol}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
+                  `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
                 return (
                   <button
                     type="button"
@@ -608,7 +609,7 @@ export function ThemeBoard(props: VisRenderProps) {
                       }}
                     >
                       <Text span size="xs" fw={700} class="overflow-hidden break-words" style={{ color: VIZ_TEXT }}>
-                        {member().symbol}
+                        {displaySymbol(member().symbol)}
                       </Text>
                       <Text
                         span

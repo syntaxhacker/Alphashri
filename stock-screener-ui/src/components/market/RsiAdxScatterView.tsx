@@ -10,10 +10,11 @@ import {
 } from "@/ui/palette";
 import { contrastRatio, parseColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
+import { displaySymbol } from "@/config/tvSymbols";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { pnlRampCss } from "./vis/visScale";
+import { formatSignedPct, pnlRampCss } from "./vis/visScale";
 
 /**
  * Market → Vis "RSI × ADX": a D3-gallery *Scatterplot* rendered with ECharts.
@@ -116,9 +117,6 @@ const escapeHtml = (value: string): string =>
     return escaped[ch] ?? ch;
   });
 
-const changeLabel = (value: number): string =>
-  `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
-
 export const RSI_ADX_NARROW_WIDTH = 480;
 /**
  * Narrow rail: 1px border + 4px top padding + 16px header + four 20px rows.
@@ -140,7 +138,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     return {
       name: row.symbol,
       symbol: row.symbol,
-      company: row.name || row.symbol,
+      company: row.name || displaySymbol(row.symbol),
       value: [clamp(row.rsi!, 0, 100), clamp(row.adx!, 0, 100)],
       rsi: clamp(row.rsi!, 0, 100),
       adx: clamp(row.adx!, 0, 100),
@@ -175,9 +173,9 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
         const point = params?.data;
         if (!point) return "";
         return (
-          `<b>${escapeHtml(point.symbol)}</b> · ${escapeHtml(point.company)}` +
+          `<b>${escapeHtml(displaySymbol(point.symbol))}</b> · ${escapeHtml(point.company)}` +
           `<br/>RSI ${point.rsi.toFixed(1)} · ADX ${point.adx.toFixed(1)}` +
-          `<br/>Change ${changeLabel(point.change)} · cap ${point.cap === null ? "n/a" : `${point.cap.toLocaleString()} Cr`}`
+          `<br/>Change ${formatSignedPct(point.change)} · cap ${point.cap === null ? "n/a" : `${point.cap.toLocaleString()} Cr`}`
         );
       },
     },
@@ -388,8 +386,8 @@ export function RsiAdxScatterView(props: VisRenderProps) {
                 {(point, index) => (
                   <button
                     type="button"
-                    className="flex w-full items-center gap-1 rounded-fin px-1 py-0.5 leading-4 text-left cursor-pointer hover:bg-fin-surface-alt/60"
-                    title={`${point.symbol} · ${point.name} · RSI ${(point.rsi ?? 0).toFixed(1)} · ADX ${(point.adx ?? 0).toFixed(1)}`}
+                    className="flex w-full items-center gap-1 rounded-fin px-1 py-0.5 leading-4 text-left cursor-pointer hover:bg-fin-surface-alt/60 focus-visible:outline-none focus-visible:ring-1"
+                    title={`${displaySymbol(point.symbol)} · ${point.name} · RSI ${(point.rsi ?? 0).toFixed(1)} · ADX ${(point.adx ?? 0).toFixed(1)}`}
                     onClick={() => props.onSymbolClick?.(point.symbol)}
                     data-testid={`rsi-adx-rank-${index()}`}
                   >
@@ -397,7 +395,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
                       {index() + 1}
                     </Text>
                     <Text span size="xs" fw={600} c={VIZ_TEXT} className="font-mono tabular-nums leading-4">
-                      {point.symbol}
+                      {displaySymbol(point.symbol)}
                     </Text>
                     <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums leading-4">
                       RSI {(point.rsi ?? 0).toFixed(0)} · ADX {(point.adx ?? 0).toFixed(0)}
