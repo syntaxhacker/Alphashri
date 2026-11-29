@@ -1,7 +1,7 @@
 {
   "feature": "screener-vis-consistency",
   "route": "/screener?tab=market&view=vis&vis=rsiadx",
-  "head": "0c67865f5a9177e2dff3e59df6a5acdd5f8d77bf",
+  "head": "323aabefcf71ffcf4c0ea330b58101cd771dbbb5",
   "viewports": [
     1600,
     390
@@ -17,8 +17,8 @@
     "relvol-symbols-390.png": "6f783cec23a0ad5bd487cffd8dd44ed8e61f1a21b679833bb922deb201683725",
     "trend-empty-1600.png": "211e78883c5068b4dec36bfa7f8490f8ab356dc3c36d6d5f35eaf77a1cb76301",
     "trend-empty-390.png": "a08b274aaeaf6669e287cc55b9f371c3a61efea79c4b4c1d2cd5b88b7687dcf5",
-    "correlation-loaded-1600.png": "bef9984c52946e9edb89e51ee3b569119f5442d3fe89bc3b34ebfb2d0b3c3249",
-    "correlation-loaded-390.png": "bd07131888d1f6a77f46f87ff854c5a128f83c4163de6ce05126b06aa3f23e80",
+    "correlation-loaded-1600.png": "6c708a7b12b91d8178e8fefe7014725d19122a843ed4fbc54418872303cc963a",
+    "correlation-loaded-390.png": "a03c184954351395908391a82cc36bb92d94f65b7b0e2c02bb93c18fc33e85cf",
     "correlation-period-1600.png": "3f638197b2027b109bf1e6f0f71ca91d7ffd3e5b411249370132d39572699635",
     "correlation-period-390.png": "2b133537eb01fd56618d1fd69a075c990d99fb0464161829f1dce111d2513722",
     "trending-gap-header-1600.png": "1a0b29626dac8c2bd40a7ce8aa0cea3121a64bee8afafefc81d4669d00d2aa13",
@@ -76,7 +76,7 @@
         "390": "correlation-loaded-390.png",
         "1600": "correlation-loaded-1600.png"
       },
-      "covers": "Correlation tab deep-linked with TCS, INFY and RELIANCE: 3 symbols / 3 data points / Daily 90d stats and a calculated 3x3 matrix (1.00 diagonal, 0.85/0.32/0.12 off-diagonal) plus normalized % change chart are painted from the app's own correlation mock. At 390 the matrix is fully visible and the chart's upper plot is in frame below it.",
+      "covers": "Correlation tab deep-linked with TCS, INFY and RELIANCE: 3 symbols / 3 data points / Daily 90d stats and a calculated 3x3 matrix (1.00 diagonal, 0.85/0.32/0.12 off-diagonal) plus normalized % change chart are painted from the app's own correlation mock. Each line is named at its end point with a direct label, and the '% Change' axis name sits in the left gutter clear of the legend swatches. At 390 the matrix and the complete chart, including its end labels and x-axis ticks, are in frame below it.",
       "mock": true
     },
     {

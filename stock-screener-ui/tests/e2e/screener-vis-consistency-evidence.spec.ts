@@ -325,20 +325,25 @@ async function capture(page: Page, id: string, reveal?: () => Promise<void>): Pr
   // frame that repeats byte-for-byte on the next animation frame.
   let previous: Buffer | null = null;
   let stable: Buffer | null = null;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  let identical = 0;
+  // A pair can match while late glyph rasterisation is still warming the font
+  // cache; the third paint then drifts by one antialiasing LSB in a different
+  // browser process. Require three consecutive identical frames instead.
+  for (let attempt = 0; attempt < 16; attempt += 1) {
     const current = await page.screenshot({
       fullPage: false,
       animations: "disabled",
       caret: "hide",
     });
-    if (previous && current.equals(previous)) {
+    identical = previous && current.equals(previous) ? identical + 1 : 0;
+    if (identical >= 2) {
       stable = current;
       break;
     }
     previous = current;
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   }
-  expect(stable, `${id}: no byte-identical frame after 12 paints`).not.toBeNull();
+  expect(stable, `${id}: no byte-identical frame after 16 paints`).not.toBeNull();
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const width = page.viewportSize()?.width ?? 1600;
   fs.writeFileSync(path.join(SHOT_DIR, `${id}-${width}.png`), stable!);
