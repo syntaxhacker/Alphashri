@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render as rtlRender, screen, cleanup, waitFor, within, fireEvent } from "@solidjs/testing-library";
 import { configure } from "@testing-library/dom";
@@ -1385,5 +1387,26 @@ describe("ScreenerPage", () => {
       expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
       expect(height!).toBeLessThanOrEqual(28);
     }
+  });
+});
+
+describe("panel error boundary labels", () => {
+  const labelBefore = (anchor: string) => {
+    const source = readFileSync(resolve(process.cwd(), "src/components/screener/ScreenerPage.tsx"), "utf8");
+    const at = source.indexOf(anchor);
+    expect(at, `missing anchor ${anchor}`).toBeGreaterThan(-1);
+    const preceding = source.slice(Math.max(0, at - 500), at);
+    const labels = preceding.match(/<ErrorBoundary\s+label="([^"]+)"/g) ?? [];
+    expect(labels.length, `no ErrorBoundary label before ${anchor}`).toBeGreaterThan(0);
+    return /label="([^"]+)"/.exec(labels[labels.length - 1])?.[1];
+  };
+
+  it("names the failing surface on each tab's boundary", () => {
+    const fno = labelBefore("<FnoScreenerTab />");
+    const market = labelBefore("<MarketTab");
+
+    expect(fno).toBe("F&O screener");
+    expect(market).toBe("Market screener");
+    expect(fno).not.toBe(market);
   });
 });

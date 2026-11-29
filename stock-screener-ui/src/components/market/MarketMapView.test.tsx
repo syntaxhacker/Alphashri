@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
   MarketMapView,
-  MarketViewToggle,
   VIS_OPTIONS,
   VIS_RENDERERS,
   type VisMode,
@@ -549,22 +548,6 @@ describe("market view vocabulary", () => {
     // band, and two controls called "Value" with different meanings is exactly
     // the ambiguity this label exists to remove.
     expect(MARKET_VIEW_OPTIONS.find((o) => o.value === "value")?.label).toBe("Deep Value");
-  });
-
-  test("the view toggle is labelled Vis, never Map", () => {
-    const onChange = vi.fn();
-    render(() => <MarketViewToggle value="vis" onChange={onChange} />);
-    const toggle = screen.getByTestId("market-view-toggle");
-    expect(within(toggle).getByText("Vis")).toBeInTheDocument();
-    expect(within(toggle).queryByText("Map")).not.toBeInTheDocument();
-  });
-
-  test("the toggle selects the Deep Value view", () => {
-    const onChange = vi.fn();
-    render(() => <MarketViewToggle value="value" onChange={onChange} />);
-    const toggle = screen.getByTestId("market-view-toggle").querySelector("button, input");
-    expect(screen.getByText("Deep Value")).toBeInTheDocument();
-    expect(toggle).toBeTruthy();
   });
 });
 

@@ -482,7 +482,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 style={{ display: "flex", flex: 1 }}
               >
                 <Suspense fallback={<PanelFallback />}>
-                  <ErrorBoundary label="Market screener">
+                  <ErrorBoundary label="F&O screener">
                     <FnoScreenerTab />
                   </ErrorBoundary>
                 </Suspense>
