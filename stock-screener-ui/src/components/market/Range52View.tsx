@@ -13,7 +13,7 @@ import {
 } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
-import { VisTitle } from "./vis/VisFrame";
+import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
 
 export { pnlScaleColor };
@@ -36,9 +36,9 @@ const BIN_COUNT = 10;
 
 export const RANGE52_FILTERS = [
   { id: "all", label: "All", threshold: null },
-  { id: "2", label: "within 2%", threshold: 2 },
-  { id: "5", label: "within 5%", threshold: 5 },
-  { id: "10", label: "within 10%", threshold: 10 },
+  { id: "2", label: "within 2% of high", threshold: 2 },
+  { id: "5", label: "within 5% of high", threshold: 5 },
+  { id: "10", label: "within 10% of high", threshold: 10 },
 ] as const;
 export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
 
@@ -205,8 +205,8 @@ export function Range52View(props: VisRenderProps) {
       >
         <VisTitle>52-week range</VisTitle>
         {/* Four unshrinkable chips clipped the count at 390px; one bounded,
-            scrollable rail keeps every proximity option reachable. The unit
-            label cannot share this cell: the rail's scroll cue covered it. */}
+            scrollable rail keeps every proximity option reachable. The unit is
+            part of each chip label, so no standalone fragment can be orphaned. */}
         <Box
           className="flex-1 min-w-0"
           title="Proximity to 52-week high — within % of high"
@@ -223,17 +223,6 @@ export function Range52View(props: VisRenderProps) {
             data-testid="range52-filter-selector"
           />
         </Box>
-        {/* Its own line at 390: the scrollable chip rail's cue covers a unit
-            label that shares its bounded cell. Full width restores the inline
-            placement once the toolbar has room at 900px and above. */}
-        <Text
-          size="xs"
-          c={VIZ_MUTED}
-          className="w-full shrink-0 whitespace-nowrap text-right min-[900px]:w-auto min-[900px]:text-left"
-          data-testid="range52-of-high"
-        >
-          of high
-        </Text>
         <Box
           className="flex items-center gap-2 w-full sm:w-auto min-w-0"
           data-testid="range52-footer"
@@ -265,7 +254,7 @@ export function Range52View(props: VisRenderProps) {
         when={filtered().length > 0}
         fallback={
           <Box
-            className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+            className={VIS_EMPTY_CLASS}
             data-testid="range52-empty"
           >
             <Text size="sm" c={VIZ_MUTED}>
