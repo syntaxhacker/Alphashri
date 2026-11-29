@@ -30,9 +30,28 @@ describe("SegmentedControl — view switch", () => {
     render(() => <SegmentedControl value="b" data={["a", "b"]} data-testid="seg3" />);
     const [a, b] = [...screen.getByTestId("seg3").querySelectorAll("button")] as HTMLButtonElement[];
     expect(a).toHaveAttribute("aria-pressed", "false");
-    expect(a.className).not.toContain("bg-fin-surface-alt");
+    expect(a).not.toHaveClass("bg-fin-surface-alt");
     expect(b).toHaveAttribute("aria-pressed", "true");
+    expect(b).toHaveClass("bg-fin-surface-alt");
+  });
+
+  test("the active chip has a visible inset ring, not just a different fill", () => {
+    render(() => <SegmentedControl value="b" data={["a", "b"]} data-testid="seg-marker" />);
+    const [a, b] = [...screen.getByTestId("seg-marker").querySelectorAll("button")] as HTMLButtonElement[];
+    expect(b).toHaveClass("ring-1", "ring-inset", "ring-fin-text");
+    expect(a).not.toHaveClass("ring-1");
+    expect(a).not.toHaveClass("ring-inset");
+    expect(a).not.toHaveClass("ring-fin-text");
+  });
+
+  test("F11: hover uses a wash, never the selected pill's bright text", () => {
+    render(() => <SegmentedControl value="b" data={["a", "b"]} data-testid="seg-hover" />);
+    const [a, b] = [...screen.getByTestId("seg-hover").querySelectorAll("button")] as HTMLButtonElement[];
+    expect(a.className).toContain("text-fin-text-muted");
+    expect(a.className).toContain("hover:bg-fin-surface-alt/60");
+    expect(a.className).not.toContain("hover:text-fin-text");
     expect(b.className).toContain("bg-fin-surface-alt");
+    expect(b.className).toContain("text-fin-text");
   });
 
   test("an uncontrolled selection moves aria-pressed after a click", () => {
@@ -179,6 +198,38 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(screen.queryByRole("button", { name: "Scroll tabs" })).not.toBeInTheDocument();
   });
 
+  test("F4: a static chip rail re-measures after layout and stays bounded to its parent", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    try {
+      render(() => (
+        <SegmentedControl
+          data={FIVE_TABS}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-static"
+        />
+      ));
+      await Promise.resolve();
+      const track = screen.getByTestId("seg-static");
+      // happy-dom has no layout: the first measurement sees 0 metrics; the real
+      // overflow only exists after the chips lay out on the next frame.
+      Object.defineProperty(track, "scrollWidth", { configurable: true, value: 400 });
+      Object.defineProperty(track, "clientWidth", { configurable: true, value: 120 });
+      Object.defineProperty(track, "scrollLeft", { configurable: true, writable: true, value: 0 });
+      for (const cb of frames) cb(0);
+
+      expect(frames.length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("button", { name: "Scroll tabs" })).toHaveLength(1);
+      expect(track.parentElement!.className).toContain("max-w-full");
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   test("keeps group semantics and aria-pressed while scrollable", () => {
     render(() => (
       <SegmentedControl
@@ -197,5 +248,174 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(sections).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(sections);
     expect(sections).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+/** happy-dom has no layout; give each chip the box it would have in Chromium. */
+function setButtonBox(button: Element, offsetLeft: number, offsetWidth: number) {
+  Object.defineProperty(button, "offsetLeft", { configurable: true, value: offsetLeft });
+  Object.defineProperty(button, "offsetWidth", { configurable: true, value: offsetWidth });
+}
+
+const CUE_PX = 32;
+
+/** Narrow rail: "All" fits at the left; later chips reach past the cue band. */
+const FIVE_BOXES = [
+  [2, 36],
+  [40, 130],
+  [172, 130],
+  [304, 130],
+  [436, 80],
+] as const;
+
+function seedFiveBoxes(track: HTMLElement) {
+  FIVE_BOXES.forEach(([left, width], index) =>
+    setButtonBox(track.querySelectorAll("button")[index]!, left, width),
+  );
+}
+
+/** Capture the rAF callbacks so layout-dependent work can run after metrics are seeded. */
+function withFramedLayout<T>(run: (frames: FrameRequestCallback[]) => T): T {
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  try {
+    return run(frames);
+  } finally {
+    raf.mockRestore();
+  }
+}
+
+describe("SegmentedControl — scrollable track reveals the active chip", () => {
+  test("a value set before mount scrolls only the track, never an ancestor or the window", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          value="Sections"
+          data={FIVE_TABS}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-initial"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-initial");
+      setScrollMetrics(track, 500, 120);
+      seedFiveBoxes(track);
+      for (const cb of frames) cb(0);
+
+      const active = within(track).getByRole("button", { name: "Sections" });
+      expect(track.scrollLeft).toBeGreaterThan(0);
+      expect(active.offsetLeft).toBeGreaterThanOrEqual(track.scrollLeft);
+      expect(active.offsetLeft + active.offsetWidth).toBeLessThanOrEqual(
+        track.scrollLeft + track.clientWidth,
+      );
+      expect(window.scrollX).toBe(0);
+      expect(track.parentElement!.scrollLeft).toBe(0);
+    });
+  });
+
+  test("a scrolled rail starts on a chip seam, never mid-label", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          value="Sections"
+          data={FIVE_TABS}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-seam"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-seam");
+      setScrollMetrics(track, 500, 120);
+      seedFiveBoxes(track);
+      for (const cb of frames) cb(0);
+
+      const seams = [...track.querySelectorAll("button")].map(
+        (chip) => (chip as HTMLElement).offsetLeft,
+      );
+      expect(track.scrollLeft).toBeGreaterThan(0);
+      expect(
+        seams.includes(track.scrollLeft),
+        `scrollLeft ${track.scrollLeft} must land on a chip boundary, not inside a label`,
+      ).toBe(true);
+    });
+  });
+
+  test("a value changed after mount is revealed on the next frame", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          data={FIVE_TABS}
+          defaultValue="Table"
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-change"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-change");
+      setScrollMetrics(track, 500, 120);
+      seedFiveBoxes(track);
+      for (const cb of frames) cb(0);
+      expect(track.scrollLeft).toBe(0);
+
+      fireEvent.click(within(track).getByRole("button", { name: "Sections" }));
+      expect(frames.length).toBeGreaterThan(1);
+      for (const cb of frames.slice(1)) cb(0);
+
+      const active = within(track).getByRole("button", { name: "Sections" });
+      expect(track.scrollLeft).toBeGreaterThan(0);
+      expect(active.offsetLeft + active.offsetWidth).toBeLessThanOrEqual(
+        track.scrollLeft + track.clientWidth,
+      );
+      expect(window.scrollX).toBe(0);
+    });
+  });
+
+  test("the initial first chip leaves the rail untouched", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          value="Table"
+          data={FIVE_TABS}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-first"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-first");
+      setScrollMetrics(track, 500, 120);
+      seedFiveBoxes(track);
+      for (const cb of frames) cb(0);
+      expect(track.scrollLeft).toBe(0);
+    });
+  });
+
+  test("the active tab label clears the cue overlay instead of hiding under it", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          value="vis-5"
+          data={Array.from({ length: 11 }, (_, i) => `vis-${i}`)}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-cue"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-cue");
+      setScrollMetrics(track, 780, 265);
+      for (let i = 0; i < 11; i += 1) setButtonBox(track.querySelectorAll("button")[i]!, i * 70, 66);
+      for (const cb of frames) cb(0);
+
+      const active = within(track).getByRole("button", { name: "vis-5" });
+      // The cue paints over the rightmost 32px of the track; the selected
+      // label must end before that band, not merely inside clientWidth.
+      expect(active.offsetLeft + active.offsetWidth - track.scrollLeft).toBeLessThanOrEqual(
+        track.clientWidth - CUE_PX,
+      );
+      expect(screen.getAllByRole("button", { name: "Scroll tabs" })).toHaveLength(1);
+      expect(window.scrollX).toBe(0);
+    });
   });
 });

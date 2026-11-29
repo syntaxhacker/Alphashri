@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   VIZ_BG,
@@ -12,6 +12,8 @@ import { contrastRatio, parseColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
+import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
+import { pnlRampCss } from "./vis/visScale";
 
 /**
  * Market → Vis "RSI × ADX": a D3-gallery *Scatterplot* rendered with ECharts.
@@ -26,7 +28,14 @@ export const RSI_ADX_FIXED_SIZE = 10;
 const MIN_POINT_SIZE = 7;
 const MAX_POINT_SIZE = 26;
 
-/** Threshold chips sit over the scatter, so their ink is checked on the chip fill. */
+export const RSI_ADX_THRESHOLDS = [
+  "RSI 50 · weak",
+  "RSI 70 · overbought",
+  "ADX 20",
+  "ADX 25 · trend",
+] as const;
+
+/** Threshold chips sit over the scatter on wide screens, so their ink is checked on the chip fill. */
 export const RSI_ADX_MARK_LABEL_COLOR =
   contrastRatio(VIZ_MUTED, VIZ_PANEL) >= 4.5 ? VIZ_MUTED : VIZ_TEXT;
 
@@ -110,8 +119,19 @@ const escapeHtml = (value: string): string =>
 const changeLabel = (value: number): string =>
   `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 
-/** Pure option builder so the axis data, threshold lines and click identity are testable. */
-export function buildRsiAdxOption(plotted: MarketRow[]) {
+export const RSI_ADX_NARROW_WIDTH = 480;
+/**
+ * Narrow rail: 1px border + 4px top padding + 16px header + four 20px rows.
+ * No bottom padding: it would expose a glyph-high sliver of the fifth row.
+ */
+export const RSI_ADX_NARROW_RAIL_PX = 101;
+
+/**
+ * Pure option builder so the axis data, threshold lines and click identity are testable.
+ * Below 480px the threshold chips move out of the canvas: a chip over the plot
+ * can hide a square, so the view renders them in a row outside the plot instead.
+ */
+export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
   const maxCap = Math.max(0, ...plotted.map(capOf));
   const extent = Math.max(0.5, ...plotted.map((row) => Math.abs(finite(row.change))));
   const data: RsiAdxPoint[] = plotted.map((row) => {
@@ -133,7 +153,7 @@ export function buildRsiAdxOption(plotted: MarketRow[]) {
   const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
   const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
   const markLabel = {
-    show: true,
+    show: !narrow,
     color: RSI_ADX_MARK_LABEL_COLOR,
     fontSize: typeSize("micro"),
     backgroundColor: VIZ_PANEL,
@@ -198,7 +218,7 @@ export function buildRsiAdxOption(plotted: MarketRow[]) {
             {
               xAxis: 50,
               label: {
-                formatter: "RSI 50 · weak",
+                formatter: RSI_ADX_THRESHOLDS[0],
                 position: "insideEndTop" as const,
                 // markLine rotates a vertical line's label unless forced flat.
                 rotate: 0,
@@ -208,16 +228,19 @@ export function buildRsiAdxOption(plotted: MarketRow[]) {
             {
               xAxis: 70,
               label: {
-                formatter: "RSI 70 · overbought",
+                formatter: RSI_ADX_THRESHOLDS[1],
                 position: "insideEndTop" as const,
                 rotate: 0,
                 align: "left" as const,
               },
             },
-            { yAxis: 20, label: { formatter: "ADX 20", position: "insideEndTop" as const } },
+            {
+              yAxis: 20,
+              label: { formatter: RSI_ADX_THRESHOLDS[2], position: "insideEndTop" as const },
+            },
             {
               yAxis: 25,
-              label: { formatter: "ADX 25 · trend", position: "insideEndTop" as const },
+              label: { formatter: RSI_ADX_THRESHOLDS[3], position: "insideEndTop" as const },
             },
           ],
         },
@@ -232,6 +255,7 @@ type ClickParams = { data?: RsiAdxPoint };
 function RsiAdxCanvas(props: {
   option: ReturnType<typeof buildRsiAdxOption>;
   onSymbolClick?: (symbol: string) => void;
+  onWidthChange?: (width: number) => void;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -245,6 +269,7 @@ function RsiAdxCanvas(props: {
   };
 
   onMount(() => {
+    if (chartEl && chartEl.clientWidth > 0) props.onWidthChange?.(chartEl.clientWidth);
     void loadEcharts().then((lib) => {
       if (disposed || !lib || !chartEl) return;
       chart = lib.init(chartEl, undefined, { renderer: "canvas" });
@@ -253,7 +278,9 @@ function RsiAdxCanvas(props: {
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
-          if (!rect || rect.width <= 0 || rect.height <= 0 || resizeFrame) return;
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          props.onWidthChange?.(rect.width);
+          if (resizeFrame) return;
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0;
             chart?.resize();
@@ -290,25 +317,16 @@ function RsiAdxCanvas(props: {
 }
 
 export function RsiAdxScatterView(props: VisRenderProps) {
+  const [narrow, setNarrow] = createSignal(false);
   const selection = createMemo(() => selectRsiAdxRows(props.rows ?? []));
-  const option = createMemo(() => buildRsiAdxOption(selection().plotted));
+  const option = createMemo(() => buildRsiAdxOption(selection().plotted, narrow()));
   const total = () => (props.rows ?? []).length;
   const countTitle = () =>
     `${selection().plotted.length} of ${total().toLocaleString()} eligible rows plotted (largest caps first)`;
 
   return (
-    <Box
-      className="flex-1 min-w-0 min-h-0 flex flex-col"
-      style={{ "background-color": VIZ_BG, color: VIZ_TEXT }}
-      data-testid="rsi-adx-view"
-    >
-      <ToolbarRow
-        gap={8}
-        wrap={false}
-        className="h-10 flex-shrink-0 border-b px-2"
-        style={{ "border-color": VIZ_GRID }}
-        data-testid="rsi-adx-toolbar"
-      >
+    <VisFrame testId="rsi-adx-view">
+      <VisToolbar testId="rsi-adx-toolbar">
         <Text span size="xs" fw={600} c={VIZ_TEXT}>
           RSI × ADX
         </Text>
@@ -323,22 +341,73 @@ export function RsiAdxScatterView(props: VisRenderProps) {
         >
           {selection().plotted.length} / {total()}
         </Text>
-      </ToolbarRow>
+      </VisToolbar>
 
       <Show
         when={selection().plotted.length > 0}
-        fallback={
-          <Box
-            className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
-            data-testid="rsi-adx-empty"
-          >
-            <Text span size="sm" c={VIZ_MUTED}>
-              No RSI/ADX data in the current filter.
-            </Text>
-          </Box>
-        }
+        fallback={<VisEmpty message="No RSI/ADX data in the current filter." testId="rsi-adx-empty" />}
       >
-        <RsiAdxCanvas option={option()} onSymbolClick={props.onSymbolClick} />
+        <>
+          <Show when={narrow()}>
+            {/* At 390 the markLine chips would cover a plotted square, so the
+                same four thresholds live outside the canvas instead. */}
+            <ToolbarRow
+              gap={8}
+              wrap
+              className="flex-shrink-0 border-b px-2 py-1"
+              style={{ "border-color": VIZ_GRID }}
+              data-testid="rsi-adx-thresholds"
+            >
+              <For each={RSI_ADX_THRESHOLDS}>
+                {(label) => (
+                  <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap">
+                    {label}
+                  </Text>
+                )}
+              </For>
+            </ToolbarRow>
+          </Show>
+          <Box className="flex flex-1 min-w-0 min-h-0 flex-col min-[900px]:flex-row">
+            <RsiAdxCanvas
+              option={option()}
+              onSymbolClick={props.onSymbolClick}
+              onWidthChange={(width) => setNarrow(width <= RSI_ADX_NARROW_WIDTH)}
+            />
+            {/* Squares are colour- and size-encoded, so identity needs a direct
+                label. A compact ranked list beside the plot avoids the label
+                collisions an in-canvas label pass would cause at 300 points. */}
+            <Box
+              className="rsi-adx-ranks flex-none max-h-[101px] overflow-y-auto border-t px-2 pt-1 pb-0 min-[900px]:w-36 min-[900px]:max-h-none min-[900px]:pb-1 min-[900px]:border-t-0 min-[900px]:border-l"
+              style={{ "border-color": VIZ_GRID }}
+              data-testid="rsi-adx-ranks"
+            >
+              <Text span size="xs" c={VIZ_MUTED} className="block font-mono tabular-nums leading-4">
+                Largest caps first
+              </Text>
+              <For each={selection().plotted}>
+                {(point, index) => (
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-1 rounded-fin px-1 py-0.5 leading-4 text-left cursor-pointer hover:bg-fin-surface-alt/60"
+                    title={`${point.symbol} · ${point.name} · RSI ${(point.rsi ?? 0).toFixed(1)} · ADX ${(point.adx ?? 0).toFixed(1)}`}
+                    onClick={() => props.onSymbolClick?.(point.symbol)}
+                    data-testid={`rsi-adx-rank-${index()}`}
+                  >
+                    <Text span size="xs" fw={600} c={VIZ_TEXT} className="font-mono tabular-nums leading-4">
+                      {index() + 1}
+                    </Text>
+                    <Text span size="xs" fw={600} c={VIZ_TEXT} className="font-mono tabular-nums leading-4">
+                      {point.symbol}
+                    </Text>
+                    <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums leading-4">
+                      RSI {(point.rsi ?? 0).toFixed(0)} · ADX {(point.adx ?? 0).toFixed(0)}
+                    </Text>
+                  </button>
+                )}
+              </For>
+            </Box>
+          </Box>
+        </>
       </Show>
 
       <ToolbarRow
@@ -349,7 +418,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
       >
         <Box
           className="h-2 w-24 flex-shrink-0 rounded-fin"
-          style={{ background: `linear-gradient(to right, ${VIZ_SCALE_PNL.join(",")})` }}
+          style={{ background: pnlRampCss() }}
           data-testid="rsi-adx-scale"
         />
         <Text span size="xs" c={VIZ_MUTED} data-testid="rsi-adx-scale-note">
@@ -359,6 +428,6 @@ export function RsiAdxScatterView(props: VisRenderProps) {
           area ∝ √market cap
         </Text>
       </ToolbarRow>
-    </Box>
+    </VisFrame>
   );
 }

@@ -274,7 +274,7 @@ describe("MarketFlowView — ring", () => {
     expect(css).toContain("repeat(2, minmax(0, 1fr))");
     expect(css).toContain("overflow-y: auto");
     expect(screen.getByTestId("market-flow-canvas")).toHaveClass("mf-canvas", "flex-1", "min-h-0");
-    expect(screen.getByTestId("market-flow-count").textContent).toContain("↓ scroll");
+    expect(screen.getByTestId("market-flow-count").textContent).not.toContain("↓ scroll");
     expect(screen.getByTestId("market-flow-tile-turnover-0")).toBeInTheDocument();
     expect(screen.getByTestId("market-flow-ring-panel")).toHaveClass("min-h-0");
     expect(screen.getByTestId("market-flow-layout")).toHaveClass("flex-1", "min-h-0");
@@ -494,7 +494,7 @@ describe("MarketFlowView — ring label collision pass", () => {
       document.querySelectorAll('[data-testid^="market-flow-tile-name-"]'),
     ).map((node) => node.textContent);
     for (const { sector } of suppressed) {
-      expect(tileNames).toContain(sector);
+      expect(tileNames.some((name) => name?.includes(sector))).toBe(true);
       const arc = Array.from(document.querySelectorAll("g.mf-sector")).find(
         (node) => node.getAttribute("data-sector") === sector,
       );
@@ -536,7 +536,8 @@ describe("MarketFlowView — visible proxy qualifier (PIXEL P1-02)", () => {
     const text = signed.textContent ?? "";
     expect(text).toContain("outflow");
     expect(text).toContain("proxy");
-    expect(text).toContain(formatAmount(-800, "INR", true));
+    expect(text).toContain(formatAmount(800, "INR"));
+    expect(text).not.toContain(formatAmount(-800, "INR", true));
     expect(text).not.toMatch(/net flow/i);
     expect(document.body.textContent ?? "").not.toMatch(/net flow/i);
   });
@@ -571,7 +572,7 @@ describe("MarketFlowView — visible proxy qualifier (PIXEL P1-02)", () => {
 });
 
 describe("MarketFlowView — narrow header hint (PIXEL F-01)", () => {
-  test("the hover helper hides below 900px with its wording retained; count and cue stay unshrinkable", () => {
+  test("the hover helper hides below 900px with its wording retained; count stays unshrinkable", () => {
     renderView(ROWS);
     const helper = screen.getByTestId("market-flow-selected");
     expect(helper).toHaveTextContent("Hover or focus a sector");
@@ -581,18 +582,19 @@ describe("MarketFlowView — narrow header hint (PIXEL F-01)", () => {
 
     const count = screen.getByTestId("market-flow-count");
     expect(count).toHaveClass("shrink-0");
-    expect(count.textContent).toContain("5 sectors · 9 stocks · ↓ scroll");
+    expect(count.textContent).toContain("5 sectors · 9 stocks");
     expect(screen.getByText("Money flow")).toHaveClass("shrink-0");
     expect(screen.getByTestId("market-flow-css").textContent).toContain(
       "@media (min-width: 900px)",
     );
   });
 
-  test("the empty header still keeps the count and scroll cue", () => {
+  test("the empty header keeps the count but shows no scroll cue with nothing to scroll", () => {
     renderView([]);
     expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
-      "0 sectors · 0 stocks · ↓ scroll",
+      "0 sectors · 0 stocks",
     );
+    expect(screen.getByTestId("market-flow-count").textContent).not.toContain("↓ scroll");
     expect(screen.getByTestId("market-flow-selected")).toHaveClass(
       "hidden",
       "min-[900px]:inline",
@@ -606,5 +608,121 @@ describe("MarketFlowView — narrow header hint (PIXEL F-01)", () => {
     expect(helper).toHaveTextContent("Selected: Alpha");
     expect(helper).toHaveAttribute("title", "Selected: Alpha");
     expect(helper).toHaveAttribute("aria-label", "Selected: Alpha");
+  });
+});
+
+/** Eight arcs at 390: four long names fit, four do not; the first arc is the biggest red wedge. */
+const NARROW_SECTORS = [
+  "Consumer Durables",
+  "Electronic Technology",
+  "Health Technology",
+  "Producer Manufacturing",
+  "Non-Energy Minerals",
+  "Technology Services",
+  "Industrial Services",
+  "Commercial Services",
+];
+const NARROW_ROWS: MarketRow[] = NARROW_SECTORS.map((sector, index) =>
+  row(`N${index}`, {
+    sector,
+    change: index === 0 ? -4 : 1,
+    valueTraded: index === 0 ? 9000 : 1000 - index * 10,
+  }),
+);
+
+function setViewScroll(scrollHeight: number, clientHeight: number) {
+  const port = screen.getByTestId("market-flow-layout");
+  Object.defineProperty(port, "scrollHeight", { configurable: true, value: scrollHeight });
+  Object.defineProperty(port, "clientHeight", { configurable: true, value: clientHeight });
+  window.dispatchEvent(new Event("resize"));
+}
+
+describe("MarketFlowView — defect fixes F1, F2, F7, F8, F9", () => {
+  test("F1: every arc carries a numbered badge and every tile header repeats that number", () => {
+    renderView(NARROW_ROWS);
+    const arcs = Array.from(document.querySelectorAll("g.mf-sector"));
+    expect(arcs).toHaveLength(8);
+    for (let index = 0; index < arcs.length; index += 1) {
+      expect(arcs[index]!.getAttribute("data-rank")).toBe(String(index + 1));
+      const badge = screen.getByTestId(`market-flow-rank-${index}`);
+      expect(badge).toHaveTextContent(String(index + 1));
+      expect(screen.getByTestId(`market-flow-tile-name-${index}`).textContent).toContain(
+        `${index + 1} · ${NARROW_SECTORS[index]}`,
+      );
+    }
+    // The widest wedge (index 0) is the outflow one; it must not be anonymous.
+    expect(arcs[0]!.getAttribute("data-direction")).toBe("out");
+    expect(screen.getByTestId("market-flow-rank-0")).toHaveTextContent("1");
+    expect(screen.getByTestId("market-flow-heat-sub").textContent).toContain(
+      "same order as the ring",
+    );
+  });
+
+  test("F2: the 390 legend keeps the ramp, both direction keys and the proxy disclaimer", () => {
+    renderView(NARROW_ROWS);
+    const css = screen.getByTestId("market-flow-css").textContent ?? "";
+    expect(css).not.toMatch(/\.mf-legend-row,\s*\.mf-legend-note\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/\.mf-legend-row\s*\{[^}]*flex-wrap/);
+    for (const testId of [
+      "market-flow-legend-ramp",
+      "market-flow-legend-in",
+      "market-flow-legend-out",
+      "market-flow-note",
+    ]) {
+      expect(screen.getByTestId(testId).className).not.toMatch(/\bhidden\b/);
+    }
+    expect(screen.getByTestId("market-flow-note")).toHaveTextContent(
+      "Signed turnover is Σ(value traded × sign(change)) — a directional proxy, not measured buy/sell flow.",
+    );
+    expect(screen.getByTestId("market-flow-legend-in")).toHaveTextContent("inflow");
+    expect(screen.getByTestId("market-flow-legend-out")).toHaveTextContent("outflow");
+  });
+
+  test("F7: an empty money-flow panel collapses instead of holding a full chart height", () => {
+    renderView([]);
+    const empty = screen.getByTestId("market-flow-empty");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
+  });
+
+  test("F8: a direction word pairs with an unsigned amount, never -₹ and outflow together", () => {
+    renderView([row("M1", { sector: "Mix", change: 2, valueTraded: 100 }), row("M2", { sector: "Mix", change: -0.01, valueTraded: 900 })]);
+    const text = screen.getByTestId("market-flow-tile-signed-0").textContent ?? "";
+    expect(text).toContain("outflow");
+    expect(text).toContain("(proxy)");
+    expect(text).toContain(formatAmount(800, "INR"));
+    expect(text).not.toContain(formatAmount(-800, "INR", true));
+    expect(text).not.toMatch(/outflow[^)]*\)-?₹?-/);
+  });
+
+  test("F9: the scroll cue appears only when the view actually overflows", () => {
+    renderView(NARROW_ROWS);
+    const count = screen.getByTestId("market-flow-count");
+    expect(count.textContent).not.toContain("↓ scroll");
+    setViewScroll(900, 400);
+    expect(count.textContent).toContain("↓ scroll");
+    setViewScroll(400, 400);
+    expect(count.textContent).not.toContain("↓ scroll");
+  });
+
+  test("D1: at 390 the legend stays in flow and only the layout scrolls", () => {
+    renderView(NARROW_ROWS);
+    const css = screen.getByTestId("market-flow-css").textContent ?? "";
+    expect(css).toMatch(/\.market-flow-view\s*\{[^}]*overflow-y:\s*hidden/);
+    expect(css).toMatch(/\.mf-layout\s*\{[^}]*flex:\s*1[^}]*overflow-y:\s*auto/s);
+    const layout = screen.getByTestId("market-flow-layout");
+    expect(layout).toHaveAttribute("role", "region");
+    expect(layout).toHaveAttribute("tabindex", "0");
+    expect(layout).toHaveAttribute("aria-label", "Money flow charts and sector tiles");
+  });
+
+  test("D3: the 390 caption keeps a band that cannot be compressed by the ring", () => {
+    renderView(NARROW_ROWS);
+    const css = screen.getByTestId("market-flow-css").textContent ?? "";
+    expect(css).toMatch(/\.mf-layout\s*\{[^}]*grid-template-rows:\s*max-content max-content/);
+    expect(css).toMatch(/\.mf-heat-sub\s*\{[^}]*flex-shrink:\s*0/);
+    expect(screen.getByTestId("market-flow-heat-sub")).toHaveTextContent(
+      "numbered arcs → numbered tiles",
+    );
   });
 });
