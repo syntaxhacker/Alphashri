@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { createSignal, Show } from "solid-js";
+import { Text } from "@/ui";
 import { TrendAlignmentView } from "@/components/market/TrendAlignmentView";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
@@ -34,20 +36,29 @@ export default meta;
 type Story = StoryObj<TrendArgs>;
 
 const trendStory = (args: TrendArgs) =>
-  solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="Trend alignment · NSE snapshot"
-        detail={SNAPSHOT_LABEL}
-        meta="20 / 50 / 200-day MA · 3/3 · 2+ · below 200"
-        testId="story-trend-alignment-frame"
-      >
-        <ChartStage>
-          <TrendAlignmentView rows={args.scenario === "data" ? TREND_ROWS : []} />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
-  ));
+  solidStory(() => {
+    const [picked, setPicked] = createSignal<string | null>(null);
+    return (
+      <DemoStack width={1024}>
+        <DemoPanel
+          title="Trend alignment · NSE snapshot"
+          detail={SNAPSHOT_LABEL}
+          meta="20 / 50 / 200-day MA · 3/3 · 2+ · below 200"
+          testId="story-trend-alignment-frame"
+        >
+          <Show when={picked()}>
+            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+          </Show>
+          <ChartStage>
+            <TrendAlignmentView
+              rows={args.scenario === "data" ? TREND_ROWS : []}
+              onSymbolClick={setPicked}
+            />
+          </ChartStage>
+        </DemoPanel>
+      </DemoStack>
+    );
+  });
 
 export const Playground: Story = {
   render: (args) => trendStory(args),
