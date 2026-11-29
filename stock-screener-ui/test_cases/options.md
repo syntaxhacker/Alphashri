@@ -38,7 +38,7 @@
 - [x] Refresh icon is disabled (dimmed) while loading
 
 ## Option Chain Panel - Filters
-- [x] Option type filter (Both CE/PE, Calls Only, Puts Only) is present
+- [x] Option type filter (CE + PE, Calls, Puts) is present
 - [x] Option type filter applies filtering to chain table
 - [x] Moneyness filter (All, ITM, OTM) is present
 - [x] Moneyness filter applies filtering to chain table
