@@ -1,24 +1,40 @@
 {
   "feature": "viz-echartshost",
   "route": "/options; /paper?view=aggregated",
-  "head": "3c4b3e039eeb77547d5d8b5e6754c8fd12e307f0",
+  "head": "7ab8579e",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "iv-skew-1600.png": "be18cfaeeb32b47c3ee89c2d38e408d06b36259cd80a4fdb2145700aca4d67d2",
-    "iv-skew-390.png": "0f26c145bf87adbf11e298a88d294e036d0cf515e3950a5a8e7661987480e126",
-    "payoff-1600.png": "75ae431ae4bc5e414fe19f9c89add45eec553f793074354080f22e7ad9aea57e",
-    "payoff-390.png": "dbe7582c112dcd007effa3f9eeedbf65abb2caa2a0dfc9d2b88544c69c0a48d9",
-    "payoff-empty-1600.png": "c638f60969a9c5f21db062225416345e98aab80cb7e5691469adcdb1f904da44",
-    "payoff-empty-390.png": "947f850dabde9bdb9d03c4a39ca2b16c1f598c90b00eb303bdf475f320433a5b",
-    "positioning-1600.png": "1af52f7a8249c029c34c4ec2bc7cf2a0bd172df7c9c620c004a7c829f915178a",
-    "positioning-390.png": "326a1da9141d25ba73353e424ea9498596760eda8045881d14c760f60c785968",
-    "positioning-empty-1600.png": "aafd8834af9fdf2419d322cf02f58891dfb064958aa1001c2bddd4871103eaec",
-    "positioning-empty-390.png": "3c47f325915767148992523febd1998777674deb2975404b34f35a7b6146e99f",
-    "echart-solid-1600.png": "cf170e8f4482cea164240fe3d2034e28853c5a996ec5f1a5d097fe15cfce694d",
-    "echart-solid-390.png": "233aea9a60291e461ff65f83079192381fd9341247e4babfef7efd85601f9bcc"
+    "iv-skew-1600.png": "6b902a488b85ea5551794df94ff855e6237f1e80610e1eaa0b55c1a2d7f156eb",
+    "iv-skew-390.png": "c9c60840d29170924b5e670db84bbdca04b4b5730ba5cd94b77a8dd60cdae103",
+    "iv-skew-loading-1600.png": "b472518207b78cb21efd321bffcfb9d6b07cc780bd60948926ac079c7495d3a4",
+    "iv-skew-loading-390.png": "70e3452dfc6e577b7ac228afa620f7e8027c5e0e5b13dc6f883fae5ff9f18cbc",
+    "iv-skew-error-1600.png": "6ea03d866e139c3a74eb22a247cb4607f5b82e01fa6b83b1c669874c8f735ab2",
+    "iv-skew-error-390.png": "940c96540bbac161b87091e57e782acc0625159de5f77737edf5e61dffd49791",
+    "payoff-1600.png": "f8abc93b6990dee60a2f394139bbaccb1ed15996f9731a8b5c7d060d0608b9e3",
+    "payoff-390.png": "d8cf19857769478fb20940aaeabe5fdf2b2815b12d39444b5557fb8cf3c48885",
+    "payoff-loading-1600.png": "2e07df76d2c42fbbcc00e4658f1e63ea850c6604f4772943b6e57ca86810a6a0",
+    "payoff-loading-390.png": "6fe3d6a4bff688e3eb6693809c3ffcee6fc67d89a5e5a9b5f5e33c87c30e4616",
+    "payoff-error-1600.png": "6440455a4e08081a16bf34924a1f98ba70f78ea53c72ea12133cfae2a8097967",
+    "payoff-error-390.png": "87d51176bd88ca347462521c49674d7f4fd60076cad8479425116ab1026d6790",
+    "payoff-empty-1600.png": "646003641d90c8e71531d0f20033ddf10074d900eb799b6d00360d8841d7a80e",
+    "payoff-empty-390.png": "5466e696f79320d8756d4c7e32efcbbf9a28d38ea2784de8908bb5566e044e79",
+    "positioning-1600.png": "3e7a8941343d8a7ca11beb2e6485ebbd9f05d3fde9a7e9b3609c90e42e6d288f",
+    "positioning-390.png": "057b1bed1a2159d80b40412f59d8462fbe8db1a995b49e618068024eaedbab91",
+    "positioning-loading-1600.png": "26eb1e0c3b319e322adb978d77aab02e85d72555342b11268f1f05007a78d5b8",
+    "positioning-loading-390.png": "e38789a976bd51e63eb0bd15865ce91863cd37a99893bf3961a933bef37e66fa",
+    "positioning-error-1600.png": "4117880614c317e0fc38aea239bfa4f2b3839896cd43d1b82f38ee1ffb64cdb3",
+    "positioning-error-390.png": "747957579b48d5d56e9af41d54757fb99281cb650944a0b14edf86f63644ae9f",
+    "positioning-empty-1600.png": "0a6322a16d4928dc739b05e3e40975bfe41938226d194310853fb532d412f2f4",
+    "positioning-empty-390.png": "b184f745a06dd53621c659738fe41f898c80de5415ed2fd4cf86475cdce9388a",
+    "echart-solid-1600.png": "1d1842a5bbf5556e40b15eb4963b055f27af04097ef9013221bc22a70f09852e",
+    "echart-solid-390.png": "5347cc155630a47a088f8fc3f782c3ecd28d54dce7a4fb8cd98278c6f20793d9",
+    "echart-solid-loading-1600.png": "85b4376171def1e155f7612258c0c2760305dcb406a3c47c4020941dfb7bbf12",
+    "echart-solid-loading-390.png": "ddb533dd27a3882b8202f8a92aeb237940266e3da01badcf044faf84c1ea714c",
+    "echart-solid-error-1600.png": "2039a44bce24bc66d294fc61cf982b288a71f237718bb4295fc3d2d655ea1d91",
+    "echart-solid-error-390.png": "e6e20c64feda75f976f32a97950aed0cd8b1543038a1a065bb8982df091d3a2b"
   },
   "states": [
     {
@@ -31,12 +47,48 @@
       "mock": true
     },
     {
+      "id": "iv-skew-loading",
+      "files": {
+        "390": "iv-skew-loading-390.png",
+        "1600": "iv-skew-loading-1600.png"
+      },
+      "covers": "IVSkewChart panel real loading state: option chain request held open, Loading option chain visible, no chart series",
+      "mock": true
+    },
+    {
+      "id": "iv-skew-error",
+      "files": {
+        "390": "iv-skew-error-390.png",
+        "1600": "iv-skew-error-1600.png"
+      },
+      "covers": "IVSkewChart panel real error state: failing option chain request, Failed to fetch option chain alert, no chart series",
+      "mock": true
+    },
+    {
       "id": "payoff",
       "files": {
         "390": "payoff-390.png",
         "1600": "payoff-1600.png"
       },
       "covers": "PayoffChart with a long-straddle setup leg on /options premium tab",
+      "mock": true
+    },
+    {
+      "id": "payoff-loading",
+      "files": {
+        "390": "payoff-loading-390.png",
+        "1600": "payoff-loading-1600.png"
+      },
+      "covers": "PayoffChart host panel real loading state: premium snapshot request held open, Loading premium snapshot visible, no chart series",
+      "mock": true
+    },
+    {
+      "id": "payoff-error",
+      "files": {
+        "390": "payoff-error-390.png",
+        "1600": "payoff-error-1600.png"
+      },
+      "covers": "PayoffChart host panel real error state: failing premium snapshot request, injected failure alert, no chart series",
       "mock": true
     },
     {
@@ -58,6 +110,24 @@
       "mock": true
     },
     {
+      "id": "positioning-loading",
+      "files": {
+        "390": "positioning-loading-390.png",
+        "1600": "positioning-loading-1600.png"
+      },
+      "covers": "PositioningChart real loading state: positioning request held open, skeleton visible, no chart series",
+      "mock": true
+    },
+    {
+      "id": "positioning-error",
+      "files": {
+        "390": "positioning-error-390.png",
+        "1600": "positioning-error-1600.png"
+      },
+      "covers": "PositioningChart real error state: failing positioning request, error alert visible, no chart series",
+      "mock": true
+    },
+    {
       "id": "positioning-empty",
       "files": {
         "390": "positioning-empty-390.png",
@@ -73,6 +143,24 @@
         "1600": "echart-solid-1600.png"
       },
       "covers": "EChartSolid equity curve via EChartSolid alias on /paper dashboard tab",
+      "mock": true
+    },
+    {
+      "id": "echart-solid-loading",
+      "files": {
+        "390": "echart-solid-loading-390.png",
+        "1600": "echart-solid-loading-1600.png"
+      },
+      "covers": "EChartSolid host dashboard real loading state: analytics request held open, Loading dashboard visible, no chart series",
+      "mock": true
+    },
+    {
+      "id": "echart-solid-error",
+      "files": {
+        "390": "echart-solid-error-390.png",
+        "1600": "echart-solid-error-1600.png"
+      },
+      "covers": "EChartSolid host dashboard real error state: failing analytics request, paper-error alert visible, no chart series",
       "mock": true
     }
   ],
