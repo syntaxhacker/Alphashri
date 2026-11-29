@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
+import { render, screen, cleanup, waitFor, fireEvent, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { PremiumTrackerPanel } from "./PremiumTrackerPanel";
 import { setupBrowserMocks } from "../../../test-utils/setupBrowser";
@@ -50,6 +50,22 @@ const matrix = [
   { strike: 23150, ce: { market_data: { ltp: 95 } }, pe: { market_data: { ltp: 100 } } },
 ];
 
+function stubWidth(width: number) {
+  vi.stubGlobal("matchMedia", ((query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    } as unknown as MediaQueryList;
+  }) as typeof window.matchMedia);
+}
+
 beforeEach(() => {
   setupBrowserMocks();
   localStorage.clear();
@@ -59,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("PremiumTrackerPanel v2", () => {
@@ -95,6 +112,34 @@ describe("PremiumTrackerPanel v2", () => {
     expect(screen.queryByText(/Straddle vs avg range/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Buying rows bet the run/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pick a day, set exits/)).not.toBeInTheDocument();
+  });
+
+  it("wraps the BANKNIFTY setup header so its badge and delete stay on screen at 390", async () => {
+    stubWidth(390);
+    const { container } = render(() => <PremiumTrackerPanel strikeMatrix={matrix} selectedUnderlying="NIFTY" />);
+    await screen.findByTestId("strategy-row-BUY");
+
+    const rowHeader = screen.getByTestId("strategy-row-header-BUY");
+    expect(rowHeader.style.flexWrap).toBe("wrap");
+    const underlying = screen.getByTestId("strategy-row-underlying-BUY");
+    expect(underlying.style.width).toBe("100%");
+    fireEvent.change(within(underlying).getByRole("combobox"), { target: { value: "BANKNIFTY" } });
+    expect(within(underlying).getByRole("combobox")).toHaveValue("BANKNIFTY");
+
+    fireEvent.click(screen.getByTestId("strategy-row-add-BUY"));
+    await waitFor(() => {
+      expect(container.querySelector("[data-testid^='setup-card-']")).toBeInTheDocument();
+    });
+    const card = container.querySelector("[data-testid^='setup-card-']") as HTMLElement;
+    expect(card.style.width).toBe("100%");
+    expect(card.style.flexShrink).toBe("1");
+
+    const setupHeader = container.querySelector("[data-testid^='setup-header-']") as HTMLElement;
+    expect(setupHeader.style.flexWrap).toBe("wrap");
+    expect(within(setupHeader).getByText("BANKNIFTY")).toBeInTheDocument();
+    const del = container.querySelector("[data-testid^='setup-delete-']");
+    expect(del).toBeInTheDocument();
+    expect(setupHeader.contains(del)).toBe(true);
   });
 
   it("shows an error when the snapshot fails", async () => {
