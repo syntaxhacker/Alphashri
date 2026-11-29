@@ -106,7 +106,7 @@ test.describe("Options View - Filters", () => {
     // A native <select>'s <option> is only "visible" while the popup is open,
     // which Playwright cannot observe — select by label instead of asserting
     // toBeVisible on the option element.
-    await typeSelect.selectOption({ label: "Calls Only" });
+    await typeSelect.selectOption({ label: "Calls" });
     await expect(typeSelect).toHaveValue("CE");
   });
 });
