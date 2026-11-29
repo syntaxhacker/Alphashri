@@ -87,10 +87,6 @@ export async function blockCaptureNoise(page: Page): Promise<void> {
   await page.routeWebSocket(isNoiseUrl, (ws) => ws.close());
 }
 
-export interface WaitForSettledOptions {
-  timeout?: number;
-}
-
 /**
  * Pin every CSS animation/transition to a known state before a capture.
  * LiveSpotChart's `dash` loop and the tab-underline transition otherwise land
@@ -121,6 +117,10 @@ export async function freezeMotion(page: Page): Promise<void> {
       }
     }
   });
+}
+
+export interface WaitForSettledOptions {
+  timeout?: number;
 }
 
 export async function waitForSettled(
