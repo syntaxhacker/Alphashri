@@ -57,6 +57,81 @@ export function buildSmileSeries(rows: readonly SmileRow[], spot: number | null)
   };
 }
 
+/**
+ * Bottom inset for the strike ticks. A 148px canvas needs a separate band for
+ * the legend: at 25px the ticks shared the legend's rows and `23900` overprinted
+ * `Call OTM IV` on a 390px viewport.
+ */
+export const IV_SKEW_GRID_BOTTOM = 44;
+
+/** Pure option builder so the reserved legend band is testable without a chart. */
+export function buildIvSkewOption(smile: SmileSeries, isDark: boolean): Record<string, unknown> {
+  const { strikes, ce, pe } = smile;
+  return {
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      formatter: (params: any) => {
+        const rows = Array.isArray(params) ? params : [params];
+        const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
+        const lines = rows
+          .filter((p: any) => p.value != null)
+          .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
+        return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
+      },
+      backgroundColor: isDark ? palette.CHART_DROPDOWN : palette.SURFACE,
+      textStyle: {
+        color: isDark ? palette.TEXT : palette.TOOLTIP_LIGHT_TEXT,
+        fontSize: typeSize("micro"),
+      },
+    },
+    legend: {
+      data: ["Call OTM IV", "Put OTM IV"],
+      textStyle: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
+      bottom: 0,
+    },
+    grid: {
+      top: 10,
+      left: 40,
+      right: 10,
+      bottom: IV_SKEW_GRID_BOTTOM,
+    },
+    xAxis: {
+      type: "category",
+      data: strikes,
+      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
+      axisLine: { lineStyle: { color: palette.BORDER } },
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro"), formatter: "{value}%" },
+      splitLine: {
+        lineStyle: { color: palette.BORDER, type: "dashed" },
+      },
+    },
+    series: [
+      {
+        name: "Call OTM IV",
+        type: "line",
+        smooth: true,
+        symbol: "none",
+        connectNulls: false,
+        data: ce,
+        lineStyle: { width: 3, color: palette.INFO },
+      },
+      {
+        name: "Put OTM IV",
+        type: "line",
+        smooth: true,
+        symbol: "none",
+        connectNulls: false,
+        data: pe,
+        lineStyle: { width: 3, color: palette.WARNING },
+      },
+    ],
+  };
+}
+
 export function IVSkewChart(props: IVSkewChartProps) {
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
@@ -76,71 +151,7 @@ export function IVSkewChart(props: IVSkewChartProps) {
   }
 
   createEffect(() => {
-    const { strikes, ce, pe } = smile();
-    const option = {
-      backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis",
-        formatter: (params: any) => {
-          const rows = Array.isArray(params) ? params : [params];
-          const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
-          const lines = rows
-            .filter((p: any) => p.value != null)
-            .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
-          return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
-        },
-        backgroundColor: isDark() ? palette.CHART_DROPDOWN : palette.SURFACE,
-        textStyle: {
-          color: isDark() ? palette.TEXT : palette.TOOLTIP_LIGHT_TEXT,
-          fontSize: typeSize("micro"),
-        },
-      },
-      legend: {
-        data: ["Call OTM IV", "Put OTM IV"],
-        textStyle: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
-        bottom: 0,
-      },
-      grid: {
-        top: 10,
-        left: 40,
-        right: 10,
-        bottom: 25,
-      },
-      xAxis: {
-        type: "category",
-        data: strikes,
-        axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
-        axisLine: { lineStyle: { color: palette.BORDER } },
-      },
-      yAxis: {
-        type: "value",
-        axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro"), formatter: "{value}%" },
-        splitLine: {
-          lineStyle: { color: palette.BORDER, type: "dashed" },
-        },
-      },
-      series: [
-        {
-          name: "Call OTM IV",
-          type: "line",
-          smooth: true,
-          symbol: "none",
-          connectNulls: false,
-          data: ce,
-          lineStyle: { width: 3, color: palette.INFO },
-        },
-        {
-          name: "Put OTM IV",
-          type: "line",
-          smooth: true,
-          symbol: "none",
-          connectNulls: false,
-          data: pe,
-          lineStyle: { width: 3, color: palette.WARNING },
-        },
-      ],
-    };
-    void applyOption(option);
+    void applyOption(buildIvSkewOption(smile(), isDark()));
   });
 
   onMount(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildSmileSeries } from "./IVSkewChart";
+import { IV_SKEW_GRID_BOTTOM, buildIvSkewOption, buildSmileSeries } from "./IVSkewChart";
 
 function row(strike: number, ceIv: number | null, peIv: number | null) {
   return {
@@ -55,5 +55,24 @@ describe("buildSmileSeries", () => {
     expect(series.strikes).toEqual([26000]);
     expect(series.ce).toEqual([18]);
     expect(series.pe).toEqual([null]);
+  });
+});
+
+describe("IV skew legend band", () => {
+  test("the legend owns a band that strike ticks cannot overprint", () => {
+    const option = buildIvSkewOption(
+      buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000),
+      true,
+    ) as {
+      legend: { bottom: number };
+      grid: { bottom: number };
+      xAxis: { axisLabel: { fontSize: number } };
+    };
+
+    expect(option.legend.bottom).toBe(0);
+    // 25px put the micro-size strikes on the same rows as the legend text at
+    // 390px; the band must clear the tick height plus a real gap.
+    expect(option.grid.bottom).toBe(IV_SKEW_GRID_BOTTOM);
+    expect(option.grid.bottom - option.xAxis.axisLabel.fontSize).toBeGreaterThanOrEqual(30);
   });
 });
