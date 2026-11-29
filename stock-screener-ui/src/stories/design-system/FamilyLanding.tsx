@@ -81,7 +81,6 @@ export const FamilyHero = (props: {
     style={{
       background: palette.SURFACE,
       border: `1px solid ${palette.BORDER}`,
-      "border-left": `3px solid ${palette.PRIMARY}`,
     }}
   >
     <Stack gap="md">

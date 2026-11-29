@@ -9,6 +9,7 @@ import { EmptyState, ErrorAlert, InlineLoader } from "@/components/common/states
 import { CompactPanel, CompactStat, CompactStatGrid } from "@/components/common/compact";
 import { TanStackTable, type TableColumnDef } from "@/components/common/TanStackTable";
 import { ComponentIndex, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
+import { overviewDocsPage } from "./OverviewDocsPage";
 
 const meta: Meta = {
   title: "App/Overview",
@@ -19,6 +20,7 @@ const meta: Meta = {
         component:
           "Family landing page for the composed app widgets: key-value rows, semantic badges, empty and error states, compact panels, stat grids and the shared table. Every example reads one frozen NIFTY option-chain fixture; dedicated pages live under App/Components.",
       },
+      page: overviewDocsPage("app-overview--family-landing"),
     },
   },
 };
