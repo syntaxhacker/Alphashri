@@ -7,9 +7,13 @@ import * as paperTradingState from "../../state/paperTrading";
 import type { PaperDashboardAnalyticsData } from "../../types/paperTrading";
 
 const fetchDashboardAnalytics = vi.fn().mockResolvedValue(null);
+const chartOptions = vi.hoisted(() => new Map<string, any>());
 
 vi.mock("./EChartSolid", () => ({
-  EChartSolid: () => <div data-testid="mock-echarts">ECharts</div>,
+  EChartSolid: (props: any) => {
+    chartOptions.set(props["data-testid"], props.option());
+    return <div data-testid="mock-echarts" data-chart={props["data-testid"]}>ECharts</div>;
+  },
 }));
 
 vi.mock("../../api/paperTrading", () => ({
@@ -137,6 +141,7 @@ describe("AggregatedDashboard", () => {
   beforeEach(() => {
     paperTradingState.resetPaperTradingState();
     fetchDashboardAnalytics.mockClear();
+    chartOptions.clear();
   });
 
   afterEach(() => {
@@ -214,6 +219,29 @@ describe("AggregatedDashboard", () => {
     expect(labels.length).toBeGreaterThanOrEqual(2);
     for (const label of labels) expect(label).toHaveAttribute("title", "NIFTY26OCT23000PE");
     expect(screen.queryByText("NIFTY26OCT23000PE")).not.toBeInTheDocument();
+  });
+
+  it("keeps exit-reason donut labels inside the panel with their names and shares", () => {
+    paperTradingState.setDashboardAnalyticsData(mockDashboardData());
+    render(() => <AggregatedDashboard />);
+
+    const label = chartOptions.get("exit-reason-chart")?.series?.[0]?.label;
+    expect(label).toBeDefined();
+    expect(label.alignTo).toBe("edge");
+    expect(label.edgeDistance).toBeGreaterThanOrEqual(8);
+    expect(label.formatter).toContain("{b}");
+    expect(label.formatter).toContain("{d}%");
+  });
+
+  it("compacts bot-comparison currency ticks so neighbouring values do not collide", () => {
+    paperTradingState.setDashboardAnalyticsData(mockDashboardData());
+    render(() => <AggregatedDashboard />);
+
+    const axisLabel = chartOptions.get("bot-comparison-chart")?.xAxis?.axisLabel;
+    expect(axisLabel).toBeDefined();
+    expect(axisLabel.hideOverlap).toBe(true);
+    expect(axisLabel.formatter(12000)).toBe("₹12k");
+    expect(axisLabel.formatter(15000)).toBe("₹15k");
   });
 
   it("uses available bots in the bot filter and fetches selected bot analytics", async () => {
