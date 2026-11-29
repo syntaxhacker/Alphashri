@@ -844,6 +844,49 @@ describe("MarketScreenerPanel — Movers view", () => {
     expect(within(selector()).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
   });
 
+  test("seeds the Vis selector from initialVis and reports the chosen VisMode", async () => {
+    const onVisChange = vi.fn();
+    renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
+
+    expect(await screen.findByTestId("rsi-adx-view")).toBeInTheDocument();
+    const selector = () => screen.getByTestId("market-vis-selector");
+    expect(within(selector()).getByText("RSI × ADX")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(within(selector()).getByText("Relative volume"));
+    expect(await screen.findByTestId("relvol-view")).toBeInTheDocument();
+    expect(onVisChange).toHaveBeenCalledTimes(1);
+    expect(onVisChange).toHaveBeenCalledWith("relvol");
+  });
+
+  test("a vis choice survives reload when fed back in as initialVis", async () => {
+    const onVisChange = vi.fn();
+    renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
+    await screen.findByTestId("rsi-adx-view");
+
+    fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
+    expect(onVisChange).toHaveBeenCalledWith("themes");
+    const reloaded = onVisChange.mock.calls.at(-1)![0];
+
+    cleanup();
+    renderPanel({ initialView: "vis", initialVis: reloaded });
+
+    expect(await screen.findByTestId("theme-board")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-vis-selector")).getByText("Themes")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  test("an unknown initialVis falls back to the first VIS_OPTIONS id", async () => {
+    renderPanel({ initialView: "vis", initialVis: "notareal" as never });
+
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-vis-selector")).getByText("Heatmap")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   test("Size by is present only in the two treemap modes, not Money flow; the selector stays mounted", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
