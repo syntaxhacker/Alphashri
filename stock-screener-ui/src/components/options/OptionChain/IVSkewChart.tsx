@@ -1,12 +1,11 @@
-import { Text, useColorScheme, typeSize } from "@/ui";
+import { Text, useColorScheme, useMediaQuery, typeSize } from "@/ui";
 import { Box } from "@/ui";
-import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
-import type * as ECharts from "echarts";
+import { createMemo } from "solid-js";
 import * as palette from "@/ui/palette";
 import type { AnalyticsIvPoint } from "@/api/optionsAnalytics";
 import { smilePoints, type OptionSide } from "@/utils/optionsAnalyticsMath";
 import { CompactPanel } from "../../common/compact";
-import { loadEcharts } from "@/utils/loadEcharts";
+import { EChartsHost } from "../../charts/EChartsHost";
 
 interface SmileRow {
   strike: number;
@@ -57,28 +56,46 @@ export function buildSmileSeries(rows: readonly SmileRow[], spot: number | null)
   };
 }
 
+const NARROW_QUERY = "(max-width: 640px)";
+
 export function IVSkewChart(props: IVSkewChartProps) {
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
-
-  let chartEl: HTMLDivElement | undefined;
-  let chart: ECharts.ECharts | undefined;
-  let disposed = false;
+  const narrow = useMediaQuery(NARROW_QUERY);
 
   const smile = createMemo(() => buildSmileSeries(props.strikeMatrix, props.spotPrice));
 
-  async function applyOption(option: Record<string, unknown>) {
-    const lib = await loadEcharts();
-    if (disposed || !chartEl || !lib) return;
-    if (!chart) chart = lib.init(chartEl, null, { renderer: "svg" }) as ECharts.ECharts;
-    chart.setOption(option, true);
-    chart.resize();
-  }
-
-  createEffect(() => {
+  const option = createMemo<Record<string, unknown>>(() => {
     const { strikes, ce, pe } = smile();
-    const option = {
+    // Anchor each wing caption on its last real quote. ECharts' line endLabel
+    // hangs off the polyline bounding box, which is NaN when null gaps exist.
+    const wingEnd = (values: Array<number | null>) => {
+      for (let i = values.length - 1; i >= 0; i--) {
+        // A category axis parses numeric coords as ordinal indices, not strikes.
+        if (values[i] != null) return { index: i, iv: values[i] as number };
+      }
+      return undefined;
+    };
+    const ceEnd = wingEnd(ce);
+    const peEnd = wingEnd(pe);
+    const wingCaption = (caption: string, end: { index: number; iv: number } | undefined) => ({
+      silent: true,
+      symbol: "circle",
+      symbolSize: 4,
+      label: {
+        show: true,
+        formatter: caption,
+        position: "right" as const,
+        color: palette.VIZ_TEXT,
+        fontSize: typeSize("micro"),
+      },
+      data: end ? [{ coord: [end.index, end.iv], value: end.iv }] : [],
+    });
+    return {
       backgroundColor: "transparent",
+      // This chart is evidence-captured byte-for-byte; an in-flight ECharts
+      // animation leaves the line's first antialiased pixel run-dependent.
+      animation: false,
       tooltip: {
         trigger: "axis",
         formatter: (params: any) => {
@@ -103,8 +120,12 @@ export function IVSkewChart(props: IVSkewChartProps) {
       grid: {
         top: 10,
         left: 40,
-        right: 10,
-        bottom: 25,
+        // The end captions sit outside the last strike; reserve room so they
+        // are not clipped by the plot edge.
+        right: 28,
+        // Reserve a row under the ticks for the bottom legend; phone widths
+        // need a taller gutter because six strike labels crowd it further.
+        bottom: narrow() ? 48 : 40,
       },
       xAxis: {
         type: "category",
@@ -119,45 +140,52 @@ export function IVSkewChart(props: IVSkewChartProps) {
           lineStyle: { color: palette.BORDER, type: "dashed" },
         },
       },
+      // A line with one point paints no stroke; a small marker keeps an
+      // isolated OTM quote visible when the chain has no neighbouring strike.
       series: [
         {
           name: "Call OTM IV",
           type: "line",
           smooth: true,
-          symbol: "none",
+          symbol: "circle",
+          symbolSize: 4,
           connectNulls: false,
           data: ce,
           lineStyle: { width: 3, color: palette.INFO },
+          itemStyle: { color: palette.INFO },
+          // Name the wing at its endpoint so the two series stay legible
+          // without relying on the legend's colour swatches.
+          markPoint: {
+            ...wingCaption("CE", ceEnd),
+            itemStyle: { color: palette.INFO },
+          },
         },
         {
           name: "Put OTM IV",
           type: "line",
           smooth: true,
-          symbol: "none",
+          symbol: "circle",
+          symbolSize: 4,
           connectNulls: false,
           data: pe,
           lineStyle: { width: 3, color: palette.WARNING },
+          itemStyle: { color: palette.WARNING },
+          markPoint: {
+            ...wingCaption("PE", peEnd),
+            itemStyle: { color: palette.WARNING },
+          },
         },
       ],
     };
-    void applyOption(option);
-  });
-
-  onMount(() => {
-    const handleResize = () => chart?.resize();
-    window.addEventListener("resize", handleResize);
-    onCleanup(() => window.removeEventListener("resize", handleResize));
-  });
-
-  onCleanup(() => {
-    disposed = true;
-    chart?.dispose();
-    chart = undefined;
   });
 
   return (
-    <CompactPanel className="iv-skew-chart-panel" data-testid="options-iv-skew-chart">
-      <Box className="flex items-center justify-center w-full iv-skew-header" gap={1} p="sm">
+    <CompactPanel
+      className="iv-skew-chart-panel"
+      data-testid="options-iv-skew-chart"
+      style={{ display: "flex", "flex-direction": "column", "min-height": "260px" }}
+    >
+      <Box className="flex items-center justify-center w-full iv-skew-header" gap="sm" p="sm">
         <Text size="sm" fw={800} className="text-fin-primary" style={{ "letter-spacing": "0.5px" }}>
           VOLATILITY SMILE (OTM IV)
         </Text>
@@ -165,11 +193,13 @@ export function IVSkewChart(props: IVSkewChartProps) {
           Calls and puts, missing quotes left blank
         </Text>
       </Box>
-      <div
-        ref={(el) => (chartEl = el)}
-        className="iv-skew-chart"
+      <EChartsHost
+        option={option}
+        class="iv-skew-chart"
         data-testid="options-iv-skew-chart-canvas"
-        style={{ height: "148px", width: "100%" }}
+        label="Implied IV skew by strike for call and put wings"
+        style={{ flex: "1 1 auto", "min-height": "220px", width: "100%" }}
+        renderer="svg"
       />
     </CompactPanel>
   );

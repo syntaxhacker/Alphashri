@@ -30,6 +30,14 @@ export function collectConsoleErrors(page: Page, extraIgnorePatterns: string[] =
     if (ignorePatterns.some((pattern) => text.includes(pattern))) return;
     errors.push(text);
   });
+  // Uncaught async init/dispose exceptions never reach `console`, so a capture
+  // can look clean while the app is broken. Keep them in the same zero-error
+  // assertion with a distinguishable prefix.
+  page.on("pageerror", (error) => {
+    const text = `pageerror: ${error.message}`;
+    if (ignorePatterns.some((pattern) => text.includes(pattern))) return;
+    errors.push(text);
+  });
   return errors;
 }
 
