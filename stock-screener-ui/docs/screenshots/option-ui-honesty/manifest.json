@@ -1,7 +1,7 @@
 {
   "feature": "option-ui-honesty",
   "route": "/options",
-  "head": "2ab80c7efdb5d0fee0e7633d1c4e5f19a084bbee",
+  "head": "e4b7c3066b15762ac5b07b3af23353b32d054c50",
   "viewports": [
     1600,
     390
@@ -18,24 +18,24 @@
     {
       "id": "alerts-meaning",
       "files": {
-        "1600": "alerts-meaning-1600.png",
-        "390": "alerts-meaning-390.png"
+        "390": "alerts-meaning-390.png",
+        "1600": "alerts-meaning-1600.png"
       },
       "covers": "Deep OI Analysis panel in the /options chain with the neutral ALERT MEANING tip: Squeeze = concentrated positioning near spot, Wall = large open-interest build that may act as a price barrier. No trade-advice copy."
     },
     {
       "id": "type-label",
       "files": {
-        "1600": "type-label-1600.png",
-        "390": "type-label-390.png"
+        "390": "type-label-390.png",
+        "1600": "type-label-1600.png"
       },
       "covers": "The /options filter row with the option-type Select reading CE + PE in full at 1600 and 390; native viewport, no ellipsis on the 124px Type control at 390."
     },
     {
       "id": "analytics-stale",
       "files": {
-        "1600": "analytics-stale-1600.png",
-        "390": "analytics-stale-390.png"
+        "390": "analytics-stale-390.png",
+        "1600": "analytics-stale-1600.png"
       },
       "covers": "Options dock analytics Smile tab with the analytics route forced to HTTP 500: red error banner plus the retained chain-only plot under the Showing chain data — analytics unavailable caption; no retained analytics frame presented as live."
     }
