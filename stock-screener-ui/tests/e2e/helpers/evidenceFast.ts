@@ -123,38 +123,6 @@ export interface WaitForSettledOptions {
   timeout?: number;
 }
 
-/**
- * Pin every CSS animation/transition to a known state before a capture.
- * LiveSpotChart's `dash` loop and the tab-underline transition otherwise land
- * at a different point in each screenshot, which makes byte-identical reruns
- * impossible. Finite animations go to their final frame; infinite ones are
- * parked at t=0. The injected rule also pins animations mounted later.
- * Promoting the root to its own layer keeps one-pixel border antialiasing
- * stable across browser processes (a ±1 RGB drift otherwise broke byte-equal
- * reruns).
- */
-export async function freezeMotion(page: Page): Promise<void> {
-  await page.addStyleTag({
-    content: `*,*::before,*::after{animation-play-state:paused!important;transition:none!important;}html{will-change:transform!important;}`,
-  });
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      try {
-        const timing = animation.effect?.getComputedTiming();
-        if (timing && timing.iterations === Infinity) {
-          animation.pause();
-          animation.currentTime = 0;
-        } else {
-          animation.finish();
-        }
-      } catch {
-        // A cancelled animation has no end state; the injected style still
-        // keeps it from advancing while the screenshot is taken.
-      }
-    }
-  });
-}
-
 export async function waitForSettled(
   page: Page,
   selector: string,
