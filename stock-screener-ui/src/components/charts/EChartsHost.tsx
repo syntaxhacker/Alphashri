@@ -18,6 +18,10 @@ export interface EChartsHostProps {
   class?: string;
   style?: JSX.CSSProperties;
   "data-testid"?: string;
+  /** Accessible name for the chart; falls back to the test id when omitted. */
+  label?: string;
+  /** Id of an element that describes the chart, when one exists. */
+  describedBy?: string;
   /** Forwarded as `setOption`'s notMerge argument; replace semantics by default. */
   notMerge?: boolean;
   /** Init renderer. Kept configurable so migrated charts keep their renderer. */
@@ -51,11 +55,15 @@ export function EChartsHost(props: EChartsHostProps) {
     chart.setOption(option as never, props.notMerge ?? true);
   };
 
-  const resizeChart = () => {
+  const resizeChart = (useCachedSize = true) => {
     if (!chart || !isAlive()) return;
-    if (lastSize) chart.resize({ width: lastSize.width, height: lastSize.height });
+    if (useCachedSize && lastSize) chart.resize({ width: lastSize.width, height: lastSize.height });
     else chart.resize();
   };
+
+  // A window resize can precede the observer's next callback; let ECharts
+  // measure the live DOM instead of repainting at the last observed size.
+  const onWindowResize = () => resizeChart(false);
 
   const ensureChart = () => {
     if (loadStarted || !hasOption || !isAlive()) return;
@@ -110,7 +118,7 @@ export function EChartsHost(props: EChartsHostProps) {
     const el = hostEl;
     if (!el) return;
 
-    window.addEventListener("resize", resizeChart);
+    window.addEventListener("resize", onWindowResize);
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
         const rect = entries[entries.length - 1]?.contentRect;
@@ -124,7 +132,7 @@ export function EChartsHost(props: EChartsHostProps) {
 
   onCleanup(() => {
     disposed = true;
-    window.removeEventListener("resize", resizeChart);
+    window.removeEventListener("resize", onWindowResize);
     resizeObserver?.disconnect();
     resizeObserver = undefined;
     lastSize = undefined;
@@ -144,6 +152,10 @@ export function EChartsHost(props: EChartsHostProps) {
       class={props.class}
       style={props.style}
       data-testid={props["data-testid"]}
+      role="img"
+      aria-label={props.label ?? props["data-testid"]}
+      aria-describedby={props.describedBy}
+      tabIndex={0}
     />
   );
 }

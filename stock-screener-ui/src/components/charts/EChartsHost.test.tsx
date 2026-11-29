@@ -137,7 +137,7 @@ describe("EChartsHost lifecycle", () => {
     expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
 
     window.dispatchEvent(new Event("resize"));
-    expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
+    expect(mocks.resize).toHaveBeenLastCalledWith();
 
     unmount();
     expect(observer.disconnect).toHaveBeenCalledTimes(1);
@@ -147,6 +147,19 @@ describe("EChartsHost lifecycle", () => {
     observer.emit(500, 300);
     window.dispatchEvent(new Event("resize"));
     expect(mocks.resize).not.toHaveBeenCalled();
+  });
+
+  it("measures the live container on window resize after the observer cached a size", async () => {
+    render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    FakeResizeObserver.instances[0]!.emit(400, 240);
+    expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
+
+    mocks.resize.mockClear();
+    window.dispatchEvent(new Event("resize"));
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
+    expect(mocks.resize).toHaveBeenCalledWith();
   });
 
   it("does not initialize or dispose when a load settles after unmount", async () => {
@@ -205,5 +218,26 @@ describe("EChartsHost lifecycle", () => {
     expect(el).toHaveClass("my-chart");
     expect(el.style.height).toBe("148px");
     expect(el.style.width).toBe("100%");
+  });
+
+  it("exposes the chart as a focusable image named after its test id by default", () => {
+    render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+    const el = screen.getByRole("img", { name: "host-chart" });
+    expect(el).toBe(screen.getByTestId("host-chart"));
+    expect(el).toHaveAttribute("tabindex", "0");
+  });
+
+  it("uses the explicit label and description when the caller supplies them", () => {
+    render(() => (
+      <EChartsHost
+        option={() => ({ v: 0 })}
+        label="Implied volatility skew"
+        describedBy="skew-help"
+        data-testid="host-chart"
+      />
+    ));
+    const el = screen.getByRole("img", { name: "Implied volatility skew" });
+    expect(el).toHaveAttribute("tabindex", "0");
+    expect(el).toHaveAttribute("aria-describedby", "skew-help");
   });
 });
