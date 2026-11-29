@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { createSignal, Show } from "solid-js";
+import { Text } from "@/ui";
 import { Range52View } from "@/components/market/Range52View";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
@@ -34,20 +36,29 @@ export default meta;
 type Story = StoryObj<Range52Args>;
 
 const range52Story = (args: Range52Args) =>
-  solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="52-week range · NSE snapshot"
-        detail={SNAPSHOT_LABEL}
-        meta="All / within 2% / 5% / 10% · histogram of position"
-        testId="story-range52-frame"
-      >
-        <ChartStage>
-          <Range52View rows={args.scenario === "data" ? RANGE52_ROWS : []} />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
-  ));
+  solidStory(() => {
+    const [picked, setPicked] = createSignal<string | null>(null);
+    return (
+      <DemoStack width={1024}>
+        <DemoPanel
+          title="52-week range · NSE snapshot"
+          detail={SNAPSHOT_LABEL}
+          meta="All / within 2% / 5% / 10% · histogram of position"
+          testId="story-range52-frame"
+        >
+          <Show when={picked()}>
+            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+          </Show>
+          <ChartStage>
+            <Range52View
+              rows={args.scenario === "data" ? RANGE52_ROWS : []}
+              onSymbolClick={setPicked}
+            />
+          </ChartStage>
+        </DemoPanel>
+      </DemoStack>
+    );
+  });
 
 export const Playground: Story = {
   render: (args) => range52Story(args),

@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { createSignal, Show } from "solid-js";
+import { Text } from "@/ui";
 import { RsiAdxScatterView } from "@/components/market/RsiAdxScatterView";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
@@ -34,20 +36,29 @@ export default meta;
 type Story = StoryObj<RsiAdxArgs>;
 
 const rsiAdxStory = (args: RsiAdxArgs) =>
-  solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="RSI × ADX · NSE snapshot"
-        detail={SNAPSHOT_LABEL}
-        meta="12 names · RSI 38–72 · ADX 16–34"
-        testId="story-rsi-adx-frame"
-      >
-        <ChartStage>
-          <RsiAdxScatterView rows={args.scenario === "data" ? RSI_ADX_ROWS : []} />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
-  ));
+  solidStory(() => {
+    const [picked, setPicked] = createSignal<string | null>(null);
+    return (
+      <DemoStack width={1024}>
+        <DemoPanel
+          title="RSI × ADX · NSE snapshot"
+          detail={SNAPSHOT_LABEL}
+          meta="12 names · RSI 38–72 · ADX 16–34"
+          testId="story-rsi-adx-frame"
+        >
+          <Show when={picked()}>
+            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+          </Show>
+          <ChartStage>
+            <RsiAdxScatterView
+              rows={args.scenario === "data" ? RSI_ADX_ROWS : []}
+              onSymbolClick={setPicked}
+            />
+          </ChartStage>
+        </DemoPanel>
+      </DemoStack>
+    );
+  });
 
 export const Playground: Story = {
   render: (args) => rsiAdxStory(args),
