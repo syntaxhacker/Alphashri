@@ -60,17 +60,41 @@ describe("OptionAlerts", () => {
     expect(screen.getByText("Waiting for unusual activity patterns...")).toBeInTheDocument();
   });
 
-  it("renders profit tip box at bottom", () => {
+  it("renders the alert-meaning tip box at bottom", () => {
     render(() => <OptionAlerts strikeMatrix={[]} spotPrice={24500} />);
-    expect(screen.getByTestId("options-alerts-profit-tip")).toBeInTheDocument();
-    expect(screen.getByText(/HOW TO PROFIT/)).toBeInTheDocument();
+    expect(screen.getByTestId("options-alerts-meaning-tip")).toBeInTheDocument();
+    expect(screen.getByText(/ALERT MEANING/)).toBeInTheDocument();
   });
 
-  it("renders the profit tip with a plain label instead of an emoji", () => {
+  it("renders the alert-meaning tip with a plain label instead of an emoji", () => {
     render(() => <OptionAlerts strikeMatrix={[]} spotPrice={24500} />);
-    const tip = screen.getByTestId("options-alerts-profit-tip");
-    expect(tip.textContent ?? "").toContain("HOW TO PROFIT");
+    const tip = screen.getByTestId("options-alerts-meaning-tip");
+    expect(tip.textContent ?? "").toContain("ALERT MEANING");
     expect(document.body.textContent ?? "").not.toMatch(/🔥|📊|💡/);
+  });
+
+  it("describes both alert types without giving trade advice", () => {
+    render(() => <OptionAlerts strikeMatrix={[]} spotPrice={24500} />);
+    const copy = (screen.getByTestId("options-alerts-meaning-tip").textContent ?? "").toLowerCase();
+
+    const forbidden = [
+      "how to profit",
+      "profit",
+      "buy",
+      "sell",
+      "go long",
+      "bullish",
+      "expect the price to",
+      "consider",
+      "trade",
+      "should",
+    ];
+    for (const phrase of forbidden) {
+      expect(copy, `tip contains forbidden phrase: ${phrase}`).not.toContain(phrase);
+    }
+    expect(copy).toContain("squeeze");
+    expect(copy).toContain("wall");
+    expect(copy).toContain("spot price");
   });
 
   describe("Wall alert detection", () => {
