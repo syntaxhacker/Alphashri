@@ -144,6 +144,11 @@ def test_broker_and_oauth_resolvers_ignore_analytics_env(monkeypatch):
     import api.brokers as brokers
     import api.upstox_token as ut
 
+    # brokers binds this helper at import, so the autouse db.models stub cannot
+    # reach it; stub the name it calls to keep the unit test off the real DB.
+    db_lookup = MagicMock(return_value=None)
+    monkeypatch.setattr(brokers, "get_shared_broker_token", db_lookup)
+
     assert ut.resolve_upstox_token(use_env=False) is None
     assert ut.resolve_upstox_token(use_env=True) is None
 
@@ -152,3 +157,4 @@ def test_broker_and_oauth_resolvers_ignore_analytics_env(monkeypatch):
     )
     assert brokers._get_upstox_token_from_db() is None
     assert brokers._get_token_status()["connected"] is False
+    db_lookup.assert_called_with("upstox")
