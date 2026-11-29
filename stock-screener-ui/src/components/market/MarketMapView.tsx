@@ -8,7 +8,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, SegmentedControl, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
   buildStockTreemapOption,
@@ -515,20 +515,5 @@ export function MarketMapView(props: MarketMapViewProps) {
         }}
       />
     </Box>
-  );
-}
-
-export function MarketViewToggle(props: {
-  value: MarketViewMode;
-  onChange: (mode: MarketViewMode) => void;
-}) {
-  return (
-    <SegmentedControl
-      value={props.value}
-      onChange={(value) => props.onChange(value as MarketViewMode)}
-      data={MARKET_VIEW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-      size="xs"
-      data-testid="market-view-toggle"
-    />
   );
 }
