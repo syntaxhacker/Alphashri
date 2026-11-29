@@ -137,7 +137,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
               return (
                 <Box
                   title={title()}
-                  className="flex w-full items-center gap-2 rounded-fin border px-2 py-1"
+                  className="flex w-full flex-wrap items-center gap-2 rounded-fin border px-2 py-1"
                   style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
                   data-testid={`sector-52w-row-${key()}`}
                 >
@@ -176,10 +176,10 @@ export function Sector52BreadthView(props: VisRenderProps) {
                     size="xs"
                     c={VIZ_MUTED}
                     title={title()}
-                    className="hidden sm:inline-flex flex-shrink-0 font-mono tabular-nums"
+                    className="basis-full sm:basis-auto flex-shrink-0 text-right font-mono tabular-nums sm:text-left"
                     data-testid={`sector-52w-detail-${key()}`}
                   >
-                    {row.n} · near-low {pctText(row.nearLowPct)}
+                    n={row.n} · near-low {pctText(row.nearLowPct)}
                   </Text>
                 </Box>
               );

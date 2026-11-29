@@ -46,10 +46,12 @@ export function VisToolbar(props: { testId: string; children: JSX.Element }) {
 }
 
 /** Identical empty state in RSI×ADX, sector 52W breadth and the theme board. */
+export const VIS_EMPTY_CLASS = "flex-none min-w-0 flex items-center justify-center px-4 py-6";
+
 export function VisEmpty(props: { message: string; testId: string }) {
   return (
     <Box
-      className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+      className={VIS_EMPTY_CLASS}
       data-testid={props.testId}
     >
       <Text span size="sm" c={VIZ_MUTED}>

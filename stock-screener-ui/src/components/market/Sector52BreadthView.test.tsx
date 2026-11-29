@@ -146,11 +146,12 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 
-  test("empty input shows the explicit empty state", () => {
+  test("empty input shows a collapsed explicit empty state", () => {
     renderView([]);
-    expect(screen.getByTestId("sector-52w-breadth-empty")).toHaveTextContent(
-      "No 52-week breadth data.",
-    );
+    const empty = screen.getByTestId("sector-52w-breadth-empty");
+    expect(empty).toHaveTextContent("No 52-week breadth data.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryAllByTestId(/^sector-52w-row-/)).toHaveLength(0);
   });
 
@@ -181,15 +182,16 @@ describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
     expect(label).toHaveAttribute("title", "Alpha");
   });
 
-  test("trailing n / near-low detail is hidden below sm and carries a title", () => {
+  test("F3: n= and near-low share stay on screen at 390 on a second wrapped line", () => {
     renderView(ROWS);
     const detail = screen.getByTestId("sector-52w-detail-alpha");
-    expect(detail).toHaveClass("hidden");
-    expect(detail).toHaveClass("sm:inline-flex");
-    expect(detail.getAttribute("class")).toMatch(/\bhidden\b.*\bsm:/);
+    expect(detail.className).not.toMatch(/\bhidden\b/);
+    expect(detail).toHaveClass("basis-full", "sm:basis-auto");
+    expect(detail).toHaveTextContent("n=3");
+    expect(detail).toHaveTextContent("near-low 33.3%");
+    expect(screen.getByTestId("sector-52w-row-alpha")).toHaveClass("flex-wrap");
     expect(detail).toHaveAttribute("title");
     expect(detail.getAttribute("title")).toContain("near low 33.3%");
-    expect(detail).toHaveTextContent("3 · near-low 33.3%");
   });
 
   test("the bar keeps a minimum width so it cannot collapse at 390px", () => {

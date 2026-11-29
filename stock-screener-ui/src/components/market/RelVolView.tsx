@@ -22,7 +22,7 @@ import {
 } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
-import { VisFrame, VisTitle } from "./vis/VisFrame";
+import { VIS_EMPTY_CLASS, VisFrame, VisTitle } from "./vis/VisFrame";
 import {
   formatSignedPct as formatChange,
   isFiniteNumber as finite,
@@ -146,7 +146,7 @@ export function RelVolView(props: VisRenderProps) {
         when={filtered().length > 0}
         fallback={
           <Box
-            className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+            className={VIS_EMPTY_CLASS}
             data-testid="relvol-empty"
           >
             <Text size="sm" c={VIZ_MUTED}>
