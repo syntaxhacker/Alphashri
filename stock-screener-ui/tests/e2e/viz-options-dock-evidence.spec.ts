@@ -10,6 +10,7 @@ import {
 } from "../mocks/apiResponses";
 import { analyticsBody } from "../mocks/analyticsResponse";
 import { apiRoute } from "../mocks/routeHelper";
+import { freezeMotion, waitForSettled } from "./helpers/evidenceFast";
 
 /**
  * Visual evidence for the shared chart defaults / payoff math consolidation in
@@ -25,6 +26,7 @@ import { apiRoute } from "../mocks/routeHelper";
 const BASE_URL = process.env.EVIDENCE_BASE_URL ?? "http://127.0.0.1:5173";
 const SHOT_DIR = process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/viz-options-dock";
 const METRICS_PATH = "/tmp/opencode/viz-options-dock-evidence.json";
+const PAINT_METRICS_PATH = "/tmp/opencode/viz-options-dock-paint.jsonl";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
   { width: 390, height: 844 },
@@ -37,9 +39,22 @@ interface ConsoleEvent {
   text: string;
 }
 
+interface PaintSample {
+  viewport: string;
+  state: string;
+  testId: string;
+  painted: number;
+  colours: number;
+  width: number;
+  height: number;
+}
+
 const consoleEvents: ConsoleEvent[] = [];
+const paintSamples: PaintSample[] = [];
+const FIXED_AS_OF = "2026-03-12T09:15:00+05:30";
 
 fs.mkdirSync(SHOT_DIR, { recursive: true });
+fs.mkdirSync(path.dirname(PAINT_METRICS_PATH), { recursive: true });
 
 test.afterAll(() => {
   fs.mkdirSync(path.dirname(METRICS_PATH), { recursive: true });
@@ -49,6 +64,7 @@ test.afterAll(() => {
       {
         baseUrl: BASE_URL,
         consoleEvents,
+        paintSamples,
         noiseCount: consoleEvents.filter((event) => event.text.includes("Failed to load resource"))
           .length,
       },
@@ -63,6 +79,14 @@ test.afterAll(() => {
     console.log("[viz-options-dock] no console errors or warnings");
   }
 });
+
+/** Async init/dispose failures are a failed capture, not just recorded noise. */
+function expectNoPageErrors(viewport: string) {
+  const errors = consoleEvents.filter(
+    (event) => event.viewport === viewport && event.type === "pageerror",
+  );
+  expect(errors).toEqual([]);
+}
 
 /** All console errors are recorded, including Chromium's resource-load noise. */
 function watchConsole(page: Page, viewport: string, state: () => string) {
@@ -100,7 +124,7 @@ async function mockMarketSnapshot(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        as_of: new Date().toISOString(),
+        as_of: FIXED_AS_OF,
         universe: "all_equity",
         total: MOCK_ROWS.length,
         update_mode: "streaming",
@@ -239,35 +263,184 @@ async function clickChainCell(page: Page, testId: string) {
   await cell.evaluate((node) => (node as HTMLElement).click());
 }
 
-async function expectChartPainted(page: Page, testId: string) {
+/** A sized canvas is not a painted canvas: a blank frame has zero opaque pixels. */
+const MIN_PAINTED_PIXELS = 1_000;
+const MIN_PAINT_COLOURS = 10;
+
+async function expectChartPainted(page: Page, testId: string, state: string) {
+  const viewport = `${page.viewportSize()?.width ?? 0}`;
   await expect
     .poll(
       async () => {
-        const size = await page.evaluate((id) => {
+        const sample = await page.evaluate((id) => {
           const host = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
-          if (!host) return null;
-          const canvas = host.querySelector("canvas") as HTMLCanvasElement | null;
-          const rect = host.getBoundingClientRect();
-          const painted = canvas?.getBoundingClientRect();
-          return {
-            hostW: rect.width,
-            hostH: rect.height,
-            canvasW: painted?.width ?? 0,
-            canvasH: painted?.height ?? 0,
-          };
-        }, testId);
-        return size != null && size.hostW > 0 && size.hostH > 0 && size.canvasW > 0 && size.canvasH > 0;
+          const canvas = host?.querySelector("canvas") as HTMLCanvasElement | null;
+          if (!canvas || !canvas.width || !canvas.height) return null;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return null;
+          const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const colours = new Set<number>();
+          let painted = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            // CHART_BASE paints on a transparent background; alpha 0 is blank.
+            if (data[i + 3] === 0) continue;
+            painted += 1;
+            colours.add(((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) >>> 0);
+          }
+          return { painted, colours: colours.size, width: canvas.width, height: canvas.height };
+        }, testId) as Omit<PaintSample, "viewport" | "state" | "testId"> | null;
+        if (sample) {
+          const record = { viewport, state, testId, ...sample };
+          paintSamples.push(record);
+          fs.appendFileSync(PAINT_METRICS_PATH, `${JSON.stringify(record)}\n`);
+        }
+        return (
+          sample != null &&
+          sample.painted > MIN_PAINTED_PIXELS &&
+          sample.colours >= MIN_PAINT_COLOURS &&
+          sample.width > 0 &&
+          sample.height > 0
+        );
       },
       { timeout: 20_000, intervals: [150] },
     )
     .toBe(true);
 }
 
+/**
+ * `scrollIntoView({ inline: "nearest" })` on the analytics tab strip scrolls
+ * every overflow ancestor, including the `overflow-x-hidden` dock and the
+ * document itself. That silently shifts the whole 390px frame left even though
+ * no label is actually clipped. Park every scroller at the left edge and prove
+ * it before taking the shot, so the PNG records the layout and not a stray
+ * horizontal scroll offset.
+ */
+async function resetHorizontalScroll(page: Page): Promise<void> {
+  const check = await page.evaluate(() => {
+    const nodes: HTMLElement[] = [
+      document.documentElement,
+      document.body,
+      ...Array.from(document.querySelectorAll<HTMLElement>("*")),
+    ];
+    const describe = (node: HTMLElement) => ({
+      tag: node.tagName,
+      testId: node.getAttribute("data-testid"),
+      left: node.scrollLeft,
+    });
+    const moved = nodes.filter((node) => node.scrollLeft !== 0).map(describe);
+    for (const node of nodes) node.scrollLeft = 0;
+    return {
+      moved,
+      remaining: nodes.filter((node) => node.scrollLeft !== 0).map(describe),
+      scrollX: window.scrollX,
+    };
+  });
+  expect(
+    check.remaining,
+    `scrollLeft must be 0 before capture (reset ${JSON.stringify(check.moved)})`,
+  ).toEqual([]);
+  expect(check.scrollX, "window.scrollX must be 0 before capture").toBe(0);
+}
+
+/**
+ * A click leaves the pointer over its target and its tooltip up; the next
+ * screenshot then records a transient hover that is not part of the layout.
+ * Park the pointer outside the viewport and drop focus immediately before the
+ * frame, the same way the viz1 evidence harness does.
+ */
+async function parkPointer(page: Page): Promise<void> {
+  await page.mouse.move(-10, -10);
+  await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && typeof active.blur === "function") active.blur();
+  });
+}
+
 async function capture(page: Page, name: string) {
   const width = page.viewportSize()?.width ?? 1600;
   const file = path.join(SHOT_DIR, `${name}-${width}.png`);
+  await waitForSettled(page, "body");
+  await freezeMotion(page);
+  await resetHorizontalScroll(page);
+  await parkPointer(page);
   await page.screenshot({ path: file, fullPage: false, animations: "disabled", caret: "hide" });
   return file;
+}
+
+/**
+ * The dock is the vertical scroll owner at 390. Playwright's `toBeVisible`
+ * only checks CSS visibility, so the no-legs caption can pass while sitting
+ * below the fold; bring it into the dock's viewport before the empty capture.
+ */
+async function revealPayoffEmptyHint(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const dock = document.querySelector('[data-testid="options-dock"]') as HTMLElement | null;
+          const hint = document.querySelector(
+            '[data-testid="options-payoff-placeholder"]',
+          ) as HTMLElement | null;
+          if (!dock || !hint) return false;
+          const dockBox = dock.getBoundingClientRect();
+          const hintBox = hint.getBoundingClientRect();
+          // Sub-pixel layout can leave a hairline overhang at max scroll.
+          const inView = hintBox.top >= dockBox.top - 1 && hintBox.bottom <= dockBox.bottom + 1;
+          if (!inView) dock.scrollTop += Math.max(8, hintBox.bottom - dockBox.bottom + 8);
+          return inView;
+        }),
+      { timeout: 5_000, intervals: [100] },
+    )
+    .toBe(true);
+}
+
+/** A smooth chain re-centre can still be moving at screenshot time. */
+async function pinScrollBehaviour(page: Page): Promise<void> {
+  await page.addInitScript({
+    content: `(() => {
+      const native = Element.prototype.scrollTo;
+      Element.prototype.scrollTo = function (...args) {
+        const first = args[0];
+        if (first && typeof first === "object" && "top" in first) {
+          return native.call(this, { ...first, behavior: "instant" });
+        }
+        return native.apply(this, args);
+      };
+    })();`,
+  });
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** A held response is a real loading state; no test-side sleep is involved. */
+async function gateRoute(page: Page, pattern: string, body: unknown): Promise<() => void> {
+  const gate = deferred();
+  await page.route(apiRoute(pattern), async (route) => {
+    await gate.promise;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  return gate.resolve;
+}
+
+async function failRoute(page: Page, pattern: string, detail: string): Promise<void> {
+  await page.route(apiRoute(pattern), async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail }) });
+  });
+}
+
+async function openContractChart(page: Page): Promise<void> {
+  await clickChainCell(page, "options-ce-1420");
+  await expect(page.getByTestId("options-payoff")).toBeVisible();
+  await page.getByTestId("options-maximize").click();
+  await expect(page.getByTestId("options-dock")).toHaveAttribute("role", "dialog");
+  await clickChainCell(page, "options-ce-1420-chart");
+  await expect(page.getByTestId("contract-chart-panel")).toBeVisible();
 }
 
 for (const viewport of VIEWPORTS) {
@@ -280,6 +453,7 @@ for (const viewport of VIEWPORTS) {
 
     test.beforeEach(async ({ page }) => {
       currentState = "boot";
+      await pinScrollBehaviour(page);
       watchConsole(page, tag, () => currentState);
     });
 
@@ -293,7 +467,14 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("options-payoff-placeholder")).toContainText(
         "add a leg to see the payoff",
       );
+      await revealPayoffEmptyHint(page);
       await capture(page, "payoff-empty");
+      // The hint capture scrolled the dock; restore its scroll so the chain
+      // interactions below start from the same position as every other state.
+      await page.evaluate(() => {
+        const dock = document.querySelector('[data-testid="options-dock"]') as HTMLElement | null;
+        if (dock) dock.scrollTop = 0;
+      });
 
       currentState = "payoff";
       await clickChainCell(page, "options-ce-1420");
@@ -302,14 +483,14 @@ for (const viewport of VIEWPORTS) {
       // maximized dock gives the shared chart cores their full plot area.
       await page.getByTestId("options-maximize").click();
       await expect(page.getByTestId("options-dock")).toHaveAttribute("role", "dialog");
-      await expectChartPainted(page, "options-payoff-chart");
+      await expectChartPainted(page, "options-payoff-chart", currentState);
       await expect(page.getByTestId("options-breakevens-value")).toBeVisible();
       await capture(page, "payoff");
 
       currentState = "smile";
       await page.getByTestId("analytics-tab-smile").click();
       await expect(page.getByTestId("analytics-smile")).toBeVisible();
-      await expectChartPainted(page, "smile-chart");
+      await expectChartPainted(page, "smile-chart", currentState);
       await expect(page.getByTestId("smile-metric-atm-value")).toBeVisible();
       await capture(page, "smile");
 
@@ -317,7 +498,7 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId("analytics-tab-prob").click();
       await expect(page.getByTestId("analytics-prob")).toBeVisible();
       await expect(page.getByTestId("prob-chart")).toBeVisible();
-      await expectChartPainted(page, "prob-chart");
+      await expectChartPainted(page, "prob-chart", currentState);
       await capture(page, "prob");
 
       currentState = "contract";
@@ -326,13 +507,84 @@ for (const viewport of VIEWPORTS) {
       await clickChainCell(page, "options-ce-1420-chart");
       await expect(page.getByTestId("options-contract-chart")).toBeVisible();
       await expect(page.getByTestId("contract-chart-panel")).toBeVisible();
-      await expectChartPainted(page, "contract-chart");
+      await expectChartPainted(page, "contract-chart", currentState);
       await expect(page.getByTestId("contract-chart-title")).toContainText("1,420 CE");
       await capture(page, "contract");
 
       await page.getByTestId("contract-chart-back").click();
       await expect(page.getByTestId("options-dock")).toBeVisible();
       await expect(page.getByTestId("options-chain-table")).toBeVisible();
+      expectNoPageErrors(tag);
+    });
+
+    test("analytics loading state while the payload is in flight", async ({ page }) => {
+      await enterWithDock(page);
+      const release = await gateRoute(page, "options/analytics/**", analyticsBody());
+      await openDock(page);
+      await page.getByTestId("options-maximize").click();
+      await expect(page.getByTestId("options-dock")).toHaveAttribute("role", "dialog");
+
+      currentState = "analytics-loading";
+      // TERM needs the payload; SMILE/PROB paint from the chain and would fake it.
+      await page.getByTestId("analytics-tab-term").click();
+      await expect(page.getByTestId("analytics-loading")).toBeVisible();
+      await expect(page.getByTestId("analytics-term")).toHaveCount(0);
+      await expect(page.getByTestId("analytics-error")).toHaveCount(0);
+      await capture(page, "analytics-loading");
+
+      release();
+      await expect(page.getByTestId("analytics-term")).toBeVisible();
+      expectNoPageErrors(tag);
+    });
+
+    test("analytics error state from a failing payload", async ({ page }) => {
+      await enterWithDock(page);
+      await failRoute(page, "options/analytics/**", "options_analytics_unavailable");
+      await openDock(page);
+      await page.getByTestId("options-maximize").click();
+      await expect(page.getByTestId("options-dock")).toHaveAttribute("role", "dialog");
+
+      currentState = "analytics-error";
+      await page.getByTestId("analytics-tab-smile").click();
+      await expect(page.getByTestId("analytics-error")).toBeVisible();
+      await expect(page.getByTestId("analytics-error")).toContainText("options_analytics_unavailable");
+      // The chain-only plot still paints; the banner, not a blank, is the error.
+      await expectChartPainted(page, "smile-chart", currentState);
+      await capture(page, "analytics-error");
+      expectNoPageErrors(tag);
+    });
+
+    test("contract chart loading state while candles are in flight", async ({ page }) => {
+      await enterWithDock(page);
+      const release = await gateRoute(page, "options/contract-chart**", contractCandles("NSE_FO|86000", "1m"));
+      await openDock(page);
+
+      currentState = "contract-loading";
+      await openContractChart(page);
+      await expect(page.getByTestId("contract-chart-loading")).toBeVisible();
+      await expect(page.getByTestId("contract-chart")).toHaveCount(0);
+      await capture(page, "contract-loading");
+
+      release();
+      await expectChartPainted(page, "contract-chart", "contract-loaded-after-wait");
+      expectNoPageErrors(tag);
+    });
+
+    test("contract chart error state from a failing candle fetch", async ({ page }) => {
+      await enterWithDock(page);
+      await failRoute(page, "options/contract-chart**", "options_contract_chart_unavailable");
+      await openDock(page);
+
+      currentState = "contract-error";
+      await openContractChart(page);
+      await expect(page.getByTestId("contract-chart-error")).toBeVisible();
+      await expect(page.getByTestId("contract-chart-error")).toContainText(
+        "The option chart service is unavailable right now",
+      );
+      await expect(page.getByTestId("contract-chart-retry")).toBeVisible();
+      await expect(page.getByTestId("contract-chart")).toHaveCount(0);
+      await capture(page, "contract-error");
+      expectNoPageErrors(tag);
     });
   });
 }
@@ -353,6 +605,7 @@ for (const viewport of VIEWPORTS) {
 
     test.beforeEach(async ({ page }) => {
       currentState = "boot";
+      await pinScrollBehaviour(page);
       watchConsole(page, tag, () => currentState);
     });
 
@@ -379,6 +632,7 @@ for (const viewport of VIEWPORTS) {
         .toBeGreaterThan(2);
       await expect(root).toContainText("VOLATILITY SMILE (OTM IV)");
       await capture(page, "iv-skew");
+      expectNoPageErrors(tag);
     });
   });
 }
