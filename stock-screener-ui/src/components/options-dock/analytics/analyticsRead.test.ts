@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test } from "vitest";
 import type { OptionsAnalytics } from "@/api/optionsAnalytics";
 import {
+  chainCoverage,
   coverageVerdict,
   rrVerdict,
   selectedExpiryLabel,
@@ -73,9 +74,29 @@ describe("coverageVerdict", () => {
     expect(coverageVerdict(12, 12)).toMatchObject({ label: "100% QUOTED", tone: "positive" });
   });
 
-  test("an empty grid is 0%, never NaN", () => {
-    expect(coverageVerdict(0, 0).label).toBe("0% QUOTED");
-    expect(coverageVerdict(0, 0).text).toBe("0/0 cells");
+  test("a payload that has not arrived has no count to print", () => {
+    expect(coverageVerdict(0, 0)).toEqual({ label: "—", tone: "neutral", text: "—" });
+  });
+});
+
+describe("chainCoverage", () => {
+  const rows = [
+    { strike: 1400, ce: { iv: null }, pe: { iv: 21.4 } },
+    { strike: 1420, ce: { iv: 21.2 }, pe: { iv: null } },
+    { strike: 1440, ce: { iv: 22.5 }, pe: { iv: 22.4 } },
+  ];
+
+  test("counts only OTM quotes that the smile plots", () => {
+    expect(chainCoverage(rows, 1420)).toEqual({ coverage: 3, total: 4 });
+    expect(chainCoverage(rows, 0)).toEqual({ coverage: 0, total: 0 });
+    expect(chainCoverage(null, 1420)).toEqual({ coverage: 0, total: 0 });
+  });
+
+  test("a zero IV is a missing quote, never a filled cell", () => {
+    expect(chainCoverage([{ strike: 1420, ce: { iv: 0 } }], 1420)).toEqual({
+      coverage: 0,
+      total: 2,
+    });
   });
 });
 
@@ -184,6 +205,17 @@ describe("verdictChips", () => {
     expect(chips[1]).toMatchObject({ value: "CONTANGO", text: "+20 vp/expiry" });
     expect(chips[2]).toMatchObject({ value: "100% QUOTED", text: "6/6 cells" });
     expect(chips[3]).toMatchObject({ value: "₹2,950", text: "-1.0% below spot" });
+  });
+
+  test("without a payload the IV COVER chip counts the chain's OTM quotes", () => {
+    const rows = [
+      { strike: 1400, ce: { iv: null }, pe: { iv: 21.4 } },
+      { strike: 1440, ce: { iv: 22.5 }, pe: { iv: null } },
+    ];
+    const chips = verdictChips({ data: null, selectedExpiry: null, atmIv: null, maxPain: null, spot: 1420, rows });
+    const cover = chips.find((chip) => chip.testId === "analytics-chip-coverage")!;
+    expect(cover).toMatchObject({ value: "100% QUOTED", text: "2/2 cells", tone: "positive" });
+    expect(cover.title).toContain("current chain");
   });
 
   test("a cold payload still yields the same chips with no invented signal", () => {

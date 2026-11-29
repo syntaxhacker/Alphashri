@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untra
 import { Box, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { loadEcharts } from "@/utils/loadEcharts";
-import { formatNumber } from "@/utils/ui-helpers";
+import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
 import { expectedMove, payoffCurve, probabilityOfProfit } from "@/utils/optionsMath";
 import type { DockLeg } from "@/state/optionsDock";
 import {
@@ -37,6 +37,40 @@ const SPOT_MOVE_EPSILON = 0.0005;
 const DEFAULT_WIDTH_PCT = 10;
 /** Horizontal pixel budget for the y axis labels. */
 const GRID_LEFT = 46;
+/**
+ * Six default y ticks at 12px stacked into an unreadable glyph column in the
+ * payoff band. Four intervals leave ≥20px between labels at the shortest plot.
+ */
+export const PAYOFF_Y_SPLIT_NUMBER = 3;
+/**
+ * The 390 plot has room for roughly half that many rows: two intervals keep
+ * adjacent 12px rupee labels apart instead of stacking them into one glyph run.
+ * `axisLabel.hideOverlap` drops any stray tick that still collides.
+ */
+export const PAYOFF_Y_NARROW_SPLIT_NUMBER = 2;
+/** Room above the plot for the 12px BE / guide captions painted on mark lines. */
+export const PAYOFF_GRID_TOP = 26;
+/**
+ * The strike caption and the ±1σ caption can share an x when the guide sits at
+ * the band edge. Give them separate rows instead of fighting over the same one.
+ */
+export const GUIDE_LABEL_OFFSET_Y = -10;
+export const SIGMA_LABEL_OFFSET_Y = 12;
+/** Tick-label band under the plot. */
+export const PAYOFF_GRID_BOTTOM = 20;
+/**
+ * Below this chart width the rotated strike captions share pixel rows and the
+ * longer BE caption overprints the strike tick, so they yield to the footer.
+ */
+const NARROW_CHART_WIDTH = 900;
+
+function isNarrowChart(el: HTMLElement | undefined): boolean {
+  // Measured from the canvas when it has a box; happy-dom and pre-layout short
+  // circuits fall back to the viewport, which is what drives E2E captures.
+  const width = el?.clientWidth || window.innerWidth;
+  return width > 0 && width < NARROW_CHART_WIDTH;
+}
+
 /** Only used when a host has no expiry to quote; that host hides the ±1σ cell. */
 const FALLBACK_DTE_YEARS = 7 / 365;
 
@@ -57,6 +91,28 @@ export interface PayoffGuide {
   color: string;
   dash: "dotted" | "dashed" | "solid";
   label: string;
+}
+
+/**
+ * The labelled strike guides are shared by the payoff and probability hosts:
+ * both pictures must name the same strikes, or the same basket reads differently
+ * depending on the tab. Duplicate strikes collapse to one line.
+ */
+export function legGuides(legs: readonly DockLeg[]): PayoffGuide[] {
+  const out: PayoffGuide[] = [];
+  const seen = new Set<string>();
+  for (const leg of legs) {
+    const key = `${leg.type}|${leg.strike}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      x: leg.strike,
+      color: leg.type === "CE" ? palette.INFO : palette.WARNING,
+      dash: "dotted",
+      label: `${leg.type} ${formatNumberIN(leg.strike)}`,
+    });
+  }
+  return out;
 }
 
 function legSignature(legs: DockLeg[]): string {
@@ -135,6 +191,7 @@ function buildOption(
   mutedInk: string,
   guides: PayoffGuide[] = [],
   visuals: PayoffVisuals = {},
+  narrow = false,
 ) {
   const spots = snapshot.points.map((point) => point.spot);
   const maxProb = density.reduce((max, cell) => Math.max(max, cell.prob), 0);
@@ -149,7 +206,11 @@ function buildOption(
   const profit = snapshot.points.map((point) => (point.pnl >= 0 ? Math.round(point.pnl) : null));
   const loss = snapshot.points.map((point) => (point.pnl < 0 ? Math.round(point.pnl) : null));
 
-  const labelledBe = visuals.breakevens != null;
+  // Rotated strike captions are unreadable when two guides land in the same
+  // column on a short chart. The narrow option keeps the lines and hands the
+  // numbers to the footer cells; wide charts keep the captions.
+  const showCaptions = !narrow;
+  const labelledBe = visuals.breakevens != null && showCaptions;
   const beSource = visuals.breakevens ?? snapshot.breakevens;
   const beLines = beSource.map((be) => ({
     xAxis: Math.round(be).toString(),
@@ -162,33 +223,41 @@ function buildOption(
             color: mutedInk,
             fontSize: CHART_LABEL_FONT_SIZE,
             fontFamily: palette.MONO,
-            position: "end" as const,
+            // Inside the plot: `end` painted the caption above the canvas when
+            // the guide sat near the top of a short payoff band.
+            position: "insideEndTop" as const,
           },
         }
       : {}),
   }));
 
+  const markLineData: any[] = [
+    { yAxis: 0, lineStyle: { color: palette.TEXT_MUTED, width: 1, type: "dashed" } },
+    ...beLines,
+    { xAxis: spotLabel, lineStyle: { color: palette.INFO, width: 1, type: "solid" } },
+    ...guides.map((guide) => ({
+      xAxis: Math.round(guide.x).toString(),
+      lineStyle: { color: guide.color, width: 1, type: guide.dash },
+      ...(showCaptions
+        ? {
+            label: {
+              show: true,
+              formatter: guide.label,
+              color: mutedInk,
+              fontSize: CHART_LABEL_FONT_SIZE,
+              fontFamily: palette.MONO,
+              position: "insideEndTop" as const,
+              offset: [0, GUIDE_LABEL_OFFSET_Y],
+            },
+          }
+        : {}),
+    })),
+  ];
   const markLine = {
     silent: true,
     symbol: "none",
     label: { show: false },
-    data: [
-      { yAxis: 0, lineStyle: { color: palette.TEXT_MUTED, width: 1, type: "dashed" } },
-      ...beLines,
-      { xAxis: spotLabel, lineStyle: { color: palette.INFO, width: 1, type: "solid" } },
-      ...guides.map((guide) => ({
-        xAxis: Math.round(guide.x).toString(),
-        lineStyle: { color: guide.color, width: 1, type: guide.dash },
-        label: {
-          show: true,
-          formatter: guide.label,
-          color: mutedInk,
-          fontSize: CHART_LABEL_FONT_SIZE,
-          fontFamily: palette.MONO,
-          position: "end",
-        },
-      })),
-    ],
+    data: markLineData,
   };
 
   const markAreaData: any[] = [];
@@ -212,12 +281,19 @@ function buildOption(
         xAxis: Math.round(band[0]).toString(),
         itemStyle: { color: palette.alpha(palette.INFO, 0.08) },
         label: {
-          show: true,
+          // Keep the band and its boundaries everywhere; below 900px the
+          // caption shares the short plot with the tick labels and the guide
+          // numbers, and the footer cell already carries the ±1σ value.
+          show: showCaptions,
           formatter: "±1σ",
           color: mutedInk,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
-          position: "insideTop",
+          // The strike captions are rotated along their vertical guides, so a
+          // vertical offset alone cannot clear them. Anchor σ at the band's
+          // top-left corner: the CE/BE guides sit near its centre.
+          position: "insideTopLeft",
+          offset: [0, SIGMA_LABEL_OFFSET_Y],
         },
       },
       { xAxis: Math.round(band[1]).toString() },
@@ -230,7 +306,13 @@ function buildOption(
     // band starts on the next pixel, so they must not be painted on top of it.
     // `containLabel` keeps the 10px ticks inside the grid box instead of letting
     // them overflow the 46px left gutter and get clipped by the band edge.
-    grid: { left: GRID_LEFT, right: 8, top: 13, bottom: 20, containLabel: true },
+    grid: {
+      left: GRID_LEFT,
+      right: 8,
+      top: PAYOFF_GRID_TOP,
+      bottom: PAYOFF_GRID_BOTTOM,
+      containLabel: true,
+    },
     tooltip: { ...TOOLTIP_BASE, trigger: "axis" },
     xAxis: {
       type: "category",
@@ -248,7 +330,14 @@ function buildOption(
       type: "value",
       axisLine: { show: false },
       axisTick: AXIS_TICK_OFF,
-      axisLabel: axisLabelInk(mutedInk),
+      // A payoff axis without a unit reads as an abstract number; the tick
+      // formatter carries ₹ while staying compact enough for the left gutter.
+      axisLabel: {
+        ...axisLabelInk(mutedInk),
+        formatter: (value: number) => `₹${formatNumber(value)}`,
+        ...(narrow ? { hideOverlap: true } : {}),
+      },
+      splitNumber: narrow ? PAYOFF_Y_NARROW_SPLIT_NUMBER : PAYOFF_Y_SPLIT_NUMBER,
       splitLine: AXIS_SPLIT,
     },
     series: [
@@ -408,8 +497,38 @@ export function PayoffChartCore(props: {
     recompute(false);
   });
 
+  const paint = () => {
+    const current = snapshot();
+    const guides = props.guides ?? [];
+    // Read the additive visual props so a change to them repaints the canvas.
+    const shadeProfitLoss = props.shadeProfitLoss;
+    const breakevens = props.breakevens;
+    const sigmaBand = props.sigmaBand;
+    // The theme ink is a real dependency so a scheme flip repaints the labels.
+    const ink = chartMuted();
+    if (!chart || !current) return;
+    // Spot/IV are read untracked: a sub-epsilon tick leaves `snapshot` alone, so
+    // the canvas must not repaint just because a raw frame field moved. A real
+    // move (or an IV/DTE change) always publishes a new snapshot first.
+    untrack(() => {
+      setChartOption(
+        chart,
+        buildOption(current, props.spot, ivDecimal(), density(), ink, guides, {
+          shadeProfitLoss,
+          breakevens,
+          sigmaBand,
+        }, isNarrowChart(chartEl)),
+      );
+    });
+  };
+
   onMount(() => {
-    onWindowResize(() => chart?.resize());
+    // A viewport change flips the narrow caption layout too, so repaint the
+    // option after the canvas has been resized into its new box.
+    onWindowResize(() => {
+      chart?.resize();
+      paint();
+    });
     const el = chartEl;
     if (!el) return;
     void loadEcharts().then((lib) => {
@@ -430,35 +549,13 @@ export function PayoffChartCore(props: {
             breakevens: props.breakevens,
             sigmaBand: props.sigmaBand,
           },
+          isNarrowChart(el),
         ),
       );
     });
   });
 
-  createEffect(() => {
-    const current = snapshot();
-    const guides = props.guides ?? [];
-    // Read the additive visual props so a change to them repaints the canvas.
-    const shadeProfitLoss = props.shadeProfitLoss;
-    const breakevens = props.breakevens;
-    const sigmaBand = props.sigmaBand;
-    // The theme ink is a real dependency so a scheme flip repaints the labels.
-    const ink = chartMuted();
-    if (!chart || !current) return;
-    // Spot/IV are read untracked: a sub-epsilon tick leaves `snapshot` alone, so
-    // the canvas must not repaint just because a raw frame field moved. A real
-    // move (or an IV/DTE change) always publishes a new snapshot first.
-    untrack(() => {
-      setChartOption(
-        chart,
-        buildOption(current, props.spot, ivDecimal(), density(), ink, guides, {
-          shadeProfitLoss,
-          breakevens,
-          sigmaBand,
-        }),
-      );
-    });
-  });
+  createEffect(paint);
 
   onCleanup(() => {
     disposed = true;

@@ -241,6 +241,27 @@ describe("PayoffPanel series split", () => {
     expect(guides).toBeDefined();
     expect(guides!.data).toEqual([]);
   });
+
+  test("the payoff canvas captions its strikes, breakevens and σ band", async () => {
+    await renderCondor();
+    const option = chartStub.setOption.mock.calls.at(-1)?.[0] as {
+      series?: Array<{
+        name?: string;
+        markLine?: { data?: Array<{ label?: { formatter?: string } }> };
+        markArea?: { data?: Array<Array<{ label?: { formatter?: string } }>> };
+      }>;
+    };
+    const captions = (option.series!.find((s) => s.name === "guides")!.markLine!.data ?? [])
+      .map((item) => item.label?.formatter)
+      .filter((text): text is string => Boolean(text));
+
+    // The PAYOFF tab used to render bare lines while the probability tab drew
+    // the very same guides with labels.
+    expect(captions).toContain("CE 24,200");
+    expect(captions.some((text) => text.startsWith("BE ₹"))).toBe(true);
+    const sigma = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!.at(-1)![0];
+    expect(sigma.label?.formatter).toBe("±1σ");
+  });
 });
 
 describe("PayoffPanel footer", () => {

@@ -204,7 +204,9 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   return {
     animation: false,
     backgroundColor: "transparent",
-    grid: { left: 2, right: 12, top: 16, bottom: 2, containLabel: true },
+    // More vertical padding than the old 16/2: a 390px plot packed the wing
+    // captions and strike ticks into the same few pixels.
+    grid: { left: 2, right: 12, top: 24, bottom: 8, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.TOOLTIP_BG,
@@ -282,6 +284,8 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
           padding: [0, 1],
           borderRadius: 2,
         },
+        // Wing captions must never be laid over the strike axis or each other.
+        labelLayout: { hideOverlap: true },
         data: [
           ...(callWing ? [wingPoint(callWing, "25ΔC", palette.INFO)] : []),
           ...(putWing ? [wingPoint(putWing, "25ΔP", palette.WARNING)] : []),
@@ -295,10 +299,12 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         markLine: {
           silent: true,
           symbol: "none",
+          // ATM, the selected leg and max pain frequently share one strike;
+          // ECharts then stacks their captions into unreadable `14MP` / `AMP`
+          // columns (rotated along the line). The marks stay as lines and the
+          // legend plus the MAX PAIN footer cell carry the names.
           label: {
-            show: true,
-            // Inside the plot at the top end: a mark label must never sit in the
-            // x-axis band, where it would cover the strike ticks.
+            show: false,
             position: "insideEndTop" as const,
             formatter: "{b}",
             color: palette.TEXT,
