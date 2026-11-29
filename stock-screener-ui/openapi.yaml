@@ -937,34 +937,6 @@ components:
       - timeframe
       title: DetectRequest
       type: object
-    ExecIn:
-      properties:
-        entryTime:
-          default: 09:35
-          title: Entrytime
-          type: string
-        eodExit:
-          default: '15:10'
-          title: Eodexit
-          type: string
-        maxHoldMin:
-          default: 60
-          title: Maxholdmin
-          type: integer
-        slPct:
-          default: 30.0
-          title: Slpct
-          type: number
-        tpPct:
-          default: 60.0
-          title: Tppct
-          type: number
-        trailPct:
-          default: 0.0
-          title: Trailpct
-          type: number
-      title: ExecIn
-      type: object
     ExpiryAnalytics:
       properties:
         atmIv:
@@ -1351,32 +1323,6 @@ components:
       - unit
       - arrivals_unit
       title: Kpis
-      type: object
-    LegIn:
-      properties:
-        action:
-          title: Action
-          type: string
-        lots:
-          default: 1
-          maximum: 50.0
-          minimum: 1.0
-          title: Lots
-          type: integer
-        opt:
-          title: Opt
-          type: string
-        strike:
-          anyOf:
-          - type: string
-          - type: integer
-          - type: number
-          title: Strike
-      required:
-      - action
-      - opt
-      - strike
-      title: LegIn
       type: object
     MarketIndices:
       properties:
@@ -2585,43 +2531,6 @@ components:
           type: boolean
       title: Run52wRangeRequest
       type: object
-    RunIn:
-      properties:
-        asOf:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Asof
-        costs:
-          default: true
-          title: Costs
-          type: boolean
-        date:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Date
-        slippageTicks:
-          default: 0
-          maximum: 5.0
-          minimum: 0.0
-          title: Slippageticks
-          type: integer
-        strategies:
-          items:
-            $ref: '#/components/schemas/StrategyIn'
-          maxItems: 8
-          minItems: 1
-          title: Strategies
-          type: array
-        symbol:
-          default: NIFTY
-          title: Symbol
-          type: string
-      required:
-      - strategies
-      title: RunIn
-      type: object
     SRZone:
       description: One support/resistance zone, never extended past the last candle.
       properties:
@@ -3723,34 +3632,6 @@ components:
       - name
       - strategy_type
       title: StrategyCreate
-      type: object
-    StrategyIn:
-      properties:
-        exec:
-          $ref: '#/components/schemas/ExecIn'
-        id:
-          maxLength: 80
-          minLength: 1
-          title: Id
-          type: string
-        legs:
-          items:
-            $ref: '#/components/schemas/LegIn'
-          maxItems: 12
-          minItems: 1
-          title: Legs
-          type: array
-        name:
-          maxLength: 80
-          minLength: 1
-          title: Name
-          type: string
-      required:
-      - id
-      - name
-      - legs
-      - exec
-      title: StrategyIn
       type: object
     StrategyRunnerRequest:
       properties:
@@ -12616,55 +12497,6 @@ paths:
       summary: Get Profitability
       tags:
       - reports
-  /api/reports/sim/run:
-    post:
-      description: 'Replay one session''s recorded tape through every requested structure.
-
-
-        ``asOf`` truncates the tape at a minute (live mode); omitting it runs the
-
-        whole recorded day. The payload is exactly what the report UI renders.'
-      operationId: run_simulation_api_reports_sim_run_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RunIn'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Run Simulation Api Reports Sim Run Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Run Simulation
-      tags:
-      - report-sim
-  /api/reports/sim/strategies:
-    get:
-      description: The built-in structures the report UI offers as starting points.
-      operationId: get_strategies_api_reports_sim_strategies_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Strategies Api Reports Sim Strategies Get
-                type: object
-          description: Successful Response
-      summary: Get Strategies
-      tags:
-      - report-sim
   /api/rotation/overview:
     get:
       operationId: get_rotation_overview_api_rotation_overview_get
@@ -14196,8 +14028,6 @@ tags:
   name: options-screener
 - description: Multi-leg options paper orders, positions and replay.
   name: Options Paper
-- description: Strategy simulator over recorded option tape (replay + live as-of).
-  name: report-sim
 - description: Live index and commodity ticker data.
   name: market-ticker
 - description: Symbol search and instrument lookup.

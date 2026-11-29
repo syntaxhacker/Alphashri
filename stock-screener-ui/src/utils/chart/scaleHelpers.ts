@@ -13,10 +13,9 @@ import {
 export interface TradeLevels {
   levelHigh: number | undefined;
   levelLow: number | undefined;
-  /** Left loose on purpose: `src/components/backtest/zoomToTrade.ts` passes this
-   *  into a boolean flag (`entryDate !== exitDate && level52wHigh`), so narrowing
-   *  it to `number | undefined` raises a tsc error in a file this change does
-   *  not own. */
+  /** Left loose on purpose: chart overlays pass this into a boolean flag
+   *  (`entryDate !== exitDate && level52wHigh`), so narrowing the type here
+   *  would raise a tsc error in a consumer outside this change's scope. */
   level52wHigh: any;
 }
 

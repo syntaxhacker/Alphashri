@@ -95,7 +95,7 @@
 - [x] Multiple trades same day render all rows
 - [x] TradeRow renders with data-testid trade-row-{trade_id}
 - [x] TradeRow shows BUY/SELL side badge
-- [x] TradeRow shows ClickableSymbol
+- [x] TradeRow shows a clickable symbol
 - [x] TradeRow shows entry price with ₹ prefix
 - [x] TradeRow shows exit price with ₹ prefix
 - [x] TradeRow shows entry time via formatTimeOnly

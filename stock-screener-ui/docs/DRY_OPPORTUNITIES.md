@@ -29,8 +29,6 @@
   3. **Backtest chart options overlap — RESOLVED by removal**:
      - `src/components/backtest/buildBacktestChartOption.ts` (dead file, 0 importers) duplicated `src/utils/chart/buildOverlays.ts` (multiple 14-line blocks for series/options); **REMOVED 2026-11**.
      - *Status:* centralization achieved by deleting the unused copy; the shared builders in `src/utils/chart/` remain the single source.
-  4. **Chart utils + zoom/trade**:
-     - `src/utils/chartUtils.ts` <-> `src/components/backtest/zoomToTrade.ts` (multiple blocks for time/price handling)
   5. **Replay vs Live prices streaming**:
      - `src/api/replay.ts` <-> `src/components/paper-trading/LivePriceUpdater.tsx` (SSE connection logic)
   6. **Paper trading internal**:

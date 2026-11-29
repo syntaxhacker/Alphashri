@@ -30,11 +30,6 @@ import {
 const harness = vi.hoisted(() => ({ store: {} as Record<string, unknown> }));
 
 vi.mock("./ReportContext", () => ({ useNiftyReport: () => harness.store }));
-// The simulator is a standalone feature; emulate its chip so the toolbar's
-// absence assertion fails if the affordance is ever mounted here again.
-vi.mock("./sim/SimDesk", () => ({
-  SimDesk: () => <button type="button" data-testid="sim-open">SIM · 1</button>,
-}));
 vi.mock("./NiftyPositionsDrawer", () => ({ NiftyPositionsDrawer: () => null }));
 vi.mock("./NiftyDeskGuide", () => ({ NiftyDeskGuide: () => null }));
 vi.mock("./NiftyReplayBar", () => ({
@@ -360,58 +355,6 @@ describe("ReportToolbar freshness indicators", () => {
       buttons[0].focus();
       expect(document.activeElement, id).toBe(buttons[0]);
     }
-  });
-
-  test("the report toolbar never mounts the SIM simulator affordance", () => {
-    // The simulator stays available as its own feature, but this page must not
-    // mount its chip: STATE here describes the real paper book only.
-    const assertNoSim = () => {
-      expect(screen.queryByTestId("sim-open")).toBeNull();
-      expect(screen.queryByText(/^SIM/)).toBeNull();
-      const state = screen.getByTestId("toolbar-group-state");
-      expect(state).toHaveAttribute("role", "group");
-      expect(state.getAttribute("aria-label")).toBe("Paper positions");
-      expect(state.textContent).not.toMatch(/SIM/);
-      expect(state.parentElement).toBe(screen.getByTestId("toolbar-strip"));
-      expect(screen.getByTestId("toolbar-divider-session-state")).toBeInTheDocument();
-      expect(screen.getByTestId("toolbar-cluster-session")).toBeInTheDocument();
-      expect(screen.getByTestId("toolbar-data-label")).toHaveTextContent("DATA FRESHNESS");
-    };
-
-    // Full live state.
-    render(() => (
-      <UIProvider>
-        <ReportToolbar />
-      </UIProvider>
-    ));
-    assertNoSim();
-    expect(screen.getByTestId("toolbar-cluster-underlying")).toBeInTheDocument();
-    expect(screen.getByTestId("toolbar-cluster-mode")).toBeInTheDocument();
-    cleanup();
-
-    // Replay is history playback, not SIM: it must survive EOD with no live claim.
-    (harness.store.selection as Record<string, unknown>).mode = () => "eod";
-    (harness.store.selection as Record<string, unknown>).date = () => "2026-11-16";
-    (harness.store.replay as Record<string, unknown>).replay = () => ({ snapshots: [{ t: 1 }] });
-    render(() => (
-      <UIProvider>
-        <ReportToolbar />
-      </UIProvider>
-    ));
-    assertNoSim();
-    expect(screen.getByTestId("nifty-replay-bar")).toBeInTheDocument();
-    expect(screen.queryByTestId("nifty-updated-at")).toBeNull();
-    cleanup();
-
-    // Empty data must not revive the affordance either.
-    (harness.store.data as Record<string, unknown>).report = () => null;
-    (harness.store.data as Record<string, unknown>).tape = () => null;
-    render(() => (
-      <UIProvider>
-        <ReportToolbar />
-      </UIProvider>
-    ));
-    assertNoSim();
   });
 
   test("moving the mode toggle into the MODE cluster keeps EOD date gating intact", () => {

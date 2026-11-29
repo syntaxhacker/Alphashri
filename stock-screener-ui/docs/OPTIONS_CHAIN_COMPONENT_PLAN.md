@@ -32,7 +32,6 @@ Two rules from `docs/UX_PRINCIPLES.md` drive every decision below:
 | Component | File | Renders | Gaps |
 |---|---|---|---|
 | `SymbolLink` | `src/components/common/SymbolLink.tsx` | text (TV link or text-button), optional copy, optional TV icon, optional chart icon | DOM order is **[text] [copy] [TV] [chart]** — chart is last; the four actions are opt-in flags so each caller invents its own subset |
-| `ClickableSymbol` | `src/components/common/ClickableSymbol.tsx` | text button, `tvLink=false`, `showChart=false` | no chart icon, no copy, no TV |
 | `ClickableSymbolSolid` | `src/components/paper-trading/ClickableSymbolSolid.tsx` | plain `<button>` with `window.location.assign("/chart/…")` | **full page reload**; no dock; no chart/copy/TV |
 | `SymbolTvLink` | `src/components/patterns/SymbolTvLink.tsx` | TV text link only (`showChart=false`) | callers then add a *second* separate chart `<a>` (see `MembersDrawer.tsx:262`) |
 | `symbolRowProps` | `src/components/common/symbolRowProps.ts` | keyboard activation for whole rows | applies to the row, not the actions |

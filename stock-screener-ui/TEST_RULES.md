@@ -563,7 +563,7 @@ Local Accordion panels are hidden when collapsed; happy-dom does not enforce CSS
 
 ### ALWAYS expand collapsed accordions before clicking inside
 ```typescript
-// Find the accordion control button (NOT getByRole("button") — that finds ClickableSymbol buttons too)
+// Find the accordion control button (NOT getByRole("button") — that also matches clickable symbol buttons in the page)
 const accordionItem = screen.getByTestId("watchlist-scan-skipped");
 const controlButton = accordionItem.querySelector('button[data-accordion-control="true"]');
 await user.click(controlButton);

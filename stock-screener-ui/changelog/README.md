@@ -4,6 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
+- [2026-11-29](./2026-11-29.md)
 - [2026-11-28](./2026-11-28.md)
 - [2026-11-27](./2026-11-27.md)
 - [2026-11-26](./2026-11-26.md)
