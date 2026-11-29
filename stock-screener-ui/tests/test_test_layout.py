@@ -50,6 +50,18 @@ TS_MODULE_SPECIFIER_RE = re.compile(
 LEGACY_HELPERS_DIR = Path("tests") / "helpers"
 LEGACY_HELPERS_SPECIFIER_RE = re.compile(r"(?:^|/)tests/helpers(?:/|$)")
 
+# A config in a directory only owns that directory if its testDir actually
+# points there. The repo root has configs (playwright.config.ts,
+# playwright.evidence.config.ts) whose testDir is tests/e2e, so "any config in
+# the file's own directory" would wrongly excuse a stray root-level spec.
+PLAYWRIGHT_CONFIG_NAME_RE = re.compile(
+    r"^playwright[^/\\]*\.config\.(?:ts|js|mjs|cjs)$"
+)
+TEST_DIR_RE = re.compile(
+    r"""\btestDir\s*:\s*(?:fileURLToPath\s*\(\s*new\s+URL\s*\(\s*['"]([^'"]*)['"]"""
+    r"""\s*,\s*import\.meta\.url\s*\)\s*\)|['"]([^'"]+)['"])"""
+)
+
 # Known exceptions, keyed by repo-relative POSIX path. Adding an entry is a
 # promise to remove it once the stray file is moved; keep these sets empty unless
 # a legacy import is deliberately retained (see TEST_RULES.md §4).
@@ -87,11 +99,43 @@ def _defines_pytest_tests(path: Path) -> bool:
     return False
 
 
+def _playwright_config_test_dirs(root: Path) -> list[Path]:
+    """Directories owned by a repo-local Playwright config's testDir."""
+    root = root.resolve()
+    test_dirs = []
+    for suffix in (".ts", ".js", ".mjs", ".cjs"):
+        for config in _walk_files(root, suffix):
+            if not PLAYWRIGHT_CONFIG_NAME_RE.match(config.name):
+                continue
+            try:
+                source = config.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            match = TEST_DIR_RE.search(source)
+            if not match:
+                continue
+            # Both `fileURLToPath(new URL("<rel>", import.meta.url))` and a
+            # plain string testDir resolve relative to the config file itself.
+            rel = match.group(1) if match.group(1) is not None else match.group(2)
+            test_dir = (config.parent / rel).resolve()
+            if test_dir == root or root in test_dir.parents:
+                test_dirs.append(test_dir)
+    return test_dirs
+
+
+def _in_self_managed_playwright_tree(path: Path, test_dirs: list[Path]) -> bool:
+    parent = path.parent.resolve()
+    return any(parent == test_dir or test_dir in parent.parents for test_dir in test_dirs)
+
+
 def _playwright_specs_outside_e2e(root: Path) -> list[Path]:
     e2e = (root / "tests" / "e2e").resolve()
+    test_dirs = _playwright_config_test_dirs(root)
     return [
         path for path in _walk_files(root, ".spec.ts")
-        if _is_playwright_spec(path) and e2e not in path.resolve().parents
+        if _is_playwright_spec(path)
+        and e2e not in path.resolve().parents
+        and not _in_self_managed_playwright_tree(path, test_dirs)
     ]
 
 
@@ -122,12 +166,15 @@ def _imports_playwright_runner(path: Path) -> bool:
 
 def _playwright_runner_specs_outside_e2e(root: Path) -> list[Path]:
     e2e = (root / "tests" / "e2e").resolve()
+    test_dirs = _playwright_config_test_dirs(root)
     offenders = []
     for suffix in (".ts", ".tsx", ".js", ".mjs", ".cjs"):
         for path in _walk_files(root, suffix):
             if path.relative_to(root).as_posix() in PLAYWRIGHT_SPEC_ALLOWLIST:
                 continue
             if e2e in path.resolve().parents:
+                continue
+            if _in_self_managed_playwright_tree(path, test_dirs):
                 continue
             if _imports_playwright_runner(path):
                 offenders.append(path)
@@ -328,3 +375,36 @@ def test__new_layout_helpers_catch_strays_in_one_tree(tmp_path):
     assert _relative(_e2e_unit_style_files(tmp_path), tmp_path) == [
         "tests/e2e/unit.test.ts"
     ]
+
+
+def test__self_managed_playwright_config_owns_its_spec_tree(tmp_path):
+    # A visual gate owns tests/visual/ via its own config's testDir; the root
+    # config points at tests/e2e/ and must not excuse a root-level stray.
+    (tmp_path / "playwright.config.ts").write_text(
+        "export default defineConfig({ testDir: './tests/e2e' });\n"
+    )
+    visual = tmp_path / "tests" / "visual"
+    visual.mkdir(parents=True)
+    (visual / "playwright.visual.config.ts").write_text(
+        "export default defineConfig({\n"
+        '  testDir: fileURLToPath(new URL(".", import.meta.url)),\n'
+        "});\n"
+    )
+    (visual / "visual-regression.spec.ts").write_text(
+        'import { test, expect } from "@playwright/test";\n'
+    )
+    (visual / "nested" / "extra.spec.ts").parent.mkdir()
+    (visual / "nested" / "extra.spec.ts").write_text(
+        'import { test } from "@playwright/test";\n'
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "stray.spec.ts").write_text(
+        'import { test } from "@playwright/test";\n'
+    )
+    (tmp_path / "root-stray.spec.ts").write_text(
+        'import { test } from "@playwright/test";\n'
+    )
+
+    expected = ["root-stray.spec.ts", "src/stray.spec.ts"]
+    assert _relative(_playwright_specs_outside_e2e(tmp_path), tmp_path) == expected
+    assert _relative(_playwright_runner_specs_outside_e2e(tmp_path), tmp_path) == expected
