@@ -273,7 +273,7 @@ export const Overview: Story = {
         <Stack gap="sm">
           <Title order={2} size="lg">Explore the groups</Title>
           <Text size="sm" c="dimmed">
-            Links open the matching story inside Storybook. Each card lists the stories currently in that group.
+            Links open the matching story inside Storybook.
           </Text>
           <Flex gap="md" wrap="wrap">
             {groups.map((g) => (
