@@ -3,7 +3,8 @@ import { ActionIcon, Box, Button, Skeleton, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconArrowLeft, IconRefresh } from "@/components/common/Icons";
 import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
-import { formatChartTick, formatChartTimestamp } from "@/utils/istChartTime";
+import { formatChartTimestamp } from "@/utils/istChartTime";
+import { formatChartTimeLabel } from "@/utils/chart/time";
 import {
   fetchContractCandles,
   type ContractCandle,
@@ -46,10 +47,14 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-/** ECharts time axes hand the formatter epoch milliseconds, not the ISO string. */
+/**
+ * ECharts time axes hand the formatter epoch milliseconds. A `16 Nov 09:15`
+ * tick is clipped at both grid edges (1600 and 390); every candle in a contract
+ * chart is one intraday session, so the clock alone is the honest short form.
+ */
 function tickLabel(value: unknown): string {
   const ms = Number(value);
-  return Number.isFinite(ms) ? formatChartTick(new Date(ms).toISOString()) : "";
+  return Number.isFinite(ms) ? formatChartTimeLabel(ms, "HM") : "";
 }
 
 function points(candles: readonly ContractCandle[], pick: (candle: ContractCandle) => number): [number, number][] {
@@ -159,7 +164,9 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
     ...CHART_BASE,
     grid: [
       { left: 4, right, top: 8, height: "60%", containLabel: true },
-      { left: 4, right, top: "78%", height: "14%", containLabel: true },
+      // 78% left a ~160px dead band between the premium ticks and the volume
+      // bars at both 1600 and 390. Sit the second grid directly under them.
+      { left: 4, right, top: "62%", height: "30%", containLabel: true },
     ],
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
@@ -187,18 +194,39 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
         gridIndex: 0,
         axisLine: AXIS_LINE,
         axisTick: AXIS_TICK_OFF,
-        axisLabel: { show: false },
+        // The premium curve needs its own time reference: the previous labels
+        // lived ~160px below it under the volume grid. hideOverlap thins the
+        // ticks to a sparse set; the two edge labels are always cut at 390px.
+        axisLabel: {
+          ...axisLabelInk(ink),
+          hideOverlap: true,
+          formatter: tickLabel,
+          showMinLabel: false,
+          showMaxLabel: false,
+        },
         splitLine: { show: false },
-        axisPointer: { label: { formatter: (params: { value?: unknown }) => tickLabel(params?.value) } },
+        axisPointer: {
+          label: {
+            formatter: (params: unknown) =>
+              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
+          },
+        },
       },
       {
         type: "time",
         gridIndex: 1,
         axisLine: AXIS_LINE,
         axisTick: AXIS_TICK_OFF,
-        axisLabel: { ...axisLabelInk(ink), hideOverlap: true, formatter: tickLabel },
+        // One time axis per chart: the premium grid owns the visible labels,
+        // so a volume bar reads against the same ticks instead of a second row.
+        axisLabel: { show: false, formatter: tickLabel },
         splitLine: { show: false },
-        axisPointer: { label: { formatter: (params: { value?: unknown }) => tickLabel(params?.value) } },
+        axisPointer: {
+          label: {
+            formatter: (params: unknown) =>
+              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
+          },
+        },
       },
     ],
     yAxis,

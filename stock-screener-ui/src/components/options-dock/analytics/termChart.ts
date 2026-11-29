@@ -253,9 +253,9 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
         itemStyle: { color: palette.PRIMARY, borderColor: palette.BG, borderWidth: 1 },
         label: {
           show: true,
-          // Below the marker: the point's own IV label owns the top slot, so
-          // two labels on the same expiry can never overlap at 390px.
-          position: "bottom",
+          // Beside the marker: `bottom` sat in the x-axis tick band when the
+          // 390px plot was short. The point's own IV label keeps the top slot.
+          position: "right",
           distance: 4,
           formatter: selected ? `SEL ${selected.label}` : "",
           color: palette.PRIMARY,

@@ -8,6 +8,7 @@ import { formatNumber } from "@/utils/ui-helpers";
 import {
   PayoffChartCore,
   formatPop,
+  legGuides,
   type PayoffGuide,
   type PayoffSnapshot,
 } from "../PayoffChartCore";
@@ -182,19 +183,7 @@ export function ProbPanel(props: {
   });
 
   const guides = createMemo((): PayoffGuide[] => {
-    const out: PayoffGuide[] = [];
-    const seen = new Set<string>();
-    for (const leg of props.legs) {
-      const key = `${leg.type}|${leg.strike}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({
-        x: leg.strike,
-        color: leg.type === "CE" ? palette.INFO : palette.WARNING,
-        dash: "dotted",
-        label: `${leg.type} ${formatNumber(leg.strike)}`,
-      });
-    }
+    const out: PayoffGuide[] = legGuides(props.legs);
     const pain = props.data?.levels.maxPain;
     if (finite(pain)) {
       out.push({ x: pain!, color: palette.PRIMARY, dash: "dashed", label: "MP" });
