@@ -1,7 +1,8 @@
 /**
- * Native-viewport evidence for the screener Vis consistency fix at HEAD
- * d7b88031: normalised symbols, collapsed Vis empties, focus rings, `?vis=`
- * persistence, the correlation-period tooltip and the Trending gap header.
+ * Native-viewport evidence for the screener Vis consistency branch: normalised
+ * symbols, collapsed Vis empties, focus rings, `?vis=` persistence, a loaded
+ * correlation matrix/chart from the app's own mock, the closed 90d Select with
+ * its DOM-only options/title, and the Trending header with untruncated LTP.
  *
  * Every frame is the real app with route-mocked API payloads. The snapshot
  * deliberately sends exchange-qualified symbols (`NSE:RELIANCE`) so the
@@ -9,13 +10,14 @@
  * `data-symbol` / row test ids is preserved.
  *
  * Motion is frozen, scroll is pinned and the pointer is parked off-viewport;
- * two consecutive runs produce byte-identical PNGs.
+ * two consecutive runs produce byte-identical PNGs. A native `<select>` popup
+ * is browser chrome and is never claimed as a pixel state.
  *
  * Run:
- *   EVIDENCE_BASE_URL=http://127.0.0.1:5197 \
- *   SCREENSHOT_EVIDENCE_DIR=/workspaces/test-rag/.agent-artifacts/screener-vis-consistency/final1 \
+ *   EVIDENCE_BASE_URL=http://127.0.0.1:5198 \
+ *   SCREENSHOT_EVIDENCE_DIR=/workspaces/test-rag/.agent-artifacts/screener-vis-consistency/run1 \
  *     npx playwright test tests/e2e/screener-vis-consistency-evidence.spec.ts \
- *     -c playwright.evidence.config.ts --workers=2
+ *     -c playwright.screener-vis-consistency.config.ts --workers=2
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -184,7 +186,11 @@ async function selectVis(page: Page, value: string, rootTestId: string): Promise
 
 /** The scatter paints on its own canvas, outside the DOM animations. */
 async function assertScatterPainted(page: Page): Promise<void> {
-  const canvas = page.getByTestId("rsi-adx-canvas").locator("canvas").first();
+  await assertChartPainted(page, "rsi-adx-canvas");
+}
+
+async function assertChartPainted(page: Page, testId: string): Promise<void> {
+  const canvas = page.getByTestId(testId).locator("canvas").first();
   await expect(canvas).toBeVisible();
   await expect
     .poll(
@@ -259,6 +265,51 @@ async function parkPointer(page: Page): Promise<void> {
   });
 }
 
+/**
+ * A narrow LTP cell must print the full rupee value: ellipsised prices read as
+ * a different number at a glance. Measure the glyphs in the real computed font
+ * rather than assuming a character width for the monospace scale.
+ */
+async function assertNarrowPricesComplete(page: Page): Promise<void> {
+  const prices = await page.evaluate(() => {
+    const out: Array<{ text: string; cellWidth: number; textWidth: number }> = [];
+    for (const table of Array.from(document.querySelectorAll('[data-testid="screener-table"]'))) {
+      const headers = Array.from(table.querySelectorAll("thead th"));
+      const index = headers.findIndex((header) => header.textContent?.trim() === "LTP");
+      if (index < 0) continue;
+      for (const row of Array.from(table.querySelectorAll("tbody tr"))) {
+        const cell = row.querySelectorAll("td")[index];
+        if (!cell) continue;
+        const text = (cell.textContent ?? "").trim();
+        const probe = cell.cloneNode(true) as HTMLElement;
+        probe.style.cssText =
+          "position:absolute!important;left:-9999px!important;width:max-content!important;min-width:0!important;white-space:nowrap!important;padding:0!important;border:0!important;visibility:hidden!important;";
+        cell.parentElement?.appendChild(probe);
+        const textWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+        const style = getComputedStyle(cell);
+        const box = cell.getBoundingClientRect();
+        const cellWidth =
+          box.width -
+          parseFloat(style.paddingLeft || "0") -
+          parseFloat(style.paddingRight || "0") -
+          parseFloat(style.borderLeftWidth || "0") -
+          parseFloat(style.borderRightWidth || "0");
+        out.push({ text, cellWidth, textWidth });
+      }
+    }
+    return out;
+  });
+  expect(prices.length, "Trending must render LTP cells at 390").toBeGreaterThan(0);
+  for (const price of prices) {
+    expect(price.text, "LTP must be a complete currency value").toMatch(/^₹[\d,.]+$/);
+    expect(
+      price.cellWidth,
+      `${price.text}: cell ${price.cellWidth.toFixed(1)}px < text ${price.textWidth.toFixed(1)}px`,
+    ).toBeGreaterThanOrEqual(price.textWidth);
+  }
+}
+
 async function capture(page: Page, id: string, reveal?: () => Promise<void>): Promise<void> {
   await parkPointer(page);
   await waitForSettled(page, "body");
@@ -293,7 +344,7 @@ async function capture(page: Page, id: string, reveal?: () => Promise<void>): Pr
   fs.writeFileSync(path.join(SHOT_DIR, `${id}-${width}.png`), stable!);
 }
 
-async function setupCorrelationPage(page: Page): Promise<void> {
+async function setupCorrelationPage(page: Page, path: string = CORRELATION_PATH): Promise<void> {
   await pinTextRendering(page);
   await blockCaptureNoise(page);
   await setupApiMocks(page);
@@ -307,7 +358,7 @@ async function setupCorrelationPage(page: Page): Promise<void> {
       body: snapshotBody("full"),
     }),
   );
-  await page.goto(CORRELATION_PATH);
+  await page.goto(path);
   await expect(page.getByTestId("correlation-tab")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -478,9 +529,27 @@ for (const viewport of VIEWPORTS) {
       expect(consoleErrors).toEqual([]);
     });
 
+    test("correlation-loaded", async ({ page }) => {
+      const consoleErrors = collectConsoleErrors(page);
+      // A deep link with three real symbols makes the tab fetch the app's own
+      // correlation mock; no data is invented for this capture.
+      await setupCorrelationPage(
+        page,
+        `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
+      );
+      await expect(page.getByText("No correlation data available")).toHaveCount(0);
+      await expect(page.getByText("No chart data available")).toHaveCount(0);
+      await expect(page.locator("[data-compact-stat]").filter({ hasText: "Symbols" })).toContainText("3");
+      await assertChartPainted(page, "correlation-matrix");
+      await assertChartPainted(page, "correlation-chart");
+      await capture(page, "correlation-loaded");
+      expect(consoleErrors).toEqual([]);
+    });
+
     test("correlation-period", async ({ page }) => {
       const consoleErrors = collectConsoleErrors(page);
       await setupCorrelationPage(page);
+      await expect(page.getByText("No correlation data available")).toBeVisible();
       const control = page.getByTestId("correlation-period");
       await expect(control).toBeVisible();
       await expect(control.locator("select")).toBeVisible();
@@ -510,6 +579,7 @@ for (const viewport of VIEWPORTS) {
         // Capturing a fabricated header would be dishonest: assert the absence,
         // then photograph the real narrow Trending table instead.
         await expect(header).toHaveCount(0);
+        await assertNarrowPricesComplete(page);
         await capture(page, "trending-gap-header");
       } else {
         await expect(header.first()).toHaveText(/52W Gap %/);
