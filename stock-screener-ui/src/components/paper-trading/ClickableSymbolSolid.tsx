@@ -13,7 +13,7 @@ interface ClickableSymbolSolidProps {
 }
 
 /**
- * Solid-native stand-in for the React ClickableSymbol/SymbolLink pair.
+ * Solid-native symbol affordance.
  * The canonical label collapses both option encodings while the raw contract
  * stays in the tooltip and click payload. An explicit `onClick` owns the action;
  * otherwise the app-wide dock charts the resolved underlying, and contexts
