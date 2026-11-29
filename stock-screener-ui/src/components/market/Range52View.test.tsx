@@ -197,6 +197,22 @@ describe("Range52View", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 
+  test("a prefixed raw symbol displays bare in text and tooltip but stays raw in identity and callback", () => {
+    const onSymbolClick = vi.fn();
+    const prefixed = row("NSE:RELIANCE", { close: 110, high52w: 120, low52w: 80, to52wHighPct: -8.33 });
+    renderWithProviders(() => <Range52View rows={[prefixed]} onSymbolClick={onSymbolClick} />);
+
+    const button = screen.getByTestId("range52-row-NSE:RELIANCE");
+    expect(button).toHaveAttribute("data-row-key", "0-NSE:RELIANCE");
+    const label = within(button).getByText("RELIANCE");
+    expect(label).toHaveAttribute("title", "RELIANCE · NSE:RELIANCE Full Name");
+    expect(button.textContent).not.toContain("NSE:RELIANCE");
+
+    fireEvent.click(button);
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
   test("dot colour follows the P&L ramp, not the inverted RdBu scale", () => {
     expect(pnlScaleColor(-5, 5)).toBe(VIZ_SCALE_PNL[0]);
     expect(pnlScaleColor(0, 5)).toBe(VIZ_SCALE_PNL[4]);

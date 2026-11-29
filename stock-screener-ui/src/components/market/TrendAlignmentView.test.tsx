@@ -171,15 +171,46 @@ describe("TrendAlignmentView", () => {
     expect(onClick).toHaveBeenCalledWith("DDD");
   });
 
+  test("a prefixed raw symbol displays bare but reaches the click handler unchanged", () => {
+    const onClick = vi.fn();
+    renderView([row("NSE:RELIANCE", { close: 120, sma20: 110, sma50: 100, sma200: 90 })], onClick);
+    const button = findRow("NSE:RELIANCE");
+    expect(button).toHaveAttribute("data-symbol", "NSE:RELIANCE");
+    const symbol = within(button).getByTestId("trend-symbol");
+    expect(symbol).toHaveTextContent("RELIANCE");
+    expect(symbol).not.toHaveTextContent("NSE:RELIANCE");
+    expect(symbol).toHaveAttribute("title", "RELIANCE");
+
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
+  test("row buttons expose a keyboard focus ring like the other vis lists", () => {
+    renderView(ROWS);
+    expect(findRow("AAA")).toHaveClass("focus-visible:outline-none", "focus-visible:ring-1");
+  });
+
   test("shows the empty state when no row carries moving-average data", () => {
     renderView([row("NO_MA"), row("ALSO_NO_MA", { close: null })]);
     expect(screen.getByTestId("trend-empty")).toHaveTextContent("No moving-average data.");
+    expect(screen.getByTestId("trend-empty")).toHaveClass("flex-none", "py-6");
+    expect(screen.getByTestId("trend-empty")).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryAllByTestId("trend-row")).toHaveLength(0);
   });
 
   test("an empty input also shows the empty state", () => {
     renderView([]);
     expect(screen.getByTestId("trend-empty")).toHaveTextContent("No moving-average data.");
+  });
+
+  test("a filter with no matches also uses the collapsed empty state", () => {
+    renderView([row("TWO_OF_THREE", { close: 100, sma20: 90, sma50: 110, sma200: 95 })]);
+    fireEvent.click(screen.getByTestId("trend-filter-3/3"));
+    const empty = screen.getByTestId("trend-empty-filter");
+    expect(empty).toHaveTextContent("No stocks match this filter.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
   });
 
   test("limits the scrollable list to 150 rows and reports the total", () => {

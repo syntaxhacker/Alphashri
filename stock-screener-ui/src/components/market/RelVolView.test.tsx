@@ -200,6 +200,20 @@ describe("RelVolView", () => {
     expect(onClick).toHaveBeenCalledWith("CCC");
   });
 
+  test("a prefixed raw symbol displays bare in text and tooltip but stays raw in identity and callback", () => {
+    const onClick = vi.fn();
+    renderView([row("NSE:RELIANCE", { relativeVolume: 4.2 })], onClick);
+    const button = findRow("NSE:RELIANCE");
+    expect(button).toHaveAttribute("data-symbol", "NSE:RELIANCE");
+    expect(button.getAttribute("title") ?? "").toMatch(/^RELIANCE · NSE:RELIANCE · /);
+    expect(button.textContent).not.toContain("NSE:RELIANCE");
+    expect(within(button).getByText("RELIANCE")).toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
   test("null and non-finite relative volumes are excluded; the empty state is honest", () => {
     renderView([row("NO_RELVOL", { relativeVolume: null }), row("NAN", { relativeVolume: Number.NaN })]);
     expect(screen.getByTestId("relvol-empty")).toHaveTextContent(

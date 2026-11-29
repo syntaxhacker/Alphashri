@@ -197,7 +197,10 @@ describe("SectorPeriodView — sector × period heatmap", () => {
 
   test("empty input, or rows with no sector, shows the explicit empty state", () => {
     renderView([]);
-    expect(screen.getByTestId("sector-period-empty")).toHaveTextContent("No sector period data.");
+    const empty = screen.getByTestId("sector-period-empty");
+    expect(empty).toHaveTextContent("No sector period data.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
     expect(screen.queryAllByTestId(/^sector-period-cell-/)).toHaveLength(0);
     cleanup();
 
