@@ -13,7 +13,7 @@ import * as palette from "@/ui/palette";
 /** Canvas labels cannot resolve `var(...)`; both cores read the same token. */
 export { chartMutedInk, useChartInk } from "../analytics/chartInk";
 
-/** Chart text floor: a sub-10px tick vanishes in the 206px analytics band. */
+/** Chart text floor: 12px ticks stay legible in the 206px analytics band. */
 export const CHART_LABEL_FONT_SIZE = typeSize("micro");
 
 export const CANVAS_RENDERER = { renderer: "canvas" } as const;

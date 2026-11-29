@@ -17,7 +17,8 @@ import {
 } from "./chartDefaults";
 
 describe("shared chart defaults", () => {
-  test("keep the option values the cores used inline", () => {
+  test("keep the option values the cores used inline at the 12px text floor", () => {
+    expect(CHART_LABEL_FONT_SIZE).toBe(12);
     expect(CHART_LABEL_FONT_SIZE).toBe(typeSize("micro"));
     expect(CHART_BASE).toEqual({ animation: false, backgroundColor: "transparent" });
     expect(AXIS_LINE).toEqual({ lineStyle: { color: palette.AXIS_LINE } });
