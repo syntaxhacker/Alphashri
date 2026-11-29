@@ -215,6 +215,13 @@ describe("RelVolView", () => {
     );
   });
 
+  test("F7: the empty body collapses to message height instead of holding the full plot", () => {
+    renderView([]);
+    const empty = screen.getByTestId("relvol-empty");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
+  });
+
   test("a filter with no matches shows the empty state", () => {
     renderView([row("LOW", { relativeVolume: 1.2 })]);
     fireEvent.click(screen.getByTestId("relvol-filter-gte2"));

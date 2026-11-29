@@ -16,7 +16,7 @@
  *
  * Reference: https://observablehq.com/@d3/gallery (Radial Area)
  */
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -34,9 +34,16 @@ import { CURRENCIES, type CurrencyCode } from "@/config/currency";
 import { compositeOver, contrastRatio, pickTextColor } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
+import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import {
+  formatSignedPct as formatSignedPercent,
+  isFiniteNumber as finite,
+  VIZ_PNL_NEUTRAL_INDEX,
+} from "./vis/visScale";
+
+export { formatSignedPercent };
 
 export const UNCLASSIFIED_SECTOR = "Unclassified";
-const NEUTRAL_STOP = Math.floor(VIZ_SCALE_PNL.length / 2);
 const EXTENT_FLOOR = 0.5;
 const MIN_TEXT_CONTRAST = 4.5;
 const EMPTY: MarketRow[] = [];
@@ -57,9 +64,6 @@ const LABEL_GAP = 10;
 const LABEL_BAND_STEP = 13;
 /** Measured advance of the monospace stack at `LABEL_FONT`, per em. */
 const MONO_ADVANCE = 0.62;
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 export interface SectorFlowGroup {
   /** Trimmed sector name, or `Unclassified` when the row has none. */
@@ -154,7 +158,7 @@ export function flowExtent(groups: readonly SectorFlowGroup[]): number {
 
 /** Zero-centred, √-curved VIZ_SCALE_PNL stop — small moves stay visible. */
 export function flowChangeColor(change: number | null, extent: number): string {
-  if (!finite(change)) return VIZ_SCALE_PNL[NEUTRAL_STOP]!;
+  if (!finite(change)) return VIZ_SCALE_PNL[VIZ_PNL_NEUTRAL_INDEX]!;
   const span = finite(extent) && extent > 0 ? extent : EXTENT_FLOOR;
   const curved = Math.sign(change) * span * Math.sqrt(Math.min(Math.abs(change) / span, 1));
   const t = Math.max(-1, Math.min(1, curved / span));
@@ -243,12 +247,6 @@ export function shortSectorName(name: string): string {
     .join("")
     .toUpperCase()
     .slice(0, 8);
-}
-
-export function formatSignedPercent(value: number | null): string {
-  if (!finite(value)) return "—";
-  const rounded = Math.abs(value) < 0.005 ? 0 : value;
-  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}%`;
 }
 
 export function formatAmount(value: number, currency: CurrencyCode = "INR", signed = false): string {
@@ -468,20 +466,25 @@ const CSS = `
   .mf-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); grid-template-rows: minmax(0, 1fr); gap: 16px; }
   .mf-heat-grid { grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
 }
-/* Narrow screens keep a readable ring with short labels and full tiles; the
-   heatmap lives in this single scrollport, with one cue in the toolbar. */
+/* Narrow screens keep a readable ring with short labels and full tiles. Only
+   the ring+heat layout scrolls: the legend is the last flex child, so keeping
+   the panel itself unscrollable leaves the ramp and proxy note in view. */
 @media (max-width: 899px) {
-  .market-flow-view { overflow-y: auto; overflow-x: hidden; }
+  .market-flow-view { overflow-y: hidden; overflow-x: hidden; }
   .market-flow-toolbar { height: 30px !important; }
-  .mf-layout { flex: none !important; grid-template-rows: auto auto; gap: 4px; padding: 4px; }
+  /* The scrollport has a definite height: auto tracks would shrink to an equal
+     share and let the 260px SVG overflow into the caption's band. max-content
+     tracks keep the ring whole; the tiles supply the honest overflow instead. */
+  .mf-layout { flex: 1 !important; grid-template-rows: max-content max-content; gap: 4px; padding: 4px; overflow-y: auto; }
   .mf-canvas { flex: none; }
   .mf-canvas svg { width: 100% !important; max-width: 260px; height: auto !important; }
-  .mf-heat-sub { line-height: 12px; }
+  .mf-heat-sub { flex-shrink: 0; line-height: 12px; }
   .mf-heat-grid { flex: none !important; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, auto); gap: 4px; }
   .mf-tile { padding: 2px !important; }
   .mf-tile span { line-height: 14px; }
-  .mf-legend { padding: 0 8px !important; }
-  .mf-legend-row, .mf-legend-note { display: none; }
+  .mf-legend { padding: 4px 8px !important; gap: 2px !important; }
+  .mf-legend-row { flex-wrap: wrap !important; gap: 4px 8px !important; }
+  .mf-legend-note { display: block; }
 }
 `;
 
@@ -495,6 +498,42 @@ export function MarketFlowView(props: VisRenderProps) {
   // Same 480px breakpoint as the ring label pass: narrow viewports keep the
   // short `(proxy)` qualifier so the signed figure never truncates at 2 columns.
   const narrow = () => labelWidth() <= 480;
+
+  let viewEl: HTMLDivElement | undefined;
+  let scrollPortEl: HTMLDivElement | undefined;
+  let overflowObserver: ResizeObserver | undefined;
+  const [hasOverflow, setHasOverflow] = createSignal(false);
+  const captureView = (element: unknown) => {
+    viewEl = element as HTMLDivElement | undefined;
+  };
+  const captureScrollPort = (element: unknown) => {
+    scrollPortEl = element as HTMLDivElement | undefined;
+    observeOverflow();
+  };
+  // At 390 the layout owns the scrollbar; elsewhere the panel still does.
+  const scrollPort = () => scrollPortEl ?? viewEl;
+  const measureOverflow = () => {
+    const port = scrollPort();
+    if (!port) return;
+    setHasOverflow(port.scrollHeight > port.clientHeight + 1);
+  };
+  const observeOverflow = () => {
+    overflowObserver?.disconnect();
+    const port = scrollPort();
+    if (port) overflowObserver?.observe(port);
+  };
+  onMount(() => {
+    measureOverflow();
+    window.addEventListener("resize", measureOverflow);
+    if (typeof ResizeObserver !== "undefined") {
+      overflowObserver = new ResizeObserver(measureOverflow);
+      observeOverflow();
+    }
+    onCleanup(() => {
+      window.removeEventListener("resize", measureOverflow);
+      overflowObserver?.disconnect();
+    });
+  });
 
   // jsdom/happy-dom have no layout; the viewBox width is the honest default.
   // In a real browser the measured width makes narrow screens drop more labels
@@ -523,11 +562,16 @@ export function MarketFlowView(props: VisRenderProps) {
   );
   const totalTurnover = createMemo(() => groups().reduce((sum, group) => sum + group.turnover, 0));
   const maxTurnover = createMemo(() => Math.max(1, ...groups().map((group) => group.turnover)));
+  createEffect(() => {
+    groups();
+    queueMicrotask(measureOverflow);
+  });
 
   const toggle = (sector: string) => setPinned((current) => (current === sector ? null : sector));
 
   return (
     <Box
+      ref={captureView}
       className="market-flow-view flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden"
       style={{ "background-color": VIZ_BG, color: VIZ_TEXT }}
       data-testid="market-flow-view"
@@ -548,7 +592,7 @@ export function MarketFlowView(props: VisRenderProps) {
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap shrink-0 font-mono tabular-nums" data-testid="market-flow-count">
           {groups().length} sectors · {(props.rows ?? EMPTY).length} stocks
-          <Show when={narrow()}> · ↓ scroll</Show>
+          <Show when={narrow() && hasOverflow()}> · ↓ scroll</Show>
         </Text>
         {/*
           The count and scroll cue own the narrow header; the helper only fits
@@ -572,7 +616,7 @@ export function MarketFlowView(props: VisRenderProps) {
         when={groups().length > 0}
         fallback={
           <Box
-            className="flex-1 min-w-0 flex items-center justify-center p-4"
+            className={VIS_EMPTY_CLASS}
             data-testid="market-flow-empty"
           >
             <Text span size="sm" c={VIZ_MUTED}>
@@ -581,7 +625,14 @@ export function MarketFlowView(props: VisRenderProps) {
           </Box>
         }
       >
-        <Box className="mf-layout flex-1 min-w-0 min-h-0 p-2" data-testid="market-flow-layout">
+        <Box
+          ref={captureScrollPort}
+          className="mf-layout flex-1 min-w-0 min-h-0 p-2"
+          data-testid="market-flow-layout"
+          role={narrow() ? "region" : undefined}
+          tabindex={narrow() ? 0 : undefined}
+          aria-label={narrow() ? "Money flow charts and sector tiles" : undefined}
+        >
           <Box className="flex min-w-0 min-h-0 flex-col" data-testid="market-flow-ring-panel">
             <Box className="mf-canvas flex-1 min-w-0 min-h-0 flex items-center justify-center" data-testid="market-flow-canvas">
             <svg
@@ -607,6 +658,14 @@ export function MarketFlowView(props: VisRenderProps) {
                   const label = () => labelBySector().get(group.sector);
                   const tipR = rail.direction === "in" ? R_INNER - 6 : outer + 4;
                   const baseR = rail.direction === "in" ? R_INNER + 5 : outer - 7;
+                  // Every arc gets a rank, even when a long name is suppressed:
+                  // an unnamed wedge is still identifiable by its numbered tile.
+                  // The badge sits mid-band, off the dashed radial rail.
+                  const badgeSize = Math.min(14, Math.max(10, band * 0.3));
+                  const badgeAt = polar(
+                    R_INNER + band * 0.5,
+                    start + (slot - GAP_DEG) * 0.22,
+                  );
                   const isActive = () => active() === group.sector;
                   return (
                     <g
@@ -624,6 +683,7 @@ export function MarketFlowView(props: VisRenderProps) {
                       data-sector={group.sector}
                       data-fill={flowChangeColor(group.change, extent())}
                       data-direction={rail.direction}
+                      data-rank={index() + 1}
                     >
                       <title>{sentence()}</title>
                       <path
@@ -647,6 +707,29 @@ export function MarketFlowView(props: VisRenderProps) {
                         fill={rail.color}
                         data-testid={`market-flow-arrow-${index()}`}
                       />
+                      <g
+                        aria-hidden="true"
+                        data-testid={`market-flow-rank-${index()}`}
+                      >
+                        <circle
+                          cx={badgeAt.x.toFixed(2)}
+                          cy={badgeAt.y.toFixed(2)}
+                          r={badgeSize.toFixed(2)}
+                          fill={VIZ_PANEL}
+                          stroke={VIZ_GRID}
+                          stroke-width="1"
+                        />
+                        <text
+                          x={badgeAt.x.toFixed(2)}
+                          y={badgeAt.y.toFixed(2)}
+                          text-anchor="middle"
+                          dominant-baseline="central"
+                          fill={VIZ_TEXT}
+                          style={{ "font-size": `${(badgeSize * 1.45).toFixed(2)}px`, "font-family": MONO, "font-weight": "700" }}
+                        >
+                          {index() + 1}
+                        </text>
+                      </g>
                       <Show when={label()}>
                         {(item) => (
                           <>
@@ -725,7 +808,7 @@ export function MarketFlowView(props: VisRenderProps) {
               }
             >
               <Text span size="xs" c={VIZ_MUTED} className="mf-heat-sub min-w-0 break-words" data-testid="market-flow-heat-sub">
-                Sector heatmap · signed turnover (proxy)
+                Sector heatmap · numbered arcs → numbered tiles · same order as the ring (turnover desc) · signed turnover (proxy)
               </Text>
             </Show>
             <Box
@@ -764,7 +847,7 @@ export function MarketFlowView(props: VisRenderProps) {
                         className="min-w-0 break-words leading-tight"
                         data-testid={`market-flow-tile-name-${index()}`}
                       >
-                        {group.sector}
+                        {index() + 1} · {group.sector}
                       </Text>
                       <Text
                         span
@@ -782,7 +865,7 @@ export function MarketFlowView(props: VisRenderProps) {
                         data-testid={`market-flow-tile-signed-${index()}`}
                       >
                         {group.signedTurnover >= 0 ? "inflow" : "outflow"}{" "}
-                        <span className="min-w-0 break-words">(proxy) {formatAmount(group.signedTurnover, currency(), true)}</span>
+                        <span className="min-w-0 break-words">(proxy) {formatAmount(Math.abs(group.signedTurnover), currency())}</span>
                       </Text>
                       <Text
                         span

@@ -2711,6 +2711,22 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(cell).toHaveClass("sm:basis-0");
     expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
   });
+
+  test("F11: a hovered vis tab stays visibly distinct from the selected pill", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-toolbar");
+    const selector = screen.getByTestId("market-vis-selector");
+    const selected = within(selector).getByText("Heatmap");
+    const hovered = within(selector).getByText("Sector 52W");
+
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(selected.className).toContain("bg-fin-surface-alt");
+    expect(selected.className).toContain("text-fin-text");
+    expect(hovered).toHaveAttribute("aria-pressed", "false");
+    expect(hovered.className).toContain("text-fin-text-muted");
+    expect(hovered.className).toContain("hover:bg-fin-surface-alt/60");
+    expect(hovered.className).not.toContain("hover:text-fin-text");
+  });
 });
 
 describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
