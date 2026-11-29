@@ -2,7 +2,12 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "so
 import { Box, Text, typeSize } from "@/ui";
 import { IconRefresh } from "@/components/common/Icons";
 import type { OptionsAnalytics } from "@/api/optionsAnalytics";
-import { selectedExpiryLabel, verdictChips, type VerdictChip } from "./analyticsRead";
+import {
+  selectedExpiryLabel,
+  verdictChips,
+  type ChainIvCellRow,
+  type VerdictChip,
+} from "./analyticsRead";
 import { ANALYTICS_TABS, type AnalyticsTab, type AnalyticsTone } from "./types";
 
 const LABELS: Record<AnalyticsTab, string> = {
@@ -62,6 +67,8 @@ export interface AnalyticsStripContext {
   spot?: number | null;
   atmIv?: number | null;
   marketState?: string | null;
+  /** Chain rows feeding the smile, used for IV coverage before the payload lands. */
+  rows?: readonly ChainIvCellRow[] | null;
 }
 
 const finite = (value: number | null | undefined): value is number =>
@@ -184,6 +191,7 @@ export function AnalyticsTabStrip(props: {
       atmIv: props.context?.atmIv ?? null,
       maxPain: props.maxPain ?? null,
       spot: props.context?.spot ?? 0,
+      rows: props.context?.rows ?? null,
     }),
   );
   const options = createMemo(() => props.expiryOptions ?? []);

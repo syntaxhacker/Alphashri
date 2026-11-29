@@ -229,11 +229,12 @@ describe("Range52View", () => {
     expect(screen.getByTestId("range52-list").querySelectorAll("[data-row-key]")).toHaveLength(150);
   });
 
-  test("empty rows and a filter with no matches show the empty state", () => {
+  test("empty rows and a filter with no matches show a collapsed empty state", () => {
     const { unmount } = renderWithProviders(() => <Range52View rows={[]} />);
-    expect(screen.getByTestId("range52-empty")).toHaveTextContent(
-      "No 52-week data in the current filter.",
-    );
+    const empty = screen.getByTestId("range52-empty");
+    expect(empty).toHaveTextContent("No 52-week data in the current filter.");
+    expect(empty).toHaveClass("flex-none", "py-6");
+    expect(empty).not.toHaveClass("flex-1", "min-h-0");
     unmount();
 
     renderWithProviders(() => (
@@ -317,24 +318,26 @@ describe("Range52View", () => {
     expect(symbol).toHaveAttribute("title", "AAA · AAA Full Name");
   });
 
-  test("the 'of high' unit stays outside the scrollable filter cell at narrow widths (PIXEL F-02)", () => {
+  test("F4: the unit lives inside every chip — no orphan 'of high' fragment on its own line", () => {
     renderWithProviders(() => <Range52View rows={ROWS} />);
-    const ofHigh = screen.getByTestId("range52-of-high");
-    expect(ofHigh).toHaveTextContent("of high");
-    // Full width at narrow forces a separate wrapped line instead of sharing
-    // the bounded, scrollable chip cell; wide viewports restore the inline unit.
-    expect(ofHigh).toHaveClass("w-full", "shrink-0", "min-[900px]:w-auto");
-    expect(ofHigh).not.toHaveClass("hidden", "truncate", "overflow-hidden");
+    expect(screen.queryByTestId("range52-of-high")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/(^|\s)of high(\s|$)/);
 
     const selector = screen.getByTestId("range52-filter-selector");
-    expect(selector).toHaveClass("overflow-x-auto");
-    expect(selector.querySelectorAll("button[data-value]")).toHaveLength(4);
-    expect(selector.contains(ofHigh)).toBe(false);
+    const labels = Array.from(selector.querySelectorAll("button[data-value]")).map(
+      (button) => button.textContent,
+    );
+    expect(labels).toEqual([
+      "All",
+      "within 2% of high",
+      "within 5% of high",
+      "within 10% of high",
+    ]);
+    clickFilter("2");
+    const selected = selector.querySelector('button[aria-pressed="true"]');
+    expect(selected).toHaveTextContent("within 2% of high");
     expect(selector.getAttribute("aria-label") ?? "").toContain("of 52-week high");
-    expect(
-      screen.getByTestId("range52-toolbar").querySelector('[title*="of high"]'),
-    ).not.toBeNull();
-    expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4");
+    expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1");
   });
 });
 

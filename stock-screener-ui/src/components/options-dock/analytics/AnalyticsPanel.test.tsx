@@ -22,7 +22,7 @@ vi.mock("@/utils/loadEcharts", () => ({
 }));
 
 import { OptionDockError, type AnalyticsExpiry, type OptionsAnalytics } from "../../../api/optionsAnalytics";
-import { __analyticsCache, __resetAnalytics } from "../../../state/optionsAnalytics";
+import { __analyticsCache, __resetAnalytics, refreshAnalytics } from "../../../state/optionsAnalytics";
 import { AnalyticsPanel, type AnalyticsContentTab } from "./AnalyticsPanel";
 
 function expiry(date: string, dte: number, atmIv: number): AnalyticsExpiry {
@@ -169,6 +169,22 @@ describe("AnalyticsPanel", () => {
     await fireEvent.click(screen.getByTestId("analytics-retry"));
     await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId("analytics-error")).not.toBeInTheDocument());
+  });
+
+  test("an errored refresh with a retained frame never presents stale analytics as live", async () => {
+    const stale = payload([{ ...expiry("2026-11-26", 10, 11.9), bf25: 4.2 }]);
+    fetchAnalytics
+      .mockImplementationOnce(async () => stale)
+      .mockRejectedValueOnce(new OptionDockError("upstream", "Analytics unavailable", 503));
+    harness("smile");
+    await waitFor(() => expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("+4.2 vp"));
+
+    await refreshAnalytics();
+    await waitFor(() => expect(screen.getByTestId("analytics-error")).toBeInTheDocument());
+    expect(screen.getByTestId("analytics-stale-caption")).toHaveTextContent(
+      "Showing chain data — analytics unavailable",
+    );
+    expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("—");
   });
 
   test("each tab has its own empty state", async () => {

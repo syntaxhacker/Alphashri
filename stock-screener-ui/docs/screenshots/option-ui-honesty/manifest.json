@@ -1,0 +1,50 @@
+{
+  "feature": "option-ui-honesty",
+  "route": "/options",
+  "head": "e4b7c3066b15762ac5b07b3af23353b32d054c50",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "alerts-meaning-1600.png": "eac1b9a48011fac352bc43f4b17f18c1ca5163b0dc662038b1461622c90178ee",
+    "alerts-meaning-390.png": "d1d75ca5b77444396af126655119c9a5fd5886741aeacdaa6876b97582ec0d7b",
+    "type-label-1600.png": "bc178f7061a9119e3a0b43739750f36bf417481d18c826c10609660b894adb07",
+    "type-label-390.png": "cd4cd83f703cb7855b1c0fb3ce0698f8c5041933e91e2ffee0afda23b226a765",
+    "analytics-stale-1600.png": "0ba250046713e5850948e3894d618cfc407308669c32cc3582647b3757cedbfe",
+    "analytics-stale-390.png": "e4b2dd1b7733f41f8a91576b371e276ba2c587a419abdcd846a00e118f5dc95c"
+  },
+  "states": [
+    {
+      "id": "alerts-meaning",
+      "files": {
+        "390": "alerts-meaning-390.png",
+        "1600": "alerts-meaning-1600.png"
+      },
+      "covers": "Deep OI Analysis panel in the /options chain with the neutral ALERT MEANING tip: Squeeze = concentrated positioning near spot, Wall = large open-interest build that may act as a price barrier. No trade-advice copy."
+    },
+    {
+      "id": "type-label",
+      "files": {
+        "390": "type-label-390.png",
+        "1600": "type-label-1600.png"
+      },
+      "covers": "The /options filter row with the option-type Select reading CE + PE in full at 1600 and 390; native viewport, no ellipsis on the 124px Type control at 390."
+    },
+    {
+      "id": "analytics-stale",
+      "files": {
+        "390": "analytics-stale-390.png",
+        "1600": "analytics-stale-1600.png"
+      },
+      "covers": "Options dock analytics Smile tab with the analytics route forced to HTTP 500: red error banner plus the retained chain-only plot under the Showing chain data — analytics unavailable caption; no retained analytics frame presented as live."
+    }
+  ],
+  "notes": [
+    "Captured at UI head 2ab80c7efdb5d0fee0e7633d1c4e5f19a084bbee (current git HEAD) by tests/e2e/option-ui-evidence.spec.ts with the default Playwright config; no git writes, no source edits, no full-page captures.",
+    "All chain, spot-history, market-snapshot, screener and analytics payloads are route-mocked with fixed values; the analytics route returns HTTP 500 with a fixed detail to produce the real error/stale state. The options dock uses a closed-market chain mock so it does not poll.",
+    "Each frame freezes animations, waits for a stable surface via web-first polling, resets horizontal scroll offsets (except the deliberate controls-band scroll that reveals the type Select at 390) and parks the pointer off-viewport before the native viewport screenshot.",
+    "Two consecutive full runs of the 6-case spec produced byte-identical PNGs: sha256 sets compared with diff were equal for all six files.",
+    "All six PNGs were read back: the neutral ALERT MEANING copy is legible at both sizes (wrapped over four lines at 390); CE + PE reads in full with no ellipsis at both sizes; the red error banner and the SHOWING CHAIN DATA — ANALYTICS UNAVAILABLE caption are visible above a painted smile plot at both sizes. The 390 controls band is scrolled so the Type control is fully shown (the UNDERLYING caption is partly off its left edge); no target text is clipped or overlapping."
+  ]
+}

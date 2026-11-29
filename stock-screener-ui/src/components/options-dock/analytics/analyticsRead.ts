@@ -48,9 +48,44 @@ export function termVerdict(slope: number | null | undefined): Verdict {
 
 /** Share of the strike × expiry lattice with a real quote. */
 export function coverageVerdict(coverage: number, total: number): Verdict {
-  const pct = total > 0 && Number.isFinite(coverage) ? Math.round((coverage / total) * 100) : 0;
+  // A payload that has not arrived has no lattice at all. "0/0 cells" reads as
+  // a measured empty surface above a fully quoted smile — it is not a count.
+  if (!(total > 0)) return { label: "—", tone: "neutral", text: "—" };
+  const pct = Number.isFinite(coverage) ? Math.round((coverage / total) * 100) : 0;
   const tone: AnalyticsTone = pct >= 80 ? "positive" : pct >= 50 ? "warning" : "negative";
   return { label: `${pct}% QUOTED`, tone, text: `${coverage}/${total} cells` };
+}
+
+/** Only the fields the coverage read needs from a chain row. */
+export interface ChainIvCellRow {
+  strike: number;
+  ce?: { iv?: number | null } | null;
+  pe?: { iv?: number | null } | null;
+}
+
+/**
+ * Coverage of the chain's OTM IV cells: CE at/above spot, PE at/below spot,
+ * exactly the points the smile plots. Used until the strike × expiry payload
+ * arrives; a missing quote is never counted as a zero IV.
+ */
+export function chainCoverage(
+  rows: readonly ChainIvCellRow[] | null | undefined,
+  spot: number,
+): { coverage: number; total: number } {
+  if (!(spot > 0) || !rows?.length) return { coverage: 0, total: 0 };
+  let coverage = 0;
+  let total = 0;
+  for (const row of rows) {
+    if (!Number.isFinite(row.strike) || row.strike <= 0) continue;
+    for (const side of ["ce", "pe"] as const) {
+      const otm = side === "ce" ? row.strike >= spot : row.strike <= spot;
+      if (!otm) continue;
+      total += 1;
+      const iv = row[side]?.iv;
+      if (iv != null && Number.isFinite(iv) && iv > 0) coverage += 1;
+    }
+  }
+  return { coverage, total };
 }
 
 /** `2026-11-23`, 6 → `23 NOV · 6d`. Separator is ` ` for the compact expiry chips. */
@@ -91,6 +126,8 @@ export function verdictChips(args: {
   atmIv: number | null;
   maxPain: number | null;
   spot: number;
+  /** Current chain rows: the only IV source before the analytics payload lands. */
+  rows?: readonly ChainIvCellRow[] | null;
 }): VerdictChip[] {
   const { data, selectedExpiry, maxPain, spot } = args;
   const selected = data?.expiries.find((entry) => entry.date === selectedExpiry) ?? null;
@@ -98,8 +135,10 @@ export function verdictChips(args: {
   const rrV = rrVerdict(rr);
   const slope = data ? termSlope(termPoints(data)) : null;
   const termV = termVerdict(slope);
-  const grid = data ? surfaceGrid(data) : null;
-  const covV = coverageVerdict(grid?.coverage ?? 0, grid?.total ?? 0);
+  const cells = data
+    ? surfaceGrid(data)
+    : chainCoverage(args.rows, spot);
+  const covV = coverageVerdict(cells.coverage, cells.total);
   const iv = finite(args.atmIv) ? `${args.atmIv.toFixed(1)}%` : "—";
 
   let painText = "—";
@@ -130,10 +169,12 @@ export function verdictChips(args: {
     {
       testId: "analytics-chip-coverage",
       label: "IV COVER",
-      value: (grid?.total ?? 0) > 0 ? covV.label : "—",
+      value: covV.label,
       text: covV.text,
-      tone: (grid?.total ?? 0) > 0 ? covV.tone : "neutral",
-      title: "Strike × expiry cells with a real IV quote. Blank cells are never zero-filled.",
+      tone: covV.tone,
+      title: data
+        ? "Strike × expiry cells with a real IV quote. Blank cells are never zero-filled."
+        : "OTM IV quotes in the current chain (CE at/above spot, PE at/below). The full strike × expiry lattice replaces this when analytics loads.",
     },
     {
       testId: "analytics-chip-maxpain",

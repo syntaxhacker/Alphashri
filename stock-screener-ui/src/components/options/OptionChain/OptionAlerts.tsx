@@ -137,12 +137,12 @@ export function OptionAlerts(props: OptionAlertsProps) {
       </Show>
 
       <Box
-        className="alerts-profit-tip"
-        data-testid="options-alerts-profit-tip"
+        className="alerts-meaning-tip"
+        data-testid="options-alerts-meaning-tip"
         style={{ "margin-top": "8px", "padding-top": "8px", "border-top": `1px solid ${palette.BORDER}` }}
       >
         <Text size="sm" fw={600} className="text-fin-primary">
-          <IconHelpCircle size={14} aria-hidden="true" /> HOW TO PROFIT: When a "Squeeze" alert appears near the spot price, consider a quick bullish trade. When a "Wall" appears, expect the price to reverse from that strike.
+          <IconHelpCircle size={14} aria-hidden="true" /> ALERT MEANING: A "Squeeze" marks concentrated positioning near the spot price; a "Wall" marks a large open-interest build at a strike that may act as a price barrier.
         </Text>
       </Box>
     </CompactPanel>
