@@ -45,6 +45,9 @@ const VIEWPORTS = [
 const VIS_PATH = "/screener?tab=market&view=vis&vis=rsiadx";
 const CORRELATION_PATH = "/screener/correlation";
 const TRENDING_PATH = "/screener/screener?screener=trending";
+const CORRELATION_ERROR_DETAIL = "E2E correlation snapshot failure";
+
+type CorrelationApiMode = "loaded" | "loading" | "error";
 
 type SnapshotFixture = "full" | "no-ma";
 
@@ -133,10 +136,15 @@ async function pinTextRendering(page: Page): Promise<void> {
     const css =
       "*,*::before,*::after{-webkit-font-smoothing:antialiased!important;-moz-osx-font-smoothing:grayscale!important;text-rendering:geometricPrecision!important;animation-play-state:paused!important;transition:none!important;}";
     const install = () => {
-      if (!document.head) return false;
+      // An init script runs before `head` exists. Wait for `head` and the first
+      // paint can rasterise a glyph with the default hinting; that variant then
+      // wins the font cache and drifts between browser processes. Append to the
+      // root element immediately so every glyph is rasterised with these rules.
+      const target = document.head ?? document.documentElement;
+      if (!target) return false;
       const style = document.createElement("style");
       style.textContent = css;
-      document.head.appendChild(style);
+      target.appendChild(style);
       return true;
     };
     if (!install()) {
@@ -349,13 +357,87 @@ async function capture(page: Page, id: string, reveal?: () => Promise<void>): Pr
   fs.writeFileSync(path.join(SHOT_DIR, `${id}-${width}.png`), stable!);
 }
 
-async function setupCorrelationPage(page: Page, path: string = CORRELATION_PATH): Promise<void> {
+/**
+ * The matrix overlays are absolutely positioned siblings of the chart div.
+ * Without a positioned ancestor they escape to the page root, so their real
+ * bounding box must be measured against the matrix panel — not inferred from
+ * the message merely being visible.
+ */
+async function assertMatrixOverlayContained(page: Page, message: string): Promise<void> {
+  const geometry = await page.getByText(message).first().evaluate((node) => {
+    const rect = (el: Element | null) => {
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    let overlay: HTMLElement | null = node as HTMLElement;
+    while (overlay && getComputedStyle(overlay).position !== "absolute") {
+      overlay = overlay.parentElement;
+    }
+    const panel = document.querySelector<HTMLElement>('[data-testid="correlation-matrix"]')?.parentElement ?? null;
+    return {
+      overlay: rect(overlay),
+      panel: rect(panel),
+      position: panel ? getComputedStyle(panel).position : "missing",
+    };
+  });
+  expect(geometry.overlay, `${message}: no absolutely positioned overlay`).not.toBeNull();
+  expect(geometry.panel, `${message}: no matrix panel`).not.toBeNull();
+  const overlay = geometry.overlay!;
+  const panel = geometry.panel!;
+  expect(
+    overlay.x,
+    `${message}: overlay x ${overlay.x} is outside panel x ${panel.x}`,
+  ).toBeGreaterThanOrEqual(panel.x - 1);
+  expect(
+    overlay.y,
+    `${message}: overlay y ${overlay.y} is outside panel y ${panel.y}`,
+  ).toBeGreaterThanOrEqual(panel.y - 1);
+  expect(
+    overlay.x + overlay.width,
+    `${message}: overlay right ${overlay.x + overlay.width} exceeds panel right ${panel.x + panel.width}`,
+  ).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  expect(
+    overlay.y + overlay.height,
+    `${message}: overlay bottom ${overlay.y + overlay.height} exceeds panel bottom ${panel.y + panel.height}`,
+  ).toBeLessThanOrEqual(panel.y + panel.height + 1);
+  expect(
+    Math.abs(overlay.x + overlay.width / 2 - (panel.x + panel.width / 2)),
+    `${message}: overlay is not horizontally centred in the matrix panel`,
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(overlay.y + overlay.height / 2 - (panel.y + panel.height / 2)),
+    `${message}: overlay is not vertically centred in the matrix panel`,
+  ).toBeLessThanOrEqual(1);
+  expect(geometry.position, "matrix panel must establish the overlay's containing block").toBe(
+    "relative",
+  );
+}
+
+async function setupCorrelationPage(
+  page: Page,
+  path: string = CORRELATION_PATH,
+  apiMode: CorrelationApiMode = "loaded",
+): Promise<void> {
   await pinTextRendering(page);
   await blockCaptureNoise(page);
   await setupApiMocks(page);
   await setupCorrelationMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
+  if (apiMode === "loading") {
+    // Last registered route wins: hold the app's own correlation request open
+    // so the real pending state stays on screen without a harness sleep.
+    await page.route(apiRoute("correlation"), async () => {});
+  } else if (apiMode === "error") {
+    await page.route(apiRoute("correlation"), (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: CORRELATION_ERROR_DETAIL }),
+      }),
+    );
+  }
   await page.route(apiRoute("market/snapshot"), (route) =>
     route.fulfill({
       status: 200,
@@ -567,7 +649,77 @@ for (const viewport of VIEWPORTS) {
       // The tooltip is native browser chrome, never painted in a PNG: assert
       // the DOM title that produces it, then photograph the closed control.
       await expect(control.locator("..")).toHaveAttribute("title", "90 days of daily bars");
+      await assertMatrixOverlayContained(page, "No correlation data available");
       await capture(page, "correlation-period");
+      expect(consoleErrors).toEqual([]);
+    });
+
+    test("correlation-loading", async ({ page }) => {
+      const consoleErrors = collectConsoleErrors(page);
+      await setupCorrelationPage(
+        page,
+        `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
+        "loading",
+      );
+      // The held-open request leaves the app in its genuine pending state:
+      // both panels show their own spinner/label, never invented component state.
+      await expect(page.getByText("Loading correlation data...")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Loading chart data...")).toBeVisible();
+      await assertMatrixOverlayContained(page, "Loading correlation data...");
+      await expect(page.getByText("No correlation data available")).toHaveCount(0);
+      // The chart's canvas mounts after loadEcharts resolves. Without waiting
+      // for it explicitly, the narrow frame can catch the pre-canvas paint.
+      await expect(page.getByTestId("correlation-chart").locator("canvas").first()).toBeVisible();
+      await waitForSettled(page, '[data-testid="correlation-chart"] canvas');
+      await capture(page, "correlation-loading");
+      expect(consoleErrors).toEqual([]);
+    });
+
+    test("correlation-error", async ({ page }) => {
+      // Chromium logs its own resource line for the deliberate HTTP 500; the
+      // app's console/page errors still fail the capture.
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
+      let requests = 0;
+      await pinTextRendering(page);
+      await blockCaptureNoise(page);
+      await setupApiMocks(page);
+      await setupCorrelationMocks(page);
+      await setupUserConfigMocks(page);
+      await loginAsTestUser(page);
+      await page.route(apiRoute("correlation"), (route) => {
+        requests += 1;
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: CORRELATION_ERROR_DETAIL }),
+        });
+      });
+      await page.route(apiRoute("market/snapshot"), (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: snapshotBody("full"),
+        }),
+      );
+      await page.goto(
+        `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
+      );
+      const alert = page.locator('[data-testid="correlation-tab"] [role="alert"]');
+      await expect(alert).toBeVisible({ timeout: 30_000 });
+      await expect(alert).toHaveText(CORRELATION_ERROR_DETAIL);
+      // The correlation panel has no dedicated "Retry" control: Calculate is
+      // the retry affordance. Assert it is usable and actually re-issues POST.
+      const retry = page.getByRole("button", { name: "Calculate" });
+      await expect(retry).toBeVisible();
+      await expect(retry).toBeEnabled();
+      await expect(page.getByText("No correlation data available")).toBeVisible();
+      await assertMatrixOverlayContained(page, "No correlation data available");
+      await expect(page.getByTestId("correlation-chart").locator("canvas").first()).toBeVisible();
+      await waitForSettled(page, '[data-testid="correlation-chart"] canvas');
+      const requestsBeforeCapture = requests;
+      await capture(page, "correlation-error");
+      await retry.click();
+      await expect.poll(() => requests).toBe(requestsBeforeCapture + 1);
       expect(consoleErrors).toEqual([]);
     });
 
