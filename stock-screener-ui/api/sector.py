@@ -322,7 +322,7 @@ async def _fetch_upstox_index_data(
         to_date = now.strftime("%Y-%m-%d")
         from_date = (now - timedelta(days=lookback_days + 10)).strftime("%Y-%m-%d")
 
-        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/day/1/{from_date}/{to_date}"
+        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/days/1/{to_date}/{from_date}"
         headers = api._get_headers()
 
         response = await asyncio.to_thread(
