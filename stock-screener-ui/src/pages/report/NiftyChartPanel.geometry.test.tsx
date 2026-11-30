@@ -239,7 +239,7 @@ describe("NiftyChartPanel", () => {
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-touch-markers", "0");
   });
 
-  test("maxWalls from the walls card overrides the report's max-OI lines", () => {
+  test("wallsSource from the walls card drives the chart's nearest CW/PW and MP", () => {
     r(() => (
       <NiftyChartPanel
         report={mockReport({
@@ -249,19 +249,25 @@ describe("NiftyChartPanel", () => {
             puts: [{ strike: 25500, oi: 700 }],
           },
         })}
-        maxWalls={{
+        wallsSource={{
+          spot: 25750.5,
+          max_pain: 25650,
           calls: [{ strike: 24000, oi: 500 }],
           puts: [{ strike: 25600, oi: 600 }],
+          nearest_call: { strike: 24000, oi: 500 },
+          nearest_put: { strike: 25600, oi: 600 },
         }}
         mode="live"
         view="chart"
       />
     ));
     const labels = screen.getByTestId("tradingview-chart").getAttribute("data-markline-labels") ?? "";
-    // maxWalls call at 24,000 is below spot (25,750.5) → CW (BELOW) since no call above
+    // nearest_call 24,000 is below spot (25,750.5) → CW (BELOW), no call above
     expect(labels).toContain("CW (BELOW) 24,000");
-    // maxWalls put at 25,600 is below spot → PW (support)
+    // nearest_put 25,600 is below spot → PW (support)
     expect(labels).toContain("PW 25,600");
+    // MP comes from the wall-state payload, not the report's maxPain 25,700.
+    expect(labels).toContain("MP 25,650");
     expect(labels).not.toContain("CW 25,000");
   });
 });
@@ -359,8 +365,10 @@ describe("NiftyChartPanel live GEX overlay", () => {
     const gfuel = lines.find((l) => l.label.formatter.includes("GFUEL"));
     const flip = lines.find((l) => l.label.formatter.includes("FLIP"));
     expect(labels).toContain("CW 23,000 · GRES");
-    expect(labels).toContain("PW 22,500 · GFUEL↓");
-    expect(labels).toContain("R2 23,300 · FLIP");
+    // No secondary PW 22,500: GFUEL stands alone. R2 23,300 is out of scale,
+    // so FLIP is drawn on its own too — neither duplicate belongs in the gutter.
+    expect(labels).toContain("GFUEL↓ 22500");
+    expect(labels).toContain("FLIP 23300");
     expect(gres?.yAxis).toBe(23000);
     expect(gres?.lineStyle.color).toBe(palette.NEGATIVE);
     // GRES 23,000 is inside the session range → it may extend the scale.
@@ -374,8 +382,9 @@ describe("NiftyChartPanel live GEX overlay", () => {
     expect(flip?.lineStyle.type).toBe("dotted");
     // 23,300 R2/FLIP is 580 pts above spot and outside the session pad too.
     expect(flip?.includeInScale).toBe(false);
-    // Walls stay out of the scale so a far call wall doesn't squash the candles.
-    expect(lines.find((l) => l.label.formatter === "CW 23,500")?.includeInScale).toBeFalsy();
+    // The second call wall belongs in the walls card, not the chart gutter.
+    expect(lines.some((l) => l.label.formatter.includes("CW 23,500"))).toBe(false);
+    expect(lines.some((l) => l.label.formatter.startsWith("R2 "))).toBe(false);
 
     r(() => <NiftyChartPanel report={report} mode="live" view="chart" />);
     expect(screen.queryByTestId("nifty-level-legend")).not.toBeInTheDocument();
