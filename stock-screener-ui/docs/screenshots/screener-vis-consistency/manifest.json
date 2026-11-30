@@ -1,0 +1,130 @@
+{
+  "feature": "screener-vis-consistency",
+  "route": "/screener?tab=market&view=vis&vis=rsiadx",
+  "head": "75a402f654dbe72fadd1f6219794951fafbc2f38",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "vis-url-rsiadx-1600.png": "fc52157ee472ff8546593f844f5aa21bc96fb908f104978e643100e4e1e9dc9a",
+    "vis-url-rsiadx-390.png": "c18125c92edeacabdbd39c35fb11afea8e5fc05abb651513f2fdf01fd5669c26",
+    "trend-symbols-1600.png": "b79a91cfba2668a1ed82424e9897f3172e3fe0e0bc1765c3d5e9844736f0e06a",
+    "trend-symbols-390.png": "65c65683fb1721c704e1e358f7042d2cf02f8f7789629aca8e151892dd6f3730",
+    "range-symbols-1600.png": "b8f97915cfe86dd2986336cc935f8974efa842a4fe9702a059efcc4715f51e4d",
+    "range-symbols-390.png": "d39bd520986374dfd1d6731161b9ec38a1dc40b53edc0a94c3be32d7de000b98",
+    "relvol-symbols-1600.png": "35acb9ecff9299a99267591bdf21b1a68b0d4db26d5ddf789b6ea02e5105a8af",
+    "relvol-symbols-390.png": "6f783cec23a0ad5bd487cffd8dd44ed8e61f1a21b679833bb922deb201683725",
+    "trend-empty-1600.png": "211e78883c5068b4dec36bfa7f8490f8ab356dc3c36d6d5f35eaf77a1cb76301",
+    "trend-empty-390.png": "a08b274aaeaf6669e287cc55b9f371c3a61efea79c4b4c1d2cd5b88b7687dcf5",
+    "correlation-loaded-1600.png": "6c708a7b12b91d8178e8fefe7014725d19122a843ed4fbc54418872303cc963a",
+    "correlation-loaded-390.png": "a03c184954351395908391a82cc36bb92d94f65b7b0e2c02bb93c18fc33e85cf",
+    "correlation-period-1600.png": "84a9e025b6a262c6bcd92572ce500d047500ea4b2898e5dd05b3ef0f9b1cf672",
+    "correlation-period-390.png": "78f20517e38d4a4cd0919b7dd351f49339b983ca57f35f2483e078d81170498e",
+    "correlation-loading-1600.png": "32b8ac8a37745e278ec8897fa4ab483574ff86b7007c6ec7331fb098b6cd7b03",
+    "correlation-loading-390.png": "4c3d2b9fc190495a3bfb8871736fcf646cb6ed57eb1c3843077f8542285d91ad",
+    "correlation-error-1600.png": "267f09dce766c3197d4026dec0d6fd723a6e634ce953bb91385e945284ba29fe",
+    "correlation-error-390.png": "074f00c8429597cf73ea22295b79dd59ffda106ef8df2b6555f2016e59d282fa",
+    "trending-gap-header-1600.png": "1a0b29626dac8c2bd40a7ce8aa0cea3121a64bee8afafefc81d4669d00d2aa13",
+    "trending-gap-header-390.png": "616f0cdd66b1da1355e776bf5c6e946de35464cb0ba1a3c07973a0059d942518"
+  },
+  "states": [
+    {
+      "id": "vis-url-rsiadx",
+      "files": {
+        "390": "vis-url-rsiadx-390.png",
+        "1600": "vis-url-rsiadx-1600.png"
+      },
+      "covers": "Deep link /screener?tab=market&view=vis&vis=rsiadx keeps vis=rsiadx after reload; RSI x ADX is the active tab with a painted scatter and a rank rail showing bare RELIANCE (raw NSE:RELIANCE kept as identity).",
+      "mock": true
+    },
+    {
+      "id": "trend-symbols",
+      "files": {
+        "390": "trend-symbols-390.png",
+        "1600": "trend-symbols-1600.png"
+      },
+      "covers": "Trend alignment symbol column and rank rows: visible labels are bare RELIANCE while row data-symbol stays NSE:RELIANCE; focus-ring class is present on rank rows.",
+      "mock": true
+    },
+    {
+      "id": "range-symbols",
+      "files": {
+        "390": "range-symbols-390.png",
+        "1600": "range-symbols-1600.png"
+      },
+      "covers": "52W range rows showing normalised bare symbols (RELIANCE, TCS, HDFCBANK, INFY) instead of NSE-prefixed labels.",
+      "mock": true
+    },
+    {
+      "id": "relvol-symbols",
+      "files": {
+        "390": "relvol-symbols-390.png",
+        "1600": "relvol-symbols-1600.png"
+      },
+      "covers": "Relative volume rows showing normalised bare symbols with the raw data-symbol identity preserved.",
+      "mock": true
+    },
+    {
+      "id": "trend-empty",
+      "files": {
+        "390": "trend-empty-390.png",
+        "1600": "trend-empty-1600.png"
+      },
+      "covers": "TrendAlignment empty state with no MA data, collapsed by VIS_EMPTY_CLASS instead of filling the plot height.",
+      "mock": true
+    },
+    {
+      "id": "correlation-loaded",
+      "files": {
+        "390": "correlation-loaded-390.png",
+        "1600": "correlation-loaded-1600.png"
+      },
+      "covers": "Correlation tab deep-linked with TCS, INFY and RELIANCE: 3 symbols / 3 data points / Daily 90d stats and a calculated 3x3 matrix (1.00 diagonal, 0.85/0.32/0.12 off-diagonal) plus normalized % change chart are painted from the app's own correlation mock. Each line is named at its end point with a direct label, and the '% Change' axis name sits in the left gutter clear of the legend swatches. At 390 the matrix and the complete chart, including its end labels and x-axis ticks, are in frame below it.",
+      "mock": true
+    },
+    {
+      "id": "correlation-period",
+      "files": {
+        "390": "correlation-period-390.png",
+        "1600": "correlation-period-1600.png"
+      },
+      "covers": "Correlation tab with a closed 90d native Select and empty matrix/chart states ('No correlation data available', 'No chart data available'). The option labels 30d/90d/180d/1Y and the wrapper title '90 days of daily bars' are asserted from the DOM only; the native popup and tooltip are browser chrome and are not painted in these PNGs. After D1 the 'No correlation data available' overlay is centred inside the titled Correlation Matrix panel at both widths (Playwright bounding-box containment assertion).",
+      "mock": true
+    },
+    {
+      "id": "correlation-loading",
+      "files": {
+        "390": "correlation-loading-390.png",
+        "1600": "correlation-loading-1600.png"
+      },
+      "covers": "Correlation tab deep-linked with TCS, INFY and RELIANCE while the app's own POST /api/correlation/ request is held open: both panels show the real spinner and 'Loading correlation data...' / 'Loading chart data...' labels, with no empty message. The matrix overlay's real bounding box is asserted inside the matrix panel.",
+      "mock": true,
+      "notes": "Route held open (no harness sleep) after setupCorrelationMocks; the last-registered page.route wins so the app's own request is used. The ECharts legend/axis canvas is awaited before capture so the narrow frame is stable."
+    },
+    {
+      "id": "correlation-error",
+      "files": {
+        "390": "correlation-error-390.png",
+        "1600": "correlation-error-1600.png"
+      },
+      "covers": "Correlation tab deep-linked with TCS, INFY and RELIANCE while POST /api/correlation/ is forced to HTTP 500: the in-app error banner prints the injected detail, the matrix shows its empty overlay and no series is painted. The spec asserts the error banner, the empty overlay's containment, and that the enabled Calculate button (this tab's retry affordance) re-issues the POST.",
+      "mock": true,
+      "notes": "CorrelationTab has no control literally labelled 'Retry'; Calculate is the only re-fetch action. The spec asserts it is visible/enabled and increments the request count after capture. The correlation matrix skeleton is the Loader in the panel overlay, not the MarketScreenerPanel skeleton."
+    },
+    {
+      "id": "trending-gap-header",
+      "files": {
+        "390": "trending-gap-header-390.png",
+        "1600": "trending-gap-header-1600.png"
+      },
+      "covers": "Trending profile table: the 52W Gap % header and every price column are visible at 1600. At 390 the narrow table drops sector and renders identity, CHG% and complete two-decimal LTP values (₹2940.15, ₹4120.05, ₹1850.08); the spec asserts full currency text and cell width >= measured glyph width.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks",
+  "notes": {
+    "D1": "The matrix overlay's absolute children now anchor to a pos='relative' outer Box (same pattern as CorrelationChart.tsx:201). Only correlation-period-{1600,390}.png changed pixels; the other 14 pre-existing PNGs are byte-identical to their prior hashes.",
+    "D2": "Chosen: cross-reference the existing merged viz-market-vis loading/error frames with a notes field, and capture new correlation loading/error frames only. Justification: money-flow, range-52, rel-vol, rsi-adx and sector-52 loading/error frames are the app's panel-level MarketScreenerPanel skeleton / market-error alert, which replaces the entire Vis region before any Vis renderer mounts. They contain no mode renderer, no displayed symbols and no VIS_EMPTY_CLASS empty state, so this branch's symbol normalisation and empty-state class cannot change their pixels. A fresh capture at HEAD 75a402f6 was structurally identical (1600/390 skeleton and alert/Retry unchanged); observed byte differences were host font antialiasing only. Correlation is a separate tab with its own fetch, spinner and alert, with no evidence anywhere, so correlation-loading/correlation-error are added here. Cross-reference: docs/screenshots/viz-market-vis/manifest.json states money-flow-loading, range-52-loading, rel-vol-loading, rsi-adx-loading, sector-52-breadth-loading and the matching five *-error states at 1600 and 390 (the latter four of each are aliasOf the money-flow canonical state)."
+  }
+}

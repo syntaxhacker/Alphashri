@@ -7,7 +7,7 @@ export const FIXTURE_LABEL = "frozen feedback specimens · 2026-11-20 session";
 export function Catalog(props: { title: string; note: string; children: JSX.Element }) {
   return (
     <Stack gap="lg" style={{ width: "100%", "max-width": "1280px", margin: "0 auto" }}>
-      <Stack gap="xs" style={{ "border-left": "3px solid var(--color-fin-primary)", "padding-left": "12px" }}>
+      <Stack gap="xs" style={{ "padding-left": "12px" }}>
         <Text size="lg" fw={700}>{props.title}</Text>
         <Text size="xs" c="dimmed">{props.note}</Text>
         <Text size="xs" c="dimmed" style={{ "font-family": "var(--font-mono)" }}>{FIXTURE_LABEL}</Text>

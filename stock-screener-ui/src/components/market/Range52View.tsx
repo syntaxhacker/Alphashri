@@ -11,6 +11,7 @@ import {
   VIZ_UP,
   VIZ_DOWN,
 } from "@/ui/palette";
+import { displaySymbol } from "@/config/tvSymbols";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
@@ -187,7 +188,7 @@ export function Range52View(props: VisRenderProps) {
     const change = finite(row.change)
       ? `${Number(row.change.toFixed(2)) > 0 ? "+" : ""}${formatPct(row.change, 2)}`
       : "n/a";
-    return `${row.symbol} · ${row.name} · change ${change} · ${toHighText(row)} · position ${positionText(row)}`;
+    return `${displaySymbol(row.symbol)} · ${row.name} · change ${change} · ${toHighText(row)} · position ${positionText(row)}`;
   };
 
   return (
@@ -364,9 +365,9 @@ export function Range52View(props: VisRenderProps) {
                   fw={600}
                   c={VIZ_TEXT}
                   class="w-24 flex-shrink-0 truncate"
-                  title={`${row.symbol} · ${row.name}`}
+                  title={`${displaySymbol(row.symbol)} · ${row.name}`}
                 >
-                  {row.symbol}
+                  {displaySymbol(row.symbol)}
                 </Text>
                 <Box
                   className="relative flex-1 min-w-0 h-4"

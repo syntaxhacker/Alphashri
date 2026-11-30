@@ -1,5 +1,5 @@
-import type { JSX } from "solid-js";
-import { Anchor, Badge, Box, Card, Divider, Flex, Paper, Stack, Text, Title } from "@/ui";
+import { createSignal, Show, type JSX } from "solid-js";
+import { Anchor, Badge, Box, Button, Card, Divider, Flex, Paper, Stack, Text, Title } from "@/ui";
 import * as palette from "@/ui/palette";
 
 // Links must leave the preview iframe and open the Storybook manager.
@@ -81,7 +81,6 @@ export const FamilyHero = (props: {
     style={{
       background: palette.SURFACE,
       border: `1px solid ${palette.BORDER}`,
-      "border-left": `3px solid ${palette.PRIMARY}`,
     }}
   >
     <Stack gap="md">
@@ -102,27 +101,44 @@ export const FamilyHero = (props: {
   </Paper>
 );
 
-export const ComponentIndex = (props: { items: FamilyComponentRef[]; note?: string }) => (
-  <Stack gap="sm">
-    <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Index</Text>
-    <Flex gap="sm" align="baseline" wrap="wrap">
-      <Title order={2} size="lg">Components in this family</Title>
-      <Text size="xs" c="dimmed">{props.note ?? "Open each card to reach its dedicated page."}</Text>
-    </Flex>
-    <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px" }}>
-      {props.items.map((item) => (
-        <Card key={item.id} p="sm" radius="sm" style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}>
-          <Stack gap="xs">
-            <Anchor href={docsHref(item.id)} target="_top" c="info" fw={600} size="sm" underline="hover">
-              {item.name}
-            </Anchor>
-            <Text size="xs" c="dimmed">{item.note}</Text>
-          </Stack>
-        </Card>
-      ))}
-    </div>
-  </Stack>
-);
+/** One index rhythm for every family: a short first page plus an explicit reveal. */
+const INDEX_PAGE_SIZE = 6;
+
+export const ComponentIndex = (props: { items: FamilyComponentRef[]; note?: string }) => {
+  const [expanded, setExpanded] = createSignal(false);
+  const visible = () => expanded() ? props.items : props.items.slice(0, INDEX_PAGE_SIZE);
+  return (
+    <Stack gap="sm">
+      <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Index</Text>
+      <Flex gap="sm" align="baseline" wrap="wrap">
+        <Title order={2} size="lg">Components in this family</Title>
+        <Text size="xs" c="dimmed">{props.note ?? "Open each card to reach its dedicated page."}</Text>
+      </Flex>
+      <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px" }}>
+        {visible().map((item) => (
+          <Card key={item.id} p="sm" radius="sm" style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}>
+            <Stack gap="xs">
+              <Anchor href={docsHref(item.id)} target="_top" c="info" fw={600} size="sm" underline="hover">
+                {item.name}
+              </Anchor>
+              <Text size="xs" c="dimmed">{item.note}</Text>
+            </Stack>
+          </Card>
+        ))}
+      </div>
+      <Show when={props.items.length > INDEX_PAGE_SIZE}>
+        <Button
+          size="xs"
+          variant="subtle"
+          aria-expanded={expanded()}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded() ? "Show fewer component pages" : `Show all ${props.items.length} component pages`}
+        </Button>
+      </Show>
+    </Stack>
+  );
+};
 
 export const SpecimenPanel = (props: { title: string; note: string; children: JSX.Element }) => (
   <Paper p="md" radius="md" style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}>

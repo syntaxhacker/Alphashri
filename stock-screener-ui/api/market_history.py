@@ -31,7 +31,7 @@ HISTORY_MEMO_TTL_SECONDS = 30.0
 # Upstox V3 path order is unit/interval/to_date/from_date.
 UPSTOX_CANDLE_URL = (
     "https://api.upstox.com/v3/historical-candle/"
-    "{instrument_key}/day/1/{to_date}/{from_date}"
+    "{instrument_key}/days/1/{to_date}/{from_date}"
 )
 
 

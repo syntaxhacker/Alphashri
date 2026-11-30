@@ -372,6 +372,24 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 
+  test("a prefixed raw member symbol displays bare but reaches the click handler unchanged", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["NSE:RELIANCE"] });
+    const onSymbolClick = renderBoard(vi.fn(), [memberRow("NSE:RELIANCE", 2, 1000, 2)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const tile = await screen.findByTestId("theme-board-member-NSE:RELIANCE");
+    expect(tile.textContent).toContain("RELIANCE");
+    expect(tile.textContent).not.toContain("NSE:RELIANCE");
+    expect(tile.getAttribute("title") ?? "").toContain("(RELIANCE)");
+    expect(tile.getAttribute("aria-label") ?? "").toContain("(RELIANCE)");
+
+    fireEvent.click(tile);
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("NSE:RELIANCE");
+  });
+
   test("closing the detail returns to the chart without refetching", async () => {
     renderBoard();
     await screen.findByTestId("theme-board");

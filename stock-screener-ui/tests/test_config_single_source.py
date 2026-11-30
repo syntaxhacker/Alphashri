@@ -1,4 +1,4 @@
-"""UI config re-exports value-equal settings from the root config.py."""
+"""UI config re-exports the shared settings defined in the root config.py."""
 import importlib
 import os
 import sys
@@ -27,29 +27,64 @@ def test_root_config_is_loaded_under_a_distinct_module_name():
 
 
 @pytest.mark.unit
-def test_value_equal_settings_match_root():
-    names = (
-        "IST", "PORT", "JWT_SECRET_KEY", "JWT_ALGORITHM",
-        "ACCESS_TOKEN_EXPIRE_MINUTES", "REFRESH_TOKEN_EXPIRE_DAYS",
-        "OPENROUTER_API_KEY", "API_BASE_URL", "FRONTEND_URL",
-        "REDIS_URL", "TELEGRAM_CONFIG",
-    )
-    for name in names:
-        assert getattr(config, name) == getattr(config._root_config, name), name
+def test_all_shared_settings_are_reexported_from_root():
+    # LOCAL_DB_PATH is UI-local (conditional on DATABASE_URL being unset), not
+    # a shared re-export; it is absent from _REEXPORTED_NAMES by design.
+    for name in config._REEXPORTED_NAMES:
+        assert hasattr(config, name), name
+        if hasattr(config._root_config, name):
+            assert getattr(config, name) == getattr(config._root_config, name), name
     # Mutable/stateful values are shared by reference, not copied.
     assert config.TELEGRAM_CONFIG is config._root_config.TELEGRAM_CONFIG
+    assert config.UPSTOX_CONFIG is config._root_config.UPSTOX_CONFIG
     assert config.IST is config._root_config.IST
+    assert config.BASE_DIR.resolve() == UI_DIR.resolve()
 
 
 @pytest.mark.unit
-def test_divergent_settings_keep_ui_local_values():
+def test_canonical_settings_are_shared_by_both_processes():
     with patch.dict(os.environ, {}, clear=True):
         importlib.reload(config)
-        assert config.ALLOWED_ORIGINS == ["http://localhost:5173"]
-        assert "http://192.168.*.*:*" in config.ALLOWED_ORIGIN_PATTERNS
-        assert config.ALLOWED_ORIGINS != config._root_config.ALLOWED_ORIGINS
-        assert "access_token" in config.UPSTOX_CONFIG
-        assert "username" in config.UPSTOX_CONFIG
-        assert set(config.UPSTOX_CONFIG) > set(config._root_config.UPSTOX_CONFIG)
+        assert config.ALLOWED_ORIGINS == config._root_config.ALLOWED_ORIGINS
+        assert config.ALLOWED_ORIGIN_PATTERNS == config._root_config.ALLOWED_ORIGIN_PATTERNS
+        assert "https://alphashri.pages.dev" in config.ALLOWED_ORIGINS
+        assert "http://localhost:5173" in config.ALLOWED_ORIGINS
+        for origin in (
+            "https://alphashri.pages.dev",
+            "https://preview.alphashri.pages.dev",
+            "http://localhost:5173",
+            "http://127.0.0.1:8765",
+            "http://192.168.1.42:5173",
+        ):
+            assert config.is_origin_allowed(origin), origin
+        assert not config.is_origin_allowed("https://evil.example")
+        assert "*" not in config.ALLOWED_ORIGINS + config.ALLOWED_ORIGIN_PATTERNS
+
         assert config.DATABASE_URL == f"sqlite:///{UI_DIR / 'db' / 'alphashri.db'}"
+        assert set(config.UPSTOX_CONFIG) == {
+            "api_key", "api_secret", "access_token", "api_key_primary",
+            "api_secret_primary", "username", "password",
+        }
+
+    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
+        importlib.reload(config)
+        assert config.DATABASE_URL == f"sqlite:///{UI_DIR / 'db' / 'alphashri.db'}"
+    importlib.reload(config)
+
+
+@pytest.mark.unit
+def test_database_default_is_the_real_db_for_both_processes():
+    real_db = UI_DIR / "db" / "alphashri.db"
+    with patch.dict(os.environ, {}, clear=True):
+        importlib.reload(config)
+        assert config.DATABASE_URL == config._root_config.DATABASE_URL
+        assert config.DATABASE_URL == f"sqlite:///{real_db}"
+        assert config.DATABASE_URL.endswith("stock-screener-ui/db/alphashri.db")
+        # The DB is gitignored, so CI's checkout has no data file to size-check.
+        if real_db.exists():
+            assert real_db.stat().st_size > 100_000
+
+    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
+        importlib.reload(config)
+        assert config.DATABASE_URL == f"sqlite:///{real_db}"
     importlib.reload(config)

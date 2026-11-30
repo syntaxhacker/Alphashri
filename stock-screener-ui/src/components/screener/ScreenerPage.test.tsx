@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render as rtlRender, screen, cleanup, waitFor, within, fireEvent } from "@solidjs/testing-library";
 import { configure } from "@testing-library/dom";
@@ -6,7 +8,7 @@ import type { JSX } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { ScreenerPage } from "./ScreenerPage";
 import * as ScreenerPageModule from "./ScreenerPage";
-import { MARKET_VIEW_OPTIONS } from "../market/MarketMapView";
+import { MARKET_VIEW_OPTIONS, VIS_OPTIONS } from "../market/MarketMapView";
 import { UIProvider } from "@/ui";
 import { fetchMarketSnapshot } from "../../api/marketScreener";
 import type { Stock } from "../../types";
@@ -857,6 +859,102 @@ describe("ScreenerPage", () => {
     expect(paramWrites.some((w) => "tab" in w.params)).toBe(false);
   });
 
+  it("writes ?vis= with the chosen VisMode when the Market panel changes visualization", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis" });
+
+    await waitFor(() => expect(marketPanelProps.current).not.toBeNull(), { timeout: 10_000 });
+    const onVisChange = marketPanelProps.current?.onVisChange as (v: string) => void;
+    expect(onVisChange).toBeTypeOf("function");
+    onVisChange("rsiadx");
+
+    expect(currentSearchParams().vis).toBe("rsiadx");
+    expect(paramWrites.at(-1)?.params.vis).toBe("rsiadx");
+    expect(paramWrites.at(-1)?.options?.replace).toBe(true);
+    // The sibling param is untouched: both params coexist.
+    expect(currentSearchParams().view).toBe("vis");
+  });
+
+  it("restores ?vis=rsiadx alongside ?view=vis (legacy tab URL)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialVis).toBe("rsiadx"), {
+      timeout: 10_000,
+    });
+    expect(marketPanelProps.current?.initialView).toBe("vis");
+    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    expect(currentSearchParams().view).toBe("vis");
+  });
+
+  it("round-trips a vis choice through the URL (reload simulation)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis" });
+
+    await waitFor(() => expect(marketPanelProps.current).not.toBeNull(), { timeout: 10_000 });
+    const onVisChange = marketPanelProps.current?.onVisChange as (v: string) => void;
+    onVisChange("corrmatrix");
+    const written = currentSearchParams().vis;
+    expect(written).toBe("corrmatrix");
+
+    cleanup();
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: `/?tab=market&view=vis&vis=${written}` });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialVis).toBe(written), {
+      timeout: 10_000,
+    });
+    expect(marketPanelProps.current?.initialView).toBe("vis");
+  });
+
+  it("omits ?vis= when the default visualization is selected", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
+
+    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    const onVisChange = marketPanelProps.current?.onVisChange as (v: string) => void;
+    onVisChange("heatmap");
+
+    expect(currentSearchParams().vis).toBeUndefined();
+    expect(paramWrites.at(-1)?.params.vis).toBeNull();
+    expect(paramWrites.at(-1)?.options?.replace).toBe(true);
+  });
+
+  it("falls back to the first VIS_OPTIONS id for an unknown ?vis=", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=notareal" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialVis).toBe(VIS_OPTIONS[0]!.value), {
+      timeout: 10_000,
+    });
+  });
+
+  it("drops the ?vis= param when leaving the Market tab", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
+
+    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    fireEvent.click(screen.getByTestId("tab-correlation"));
+
+    await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
+    expect(currentSearchParams().vis).toBeUndefined();
+    expect(currentSearchParams().view).toBeUndefined();
+  });
+
   it("does not fetch value scan endpoints on the Market tab", async () => {
     render(() => (
       <UIProvider>
@@ -1289,5 +1387,26 @@ describe("ScreenerPage", () => {
       expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
       expect(height!).toBeLessThanOrEqual(28);
     }
+  });
+});
+
+describe("panel error boundary labels", () => {
+  const labelBefore = (anchor: string) => {
+    const source = readFileSync(resolve(process.cwd(), "src/components/screener/ScreenerPage.tsx"), "utf8");
+    const at = source.indexOf(anchor);
+    expect(at, `missing anchor ${anchor}`).toBeGreaterThan(-1);
+    const preceding = source.slice(Math.max(0, at - 500), at);
+    const labels = preceding.match(/<ErrorBoundary\s+label="([^"]+)"/g) ?? [];
+    expect(labels.length, `no ErrorBoundary label before ${anchor}`).toBeGreaterThan(0);
+    return /label="([^"]+)"/.exec(labels[labels.length - 1])?.[1];
+  };
+
+  it("names the failing surface on each tab's boundary", () => {
+    const fno = labelBefore("<FnoScreenerTab />");
+    const market = labelBefore("<MarketTab");
+
+    expect(fno).toBe("F&O screener");
+    expect(market).toBe("Market screener");
+    expect(fno).not.toBe(market);
   });
 });

@@ -249,6 +249,36 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 
+  test("a prefixed raw symbol displays bare in the rank list, title and tooltip but stays raw for clicks", async () => {
+    const prefixed = { ...row("NSE:RELIANCE", 60, 25, 2.5), name: "Reliance Industries" };
+    const onSymbolClick = await renderScatter([prefixed]);
+    const point = data()[0]!;
+    expect(point.symbol).toBe("NSE:RELIANCE");
+    expect(point.name).toBe("NSE:RELIANCE");
+
+    const rank = screen.getByTestId("rsi-adx-rank-0");
+    expect(rank.textContent).toContain("RELIANCE");
+    expect(rank.textContent).not.toContain("NSE:RELIANCE");
+    expect(rank.getAttribute("title") ?? "").toMatch(/^RELIANCE · /);
+
+    const tooltip = buildRsiAdxOption([prefixed]).tooltip.formatter({ data: point });
+    expect(tooltip).toContain("<b>RELIANCE</b>");
+    expect(tooltip).not.toContain("NSE:RELIANCE");
+
+    captured.clickHandler?.({ data: point });
+    fireEvent.click(rank);
+    expect(onSymbolClick).toHaveBeenCalledTimes(2);
+    expect(onSymbolClick).toHaveBeenNthCalledWith(1, "NSE:RELIANCE");
+    expect(onSymbolClick).toHaveBeenNthCalledWith(2, "NSE:RELIANCE");
+  });
+
+  test("a -0.001 day change reads 0.00% in the tooltip, never -0.00%", () => {
+    const built = buildRsiAdxOption([row("FLAT", 50, 25, -0.001)]);
+    const html = built.tooltip.formatter({ data: built.series[0].data[0] });
+    expect(html).toContain("Change 0.00%");
+    expect(html).not.toContain("-0.00%");
+  });
+
   test("no plottable indicators renders a collapsed honest empty state", () => {
     render(() => (
       <UIProvider>
@@ -357,6 +387,9 @@ describe("RsiAdxScatterView — defect fixes F5 and F10", () => {
     expect(entries[0]!.textContent).toContain("RSI 62");
     expect(entries[0]!.textContent).toContain("ADX 28");
     expect(ranks.className).toContain("overflow-y-auto");
+    for (const entry of entries) {
+      expect(entry).toHaveClass("focus-visible:outline-none", "focus-visible:ring-1");
+    }
 
     fireEvent.click(entries[0]!);
     fireEvent.click(entries[1]!);
