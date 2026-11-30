@@ -479,3 +479,37 @@ describe("NiftyIvSkew fair-value line", () => {
     );
   });
 });
+
+describe("NiftyIvSkew narrow read/coverage wrapping", () => {
+  test("legend read and coverage wrap below 600px but stay truncated at 1600", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} />);
+    const read = screen.getByTestId("nifty-iv-skew-read");
+    const readClasses = read.className.split(/\s+/);
+    expect(readClasses).toContain("whitespace-normal");
+    expect(readClasses).toContain("max-[600px]:w-full");
+    expect(readClasses).toContain("max-[600px]:break-words");
+    expect(readClasses).not.toContain("truncate");
+    expect(readClasses).not.toContain("whitespace-nowrap");
+    expect(readClasses).not.toContain("overflow-hidden");
+    expect(readClasses).toContain("min-[601px]:flex-1");
+    expect(readClasses).toContain("min-[601px]:truncate");
+    expect(readClasses).toContain("min-[601px]:whitespace-nowrap");
+
+    const coverage = screen.getByTestId("nifty-iv-skew-coverage");
+    const coverageClasses = coverage.className.split(/\s+/);
+    expect(coverageClasses).toContain("whitespace-normal");
+    expect(coverageClasses).toContain("break-words");
+    expect(coverageClasses).not.toContain("truncate");
+    expect(coverageClasses).not.toContain("whitespace-nowrap");
+    expect(coverageClasses).not.toContain("overflow-hidden");
+    expect(coverageClasses).toContain("min-[601px]:truncate");
+    expect(coverageClasses).toContain("min-[601px]:whitespace-nowrap");
+    expect(coverageClasses).toContain("min-[601px]:overflow-hidden");
+
+    // Text unchanged — only the wrapping contract differs at the breakpoint.
+    expect(read.textContent).toBe(
+      "25Δ puts 4.0 vp over calls — downside hedging is bid",
+    );
+    expect(coverage.textContent).toContain("gaps = unquoted greeks");
+  });
+});
