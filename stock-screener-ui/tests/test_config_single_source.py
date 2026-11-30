@@ -28,6 +28,8 @@ def test_root_config_is_loaded_under_a_distinct_module_name():
 
 @pytest.mark.unit
 def test_all_shared_settings_are_reexported_from_root():
+    # LOCAL_DB_PATH is UI-local (conditional on DATABASE_URL being unset), not
+    # a shared re-export; it is absent from _REEXPORTED_NAMES by design.
     for name in config._REEXPORTED_NAMES:
         assert hasattr(config, name), name
         if hasattr(config._root_config, name):
@@ -77,8 +79,10 @@ def test_database_default_is_the_real_db_for_both_processes():
         importlib.reload(config)
         assert config.DATABASE_URL == config._root_config.DATABASE_URL
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
-        # stat() only: never open the DB during a config test.
-        assert real_db.stat().st_size > 100_000
+        assert config.DATABASE_URL.endswith("stock-screener-ui/db/alphashri.db")
+        # The DB is gitignored, so CI's checkout has no data file to size-check.
+        if real_db.exists():
+            assert real_db.stat().st_size > 100_000
 
     with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
         importlib.reload(config)

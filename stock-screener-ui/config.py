@@ -22,7 +22,8 @@ _REEXPORTED_NAMES = (
     "ALLOWED_ORIGIN_PATTERNS",
     "is_origin_allowed",
     "DATABASE_URL",
-    "LOCAL_DB_PATH",
+    # LOCAL_DB_PATH stays local: it is only defined when DATABASE_URL is unset
+    # and belongs to the UI's own path context, not the shared settings.
     "JWT_SECRET_KEY",
     "JWT_ALGORITHM",
     "ACCESS_TOKEN_EXPIRE_MINUTES",
