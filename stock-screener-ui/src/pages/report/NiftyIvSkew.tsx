@@ -494,13 +494,13 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
     >
       <div class="flex flex-col gap-[4px] w-full min-w-0">
         <Show when={fairLine()}>
-          <div class="flex items-center gap-[4px] min-w-0">
+          <div class="flex flex-wrap items-center gap-[4px] min-w-0">
             <Text
               data-testid="nifty-iv-skew-fair"
               size="xs"
               span
               title={fairTitle()}
-              className="min-w-0 flex-1 overflow-hidden truncate whitespace-nowrap"
+              className="min-w-0 whitespace-normal max-[600px]:w-full max-[600px]:break-words min-[601px]:flex-1 min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
               style={{ color: palette.TEXT_MUTED }}
             >
               {fairLine()}
