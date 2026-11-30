@@ -239,7 +239,7 @@ describe("NiftyChartPanel", () => {
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-touch-markers", "0");
   });
 
-  test("maxWalls from the walls card overrides the report's max-OI lines", () => {
+  test("wallsSource from the walls card drives the chart's nearest CW/PW and MP", () => {
     r(() => (
       <NiftyChartPanel
         report={mockReport({
@@ -249,20 +249,60 @@ describe("NiftyChartPanel", () => {
             puts: [{ strike: 25500, oi: 700 }],
           },
         })}
-        maxWalls={{
+        wallsSource={{
+          spot: 25750.5,
+          max_pain: 25650,
           calls: [{ strike: 24000, oi: 500 }],
           puts: [{ strike: 25600, oi: 600 }],
+          nearest_call: { strike: 24000, oi: 500 },
+          nearest_put: { strike: 25600, oi: 600 },
         }}
         mode="live"
         view="chart"
       />
     ));
     const labels = screen.getByTestId("tradingview-chart").getAttribute("data-markline-labels") ?? "";
-    // maxWalls call at 24,000 is below spot (25,750.5) → CW (BELOW) since no call above
+    // nearest_call 24,000 is below spot (25,750.5) → CW (BELOW), no call above
     expect(labels).toContain("CW (BELOW) 24,000");
-    // maxWalls put at 25,600 is below spot → PW (support)
+    // nearest_put 25,600 is below spot → PW (support)
     expect(labels).toContain("PW 25,600");
+    // MP comes from the wall-state payload, not the report's maxPain 25,700.
+    expect(labels).toContain("MP 25,650");
     expect(labels).not.toContain("CW 25,000");
+  });
+
+  test("wallsSource labels max OI as CW/PW and the backend nearest as NEAR CW/NEAR PW", () => {
+    r(() => (
+      <NiftyChartPanel
+        report={mockReport({ candles: candles3() })}
+        wallsSource={{
+          spot: 25750.5,
+          max_pain: 25600,
+          calls: [
+            { strike: 25800, oi: 5000 },
+            { strike: 25900, oi: 4000 },
+          ],
+          puts: [
+            { strike: 25600, oi: 6000 },
+            { strike: 25500, oi: 4500 },
+          ],
+          nearest_call: { strike: 25750, oi: 1000 },
+          nearest_put: { strike: 25550, oi: 1000 },
+          call_wall: { strike: 27000, oi: 9000 },
+          put_wall: { strike: 25000, oi: 8000 },
+        } as never}
+        mode="live"
+        view="chart"
+      />
+    ));
+    const labels = screen.getByTestId("tradingview-chart").getAttribute("data-markline-labels") ?? "";
+    expect(labels).toContain("CW 25,800");
+    expect(labels).toContain("NEAR CW 25,750");
+    expect(labels).toContain("PW 25,600 · MP 25,600");
+    expect(labels).toContain("NEAR PW 25,550");
+    expect(labels).not.toContain("CW 27,000");
+    expect(labels).not.toContain("PW 25,000");
+    expect(labels).not.toContain("CW 25,900");
   });
 });
 
@@ -359,8 +399,10 @@ describe("NiftyChartPanel live GEX overlay", () => {
     const gfuel = lines.find((l) => l.label.formatter.includes("GFUEL"));
     const flip = lines.find((l) => l.label.formatter.includes("FLIP"));
     expect(labels).toContain("CW 23,000 · GRES");
-    expect(labels).toContain("PW 22,500 · GFUEL↓");
-    expect(labels).toContain("R2 23,300 · FLIP");
+    // No secondary PW 22,500: GFUEL stands alone. R2 23,300 is out of scale,
+    // so FLIP is drawn on its own too — neither duplicate belongs in the gutter.
+    expect(labels).toContain("GFUEL↓ 22500");
+    expect(labels).toContain("FLIP 23300");
     expect(gres?.yAxis).toBe(23000);
     expect(gres?.lineStyle.color).toBe(palette.NEGATIVE);
     // GRES 23,000 is inside the session range → it may extend the scale.
@@ -374,8 +416,9 @@ describe("NiftyChartPanel live GEX overlay", () => {
     expect(flip?.lineStyle.type).toBe("dotted");
     // 23,300 R2/FLIP is 580 pts above spot and outside the session pad too.
     expect(flip?.includeInScale).toBe(false);
-    // Walls stay out of the scale so a far call wall doesn't squash the candles.
-    expect(lines.find((l) => l.label.formatter === "CW 23,500")?.includeInScale).toBeFalsy();
+    // The second call wall belongs in the walls card, not the chart gutter.
+    expect(lines.some((l) => l.label.formatter.includes("CW 23,500"))).toBe(false);
+    expect(lines.some((l) => l.label.formatter.startsWith("R2 "))).toBe(false);
 
     r(() => <NiftyChartPanel report={report} mode="live" view="chart" />);
     expect(screen.queryByTestId("nifty-level-legend")).not.toBeInTheDocument();
@@ -836,6 +879,18 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     return { first: shown(FIRST, firstGap, true), last: shown(LAST, lastGap, false), firstGap, lastGap };
   }
 
+  function expectCaptionBottomLeft(): HTMLElement {
+    const boundary = screen.getByTestId("nifty-chart-last-data-boundary");
+    const caption = boundary.querySelector("span:not([data-testid])") as HTMLElement | null;
+    expect(caption).toBeTruthy();
+    expect(caption!.style.top).toBe("");
+    expect(caption!.style.right).toBe("");
+    expect(caption!.style.bottom).toBe("50px");
+    expect(caption!.style.left).toBe(`${MOBILE_LEFT_PAD_PX}px`);
+    expect(caption!.style.textAlign).toBe("left");
+    return boundary;
+  }
+
   async function measure(width: number, mobile: boolean) {
     panelMocks.mobile = mobile;
     const model = engine(width, width > 600 ? 18 : 27);
@@ -858,6 +913,9 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     expect(
       (screen.getByTestId("nifty-chart-wrap") as HTMLElement).style.paddingLeft,
     ).toBe("");
+    // The near-line title owns the top-right gutter at 1600: the caption must
+    // sit bottom-left instead (it used to overlap "NEAR CW 25,900").
+    expectCaptionBottomLeft();
   });
 
   test("390 monitor reserves a full HH:MM gutter plus a 12px plot inset", async () => {
@@ -880,9 +938,9 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     expect(firstTick.style.left).toBe(
       `${MOBILE_LEFT_PAD_PX + MOBILE_LEFT_TIME_GUTTER_PX - 18}px`,
     );
-    // The LAST DATA caption must not inherit the cutoff rule's shift: that
-    // pushed the first three glyphs off the 390px plot ("AS" fragment).
-    const boundary = screen.getByTestId("nifty-chart-last-data-boundary");
+    // The LAST DATA caption shares the bottom-left slot at 390 too: the cutoff
+    // rule's shift must not push its first glyphs off the plot ("AS" fragment).
+    const boundary = expectCaptionBottomLeft();
     expect(boundary.style.transform).toBe("");
     expect(
       (screen.getByTestId("nifty-chart-cutoff-line") as HTMLElement).style.right,

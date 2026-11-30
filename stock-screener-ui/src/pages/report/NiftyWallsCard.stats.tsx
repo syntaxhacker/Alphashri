@@ -10,6 +10,47 @@ import {
   REPORT_LETTER_SPACING,
 } from "./reportTokens";
 
+/** `CW`/`PW` mean max OI everywhere. The wall-state payload is ordered that
+ *  way, so `calls[0]`/`puts[0]` is the contract — not the tracked wall or the
+ *  backend's nearest-strike pick. */
+export function maxOiStrike(
+  rows: readonly { strike: number; oi: number }[] | null | undefined,
+): number | null {
+  if (!Array.isArray(rows)) return null;
+  for (const row of rows) {
+    if (row && Number.isFinite(row.strike)) return row.strike;
+  }
+  return null;
+}
+
+export interface MaxOiWallRead {
+  strike: number;
+  oi: number;
+  distance: number | null;
+}
+
+/** One source for the decision strip's Max-OI cells: wall-state `calls[0]`/
+ *  `puts[0]` with a distance from spot, falling back to the report board. */
+export function maxOiWallReads(
+  state: import("@/api/reportNifty").WallsPayload | null | undefined,
+  spot: number | undefined,
+  fallbackCall: { strike: number; oi: number } | null,
+  fallbackPut: { strike: number; oi: number } | null,
+): { call: MaxOiWallRead | null; put: MaxOiWallRead | null } {
+  const read = (row: { strike: number; oi: number } | null | undefined): MaxOiWallRead | null =>
+    row && Number.isFinite(row.strike)
+      ? {
+          strike: row.strike,
+          oi: row.oi,
+          distance: Number.isFinite(spot) ? row.strike - spot! : null,
+        }
+      : null;
+  return {
+    call: read(state?.calls?.[0]) ?? read(fallbackCall),
+    put: read(state?.puts?.[0]) ?? read(fallbackPut),
+  };
+}
+
 export function Stat(props: { label: string; value: string; color?: string }) {
   return (
     <div class="flex min-w-0 flex-col gap-[2px] py-[2px]">

@@ -86,8 +86,7 @@ function loadingReport(store: NiftyReportStore): boolean {
 }
 
 function maxWallsOf(store: NiftyReportStore) {
-  const walls = store.walls.data();
-  return walls ? { calls: walls.calls, puts: walls.puts } : null;
+  return store.walls.data();
 }
 
 /** INDEX CHART window — the production chart panel, not a shell stand-in. */
@@ -128,7 +127,7 @@ export function ReportChartWindow(props: ReportWindowContentProps): JSX.Element 
                 tape={active().data.tape()}
                 spotPoints={active().data.oiPoints()}
                 flipAt={active().data.flipAt()}
-                maxWalls={maxWallsOf(active())}
+                wallsSource={maxWallsOf(active())}
                 timeframe={active().ui.chartTf()}
                 onTimeframeChange={(tf) => active().ui.handleChartTf(tf)}
                 onSizeChange={(size) => active().ui.handleChartSize(size)}

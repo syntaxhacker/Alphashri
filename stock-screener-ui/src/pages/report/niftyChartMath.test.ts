@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { NiftyReport } from "@/types/niftyReport";
-import { buildMarkLines } from "./niftyChartMath";
+import { buildMarkLines, type WallsSource } from "./niftyChartMath";
 
 function report(overrides: Partial<NiftyReport> = {}): NiftyReport {
   return {
@@ -21,21 +21,39 @@ function report(overrides: Partial<NiftyReport> = {}): NiftyReport {
       calls: [{ strike: 23_000, oi: 9_000 }],
       puts: [{ strike: 22_500, oi: 8_000 }],
     },
+    // Span the pivots: the in-scale guard, not a one-bar fixture, decides
+    // which pivots are drawn in the format tests below.
     intraday: [
-      {
-        time: "2026-10-21T09:15:00+05:30",
-        open: 22_760,
-        high: 22_780,
-        low: 22_703,
-        close: 22_740,
-      },
+      { time: "2026-10-21T09:15:00+05:30", open: 22_760, high: 22_950, low: 22_650, close: 22_740 },
     ],
     ...overrides,
   } as unknown as NiftyReport;
 }
 
-const labels = (rep: NiftyReport) =>
-  buildMarkLines(rep).map((line) => line.label.formatter);
+function sensexReport(overrides: Partial<NiftyReport> = {}): NiftyReport {
+  return {
+    spot: 79_153,
+    maxPain: 79_200,
+    walls: {
+      calls: [
+        { strike: 79_500, oi: 7_080_000 },
+        { strike: 79_000, oi: 5_830_000 },
+      ],
+      puts: [
+        { strike: 78_800, oi: 6_000_000 },
+        { strike: 79_300, oi: 4_000_000 },
+      ],
+    },
+    pivots: null,
+    intraday: [
+      { time: "2026-10-21T09:15:00+05:30", open: 79_100, high: 79_200, low: 79_050, close: 79_153 },
+    ],
+    ...overrides,
+  } as unknown as NiftyReport;
+}
+
+const labels = (rep: NiftyReport, wallsSource?: WallsSource | null) =>
+  buildMarkLines(rep, false, undefined, wallsSource).map((line) => line.label.formatter);
 
 describe("buildMarkLines gutter number format", () => {
   test("max pain and put wall print Indian-grouped whole points", () => {
@@ -47,7 +65,8 @@ describe("buildMarkLines gutter number format", () => {
   });
 
   test("call walls and pivots keep the same grouping (one format per gutter)", () => {
-    const out = labels(report());
+    // MP 22,600 keeps S1 22,738 clear of the 0.2% wall band.
+    const out = labels(report({ maxPain: 22_600 }));
     expect(out).toContain("CW 23,000");
     expect(out).toContain("PP 22,897");
     expect(out).toContain("S1 22,738");
@@ -86,33 +105,13 @@ describe("buildMarkLines gutter number format", () => {
 });
 
 describe("buildMarkLines wall side classification", () => {
-  function sensexReport(overrides: Partial<NiftyReport> = {}): NiftyReport {
-    return {
-      spot: 79_153,
-      maxPain: 79_200,
-      walls: {
-        calls: [
-          { strike: 79_500, oi: 7_080_000 },
-          { strike: 79_000, oi: 5_830_000 },
-        ],
-        puts: [
-          { strike: 78_800, oi: 6_000_000 },
-          { strike: 79_300, oi: 4_000_000 },
-        ],
-      },
-      intraday: [
-        { time: "2026-10-21T09:15:00+05:30", open: 79_100, high: 79_200, low: 79_050, close: 79_153 },
-      ],
-      ...overrides,
-    } as unknown as NiftyReport;
-  }
-
-  test("primary CW is highest-OI call ABOVE spot; below-spot call labelled CW↓", () => {
+  test("primary CW is highest-OI call ABOVE spot; no secondary below-spot line", () => {
     const out = labels(sensexReport());
     expect(out).toContain("CW 79,500");
-    expect(out).toContain("CW↓ 79,000");
     expect(out).toContain("PW 78,800");
-    expect(out).toContain("PW↑ 79,300");
+    // The second call/put belongs in the walls card, not the chart gutter.
+    expect(out).not.toContain("CW↓ 79,000");
+    expect(out).not.toContain("PW↑ 79,300");
   });
 
   test("primary CW above spot has includeInScale true when within sane cap", () => {
@@ -121,7 +120,7 @@ describe("buildMarkLines wall side classification", () => {
     expect(cw79500?.includeInScale).toBe(true);
   });
 
-  test("only-below calls → primary labelled CW (BELOW)", () => {
+  test("only-below calls → primary labelled CW (BELOW), no secondary", () => {
     const out = labels(
       sensexReport({
         walls: {
@@ -134,10 +133,10 @@ describe("buildMarkLines wall side classification", () => {
       }),
     );
     expect(out).toContain("CW (BELOW) 79,000");
-    expect(out).toContain("CW↓ 78,500");
+    expect(out).not.toContain("CW↓ 78,500");
   });
 
-  test("only-above puts → primary labelled PW (ABOVE)", () => {
+  test("only-above puts → primary labelled PW (ABOVE), no secondary", () => {
     const out = labels(
       sensexReport({
         walls: {
@@ -150,12 +149,148 @@ describe("buildMarkLines wall side classification", () => {
       }),
     );
     expect(out).toContain("PW (ABOVE) 79,500");
-    expect(out).toContain("PW↑ 79,800");
+    expect(out).not.toContain("PW↑ 79,800");
   });
 
-  test("mirror puts: primary PW is highest-OI put BELOW spot; above-spot put labelled PW↑", () => {
+  test("mirror puts: primary PW is highest-OI put BELOW spot", () => {
     const out = labels(sensexReport());
     expect(out).toContain("PW 78,800");
-    expect(out).toContain("PW↑ 79,300");
+    expect(out).not.toContain("PW↑ 79,300");
+  });
+});
+
+/** The 2026-11-30 10:18 replay: nearest_call 25,900, nearest_put 25,800,
+ *  max_pain 25,800; tracked walls 27,000/25,000 and top strikes 26,000/25,800/
+ *  25,900 (calls), 25,800/25,000/25,500 (puts) stay in the walls card. */
+function replayReport(overrides: Partial<NiftyReport> = {}): NiftyReport {
+  return {
+    spot: 25_850,
+    maxPain: 25_700,
+    pivots: {
+      type: "classic",
+      pp: 25_694,
+      r1: 26_037,
+      r2: 26_250,
+      r3: 26_500,
+      s1: 25_500,
+      s2: 25_450,
+      s3: 25_300,
+      prev: null,
+    },
+    walls: {
+      calls: [{ strike: 26_000, oi: 90_000 }],
+      puts: [{ strike: 25_000, oi: 80_000 }],
+    },
+    wallsNear: {
+      calls: [{ strike: 26_100, oi: 1_000 }],
+      puts: [{ strike: 25_550, oi: 1_000 }],
+    },
+    intraday: [
+      { time: "2026-11-30T10:18:00+05:30", open: 25_800, high: 25_920, low: 25_650, close: 25_850 },
+    ],
+    ...overrides,
+  } as unknown as NiftyReport;
+}
+
+function wallStateFixture(overrides: Partial<WallsSource> = {}): WallsSource {
+  return {
+    spot: 25_850,
+    max_pain: 25_800,
+    calls: [
+      { strike: 26_000, oi: 90_000 },
+      { strike: 25_800, oi: 80_000 },
+      { strike: 25_900, oi: 70_000 },
+    ],
+    puts: [
+      { strike: 25_800, oi: 90_000 },
+      { strike: 25_000, oi: 80_000 },
+      { strike: 25_500, oi: 70_000 },
+    ],
+    nearest_call: { strike: 25_900, oi: 70_000 },
+    nearest_put: { strike: 25_800, oi: 90_000 },
+    ...overrides,
+  } as WallsSource;
+}
+
+describe("buildMarkLines with the wall-state payload (single source)", () => {
+  test("10:18 replay: CW = max OI, NEAR CW = nearest, MP merged onto PW, PP only", () => {
+    const out = labels(replayReport(), wallStateFixture());
+    expect(out).toHaveLength(4);
+    expect([...out].sort()).toEqual(
+      [
+        "CW 26,000",
+        "NEAR CW 25,900",
+        "PW 25,800 · MP 25,800",
+        "PP 25,694",
+      ].sort(),
+    );
+  });
+
+  test("tracked walls, secondary strikes and far pivots are omitted", () => {
+    const out = labels(replayReport(), wallStateFixture());
+    for (const label of [
+      "CW 27,000",
+      "PW 25,000",
+      "NEAR PW 25,550",
+      "MP 25,700",
+      "R1 26,037",
+      "R2 26,250",
+      "S1 25,500",
+      "S2 25,450",
+    ]) {
+      expect(out).not.toContain(label);
+    }
+    // The backend nearest is a NEAR line, never a second CW; MP merged.
+    expect(out).toContain("NEAR CW 25,900");
+    expect(out.some((l) => l.startsWith("MP "))).toBe(false);
+  });
+
+  test("a pivot within 0.2% of spot of a wall/MP line is suppressed", () => {
+    // 25,845 is 45 pts from both PW 25,800 and CW 25,900: inside the
+    // 0.2% band (≈51 pts), so the wall wins the label.
+    const pivots = {
+      type: "classic" as const,
+      pp: 25_845,
+      r1: 25_700,
+      r2: 26_250,
+      r3: 26_500,
+      s1: 25_500,
+      s2: 25_450,
+      s3: 25_300,
+      prev: null,
+    };
+    const out = labels(replayReport({ pivots }), wallStateFixture());
+    expect(out.some((l) => l.startsWith("PP "))).toBe(false);
+    // 25,700 is in scale but 100 pts from the merged 25,800 wall/MP: survives.
+    expect(out).toContain("R1 25,700");
+    expect(out.some((l) => l.startsWith("R2 "))).toBe(false);
+    expect(out.some((l) => l.startsWith("S1 "))).toBe(false);
+  });
+
+  test("nearest fields absent: derive NEAR levels from the payload's own rows", () => {
+    const out = labels(
+      replayReport(),
+      wallStateFixture({ nearest_call: null, nearest_put: null }),
+    );
+    expect(out).toContain("CW 26,000");
+    expect(out).toContain("NEAR CW 25,900");
+    expect(out).toContain("PW 25,800 · MP 25,800");
+    expect(out).not.toContain("CW 25,900");
+  });
+
+  test("without a wall-state payload the fallback keeps the nearest per side only", () => {
+    const out = labels(
+      sensexReport({
+        wallsNear: {
+          calls: [{ strike: 79_400, oi: 1_000 }],
+          puts: [{ strike: 79_000, oi: 1_000 }],
+        },
+      }),
+    );
+    expect(out).toContain("CW 79,500");
+    expect(out).toContain("PW 78,800");
+    expect(out).toContain("NEAR CW 79,400");
+    expect(out).not.toContain("CW↓ 79,000");
+    expect(out).not.toContain("PW↑ 79,300");
   });
 });

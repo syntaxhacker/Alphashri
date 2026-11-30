@@ -221,20 +221,18 @@ export function ChartBody(props: ChartBodyProps) {
                 <span
                   class="absolute whitespace-nowrap"
                   style={{
-                    // On a phone the top row is owned by CW/MP badges and the
-                    // bottom row by PW badges; park the caption between them
-                    // and the ticks instead of covering either level.
-                    top: phone() ? undefined : "4px",
-                    bottom: phone() ? "50px" : undefined,
-                    left: phone() ? `${MOBILE_LEFT_PAD_PX}px` : undefined,
-                    right: phone() ? undefined : "4px",
+                    // The top-right corner is owned by the near-line price
+                    // title (NEAR CW …) and the bottom-right by PP; park the
+                    // caption bottom-left at every width so it covers neither.
+                    bottom: "50px",
+                    left: `${MOBILE_LEFT_PAD_PX}px`,
                     "max-width": "100%",
                     padding: "1px 4px",
                     "font-family": palette.MONO,
                     "font-size": `${REPORT_FONT.micro}px`,
                     "font-weight": 700,
                     "line-height": REPORT_LINE_HEIGHT.snug,
-                    "text-align": "right",
+                    "text-align": "left",
                     overflow: "hidden",
                     "text-overflow": "ellipsis",
                     "white-space": "nowrap",
