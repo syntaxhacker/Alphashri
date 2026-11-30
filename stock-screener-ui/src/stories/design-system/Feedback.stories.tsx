@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { solidStory } from "@/stories/solidStory";
 import {
-  Alert, Badge, Box, Button, Flex, Group, Indicator, Loader, LoadingOverlay,
+  Alert, Badge, Box, Button, Divider, Flex, Group, Indicator, Loader, LoadingOverlay,
   Notifications, Progress, RingProgress, Skeleton, Stack, Text,
   showError, showNotification, showSuccess,
 } from "@/ui";
@@ -85,25 +85,41 @@ export const FamilyLanding: Story = {
             </Stack>
           </Notifications>
         </SpecimenPanel>
-        <SpecimenPanel title="Progress and loaders" note="Determinate bars, spinners and a region-level overlay.">
+        <SpecimenPanel title="Progress and loaders" note="Each bar and mark is labelled with the work it reports; the last row blocks one bounded region.">
           <Stack gap="md" style={{ "max-width": "640px" }}>
-            <Flex gap="sm" direction="column" style={{ "max-width": "420px" }}>
-              <Text size="xs" c="dimmed">Progress · 62%</Text>
+            <Stack gap="xs" style={{ "max-width": "420px" }}>
+              <Text size="xs" c="dimmed">Margin check · 62%</Text>
               <Progress value={62} />
+              <Text size="xs" c="dimmed">Feed sync · 38%</Text>
               <Progress value={38} color="warning" />
+              <Text size="xs" c="dimmed">Fill complete · 100%</Text>
               <Progress value={100} color="success" size="sm" />
-            </Flex>
-            <Group gap="lg" align="center" wrap="wrap">
-              <Loader />
-              <Loader type="dots" />
-              <Loader size="sm" color="success" />
-              <RingProgress
-                value={72}
-                sections={[{ value: 72, color: "success" }, { value: 28, color: "secondary" }]}
-                label={<Text size="xs" fw={700}>72%</Text>}
-              />
+            </Stack>
+            <Divider />
+            <Group gap="lg" align="flex-start" wrap="wrap">
+              <Stack gap="xs" align="center">
+                <Loader />
+                <Text size="xs" c="dimmed">Awaiting ack</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <Loader type="dots" />
+                <Text size="xs" c="dimmed">Polling</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <Loader size="sm" color="success" />
+                <Text size="xs" c="dimmed">Settled</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <RingProgress
+                  value={72}
+                  sections={[{ value: 72, color: "success" }, { value: 28, color: "secondary" }]}
+                  label={<Text size="xs" fw={700}>72%</Text>}
+                />
+                <Text size="xs" c="dimmed">Order fill</Text>
+              </Stack>
             </Group>
-            <Box style={{ position: "relative", height: "96px", border: `1px solid ${palette.BORDER}`, background: palette.SURFACE_ALT }}>
+            <Divider />
+            <Box style={{ position: "relative", height: "96px", background: palette.SURFACE_ALT }}>
               <Box p="sm"><Text size="sm">Content under a loading overlay.</Text></Box>
               <LoadingOverlay visible />
             </Box>
