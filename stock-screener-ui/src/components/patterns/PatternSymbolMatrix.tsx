@@ -436,6 +436,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         data={visibleRows()}
         columns={columns()}
         dataTestId="patterns-symbol-matrix"
+        dense
         loading={props.loading}
         emptyMessage={props.emptyMessage ?? "No symbols match the current filters."}
         enableSorting
