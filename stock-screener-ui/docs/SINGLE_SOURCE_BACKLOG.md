@@ -183,7 +183,7 @@ works; the **fallback** is what diverges and changes gate behavior:
 - No `skip`, `xfail`, allowlist entry, or deleted assertion to make a gate green.
 - No silent gate weakening: extending guard scope is fine only together with the clone fixes it catches.
 - One lane per file set / one owner per file; do not touch another lane's files.
-- Model: `opencode-go/hy4-flash-free`. Work in a worktree; **no git writes by subagent** — leave changes unstaged; main agent is sole git actor.
+- Model: `opencode/hy4-flash-free`. Work in a worktree; **no git writes by subagent** — leave changes unstaged; main agent is sole git actor.
 - Run only narrow targeted tests plus `git diff --check`; report exact command and pass/fail counts.
 - A2, A4 and the market-hours fallbacks change behavior: get explicit user sign-off before merging anything beyond additive parity.
 - Source artifacts: `.agent-artifacts/audits/single-source/{config-registry,frontend,trading-math,backend}-findings.md` and `{REMEDIATION-PLAN,REMEDIATION-STATUS}.md`.
