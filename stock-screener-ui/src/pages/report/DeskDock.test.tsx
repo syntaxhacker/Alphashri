@@ -128,7 +128,13 @@ describe("desk dock help", () => {
       });
 
       expect(screen.getByTestId("desk-dock-region")).toHaveAttribute("data-dock-mode", "sheet");
-      expect(screen.getByTestId("desk-dock-drawer").style.height).toBe("100%");
+      const sheet = screen.getByTestId("desk-dock-drawer");
+      // The sticky app-mobile-nav-bar is 44px tall and paints above the sheet.
+      expect(sheet.style.top).toBe("44px");
+      expect(sheet.style.height).toBe("calc(100% - 44px)");
+      expect(sheet.style.maxHeight).toBe("calc(100% - 44px)");
+      expect(sheet.className).toContain("bottom-0");
+      expect(screen.getByTestId("desk-dock-backdrop").className).toContain("inset-0");
       expect(screen.getByTestId("desk-dock-backdrop")).toBeInTheDocument();
       expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
 
