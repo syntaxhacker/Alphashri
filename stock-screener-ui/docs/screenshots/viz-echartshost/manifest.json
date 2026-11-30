@@ -1,7 +1,7 @@
 {
   "feature": "viz-echartshost",
   "route": "/options; /paper?view=aggregated",
-  "head": "99cdc090e2395f7a13940c6141fdbf97818e9f61",
+  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
   "viewports": [
     1600,
     390

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
   deriveToolbarFeedState,
   expiryControlTitle,
   expiryOptionLabel,
+  MODE_CLOSED_TOOLTIP,
+  modeGroupAriaLabel,
+  modeSegmentLabel,
   ReportToolbar,
   REPORT_VIEW_DATA,
   REPORT_VIEW_BUTTON_CLASS,
@@ -253,6 +256,60 @@ describe("ReportToolbar freshness indicators", () => {
         expect(parseFloat(button.style.fontSize), `${testid}: ${button.textContent}`).toBeGreaterThanOrEqual(11);
       }
     }
+  });
+
+  test("the mode label reads Close after the bell while the value stays live", async () => {
+    const selection = harness.store.selection as Record<string, unknown>;
+    selection.hasRecordedHistory = () => true;
+    const handleModeChange = vi.fn();
+    selection.handleModeChange = handleModeChange;
+
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    const buttons = () =>
+      [...screen.getByTestId("nifty-mode-toggle").querySelectorAll("button")] as HTMLButtonElement[];
+    const labels = () => buttons().map((button) => button.textContent);
+    const liveButton = () => buttons().find((button) => button.dataset.value === "live")!;
+
+    expect(labels()).toEqual(["Live", "EOD"]);
+    expect(liveButton()).toHaveAttribute("aria-pressed", "true");
+    expect(liveButton()).not.toHaveAttribute("title");
+    expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
+      "aria-label",
+      "Live or EOD, chart or depth, desk or research",
+    );
+    expect(modeSegmentLabel(false)).toBe("Live");
+    expect(modeGroupAriaLabel(false)).toBe("Live or EOD, chart or depth, desk or research");
+
+    cleanup();
+    (harness.store.data as any).report = () => ({
+      fetchedAt: secondsAgo(0),
+      market: { is_open: false, session_date: "2026-11-03", as_of: null },
+    });
+
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    expect(labels()).toEqual(["Close", "EOD"]);
+    expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
+      "aria-label",
+      "Close or EOD, chart or depth, desk or research",
+    );
+    await waitFor(() =>
+      expect(liveButton()).toHaveAttribute("title", MODE_CLOSED_TOOLTIP),
+    );
+    expect(liveButton()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(liveButton());
+    expect(handleModeChange).toHaveBeenCalledWith("live");
+    expect(modeSegmentLabel(true)).toBe("Close");
+    expect(modeGroupAriaLabel(true)).toBe("Close or EOD, chart or depth, desk or research");
   });
 
   test("the header is two deliberate bands at 390 and one dense row at 1600", () => {

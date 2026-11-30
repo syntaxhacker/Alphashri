@@ -87,3 +87,33 @@ def test_chain_failure_yields_error_leg_not_500(client, monkeypatch):
     assert resp.status_code == 200
     legs = resp.json()["legs"]
     assert all(leg["verdict"] == "UNKNOWN" and leg["error"] for leg in legs)
+
+
+def test_leg_reads_chain_offhours_via_exemption(monkeypatch):
+    from india_board.scripts import fyers_pacer
+
+    def strict_enforce():
+        if not fyers_pacer.is_offhours_exempt():
+            raise fyers_pacer.FyersOffHoursBlocked("market closed")
+
+    monkeypatch.setattr(fyers_pacer, "enforce_offhours", strict_enforce)
+
+    seen = {}
+
+    def guarded_chain(ticker):
+        fyers_pacer.enforce_offhours()
+        seen["exempt_during_call"] = fyers_pacer.is_offhours_exempt()
+        return _chain(23140.0, 23150.0, 90.0, 106.0)
+
+    monkeypatch.setattr("india_board.scripts.fyers_data.get_chain", guarded_chain)
+    monkeypatch.setattr("yfinance.download", lambda *a, **k: _prices())
+
+    # The guard is strict: without _leg's exemption the same chain read fails.
+    with pytest.raises(fyers_pacer.FyersOffHoursBlocked):
+        guarded_chain("NIFTY")
+
+    leg = premium_tracker._leg("NIFTY")
+    assert leg.error is None
+    assert leg.spot == 23140.0
+    assert seen["exempt_during_call"] is True
+    assert fyers_pacer.is_offhours_exempt() is False  # thread-local exemption did not leak

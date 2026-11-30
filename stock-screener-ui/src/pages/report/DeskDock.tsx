@@ -1,9 +1,10 @@
-import { createEffect, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createUniqueId, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { ActionIcon, Box, useMediaQuery } from "@/ui";
 import { IconX } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import { pickTextColor } from "@/utils/contrast";
+import { LocalPanelModal } from "./LocalPanelModal";
 import { REPORT_FONT } from "./reportTokens";
 
 export type DeskDockKey =
@@ -16,12 +17,13 @@ export type DeskDockKey =
   | "futures"
   | "itm";
 
-// The desktop drawer is an overlay anchored above the tab bar: it never enters
-// the flex column, so opening a dock tab cannot steal height from the chart.
+// The desktop drawer is a side overlay, so opening a dock tab cannot steal
+// height from the chart. The bar below stays pinned and clickable above it.
 export const DESK_DOCK_OPEN_MIN_HEIGHT = 180;
-export const DESK_DOCK_OVERLAY_HEIGHT = 220;
-/** The bar is the handle for that 220px drawer; at 26px it read as a strip. */
+/** The bar is the handle for the drawer; at 26px it read as a strip. */
 export const DESK_DOCK_BAR_HEIGHT = 40;
+/** Above Modal's z-[1300] backdrop: the bar must stay clickable while open. */
+const DESK_DOCK_BAR_OPEN_Z = 1400;
 
 interface DockHelp {
   label: string;
@@ -125,6 +127,7 @@ export function DeskDock(props: {
   const layout = () => dockLayout(mobile());
   const uid = createUniqueId();
   const activeTab = () => props.tabs.find((tab) => tab.key === active()) ?? null;
+  let sheetEl: HTMLDivElement | undefined;
 
   const toggle = (key: DeskDockKey) => props.onActiveChange(active() === key ? null : key);
 
@@ -138,7 +141,47 @@ export function DeskDock(props: {
       toggle(tabs[index].key);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    onCleanup(() => window.removeEventListener("keydown", onKey));
+  });
+
+  // The mobile sheet is not a Modal, so it owns its own Escape/focus cycle.
+  // Capture phase keeps the sheet's Tab handling ahead of the page.
+  createEffect(() => {
+    if (!mobile() || !activeTab()) return;
+    const sheet = sheetEl;
+    if (!sheet) return;
+    sheet.querySelector<HTMLElement>('[data-testid="desk-dock-sheet-close"]')?.focus();
+
+    const onSheetKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        props.onActiveChange(null);
+        return;
+      }
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+      const focusables = Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute("hidden"));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      if (!current || !sheet.contains(current) || !focusables.includes(current)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && current === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && current === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onSheetKey, true);
+    onCleanup(() => document.removeEventListener("keydown", onSheetKey, true));
   });
 
   // A getter, not a boolean: the bar renders once, so a captured boolean would
@@ -229,58 +272,76 @@ export function DeskDock(props: {
       data-dock-mode={mobile() ? "sheet" : "overlay"}
       class={`flex flex-col min-w-0 min-h-0 w-full ${mobile() ? "overflow-hidden" : "relative overflow-visible"}`}
     >
-      <Show when={activeTab()}>
-        <>
-          <div
-            data-testid="desk-dock-backdrop"
-            class={mobile() ? "fixed inset-0 z-40" : "fixed inset-0 z-20"}
-            style={{ "background-color": "rgba(0,0,0,0.6)" }}
-            onClick={() => props.onActiveChange(null)}
-          />
-          <div
-            id="desk-dock-drawer"
-            data-testid="desk-dock-drawer"
-            data-dock-min-height={mobile() ? undefined : String(DESK_DOCK_OPEN_MIN_HEIGHT)}
-            data-dock-mode={mobile() ? undefined : "overlay"}
-            class={
-              mobile()
-                ? "fixed z-50 bottom-0 left-0 right-0 border-t border-fin-border"
-                : "absolute bottom-full left-0 right-0 z-30 flex flex-col min-h-[180px] border-t border-fin-border"
-            }
-            style={
-              mobile()
-                ? {
-                    left: "0",
-                    right: "0",
-                    width: "auto",
-                    height: "100%",
-                    "max-height": "100%",
-                    "background-color": palette.TERM_BG,
-                    "background-image": "none",
-                    "border-top": `1px solid ${palette.TERM_BORDER}`,
-                    "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
-                  }
-                : {
-                    "background-color": palette.TERM_BG,
-                    "background-image": "none",
-                    "border-top": `1px solid ${palette.TERM_BORDER}`,
-                    "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
-                    height: `${DESK_DOCK_OVERLAY_HEIGHT}px`,
-                    "max-height": "32vh",
-                    overflow: "hidden",
-                  }
-            }
-            onClick={(e) => e.stopPropagation()}
+      {/* Desktop: a right-edge drawer through the shared Modal chrome. It is a
+          fixed overlay, so it never enters the flex column that sizes the chart. */}
+      <Show when={!mobile() && activeTab()}>
+        {(tab) => (
+          <LocalPanelModal
+            open
+            variant="drawer"
+            drawerWidth={760}
+            title={`${props.tabs.findIndex((candidate) => candidate.key === tab().key) + 1} · ${dockHelp(tab().key).label}`}
+            onClose={() => props.onActiveChange(null)}
           >
-            <div class="flex flex-col h-full min-h-0">
+            <div
+              data-testid="desk-dock-drawer"
+              data-dock-mode="overlay"
+              data-dock-min-height={String(DESK_DOCK_OPEN_MIN_HEIGHT)}
+              class="flex flex-col min-h-[180px] min-w-0 h-full"
+            >
               <div
-                class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-x-auto"
-                style={{ "background-color": palette.TERM_HEADER }}
+                data-testid={`desk-dock-body-${tab().key}`}
+                class="flex-1 min-h-0 overflow-auto p-1"
+              >
+                {tab().content}
+              </div>
+            </div>
+          </LocalPanelModal>
+        )}
+      </Show>
+
+      <Show when={mobile() && activeTab()}>
+        <div
+          id="desk-dock-drawer"
+          data-testid="desk-dock-drawer"
+          ref={(el) => (sheetEl = el)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Desk panel — ${dockHelp(active()!).label}`}
+          tabIndex={-1}
+          class="fixed z-50 bottom-0 left-0 right-0 border-t border-fin-border"
+          style={{
+            left: "0",
+            right: "0",
+            // The sticky app-mobile-nav-bar (h-11 = 44px, z-[1299]) paints
+            // above this z-50 sheet; start below it so the close stays tappable.
+            top: "44px",
+            width: "auto",
+            height: "calc(100% - 44px)",
+            "max-height": "calc(100% - 44px)",
+            "background-color": palette.TERM_BG,
+            "background-image": "none",
+            "border-top": `1px solid ${palette.TERM_BORDER}`,
+            "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div class="flex flex-col h-full min-h-0">
+            <div
+              class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-hidden"
+              style={{ "background-color": palette.TERM_HEADER }}
+            >
+              {/* Only the tabs scroll. The close control sits outside the
+                  scroller so it stays pinned inside the 390px viewport. */}
+              <div
+                data-testid="desk-dock-sheet-tabs"
+                class="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto"
               >
                 <For each={props.tabs}>
                   {(tab) => (
                     <button
                       type="button"
+                      data-testid={`desk-dock-sheet-tab-${tab.key}`}
                       aria-labelledby={`${uid}-drawer-label-${tab.key} ${uid}-drawer-help-${tab.key}`}
                       title={dockHelp(tab.key).title}
                       class="flex items-center gap-1 min-w-0 shrink-0 h-[24px] px-2 py-0 rounded-sm whitespace-nowrap"
@@ -310,9 +371,7 @@ export function DeskDock(props: {
                         {dockHelp(tab.key).shows}
                       </span>
                       <span id={`${uid}-drawer-label-${tab.key}`} class="sr-only">
-                        {mobile()
-                          ? dockHelp(tab.key).label
-                          : `${dockHelp(tab.key).label} ${dockHelp(tab.key).shows}`}
+                        {dockHelp(tab.key).label}
                       </span>
                       <span id={`${uid}-drawer-help-${tab.key}`} class="sr-only">
                         {dockHelp(tab.key).title}
@@ -320,24 +379,30 @@ export function DeskDock(props: {
                     </button>
                   )}
                 </For>
-                <ActionIcon
-                  size="small"
-                  aria-label="Close desk dock"
-                  onClick={() => props.onActiveChange(null)}
-                  className="ml-auto p-[2px] rounded-sm"
-                >
-                  <IconX size={12} />
-                </ActionIcon>
               </div>
-              <div
-                data-testid={active() ? `desk-dock-body-${active()}` : undefined}
-                class="flex-1 min-h-0 overflow-auto p-1"
+              <ActionIcon
+                size="small"
+                variant="default"
+                aria-label="Close desk dock"
+                data-testid="desk-dock-sheet-close"
+                onClick={() => props.onActiveChange(null)}
+                className="relative z-10 shrink-0 ml-1 p-[2px] rounded-sm"
+                style={{
+                  "background-color": palette.TERM_HEADER,
+                  "border-color": palette.TERM_BORDER,
+                }}
               >
-                {activeTab()?.content}
-              </div>
+                <IconX size={12} />
+              </ActionIcon>
+            </div>
+            <div
+              data-testid={active() ? `desk-dock-body-${active()}` : undefined}
+              class="flex-1 min-h-0 overflow-auto p-1"
+            >
+              {activeTab()?.content}
             </div>
           </div>
-        </>
+        </div>
       </Show>
 
       <Show when={!activeTab()}>
@@ -360,6 +425,9 @@ export function DeskDock(props: {
           "border-top": `1px solid ${palette.TERM_BORDER}`,
           height: layout().wrap ? "auto" : `${DESK_DOCK_BAR_HEIGHT}px`,
           "min-height": layout().wrap ? "26px" : `${DESK_DOCK_BAR_HEIGHT}px`,
+          // The Modal backdrop covers the viewport; the handle bar must sit
+          // above it so switching panels from the bar still works.
+          "z-index": !mobile() && active() ? DESK_DOCK_BAR_OPEN_Z : undefined,
         }}
       >
         <div
