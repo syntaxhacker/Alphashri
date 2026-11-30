@@ -4,12 +4,11 @@ import { Box, Chip, Text } from "@/ui";
 import {
   FilterStatusRow,
   FILTER_STATUS_ROW_ARIA_LABEL,
-  FILTER_STATUS_ROW_HEIGHT_CLASS,
 } from "@/components/common/FilterStatusRow";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen active filters · 2026-11-20 09:15 IST";
+const SAMPLE_LABEL = "active filters · sample screener data";
 const FILTERS = ["Large cap", "Positive change", "NIFTY 500", "High volume", "RSI < 70", "F&O only"] as const;
 
 type FilterStatusArgs = {
@@ -25,7 +24,7 @@ const meta: Meta<FilterStatusArgs> = {
     docs: {
       description: {
         component:
-          "An always-mounted, fixed-height (`h-6`) chip band from " +
+          "An always-mounted, fixed-height chip band from " +
           "src/components/common/FilterStatusRow.tsx. Chips stay on one line and scroll " +
           "horizontally, so applying a filter never shifts the table below it. The region is " +
           "labelled `" + FILTER_STATUS_ROW_ARIA_LABEL + "` and keyboard-scrollable; a right-edge " +
@@ -65,11 +64,11 @@ export const Playground: Story = {
         <DemoStack>
           <DemoPanel
             title="Filter status row · interactive"
-            detail={FIXTURE_LABEL}
+            detail={SAMPLE_LABEL}
             metaNode={<Text size="xs" c="secondary" aria-live="polite">{`${active().length} of ${FILTERS.length} active`}</Text>}
             testId="story-filter-status-frame"
           >
-            <Specimen label="Active filter band" detail={`${FILTER_STATUS_ROW_HEIGHT_CLASS} · chips stay on one line`}>
+            <Specimen label="Active filter band" detail="Chips stay on one line">
               <FilterStrip>
                 <Box style={{ "max-width": "520px" }}>
                   <FilterStatusRow
@@ -96,7 +95,7 @@ export const Playground: Story = {
                 </Box>
               </FilterStrip>
               <Text size="xs" c="secondary" aria-live="polite">
-                {`Active: ${active().join(", ") || "none"} · ${FILTER_STATUS_ROW_HEIGHT_CLASS}`}
+                {`Active: ${active().join(", ") || "none"}`}
               </Text>
             </Specimen>
           </DemoPanel>
@@ -112,8 +111,8 @@ export const EmptyPlaceholder: Story = {
       <DemoStack>
         <DemoPanel
           title="Filter status row · placeholder"
-          detail={`${FIXTURE_LABEL} · no active chips`}
-          meta="0 active · 24px band"
+          detail={`${SAMPLE_LABEL} · no active chips`}
+          meta="No filters applied"
           testId="story-filter-empty-frame"
         >
           <FilterStrip>
@@ -134,29 +133,45 @@ export const EmptyPlaceholder: Story = {
 /** A narrow band with many chips exercises the horizontal scroll affordance. */
 export const OverflowScroll: Story = {
   render: () =>
-    solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Filter status row · overflow"
-          detail={`${FIXTURE_LABEL} · scroll right to reach the last chip`}
-          meta={`${FILTERS.length} chips · narrow band`}
-          testId="story-filter-overflow-frame"
-        >
-          <FilterStrip>
-            <Box style={{ width: "320px" }}>
-              <FilterStatusRow
-                testId="story-filter-overflow"
-                hasFilters
-                onClearAll={() => undefined}
-                clearAllTestId="story-filter-overflow-clear"
-              >
-                <For each={FILTERS}>
-                  {(filter) => <Chip label={filter} size="xs" checked />}
-                </For>
-              </FilterStatusRow>
-            </Box>
-          </FilterStrip>
-        </DemoPanel>
-      </DemoStack>
-    )),
+    solidStory(() => {
+      const [checked, setChecked] = createSignal<boolean[]>(FILTERS.map(() => true));
+      const active = () => FILTERS.filter((_, i) => checked()[i]);
+      return (
+        <DemoStack>
+          <DemoPanel
+            title="Filter status row · overflow"
+            detail={`${SAMPLE_LABEL} · scroll right to reach the last chip`}
+            meta={`${FILTERS.length} chips · narrow band`}
+            testId="story-filter-overflow-frame"
+          >
+            <FilterStrip>
+              <Box style={{ width: "320px" }}>
+                <FilterStatusRow
+                  testId="story-filter-overflow"
+                  hasFilters={active().length > 0}
+                  onClearAll={() => setChecked(FILTERS.map(() => false))}
+                  clearAllTestId="story-filter-overflow-clear"
+                >
+                  <For each={FILTERS}>
+                    {(filter, index) => (
+                      <Chip
+                        label={filter}
+                        size="xs"
+                        checked={checked()[index()]}
+                        onChange={(next) =>
+                          setChecked((prev) => prev.map((value, i) => (i === index() ? next : value)))
+                        }
+                      />
+                    )}
+                  </For>
+                </FilterStatusRow>
+              </Box>
+            </FilterStrip>
+            <Text size="xs" c="secondary" aria-live="polite">
+              {`Active: ${active().join(", ") || "none"}`}
+            </Text>
+          </DemoPanel>
+        </DemoStack>
+      );
+    }),
 };

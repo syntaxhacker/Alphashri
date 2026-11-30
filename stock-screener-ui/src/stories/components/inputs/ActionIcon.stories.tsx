@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { ActionIcon, Group, Stack, Text } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import { solidStory } from "@/stories/solidStory";
 import { Specimen, SpecimenCanvas } from "./specimen";
 
@@ -66,6 +67,13 @@ const meta: Meta<ActionIconArgs> = {
 export default meta;
 type Story = StoryObj<ActionIconArgs>;
 
+/** A legible glyph: the 12px type floor, bold, at a size that fills the square. */
+const Glyph = (props: { children: string }) => (
+  <span aria-hidden="true" className="text-fin-text" style={{ "font-size": `${typeSize("label")}px`, "font-weight": "700", "line-height": "1" }}>
+    {props.children}
+  </span>
+);
+
 /** Controls-driven single icon action with a real accessible name. */
 export const Playground: Story = {
   render: (args) =>
@@ -82,9 +90,9 @@ export const Playground: Story = {
               disabled={args.disabled}
               loading={args.loading}
             >
-              <span aria-hidden="true">↻</span>
+              <Glyph>↻</Glyph>
             </ActionIcon>
-            <Text size="xs" c="dimmed">{`aria-label: ${args.ariaLabel} · size: ${args.size}`}</Text>
+            <Text size="xs" c="dimmed">{args.ariaLabel}</Text>
           </Stack>
         </Specimen>
       </SpecimenCanvas>
@@ -98,12 +106,12 @@ export const Sizes: Story = {
       <SpecimenCanvas>
         <Specimen title="Square sizes" note="Named steps 24 / 30 / 34 / 38 / 42 px, plus an explicit numeric square.">
           <Group gap="lg" align="center" wrap="wrap">
-            <ActionIcon size="xs" aria-label="Refresh, extra small"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon size="sm" aria-label="Refresh, small"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon size="md" aria-label="Refresh, medium"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon size="lg" aria-label="Refresh, large"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon size="xl" aria-label="Refresh, extra large"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon size={28} aria-label="Refresh, fixed 28px"><span aria-hidden="true">↻</span></ActionIcon>
+            <ActionIcon size="xs" aria-label="Refresh, extra small"><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon size="sm" aria-label="Refresh, small"><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon size="md" aria-label="Refresh, medium"><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon size="lg" aria-label="Refresh, large"><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon size="xl" aria-label="Refresh, extra large"><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon size={28} aria-label="Refresh, fixed 28px"><Glyph>↻</Glyph></ActionIcon>
           </Group>
         </Specimen>
       </SpecimenCanvas>
@@ -118,19 +126,19 @@ export const VariantsAndColors: Story = {
         <Specimen title="Treatments & colours" note="Treatments first, then semantic tones on the same treatment.">
           <Stack gap="lg">
             <Group gap="md" align="center" wrap="wrap">
-              <ActionIcon variant="filled" aria-label="Filled add"><span aria-hidden="true">+</span></ActionIcon>
-              <ActionIcon variant="light" aria-label="Light add"><span aria-hidden="true">+</span></ActionIcon>
-              <ActionIcon variant="outline" aria-label="Outline add"><span aria-hidden="true">+</span></ActionIcon>
-              <ActionIcon variant="subtle" aria-label="Subtle add"><span aria-hidden="true">+</span></ActionIcon>
-              <ActionIcon variant="default" aria-label="Default add"><span aria-hidden="true">+</span></ActionIcon>
-              <ActionIcon variant="transparent" aria-label="Transparent add"><span aria-hidden="true">+</span></ActionIcon>
+              <ActionIcon variant="filled" aria-label="Filled add"><Glyph>+</Glyph></ActionIcon>
+              <ActionIcon variant="light" aria-label="Light add"><Glyph>+</Glyph></ActionIcon>
+              <ActionIcon variant="outline" aria-label="Outline add"><Glyph>+</Glyph></ActionIcon>
+              <ActionIcon variant="subtle" aria-label="Subtle add"><Glyph>+</Glyph></ActionIcon>
+              <ActionIcon variant="default" aria-label="Default add"><Glyph>+</Glyph></ActionIcon>
+              <ActionIcon variant="transparent" aria-label="Transparent add"><Glyph>+</Glyph></ActionIcon>
             </Group>
             <Group gap="md" align="center" wrap="wrap">
-              <ActionIcon variant="filled" color="success" aria-label="Confirm"><span aria-hidden="true">✓</span></ActionIcon>
-              <ActionIcon variant="filled" color="error" aria-label="Reject"><span aria-hidden="true">×</span></ActionIcon>
-              <ActionIcon variant="outline" color="warning" aria-label="Warnings"><span aria-hidden="true">!</span></ActionIcon>
-              <ActionIcon variant="outline" color="info" aria-label="Information"><span aria-hidden="true">i</span></ActionIcon>
-              <ActionIcon variant="outline" color="secondary" aria-label="Muted action"><span aria-hidden="true">·</span></ActionIcon>
+              <ActionIcon variant="filled" color="success" aria-label="Confirm"><Glyph>✓</Glyph></ActionIcon>
+              <ActionIcon variant="filled" color="error" aria-label="Reject"><Glyph>×</Glyph></ActionIcon>
+              <ActionIcon variant="outline" color="warning" aria-label="Warnings"><Glyph>!</Glyph></ActionIcon>
+              <ActionIcon variant="outline" color="info" aria-label="Information"><Glyph>i</Glyph></ActionIcon>
+              <ActionIcon variant="outline" color="secondary" aria-label="More actions"><Glyph>…</Glyph></ActionIcon>
             </Group>
           </Stack>
         </Specimen>
@@ -145,9 +153,9 @@ export const DisabledAndLoading: Story = {
       <SpecimenCanvas>
         <Specimen title="Disabled & loading" note="Loading swaps the glyph for a spinner and marks the button busy.">
           <Group gap="lg" align="center" wrap="wrap">
-            <ActionIcon disabled aria-label="Disabled refresh"><span aria-hidden="true">↻</span></ActionIcon>
-            <ActionIcon loading aria-label="Refreshing quotes" />
-            <ActionIcon variant="light" color="primary" disabled aria-label="Disabled add"><span aria-hidden="true">+</span></ActionIcon>
+            <ActionIcon disabled aria-label="Disabled refresh" style={{ opacity: "1" }}><Glyph>↻</Glyph></ActionIcon>
+            <ActionIcon loading color="primary" aria-label="Refreshing quotes" />
+            <ActionIcon variant="light" color="primary" disabled aria-label="Disabled add" style={{ opacity: "1" }}><Glyph>+</Glyph></ActionIcon>
           </Group>
         </Specimen>
       </SpecimenCanvas>

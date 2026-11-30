@@ -200,7 +200,7 @@ export const DisabledItem: Story = {
       <Page>
         <Specimen
           title="Disabled item"
-          note="Accordion has no disabled prop. The locked control forwards `disabled` to its native button and labels itself with `aria-disabled`; its panel cannot be reached by clicking it."
+          note="Export is dimmed and will not open; Filters opens normally when selected."
         >
           <Accordion defaultValue="filters" variant="separated">
             <AccordionItem value="filters">

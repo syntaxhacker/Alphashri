@@ -25,7 +25,11 @@ export function DemoPanel(props: {
       data-testid={props.testId}
       style={{
         width: "100%",
-        ...(props.width != null ? { "max-width": `${props.width}px` } : {}),
+        "min-width": 0,
+        "max-width": props.width != null ? `min(${props.width}px, 100%)` : "100%",
+        // Stories often drop a fixed-width control straight into the panel.
+        // The panel owns that overflow so the canvas itself never grows.
+        "overflow-x": "auto",
       }}
     >
       {props.children}
@@ -41,7 +45,16 @@ export function Specimen(props: {
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <Box style={{ width: props.width ?? "100%", "min-width": 0 }}>
+    <Box
+      style={{
+        width: "100%",
+        "min-width": 0,
+        "max-width": props.width != null ? `min(${props.width}, 100%)` : "100%",
+        // Fixed-width children (e.g. a 460px range track) stay reachable at 390
+        // through the specimen's own scrollport instead of widening the canvas.
+        "overflow-x": "auto",
+      }}
+    >
       {props.children}
     </Box>
   );
@@ -50,7 +63,15 @@ export function Specimen(props: {
 /** Page-level wrapper: column, gap and width only, with no visible chrome. */
 export function DemoStack(props: { width?: number; children: JSX.Element }): JSX.Element {
   return (
-    <Stack gap="md" style={{ width: `${props.width ?? DEMO_WIDTH}px`, "max-width": "100%", "min-width": 0, margin: "0 auto" }}>
+    <Stack
+      gap="md"
+      style={{
+        width: `min(${props.width ?? DEMO_WIDTH}px, 100%)`,
+        "max-width": "100%",
+        "min-width": 0,
+        margin: "0 auto",
+      }}
+    >
       {props.children}
     </Stack>
   );

@@ -59,7 +59,7 @@ export const Playground: Story = {
       const [expanded, setExpanded] = createSignal<string[]>(args.expanded ?? ["fno"]);
       return (
         <Page>
-          <Specimen title="Playground" code={`levelOffset={${String(args.levelOffset ?? 16)}}`} note="F&O starts expanded; children are real nodes.">
+          <Specimen title="Playground" code={`levelOffset={${String(args.levelOffset ?? 16)}}`} note="The F&O branch starts open with its two instruments.">
             <Stack gap="sm">
               <Readout>Branches open: {expanded().length ? expanded().map(branchLabel).join(" · ") : "none"}</Readout>
               <Tree
@@ -84,7 +84,7 @@ export const ExpandedAndCollapsed: Story = {
       return (
         <Page>
           <SpecimenGrid>
-            <Specimen title="Controlled expanded" note="One branch starts open; the readout reflects the controlled list.">
+            <Specimen title="Controlled expanded" note="One branch starts open; the list above shows which branches are open.">
               <Stack gap="sm">
                 <Readout>Branches open: {expanded().length ? expanded().map(branchLabel).join(" · ") : "none"}</Readout>
                 <Tree data={demoData} expanded={expanded()} onExpandedChange={setExpanded} levelOffset={20} />
@@ -94,7 +94,7 @@ export const ExpandedAndCollapsed: Story = {
                 </Group>
               </Stack>
             </Specimen>
-            <Specimen title="Uncontrolled" note="No expanded prop: Tree keeps its own signal and starts fully collapsed.">
+            <Specimen title="Uncontrolled" note="This list starts fully closed and opens a branch when you click its arrow.">
               <Stack gap="sm">
                 <Text size="xs" c="dimmed">Click a chevron to open its branch.</Text>
                 <Tree data={demoData} levelOffset={20} />
@@ -115,7 +115,7 @@ export const Selection: Story = {
         <Page>
           <Specimen
             title="Selected node"
-            note="Selection is caller state: onNodeClick sets it and renderNode styles the label with the primary token."
+            note="Pick an instrument to highlight it in the list and show it above."
           >
             <Stack gap="sm">
               <Readout>Instrument in focus: {selected() ? branchLabel(selected()!) : "none"}</Readout>
@@ -161,7 +161,7 @@ const disabledData: UITreeNode[] = [
       { value: "banknifty", label: "BANKNIFTY", disabled: true },
     ],
   },
-  { value: "cash", label: "Cash (unavailable)", disabled: true },
+  { value: "cash", label: "Cash", disabled: true },
 ];
 
 export const DisabledNodes: Story = {
@@ -174,7 +174,7 @@ export const DisabledNodes: Story = {
         <Page>
           <Specimen
             title="Disabled nodes"
-            note="No disabled prop exists. The handlers ignore flagged nodes and renderNode labels them with full-contrast muted copy."
+            note="Unavailable rows are dimmed and cannot be opened."
           >
             <Stack gap="sm">
               <Readout>{last() === "none" ? "No instrument opened yet" : `Opened ${branchLabel(last())}`}</Readout>
@@ -212,7 +212,7 @@ export const Composition: Story = {
       const [selected, setSelected] = createSignal<UITreeNode | null>(null);
       return (
         <Page>
-          <Specimen title="Instrument universe" note="Pick a node to inspect it in the detail column.">
+          <Specimen title="Instrument universe" note="Pick an instrument to see its details here.">
             <Box
               style={{
                 display: "grid",
@@ -235,7 +235,7 @@ export const Composition: Story = {
                 {selected() ? (
                   <>
                     <Group gap="xs" wrap="wrap">
-                      <Badge size="xs" color="primary">{selected()?.value}</Badge>
+                      <Badge size="xs" color="primary">{selected()?.label}</Badge>
                       <Badge size="xs" color="info">{selected()?.children ? "branch" : "leaf"}</Badge>
                     </Group>
                     <Text size="sm">{selected()?.label}</Text>

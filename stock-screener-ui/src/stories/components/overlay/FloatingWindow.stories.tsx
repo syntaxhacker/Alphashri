@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, For, Show } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
-import { Button, FloatingWindow, Group, Stack, Text } from "@/ui";
+import { Box, Button, FloatingWindow, Group, Stack, Text } from "@/ui";
 import type { FloatingWindowGeometry } from "@/ui";
-import { Page, Readout, SampleRow, Specimen, SpecimenGrid, Stage } from "./fixtures";
+import { Page, Readout, Specimen, SpecimenGrid, Stage } from "./fixtures";
 
 const meta: Meta = {
   title: "Design System/Components/Overlay/FloatingWindow",
@@ -40,8 +40,15 @@ function WindowBody(props: { title: string; caption: string }) {
     <Stack gap="xs" p="sm">
       <Text size="sm" fw={600}>{props.title}</Text>
       <Text size="xs" c="dimmed">{props.caption}</Text>
-      <SampleRow label="Underlying" value="NIFTY" />
-      <SampleRow label="Legs" value="2 · debit spread" />
+      <Box style={{ height: "1px", background: "var(--color-fin-border)" }} />
+      <Group gap="sm" justify="space-between">
+        <Text size="xs" fw={600}>Underlying</Text>
+        <Text size="xs" c="dimmed">NIFTY</Text>
+      </Group>
+      <Group gap="sm" justify="space-between">
+        <Text size="xs" fw={600}>Legs</Text>
+        <Text size="xs" c="dimmed">2 · debit spread</Text>
+      </Group>
     </Stack>
   );
 }
@@ -49,18 +56,18 @@ function WindowBody(props: { title: string; caption: string }) {
 export const GeometryAndResize: Story = {
   render: () =>
     solidStory(() => {
-      const [geometry, setGeometry] = createSignal<FloatingWindowGeometry>({ x: 12, y: 12, width: 320, height: 188 });
+      const [geometry, setGeometry] = createSignal<FloatingWindowGeometry>({ x: 12, y: 12, width: 300, height: 188 });
       const g = () => geometry();
       return (
         <Page>
           <Specimen
             title="Geometry and resize"
-            note="Drag the title bar to move; drag any edge or corner to resize. The readout updates from onGeometryChange."
+            note="Drag the title bar to move; drag any edge or corner to resize. The readout follows the panel after each change."
           >
             <Stack gap="sm">
               <Group gap="sm" align="center" wrap="wrap">
                 <Readout>Position {g().x}, {g().y} · window {g().width} × {g().height} px</Readout>
-                <Button size="xs" variant="outline" onClick={() => setGeometry({ x: 12, y: 12, width: 320, height: 188 })}>
+                <Button size="xs" variant="outline" onClick={() => setGeometry({ x: 12, y: 12, width: 300, height: 188 })}>
                   Reset geometry
                 </Button>
               </Group>
@@ -69,7 +76,7 @@ export const GeometryAndResize: Story = {
                   title="OPTIONS REPLAY"
                   geometry={geometry()}
                   z-index={3}
-                  minWidth={220}
+                  minWidth={200}
                   minHeight={120}
                   onGeometryChange={setGeometry}
                   testid="story-fw-geometry"
@@ -93,7 +100,7 @@ export const Collapse: Story = {
         <Page>
           <Specimen
             title="Collapse and close"
-            note="The minimize control and a title-bar double-click both call onMinimize. Minimizing hides the window but keeps its geometry."
+            note="Use the minimize control or double-click the title bar to collapse the panel; it keeps its size and position."
           >
             <Stack gap="sm">
               <Group gap="xs" wrap="wrap">
@@ -132,30 +139,34 @@ export const LayeringAndFocus: Story = {
     solidStory(() => {
       const [focused, setFocused] = createSignal("none");
       const windows = [
-        { id: "front", title: "FRONT · z 5", z: 5, geometry: { x: 12, y: 12, width: 280, height: 164 } },
-        { id: "back", title: "BACK · z 2", z: 2, geometry: { x: 76, y: 56, width: 280, height: 164 } },
+        { id: "front", title: "FRONT PANEL", order: "On top", z: 5, geometry: { x: 12, y: 12, width: 260, height: 136 } },
+        { id: "back", title: "BACK PANEL", order: "Behind", z: 2, geometry: { x: 36, y: 76, width: 260, height: 136 } },
       ];
       return (
         <Page>
           <SpecimenGrid>
-            <Specimen title="Layering" note="Pointer down on either window calls onFocus; the higher z-index wins the stack.">
+            <Specimen title="Layering" note="Click either panel to focus it; the top panel sits in front of the other.">
               <Stack gap="sm">
                 <Readout>{focused() === "none" ? "No panel focused yet" : `${focused() === "front" ? "Front" : "Back"} panel has focus`}</Readout>
-                <Stage height={232}>
+                <Stage height={240}>
                   <For each={windows}>
                     {(w) => (
                       <FloatingWindow
                         title={w.title}
                         geometry={w.geometry}
                         z-index={w.z}
-                        minWidth={220}
+                        minWidth={200}
                         minHeight={120}
                         onFocus={() => setFocused(w.id)}
                         testid={`story-fw-${w.id}`}
                       >
                         <Stack gap="xs" p="sm">
                           <Text size="sm" fw={600}>{w.title}</Text>
-                          <SampleRow label="State" value="paper" />
+                          <Box style={{ height: "1px", background: "var(--color-fin-border)" }} />
+                          <Group gap="sm" justify="space-between">
+                            <Text size="xs" fw={600}>State</Text>
+                            <Text size="xs" c="dimmed">paper</Text>
+                          </Group>
                         </Stack>
                       </FloatingWindow>
                     )}
@@ -163,10 +174,16 @@ export const LayeringAndFocus: Story = {
                 </Stage>
               </Stack>
             </Specimen>
-            <Specimen title="Focus readout" note="Both windows expose the same body primitives; only z-index and geometry differ.">
+            <Specimen title="Focus readout" note="Both panels use the same content; only their position and stacking order differ.">
               <Stack gap="xs">
-                {windows.map((w) => (
-                  <SampleRow label={w.title} value={`z ${w.z}`} tone={focused() === w.id ? "var(--color-fin-primary)" : undefined} />
+                {windows.map((w, i) => (
+                  <Box>
+                    {i > 0 ? <Box style={{ height: "1px", "margin-bottom": "8px", background: "var(--color-fin-border)" }} /> : null}
+                    <Group gap="sm" justify="space-between">
+                      <Text size="xs" fw={600} c={focused() === w.id ? "primary" : undefined}>{w.title}</Text>
+                      <Text size="xs" c="dimmed">{w.order}</Text>
+                    </Group>
+                  </Box>
                 ))}
               </Stack>
             </Specimen>

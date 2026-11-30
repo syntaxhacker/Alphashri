@@ -1,4 +1,5 @@
 import { For, splitProps } from "solid-js";
+import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { cn } from "../cn";
 import * as palette from "../palette";
 import type { UIProgressProps } from "../types";
@@ -97,7 +98,10 @@ export function Progress(props: UIProgressProps) {
               }}
             >
               {(known.label || section.label) && (
-                <span className="text-ui-micro font-semibold text-fin-text pointer-events-none select-none">
+                <span
+                  className="text-ui-micro font-semibold pointer-events-none select-none"
+                  style={{ color: pickTextColor(scol) }}
+                >
                   {section.label ?? known.label}
                 </span>
               )}
@@ -137,8 +141,19 @@ export function Progress(props: UIProgressProps) {
         }}
       />
       {known.label && (
-        <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-fin-text pointer-events-none select-none">
-          {known.label}
+        <span className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
+          <span
+            className="text-xs font-semibold text-fin-text"
+            // The centred label can straddle the fill and the rail; a dark tint
+            // keeps the off-white ink readable over either one.
+            style={{
+              "background-color": compositeOver(col, palette.BORDER, 0.24),
+              padding: "0 8px",
+              "border-radius": "4px",
+            }}
+          >
+            {known.label}
+          </span>
         </span>
       )}
     </div>

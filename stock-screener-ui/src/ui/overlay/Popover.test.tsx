@@ -309,3 +309,65 @@ describe("Popover — disclosure ARIA on the trigger", () => {
     expect(container.innerHTML).not.toMatch(/middlewares|keepMounted/i);
   });
 });
+
+describe("Popover — viewport placement", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const rect = (top: number, left: number, width: number, height: number): DOMRect =>
+    ({
+      top,
+      bottom: top + height,
+      left,
+      right: left + width,
+      width,
+      height,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  const PANEL_WIDTH = 300;
+
+  /** Resolve the real left edge, including any translateX shift from the old centring math. */
+  const leftEdge = (dropdown: HTMLElement): number => {
+    const left = Number.parseFloat(dropdown.style.left);
+    const shift = /translateX\((-?\d+(?:\.\d+)?)%\)/.exec(dropdown.style.transform);
+    return shift ? left + (Number.parseFloat(shift[1]) / 100) * PANEL_WIDTH : left;
+  };
+
+  const openNear = async (viewportWidth: number, anchorLeft: number): Promise<HTMLElement> => {
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(viewportWidth);
+    const Narrow = () => (
+      <Popover position="bottom" width={PANEL_WIDTH} offset={6}>
+        <PopoverTarget data-testid="placement-anchor">
+          <button type="button" data-testid="placement-trigger">Open</button>
+        </PopoverTarget>
+        <PopoverDropdown data-testid="placement-dropdown">
+          <span>Dropdown state</span>
+        </PopoverDropdown>
+      </Popover>
+    );
+    render(() => <Narrow />);
+    vi.spyOn(screen.getByTestId("placement-anchor"), "getBoundingClientRect").mockReturnValue(
+      rect(100, anchorLeft, 80, 30),
+    );
+    await fireEvent.click(screen.getByTestId("placement-trigger"));
+    return screen.getByTestId("placement-dropdown");
+  };
+
+  test.each([390, 1600])("keeps a 300px panel inside a %ipx viewport when the anchor is near the left edge", async (viewportWidth) => {
+    const dropdown = await openNear(viewportWidth, 60);
+    const left = leftEdge(dropdown);
+
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + PANEL_WIDTH).toBeLessThanOrEqual(viewportWidth);
+  });
+
+  test("clamps a centre-aligned panel to the right gutter", async () => {
+    const dropdown = await openNear(390, 300);
+    const left = leftEdge(dropdown);
+
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + PANEL_WIDTH).toBeLessThanOrEqual(390);
+  });
+});

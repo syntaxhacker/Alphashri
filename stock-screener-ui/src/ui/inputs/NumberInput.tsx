@@ -20,6 +20,10 @@ export function coerceNumberInput(raw: string): number | string {
 
 type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
 
+/** Same in-border section gutter as TextInput; steppers get their own column. */
+const SECTION_GUTTER = 32;
+const STEPPER_GUTTER = 24;
+
 /**
  * Shared with TextInput/PasswordInput: one look for the whole text family.
  * `md` is the default step so a number field matches a Select in the same row.
@@ -153,6 +157,24 @@ export function NumberInput(props: UINumberInputProps) {
     return shown === raw ? undefined : value;
   };
 
+  const hasLeading = () => Boolean(known.leftSection || known.prefix);
+  const hasTrailing = () => Boolean(known.rightSection || known.suffix);
+
+  /** Adornments live inside the border, so the value needs a matching inset. */
+  const sectionStyle = (at: "left" | "right"): Record<string, string> => {
+    const box = boxOf(known.size);
+    return {
+      top: "1px",
+      bottom: "1px",
+      ...(at === "left"
+        ? { left: `${box.padX}px` }
+        : { right: `${showSteppers() ? STEPPER_GUTTER + 2 : box.padX}px` }),
+      "max-width": `${SECTION_GUTTER - 2}px`,
+      "font-size": `${typeSize(box.fontRole)}px`,
+      "line-height": "1",
+    };
+  };
+
   const inputStyle = createMemo<Record<string, string>>(() => {
     const box = boxOf(known.size);
     const border = isError()
@@ -160,6 +182,9 @@ export function NumberInput(props: UINumberInputProps) {
       : focused()
         ? "var(--color-fin-primary)"
         : "var(--color-fin-border)";
+    const padLeft = box.padX + (hasLeading() ? SECTION_GUTTER : 0);
+    const padRight =
+      box.padX + (showSteppers() ? STEPPER_GUTTER : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -173,8 +198,7 @@ export function NumberInput(props: UINumberInputProps) {
       color: "var(--color-fin-text)",
       "font-size": `${typeSize(box.fontRole)}px`,
       "line-height": "1",
-      padding: `${box.padY}px ${box.padX}px`,
-      "padding-right": showSteppers() ? `${box.padX + 16}px` : `${box.padX}px`,
+      padding: `${box.padY}px ${padRight}px ${box.padY}px ${padLeft}px`,
       ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : {}),
     };
   });
@@ -194,23 +218,19 @@ export function NumberInput(props: UINumberInputProps) {
     known.onChange?.(next);
   };
 
-  const stepperStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
-    return {
-      width: "16px",
-      height: `${Math.max(9, (box.h - 6) / 2 - 1)}px`,
-      "border-radius": "3px",
-      "border-width": "1px",
-      "border-style": "solid",
-      "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border)",
-      "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
-      color: "var(--color-fin-text-muted)",
-      "font-size": `${typeSize("micro")}px`,
-      "line-height": "1",
-      padding: "0px",
-      ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : { cursor: "pointer" }),
-    };
-  });
+  /** Each button takes half the field height, so the glyph has a real hit area. */
+  const stepperStyle = createMemo<Record<string, string>>(() => ({
+    "border-radius": "3px",
+    "border-width": "1px",
+    "border-style": "solid",
+    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border)",
+    "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
+    color: "var(--color-fin-text)",
+    "font-size": `${typeSize("micro")}px`,
+    "line-height": "1",
+    padding: "0px",
+    ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : { cursor: "pointer" }),
+  }));
 
   const wrapperTestId = known["data-testid"];
   const inputTestId = known["data-testid"] ? `${known["data-testid"]}-input` : undefined;
@@ -228,10 +248,17 @@ export function NumberInput(props: UINumberInputProps) {
           {known.required && <span className="ml-1 text-fin-negative">*</span>}
         </label>
       )}
-      <div className="flex items-center gap-2 w-full min-w-0">
-        {known.leftSection && <div className="shrink-0">{known.leftSection}</div>}
-        {known.prefix && <span className="shrink-0 text-fin-text-muted">{known.prefix}</span>}
-        <div className="relative flex-1 min-w-0">
+      <div className="relative w-full min-w-0">
+        {known.leftSection && (
+          <span className="absolute flex items-center text-fin-text-muted" style={sectionStyle("left")}>
+            {known.leftSection}
+          </span>
+        )}
+        {known.prefix && (
+          <span className="absolute flex items-center text-fin-text-muted" style={sectionStyle("left")}>
+            {known.prefix}
+          </span>
+        )}
           <input
             id={resolvedId}
             type="number"
@@ -286,7 +313,7 @@ export function NumberInput(props: UINumberInputProps) {
               className="absolute flex flex-col gap-[2px]"
               data-testid={stepperTestId}
               data-part="number-steppers"
-              style={{ "right": "2px", "top": "50%", "transform": "translateY(-50%)" }}
+              style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_GUTTER - 4}px` }}
             >
               <button
                 type="button"
@@ -295,7 +322,7 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-up"
                 disabled={known.disabled}
                 onClick={() => stepBy(1)}
-                className="flex items-center justify-center"
+                className="flex flex-1 items-center justify-center"
                 style={stepperStyle()}
               >
                 +
@@ -307,16 +334,23 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-down"
                 disabled={known.disabled}
                 onClick={() => stepBy(-1)}
-                className="flex items-center justify-center"
+                className="flex flex-1 items-center justify-center"
                 style={stepperStyle()}
               >
                 −
               </button>
             </div>
           )}
-        </div>
-        {known.rightSection && <div className="shrink-0">{known.rightSection}</div>}
-        {known.suffix && <span className="shrink-0 text-fin-text-muted">{known.suffix}</span>}
+          {known.rightSection && (
+            <span className="absolute flex items-center justify-end text-fin-text-muted" style={sectionStyle("right")}>
+              {known.rightSection}
+            </span>
+          )}
+          {known.suffix && (
+            <span className="absolute flex items-center justify-end text-fin-text-muted" style={sectionStyle("right")}>
+              {known.suffix}
+            </span>
+          )}
       </div>
       {helperText() && (
         <span
