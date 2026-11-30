@@ -500,7 +500,7 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
               size="xs"
               span
               title={fairTitle()}
-              className="min-w-0 whitespace-normal max-[600px]:w-full max-[600px]:break-words min-[601px]:flex-1 min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
+              className="min-w-0 flex-1 whitespace-normal break-words"
               style={{ color: palette.TEXT_MUTED }}
             >
               {fairLine()}
