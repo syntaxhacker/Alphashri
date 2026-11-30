@@ -815,3 +815,104 @@ class TestLiveComposition:
         with pytest.raises(HTTPException) as exc:
             await nifty.get_nifty_live(expiry="2026-10-13")
         assert exc.value.status_code == 502
+
+
+class TestHv30Fetcher:
+    """30-session realised vol from daily closes (one call per process day)."""
+
+    @staticmethod
+    def _payload(today_str, n=45):
+        from datetime import datetime, timedelta
+        base = datetime.strptime(today_str, "%Y-%m-%d")
+        candles = []
+        for i in range(n):
+            day = (base - timedelta(days=i)).strftime("%Y-%m-%d")
+            close = 25_000.0 + i * 3.0 + (i % 5) * 11.0
+            candles.append([f"{day}T00:00:00+05:30", close - 5, close + 5,
+                            close - 3, close])
+        return {"status": "success", "data": {"candles": candles}}
+
+    async def test_returns_positive_float_and_caches_per_day(self, monkeypatch):
+        today = "2026-11-30"
+        calls = []
+        payload = self._payload(today)
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            return payload
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        first = await nv.get_hv30(today)
+        second = await nv.get_hv30(today)
+        assert isinstance(first, float) and first > 0
+        assert second == first
+        assert len(calls) == 1  # cached, not one call per 30-second poll
+
+        # The newest candle is dated today (a partial session) and must be
+        # excluded; the cone is built from the completed sessions only.
+        from api.options_rv import rv_cone_from_closes
+        closes = [float(c[4]) for c in reversed(payload["data"]["candles"][1:])]
+        expected = rv_cone_from_closes(closes, tenors=(30,))["tenors"][0]["current"]
+        assert first == pytest.approx(expected)
+
+    async def test_failure_caches_none_and_clear_resets(self, monkeypatch):
+        calls = []
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            raise RuntimeError("upstream down")
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        assert await nv.get_hv30("2026-11-30") is None
+        attempted = len(calls)  # the three day-interval spellings are tried
+        assert attempted > 0
+        assert await nv.get_hv30("2026-11-30") is None
+        assert len(calls) == attempted  # negative result cached too
+        nv.clear_caches()
+        assert await nv.get_hv30("2026-11-30") is None
+        assert len(calls) == 2 * attempted
+
+    async def test_unparseable_date_does_not_fetch(self, monkeypatch):
+        calls = []
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            return self._payload("2026-11-30")
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        assert await nv.get_hv30("not-a-date") is None
+        assert calls == []
+
+
+class TestResolveReportSpot:
+    """Shared post-close spot helper used by the verdict/premium attachment."""
+
+    @staticmethod
+    def _tape(spot, *, frozen):
+        row = {"t": "2026-11-30T15:39:41+05:30", "spot": spot}
+        if frozen:
+            row.update(cas=True, spot_frozen=True)
+        return row
+
+    def test_frozen_last_row_is_the_official_close(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        tape = [
+            {"t": "2026-11-30T15:29:41+05:30", "spot": 25_971.55,
+             "cas": True, "spot_frozen": True},
+            self._tape(26_150.55, frozen=True),
+        ]
+        assert resolve_report_spot(tape, False) == (26_150.55, "close")
+
+    def test_open_market_keeps_live(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        assert resolve_report_spot([self._tape(26_150.55, frozen=True)], True) == \
+            (None, "live")
+
+    def test_no_frozen_rows_is_unchanged(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        tape = [self._tape(25_971.55, frozen=False)]
+        assert resolve_report_spot(tape, False) == (None, "live")
+        assert resolve_report_spot([], False) == (None, "live")
