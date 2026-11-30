@@ -1,0 +1,91 @@
+{
+  "feature": "storybook-visual-remediation",
+  "route": "/?path=/story/design-system-overview--overview",
+  "head": "e65e3a0820a142981df76cfaf3d055fdfa1efd8c",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "foundations-1600.png": "4bc4fbe909c730989c3d8017bca2d1c4fe44ae70840db644cdfbc41572049337",
+    "foundations-390.png": "ceff3613f7245ba2a90f82b62adf1de8ec834daf1c7a65f5c0d5bd9fc3faf11b",
+    "inputs-1600.png": "74a6c7d9f56d41f0bbf43cbed0cd4b9a3f646eb2e0942effe6293487aa077a89",
+    "inputs-390.png": "33048850db5b4e3ce78a16e78ff23658d6e6a3deae91cbdf0bceed3b827114ea",
+    "shared-primitives-1600.png": "7785f8895e485b70f9fd3f2137846e1507f3492d01d3226d53e230d544eb8489",
+    "shared-primitives-390.png": "be7f966e8c83917a5bbd339dbed784a606b61f85e39b1cf800cd754c53ca6e91",
+    "overview-1600.png": "110ac984b27ae72e7984a8591e17cc6668b9f4b938947406e3af2d0953034c4c",
+    "overview-390.png": "596623c9d0df1d3af010e6d977e80da31d827329227492d6f4cc5da630460495",
+    "overlay-1600.png": "a3919895faea25cb5d16a8b67f1cc3831f63ac56b296cd54cac36d46298ebd2b",
+    "overlay-390.png": "ccb49c50180a3e52e6a78da9707b64761c5d42330a3910a6773bd2f9be1806cf",
+    "app-primitives-1600.png": "e2f6cda27ff4246d2cc50ca847b1d3f0a071f9257e192259483104e596185bda",
+    "app-primitives-390.png": "0aa4410649c401eaaed3deb045e5d4cc69221f390035beed4d648643140db0a2"
+  },
+  "states": [
+    {
+      "id": "foundations",
+      "files": {
+        "390": "foundations-390.png",
+        "1600": "foundations-1600.png"
+      },
+      "covers": "Foundations family landing: shared hero with a single 1px hairline and no amber left accent, labelled token specimens in flat panels, and the capped index with a Show all N component pages reveal.",
+      "mock": false
+    },
+    {
+      "id": "inputs",
+      "files": {
+        "390": "inputs-390.png",
+        "1600": "inputs-1600.png"
+      },
+      "covers": "Inputs family landing: labelled screen-filter specimen (Universe, Min score, Live quotes, Result view) inside one hairline panel, flat What Inputs owns chips, six index cards and the Show all 17 component pages toggle.",
+      "mock": false
+    },
+    {
+      "id": "shared-primitives",
+      "files": {
+        "390": "shared-primitives-390.png",
+        "1600": "shared-primitives-1600.png"
+      },
+      "covers": "Shared widgets family landing: labelled specimens and the segmented state selector replacing the old sticker sheet, flat one-hairline panels, capped index with the reveal toggle, and no arbitrary amber hero accent.",
+      "mock": false
+    },
+    {
+      "id": "overview",
+      "files": {
+        "390": "overview-390.png",
+        "1600": "overview-1600.png"
+      },
+      "covers": "Design System overview: living-reference hero without the arbitrary amber left accent, flat single-hairline Purpose / Principles / Token summary panels, labelled code chips and the Explore the groups index; this page is not a family landing and has no reveal toggle.",
+      "mock": false
+    },
+    {
+      "id": "overlay",
+      "files": {
+        "390": "overlay-390.png",
+        "1600": "overlay-1600.png"
+      },
+      "covers": "Overlay family landing: labelled order-ticket specimen plus Overlay and FloatingWindow panels in single hairlines, five index cards (six-card cap not reached, so no reveal toggle is expected), and no amber hero accent.",
+      "mock": false
+    },
+    {
+      "id": "app-primitives",
+      "files": {
+        "390": "app-primitives-390.png",
+        "1600": "app-primitives-1600.png"
+      },
+      "covers": "App primitives (Overview) family landing: segmented selector replacing the state sticker sheet, flattened nested borders, capped index with the reveal toggle, and no amber left accent on the hero.",
+      "mock": false
+    }
+  ],
+  "source": "storybook-preview",
+  "baseUrl": "http://127.0.0.1:6006",
+  "storyIds": {
+    "foundations": "design-system-foundations--landing",
+    "inputs": "design-system-inputs--landing",
+    "shared-primitives": "app-shared-widgets--family-landing",
+    "overview": "design-system-overview--overview",
+    "overlay": "design-system-overlay--family-landing",
+    "app-primitives": "app-overview--family-landing"
+  },
+  "captureSpec": "tests/e2e/storybook-visual-remediation-evidence.spec.ts",
+  "determinism": "Each state is captured twice with motion frozen, reduced motion emulated, pointer parked off-viewport and focus cleared; expect.poll requires two consecutive byte-identical PNG buffers before the file is written."
+}
