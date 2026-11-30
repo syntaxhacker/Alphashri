@@ -3,14 +3,13 @@ import { Badge, Box, Text } from "@/ui";
 import {
   TradeStatsGrid,
   computeTradeStats,
-  formatCurrencySigned,
   type TradeStatsSummaryLike,
   type TradeStatsTradeLike,
 } from "@/components/common/TradeStatsGrid";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen paper trade ledger · 2026-11-20 15:10 IST";
+const SAMPLE_LABEL = "paper trade ledger · 20 Nov 2026, 15:10 IST";
 
 const FROZEN_TRADES: readonly TradeStatsTradeLike[] = [
   Object.freeze({ pnl: 120, net_pnl: 110 }),
@@ -71,7 +70,7 @@ export const Populated: Story = {
       <DemoStack>
         <DemoPanel
           title="Trade stats · explicit summary"
-          detail={FIXTURE_LABEL}
+          detail={SAMPLE_LABEL}
           meta="3 closed trades · net +₹134.00"
           testId="story-trade-stats-frame"
         >
@@ -85,7 +84,7 @@ export const Populated: Story = {
                 testId="story-trade-stats"
               />
             </StatStrip>
-            <Text size="xs" c="secondary">{`Signed net P&L formatter: ${formatCurrencySigned(134)} / ${formatCurrencySigned(-48)}`}</Text>
+            <Text size="xs" c="secondary">Two winning trades and one loss; the ledger ends positive.</Text>
           </Specimen>
         </DemoPanel>
       </DemoStack>
@@ -100,7 +99,7 @@ export const DerivedFromTrades: Story = {
         <DemoStack>
           <DemoPanel
             title="Trade stats · derived summary"
-            detail={`${FIXTURE_LABEL} · summary=null → derived: ${JSON.stringify(derived)}`}
+            detail={`${SAMPLE_LABEL} · ${derived.winners} wins and ${derived.losers} loss in this ledger`}
             meta="3 closed trades"
             testId="story-trade-stats-derived-frame"
           >
@@ -125,7 +124,7 @@ export const Empty: Story = {
       <DemoStack>
         <DemoPanel
           title="Trade stats · empty ledger"
-          detail={`${FIXTURE_LABEL} · no trades`}
+          detail={`${SAMPLE_LABEL} · no trades`}
           meta="0 closed trades"
           testId="story-trade-stats-empty-frame"
         >
@@ -143,8 +142,8 @@ export const Running: Story = {
       <DemoStack>
         <DemoPanel
           title="Trade stats · running"
-          detail={`${FIXTURE_LABEL} · running with progress slots`}
-          meta="18 / 24 scanned · frozen batch"
+          detail={`${SAMPLE_LABEL} · running with progress slots`}
+          meta="18 / 24 scanned"
           testId="story-trade-stats-running-frame"
         >
           <StatStrip>
@@ -154,7 +153,7 @@ export const Running: Story = {
               isRunning
               emptyText="No closed trades yet"
               extraStats={<Badge color="info" variant="light" size="sm">SCANNING</Badge>}
-              progressStat={{ value: "18 / 24", hint: "frozen ticker batch" }}
+              progressStat={{ value: "18 / 24", hint: "tickers scanned" }}
               progressBar={{ percent: 75 }}
               testId="story-trade-stats-running"
             />
@@ -171,7 +170,7 @@ export const NullProfitFactor: Story = {
       <DemoStack>
         <DemoPanel
           title="Trade stats · null profit factor"
-          detail={`${FIXTURE_LABEL} · profit_factor null renders an em dash`}
+          detail={`${SAMPLE_LABEL} · no profit factor for this replay summary`}
           meta="replay summary · PF = —"
           testId="story-trade-stats-null-pf-frame"
         >

@@ -7,6 +7,9 @@ import type { UITextInputProps } from "../types";
 
 type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
 
+/** Space reserved inside the field for a leading/trailing section. */
+const SECTION_GUTTER = 32;
+
 /**
  * Text-family geometry. Text/password/number deliberately share one look — they
  * are the same control; the distinguishing affordances live inside the field
@@ -85,6 +88,13 @@ export function TextInput(props: UITextInputProps) {
       : focused()
         ? "var(--color-fin-primary)"
         : "var(--color-fin-border)";
+    // Sections sit inside the border, so the value needs a matching inset on
+    // the side where one is present. Without a section keep the plain 2-value
+    // padding the rest of the text family shares.
+    const padding =
+      props.leftSection || props.rightSection
+        ? `${box.padY}px ${box.padX + (props.rightSection ? SECTION_GUTTER : 0)}px ${box.padY}px ${box.padX + (props.leftSection ? SECTION_GUTTER : 0)}px`
+        : `${box.padY}px ${box.padX}px`;
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -98,10 +108,22 @@ export function TextInput(props: UITextInputProps) {
       color: "var(--color-fin-text)",
       "font-size": `${typeSize(box.fontRole)}px`,
       "line-height": "1",
-      padding: `${box.padY}px ${box.padX}px`,
+      padding,
       ...(props.disabled ? { opacity: "0.45", cursor: "not-allowed" } : {}),
     };
   });
+
+  const sectionStyle = (at: "left" | "right"): Record<string, string> => {
+    const box = boxOf(props.size);
+    return {
+      top: "1px",
+      bottom: "1px",
+      [at]: `${box.padX}px`,
+      "max-width": `${SECTION_GUTTER - 2}px`,
+      "font-size": `${typeSize(box.fontRole)}px`,
+      "line-height": "1",
+    };
+  };
 
   const wrapperTestId = props["data-testid"] ? `${props["data-testid"]}-field` : undefined;
   const inputTestId = props["data-testid"];
@@ -122,8 +144,7 @@ export function TextInput(props: UITextInputProps) {
           {props.required && <span className="ml-1 text-fin-negative">*</span>}
         </label>
       )}
-      <div className="flex items-center gap-2 w-full min-w-0">
-        {props.leftSection && <div className="shrink-0">{props.leftSection}</div>}
+      <div className="relative w-full min-w-0">
         <input
           {...(forwarded as Record<string, unknown>)}
           id={resolvedId}
@@ -147,13 +168,22 @@ export function TextInput(props: UITextInputProps) {
           disabled={props.disabled}
           readOnly={props.readOnly}
           className={cn(
-            "flex-1 min-w-0 block bg-transparent placeholder:text-fin-text-muted",
+            "block w-full min-w-0 bg-transparent placeholder:text-fin-text-muted",
             props.disabled ? "cursor-not-allowed" : undefined,
           )}
           style={inputStyle()}
           data-testid={inputTestId}
         />
-        {props.rightSection && <div className="shrink-0">{props.rightSection}</div>}
+        {props.leftSection && (
+          <span className="absolute flex items-center text-fin-text-muted" style={sectionStyle("left")}>
+            {props.leftSection}
+          </span>
+        )}
+        {props.rightSection && (
+          <span className="absolute flex items-center justify-end text-fin-text-muted" style={sectionStyle("right")}>
+            {props.rightSection}
+          </span>
+        )}
       </div>
       {helperText() && (
         <span id={field.messageId} className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>

@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { SegmentedControl, Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { VIEW_MODES } from "./fixtures";
-import { Specimen, SpecimenCanvas, SpecimenGrid } from "./specimen";
+import { Specimen, SpecimenCanvas } from "./specimen";
 
 interface SegmentedControlArgs {
   value: string;
@@ -78,13 +78,13 @@ export const Sizes: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Item heights" note="xs 20 · sm 22 · md 24 · lg 28 · xl 32 px items; the track adds a 2px inset.">
-          <SpecimenGrid cols={2}>
-            <SegmentedControl data={DATA} defaultValue="table" size="xs" aria-label="Extra small view" />
-            <SegmentedControl data={DATA} defaultValue="table" size="sm" aria-label="Small view" />
-            <SegmentedControl data={DATA} defaultValue="table" size="md" aria-label="Medium view" />
-            <SegmentedControl data={DATA} defaultValue="table" size="lg" aria-label="Large view" />
-            <SegmentedControl data={DATA} defaultValue="table" size="xl" aria-label="Extra large view" />
-          </SpecimenGrid>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="xs" aria-label="Extra small view" /></div>
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="sm" aria-label="Small view" /></div>
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="md" aria-label="Medium view" /></div>
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="lg" aria-label="Large view" /></div>
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="xl" aria-label="Extra large view" /></div>
+          </div>
         </Specimen>
       </SpecimenCanvas>
     )),
@@ -96,10 +96,10 @@ export const FullWidth: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Full width" note="The track fills its cell; each item flexes equally.">
-          <SpecimenGrid cols={2}>
-            <SegmentedControl data={DATA} defaultValue="grid" size="md" fullWidth aria-label="Full width result view" />
-            <SegmentedControl data={DATA} defaultValue="grid" size="sm" fullWidth aria-label="Full width compact result view" />
-          </SpecimenGrid>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="grid" size="md" fullWidth aria-label="Full width result view" /></div>
+            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="grid" size="sm" fullWidth aria-label="Full width compact result view" /></div>
+          </div>
         </Specimen>
       </SpecimenCanvas>
     )),
@@ -116,9 +116,9 @@ export const DisabledItemAndNoSelection: Story = {
       ];
       return (
         <SpecimenCanvas>
-          <Specimen title="Disabled item & no selection" note="The disabled item is visible but refuses selection." width={640}>
+          <Specimen title="Disabled item & no selection" note="The disabled item is visible but refuses selection; a narrow track scrolls to reveal it." width={640}>
             <Stack gap="sm" style={{ "max-width": "420px" }}>
-              <SegmentedControl data={items} value={value()} onChange={setValue} aria-label="View with disabled option" />
+              <SegmentedControl data={items} value={value()} onChange={setValue} scrollable scrollLabel="Scroll view options" aria-label="View with disabled option" />
               <Text size="xs" c="dimmed">With no defaultValue on the next track, nothing is pressed.</Text>
               <SegmentedControl data={DATA} aria-label="View with no selection" />
               <Text size="xs" c="dimmed" aria-live="polite">{`Selected: ${value()}`}</Text>

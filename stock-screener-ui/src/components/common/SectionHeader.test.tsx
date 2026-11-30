@@ -5,19 +5,24 @@ import { screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { SectionHeader } from "./SectionHeader";
 
-const accentOf = (testId: string) =>
-  screen.getByTestId(testId).firstElementChild as HTMLElement;
+const railLike = (header: HTMLElement) =>
+  Array.from(header.querySelectorAll<HTMLElement>("*")).filter(
+    (el) =>
+      el.className.includes("bg-fin-") ||
+      (el.style.width === "4px" && el.style.height === "18px"),
+  );
 
 describe("SectionHeader", () => {
-  test("renders the title beside a 4×18 accent rail using the default primary tone", () => {
+  test("renders a readable title and no accent rail", () => {
     renderWithProviders(() => <SectionHeader title="Open positions" data-testid="header" />);
 
     const header = screen.getByTestId("header");
-    expect(header).toHaveTextContent("Open positions");
-    const accent = accentOf("header");
-    expect(accent).toHaveClass("bg-fin-primary");
-    expect(accent.style.width).toBe("4px");
-    expect(accent.style.height).toBe("18px");
+    const title = screen.getByText("Open positions");
+    expect(header).toContainElement(title);
+    expect(title.tagName).toBe("P");
+    expect(header.textContent).toBe("Open positions");
+    expect(header.firstElementChild).toBe(title);
+    expect(railLike(header)).toHaveLength(0);
   });
 
   test("omits the badge for null/undefined but shows zero and string badges", () => {
@@ -25,28 +30,48 @@ describe("SectionHeader", () => {
     renderWithProviders(() => <SectionHeader title="Zero" badge={0} data-testid="zero" />);
     renderWithProviders(() => <SectionHeader title="Trades" badge="12" data-testid="string" />);
 
-    expect(screen.getByTestId("without").children).toHaveLength(2);
-    expect(screen.getByTestId("without")).toHaveTextContent("No badge");
-    expect(screen.getByTestId("zero")).toHaveTextContent("0");
-    expect(screen.getByTestId("string")).toHaveTextContent("12");
-    expect(screen.getByTestId("string").children).toHaveLength(3);
+    const without = screen.getByTestId("without");
+    expect(without.children).toHaveLength(1);
+    expect(without).toHaveTextContent("No badge");
+    expect(without.querySelector("span")).toBeNull();
+
+    const zero = screen.getByTestId("zero");
+    expect(zero.children).toHaveLength(2);
+    expect(zero).toHaveTextContent("0");
+    expect((zero.children[1] as HTMLElement).style.backgroundColor).toBe(
+      "var(--ui-badge-primary-wash)",
+    );
+    expect(railLike(zero)).toHaveLength(0);
+
+    const stringHeader = screen.getByTestId("string");
+    expect(stringHeader.children).toHaveLength(2);
+    expect(stringHeader).toHaveTextContent("12");
+    expect((stringHeader.children[1] as HTMLElement).style.backgroundColor).toBe(
+      "var(--ui-badge-primary-wash)",
+    );
+    expect(railLike(stringHeader)).toHaveLength(0);
   });
 
-  test("maps named colours onto the shared accent tokens and falls back for unknown ones", () => {
+  test("uses semantic badge tone tokens, not colour names or a NULL fallback label", () => {
     const cases: Array<[string, string]> = [
-      ["blue", "bg-fin-primary"],
-      ["green", "bg-fin-positive"],
-      ["red", "bg-fin-negative"],
-      ["orange", "bg-fin-warning"],
-      ["teal", "bg-fin-info"],
-      ["violet", "bg-fin-text-muted"],
-      ["not-a-colour", "bg-fin-primary"],
+      ["primary", "var(--ui-badge-primary-wash)"],
+      ["success", "var(--ui-badge-positive-wash)"],
+      ["error", "var(--ui-badge-negative-wash)"],
+      ["warning", "var(--ui-badge-warning-wash)"],
+      ["info", "var(--ui-badge-info-wash)"],
+      ["secondary", "var(--ui-badge-muted-wash)"],
+      ["not-a-colour", "var(--ui-badge-primary-wash)"],
     ];
     for (const [color, expected] of cases) {
       renderWithProviders(() =>
-        <SectionHeader title={color} color={color} data-testid={`accent-${color}`} />,
+        <SectionHeader title="Breadth" badge="12" color={color} data-testid={`tone-${color}`} />,
       );
-      expect(accentOf(`accent-${color}`), color).toHaveClass(expected);
+      const header = screen.getByTestId(`tone-${color}`);
+      expect(header.children, color).toHaveLength(2);
+      expect(header.firstElementChild?.tagName, color).toBe("P");
+      expect((header.children[1] as HTMLElement).style.backgroundColor, color).toBe(expected);
+      expect(header.textContent, color).toBe("Breadth12");
+      expect(railLike(header), color).toHaveLength(0);
     }
   });
 

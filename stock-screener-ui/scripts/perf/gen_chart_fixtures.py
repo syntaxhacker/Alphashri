@@ -60,16 +60,17 @@ DEFAULT_RUNS = 3
 
 # target TF -> (yfinance interval, calendar days of history). Daily source is
 # used for 1D/1W/1M so weekly/monthly frames keep a usable history; intraday
-# frames come from the coarsest interval that still has enough bars.
+# frames come from the coarsest interval that still has enough bars. 15m-derived
+# and 60m windows stay 2 days inside Yahoo's caps (60d and 730d).
 SOURCE_PLAN: dict[str, tuple[str, int]] = {
     "1m": ("1m", 7),
-    "5m": ("5m", 59),
-    "10m": ("5m", 59),
-    "15m": ("15m", 59),
-    "30m": ("30m", 59),
-    "1h": ("60m", 729),
-    "3h": ("60m", 729),
-    "4h": ("60m", 729),
+    "5m": ("5m", 58),
+    "10m": ("5m", 58),
+    "15m": ("15m", 58),
+    "30m": ("30m", 58),
+    "1h": ("60m", 728),
+    "3h": ("60m", 728),
+    "4h": ("60m", 728),
     "1D": ("1d", 7300),
     "1W": ("1d", 7300),
     "1M": ("1d", 7300),
@@ -148,8 +149,13 @@ def _normalise_frame(frame: pd.DataFrame, interval: str, end_ts: pd.Timestamp) -
 
 def _fetch_frame(symbol: str, interval: str, days: int, end_ts: pd.Timestamp) -> pd.DataFrame:
     yf = _import_yfinance()
-    start = (end_ts - pd.Timedelta(days=days)).date().isoformat()
-    end = (end_ts.date() + timedelta(days=1)).isoformat()
+    # Yahoo enforces intraday limits against real "now", not --as-of, so both
+    # ends of the request must be pinned to the current date as well.
+    today = date.today()
+    start = max(
+        (end_ts - pd.Timedelta(days=days)).date(), today - timedelta(days=days)
+    ).isoformat()
+    end = min(end_ts.date() + timedelta(days=1), today).isoformat()
     try:
         frame = yf.download(
             symbol,

@@ -84,6 +84,12 @@ const INDEX_COLUMNS: TableColumnDef<IndexQuote>[] = [
 ];
 
 const ALL_COLUMN_IDS = ["symbol", "ltp", "changePct", "oi"];
+const COLUMN_LABELS: Record<string, string> = {
+  symbol: "Symbol",
+  ltp: "Last price",
+  changePct: "Change %",
+  oi: "Open interest",
+};
 
 const PAPER_FIXTURE_LABEL = "frozen paper book snapshot · 2026-11-20 15:10 IST";
 
@@ -326,13 +332,13 @@ export const Sortable: Story = {
           <DemoPanel
             title="Index quotes · sortable headers"
             detail={`${FIXTURE_LABEL} · click a numeric header to sort`}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">
-                {`sort: ${sorting().map((entry) => `${entry.id} ${entry.desc ? "desc" : "asc"}`).join(", ") || "none"}`}
-              </Text>
-            }
             testId="story-table-sortable-frame"
           >
+            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
+              {sorting().length
+                ? `Sorted by ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
+                : "No sort applied · click a header to sort"}
+            </Text>
             <TanStackTable
               data={INDEX_QUOTES}
               columns={INDEX_COLUMNS}
@@ -362,13 +368,13 @@ export const ControlledSorting: Story = {
           <DemoPanel
             title="Index quotes · controlled sorting"
             detail={`${FIXTURE_LABEL} · directive is the only source of truth`}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">
-                {`directive: ${JSON.stringify(sorting())}`}
-              </Text>
-            }
             testId="story-table-controlled-sort-frame"
           >
+            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
+              {sorting().length
+                ? `Current sort: ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
+                : "No sort applied · click a header to change the directive"}
+            </Text>
             <TanStackTable
               data={INDEX_QUOTES}
               columns={INDEX_COLUMNS}
@@ -454,11 +460,11 @@ export const SelectedRow: Story = {
           <DemoPanel
             title="Index quotes · selected row"
             detail={`${FIXTURE_LABEL} · selection via getRowStyle + getRowAttributes`}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">{`${selected()} is the active index quote`}</Text>
-            }
             testId="story-table-selected-frame"
           >
+            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
+              {selected() ? `Active index quote: ${selected()}` : "No index quote selected"}
+            </Text>
             <TanStackTable
               data={INDEX_QUOTES}
               columns={INDEX_COLUMNS}
@@ -490,17 +496,21 @@ export const ColumnControls: Story = {
   render: () =>
     solidStory(() => {
       const [prefs, setPrefs] = createSignal<ColumnPrefs>({ order: [...ALL_COLUMN_IDS], hidden: [] });
+      const shown = () =>
+        ALL_COLUMN_IDS.filter((id) => !prefs().hidden.includes(id)).map((id) => COLUMN_LABELS[id]).join(", ");
+      const hidden = () =>
+        prefs().hidden.map((id) => COLUMN_LABELS[id] ?? id).join(", ");
       return (
         <DemoStack width={TABLE_WIDTH}>
           <DemoPanel
             title="Index quotes · column controls"
             detail={`${FIXTURE_LABEL} · visibility + reorder + reset (Symbol locked visible)`}
-            meta={rowMeta(INDEX_QUOTES.length, "picker on")}
+            meta={`${INDEX_QUOTES.length} frozen index rows · picker enabled`}
             testId="story-table-column-controls-frame"
           >
             <>
               <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
-                {`Saved prefs · order: ${prefs().order.join(",") || "declared"} · hidden: ${prefs().hidden.join(",") || "none"}`}
+                {`Showing ${shown() || "no columns"}${hidden() ? ` · hidden: ${hidden()}` : " · all columns visible"}. Use Columns to change them.`}
               </Text>
               <TanStackTable
                 data={INDEX_QUOTES}
