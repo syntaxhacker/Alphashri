@@ -21,12 +21,12 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Indicator wraps content with a small status dot. label puts text in the dot, color picks the semantic tone, size / offset tune geometry, position takes a documented corner, processing adds a ping ring and disabled removes the dot while keeping the wrapper and its test id.",
+          "Indicator wraps content with a small status dot. label renders as a pill just outside the target edge at the 12px type floor, beside the anchored dot; color picks the semantic tone, size / offset tune dot geometry, position takes a documented corner, processing adds a ping ring and disabled removes the dot and pill while keeping the wrapper and its test id.",
       },
     },
   },
   argTypes: {
-    label: { control: { type: "text" }, description: "Text inside the dot." },
+    label: { control: { type: "text" }, description: "Text in a pill outside the target edge, at the 12px type floor." },
     color: { control: { type: "select" }, options: colorOptions },
     size: { control: { type: "number" }, description: "Dot diameter in px (default 8)." },
     offset: { control: { type: "number" }, description: "px shift outward on both axes." },
@@ -74,7 +74,7 @@ export const PositionsAndSizes: Story = {
             </Specimen>
           </SpecimenGrid>
         </Section>
-        <Section title="Sizes" note="size sets the dot diameter; larger dots scale the label font with it.">
+        <Section title="Sizes" note="size sets the dot diameter; the label stays at the 12px floor in a pill outside the target edge.">
           <SpecimenGrid min={200}>
             {[6, 8, 12, 18].map((size) => (
               <Specimen label={`size ${size}`}>
