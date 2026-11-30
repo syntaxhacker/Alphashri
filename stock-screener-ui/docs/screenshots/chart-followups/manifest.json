@@ -1,7 +1,7 @@
 {
   "feature": "chart-followups",
   "route": "/chart/POWERGRID",
-  "head": "2848fcc0a5e974bfbe7a3761c13a502932d656ff",
+  "head": "46cb0648b97d2dc78f87e7579e71194133fca01b",
   "viewports": [
     1600,
     390
