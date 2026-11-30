@@ -4,6 +4,7 @@ import { ActionIcon, Box, useMediaQuery } from "@/ui";
 import { IconX } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import { pickTextColor } from "@/utils/contrast";
+import { LocalPanelModal } from "./LocalPanelModal";
 import { REPORT_FONT } from "./reportTokens";
 
 export type DeskDockKey =
@@ -16,12 +17,13 @@ export type DeskDockKey =
   | "futures"
   | "itm";
 
-// The desktop drawer is an overlay anchored above the tab bar: it never enters
-// the flex column, so opening a dock tab cannot steal height from the chart.
+// The desktop drawer is a side overlay, so opening a dock tab cannot steal
+// height from the chart. The bar below stays pinned and clickable above it.
 export const DESK_DOCK_OPEN_MIN_HEIGHT = 180;
-export const DESK_DOCK_OVERLAY_HEIGHT = 220;
-/** The bar is the handle for that 220px drawer; at 26px it read as a strip. */
+/** The bar is the handle for the drawer; at 26px it read as a strip. */
 export const DESK_DOCK_BAR_HEIGHT = 40;
+/** Above Modal's z-[1300] backdrop: the bar must stay clickable while open. */
+const DESK_DOCK_BAR_OPEN_Z = 1400;
 
 interface DockHelp {
   label: string;
@@ -229,115 +231,121 @@ export function DeskDock(props: {
       data-dock-mode={mobile() ? "sheet" : "overlay"}
       class={`flex flex-col min-w-0 min-h-0 w-full ${mobile() ? "overflow-hidden" : "relative overflow-visible"}`}
     >
-      <Show when={activeTab()}>
-        <>
-          <div
-            data-testid="desk-dock-backdrop"
-            class={mobile() ? "fixed inset-0 z-40" : "fixed inset-0 z-20"}
-            style={{ "background-color": "rgba(0,0,0,0.6)" }}
-            onClick={() => props.onActiveChange(null)}
-          />
-          <div
-            id="desk-dock-drawer"
-            data-testid="desk-dock-drawer"
-            data-dock-min-height={mobile() ? undefined : String(DESK_DOCK_OPEN_MIN_HEIGHT)}
-            data-dock-mode={mobile() ? undefined : "overlay"}
-            class={
-              mobile()
-                ? "fixed z-50 bottom-0 left-0 right-0 border-t border-fin-border"
-                : "absolute bottom-full left-0 right-0 z-30 flex flex-col min-h-[180px] border-t border-fin-border"
-            }
-            style={
-              mobile()
-                ? {
-                    left: "0",
-                    right: "0",
-                    width: "auto",
-                    height: "100%",
-                    "max-height": "100%",
-                    "background-color": palette.TERM_BG,
-                    "background-image": "none",
-                    "border-top": `1px solid ${palette.TERM_BORDER}`,
-                    "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
-                  }
-                : {
-                    "background-color": palette.TERM_BG,
-                    "background-image": "none",
-                    "border-top": `1px solid ${palette.TERM_BORDER}`,
-                    "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
-                    height: `${DESK_DOCK_OVERLAY_HEIGHT}px`,
-                    "max-height": "32vh",
-                    overflow: "hidden",
-                  }
-            }
-            onClick={(e) => e.stopPropagation()}
+      {/* Desktop: a right-edge drawer through the shared Modal chrome. It is a
+          fixed overlay, so it never enters the flex column that sizes the chart. */}
+      <Show when={!mobile() && activeTab()}>
+        {(tab) => (
+          <LocalPanelModal
+            open
+            variant="drawer"
+            drawerWidth={760}
+            title={`${props.tabs.findIndex((candidate) => candidate.key === tab().key) + 1} · ${dockHelp(tab().key).label}`}
+            onClose={() => props.onActiveChange(null)}
           >
-            <div class="flex flex-col h-full min-h-0">
+            <div
+              data-testid="desk-dock-drawer"
+              data-dock-mode="overlay"
+              data-dock-min-height={String(DESK_DOCK_OPEN_MIN_HEIGHT)}
+              class="flex flex-col min-h-[180px] min-w-0 h-full"
+            >
               <div
-                class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-x-auto"
-                style={{ "background-color": palette.TERM_HEADER }}
-              >
-                <For each={props.tabs}>
-                  {(tab) => (
-                    <button
-                      type="button"
-                      aria-labelledby={`${uid}-drawer-label-${tab.key} ${uid}-drawer-help-${tab.key}`}
-                      title={dockHelp(tab.key).title}
-                      class="flex items-center gap-1 min-w-0 shrink-0 h-[24px] px-2 py-0 rounded-sm whitespace-nowrap"
-                      style={{
-                        "background-color":
-                          active() === tab.key ? palette.PRIMARY : palette.SURFACE_ALT,
-                        color:
-                          active() === tab.key ? pickTextColor(palette.PRIMARY) : palette.TEXT,
-                        "font-size": `${REPORT_FONT.body}px`,
-                        "font-weight": 800,
-                      }}
-                      onClick={() => props.onActiveChange(tab.key)}
-                    >
-                      <span>{dockHelp(tab.key).label}</span>{" "}
-                      {/* On a phone the bar is 390px wide; the long "shows"
-                          qualifier is what clipped the labels. The labelledby
-                          help span and title already carry it. */}
-                      <span
-                        class="max-[600px]:hidden"
-                        style={{
-                          color:
-                            active() === tab.key
-                              ? pickTextColor(palette.PRIMARY)
-                              : palette.TEXT_MUTED,
-                        }}
-                      >
-                        {dockHelp(tab.key).shows}
-                      </span>
-                      <span id={`${uid}-drawer-label-${tab.key}`} class="sr-only">
-                        {mobile()
-                          ? dockHelp(tab.key).label
-                          : `${dockHelp(tab.key).label} ${dockHelp(tab.key).shows}`}
-                      </span>
-                      <span id={`${uid}-drawer-help-${tab.key}`} class="sr-only">
-                        {dockHelp(tab.key).title}
-                      </span>
-                    </button>
-                  )}
-                </For>
-                <ActionIcon
-                  size="small"
-                  aria-label="Close desk dock"
-                  onClick={() => props.onActiveChange(null)}
-                  className="ml-auto p-[2px] rounded-sm"
-                >
-                  <IconX size={12} />
-                </ActionIcon>
-              </div>
-              <div
-                data-testid={active() ? `desk-dock-body-${active()}` : undefined}
+                data-testid={`desk-dock-body-${tab().key}`}
                 class="flex-1 min-h-0 overflow-auto p-1"
               >
-                {activeTab()?.content}
+                {tab().content}
               </div>
             </div>
+          </LocalPanelModal>
+        )}
+      </Show>
+
+      <Show when={mobile() && activeTab()}>
+        <div
+          data-testid="desk-dock-backdrop"
+          class="fixed inset-0 z-40"
+          style={{ "background-color": "rgba(0,0,0,0.6)" }}
+          onClick={() => props.onActiveChange(null)}
+        />
+        <div
+          id="desk-dock-drawer"
+          data-testid="desk-dock-drawer"
+          class="fixed z-50 bottom-0 left-0 right-0 border-t border-fin-border"
+          style={{
+            left: "0",
+            right: "0",
+            width: "auto",
+            height: "100%",
+            "max-height": "100%",
+            "background-color": palette.TERM_BG,
+            "background-image": "none",
+            "border-top": `1px solid ${palette.TERM_BORDER}`,
+            "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div class="flex flex-col h-full min-h-0">
+            <div
+              class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-x-auto"
+              style={{ "background-color": palette.TERM_HEADER }}
+            >
+              <For each={props.tabs}>
+                {(tab) => (
+                  <button
+                    type="button"
+                    aria-labelledby={`${uid}-drawer-label-${tab.key} ${uid}-drawer-help-${tab.key}`}
+                    title={dockHelp(tab.key).title}
+                    class="flex items-center gap-1 min-w-0 shrink-0 h-[24px] px-2 py-0 rounded-sm whitespace-nowrap"
+                    style={{
+                      "background-color":
+                        active() === tab.key ? palette.PRIMARY : palette.SURFACE_ALT,
+                      color:
+                        active() === tab.key ? pickTextColor(palette.PRIMARY) : palette.TEXT,
+                      "font-size": `${REPORT_FONT.body}px`,
+                      "font-weight": 800,
+                    }}
+                    onClick={() => props.onActiveChange(tab.key)}
+                  >
+                    <span>{dockHelp(tab.key).label}</span>{" "}
+                    {/* On a phone the bar is 390px wide; the long "shows"
+                        qualifier is what clipped the labels. The labelledby
+                        help span and title already carry it. */}
+                    <span
+                      class="max-[600px]:hidden"
+                      style={{
+                        color:
+                          active() === tab.key
+                            ? pickTextColor(palette.PRIMARY)
+                            : palette.TEXT_MUTED,
+                      }}
+                    >
+                      {dockHelp(tab.key).shows}
+                    </span>
+                    <span id={`${uid}-drawer-label-${tab.key}`} class="sr-only">
+                      {dockHelp(tab.key).label}
+                    </span>
+                    <span id={`${uid}-drawer-help-${tab.key}`} class="sr-only">
+                      {dockHelp(tab.key).title}
+                    </span>
+                  </button>
+                )}
+              </For>
+              <ActionIcon
+                size="small"
+                aria-label="Close desk dock"
+                onClick={() => props.onActiveChange(null)}
+                className="ml-auto p-[2px] rounded-sm"
+              >
+                <IconX size={12} />
+              </ActionIcon>
+            </div>
+            <div
+              data-testid={active() ? `desk-dock-body-${active()}` : undefined}
+              class="flex-1 min-h-0 overflow-auto p-1"
+            >
+              {activeTab()?.content}
+            </div>
           </div>
-        </>
+        </div>
       </Show>
 
       <Show when={!activeTab()}>
@@ -360,6 +368,9 @@ export function DeskDock(props: {
           "border-top": `1px solid ${palette.TERM_BORDER}`,
           height: layout().wrap ? "auto" : `${DESK_DOCK_BAR_HEIGHT}px`,
           "min-height": layout().wrap ? "26px" : `${DESK_DOCK_BAR_HEIGHT}px`,
+          // The Modal backdrop covers the viewport; the handle bar must sit
+          // above it so switching panels from the bar still works.
+          "z-index": !mobile() && active() ? DESK_DOCK_BAR_OPEN_Z : undefined,
         }}
       >
         <div
