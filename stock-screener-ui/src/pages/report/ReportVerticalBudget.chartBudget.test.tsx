@@ -226,12 +226,14 @@ describe("Index Report desktop desk rail (chart + numbers coexist)", () => {
     const before = main.className;
 
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
-    const drawer = await screen.findByTestId("desk-dock-drawer");
-    // The drawer is an absolute overlay outside the flex column, so the chart
+    const modal = await screen.findByTestId("panel-modal");
+    // The drawer is a Modal overlay outside the flex column, so the chart
     // row's box/class cannot change when a tab opens.
-    expect(drawer.getAttribute("data-dock-mode")).toBe("overlay");
-    expect(drawer.className).toContain("absolute");
-    expect(drawer.className).not.toContain("flex-1");
+    expect(modal).toHaveAttribute("data-variant", "drawer");
+    expect(modal.className).toContain("justify-end");
+    const paper = within(modal).getByTestId("panel-modal-panel").parentElement?.parentElement;
+    expect(paper?.getAttribute("style")).toContain("max-width: min(760px, 74vw)");
+    expect(screen.getByTestId("desk-dock-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("nifty-main-row").className).toBe(before);
     expect(screen.getByTestId("nifty-main-row").getAttribute("data-chart-floor")).toBe(
       String(DESK_CHART_FLOOR_PX),

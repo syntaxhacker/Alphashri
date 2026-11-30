@@ -453,6 +453,62 @@ export interface NiftyItmPeFlow {
   as_of: string | null;
 }
 
+/**
+ * `report.premium_edge` — Black-76 fair premium vs the traded straddle at
+ * 30-session realised vol. Percentages are percent units (19.6, not 0.196).
+ * Absent on older payloads; every number is individually nullable so a partial
+ * chain degrades field by field instead of blanking the block.
+ */
+export interface NiftyPremiumEdgeForward {
+  value: number | null;
+  basis_pts: number | null;
+  basis_pct: number | null;
+  strikes_used: number;
+}
+
+export interface NiftyPremiumEdgeVol {
+  atm_iv: number | null;
+  hv30: number | null;
+  iv_hv: number | null;
+  expected_move_pts: number | null;
+  expected_move_pct: number | null;
+  source: "rv_cone_30" | null;
+  degraded: boolean;
+}
+
+export interface NiftyPremiumEdgeAtm {
+  strike: number | null;
+  ce_ltp: number | null;
+  pe_ltp: number | null;
+  ce_fair: number | null;
+  pe_fair: number | null;
+  ce_rich_pct: number | null;
+  pe_rich_pct: number | null;
+  straddle_mkt: number | null;
+  straddle_fair: number | null;
+  straddle_rich_pct: number | null;
+}
+
+export interface NiftyPremiumEdge {
+  as_of: string | null;
+  expiry: string | null;
+  dte: number | null;
+  forward: NiftyPremiumEdgeForward;
+  vol: NiftyPremiumEdgeVol;
+  atm: NiftyPremiumEdgeAtm;
+  warnings: string[];
+  /** Last live spot used for the fair value — not the official close. */
+  spot?: number | null;
+  /** True when the block is the last live snapshot (as of 15:29), not the close. */
+  stale?: boolean;
+  /** How `as_of` reads — e.g. `stale_close` (last live, not official close). */
+  as_of_mode?: string | null;
+  /** True when rich premium clashes with spot being beyond a wall. */
+  trend_conflict?: boolean;
+  /** Named conflict: `spot_above_call_wall` / `spot_below_put_wall`; null = none. */
+  conflict?: string | null;
+}
+
 export interface NiftyReport {
   mode: NiftyReportMode;
   date: string;
@@ -507,6 +563,8 @@ export interface NiftyReport {
   futures?: NiftyFutures | null;
   /** Per-minute ITM put volume flow — absent hides the ITM flow panel. */
   itm_pe_flow?: NiftyItmPeFlow | null;
+  /** Fair-premium edge at HV30 — absent/null hides both consumers. */
+  premium_edge?: NiftyPremiumEdge | null;
 }
 
 /** Live Sensex context shown beside the Nifty report. */

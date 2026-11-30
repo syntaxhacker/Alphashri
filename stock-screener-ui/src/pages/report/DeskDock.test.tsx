@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import { DOCK_HELP, DeskDock } from "./DeskDock";
 import type { DeskDockKey, DeskDockTab } from "./DeskDock";
@@ -74,19 +75,63 @@ describe("desk dock help", () => {
     });
   });
 
-  test("the drawer's tab buttons carry the same help", () => {
+  test("the drawer has no tab strip: the title names the panel and the bar is the switcher", () => {
     render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={() => {}} />, {
       wrapper: UIProvider,
     });
 
+    expect(screen.getByTestId("panel-modal")).toHaveAttribute("data-variant", "drawer");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("2 · Dealer gamma");
     const drawer = screen.getByTestId("desk-dock-drawer");
-    const tabButtons = Array.from(drawer.querySelectorAll("button")).filter((button) =>
-      Object.values(DOCK_HELP).some((help) => button.textContent?.includes(help.label)),
-    );
-    expect(tabButtons.length).toBe(tabs().length);
-    for (const button of tabButtons) {
-      expect(button.getAttribute("title")?.trim()).not.toBe("");
-      expect(button).toHaveAccessibleName(/.+/);
+    expect(drawer.querySelectorAll("button").length).toBe(0);
+    expect(screen.getByTestId("desk-dock-body-setup")).toHaveTextContent("gamma");
+    expect(screen.getByTestId("desk-dock-setup")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("the bottom bar switches drawer content and the active tab closes it", () => {
+    const [active, setActive] = createSignal<DeskDockKey | null>("flow");
+    render(() => <DeskDock tabs={tabs()} active={active()} onActiveChange={setActive} />, {
+      wrapper: UIProvider,
+    });
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBe("market");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("3 · IV skew");
+    expect(screen.getByTestId("desk-dock-body-market")).toHaveTextContent("iv");
+    expect(screen.queryByTestId("desk-dock-body-flow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("desk-dock-market")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBeNull();
+    expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+  });
+
+  test("mobile keeps its full-height bottom sheet instead of the drawer", () => {
+    const original = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === "(max-width: 600px)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={() => {}} />, {
+        wrapper: UIProvider,
+      });
+
+      expect(screen.getByTestId("desk-dock-region")).toHaveAttribute("data-dock-mode", "sheet");
+      expect(screen.getByTestId("desk-dock-drawer").style.height).toBe("100%");
+      expect(screen.getByTestId("desk-dock-backdrop")).toBeInTheDocument();
+      expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "matchMedia", { writable: true, value: original });
     }
   });
 

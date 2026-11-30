@@ -207,11 +207,14 @@ describe("Index Report layout bugs — measured contracts", () => {
     const before = main.className;
 
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
-    const drawer = await screen.findByTestId("desk-dock-drawer");
-    // Out of flow: an absolute overlay cannot shrink the flex-1 chart row.
-    expect(drawer.className).toContain("absolute");
-    expect(drawer.className).not.toContain("flex-1");
-    expect(drawer.getAttribute("data-dock-mode")).toBe("overlay");
+    const modal = await screen.findByTestId("panel-modal");
+    // A portalled/right-edge drawer cannot shrink the flex-1 chart row.
+    expect(modal).toHaveAttribute("data-variant", "drawer");
+    expect(modal.className).toContain("justify-end");
+    const paper = within(modal).getByTestId("panel-modal-panel").parentElement?.parentElement;
+    expect(paper?.getAttribute("style")).toContain("max-width: min(760px, 74vw)");
+    expect(paper).toHaveStyle({ height: "100%" });
+    expect(screen.getByTestId("desk-dock-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("nifty-main-row").className).toBe(before);
     expect(main.className).toContain("flex-1");
     expect(main.className).toContain("min-h-0");
@@ -224,6 +227,7 @@ describe("Index Report layout bugs — measured contracts", () => {
     await mountShell();
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
     const body = await screen.findByTestId("desk-dock-body-strips");
+    expect(screen.getByTestId("panel-modal-body")).toContainElement(body);
     const panel = await within(body).findByTestId("nifty-report-strips");
     expect(panel).toBeInTheDocument();
     expect(within(body).getByTestId("nifty-live-tape-disclosure")).toBeInTheDocument();
@@ -237,28 +241,92 @@ describe("Index Report layout bugs — measured contracts", () => {
     expectReachableDeskContent(panel, content, main);
 
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
-    await screen.findByTestId("desk-dock-drawer");
+    await screen.findByTestId("panel-modal");
     expectReachableDeskContent(panel, content, main);
   });
 });
 
-describe("desk dock overlay content", () => {
-  test("every tab body is mounted with its content when active", () => {
-    const tabs: DeskDockTab[] = [
-      {
-        key: "flow",
-        label: "DELTA",
-        summary: <span>balanced</span>,
-        content: <div data-testid="flow-panel">flow</div>,
-      },
-    ];
+const drawerTabs = (): DeskDockTab[] => [
+  {
+    key: "flow",
+    label: "Delta",
+    summary: <span>balanced</span>,
+    content: <div data-testid="flow-panel">flow</div>,
+  },
+  {
+    key: "market",
+    label: "IV skew",
+    summary: <span>30 strikes</span>,
+    content: <div data-testid="iv-panel">iv</div>,
+  },
+];
+
+describe("desk dock right-edge drawer", () => {
+  function mount(active: DeskDockTab["key"] | null, onActiveChange = vi.fn()) {
     render(() => (
       <UIProvider>
-        <DeskDock tabs={tabs} active="flow" onActiveChange={() => {}} />
+        <DeskDock tabs={drawerTabs()} active={active} onActiveChange={onActiveChange} />
       </UIProvider>
     ));
-    const body = screen.getByTestId("desk-dock-body-flow");
-    expect(within(body).getByTestId("flow-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("desk-dock-backdrop")).toBeInTheDocument();
+    return onActiveChange;
+  }
+
+  test("every active tab body is mounted inside the drawer's panel-modal body", () => {
+    mount("market");
+    const modal = screen.getByTestId("panel-modal");
+    expect(modal).toHaveAttribute("data-variant", "drawer");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("2 · IV skew");
+    const body = screen.getByTestId("panel-modal-body");
+    expect(within(body).getByTestId("desk-dock-body-market")).toBeInTheDocument();
+    expect(within(body).getByTestId("iv-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("desk-dock")).toHaveAttribute("data-dock-open", "true");
+    expect(screen.getByTestId("desk-dock-market")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("the drawer body has no tab buttons: the bottom bar is the only switcher", () => {
+    mount("flow");
+    const drawer = screen.getByTestId("desk-dock-drawer");
+    expect(drawer.querySelectorAll("button").length).toBe(0);
+    expect(drawer.querySelector("[data-testid^='desk-dock-drawer-tab-']")).toBeNull();
+    expect(within(drawer).getByTestId("desk-dock-body-flow")).toHaveTextContent("flow");
+  });
+
+  test("the bottom bar switches the drawer content and the active tab closes it", () => {
+    const [active, setActive] = createSignal<DeskDockTab["key"] | null>("flow");
+    render(() => (
+      <UIProvider>
+        <DeskDock tabs={drawerTabs()} active={active()} onActiveChange={setActive} />
+      </UIProvider>
+    ));
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBe("market");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("2 · IV skew");
+    expect(within(screen.getByTestId("panel-modal-body")).getByTestId("iv-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("flow-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("desk-dock-market")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBeNull();
+    expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+  });
+
+  test("Escape and backdrop dismissal belong to the Modal", () => {
+    const onActiveChange = mount("flow");
+    fireEvent.keyDown(screen.getByTestId("panel-modal-title"), { key: "Escape" });
+    expect(onActiveChange).toHaveBeenCalledWith(null);
+    onActiveChange.mockClear();
+    fireEvent.click(screen.getByTestId("panel-modal"));
+    expect(onActiveChange).toHaveBeenCalledWith(null);
+    expect(screen.getByTestId("panel-modal-close")).toBeInTheDocument();
+  });
+
+  test("Alt+1..N still toggles every dock key from the bar", () => {
+    const onActiveChange = mount(null);
+    for (let i = 1; i <= drawerTabs().length; i++) {
+      onActiveChange.mockClear();
+      fireEvent.keyDown(window, { key: String(i), altKey: true });
+      expect(onActiveChange, `ALT+${i}`).toHaveBeenCalledWith(drawerTabs()[i - 1].key);
+    }
   });
 });

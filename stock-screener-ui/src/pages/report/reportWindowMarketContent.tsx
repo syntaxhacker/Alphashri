@@ -285,6 +285,7 @@ export function ReportAnalyticsWindow(
                   strikes={report()?.strikes}
                   spot={report()?.spot ?? null}
                   ivSurface={report()?.iv_surface}
+                  premiumEdge={report()?.premium_edge}
                 />
               </Match>
             </Switch>

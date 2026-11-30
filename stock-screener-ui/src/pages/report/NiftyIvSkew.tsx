@@ -8,7 +8,11 @@ import type {
   MiniMarker,
   MiniSeries,
 } from "@/components/common/charts/MiniLineChart";
-import type { NiftyIvSurface, NiftyStrike } from "@/types/niftyReport";
+import type {
+  NiftyIvSurface,
+  NiftyPremiumEdge,
+  NiftyStrike,
+} from "@/types/niftyReport";
 import {
   IV_DELTA_BAND,
   IV_DELTA_TARGET,
@@ -277,6 +281,69 @@ export function formatVolPts(v: number | null | undefined): string {
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)} vp`;
 }
 
+/**
+ * One dense read of the Black-76 fair-value block: fair straddle at HV30 vs
+ * the traded straddle, the ATM legs' richness and the put-call-parity basis.
+ * A null/absent block — or a block whose three anchor fields are all null —
+ * returns null so the caller renders no line at all.
+ */
+export function premiumEdgeFairLine(
+  edge: NiftyPremiumEdge | null | undefined,
+): string | null {
+  if (!edge) return null;
+  const hv30 = numOrNull(edge.vol?.hv30);
+  const fair = numOrNull(edge.atm?.straddle_fair);
+  const mkt = numOrNull(edge.atm?.straddle_mkt);
+  const basis = numOrNull(edge.forward?.basis_pts);
+  if (hv30 === null && fair === null && basis === null) return null;
+
+  const signedPct = (v: number): string =>
+    `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+  const segments: string[] = [];
+  if (hv30 !== null) segments.push(`FAIR@HV30 ${hv30.toFixed(1)}`);
+  if (fair !== null && mkt !== null) {
+    const rich = numOrNull(edge.atm?.straddle_rich_pct);
+    segments.push(
+      `straddle mkt ${formatNumberIN(Math.round(mkt))} vs fair ${formatNumberIN(
+        Math.round(fair),
+      )}${rich !== null ? ` (${signedPct(rich)})` : ""}`,
+    );
+  }
+  const atmParts: string[] = [];
+  const ceRich = numOrNull(edge.atm?.ce_rich_pct);
+  const peRich = numOrNull(edge.atm?.pe_rich_pct);
+  if (ceRich !== null) atmParts.push(`call ${signedPct(ceRich)}`);
+  if (peRich !== null) atmParts.push(`put ${signedPct(peRich)}`);
+  if (atmParts.length) segments.push(`ATM ${atmParts.join(" / ")}`);
+  if (basis !== null) segments.push(`F−S ${basis > 0 ? "+" : ""}${basis.toFixed(1)}`);
+  // A stale block is the last live snapshot (15:29), not the official close.
+  // The time is taken verbatim from `as_of` (HH:MM at slice 11:16) so the
+  // reader knows exactly which tick the fair values belong to.
+  if (edge.stale === true) {
+    const time = typeof edge.as_of === "string" ? edge.as_of.slice(11, 16) : "";
+    segments.push(time ? `stale ${time}` : "stale");
+  }
+  return segments.length ? segments.join(" · ") : null;
+}
+
+/**
+ * Why a rich-premium read can be a trap: spot has moved beyond a wall, so the
+ * edge is a trend, not a fade. The two known conflicts name the wall; an
+ * unrecognised value still warns without inventing a level.
+ */
+export function premiumEdgeConflictExplanation(
+  edge: NiftyPremiumEdge | null | undefined,
+): string | null {
+  if (edge?.trend_conflict !== true) return null;
+  if (edge.conflict === "spot_above_call_wall") {
+    return "Rich premium, but spot is above the call wall — the edge is not a fade.";
+  }
+  if (edge.conflict === "spot_below_put_wall") {
+    return "Rich premium, but spot is below the put wall — the edge is not a fade.";
+  }
+  return "Rich premium, but spot is outside the wall band — the edge is not a fade.";
+}
+
 /** Colour the risk reversal by which wing is richer (leg hue, not P&L). */
 export function ivSkewTone(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v) || v === 0) {
@@ -372,12 +439,25 @@ interface NiftyIvSkewProps {
   spot?: number | null;
   /** Backend-computed IV surface — preferred over re-deriving from strikes. */
   ivSurface?: NiftyIvSurface | null;
+  /** Fair premium at HV30 — absent/partial payloads hide the dense read. */
+  premiumEdge?: NiftyPremiumEdge | null;
 }
 
 export function NiftyIvSkew(props: NiftyIvSkewProps) {
   const strikes = () => props.strikes;
   const spot = () => props.spot ?? null;
   const surface = () => props.ivSurface ?? null;
+  const fairLine = createMemo(() => premiumEdgeFairLine(props.premiumEdge));
+  const fairTitle = createMemo(() => {
+    const base =
+      "Fair value is Black-76 on the put-call parity forward at 30-session realised vol (HV30); it is a vol assumption, not a target price.";
+    const staleNote =
+      props.premiumEdge?.stale === true
+        ? "Stale: these are the last live fair values at the time shown, not the official close."
+        : "";
+    const why = premiumEdgeConflictExplanation(props.premiumEdge) ?? "";
+    return [base, staleNote, why].filter(Boolean).join(" ");
+  });
   const rows = createMemo(() => (Array.isArray(strikes()) ? strikes()! : []));
   const points = createMemo(() => {
     const backend = buildIvSkewPointsFromSurface(surface());
@@ -413,6 +493,32 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
       }}
     >
       <div class="flex flex-col gap-[4px] w-full min-w-0">
+        <Show when={fairLine()}>
+          <div class="flex items-center gap-[4px] min-w-0">
+            <Text
+              data-testid="nifty-iv-skew-fair"
+              size="xs"
+              span
+              title={fairTitle()}
+              className="min-w-0 flex-1 overflow-hidden truncate whitespace-nowrap"
+              style={{ color: palette.TEXT_MUTED }}
+            >
+              {fairLine()}
+            </Text>
+            <Show when={props.premiumEdge?.trend_conflict === true}>
+              <Text
+                data-testid="nifty-iv-skew-conflict"
+                size="xs"
+                span
+                title={premiumEdgeConflictExplanation(props.premiumEdge) ?? undefined}
+                className="shrink-0 whitespace-nowrap"
+                style={{ color: palette.WARNING }}
+              >
+                · TREND CONFLICT
+              </Text>
+            </Show>
+          </div>
+        </Show>
         <div
           class="grid grid-cols-[repeat(4,minmax(0,1fr))] gap-[4px] w-full min-w-0"
         >

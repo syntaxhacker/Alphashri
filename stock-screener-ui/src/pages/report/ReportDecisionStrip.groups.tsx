@@ -173,7 +173,7 @@ function PriceGroup(props: { view: DecisionView; popover?: boolean }): JSX.Eleme
         value={
           view.regime()?.verdict ? resolveRegimeLabel(view.regime()!.verdict, view.regime()) : "—"
         }
-        hint={regimeDetail(view.regime())}
+        hint={regimeDetail(view.regime(), view.report()?.premium_edge)}
         accent={regimeAccent(view.regime()?.verdict)}
         title="Volatility regime: sell premium in a range (realised < implied), buy premium in expansion (realised > implied)."
       />
