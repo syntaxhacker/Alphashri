@@ -1800,8 +1800,11 @@ describe("normalizeReport premium_edge (Black-76 fair value, null-safe)", () => 
 });
 
 describe("normalizeReport premium_edge close/conflict fields", () => {
-  const edgeOf = (premium_edge: Record<string, unknown>) =>
-    normalizeReport({ ...snakeReport, premium_edge }).premium_edge;
+  const edgeOf = (premium_edge: Record<string, unknown>) => {
+    const edge = normalizeReport({ ...snakeReport, premium_edge }).premium_edge;
+    if (!edge) throw new Error("premium_edge did not normalize");
+    return edge;
+  };
 
   test("parses the last-live close and conflict fields", () => {
     const edge = edgeOf({
