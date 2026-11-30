@@ -879,6 +879,18 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     return { first: shown(FIRST, firstGap, true), last: shown(LAST, lastGap, false), firstGap, lastGap };
   }
 
+  function expectCaptionBottomLeft(): HTMLElement {
+    const boundary = screen.getByTestId("nifty-chart-last-data-boundary");
+    const caption = boundary.querySelector("span:not([data-testid])") as HTMLElement | null;
+    expect(caption).toBeTruthy();
+    expect(caption!.style.top).toBe("");
+    expect(caption!.style.right).toBe("");
+    expect(caption!.style.bottom).toBe("50px");
+    expect(caption!.style.left).toBe(`${MOBILE_LEFT_PAD_PX}px`);
+    expect(caption!.style.textAlign).toBe("left");
+    return boundary;
+  }
+
   async function measure(width: number, mobile: boolean) {
     panelMocks.mobile = mobile;
     const model = engine(width, width > 600 ? 18 : 27);
@@ -901,6 +913,9 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     expect(
       (screen.getByTestId("nifty-chart-wrap") as HTMLElement).style.paddingLeft,
     ).toBe("");
+    // The near-line title owns the top-right gutter at 1600: the caption must
+    // sit bottom-left instead (it used to overlap "NEAR CW 25,900").
+    expectCaptionBottomLeft();
   });
 
   test("390 monitor reserves a full HH:MM gutter plus a 12px plot inset", async () => {
@@ -923,9 +938,9 @@ describe("NiftyChartPanel — full HH:MM edge ticks", () => {
     expect(firstTick.style.left).toBe(
       `${MOBILE_LEFT_PAD_PX + MOBILE_LEFT_TIME_GUTTER_PX - 18}px`,
     );
-    // The LAST DATA caption must not inherit the cutoff rule's shift: that
-    // pushed the first three glyphs off the 390px plot ("AS" fragment).
-    const boundary = screen.getByTestId("nifty-chart-last-data-boundary");
+    // The LAST DATA caption shares the bottom-left slot at 390 too: the cutoff
+    // rule's shift must not push its first glyphs off the plot ("AS" fragment).
+    const boundary = expectCaptionBottomLeft();
     expect(boundary.style.transform).toBe("");
     expect(
       (screen.getByTestId("nifty-chart-cutoff-line") as HTMLElement).style.right,
