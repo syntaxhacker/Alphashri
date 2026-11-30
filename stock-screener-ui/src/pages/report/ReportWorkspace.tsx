@@ -434,6 +434,7 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
                 strikes={store.data.report()?.strikes}
                 spot={store.data.report()?.spot}
                 ivSurface={store.data.report()?.iv_surface}
+                premiumEdge={store.data.report()?.premium_edge}
               />
             </Suspense>
           );
@@ -736,6 +737,7 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
                       strikes={current().strikes}
                       spot={current().spot}
                       ivSurface={current().iv_surface}
+                      premiumEdge={current().premium_edge}
                     />
                   </Suspense>
                   <ActionIcon

@@ -2,10 +2,10 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test } from "vitest";
 import type { JSX } from "solid-js";
-import { render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import * as palette from "@/ui/palette";
-import type { NiftyStrike } from "@/types/niftyReport";
+import type { NiftyPremiumEdge, NiftyStrike } from "@/types/niftyReport";
 import {
   IV_DASH,
   IV_MAX_PCT,
@@ -301,5 +301,213 @@ describe("NiftyIvSkew render", () => {
     <NiftyIvSkew />);
     expect(screen.getByTestId("nifty-iv-skew-panel")).toBeInTheDocument();
     expect(screen.getByText("No IV in this expiry")).toBeInTheDocument();
+  });
+});
+
+describe("NiftyIvSkew fair-value line", () => {
+  function edge(overrides: Partial<NiftyPremiumEdge> = {}): NiftyPremiumEdge {
+    const base: NiftyPremiumEdge = {
+      as_of: "2026-11-30T12:00:00+05:30",
+      expiry: "2026-11-26",
+      dte: 3,
+      forward: { value: 25880.5, basis_pts: 9.2, basis_pct: 0.04, strikes_used: 12 },
+      vol: {
+        atm_iv: 16.4,
+        hv30: 16.9,
+        iv_hv: 0.97,
+        expected_move_pts: 312.5,
+        expected_move_pct: 1.21,
+        source: "rv_cone_30",
+        degraded: false,
+      },
+      atm: {
+        strike: 25900,
+        ce_ltp: 105.4,
+        pe_ltp: 98.2,
+        ce_fair: 92.1,
+        pe_fair: 90.5,
+        ce_rich_pct: 18,
+        pe_rich_pct: 18,
+        straddle_mkt: 219,
+        straddle_fair: 183,
+        straddle_rich_pct: 20,
+      },
+      warnings: [],
+    };
+    return { ...base, ...overrides };
+  }
+
+  test("renders one dense FAIR@HV30 line above the four stats", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={edge()} />);
+    const fair = screen.getByTestId("nifty-iv-skew-fair");
+    expect(fair.textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2",
+    );
+    expect(fair.getAttribute("title")).toBe(
+      "Fair value is Black-76 on the put-call parity forward at 30-session realised vol (HV30); it is a vol assumption, not a target price.",
+    );
+    const stats = screen.getByTestId("nifty-iv-skew-atm");
+    expect(stats.compareDocumentPosition(fair) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(screen.getByTestId("nifty-iv-skew-rr")).toHaveTextContent("-4.0 vp");
+    expect(screen.getByTestId("nifty-iv-skew-put")).toHaveTextContent("20.5%");
+    expect(screen.getByTestId("nifty-iv-skew-call")).toHaveTextContent("16.5%");
+  });
+
+  test("renders nothing when the prop is absent or null", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} />);
+    expect(screen.queryByTestId("nifty-iv-skew-fair")).not.toBeInTheDocument();
+    cleanup();
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={null} />);
+    expect(screen.queryByTestId("nifty-iv-skew-fair")).not.toBeInTheDocument();
+  });
+
+  test("renders nothing when all three anchor values are null", () => {
+    const blank = edge({
+      vol: { ...edge().vol, hv30: null },
+      atm: { ...edge().atm, straddle_fair: null },
+      forward: { ...edge().forward, basis_pts: null },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={blank} />);
+    expect(screen.queryByTestId("nifty-iv-skew-fair")).not.toBeInTheDocument();
+    expect(screen.getByTestId("nifty-iv-skew-atm")).toHaveTextContent("18.5%");
+  });
+
+  test("omits segments whose data is missing and signs a negative basis", () => {
+    const partial = edge({
+      atm: { ...edge().atm, straddle_mkt: null, ce_rich_pct: null },
+      forward: { ...edge().forward, basis_pts: -9.2 },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={partial} />);
+    const fair = screen.getByTestId("nifty-iv-skew-fair");
+    expect(fair.textContent).toBe("FAIR@HV30 16.9 · ATM put +18% · F−S -9.2");
+    expect(fair.textContent).not.toContain("straddle");
+    expect(fair.textContent).not.toContain("call");
+  });
+
+  test("no conflict flag renders without trend_conflict", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={edge()} />);
+    expect(screen.queryByTestId("nifty-iv-skew-conflict")).not.toBeInTheDocument();
+  });
+
+  test("stale appends the as_of HH:MM to the existing fair segments", () => {
+    const stale = edge({ stale: true, as_of: "2026-11-30T15:29:00+05:30" });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={stale} />);
+    expect(screen.getByTestId("nifty-iv-skew-fair").textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2 · stale 15:29",
+    );
+    expect(screen.getByTestId("nifty-iv-skew-fair").getAttribute("title")).toContain(
+      "not the official close",
+    );
+    expect(screen.queryByTestId("nifty-iv-skew-conflict")).not.toBeInTheDocument();
+  });
+
+  test("trend_conflict adds a warning-coloured TREND CONFLICT segment beside fair", () => {
+    const conflicting = edge({
+      trend_conflict: true,
+      conflict: "spot_above_call_wall",
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={conflicting} />);
+    const flag = screen.getByTestId("nifty-iv-skew-conflict");
+    expect(flag).toHaveTextContent("· TREND CONFLICT");
+    expect(flag.getAttribute("style")?.toLowerCase()).toContain(
+      palette.WARNING.toLowerCase(),
+    );
+    expect(flag.getAttribute("title")).toBe(
+      "Rich premium, but spot is above the call wall — the edge is not a fade.",
+    );
+    expect(screen.getByTestId("nifty-iv-skew-fair").getAttribute("title")).toContain(
+      "the edge is not a fade",
+    );
+    // The fair segments stay untouched — conflict is its own visible node.
+    expect(screen.getByTestId("nifty-iv-skew-fair").textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2",
+    );
+  });
+
+  test("a below-put-wall conflict names the put wall", () => {
+    const conflicting = edge({
+      trend_conflict: true,
+      conflict: "spot_below_put_wall",
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={conflicting} />);
+    expect(screen.getByTestId("nifty-iv-skew-conflict").getAttribute("title")).toBe(
+      "Rich premium, but spot is below the put wall — the edge is not a fade.",
+    );
+  });
+
+  test("stale and conflict show together on one dense line", () => {
+    const both = edge({
+      stale: true,
+      as_of: "2026-11-30T15:29:00+05:30",
+      trend_conflict: true,
+      conflict: "spot_above_call_wall",
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={both} />);
+    expect(screen.getByTestId("nifty-iv-skew-fair").textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2 · stale 15:29",
+    );
+    expect(screen.getByTestId("nifty-iv-skew-conflict")).toHaveTextContent(
+      "· TREND CONFLICT",
+    );
+  });
+
+  test("all widths wrap the full fair line so the stale tail is never clipped", () => {
+    const both = edge({
+      stale: true,
+      as_of: "2026-11-30T15:29:00+05:30",
+      trend_conflict: true,
+      conflict: "spot_above_call_wall",
+      forward: { value: 25880.5, basis_pts: 72.8, basis_pct: 0.28, strikes_used: 12 },
+    });
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={both} />);
+    const fair = screen.getByTestId("nifty-iv-skew-fair");
+    const classes = fair.className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["min-w-0", "flex-1", "whitespace-normal", "break-words"]),
+    );
+    expect(classes.some((c) => c.includes("truncate"))).toBe(false);
+    expect(classes.some((c) => c.includes("whitespace-nowrap"))).toBe(false);
+    expect(classes.some((c) => c.includes("overflow-hidden"))).toBe(false);
+    expect(fair.parentElement?.className.split(/\s+/)).toContain("flex-wrap");
+    expect(fair.textContent).toBe(
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +72.8 · stale 15:29",
+    );
+    expect(screen.getByTestId("nifty-iv-skew-conflict")).toHaveTextContent(
+      "· TREND CONFLICT",
+    );
+  });
+});
+
+describe("NiftyIvSkew narrow read/coverage wrapping", () => {
+  test("legend read and coverage wrap below 600px but stay truncated at 1600", () => {
+    r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} />);
+    const read = screen.getByTestId("nifty-iv-skew-read");
+    const readClasses = read.className.split(/\s+/);
+    expect(readClasses).toContain("whitespace-normal");
+    expect(readClasses).toContain("max-[600px]:w-full");
+    expect(readClasses).toContain("max-[600px]:break-words");
+    expect(readClasses).not.toContain("truncate");
+    expect(readClasses).not.toContain("whitespace-nowrap");
+    expect(readClasses).not.toContain("overflow-hidden");
+    expect(readClasses).toContain("min-[601px]:flex-1");
+    expect(readClasses).toContain("min-[601px]:truncate");
+    expect(readClasses).toContain("min-[601px]:whitespace-nowrap");
+
+    const coverage = screen.getByTestId("nifty-iv-skew-coverage");
+    const coverageClasses = coverage.className.split(/\s+/);
+    expect(coverageClasses).toContain("whitespace-normal");
+    expect(coverageClasses).toContain("break-words");
+    expect(coverageClasses).not.toContain("truncate");
+    expect(coverageClasses).not.toContain("whitespace-nowrap");
+    expect(coverageClasses).not.toContain("overflow-hidden");
+    expect(coverageClasses).toContain("min-[601px]:truncate");
+    expect(coverageClasses).toContain("min-[601px]:whitespace-nowrap");
+    expect(coverageClasses).toContain("min-[601px]:overflow-hidden");
+
+    // Text unchanged — only the wrapping contract differs at the breakpoint.
+    expect(read.textContent).toBe(
+      "25Δ puts 4.0 vp over calls — downside hedging is bid",
+    );
+    expect(coverage.textContent).toContain("gaps = unquoted greeks");
   });
 });

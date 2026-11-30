@@ -10,6 +10,7 @@ import { REPORT_FONT } from "./reportTokens";
 import type {
   NiftyControlBlock,
   NiftyControlVerdict,
+  NiftyPremiumEdge,
   NiftyRegimeBlock,
   NiftyRegimeVerdict,
   NiftyReport,
@@ -137,15 +138,28 @@ export function resolveRegimeLabel(
   return REGIME_LABELS[verdict] ?? VERDICT_DASH;
 }
 
+/** fmtVerdictNum with an explicit + on positives — the premium-edge line
+ *  compares a fair value against the market and needs the direction shown. */
+function signedVerdictNum(value: number | null | undefined, digits: number): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return VERDICT_DASH;
+  }
+  return `${value > 0 ? "+" : ""}${fmtVerdictNum(value, digits)}`;
+}
+
 /**
  * One definition of the regime detail line, shared by the verdict strip and
  * the decision strip so the same numbers never read two different ways.
  *
  * Includes the vol vote (`RV x / IV y`) and the straddle's move from the open
  * (`Δ ±n pts`) — the percent alone did not say whether the dollar/point
- * premium had expanded or bled.
+ * premium had expanded or bled. The optional premium-edge segments ride after
+ * those so a payload without the block keeps its exact previous text.
  */
-export function regimeDetail(regime: NiftyRegimeBlock | null | undefined): string {
+export function regimeDetail(
+  regime: NiftyRegimeBlock | null | undefined,
+  edge?: NiftyPremiumEdge | null,
+): string {
   const parts = [
     `${fmtVerdictNum(regime?.range_pts)} vs ~${fmtVerdictNum(
       regime?.range_baseline_pts,
@@ -175,7 +189,42 @@ export function regimeDetail(regime: NiftyRegimeBlock | null | undefined): strin
       delta === null ? "" : ` (Δ ${fmtVerdictChange(delta)} pts)`
     }`,
   );
-  return `${parts.join(" · ")}${regime?.warmup ? " · warm-up" : ""}`;
+  if (edge) {
+    const hv30 = edge.vol?.hv30;
+    if (typeof hv30 === "number" && Number.isFinite(hv30)) {
+      parts.push(`HV30 ${fmtVerdictNum(hv30, 2)}`);
+      const ivHv = edge.vol?.iv_hv;
+      if (typeof ivHv === "number" && Number.isFinite(ivHv)) {
+        parts.push(`IV/HV ${fmtVerdictNum(ivHv, 2)}`);
+      }
+    }
+    const fair = edge.atm?.straddle_fair;
+    const mkt = edge.atm?.straddle_mkt;
+    if (
+      typeof fair === "number" &&
+      Number.isFinite(fair) &&
+      typeof mkt === "number" &&
+      Number.isFinite(mkt)
+    ) {
+      parts.push(
+        `fair@HV30 ${fmtVerdictNum(fair, 0)} vs ${fmtVerdictNum(mkt, 0)} (${signedVerdictNum(
+          edge.atm?.straddle_rich_pct,
+          1,
+        )}%)`,
+      );
+    }
+    const basisPts = edge.forward?.basis_pts;
+    if (typeof basisPts === "number" && Number.isFinite(basisPts)) {
+      parts.push(`F−S ${signedVerdictNum(basisPts, 1)} pts`);
+    }
+  }
+  // Status flags ride after the numbers and before `warm-up`, so a payload
+  // without the close/conflict fields keeps its exact previous text.
+  const flags: string[] = [];
+  if (edge?.stale === true) flags.push("stale close");
+  if (edge?.trend_conflict === true) flags.push("trend conflict");
+  if (regime?.warmup) flags.push("warm-up");
+  return `${parts.join(" · ")}${flags.length ? ` · ${flags.join(" · ")}` : ""}`;
 }
 
 const STRENGTH_LABELS: Record<NiftyStrengthVerdict, string> = {
@@ -377,7 +426,7 @@ export function NiftyVerdictStrip(props: NiftyVerdictStripProps) {
 
   const regimePrimary = () =>
     regime()?.verdict ? resolveRegimeLabel(regime()!.verdict, regime()) : VERDICT_DASH;
-  const regimeSecondary = () => regimeDetail(regime());
+  const regimeSecondary = () => regimeDetail(regime(), report().premium_edge);
 
   const vixPrimary = () => `VIX ${fmtVerdictNum(vix()?.ltp, 2)} (${fmtVerdictChange(
     vix()?.change_pct,

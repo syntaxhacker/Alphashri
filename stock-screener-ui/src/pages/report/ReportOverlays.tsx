@@ -347,6 +347,7 @@ export function ReportOverlays() {
                 strikes={current().strikes}
                 spot={current().spot}
                 ivSurface={current().iv_surface}
+                premiumEdge={current().premium_edge}
               />
             )}
           </Show>
