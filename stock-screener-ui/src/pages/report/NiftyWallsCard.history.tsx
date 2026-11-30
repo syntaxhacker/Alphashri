@@ -100,7 +100,7 @@ export function MiniHistory(props: { walls: WallsPayload }) {
             "letter-spacing": REPORT_LETTER_SPACING.wide,
           }}
         >
-          TRACKED WALL {fmtNum(props.walls.call_wall.strike)} · LAST {props.walls.window_min}m
+          TRACKED CW {fmtNum(props.walls.call_wall.strike)} · TRACKED PW {fmtNum(props.walls.put_wall.strike)} · LAST {props.walls.window_min}m
         </Text>
         <Text size="xs" span style={{ color: palette.TEXT_MUTED }}>
           {first()?.t?.slice(11, 16)} → {last()?.t?.slice(11, 16)}

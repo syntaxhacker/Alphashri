@@ -270,6 +270,40 @@ describe("NiftyChartPanel", () => {
     expect(labels).toContain("MP 25,650");
     expect(labels).not.toContain("CW 25,000");
   });
+
+  test("wallsSource labels max OI as CW/PW and the backend nearest as NEAR CW/NEAR PW", () => {
+    r(() => (
+      <NiftyChartPanel
+        report={mockReport({ candles: candles3() })}
+        wallsSource={{
+          spot: 25750.5,
+          max_pain: 25600,
+          calls: [
+            { strike: 25800, oi: 5000 },
+            { strike: 25900, oi: 4000 },
+          ],
+          puts: [
+            { strike: 25600, oi: 6000 },
+            { strike: 25500, oi: 4500 },
+          ],
+          nearest_call: { strike: 25750, oi: 1000 },
+          nearest_put: { strike: 25550, oi: 1000 },
+          call_wall: { strike: 27000, oi: 9000 },
+          put_wall: { strike: 25000, oi: 8000 },
+        } as never}
+        mode="live"
+        view="chart"
+      />
+    ));
+    const labels = screen.getByTestId("tradingview-chart").getAttribute("data-markline-labels") ?? "";
+    expect(labels).toContain("CW 25,800");
+    expect(labels).toContain("NEAR CW 25,750");
+    expect(labels).toContain("PW 25,600 · MP 25,600");
+    expect(labels).toContain("NEAR PW 25,550");
+    expect(labels).not.toContain("CW 27,000");
+    expect(labels).not.toContain("PW 25,000");
+    expect(labels).not.toContain("CW 25,900");
+  });
 });
 
 /** Minimal GEX block; levels are filled per test. */

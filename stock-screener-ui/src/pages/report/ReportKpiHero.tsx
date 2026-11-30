@@ -3,6 +3,8 @@ import * as palette from "@/ui/palette";
 import { Box, Text } from "@/ui";
 import { formatNumberIN, formatTimeOnly } from "@/utils/ui-helpers";
 import type { NiftyReport } from "@/types/niftyReport";
+import type { WallsPayload } from "@/api/reportNifty";
+import { maxOiStrike } from "./NiftyWallsCard.stats";
 import { formatReportNum } from "./reportFormat";
 import { gexFlipAtSpot } from "./niftyGex";
 import { resolveRegimeLabel } from "./NiftyVerdictStrip";
@@ -13,6 +15,9 @@ export type KpiTokenKey = "flip" | "walls";
 
 export interface ReportKpiHeroProps {
   report: NiftyReport | null;
+  /** Wall-state payload (`store.walls.data()`). When absent the context
+   *  lookup is used, then the report's own board as a last resort. */
+  walls?: WallsPayload | null;
   /** The verdict chip + action levels + single percentage, rendered once. */
   decisionSlot?: JSX.Element;
   /** Compact ALL STATS affordance; it owns its own positioned detail surface. */
@@ -66,6 +71,16 @@ export function sharedReportSpotSource(): SpotSource | null {
   try {
     const report = useNiftyReport().data.report();
     return report ? reportSpotSource(report) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same wall-state snapshot the card and chart read. Standalone heroes
+ *  outside <ReportProvider> keep their own payload instead of throwing. */
+export function sharedWallsSource(): WallsPayload | null {
+  try {
+    return useNiftyReport().walls?.data?.() ?? null;
   } catch {
     return null;
   }
@@ -218,11 +233,10 @@ export function ReportKpiHero(props: ReportKpiHeroProps): JSX.Element {
   };
 
   const walls = (): string => {
+    const state = props.walls ?? sharedWallsSource();
     const current = props.report;
-    if (!current) return DASH;
-    const board = current.wallsNear ?? current.walls;
-    const call = board?.calls?.[0]?.strike;
-    const put = board?.puts?.[0]?.strike;
+    const call = maxOiStrike(state?.calls) ?? current?.walls?.calls?.[0]?.strike;
+    const put = maxOiStrike(state?.puts) ?? current?.walls?.puts?.[0]?.strike;
     if (call == null && put == null) return DASH;
     const fmt = (value: number | null | undefined) =>
       value != null && Number.isFinite(value) ? formatNumberIN(Math.round(value)) : DASH;
@@ -263,7 +277,7 @@ export function ReportKpiHero(props: ReportKpiHeroProps): JSX.Element {
       ink: () => palette.TERM_CE,
       open: "walls",
       narrowHide: true,
-      title: "Heaviest call / put OI strikes. Opens the walls panel.",
+      title: "Max-OI call / put strikes (calls[0] / puts[0] of the wall-state payload). Opens the walls panel.",
     },
   ];
 

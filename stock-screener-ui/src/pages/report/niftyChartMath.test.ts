@@ -213,21 +213,24 @@ function wallStateFixture(overrides: Partial<WallsSource> = {}): WallsSource {
 }
 
 describe("buildMarkLines with the wall-state payload (single source)", () => {
-  test("10:18 replay: nearest CW/PW, MP merged onto PW, in-scale PP only", () => {
+  test("10:18 replay: CW = max OI, NEAR CW = nearest, MP merged onto PW, PP only", () => {
     const out = labels(replayReport(), wallStateFixture());
-    expect(out).toHaveLength(3);
+    expect(out).toHaveLength(4);
     expect([...out].sort()).toEqual(
-      ["CW 25,900", "PW 25,800 · MP 25,800", "PP 25,694"].sort(),
+      [
+        "CW 26,000",
+        "NEAR CW 25,900",
+        "PW 25,800 · MP 25,800",
+        "PP 25,694",
+      ].sort(),
     );
   });
 
-  test("tracked walls, secondary strikes, near walls and far pivots are omitted", () => {
+  test("tracked walls, secondary strikes and far pivots are omitted", () => {
     const out = labels(replayReport(), wallStateFixture());
     for (const label of [
-      "CW 26,000",
       "CW 27,000",
       "PW 25,000",
-      "NEAR CW 26,100",
       "NEAR PW 25,550",
       "MP 25,700",
       "R1 26,037",
@@ -237,7 +240,8 @@ describe("buildMarkLines with the wall-state payload (single source)", () => {
     ]) {
       expect(out).not.toContain(label);
     }
-    // MP was merged, never drawn as a fourth standalone gutter line.
+    // The backend nearest is a NEAR line, never a second CW; MP merged.
+    expect(out).toContain("NEAR CW 25,900");
     expect(out.some((l) => l.startsWith("MP "))).toBe(false);
   });
 
@@ -263,14 +267,15 @@ describe("buildMarkLines with the wall-state payload (single source)", () => {
     expect(out.some((l) => l.startsWith("S1 "))).toBe(false);
   });
 
-  test("nearest fields absent: derive one wall per side from the payload's own rows", () => {
+  test("nearest fields absent: derive NEAR levels from the payload's own rows", () => {
     const out = labels(
       replayReport(),
       wallStateFixture({ nearest_call: null, nearest_put: null }),
     );
-    expect(out).toContain("CW 25,900");
+    expect(out).toContain("CW 26,000");
+    expect(out).toContain("NEAR CW 25,900");
     expect(out).toContain("PW 25,800 · MP 25,800");
-    expect(out).not.toContain("CW 26,000");
+    expect(out).not.toContain("CW 25,900");
   });
 
   test("without a wall-state payload the fallback keeps the nearest per side only", () => {

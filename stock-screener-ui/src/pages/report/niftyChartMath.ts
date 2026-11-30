@@ -210,10 +210,37 @@ export function buildMarkLines(
     wallLevels.push(strike);
   };
 
+  const addNear = (strike: number, isCall: boolean) => {
+    lines.push({
+      yAxis: strike,
+      includeInScale: inScale(strike),
+      lineStyle: {
+        color: isCall ? palette.NEGATIVE : palette.POSITIVE,
+        type: "dotted",
+        width: 1,
+      },
+      label: {
+        position: "insideEndTop",
+        formatter: `NEAR ${isCall ? "CW" : "PW"} ${fmtMarkLevel(strike)}`,
+      },
+    });
+    used.push(strike);
+    wallLevels.push(strike);
+  };
+
   if (wallsSource) {
-    // The wall-state payload is the single source: one actionable wall per
-    // side. Tracked call_wall/put_wall, secondary strikes and `wallsNear` all
-    // stay in the walls card; drawing them here produced duplicate levels.
+    // One vocabulary across the report: CW/PW are the max-OI strikes
+    // (calls[0]/puts[0]); NEAR CW/NEAR PW are the backend's nearest picks and
+    // are drawn only when they differ. Tracked call_wall/put_wall and any
+    // secondary strikes stay in the walls card.
+    // The payload is ordered max-OI first: calls[0]/puts[0] are CW/PW.
+    const maxOi = (rows: WallsSource["calls"] | undefined) => {
+      if (!Array.isArray(rows)) return null;
+      for (const row of rows) {
+        if (row && validStrike(row.strike)) return row.strike;
+      }
+      return null;
+    };
     const nearestOf = (rows: WallsSource["calls"] | undefined, side: WallSide) => {
       if (!Array.isArray(rows)) return null;
       const finite = rows.filter((w) => w && validStrike(w.strike));
@@ -228,25 +255,29 @@ export function buildMarkLines(
       return best;
     };
 
-    const call = validStrike(wallsSource.nearest_call?.strike)
-      ? wallsSource.nearest_call.strike
-      : nearestOf(wallsSource.calls, "above");
+    const call = maxOi(wallsSource.calls);
     if (call !== null) {
       const noCallAbove = !wallsSource.calls?.some(
         (w) => w && validStrike(w.strike) && wallSide(w.strike, report.spot) === "above",
       );
       addWall(call, true, wallSide(call, report.spot) === "below" && noCallAbove);
     }
+    const nearCall = validStrike(wallsSource.nearest_call?.strike)
+      ? wallsSource.nearest_call.strike
+      : nearestOf(wallsSource.calls, "above");
+    if (nearCall !== null && nearCall !== call) addNear(nearCall, true);
 
-    const put = validStrike(wallsSource.nearest_put?.strike)
-      ? wallsSource.nearest_put.strike
-      : nearestOf(wallsSource.puts, "below");
+    const put = maxOi(wallsSource.puts);
     if (put !== null) {
       const noPutBelow = !wallsSource.puts?.some(
         (w) => w && validStrike(w.strike) && wallSide(w.strike, report.spot) === "below",
       );
       addWall(put, false, wallSide(put, report.spot) === "above" && noPutBelow);
     }
+    const nearPut = validStrike(wallsSource.nearest_put?.strike)
+      ? wallsSource.nearest_put.strike
+      : nearestOf(wallsSource.puts, "below");
+    if (nearPut !== null && nearPut !== put) addNear(nearPut, false);
 
     const mp = wallsSource.max_pain;
     if (validStrike(mp)) {
