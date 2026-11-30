@@ -159,7 +159,7 @@ export const Overview: Story = {
         <Paper
           p="lg"
           radius="md"
-          style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}`, "border-left": `3px solid ${palette.PRIMARY}` }}
+          style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}
         >
           <Stack gap="sm">
             <Text size="xs" c="primary" tt="uppercase" fw={500} className="font-mono">Design system · living reference</Text>

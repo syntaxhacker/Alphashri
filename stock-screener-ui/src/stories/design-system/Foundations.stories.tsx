@@ -23,97 +23,43 @@ export default meta;
 
 type Story = StoryObj;
 
-/** One composite specimen: a desk panel that uses the ramp, tones, spacing and focus token together. */
+/** One composite specimen: the ramp, tones, spacing and focus token inside the hero's single border. */
 const Specimen = () => (
-  <div
-    style={{
-      background: palette.BG,
-      padding: "16px",
-      "border-radius": "6px",
-      border: `1px solid ${palette.BORDER}`,
-    }}
-  >
-    <Flex gap="md" align="stretch" wrap="wrap">
-      <Box
-        style={{
-          flex: "1 1 320px",
-          "min-width": "0",
-          background: palette.SURFACE,
-          border: `1px solid ${palette.BORDER}`,
-          "border-radius": "6px",
-          padding: "12px",
-        }}
-      >
-        <Stack gap="sm">
-          <Flex gap="sm" align="center" justify="space-between" wrap="wrap">
-            <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">NIFTY 50 · 15m</Text>
-            <Badge size="xs" color="success">LIVE</Badge>
-          </Flex>
-          <Divider />
-          <Flex gap="md" justify="space-between" wrap="wrap">
-            <Stack gap="xs">
-              <Text size="xs" c="dimmed">Spot</Text>
-              <Text size="lg" fw={600} className="font-mono">24,318.40</Text>
-            </Stack>
-            <Stack gap="xs">
-              <Text size="xs" c="dimmed">Net change</Text>
-              <Text size="lg" fw={600} c="success" className="font-mono">+186.25 (0.77%)</Text>
-            </Stack>
-          </Flex>
-          <Box
-            style={{
-              background: palette.SURFACE_ALT,
-              border: `1px solid ${palette.BORDER}`,
-              "border-radius": "4px",
-              padding: sp("sm"),
-            }}
-          >
-            <Text size="xs" c="dimmed" className="font-mono">raised surface · hairline · 8px inset</Text>
-          </Box>
+  <Stack gap="md">
+    <Stack gap="sm" style={{ "max-width": "720px" }}>
+      <Flex gap="sm" align="center" justify="space-between" wrap="wrap">
+        <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">NIFTY 50 · 15m</Text>
+        <Badge size="xs" color="success">LIVE</Badge>
+      </Flex>
+      <Flex gap="md" justify="space-between" wrap="wrap">
+        <Stack gap="xs">
+          <Text size="xs" c="dimmed">Spot</Text>
+          <Text size="lg" fw={600} className="font-mono">24,318.40</Text>
         </Stack>
-      </Box>
-      <Box
-        style={{
-          flex: "0 1 240px",
-          "min-width": "0",
-          background: palette.SURFACE,
-          border: `1px solid ${palette.BORDER}`,
-          "border-radius": "6px",
-          padding: "12px",
-        }}
-      >
-        <Stack gap="sm">
-          <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Contrast & focus</Text>
-          <Flex gap="sm" wrap="wrap">
-            <Box
-              style={{
-                background: palette.SURFACE,
-                color: palette.TEXT,
-                border: `1px solid ${palette.BORDER}`,
-                padding: "6px 10px",
-                "border-radius": "4px",
-              }}
-            >
-              <Text size="sm" className="font-mono">Aa text</Text>
-            </Box>
-            <Box
-              style={{
-                background: palette.SURFACE_ALT,
-                color: palette.TEXT,
-                border: `1px solid ${palette.BORDER}`,
-                padding: "6px 10px",
-                "border-radius": "4px",
-              }}
-            >
-              <Text size="sm" className="font-mono">Aa raised</Text>
-            </Box>
-          </Flex>
-          <Button size="sm" variant="outline">Tab to focus</Button>
-          <Text size="xs" c="dimmed">Focus ring: PRIMARY · 2px · 1px offset. Never suppress it.</Text>
+        <Stack gap="xs">
+          <Text size="xs" c="dimmed">Net change</Text>
+          <Text size="lg" fw={600} c="success" className="font-mono">+186.25 (0.77%)</Text>
         </Stack>
+      </Flex>
+      <Box style={{ background: palette.SURFACE_ALT, "border-radius": "4px", padding: sp("sm") }}>
+        <Text size="xs" c="dimmed" className="font-mono">raised surface · 8px inset · one hairline owns the panel</Text>
       </Box>
-    </Flex>
-  </div>
+    </Stack>
+    <Divider />
+    <Stack gap="sm">
+      <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Contrast & focus</Text>
+      <Flex gap="sm" wrap="wrap">
+        <Box style={{ background: palette.BG, color: palette.TEXT, padding: "6px 10px", "border-radius": "4px" }}>
+          <Text size="sm" className="font-mono">Aa text</Text>
+        </Box>
+        <Box style={{ background: palette.SURFACE_ALT, color: palette.TEXT, padding: "6px 10px", "border-radius": "4px" }}>
+          <Text size="sm" className="font-mono">Aa raised</Text>
+        </Box>
+      </Flex>
+      <Button size="sm" variant="outline" style={{ "max-width": "240px" }}>Tab to focus</Button>
+      <Text size="xs" c="dimmed">Focus ring: PRIMARY · 2px · 1px offset. Never suppress it.</Text>
+    </Stack>
+  </Stack>
 );
 
 const TOKENS = [
