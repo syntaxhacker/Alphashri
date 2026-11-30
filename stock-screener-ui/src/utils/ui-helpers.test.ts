@@ -414,8 +414,19 @@ describe("getPnLTextColor", () => {
     expect(getPnLTextColor(-100)).toBe("error");
   });
 
-  test("returns green for zero", () => {
+  // Legacy one-argument callers still bucket zero with non-negative values.
+  test("returns green for zero in the legacy one-argument form", () => {
     expect(getPnLTextColor(0)).toBe("success");
+  });
+
+  test("treats zero as flat, not a gain, for P&L text and badges", () => {
+    expect(getPnLTextColor(0, { neutralZero: true })).toBe("neutral");
+    expect(getPnLTextColor(-0, { neutralZero: true })).toBe("neutral");
+  });
+
+  test("keeps positive and negative tones unchanged with flat-zero semantics", () => {
+    expect(getPnLTextColor(1240.5, { neutralZero: true })).toBe("success");
+    expect(getPnLTextColor(-318.25, { neutralZero: true })).toBe("error");
   });
 });
 

@@ -31,14 +31,22 @@ type Story = StoryObj;
 const Host = (props: { children: JSX.Element }) => (
   <Box
     bg="var(--color-fin-surface)"
-    style={{ position: "relative", height: "200px", border: "1px solid var(--color-fin-border)", "border-radius": "6px", "padding": "16px" }}
+    style={{
+      position: "relative",
+      display: "flex",
+      "flex-direction": "column",
+      gap: "16px",
+      "min-height": "240px",
+      "border-radius": "6px",
+      padding: "16px",
+    }}
   >
     <Stack gap="sm">
       <Text size="sm" fw={700}>Quote batch in flight</Text>
-      <Text size="xs" c="dimmed">Panel content stays mounted underneath the overlay.</Text>
+      <Text size="xs" c="dimmed">Panel copy stays readable while the busy region is shown.</Text>
       <Text size="xs" c="dimmed">NIFTY 50 · BankNifty · FinNifty</Text>
     </Stack>
-    {props.children}
+    <Box style={{ position: "relative", flex: 1, "min-height": "120px" }}>{props.children}</Box>
   </Box>
 );
 
@@ -46,8 +54,8 @@ export const Playground: Story = {
   args: { visible: true },
   render: (args) =>
     solidStory(() => (
-      <Catalog title="LoadingOverlay" note="A busy region keeps its content visible beneath a translucent surface fill while work completes.">
-        <Section title="Playground" note="The visible prop drives the overlay; loaderProps and overlayProps are forwarded untouched.">
+      <Catalog title="LoadingOverlay" note="A busy region keeps its panel copy readable while a translucent fill covers the loader's own region.">
+        <Section title="Playground" note="The visible prop drives the overlay; the loader sits below the copy so neither clips at narrow widths.">
           <Host>
             <LoadingOverlay {...(args as UILoadingOverlayProps)} />
           </Host>
@@ -59,8 +67,8 @@ export const Playground: Story = {
 export const OverContent: Story = {
   render: () =>
     solidStory(() => (
-      <Catalog title="LoadingOverlay — surface and options" note="Same overlay over a panel and over the page background, with loader and overlay options exercised.">
-        <Section title="Default overlay" note="A translucent surface fill over a relative host; the loader is centred with 16px of breathing room.">
+      <Catalog title="LoadingOverlay — surface and options" note="Two busy regions on the same panel, with loader and overlay options exercised.">
+        <Section title="Default overlay" note="A translucent surface fill over a dedicated loader region; the ring is centred with 16px of breathing room.">
           <Host>
             <LoadingOverlay visible />
           </Host>

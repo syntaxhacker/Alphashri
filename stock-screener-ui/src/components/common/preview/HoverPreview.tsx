@@ -19,8 +19,8 @@ interface HoverPreviewProps {
 export function HoverPreview(props: HoverPreviewProps) {
   let paperRef: HTMLDivElement | undefined;
 
-  const adjustedX = () => Math.min(props.x, window.innerWidth - 340);
-  const adjustedY = () => Math.min(props.y, window.innerHeight - 220);
+  const adjustedX = () => Math.max(8, Math.min(props.x, window.innerWidth - 340));
+  const adjustedY = () => Math.max(8, Math.min(props.y, window.innerHeight - 220));
 
   createEffect(() => {
     const data = props.data;

@@ -157,8 +157,26 @@ export function MembersDrawer(props: MembersDrawerProps) {
   // Zero-arg render thunk, passed as an Element: `Show` only accepts a
   // parameterised render function, but calling the child lazily is what keeps
   // the `<Portal>` out of `document.body` while the drawer is closed.
+  // A failed request is not an empty watchlist: the error replaces the result
+  // body even when the caller is retrying behind it.
+  const hasError = () => Boolean(props.error);
+
   const body = (() => (
         <Portal>
+          <div
+            data-testid={`${props.ids.drawer}-scrim`}
+            aria-hidden="true"
+            onClick={props.onClose}
+            style={{
+              position: "fixed",
+              top: "0",
+              right: "0",
+              bottom: "0",
+              left: "0",
+              "background-color": palette.BG,
+              "z-index": 1299,
+            }}
+          />
           <div
             data-testid={props.ids.drawer}
             className="flex flex-col h-full min-w-0"
@@ -207,7 +225,7 @@ export function MembersDrawer(props: MembersDrawerProps) {
               </Show>
             </Box>
 
-            <Show when={props.error}>
+            <Show when={hasError()}>
               <Box style={errorStyle}>
                 <Alert color="error" data-testid={props.ids.error}>
                   {props.error}
@@ -222,9 +240,11 @@ export function MembersDrawer(props: MembersDrawerProps) {
                   <Show
                     when={props.symbols.length > 0}
                     fallback={
-                      <Text size="xs" c="dimmed" >
-                        {props.query.trim() ? "No matching symbols" : (props.emptyNote ?? "No members available")}
-                      </Text>
+                      <Show when={!hasError()}>
+                        <Text size="xs" c="dimmed" >
+                          {props.query.trim() ? "No matching symbols" : (props.emptyNote ?? "No members available")}
+                        </Text>
+                      </Show>
                     }
                   >
                     <Box style={gridStyle}>
@@ -261,13 +281,13 @@ export function MembersDrawer(props: MembersDrawerProps) {
                                 display: "inline-flex",
                                 "align-items": "center",
                                 "justify-content": "center",
-                                width: "22px",
-                                height: "22px",
+                                width: "24px",
+                                height: "24px",
                                 "flex-shrink": 0,
-                                color: palette.TEXT_MUTED,
+                                color: palette.TEXT,
                               }}
                             >
-                              <IconChartLine size={14} />
+                              <IconChartLine size={16} />
                             </a>
                           </div>
                         )}

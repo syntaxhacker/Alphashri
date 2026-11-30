@@ -358,9 +358,9 @@ export function Select(props: UISelectProps) {
   return (
     <div ref={(el) => (rootEl = el)} className={rootClass()} data-testid={known["data-testid"]} style={rootStyle()}>
       {known.label && (
-        <label id={labelId()} htmlFor={inputId} className={labelClass()}>
+        <label id={labelId()} htmlFor={inputId} className={cn(labelClass(), "inline-flex items-center gap-1 whitespace-nowrap")}>
           {known.label}
-          {known.required && <span className="text-fin-negative"> *</span>}
+          {known.required && <span className="text-fin-negative">*</span>}
         </label>
       )}
       <Show

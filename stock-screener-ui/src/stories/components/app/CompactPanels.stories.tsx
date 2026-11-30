@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { createSignal } from "solid-js";
 import { Box, Button, Group, Stack, Text } from "@/ui";
 import {
   CompactPage,
@@ -55,35 +56,46 @@ const DeskSurface = (props: { children: import("solid-js").JSX.Element }) => (
 /** Controls bind to the panel and stat grid props. */
 export const Playground: Story = {
   render: (args) =>
-    solidStory(() => (
-      <DemoStack>
-        <Specimen
-          label="Compact panels · playground"
-          detail={`${FIXTURE_LABEL} · cols ${args.cols} · padded ${args.padded} · flush ${args.flush} · dense ${args.dense}`}
-        >
-          <DeskSurface>
-            <Stack gap="md">
-              <CompactPanel
-                title="NIFTY option chain"
-                description={`Spot ${SPOT} · 26 Nov 2026 expiry`}
-                padded={args.padded}
-                flush={args.flush}
-                action={<Button size="xs" aria-label="Refresh chain">Refresh</Button>}
-                testId="story-compact-panel"
-              >
-                <Text size="xs" c="secondary">458 frozen strike rows · 09:15:00 IST</Text>
-              </CompactPanel>
-              <CompactStatGrid cols={args.cols}>
-                <CompactStat label="Spot" value={SPOT} hint="+18.42 (0.08%)" tone="success" dense={args.dense} />
-                <CompactStat label="PCR (OI)" value="1.12" tone="success" dense={args.dense} />
-                <CompactStat label="Max Pain" value="23,400" dense={args.dense} />
-                <CompactStat label="Pin Risk" value="HIGH" tone="warning" dense={args.dense} />
-              </CompactStatGrid>
-            </Stack>
-          </DeskSurface>
-        </Specimen>
-      </DemoStack>
-    )),
+    solidStory(() => {
+      const [status, setStatus] = createSignal("Frozen snapshot · 458 strike rows · 09:15:00 IST");
+      return (
+        <DemoStack>
+          <Specimen
+            label="Compact panels · playground"
+            detail={`${FIXTURE_LABEL} · cols ${args.cols} · padded ${args.padded} · flush ${args.flush} · dense ${args.dense}`}
+          >
+            <DeskSurface>
+              <Stack gap="md">
+                <CompactPanel
+                  title="NIFTY option chain"
+                  description={`Spot ${SPOT} · 26 Nov 2026 expiry`}
+                  padded={args.padded}
+                  flush={args.flush}
+                  action={
+                    <Button
+                      size="xs"
+                      aria-label="Refresh chain"
+                      onClick={() => setStatus("Refresh requested — no live feed in this specimen; the 458 frozen rows are unchanged.")}
+                    >
+                      Refresh
+                    </Button>
+                  }
+                  testId="story-compact-panel"
+                >
+                  <Text size="xs" c="secondary">{status()}</Text>
+                </CompactPanel>
+                <CompactStatGrid cols={args.cols}>
+                  <CompactStat label="Spot" value={SPOT} hint="+18.42 (0.08%)" tone="success" dense={args.dense} />
+                  <CompactStat label="PCR (OI)" value="1.12" tone="success" dense={args.dense} />
+                  <CompactStat label="Max Pain" value="23,400" dense={args.dense} />
+                  <CompactStat label="Pin Risk" value="HIGH" tone="warning" dense={args.dense} />
+                </CompactStatGrid>
+              </Stack>
+            </DeskSurface>
+          </Specimen>
+        </DemoStack>
+      );
+    }),
 };
 
 export const PanelVariations: Story = {
@@ -93,21 +105,21 @@ export const PanelVariations: Story = {
         <Specimen label="Compact panels · variations" detail={`${FIXTURE_LABEL} · padded / flush / scrollable`}>
           <DeskSurface>
             <Stack gap="md">
-              <CompactPanel title="Padded" description="Default 8px body padding" padded>
-                <Text size="xs">Header, description and action share one bordered surface.</Text>
+              <CompactPanel title="Roomy body" description="Even spacing on every side" padded>
+                <Text size="xs">The status line sits inside the panel with clear space around it.</Text>
               </CompactPanel>
-              <CompactPanel title="Flush" description="Header aligned to the grid" flush>
+              <CompactPanel title="Flush" description="Heading reaches both edges" flush>
                 <Box style={{ padding: "8px", "border-top": "1px solid var(--color-fin-border)" }}>
-                  <Text size="xs">Body keeps the panel pad while the header spans the full width.</Text>
+                  <Text size="xs">The heading line spans the panel; the status text below stays inset.</Text>
                 </Box>
               </CompactPanel>
-              <CompactPanel title="No padding" description="Edge-to-edge content" padded={false}>
+              <CompactPanel title="Tight body" description="Status text close to the edges" padded={false}>
                 <Box style={{ padding: "8px" }}>
-                  <Text size="xs">The caller owns all inner spacing.</Text>
+                  <Text size="xs">Only a small inset keeps the status text off the panel border.</Text>
                 </Box>
               </CompactPanel>
               <Box style={{ height: "120px", display: "flex" }}>
-                <CompactPanel title="Scrollable" description="Fixed-height flex parent" scrollable>
+                <CompactPanel title="Scrollable" description="More rows below" scrollable>
                   <Stack gap="xs">
                     <Text size="xs">First frozen row</Text>
                     <Text size="xs">Second frozen row</Text>
@@ -118,6 +130,7 @@ export const PanelVariations: Story = {
                   </Stack>
                 </CompactPanel>
               </Box>
+              <Text size="xs" c="dimmed">More rows below — scroll inside the panel to see them.</Text>
             </Stack>
           </DeskSurface>
         </Specimen>
@@ -155,29 +168,40 @@ export const StatVariations: Story = {
 
 export const PageShell: Story = {
   render: () =>
-    solidStory(() => (
-      <DemoStack>
-        <Specimen label="Compact page shell" detail={FIXTURE_LABEL}>
-          <Box style={{ width: `${DEMO_WIDTH}px`, height: "360px" }}>
-            <CompactPage
-              title="Frozen desk page"
-              description={FIXTURE_LABEL}
-              actions={<Group gap="xs"><Button size="xs" aria-label="Page action A">A</Button><Button size="xs" aria-label="Page action B">B</Button></Group>}
-            >
-              <Stack gap="sm">
-                <CompactPanel title="Snapshot" description="09:15:00 IST">
-                  <Text size="xs">The page body scrolls; the header stays in flow.</Text>
-                </CompactPanel>
-                <CompactStatGrid cols={4}>
-                  <CompactStat label="Spot" value={SPOT} />
-                  <CompactStat label="PCR" value="1.12" />
-                  <CompactStat label="Max Pain" value="23,400" />
-                  <CompactStat label="Feed" value="DELAYED" tone="info" />
-                </CompactStatGrid>
-              </Stack>
-            </CompactPage>
-          </Box>
-        </Specimen>
-      </DemoStack>
-    )),
+    solidStory(() => {
+      const [choice, setChoice] = createSignal("none");
+      return (
+        <DemoStack>
+          <Specimen label="Compact page shell" detail={FIXTURE_LABEL}>
+            <Box style={{ width: "100%", "max-width": `${DEMO_WIDTH}px`, height: "360px" }}>
+              <CompactPage
+                title="Frozen desk page"
+                description={FIXTURE_LABEL}
+                actions={
+                  <Group gap="xs" align="center" wrap="wrap">
+                    <Button size="xs" aria-label="Page action A" onClick={() => setChoice("A")}>A</Button>
+                    <Button size="xs" aria-label="Page action B" onClick={() => setChoice("B")}>B</Button>
+                  </Group>
+                }
+              >
+                <Stack gap="sm">
+                  <CompactPanel title="Snapshot" description="09:15:00 IST">
+                    <Text size="xs">The page body scrolls; the header stays in flow.</Text>
+                  </CompactPanel>
+                  <Text size="xs" c="dimmed">
+                    {choice() === "none" ? "No page action selected yet." : `Action ${choice()} selected — this frozen snapshot is unchanged.`}
+                  </Text>
+                  <CompactStatGrid cols={4}>
+                    <CompactStat label="Spot" value={SPOT} />
+                    <CompactStat label="PCR" value="1.12" />
+                    <CompactStat label="Max Pain" value="23,400" />
+                    <CompactStat label="Feed" value="DELAYED" tone="info" />
+                  </CompactStatGrid>
+                </Stack>
+              </CompactPage>
+            </Box>
+          </Specimen>
+        </DemoStack>
+      );
+    }),
 };

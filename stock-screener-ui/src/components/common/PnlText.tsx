@@ -18,9 +18,10 @@ interface PnlTextProps {
 export function PnlText(props: PnlTextProps) {
   const className = () =>
     [props.mono === false ? "" : "font-mono tabular-nums", props.className ?? ""].filter(Boolean).join(" ");
+  const tone = () => getPnLTextColor(props.value, { neutralZero: true });
   return (
     <Text
-      c={getPnLTextColor(props.value)}
+      c={tone() === "neutral" ? "default" : tone()}
       fw={props.fw ?? 600}
       size={props.size}
       span={props.span}
@@ -29,6 +30,7 @@ export function PnlText(props: PnlTextProps) {
       className={className()}
       style={{ "font-variant-numeric": "tabular-nums" }}
       data-testid={props["data-testid"]}
+      data-pnl-tone={tone()}
     >
       {props.children ?? (props.value >= 0 ? `+${props.value}` : `${props.value}`)}
     </Text>
@@ -44,7 +46,12 @@ interface PnlBadgeProps {
 
 export function PnlBadge(props: PnlBadgeProps) {
   return (
-    <Badge color={getPnLTextColor(props.value)} variant="filled" size={props.size} data-testid={props["data-testid"]}>
+    <Badge
+      color={getPnLTextColor(props.value, { neutralZero: true })}
+      variant="filled"
+      size={props.size}
+      data-testid={props["data-testid"]}
+    >
       {props.children ?? (props.value >= 0 ? `+${props.value}` : `${props.value}`)}
     </Badge>
   );

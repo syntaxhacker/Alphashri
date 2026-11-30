@@ -180,7 +180,8 @@ export function Checkbox(props: UICheckboxProps) {
   return (
     <label className={rootClass()} style={known.style} data-testid={known["data-testid"] ? `${known["data-testid"]}-group` : undefined}>
       {control}
-      <span className="leading-none">
+      {/* Separate blocks: an inline description used to glue itself to the label. */}
+      <span className="flex min-w-0 flex-col gap-1">
         {known.label ? <span className="text-fin-text">{known.label}</span> : null}
         {message() ? (
           <span
