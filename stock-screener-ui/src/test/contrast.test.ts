@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BG,
+  BORDER,
   INFO,
   LEVEL_CALL_WALL,
   LEVEL_MAX_PAIN,
@@ -257,5 +258,22 @@ describe("contrast — red-green market ramp is fully labelable", () => {
     expect(HEATMAP_STOPS[4]).toBe(SURFACE_ALT);
     expect(HEATMAP_STOPS[5]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 0.25));
     expect(HEATMAP_STOPS[8]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 1));
+  });
+});
+
+describe("contrast — Progress labels on filled bars", () => {
+  const PROGRESS_FILLS = [PRIMARY, POSITIVE, NEGATIVE, WARNING, INFO, TEXT_MUTED] as const;
+  it("uses pickTextColor ink on every segmented fill", () => {
+    for (const fill of PROGRESS_FILLS) {
+      expect(contrastRatio(TEXT, fill)).toBeLessThan(AA_TEXT);
+      expect(pickTextColor(fill)).toBe(BG);
+      expect(contrastRatio(pickTextColor(fill), fill)).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+  it("keeps the centred bar label readable over fill and rail", () => {
+    for (const fill of PROGRESS_FILLS) {
+      expect(contrastRatio(TEXT, compositeOver(fill, BORDER, 0.24))).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    expect(contrastRatio(TEXT, BORDER)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });

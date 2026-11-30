@@ -64,14 +64,14 @@ export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
   );
 }
 
+/** Content-sized canvas: fixed heights used to clip wrapped copy at 390px. */
 export function Stage(props: { children: JSX.Element; height?: number }) {
   return (
     <Box
       style={{
         position: "relative",
-        height: `${props.height ?? 200}px`,
+        "min-height": `${props.height ?? 200}px`,
         padding: "12px",
-        overflow: "hidden",
         border: "1px solid var(--color-fin-border)",
         "border-radius": "4px",
         background: "var(--color-fin-surface-alt)",

@@ -54,6 +54,18 @@ export const Note = (props: { children: JSX.Element }) =>
     },
   });
 
+/** Native scrollbars are not visible in every browser, so clipped bands need an explicit cue. */
+export const ScrollCue = (props: { children: JSX.Element }) =>
+  createComponent(Text, {
+    size: "xs",
+    c: C.info,
+    fs: MONO,
+    style: { "line-height": "1.5" },
+    get children() {
+      return props.children;
+    },
+  });
+
 export const Section = (props: { title: string; caption?: string; children: JSX.Element }) =>
   createComponent(Box, {
     component: "section",

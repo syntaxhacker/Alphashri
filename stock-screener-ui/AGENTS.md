@@ -802,7 +802,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/hy4-flash-free` ("Hy4 flash Free" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4-flash-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/nemotron-3.5-super-vl-free`, `opencode/hy4-flash-free`, DeepSeek, or any other provider/model. Model routing is owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode-go/hy4-flash` ("Hy4 flash" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4-flash"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*`, DeepSeek, or any other provider/model. `opencode-go/beam-free` is free but **cannot accept image input** (`read` on a PNG returns "this model does not support image input"), so it is unusable for any visual gate; `opencode/hy4-flash-free` is a different provider whose free quota exhausted mid-audit. Model routing is owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
 - Escalate a single agent to a stronger model **only** for correctness-critical work (adversarial verification, final holdout) and state why.
@@ -826,7 +826,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 3. **Dispatch in dependency-ordered waves.** One agent, one file set, one measurable outcome. For a
    large multi-file refactor use **at least 10 agents total** across foundation → consumer →
    verification waves, keeping 3–5 active at once so file ownership and memory stay sane. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4-flash-free"`). Give
+   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4-flash"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence while they run.

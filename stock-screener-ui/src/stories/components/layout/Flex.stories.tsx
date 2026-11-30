@@ -3,7 +3,7 @@ import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Flex, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, Section, Tile,
+  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -156,10 +156,10 @@ export const WrapAndOverflow: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Section title="Wrapping & overflow" caption="wrap='wrap' (the Flex default is nowrap) moves extra children onto new lines. nowrap in a constrained host scrolls horizontally.">
+        <Section title="Wrapping & overflow" caption="wrap='wrap' (the Flex default is nowrap) moves extra children onto new lines. nowrap in a constrained host scrolls sideways, with a cue to the hidden tail.">
           <Stack gap="md">
-            <Demo label="Five 120px tiles in a 420px band: wrap='wrap' creates two lines.">
-              <Box w={420} p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
+            <Demo label="Five 120px tiles in a band capped at 420px: wrap='wrap' creates as many lines as the width needs.">
+              <Box p="sm" style={{ width: "100%", "max-width": "420px", border: `1px solid ${C.border}`, background: C.surface }}>
                 <Flex wrap="wrap" gap="sm">
                   {["A", "B", "C", "D", "E"].map((n) => (
                     <Tile label={n} w={120} h={36} tone={C.primary} />
@@ -167,14 +167,15 @@ export const WrapAndOverflow: Story = {
                 </Flex>
               </Box>
             </Demo>
-            <Demo label="wrap='nowrap' keeps one band; the host scrolls to reach the tail.">
-              <Box w={420} style={{ overflow: "auto", border: `1px solid ${C.border}`, padding: "8px" }}>
+            <Demo label="wrap='nowrap' keeps one band of 120px tiles; the host scrolls to reach the tail.">
+              <Box style={{ width: "100%", "max-width": "420px", overflow: "auto", border: `1px solid ${C.border}`, padding: "8px", "scrollbar-width": "thin", "scrollbar-color": `${C.info} ${C.alt}` }}>
                 <Flex wrap="nowrap" gap="sm">
                   {["A", "B", "C", "D", "E"].map((n) => (
-                    <Tile label={n} w={120} h={36} tone={C.info} />
+                    <Tile label={n} w={120} h={36} grow="0 0 auto" tone={C.info} />
                   ))}
                 </Flex>
               </Box>
+              <ScrollCue>Scroll sideways to reach the remaining tiles →</ScrollCue>
             </Demo>
           </Stack>
         </Section>
