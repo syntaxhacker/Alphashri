@@ -578,7 +578,7 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
               size="xs"
               span
               title={read()!}
-              className="min-w-0 flex-1 overflow-hidden truncate whitespace-nowrap"
+              className="min-w-0 whitespace-normal max-[600px]:w-full max-[600px]:break-words min-[601px]:flex-1 min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
               style={{ color: palette.TEXT_MUTED }}
             >
               {read()}
@@ -605,7 +605,7 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
             span
             c="dimmed"
             title="x: strike · y: implied volatility %. Calls are plotted at/above ATM and puts at/below it, so the curve is the out-of-the-money smile. The line breaks where Upstox did not quote greeks for a leg; those strikes are missing data, not zero vol. Legs above the sanity cut are clipped and counted."
-            className="whitespace-nowrap overflow-hidden truncate"
+            className="whitespace-normal break-words min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
           >
             {coverage()}
           </Text>
