@@ -167,18 +167,18 @@ export const EdgeStates: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Section title="Edge states" caption="Empty card, an unknown tag falling back to article, and long content with caller-owned scrolling.">
+        <Section title="Edge states" caption="Empty card, an unrecognised element type falling back to an article, and long content that grows without clipping.">
           <Stack gap="md">
             <Demo label="No children: padding alone reserves a 48px panel.">
               <Card style={{ height: "48px" }} radius="sm" className="border border-fin-border" />
             </Demo>
-            <Demo label="component='unknown' falls back to article.">
+            <Demo label="An unrecognised element type renders as an article.">
               <Card component="unknown" padding="sm" radius="sm" className="border border-fin-border">
-                <Text size="xs" fs={MONO}>unknown → article</Text>
+                <Text size="xs" fs={MONO}>Rendered as an article when the element type is not recognised.</Text>
               </Card>
             </Demo>
-            <Demo label="Long content: max-height and overflow are caller-owned.">
-              <Card padding="sm" radius="sm" style={{ "max-height": "96px", overflow: "auto", border: `1px solid ${C.info}` }}>
+            <Demo label="Long content: the card grows with its children; no row is clipped or hidden.">
+              <Card padding="sm" radius="sm" style={{ border: `1px solid ${C.info}` }}>
                 <Stack gap="xs">
                   {Array.from({ length: 10 }, (_, i) => <Text size="xs" fs={MONO}>{`card row ${i + 1}`}</Text>)}
                 </Stack>

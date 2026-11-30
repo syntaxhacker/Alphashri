@@ -12,6 +12,13 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
 
 const FIXTURE_LABEL = "frozen trade + feed badges · 2026-11-20 15:10 IST";
+const inrFormat = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+/** Flat zero gets no gain sign — the tone is neutral too. */
+const signedInr = (value: number) =>
+  `${value > 0 ? "+" : value < 0 ? "-" : ""}₹${inrFormat.format(Math.abs(value))}`;
 
 type BadgeArgs = {
   side: string;
@@ -96,9 +103,9 @@ export const MarketBadges: Story = {
             <Specimen label="P&L tones">
               <BadgeStrip>
                 <Group gap="lg" align="center" wrap="wrap">
-                  <PnlText value={args.pnl} />
-                  <PnlText value={-318.25} />
-                  <PnlText value={0} />
+                  <PnlText value={args.pnl}>{signedInr(args.pnl)}</PnlText>
+                  <PnlText value={-318.25}>{signedInr(-318.25)}</PnlText>
+                  <PnlText value={0}>{signedInr(0)}</PnlText>
                 </Group>
               </BadgeStrip>
             </Specimen>
@@ -190,9 +197,9 @@ export const PnlBadgesAndCells: Story = {
           <Stack gap="sm">
             <BadgeStrip>
               <Group gap="sm" align="center" wrap="wrap">
-                <PnlBadge value={1240.5}>+₹1,240.50</PnlBadge>
-                <PnlBadge value={-318.25}>-₹318.25</PnlBadge>
-                <PnlBadge value={0}>₹0</PnlBadge>
+                <PnlBadge value={1240.5}>{signedInr(1240.5)}</PnlBadge>
+                <PnlBadge value={-318.25}>{signedInr(-318.25)}</PnlBadge>
+                <PnlBadge value={0}>{signedInr(0)}</PnlBadge>
               </Group>
             </BadgeStrip>
             <BadgeStrip>

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
-import { Box, Button, Chip, Divider, Flex, Group, SegmentedControl, Stack, Text } from "@/ui";
+import { Anchor, Box, Button, Chip, Divider, Flex, Group, SegmentedControl, Stack, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { BrokerAuthNotice } from "@/components/common/BrokerAuthNotice";
 import { FilterStatusRow, FILTER_STATUS_CLEAR_ALL_LABEL } from "@/components/common/FilterStatusRow";
@@ -11,7 +11,7 @@ import { Sparkline } from "@/components/common/Sparkline";
 import { TableEmptyState } from "@/components/common/TableEmptyState";
 import { TableLoadingState } from "@/components/common/TableLoadingState";
 import { TradeStatsGrid } from "@/components/common/TradeStatsGrid";
-import { ComponentIndex, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
+import { docsHref, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
 
 const meta: Meta = {
   title: "App/Shared widgets",
@@ -20,7 +20,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Family landing page for widgets shared across screen features: section headers, filter status, range input, sparklines, table states, broker notices and trade summaries. Their dedicated pages live under App/Components; this page shows them composed around one frozen screener toolbar.",
+          "Family landing page for widgets shared across screen features: section headers, filter status, range input, sparklines, table states, broker notices and trade summaries. Their dedicated pages live under App/Components; this page shows them composed around one sample screener toolbar.",
       },
     },
   },
@@ -37,6 +37,31 @@ const components: FamilyComponentRef[] = [
   { id: "app-components-tradestatsgrid--docs", name: "TradeStatsGrid", note: "Trade summary metrics" },
   { id: "app-components-states--docs", name: "States", note: "Empty, error and inline loading" },
 ];
+
+/** Every page is listed at once: there is no reveal control with no result. */
+const StaticComponentIndex = () => (
+  <Stack gap="sm">
+    <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Index</Text>
+    <Flex gap="sm" align="baseline" wrap="wrap">
+      <Text size="lg" fw={700}>Components in this family</Text>
+      <Text size="xs" c="dimmed">Every card opens a dedicated page.</Text>
+    </Flex>
+    <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px" }}>
+      <For each={components}>
+        {(item) => (
+          <Box style={{ padding: "8px", "border-radius": "4px", border: `1px solid ${palette.BORDER}`, background: palette.SURFACE }}>
+            <Stack gap="xs">
+              <Anchor href={docsHref(item.id)} target="_top" c="info" fw={600} size="sm" underline="hover">
+                {item.name}
+              </Anchor>
+              <Text size="xs" c="dimmed">{item.note}</Text>
+            </Stack>
+          </Box>
+        )}
+      </For>
+    </div>
+  </Stack>
+);
 
 const FILTER_LABELS = ["Large cap", "Positive", "NIFTY 500"];
 const TREND_UP = [3, 4, 3.5, 6, 5, 7, 8];
@@ -197,8 +222,8 @@ export const FamilyLanding: Story = {
           purpose="Widgets owned by screen features but reused across them: headers, filter chips, range controls, sparklines, table states, broker notices and trade summaries. Keeping them here means a screener and a paper page show the same empty row and the same filter chip."
           specimen={<ToolbarSpecimen />}
         />
-        <ComponentIndex items={components} />
-        <SpecimenPanel title="Range and sparklines" note="A bounded selection plus three frozen trend shapes, without motion.">
+        <StaticComponentIndex />
+        <SpecimenPanel title="Range and sparklines" note="A bounded selection plus three sample trend shapes, without motion.">
           <RangeSpecimen />
         </SpecimenPanel>
         <SpecimenPanel title="Table states" note="One results region, switched between empty, loading and connect-notice states.">

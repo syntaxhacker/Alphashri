@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Button, Flex, Group, Popover, PopoverDropdown, PopoverTarget, Stack, Text } from "@/ui";
 import type { UIPopoverProps } from "@/ui";
-import { Page, Readout, SampleRow, Specimen, SpecimenGrid, Stage } from "./fixtures";
+import { Page, Readout, Specimen, SpecimenGrid, Stage } from "./fixtures";
 
 const dismissalCopy = (reason: string) =>
   ({ "onChange(false)": "an outside click", onClose: "the close action", "explicit button": "the close button" })[reason] ?? reason;
@@ -25,7 +25,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Popover is a compound primitive: Popover, PopoverTarget and PopoverDropdown. It is controlled with `opened` + `onChange` or uncontrolled by toggling the target. The dropdown is positioned from the anchor rect with `position`, `offset` and `width`; Escape and a click outside close it by default. `trapFocus` is accepted for Mantine compatibility but is not implemented in this primitive — focus is not moved into the dropdown and Tab is not captured.",
+          "Popover is a compound primitive: Popover, PopoverTarget and PopoverDropdown. It is controlled with `opened` + `onChange` or uncontrolled by toggling the target. The dropdown is positioned from the anchor rect with `position`, `offset` and `width`; Escape and a click outside close it by default. With `trapFocus`, Tab stays inside the dropdown and the page behind it is inert while it is open.",
       },
     },
   },
@@ -38,7 +38,7 @@ const meta: Meta = {
     offset: { control: { type: "number", min: 0, step: 2 }, description: "Gap from the anchor in px." },
     shadow: { control: "select", options: ["sm", "md", "lg", "xl"], description: "Shadow preset on the dropdown." },
     withArrow: { control: "boolean", description: "Accepted for compatibility; the local dropdown draws no arrow." },
-    trapFocus: { control: "boolean", description: "Accepted but not implemented — Tab is not captured." },
+    trapFocus: { control: "boolean", description: "Keep Tab inside the dropdown while it is open." },
     closeOnClickOutside: { control: "boolean", description: "mousedown outside closes the dropdown (default true)." },
   },
 };
@@ -51,24 +51,30 @@ export const OpenDropdown: Story = {
       <Page>
         <Specimen
           title="Open dropdown"
-          code="opened · width={300}"
-          note="Frozen controlled state with realistic settings content; the dropdown renders under its target."
+          note="A held-open layout specimen — the panel and rows stay in flow for a stable capture. The live specimens below show placement and dismissal."
         >
-          <Stage height={208}>
-            <Popover opened position="bottom-start" width={300} shadow="md" closeOnClickOutside={false}>
-              <PopoverTarget>
-                <Button size="sm" variant="outline">Structure settings</Button>
-              </PopoverTarget>
-              <PopoverDropdown p="sm">
-                <Stack gap="xs">
-                  <Text size="sm" fw={600}>Structure settings</Text>
-                  <SampleRow label="Universe" value="NIFTY 500" />
-                  <SampleRow label="Legs" value="2 · debit spread" />
-                  <Text size="xs" c="dimmed">Escape and an outside click dismiss the live control.</Text>
-                </Stack>
-              </PopoverDropdown>
-            </Popover>
-          </Stage>
+          <Box
+            style={{
+              "min-height": "180px",
+              padding: "12px",
+              background: "var(--color-fin-surface-alt)",
+              "border-radius": "4px",
+            }}
+          >
+            <Stack gap="xs" style={{ "max-width": "300px" }}>
+              <Text size="sm" fw={600}>Structure settings</Text>
+              <Box style={{ height: "1px", background: "var(--color-fin-border)" }} />
+              <Group gap="sm" justify="space-between">
+                <Text size="xs" fw={600}>Universe</Text>
+                <Text size="xs" c="dimmed">NIFTY 500</Text>
+              </Group>
+              <Group gap="sm" justify="space-between">
+                <Text size="xs" fw={600}>Legs</Text>
+                <Text size="xs" c="dimmed">2 · debit spread</Text>
+              </Group>
+              <Text size="xs" c="dimmed">Settings are shown without the floating chrome so the layout stays fixed.</Text>
+            </Stack>
+          </Box>
         </Specimen>
       </Page>
     )),
@@ -141,8 +147,12 @@ export const WidthAndShadow: Story = {
                   <PopoverDropdown p="sm">
                     <Stack gap="xs">
                       <Text size="sm" fw={600}>Settings</Text>
-                      <SampleRow label="Width" value={String(width())} />
-                      <Box style={{ height: "48px", border: "1px solid var(--color-fin-border)", background: "var(--color-fin-surface-alt)" }} />
+                      <Box style={{ height: "1px", background: "var(--color-fin-border)" }} />
+                      <Group gap="sm" justify="space-between">
+                        <Text size="xs" fw={600}>Width</Text>
+                        <Text size="xs" c="dimmed">{typeof width() === "number" ? `${width()} px` : "Fits the viewport"}</Text>
+                      </Group>
+                      <Box style={{ height: "48px", background: "var(--color-fin-surface-alt)" }} />
                     </Stack>
                   </PopoverDropdown>
                 </Popover>
@@ -167,7 +177,7 @@ export const FocusAndDismissal: Story = {
         <Page>
           <Specimen
             title="Focus and dismissal"
-            note="Escape and an outside click both dismiss. trapFocus keeps Tab inside the dropdown and contains the page behind it."
+            note="Escape and an outside click both dismiss. Tab stays inside the panel while it is open, and focus returns to the target."
           >
             <Stack gap="sm">
               <Readout>{`Dropdown ${opened() ? "open" : "closed"}${lastClosedBy() === "—" ? "" : ` · dismissed by ${dismissalCopy(lastClosedBy())}`}`}</Readout>
@@ -217,7 +227,7 @@ export const Playground: Story = {
       return (
         <Page>
           <SpecimenGrid>
-            <Specimen title="Playground" code={`position="${String(args.position)}" · shadow="${String(args.shadow)}"`}>
+            <Specimen title="Playground" note="Toggle the target; the controls set placement, width, spacing and dismissal.">
               <Stage height={180}>
                 <Popover
                   opened={opened()}
@@ -233,17 +243,22 @@ export const Playground: Story = {
                     <Button size="sm" variant="outline">Toggle popover</Button>
                   </PopoverTarget>
                   <PopoverDropdown p="sm">
-                    <SampleRow label="Controlled by" value="opened" />
+                    <Stack gap="xs">
+                      <Group gap="sm" justify="space-between">
+                        <Text size="xs" fw={600}>Dropdown state</Text>
+                        <Text size="xs" c="primary">Live</Text>
+                      </Group>
+                    </Stack>
                   </PopoverDropdown>
                 </Popover>
               </Stage>
             </Specimen>
-            <Specimen title="Open state" note="The same dropdown with opened fixed true for a stable capture.">
+            <Specimen title="Open state" note="Held open for a stable capture; the target here is frozen. Use the live specimen on the left to toggle.">
               <Stage height={180}>
                 <Popover opened position="bottom-start" width={280} closeOnClickOutside={false}>
                   <PopoverTarget><Button size="sm" variant="outline">Frozen target</Button></PopoverTarget>
                   <PopoverDropdown p="sm">
-                    <SampleRow label="Status" value="open" tone="var(--color-fin-primary)" />
+                    <Text size="xs" fw={600} c="primary">Status · open</Text>
                   </PopoverDropdown>
                 </Popover>
               </Stage>

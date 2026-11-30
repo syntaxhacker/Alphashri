@@ -122,7 +122,7 @@ export function ColumnPicker(props: ColumnPickerProps) {
       >
         Columns
         <span class="font-mono tabular-nums text-fin-text-muted" data-testid="table-column-picker-count">
-          {props.items.length - hiddenCount()}/{props.items.length}
+          {hiddenCount() === 0 ? "all shown" : `${props.items.length - hiddenCount()}/${props.items.length}`}
         </span>
       </Button>
       <Show when={open()}>

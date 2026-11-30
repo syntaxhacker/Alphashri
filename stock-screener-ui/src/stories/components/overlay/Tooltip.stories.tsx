@@ -22,7 +22,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Tooltip wraps a trigger and shows a portalled, viewport-flipped label on hover. `position` requests a side (top/bottom/left/right plus -start/-end); the primitive flips to the opposite side when the viewport lacks room. `openDelay` / `closeDelay` schedule the show/hide, `disabled` renders only the child, and `multiline` wraps long labels. It is hover-only — there is no focus trigger in this primitive, so keyboard users do not open it.",
+          "Tooltip wraps a trigger and shows a portalled, viewport-flipped label on hover or focus. `position` requests a side (top/bottom/left/right plus -start/-end); the primitive flips to the opposite side when the viewport lacks room. `openDelay` / `closeDelay` schedule the show/hide, `disabled` renders only the child, and `multiline` wraps long labels. Focus reveals the label as an accessible description; with `focusable` the wrapper also gets its own tab stop.",
       },
     },
   },
@@ -73,12 +73,12 @@ export const OpenTooltip: Story = {
     solidStory(() => (
       <Page>
         <SpecimenGrid>
-          <Specimen title="Open tooltip" code='position="top"' note="Frozen label beside its trigger; the live component below opens on hover.">
+          <Specimen title="Open tooltip" note="Frozen label in flow beside its trigger; the live targets open on hover or focus.">
             <Stage height={132}>
               <FrozenTooltip label="5-minute flow is constructive" note="Open interest builds on the call wall." />
             </Stage>
           </Specimen>
-          <Specimen title="Multiline tooltip" code="multiline" note="Long copy wraps at 280px in the real component.">
+          <Specimen title="Multiline tooltip" note="Long labels wrap inside the floating box instead of running off screen.">
             <Stage height={132}>
               <FrozenTooltip
                 width={280}
@@ -115,22 +115,24 @@ export const Delays: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Specimen title="Delays" note="Hover each target. openDelay defers showing; closeDelay keeps the label briefly after leave.">
+        <Specimen title="Delays" note="Hover each target: a label can appear immediately, after a short wait, or linger after you move away.">
           <Stage height={132}>
-            <Flex gap={20} align="center" wrap="wrap">
-              <Tooltip label="Immediate (0 / 0)" withArrow>
-                <Button size="xs" variant="outline">0 / 0</Button>
-              </Tooltip>
-              <Tooltip label="Slow to appear (500 / 0)" openDelay={500} withArrow>
-                <Button size="xs" variant="outline">openDelay 500</Button>
-              </Tooltip>
-              <Tooltip label="Lingers on leave (0 / 600)" closeDelay={600} withArrow>
-                <Button size="xs" variant="outline">closeDelay 600</Button>
-              </Tooltip>
-              <Tooltip label="Both (400 / 400)" openDelay={400} closeDelay={400} withArrow>
-                <Button size="xs" variant="outline">400 / 400</Button>
-              </Tooltip>
-            </Flex>
+            <Box style={{ "padding-top": "28px" }}>
+              <Flex gap={20} align="center" wrap="wrap">
+                <Tooltip label="Appears immediately" withArrow>
+                  <Button size="xs" variant="outline">On hover</Button>
+                </Tooltip>
+                <Tooltip label="Appears half a second after you hover" openDelay={500} withArrow>
+                  <Button size="xs" variant="outline">After a pause</Button>
+                </Tooltip>
+                <Tooltip label="Stays a moment after you move away" closeDelay={600} withArrow>
+                  <Button size="xs" variant="outline">Lingers on leave</Button>
+                </Tooltip>
+                <Tooltip label="Waits to appear, then lingers" openDelay={400} closeDelay={400} withArrow>
+                  <Button size="xs" variant="outline">Slow and sticky</Button>
+                </Tooltip>
+              </Flex>
+            </Box>
           </Stage>
         </Specimen>
       </Page>
@@ -141,7 +143,7 @@ export const DisabledAndMultiline: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Specimen title="Disabled, multiline and colour" note="disabled renders only the child; color swaps in a palette token with white text.">
+        <Specimen title="Disabled, multiline and colour" note="The first target never opens a label; the second wraps a long read; the third uses a coloured background.">
           <Stack gap="sm">
             <Stage height={132}>
               <Flex gap={20} align="center" wrap="wrap">
@@ -162,11 +164,12 @@ export const DisabledAndMultiline: Story = {
             </Stage>
             <SpecimenGrid>
               <Box>
-                <Text size="xs" fw={700} c="primary" className="font-mono">frozen disabled state</Text>
-                <Text size="xs" c="dimmed">No handlers are attached, so nothing appears on hover.</Text>
+                <Text size="xs" fw={700}>Disabled — no label appears</Text>
+                <Text size="xs" c="dimmed">Frozen capture: this target has no hover behaviour.</Text>
               </Box>
               <Box>
-                <Text size="xs" fw={700} c="primary" className="font-mono">frozen multiline state</Text>
+                <Text size="xs" fw={700}>Long label — wrapped</Text>
+                <Text size="xs" c="dimmed">Frozen capture: the open label stays in flow.</Text>
                 <FrozenTooltip width={280} label="Open interest builds on the call wall while spot holds above the put wall." />
               </Box>
             </SpecimenGrid>
@@ -190,7 +193,7 @@ export const Playground: Story = {
     solidStory(() => (
       <Page>
         <SpecimenGrid>
-          <Specimen title="Playground" code={`position="${String(args.position)}" · disabled=${String(args.disabled)}`}>
+          <Specimen title="Playground" note="Hover the target; use the controls to change placement, timing and wrapping.">
             <Stage height={132}>
               <Tooltip
                 label={String(args.label ?? "Tooltip")}

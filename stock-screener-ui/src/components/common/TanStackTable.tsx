@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Button, Paper, ScrollArea, ToolbarRow, useDensity, typeSize } from "@/ui";
+import { cn } from "@/ui/cn";
 import { InlineLoader } from "./states";
 import { ColumnPicker } from "./ColumnPicker";
 import { resolveColumnPrefs, useColumnPrefs } from "./table/columnPrefs";
@@ -251,9 +252,23 @@ export function TanStackTable<T>(props: TableProps<T>) {
               >
                 <tr>
                   <td colSpan={view.colCount()}>
-                    <div className="flex flex-col items-center justify-center py-3">
+                    <div
+                      data-testid="table-empty-state"
+                      className={cn(
+                        "flex flex-col gap-1 py-3",
+                        // A wide table centres its copy outside the scrollport.
+                        // When the table overflows, anchor the copy to the
+                        // visible edge so no line is cut off at 390px.
+                        overflowing() ? "items-start px-3 text-left" : "items-center justify-center",
+                      )}
+                    >
                       {props.emptyIcon}
-                      <div className="text-xs c-dimmed">{emptyMessage()}</div>
+                      <div
+                        className="text-xs c-dimmed break-words"
+                        style={overflowing() ? { "max-width": "min(320px, 100%)" } : undefined}
+                      >
+                        {emptyMessage()}
+                      </div>
                       {props.emptyAction}
                     </div>
                   </td>
