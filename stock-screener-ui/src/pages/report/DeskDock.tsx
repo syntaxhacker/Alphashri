@@ -285,55 +285,69 @@ export function DeskDock(props: {
         >
           <div class="flex flex-col h-full min-h-0">
             <div
-              class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-x-auto"
+              class="flex items-center gap-1 h-[26px] min-h-[26px] px-2 border-b border-fin-border overflow-hidden"
               style={{ "background-color": palette.TERM_HEADER }}
             >
-              <For each={props.tabs}>
-                {(tab) => (
-                  <button
-                    type="button"
-                    aria-labelledby={`${uid}-drawer-label-${tab.key} ${uid}-drawer-help-${tab.key}`}
-                    title={dockHelp(tab.key).title}
-                    class="flex items-center gap-1 min-w-0 shrink-0 h-[24px] px-2 py-0 rounded-sm whitespace-nowrap"
-                    style={{
-                      "background-color":
-                        active() === tab.key ? palette.PRIMARY : palette.SURFACE_ALT,
-                      color:
-                        active() === tab.key ? pickTextColor(palette.PRIMARY) : palette.TEXT,
-                      "font-size": `${REPORT_FONT.body}px`,
-                      "font-weight": 800,
-                    }}
-                    onClick={() => props.onActiveChange(tab.key)}
-                  >
-                    <span>{dockHelp(tab.key).label}</span>{" "}
-                    {/* On a phone the bar is 390px wide; the long "shows"
-                        qualifier is what clipped the labels. The labelledby
-                        help span and title already carry it. */}
-                    <span
-                      class="max-[600px]:hidden"
+              {/* Only the tabs scroll. The close control sits outside the
+                  scroller so it stays pinned inside the 390px viewport. */}
+              <div
+                data-testid="desk-dock-sheet-tabs"
+                class="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto"
+              >
+                <For each={props.tabs}>
+                  {(tab) => (
+                    <button
+                      type="button"
+                      data-testid={`desk-dock-sheet-tab-${tab.key}`}
+                      aria-labelledby={`${uid}-drawer-label-${tab.key} ${uid}-drawer-help-${tab.key}`}
+                      title={dockHelp(tab.key).title}
+                      class="flex items-center gap-1 min-w-0 shrink-0 h-[24px] px-2 py-0 rounded-sm whitespace-nowrap"
                       style={{
+                        "background-color":
+                          active() === tab.key ? palette.PRIMARY : palette.SURFACE_ALT,
                         color:
-                          active() === tab.key
-                            ? pickTextColor(palette.PRIMARY)
-                            : palette.TEXT_MUTED,
+                          active() === tab.key ? pickTextColor(palette.PRIMARY) : palette.TEXT,
+                        "font-size": `${REPORT_FONT.body}px`,
+                        "font-weight": 800,
                       }}
+                      onClick={() => props.onActiveChange(tab.key)}
                     >
-                      {dockHelp(tab.key).shows}
-                    </span>
-                    <span id={`${uid}-drawer-label-${tab.key}`} class="sr-only">
-                      {dockHelp(tab.key).label}
-                    </span>
-                    <span id={`${uid}-drawer-help-${tab.key}`} class="sr-only">
-                      {dockHelp(tab.key).title}
-                    </span>
-                  </button>
-                )}
-              </For>
+                      <span>{dockHelp(tab.key).label}</span>{" "}
+                      {/* On a phone the bar is 390px wide; the long "shows"
+                          qualifier is what clipped the labels. The labelledby
+                          help span and title already carry it. */}
+                      <span
+                        class="max-[600px]:hidden"
+                        style={{
+                          color:
+                            active() === tab.key
+                              ? pickTextColor(palette.PRIMARY)
+                              : palette.TEXT_MUTED,
+                        }}
+                      >
+                        {dockHelp(tab.key).shows}
+                      </span>
+                      <span id={`${uid}-drawer-label-${tab.key}`} class="sr-only">
+                        {dockHelp(tab.key).label}
+                      </span>
+                      <span id={`${uid}-drawer-help-${tab.key}`} class="sr-only">
+                        {dockHelp(tab.key).title}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
               <ActionIcon
                 size="small"
+                variant="default"
                 aria-label="Close desk dock"
+                data-testid="desk-dock-sheet-close"
                 onClick={() => props.onActiveChange(null)}
-                className="ml-auto p-[2px] rounded-sm"
+                className="relative z-10 shrink-0 ml-1 p-[2px] rounded-sm"
+                style={{
+                  "background-color": palette.TERM_HEADER,
+                  "border-color": palette.TERM_BORDER,
+                }}
               >
                 <IconX size={12} />
               </ActionIcon>

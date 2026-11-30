@@ -122,7 +122,8 @@ describe("desk dock help", () => {
       })),
     });
     try {
-      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={() => {}} />, {
+      const onActiveChange = vi.fn();
+      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={onActiveChange} />, {
         wrapper: UIProvider,
       });
 
@@ -130,6 +131,23 @@ describe("desk dock help", () => {
       expect(screen.getByTestId("desk-dock-drawer").style.height).toBe("100%");
       expect(screen.getByTestId("desk-dock-backdrop")).toBeInTheDocument();
       expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+
+      const scroller = screen.getByTestId("desk-dock-sheet-tabs");
+      expect(scroller.className).toContain("flex-1");
+      expect(scroller.className).toContain("min-w-0");
+      expect(scroller.className).toContain("overflow-x-auto");
+      for (const tab of tabs()) {
+        expect(within(scroller).getByTestId(`desk-dock-sheet-tab-${tab.key}`)).toBeInTheDocument();
+      }
+
+      const close = screen.getByTestId("desk-dock-sheet-close");
+      expect(close.parentElement).toBe(scroller.parentElement);
+      expect(close.parentElement).not.toBe(scroller);
+      expect(close.className).toContain("shrink-0");
+      expect(close.style.backgroundColor).not.toBe("");
+      expect(close.style.borderColor).not.toBe("");
+      fireEvent.click(close);
+      expect(onActiveChange).toHaveBeenCalledWith(null);
     } finally {
       Object.defineProperty(window, "matchMedia", { writable: true, value: original });
     }
