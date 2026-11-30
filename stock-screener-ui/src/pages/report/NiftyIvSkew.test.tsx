@@ -451,28 +451,26 @@ describe("NiftyIvSkew fair-value line", () => {
     );
   });
 
-  test("narrow widths wrap the full fair line and let the conflict stack below", () => {
+  test("all widths wrap the full fair line so the stale tail is never clipped", () => {
     const both = edge({
       stale: true,
       as_of: "2026-11-30T15:29:00+05:30",
       trend_conflict: true,
       conflict: "spot_above_call_wall",
+      forward: { value: 25880.5, basis_pts: 72.8, basis_pct: 0.28, strikes_used: 12 },
     });
     r(() => <NiftyIvSkew strikes={CHAIN} spot={25750} premiumEdge={both} />);
     const fair = screen.getByTestId("nifty-iv-skew-fair");
     const classes = fair.className.split(/\s+/);
-    expect(classes).toContain("whitespace-normal");
-    expect(classes).toContain("max-[600px]:w-full");
-    expect(classes).toContain("max-[600px]:break-words");
-    expect(classes).not.toContain("truncate");
-    expect(classes).not.toContain("whitespace-nowrap");
-    // The wide layout keeps the original single-line contract.
-    expect(classes).toContain("min-[601px]:flex-1");
-    expect(classes).toContain("min-[601px]:truncate");
-    expect(classes).toContain("min-[601px]:whitespace-nowrap");
+    expect(classes).toEqual(
+      expect.arrayContaining(["min-w-0", "flex-1", "whitespace-normal", "break-words"]),
+    );
+    expect(classes.some((c) => c.includes("truncate"))).toBe(false);
+    expect(classes.some((c) => c.includes("whitespace-nowrap"))).toBe(false);
+    expect(classes.some((c) => c.includes("overflow-hidden"))).toBe(false);
     expect(fair.parentElement?.className.split(/\s+/)).toContain("flex-wrap");
     expect(fair.textContent).toBe(
-      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +9.2 · stale 15:29",
+      "FAIR@HV30 16.9 · straddle mkt 219 vs fair 183 (+20%) · ATM call +18% / put +18% · F−S +72.8 · stale 15:29",
     );
     expect(screen.getByTestId("nifty-iv-skew-conflict")).toHaveTextContent(
       "· TREND CONFLICT",

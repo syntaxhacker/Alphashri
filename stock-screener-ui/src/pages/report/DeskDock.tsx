@@ -1,4 +1,4 @@
-import { createEffect, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createUniqueId, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { ActionIcon, Box, useMediaQuery } from "@/ui";
 import { IconX } from "@/components/common/Icons";
@@ -127,6 +127,7 @@ export function DeskDock(props: {
   const layout = () => dockLayout(mobile());
   const uid = createUniqueId();
   const activeTab = () => props.tabs.find((tab) => tab.key === active()) ?? null;
+  let sheetEl: HTMLDivElement | undefined;
 
   const toggle = (key: DeskDockKey) => props.onActiveChange(active() === key ? null : key);
 
@@ -140,7 +141,47 @@ export function DeskDock(props: {
       toggle(tabs[index].key);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    onCleanup(() => window.removeEventListener("keydown", onKey));
+  });
+
+  // The mobile sheet is not a Modal, so it owns its own Escape/focus cycle.
+  // Capture phase keeps the sheet's Tab handling ahead of the page.
+  createEffect(() => {
+    if (!mobile() || !activeTab()) return;
+    const sheet = sheetEl;
+    if (!sheet) return;
+    sheet.querySelector<HTMLElement>('[data-testid="desk-dock-sheet-close"]')?.focus();
+
+    const onSheetKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        props.onActiveChange(null);
+        return;
+      }
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+      const focusables = Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute("hidden"));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      if (!current || !sheet.contains(current) || !focusables.includes(current)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && current === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && current === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onSheetKey, true);
+    onCleanup(() => document.removeEventListener("keydown", onSheetKey, true));
   });
 
   // A getter, not a boolean: the bar renders once, so a captured boolean would
@@ -261,14 +302,13 @@ export function DeskDock(props: {
 
       <Show when={mobile() && activeTab()}>
         <div
-          data-testid="desk-dock-backdrop"
-          class="fixed inset-0 z-40"
-          style={{ "background-color": "rgba(0,0,0,0.6)" }}
-          onClick={() => props.onActiveChange(null)}
-        />
-        <div
           id="desk-dock-drawer"
           data-testid="desk-dock-drawer"
+          ref={(el) => (sheetEl = el)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Desk panel — ${dockHelp(active()!).label}`}
+          tabIndex={-1}
           class="fixed z-50 bottom-0 left-0 right-0 border-t border-fin-border"
           style={{
             left: "0",
