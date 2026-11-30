@@ -34,6 +34,11 @@ on:
       - 'stock-screener-ui/scripts/market/reports_index.py'
       # CI-only tooling: changes to the E2E failure summarizer must run through CI.
       - 'stock-screener-ui/scripts/ci/**'
+      # Executable scripts are tested/production code, not tooling: pytest imports
+      # compute_52w_ranges_upstox.py, export_openapi.py and market/agri_collect.py,
+      # and API admin routes plus scheduled jobs invoke scripts directly. A PR
+      # touching only scripts/ ran no checks at all (see PR #439).
+      - 'stock-screener-ui/scripts/**'
       - 'stock-screener-ui/perf/e2e-file-durations.json'
       - 'stock-screener-ui/package.json'
       - 'stock-screener-ui/bun.lock'
