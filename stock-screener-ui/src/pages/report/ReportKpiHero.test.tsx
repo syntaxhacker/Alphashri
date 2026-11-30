@@ -8,6 +8,7 @@ import { UIProvider } from "@/ui";
 import * as palette from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
 import type { NiftyReport } from "@/types/niftyReport";
+import type { WallsPayload } from "@/api/reportNifty";
 import { REPORT_FONT, REPORT_GUTTER, REPORT_KPI_HERO_HEIGHT } from "./reportTokens";
 
 // The SUT prints the snapshot in the runner's local zone; pin that zone and
@@ -38,6 +39,7 @@ const report = rawReport as unknown as NiftyReport;
 
 interface MountProps {
   report?: NiftyReport | null;
+  walls?: WallsPayload | null;
   onToken?: (key: string) => void;
   decisionSlot?: unknown;
   statsToggle?: unknown;
@@ -49,6 +51,7 @@ function mount(props: MountProps = {}) {
     <UIProvider>
       <ReportKpiHero
         report={props.report === undefined ? report : props.report}
+        walls={props.walls}
         onToken={props.onToken}
         decisionSlot={props.decisionSlot as never}
         statsToggle={props.statsToggle as never}
@@ -109,6 +112,30 @@ describe("ReportKpiHero — compact decision band", () => {
     ]);
     expect(row.textContent).not.toContain(" · ");
     expect(row.querySelectorAll("[data-kpi-divider]")).toHaveLength(3);
+  });
+
+  test("WALLS prints the wall-state max-OI pair, not nearest or tracked strikes", () => {
+    mount({
+      walls: {
+        symbol: "NIFTY",
+        calls: [
+          { strike: 26_000, oi: 90_000 },
+          { strike: 25_900, oi: 70_000 },
+        ],
+        puts: [
+          { strike: 25_800, oi: 90_000 },
+          { strike: 25_000, oi: 80_000 },
+        ],
+        nearest_call: { strike: 25_900, oi: 70_000 },
+        nearest_put: { strike: 25_800, oi: 90_000 },
+        call_wall: { strike: 27_000, oi: 100_000 },
+        put_wall: { strike: 25_000, oi: 80_000 },
+        max_pain: 25_800,
+      } as unknown as WallsPayload,
+    });
+    const cell = screen.getByTestId("nifty-kpi-walls");
+    expect(cell).toHaveTextContent("WALLS 26,000/25,800");
+    expect(cell.getAttribute("title")).toContain("Max-OI");
   });
 
   test("shows dashes for an empty report and never invents a value", () => {

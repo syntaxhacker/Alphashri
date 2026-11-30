@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 
+import type { WallsPayload } from "@/api/reportNifty";
 import { NiftyWallsCard } from "./NiftyWallsCard";
 import { NiftyWallsExpanded } from "./NiftyWallsExpanded";
 import { onExpand, walls } from "./NiftyWallsCard.fixtures";
@@ -16,6 +17,42 @@ describe("NiftyWallsCard", () => {
     const cue = screen.getByTestId("nifty-walls-call-scroll-cue");
     expect(cue.className).toContain("min-[520px]:hidden");
     expect(screen.getByTestId("nifty-walls-put-scroll")).toBeInTheDocument();
+  });
+
+  it("keeps the tracked walls under TRACKED labels, never as CW/PW", () => {
+    render(() => <NiftyWallsCard walls={walls} onExpand={onExpand} />);
+    expect(screen.getByText(/TRACKED CW 74,000/)).toBeInTheDocument();
+    expect(screen.getByText(/TRACKED PW 73,500/)).toBeInTheDocument();
+    expect(screen.getByTestId("nifty-walls-levels-legend")).toHaveTextContent("CW 74,200");
+  });
+
+  it("10:18 replay: header CW/PW = max OI, tracked 27,000/25,000 stay TRACKED", () => {
+    const replayWalls = {
+      ...walls,
+      symbol: "NIFTY",
+      calls: [
+        { strike: 26_000, oi: 90_000 },
+        { strike: 25_900, oi: 70_000 },
+      ],
+      puts: [
+        { strike: 25_800, oi: 90_000 },
+        { strike: 25_000, oi: 80_000 },
+      ],
+      call_wall: { strike: 27_000, oi: 100_000 },
+      put_wall: { strike: 25_000, oi: 80_000 },
+      nearest_call: { strike: 25_900, oi: 70_000 },
+      nearest_put: { strike: 25_800, oi: 90_000 },
+      max_pain: 25_800,
+    } as unknown as WallsPayload;
+    render(() => <NiftyWallsCard walls={replayWalls} onExpand={onExpand} compact />);
+    const summary = screen.getByTestId("nifty-walls-compact-summary");
+    expect(summary).toHaveTextContent("CW 26,000");
+    expect(summary).toHaveTextContent("PW 25,800");
+    expect(summary).not.toHaveTextContent("CW 27,000");
+    expect(summary).not.toHaveTextContent("PW 25,000");
+    expect(screen.getByTestId("nifty-walls-levels-legend")).toHaveTextContent("CW 26,000");
+    expect(screen.getByText(/TRACKED CW 27,000/)).toBeInTheDocument();
+    expect(screen.getByText(/TRACKED PW 25,000/)).toBeInTheDocument();
   });
 
   it("sizes the band grid from its container, not the viewport", () => {
@@ -69,8 +106,11 @@ describe("NiftyWallsCard compact summary", () => {
     expect(summary).toHaveTextContent("BREAK");
     expect(summary).toHaveTextContent("74,096");
     expect(summary).toHaveTextContent("73,900");
-    expect(summary).toHaveTextContent("74,000");
-    expect(summary).toHaveTextContent("73,500");
+    // Header CW/PW are max OI (74,200 / 73,500). The tracked 74,000 call wall
+    // only appears under its TRACKED label, never under CW.
+    expect(summary).toHaveTextContent("CW 74,200");
+    expect(summary).toHaveTextContent("PW 73,500");
+    expect(summary).not.toHaveTextContent("CW 74,000");
     expect(summary.className).toContain("h-14");
 
     // Nothing was deleted: the full five-column band and the levels block are

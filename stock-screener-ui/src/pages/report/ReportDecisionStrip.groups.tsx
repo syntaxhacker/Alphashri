@@ -6,6 +6,7 @@ import { formatNumberIN } from "@/utils/ui-helpers";
 import { AnimatedValue } from "@/components/common/AnimatedValue";
 import { Sparkline } from "@/components/common/Sparkline";
 import { ContextCell, DecisionCell, DecisionChip, NiftySpotValue } from "./reportCells";
+import { maxOiWallReads } from "./NiftyWallsCard.stats";
 import { resolveRegimeLabel, regimeAccent, regimeDetail } from "./NiftyVerdictStrip";
 import { pinHint } from "./niftyPin";
 import {
@@ -204,6 +205,7 @@ function PriceGroup(props: { view: DecisionView; popover?: boolean }): JSX.Eleme
 
 function WallsGroup(props: { view: DecisionView; popover?: boolean }): JSX.Element {
   const view = props.view;
+  const walls = () => maxOiWallReads(view.store.walls?.data?.(), view.report()?.spot, view.maxCallWall(), view.maxPutWall());
   // A missing max pain must stay a bare dash: printing 0 (or the label alone)
   // next to the PIN cell invents a level and mislabels it.
   const hasMaxPain = () => {
@@ -222,13 +224,13 @@ function WallsGroup(props: { view: DecisionView; popover?: boolean }): JSX.Eleme
         testId="nifty-stat-call-wall"
         minWidth={REPORT_STRIP_CELL_MIN.callWall}
         label="Max-OI call"
-        value={view.maxCallWall() ? formatInt(view.maxCallWall()!.strike) : "—"}
+        value={walls().call ? formatInt(walls().call!.strike) : "—"}
         valueSize={REPORT_FONT.value}
         hint={
-          view.maxCallWall()
-            ? `CE OI ${view.formatOiCr(view.maxCallWall()!.oi)}${
-                view.maxCallDistance() != null && Number.isFinite(view.maxCallDistance()!)
-                  ? ` · ${view.maxCallDistance()! > 0 ? "+" : ""}${Math.round(view.maxCallDistance()!)} pts`
+          walls().call
+            ? `CE OI ${view.formatOiCr(walls().call!.oi)}${
+                walls().call!.distance != null && Number.isFinite(walls().call!.distance!)
+                  ? ` · ${walls().call!.distance! > 0 ? "+" : ""}${Math.round(walls().call!.distance!)} pts`
                   : ""
               }`
             : "no call OI"
@@ -240,12 +242,12 @@ function WallsGroup(props: { view: DecisionView; popover?: boolean }): JSX.Eleme
         testId="nifty-stat-put-wall"
         minWidth={REPORT_STRIP_CELL_MIN.putWall}
         label="Max-OI put"
-        value={view.maxPutWall() ? formatInt(view.maxPutWall()!.strike) : "—"}
+        value={walls().put ? formatInt(walls().put!.strike) : "—"}
         hint={
-          view.maxPutWall()
-            ? `PE OI ${view.formatOiCr(view.maxPutWall()!.oi)}${
-                view.maxPutDistance() != null && Number.isFinite(view.maxPutDistance()!)
-                  ? ` · ${view.maxPutDistance()! > 0 ? "+" : ""}${Math.round(view.maxPutDistance()!)} pts`
+          walls().put
+            ? `PE OI ${view.formatOiCr(walls().put!.oi)}${
+                walls().put!.distance != null && Number.isFinite(walls().put!.distance!)
+                  ? ` · ${walls().put!.distance! > 0 ? "+" : ""}${Math.round(walls().put!.distance!)} pts`
                   : ""
               }`
             : "no put OI"
