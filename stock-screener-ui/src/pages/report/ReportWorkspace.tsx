@@ -303,10 +303,7 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
     return CHART_HEIGHTS[size === "fill" ? "m" : size] + CHART_ROW_CHROME;
   });
 
-  const maxWalls = createMemo(() => {
-    const walls = store.walls.data();
-    return walls ? { calls: walls.calls, puts: walls.puts } : null;
-  });
+  const maxWalls = createMemo(() => store.walls.data());
 
   const oiColumns = createMemo(() => {
     const scale = store.data.oiScale();
@@ -482,7 +479,7 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
                 tape={store.data.tape()}
                 spotPoints={store.data.oiPoints()}
                 flipAt={store.data.flipAt()}
-                maxWalls={maxWalls()}
+                wallsSource={maxWalls()}
                 mode={store.selection.mode()}
                 view={store.ui.view()}
                 symbol={store.selection.symbol()}
