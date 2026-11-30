@@ -13,6 +13,8 @@ import { alpha, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT 
 import { compositeOver, contrastRatio, pickTextColor } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
+import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import { formatSignedPct } from "./vis/visScale";
 
 const NEUTRAL_STOP = 4;
 const EXTENT_FLOOR = 0.5;
@@ -122,17 +124,11 @@ export function cellLabelInk(fill: string): { ink: string; scrim: string | null 
   return { ink: pickTextColor(scrim, VIZ_TEXT, VIZ_BG), scrim };
 }
 
-const pctText = (value: number | null): string => {
-  if (value === null) return "—";
-  const rounded = Math.abs(value) < 0.005 ? 0 : value;
-  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}%`;
-};
-
 const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 const rowTitle = (row: SectorPeriodRow): string =>
   `${row.sector} · n ${row.n} · ` +
-  row.cells.map((cell) => `${cell.period} median ${pctText(cell.median)} (n ${cell.n})`).join(" · ");
+  row.cells.map((cell) => `${cell.period} median ${formatSignedPct(cell.median)} (n ${cell.n})`).join(" · ");
 
 /**
  * Wrap at spaces only. A word wider than the budget stays whole on its own line:
@@ -188,7 +184,7 @@ export function SectorPeriodView(props: VisRenderProps) {
         when={sectors().length > 0}
         fallback={
           <Box
-            className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+            className={VIS_EMPTY_CLASS}
             data-testid="sector-period-empty"
           >
             <Text span size="sm" c={VIZ_MUTED}>
@@ -261,9 +257,9 @@ export function SectorPeriodView(props: VisRenderProps) {
                       return (
                         <Box
                           className="flex h-9 min-w-0 items-center justify-center rounded-fin border"
-                          title={`${row.sector} · ${cell.period} median ${pctText(cell.median)} (n ${cell.n})`}
+                          title={`${row.sector} · ${cell.period} median ${formatSignedPct(cell.median)} (n ${cell.n})`}
                           role="img"
-                          aria-label={`${row.sector} ${cell.period} median ${pctText(cell.median)} of ${cell.n}`}
+                          aria-label={`${row.sector} ${cell.period} median ${formatSignedPct(cell.median)} of ${cell.n}`}
                           data-testid={`sector-period-cell-${key()}-${cell.period}`}
                           data-median={cell.median === null ? "n/a" : cell.median.toFixed(4)}
                           data-n={cell.n}
@@ -285,7 +281,7 @@ export function SectorPeriodView(props: VisRenderProps) {
                               style={{ color: label().ink }}
                               data-testid={`sector-period-value-${key()}-${cell.period}`}
                             >
-                              {pctText(cell.median)}
+                              {formatSignedPct(cell.median)}
                             </Text>
                           </Box>
                         </Box>

@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { createSignal, Show } from "solid-js";
+import { Text } from "@/ui";
 import { RelVolView } from "@/components/market/RelVolView";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
@@ -34,20 +36,29 @@ export default meta;
 type Story = StoryObj<RelVolArgs>;
 
 const relVolStory = (args: RelVolArgs) =>
-  solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="Relative volume · NSE snapshot"
-        detail={SNAPSHOT_LABEL}
-        meta="top 12 names · 2× / 3× chips · 0.7× to 4.2×"
-        testId="story-relvol-frame"
-      >
-        <ChartStage>
-          <RelVolView rows={args.scenario === "data" ? REL_VOL_ROWS : []} />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
-  ));
+  solidStory(() => {
+    const [picked, setPicked] = createSignal<string | null>(null);
+    return (
+      <DemoStack width={1024}>
+        <DemoPanel
+          title="Relative volume · NSE snapshot"
+          detail={SNAPSHOT_LABEL}
+          meta="top 12 names · 2× / 3× chips · 0.7× to 4.2×"
+          testId="story-relvol-frame"
+        >
+          <Show when={picked()}>
+            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+          </Show>
+          <ChartStage>
+            <RelVolView
+              rows={args.scenario === "data" ? REL_VOL_ROWS : []}
+              onSymbolClick={setPicked}
+            />
+          </ChartStage>
+        </DemoPanel>
+      </DemoStack>
+    );
+  });
 
 export const Playground: Story = {
   render: (args) => relVolStory(args),

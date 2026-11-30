@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { solidStory } from "@/stories/solidStory";
 import {
   Box, Button, Col, Divider, Flex, Grid, GridCol, NumberInput,
-  Paper, Row, Select, Stack, Text, ToolbarRow, useMediaQuery,
+  Row, Select, Stack, Text, ToolbarRow, useMediaQuery,
 } from "@/ui";
 import { sp } from "@/ui/layout/spacing";
 import * as palette from "@/ui/palette";
@@ -57,37 +57,29 @@ const TIMEFRAME_OPTIONS = [
 
 /** One composite specimen: a screen toolbar above a 12-track results/detail split. */
 const Specimen = () => (
-  <div
-    style={{
-      background: palette.BG,
-      padding: "16px",
-      "border-radius": "6px",
-      border: `1px solid ${palette.BORDER}`,
-    }}
-  >
-    <Stack gap="md">
-      <Paper p="sm" radius="sm" style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}>
-        <ToolbarRow gap={8} justify="space-between">
-          <ToolbarRow gap={8}>
-            <Select size="sm" w={168} label="Universe" defaultValue="nifty500" data={UNIVERSE_OPTIONS} />
-            <Select size="sm" w={132} label="Timeframe" defaultValue="15m" data={TIMEFRAME_OPTIONS} />
-            <NumberInput size="sm" w={104} label="Min score" defaultValue={80} min={0} max={100} hideControls />
-          </ToolbarRow>
-          <ToolbarRow gap={8}>
-            <Button size="sm" variant="outline">Reset</Button>
-            <Button size="sm">Run screen</Button>
-          </ToolbarRow>
+  <Stack gap="md">
+    <Stack gap="sm" style={{ background: palette.SURFACE_ALT, padding: "8px", "border-radius": "6px" }}>
+      <ToolbarRow gap={8} justify="space-between">
+        <ToolbarRow gap={8}>
+          <Select size="sm" w={168} label="Universe" defaultValue="nifty500" data={UNIVERSE_OPTIONS} />
+          <Select size="sm" w={132} label="Timeframe" defaultValue="15m" data={TIMEFRAME_OPTIONS} />
+          <NumberInput size="sm" w={104} label="Min score" defaultValue={80} min={0} max={100} hideControls />
         </ToolbarRow>
-      </Paper>
-      <Grid cols={12} gap={8}>
-        <GridCol span={8}>{cell("12 tracks · span 8", "results table", palette.PRIMARY)}</GridCol>
-        <GridCol span={4}>{cell("span 4", "detail rail")}</GridCol>
-      </Grid>
-      <Text size="xs" c="dimmed">
-        ToolbarRow centres the controls; Grid writes explicit grid-column spans on the 12-track system.
-      </Text>
+        <ToolbarRow gap={8}>
+          <Button size="sm" variant="outline">Reset</Button>
+          <Button size="sm">Run screen</Button>
+        </ToolbarRow>
+      </ToolbarRow>
     </Stack>
-  </div>
+    <Divider />
+    <Grid cols={12} gap={8}>
+      <GridCol span={8}>{cell("12 tracks · span 8", "results table", palette.PRIMARY)}</GridCol>
+      <GridCol span={4}>{cell("span 4", "detail rail")}</GridCol>
+    </Grid>
+    <Text size="xs" c="dimmed">
+      ToolbarRow centres the controls; Grid writes explicit grid-column spans on the 12-track system.
+    </Text>
+  </Stack>
 );
 
 const PROPS = [

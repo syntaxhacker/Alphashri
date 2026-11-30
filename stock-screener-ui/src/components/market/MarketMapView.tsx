@@ -8,7 +8,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, SegmentedControl, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
   buildStockTreemapOption,
@@ -110,6 +110,18 @@ export const VIS_OPTIONS = [
   { value: "corrmatrix", label: "Correlation" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
+
+const VIS_IDS: ReadonlySet<string> = new Set(VIS_OPTIONS.map((o) => o.value));
+export const DEFAULT_VIS_MODE: VisMode = VIS_OPTIONS[0]!.value;
+
+/**
+ * Viz ids are the stable registry values, never display labels. A missing or
+ * unknown id (stale bookmark, hand-edited URL) falls back to the first option
+ * so the Vis panel always has a renderer to mount.
+ */
+export function normalizeVis(raw: unknown): VisMode {
+  return typeof raw === "string" && VIS_IDS.has(raw) ? (raw as VisMode) : DEFAULT_VIS_MODE;
+}
 
 export interface VisRenderProps {
   /** Filtered rows: the heatmap and sector treemap tile only what is in view. */
@@ -503,20 +515,5 @@ export function MarketMapView(props: MarketMapViewProps) {
         }}
       />
     </Box>
-  );
-}
-
-export function MarketViewToggle(props: {
-  value: MarketViewMode;
-  onChange: (mode: MarketViewMode) => void;
-}) {
-  return (
-    <SegmentedControl
-      value={props.value}
-      onChange={(value) => props.onChange(value as MarketViewMode)}
-      data={MARKET_VIEW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-      size="xs"
-      data-testid="market-view-toggle"
-    />
   );
 }

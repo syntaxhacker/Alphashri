@@ -137,6 +137,15 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
     expect(breadthBarColor("low", 1)).toBe(VIZ_SCALE_PNL[0]);
   });
 
+  test("a -0.001 median renders 0.00% in the row title, never -0.00%", () => {
+    renderView([
+      row({ symbol: "FLAT", sector: "Flat", change: -0.001, to52wHighPct: -2, from52wLowPct: 5 }),
+    ]);
+    const title = screen.getByTestId("sector-52w-row-flat").getAttribute("title") ?? "";
+    expect(title).toContain("median 0.00%");
+    expect(title).not.toContain("-0.00%");
+  });
+
   test("sector rows are non-clickable and never forward a sector name to onSymbolClick", () => {
     const onSymbolClick = renderView(ROWS);
     const alpha = screen.getByTestId("sector-52w-row-alpha");

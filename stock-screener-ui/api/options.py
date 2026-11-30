@@ -242,15 +242,18 @@ def clear_upstox_token_cache() -> None:
 
 
 def get_upstox_token() -> str:
-    """Get Upstox access token from DB or token file (30s in-process cache).
+    """Get a token for read-only option-chain / quote / spot calls.
 
-    Resolution order: DB (OAuth) -> token file. Environment variable
-    fallback is intentionally not used so that disconnect properly clears
-    the connection state. Tokens should be managed via the OAuth flow
-    (stored in DB). Raises HTTPException(401) when no token is configured.
+    ``UPSTOX_ANALYTICS_TOKEN`` wins when configured; the OAuth token from
+    DB -> token file is the fallback (30s in-process cache). The generic
+    ``UPSTOX_ACCESS_TOKEN`` env is still not consulted so disconnect clears
+    the connection state. Raises HTTPException(401) when neither exists.
     """
-    from api.upstox_token import require_upstox_token
+    from api.upstox_token import require_upstox_token, resolve_analytics_token
 
+    analytics_token = resolve_analytics_token()
+    if analytics_token:
+        return analytics_token
     return require_upstox_token(use_env=False, cache_ttl=_TOKEN_TTL_SEC)
 
 

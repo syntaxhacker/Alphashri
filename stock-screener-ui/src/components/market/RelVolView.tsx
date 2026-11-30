@@ -20,6 +20,7 @@ import {
   VIZ_TEXT,
   VIZ_UP,
 } from "@/ui/palette";
+import { displaySymbol } from "@/config/tvSymbols";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS, VisFrame, VisTitle } from "./vis/VisFrame";
@@ -111,7 +112,7 @@ export function RelVolView(props: VisRenderProps) {
   const colorOf = (row: MarketRow) => relVolColor(row.change, extent());
   const pctOf = (row: MarketRow) => `${relVolPct(row.relativeVolume, maxRelVol()).toFixed(3)}%`;
   const tooltip = (row: MarketRow) =>
-    `${row.symbol} · ${row.name} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
+    `${displaySymbol(row.symbol)} · ${row.name} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
     `change ${formatChange(row.change)} · value ${row.valueTraded ?? "n/a"} · volume ${row.volume ?? "n/a"}`;
 
   return (
@@ -197,7 +198,7 @@ export function RelVolView(props: VisRenderProps) {
                 style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
               >
                 <Text span size="xs" fw={600} c={VIZ_TEXT} class="w-24 flex-shrink-0 truncate" title={row.name}>
-                  {row.symbol}
+                  {displaySymbol(row.symbol)}
                 </Text>
                 <Box
                   className="relative flex-1 min-w-0 h-4"
