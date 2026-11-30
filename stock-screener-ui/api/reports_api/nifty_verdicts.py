@@ -57,6 +57,7 @@ MIN_SESSION_BARS = 60
 _BASELINE_CACHE: dict[str, Any] = {"date": None, "value": None}
 _INTRADAY_CACHE: dict[str, Any] = {"date": None, "ts": 0.0, "value": None}
 _VIX_CACHE: dict[str, Any] = {"ts": 0.0, "value": None}
+_HV30_CACHE: dict[str, Any] = {"date": None, "value": None}
 
 VIX_TTL_SEC = 60
 INTRADAY_TTL_SEC = 60
@@ -919,6 +920,69 @@ async def _fetch_baseline(today_str: str) -> Optional[float]:
     return median_session_range(_extract_candles(payload), exclude_date=today_str)
 
 
+async def get_hv30(today_str: str) -> Optional[float]:
+    """30-session realised vol (vol points) from daily NIFTY closes.
+
+    Memoised per date including failure — a missing upstream answer must not
+    turn into a fresh HTTP call on every 30-second ``/live`` poll. The cone is
+    built from the raw closes because ``realized_vol_cone("NIFTY")`` cannot
+    resolve an index symbol to an instrument key (it returns ``empty_series``).
+    """
+    if _HV30_CACHE["date"] == today_str:
+        return _HV30_CACHE["value"]
+    value: Optional[float] = None
+    try:
+        value = await _fetch_hv30(today_str)
+    except Exception:
+        value = None
+    _HV30_CACHE["date"] = today_str
+    _HV30_CACHE["value"] = value
+    return value
+
+
+async def _fetch_hv30(today_str: str) -> Optional[float]:
+    try:
+        today = datetime.strptime(today_str, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return None
+    from_date = (today - timedelta(days=90)).strftime("%Y-%m-%d")
+    enc = urllib.parse.quote(NIFTY_KEY, safe="")
+    from api.options_rv import rv_cone_from_closes
+
+    for interval in ("day", "days/1", "day/1"):
+        try:
+            payload = await _fetch(
+                f"/historical-candle/{enc}/{interval}/{today_str}/{from_date}")
+        except Exception:
+            continue
+        candles = _extract_candles(payload)
+        closes: list[float] = []
+        for candle in candles:
+            try:
+                stamp = str(candle[0])
+            except (IndexError, TypeError):
+                continue
+            # Daily candles are newest-first and the live session is partial —
+            # including it would understate a 30-day standard deviation.
+            if stamp[:10] == today_str:
+                continue
+            close = _f(candle[4])
+            if close is not None and math.isfinite(close) and close > 0:
+                closes.append(close)
+        if len(closes) < 2:
+            continue
+        closes.reverse()  # rv_cone_from_closes expects oldest-first
+        try:
+            cone = rv_cone_from_closes(closes, tenors=(30,))
+            buckets = cone.get("tenors") or []
+            current = _f(buckets[0].get("current")) if buckets else None
+        except Exception:
+            current = None
+        if current is not None and math.isfinite(current) and current > 0:
+            return float(current)
+    return None
+
+
 async def get_intraday_candles(today_str: str,
                                ttl: int = INTRADAY_TTL_SEC) -> Optional[list[dict]]:
     """Today's 1-minute Nifty spot candles, cached ~``ttl`` seconds.
@@ -1036,6 +1100,7 @@ def clear_caches() -> None:
     _BASELINE_CACHE.update(date=None, value=None)
     _INTRADAY_CACHE.update(date=None, ts=0.0, value=None)
     _VIX_CACHE.update(ts=0.0, value=None)
+    _HV30_CACHE.update(date=None, value=None)
 
 
 def build_verdicts(*, rows: list[dict], spot: float, gex: Optional[dict],
