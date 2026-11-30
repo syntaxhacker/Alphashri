@@ -64,6 +64,21 @@ function paddingSize(v: number | string): string {
   return m[v] ?? String(v);
 }
 
+const VIEWPORT_GUTTER = 8;
+
+// A declared numeric width is authoritative; otherwise the rendered box is the
+// only source of truth (CSS width strings include `min()`/`vw` expressions).
+function measuredPanelWidth(el: HTMLElement | undefined, declared: number | string | undefined): number {
+  if (typeof declared === "number" && Number.isFinite(declared)) return declared;
+  const rendered = el?.getBoundingClientRect().width ?? 0;
+  if (rendered > 0) return rendered;
+  const px = typeof declared === "string" ? /^(\d+(?:\.\d+)?)px$/.exec(declared.trim()) : null;
+  return px ? Number.parseFloat(px[1]) : (el?.offsetWidth ?? 0);
+}
+
+const clampLeft = (desired: number, panelWidth: number, viewportWidth: number): number =>
+  Math.round(Math.max(VIEWPORT_GUTTER, Math.min(desired, Math.max(VIEWPORT_GUTTER, viewportWidth - VIEWPORT_GUTTER - panelWidth))));
+
 // Only elements in the tab sequence belong to the cycle: `tabindex="-1"`,
 // disabled and hidden controls are reachable programmatically, not by Tab.
 const FOCUSABLE_SELECTOR = [
@@ -286,47 +301,82 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
   const [placeEl, setPlaceEl] = createSignal<HTMLDivElement | undefined>(undefined);
   const [place, setPlace] = createSignal<Record<string, string | undefined>>({});
 
-  createEffect(() => {
+  const placeDropdown = () => {
     const anchor = anchorEl();
-    if (!open() || !anchor || !placeEl()) return;
+    const el = placeEl();
+    if (!open() || !anchor || !el) return;
     const rect = anchor.getBoundingClientRect();
     const off = offset() ?? 0;
     const vpW = window.innerWidth;
     const vpH = window.innerHeight;
+    const panelW = measuredPanelWidth(el, width());
+    const centreX = rect.left + rect.width / 2;
+    const centreY = rect.top + rect.height / 2;
     let s: Record<string, string | undefined> = { position: "fixed" };
+    let desiredLeft: number;
     switch (position()) {
       case "top":
-        s = { position: "fixed", bottom: `${vpH - rect.top + off}px`, left: `${rect.left + rect.width / 2}px`, transform: "translateX(-50%)" };
+        s.bottom = `${vpH - rect.top + off}px`;
+        desiredLeft = centreX - panelW / 2;
         break;
       case "bottom":
-        s = { position: "fixed", top: `${rect.bottom + off}px`, left: `${rect.left + rect.width / 2}px`, transform: "translateX(-50%)" };
+        s.top = `${rect.bottom + off}px`;
+        desiredLeft = centreX - panelW / 2;
         break;
       case "top-start":
-        s = { position: "fixed", bottom: `${vpH - rect.top + off}px`, left: `${rect.left}px` };
+        s.bottom = `${vpH - rect.top + off}px`;
+        desiredLeft = rect.left;
         break;
       case "top-end":
-        s = { position: "fixed", bottom: `${vpH - rect.top + off}px`, right: `${vpW - rect.right}px` };
+        s.bottom = `${vpH - rect.top + off}px`;
+        desiredLeft = rect.right - panelW;
         break;
       case "bottom-start":
-        s = { position: "fixed", top: `${rect.bottom + off}px`, left: `${rect.left}px` };
+        s.top = `${rect.bottom + off}px`;
+        desiredLeft = rect.left;
         break;
       case "bottom-end":
-        s = { position: "fixed", top: `${rect.bottom + off}px`, right: `${vpW - rect.right}px` };
+        s.top = `${rect.bottom + off}px`;
+        desiredLeft = rect.right - panelW;
         break;
       case "left":
-        s = { position: "fixed", right: `${vpW - rect.left + off}px`, top: `${rect.top + rect.height / 2}px`, transform: "translateY(-50%)" };
+        s.top = `${centreY}px`;
+        s.transform = "translateY(-50%)";
+        desiredLeft = rect.left - off - panelW;
         break;
       case "right":
-        s = { position: "fixed", left: `${rect.right + off}px`, top: `${rect.top + rect.height / 2}px`, transform: "translateX(-50%)" };
+        s.top = `${centreY}px`;
+        // Keep the previous translateX(-50%) visual, baked into the left edge
+        // so the same clamp can bound both sides of the panel.
+        desiredLeft = rect.right + off - panelW / 2;
         break;
       default:
-        s = { position: "fixed", top: `${rect.bottom + off}px`, left: `${rect.left + rect.width / 2}px`, transform: "translateX(-50%)" };
+        s.top = `${rect.bottom + off}px`;
+        desiredLeft = centreX - panelW / 2;
     }
+    s.left = `${clampLeft(desiredLeft, panelW, vpW)}px`;
     const w = width();
     if (w != null) {
       s.width = typeof w === "number" ? `${w}px` : w;
     }
     setPlace(s);
+  };
+
+  createEffect(() => {
+    const anchor = anchorEl();
+    if (!open() || !anchor || !placeEl()) return;
+    placeDropdown();
+  });
+
+  createEffect(() => {
+    if (!open()) return;
+    const remeasure = () => placeDropdown();
+    window.addEventListener("resize", remeasure);
+    window.addEventListener("scroll", remeasure, true);
+    onCleanup(() => {
+      window.removeEventListener("resize", remeasure);
+      window.removeEventListener("scroll", remeasure, true);
+    });
   });
 
   createEffect(() => {

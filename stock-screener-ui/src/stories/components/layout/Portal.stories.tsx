@@ -26,7 +26,7 @@ type Story = StoryObj;
 const landed = (text: string, tone: string) => (
   <Box p="sm" style={{ border: `1px solid ${tone}`, background: C.alt, "max-width": "420px" }}>
     <Text size="sm" fw={600} fs={MONO}>{text}</Text>
-    <Text size="xs" c={C.muted} fs={MONO}>Rendered outside the declared tree.</Text>
+    <Text size="xs" c={C.muted} fs={MONO}>Shown outside the source box.</Text>
   </Box>
 );
 
@@ -35,10 +35,10 @@ export const Playground: Story = {
   render: () =>
     solidStory(() => (
       <Stack gap="sm">
-        <Note>No target → portal appends to document.body. Inspect the DOM to confirm the node is not a descendant of this box.</Note>
+        <Note>With no destination set, the content appears at the end of the page — outside this outlined box.</Note>
         <Box p="sm" style={{ border: `1px dashed ${C.border}`, background: C.surface }}>
-          <Text size="sm" fw={600}>Declared inside this box</Text>
-          <Portal>{landed("Teleported → document.body", C.primary)}</Portal>
+          <Text size="sm" fw={600}>Listed inside this box</Text>
+          <Portal>{landed("Placed at the end of the page", C.primary)}</Portal>
         </Box>
       </Stack>
     )),
@@ -52,23 +52,23 @@ export const SelectorAndElementTargets: Story = {
       onMount(() => requestAnimationFrame(() => setMounted(true)));
       return (
         <Page>
-          <Section title="Explicit targets" caption="Selector strings are resolved with document.querySelector; an HTMLElement ref is only available after mount, so the portals are created on the next frame.">
+          <Section title="Explicit targets" caption="Two ways to choose a destination: a name found on the page, or the page element itself. Both items appear on the right.">
             <Stack gap="sm">
-              <Note>Both portals are declared in the source panel; their children land in the two hosts on the right.</Note>
+              <Note>The items start on the left and appear in the two highlighted areas on the right.</Note>
               <div style={{ display: "grid", "grid-template-columns": "1fr 1fr", gap: "16px" }}>
                 <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                   <Text size="sm" fw={600}>Source tree</Text>
                   <Show when={mounted()}>
-                    <Portal target="#layout-portal-selector-host">{landed("Arrived via selector", C.primary)}</Portal>
-                    <Portal target={elementHost}>{landed("Arrived via HTMLElement", C.info)}</Portal>
+                    <Portal target="#layout-portal-selector-host">{landed("Placed in destination A", C.primary)}</Portal>
+                    <Portal target={elementHost}>{landed("Placed in destination B", C.info)}</Portal>
                   </Show>
                 </Box>
                 <Stack gap="sm">
                   <div id="layout-portal-selector-host" style={{ "min-height": "72px", padding: "8px", border: `1px dashed ${C.border}`, background: C.surface }}>
-                    <Text size="xs" c={C.muted} fs={MONO}>Host · target="#layout-portal-selector-host"</Text>
+                    <Text size="xs" c={C.muted} fs={MONO}>Destination A · found by name</Text>
                   </div>
                   <div ref={(el) => (elementHost = el)} style={{ "min-height": "72px", padding: "8px", border: `1px dashed ${C.border}`, background: C.surface }}>
-                    <Text size="xs" c={C.muted} fs={MONO}>Host · target={'{elementHost}'}</Text>
+                    <Text size="xs" c={C.muted} fs={MONO}>Destination B · taken from the page element</Text>
                   </div>
                 </Stack>
               </div>
@@ -88,7 +88,7 @@ export const ToggleTarget: Story = {
       onMount(() => requestAnimationFrame(() => setMounted(true)));
       return (
         <Page>
-          <Section title="Mount & unmount" caption="Removing a Portal removes only the teleported node; the visible host is untouched.">
+          <Section title="Mount & unmount" caption="Hiding the content leaves the destination box just as it was.">
             <Stack gap="sm">
               <Group gap="xs">
                 <Button size="xs" variant="outline" onClick={() => setActive((v) => !v)}>
@@ -96,7 +96,7 @@ export const ToggleTarget: Story = {
                 </Button>
               </Group>
               <div ref={(el) => (host = el)} style={{ "min-height": "96px", padding: "12px", border: `1px dashed ${C.border}`, background: C.surface }}>
-                <Text size="xs" c={C.muted} fs={MONO}>Visible host container</Text>
+                <Text size="xs" c={C.muted} fs={MONO}>Destination box</Text>
                 <Show when={mounted() && active()}>
                   <Portal target={host}>{landed("Mounted on demand", C.primary)}</Portal>
                 </Show>
@@ -116,7 +116,7 @@ export const ResponsiveTarget: Story = {
       let right: HTMLDivElement | undefined;
       return (
         <Page>
-          <Section title="Changing the target" caption="Portal re-reads its target on re-render, so switching the ref moves the child between hosts without recreating it.">
+          <Section title="Changing the target" caption="Switching destinations moves the same content between the two boxes.">
             <Stack gap="sm">
               <Group gap="xs">
                 <Button size="xs" variant={wide() ? "filled" : "outline"} onClick={() => setWide(false)}>Target A</Button>
@@ -130,7 +130,7 @@ export const ResponsiveTarget: Story = {
                   <Text size="xs" fs={MONO}>Host B</Text>
                 </div>
               </div>
-              <Portal target={wide() ? right : left}>{landed(wide() ? "Now in host B" : "Now in host A", C.info)}</Portal>
+              <Portal target={wide() ? right : left}>{landed(wide() ? "Now in destination B" : "Now in destination A", C.info)}</Portal>
             </Stack>
           </Section>
         </Page>
@@ -142,28 +142,28 @@ export const EdgeStates: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Section title="Edge states" caption="An unknown selector falls back to document.body; a nested Portal teleports again; empty children render nothing.">
+        <Section title="Edge states" caption="If a destination cannot be found, the content appears at the end of the page. Nested content does too, and empty content shows nothing.">
           <Stack gap="sm">
-            <Demo label="target='#does-not-exist' → falls back to document.body.">
+            <Demo label="An unknown target falls back to the page body.">
               <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                 <Text size="sm" fs={MONO}>Source box</Text>
-                <Portal target="#layout-portal-missing">{landed("Fallback → document.body", C.warning)}</Portal>
+                <Portal target="#layout-portal-missing">{landed("Placed at the end of the page", C.warning)}</Portal>
               </Box>
             </Demo>
-            <Demo label="Nested portal: inner child still lands in document.body, not in the outer host.">
+            <Demo label="Nested content still appears at the end of the page, not inside the outer destination.">
               <div id="layout-portal-nested-host" style={{ "min-height": "72px", padding: "8px", border: `1px dashed ${C.border}` }}>
-                <Text size="xs" fs={MONO}>Outer host</Text>
+                <Text size="xs" fs={MONO}>Outer destination</Text>
                 <Portal target="#layout-portal-nested-host">
                   <Box p="xs" style={{ border: `1px solid ${C.info}`, background: C.surface }}>
-                    <Text size="xs" fs={MONO}>Outer content in host</Text>
-                    <Portal>{landed("Inner content in body", C.primary)}</Portal>
+                    <Text size="xs" fs={MONO}>Content in the outer destination</Text>
+                    <Portal>{landed("Inner content at the end of the page", C.primary)}</Portal>
                   </Box>
                 </Portal>
               </div>
             </Demo>
-            <Demo label="No children: the portal mounts an empty node and nothing is visible.">
+            <Demo label="With no content to show, nothing appears.">
               <Portal />
-              <Note>No teleported content — the source tree is unaffected.</Note>
+              <Note>No content is added to the page, and the surrounding layout is unchanged.</Note>
             </Demo>
           </Stack>
         </Section>

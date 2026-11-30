@@ -54,6 +54,17 @@ const FilterStrip = (props: { children: import("solid-js").JSX.Element }) => (
   </Box>
 );
 
+/**
+ * The shared slider centres an end thumb on its track edge; a half-thumb
+ * gutter keeps that thumb inside the box when the canvas narrows to 390.
+ */
+const rangeBoxStyle = (maxWidth: string) => ({
+  width: "100%",
+  "min-width": "0",
+  "max-width": maxWidth,
+  "padding-inline": "8px",
+});
+
 /** Controls bind to real RangeInputProps; min/max live in a frozen local signal. */
 export const Playground: Story = {
   render: (args) =>
@@ -70,7 +81,7 @@ export const Playground: Story = {
           >
             <Specimen label="52-week distance band" detail="Open ends stay null instead of clamping to the domain.">
               <FilterStrip>
-                <Box style={{ width: "460px" }}>
+                <Box style={rangeBoxStyle("460px")}>
                   <RangeInput
                     label={args.label}
                     domain={args.domain}
@@ -115,7 +126,7 @@ export const Unbounded: Story = {
             testId="story-range-unbounded-frame"
           >
             <FilterStrip>
-              <Box style={{ width: "420px" }}>
+              <Box style={rangeBoxStyle("420px")}>
                 <RangeInput
                   label="P/E band"
                   domain={[0, 60]}
@@ -152,7 +163,7 @@ export const WithMarks: Story = {
             testId="story-range-marks-frame"
           >
             <FilterStrip>
-              <Box style={{ width: "460px" }}>
+              <Box style={rangeBoxStyle("460px")}>
                 <RangeInput
                   label="RSI"
                   domain={[0, 100]}
@@ -188,7 +199,7 @@ export const Disabled: Story = {
           testId="story-range-disabled-frame"
         >
           <FilterStrip>
-            <Box style={{ width: "420px" }}>
+            <Box style={rangeBoxStyle("420px")}>
               <RangeInput
                 label="Volume (locked)"
                 domain={[0, 100]}

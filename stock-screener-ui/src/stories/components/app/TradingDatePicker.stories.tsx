@@ -5,7 +5,21 @@ import { TradingDatePicker } from "@/components/common/TradingDatePicker";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen trading-date control · session 2026-11-20";
+const SAMPLE_LABEL = "trading-date control · sample session";
+
+/** Render the stored YYYY-MM-DD string as a date a trader would say out loud. */
+const formatSession = (iso: string): string => {
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+};
 
 type DatePickerArgs = {
   value: string;
@@ -55,7 +69,7 @@ export const Playground: Story = {
         <DemoStack>
           <DemoPanel
             title="Trading date picker · playground"
-            detail={FIXTURE_LABEL}
+            detail={SAMPLE_LABEL}
             meta={`${args.minDate} → ${args.maxDate}`}
             testId="story-date-playground-frame"
           >
@@ -72,7 +86,7 @@ export const Playground: Story = {
                   />
                 </Box>
               </FilterStrip>
-              <Text size="xs" c="secondary" aria-live="polite">{`Selected (string): ${value()}`}</Text>
+              <Text size="xs" c="secondary" aria-live="polite">{`Selected session: ${formatSession(value())}`}</Text>
             </Specimen>
           </DemoPanel>
         </DemoStack>
@@ -86,7 +100,7 @@ export const DefaultValueAndNoBounds: Story = {
       <DemoStack>
         <DemoPanel
           title="Trading date picker · unbounded"
-          detail={`${FIXTURE_LABEL} · uncontrolled defaultValue, no min/max`}
+          detail={`${SAMPLE_LABEL} · uncontrolled defaultValue, no min/max`}
           meta="default: 2026-11-20 · no bounds"
           testId="story-date-unbounded-frame"
         >
@@ -107,7 +121,7 @@ export const ExcludedDays: Story = {
       <DemoStack>
         <DemoPanel
           title="Trading date picker · excluded days"
-          detail={`${FIXTURE_LABEL} · 2026-11-24 and 2026-11-26 excluded`}
+          detail={`${SAMPLE_LABEL} · 2026-11-24 and 2026-11-26 excluded`}
           meta="2 extra non-trading days"
           testId="story-date-excluded-frame"
         >

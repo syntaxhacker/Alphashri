@@ -12,7 +12,7 @@ import {
 import { solidStory } from "@/stories/solidStory";
 import { Specimen } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen NIFTY quote · 2026-11-20 09:15 IST";
+const SAMPLE_LABEL = "NIFTY quote · 20 Nov 2026, 09:15 IST";
 const SPOT = "23,450.85";
 const CHANGE = "+18.42 (0.08%)";
 
@@ -154,8 +154,8 @@ export const Playground: Story = {
       <KVFrame>
         <KVPanel
           title="Key / value · playground"
-          detail={FIXTURE_LABEL}
-          meta={`tone: ${args.tone} · align: ${args.align}`}
+          detail={SAMPLE_LABEL}
+          meta="Sample NIFTY quote"
           testId="story-kv-playground-frame"
         >
           <Specimen label="Live control binding" detail="Args map straight onto KeyValueProps.">
@@ -183,8 +183,8 @@ export const Tones: Story = {
       <KVFrame>
         <KVPanel
           title="Key / value · semantic tones"
-          detail={FIXTURE_LABEL}
-          meta="7 tones · frozen quote fields"
+          detail={SAMPLE_LABEL}
+          meta="7 tones · sample quote fields"
           testId="story-kv-tones-frame"
         >
           <KVSpecimenGrid>
@@ -207,7 +207,7 @@ export const AlignmentAndDensity: Story = {
       <KVFrame>
         <KVPanel
           title="Key / value · alignment and density"
-          detail={`${FIXTURE_LABEL} · left vs right, regular vs dense`}
+          detail={`${SAMPLE_LABEL} · left vs right, regular vs dense`}
           meta="2 alignments · 2 densities"
           testId="story-kv-alignment-frame"
         >
@@ -236,7 +236,7 @@ export const Deltas: Story = {
       <KVFrame>
         <KVPanel
           title="Delta and KeyValuePair · spoken P&L"
-          detail={`${FIXTURE_LABEL} · grouped spoken phrase, aria-hidden separators`}
+          detail={`${SAMPLE_LABEL} · grouped spoken phrase, aria-hidden separators`}
           meta="3 delta directions · 1 composed pair"
           testId="story-kv-deltas-frame"
         >
@@ -262,7 +262,7 @@ export const Deltas: Story = {
                 mark="23,450.85"
                 pnl="+38.45"
                 pnlValue={38.45}
-                hint="75 qty · frozen fixture"
+                hint="75 qty · sample fill"
                 mono
                 testId="story-kv-pair"
               />
@@ -279,8 +279,8 @@ export const Grid: Story = {
       <KVFrame>
         <KVPanel
           title="KeyValueGrid · auto-fit columns"
-          detail={`${FIXTURE_LABEL} · auto-fit KeyValueGrid, stacks before a figure clips`}
-          meta="8 frozen fields"
+          detail={`${SAMPLE_LABEL} · auto-fit KeyValueGrid, stacks before a figure clips`}
+          meta="8 sample fields"
           testId="story-kv-grid-frame"
         >
           <KeyValueGrid gap="md" testId="story-kv-grid">

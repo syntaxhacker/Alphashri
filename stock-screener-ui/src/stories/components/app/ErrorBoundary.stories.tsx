@@ -5,7 +5,7 @@ import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen panel boundary · 2026-11-20 09:15 IST";
+const SAMPLE_LABEL = "panel error boundary · sample market data";
 
 type BoundaryArgs = {
   label: string;
@@ -21,9 +21,8 @@ const meta: Meta<BoundaryArgs> = {
         component:
           "Panel/page render-error boundary from src/components/common/ErrorBoundary.tsx. " +
           "It catches JS/render/chunk errors (not browser-process crashes) and shows a generic " +
-          "fallback with Try again and Reload page actions. Changing `resetKey` clears a caught " +
-          "error — the demo below drives it from a frozen counter, without throwing during render " +
-          "so autodocs stays stable.",
+          "fallback with Try again and Reload page actions. The demo remounts the guarded panel " +
+          "from a button, without throwing during render so autodocs stays stable.",
       },
     },
   },
@@ -49,7 +48,7 @@ export const HealthyChild: Story = {
       <DemoStack>
         <DemoPanel
           title="Error boundary · healthy child"
-          detail={FIXTURE_LABEL}
+          detail={SAMPLE_LABEL}
           meta={`surface: ${args.label}`}
           testId="story-boundary-healthy-frame"
         >
@@ -71,19 +70,19 @@ export const ResetKeyDriven: Story = {
         <DemoStack>
           <DemoPanel
             title="Error boundary · reset key"
-            detail={`${FIXTURE_LABEL} · reset generation ${generation()}`}
+            detail={`${SAMPLE_LABEL} · reset generation ${generation()}`}
             metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">{`generation ${generation()}`}</Text>
+              <Text size="xs" c="secondary" aria-live="polite">{`Panel attempt ${generation() + 1}`}</Text>
             }
             testId="story-boundary-reset-frame"
           >
             <Stack gap="sm">
               <GuardedSurface>
                 <ErrorBoundary label={args.label} resetKey={generation()}>
-                  <Text size="sm">{`Rendered child, generation ${generation()} — changing resetKey remounts it.`}</Text>
+                  <Text size="sm">{`Market data panel · attempt ${generation() + 1}`}</Text>
                 </ErrorBoundary>
               </GuardedSurface>
-              <Button size="xs" onClick={() => setGeneration((n) => n + 1)}>Next frozen generation</Button>
+              <Button size="xs" onClick={() => setGeneration((n) => n + 1)}>Reopen panel</Button>
             </Stack>
           </DemoPanel>
         </DemoStack>
