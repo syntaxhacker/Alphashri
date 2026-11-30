@@ -273,9 +273,12 @@ export function DeskDock(props: {
           style={{
             left: "0",
             right: "0",
+            // The sticky app-mobile-nav-bar (h-11 = 44px, z-[1299]) paints
+            // above this z-50 sheet; start below it so the close stays tappable.
+            top: "44px",
             width: "auto",
-            height: "100%",
-            "max-height": "100%",
+            height: "calc(100% - 44px)",
+            "max-height": "calc(100% - 44px)",
             "background-color": palette.TERM_BG,
             "background-image": "none",
             "border-top": `1px solid ${palette.TERM_BORDER}`,
