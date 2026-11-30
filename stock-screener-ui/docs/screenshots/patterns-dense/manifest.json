@@ -1,0 +1,41 @@
+{
+  "feature": "patterns-dense",
+  "route": "/patterns",
+  "head": "18f76843",
+  "viewports": [1600, 390],
+  "sha256": {
+    "patterns-dense-matrix-1600.png": "98d15e2a02b1a4ca9e459547c8989dab5c65251a88d7d95ef97c9b856901226d",
+    "patterns-dense-matrix-390.png": "7389ff106f167737f7ac69eaac57ecc3b78f0310e708b87d2c9e3409855ee4b8",
+    "patterns-dense-list-1600.png": "b8226e827943b3b7995f1a5a6557ff21114145cdcccbf7749970a87decb5fd7c",
+    "patterns-dense-list-390.png": "78e7de325bfbcabcaf624a82558ca77452a5309860d66adcb156482d31a4ec76",
+    "patterns-dense-watch-1600.png": "b5f9c44b3a644a46736ebf0f04f28b35e05f30d18e319293202159c027369e0a",
+    "patterns-dense-watch-390.png": "05cf0639de686595a01132f9228fa5dcc26e1044f05d0789f8d626cffbd70ee9"
+  },
+  "states": [
+    {
+      "id": "matrix",
+      "files": {
+        "1600": "patterns-dense-matrix-1600.png",
+        "390": "patterns-dense-matrix-390.png"
+      },
+      "covers": "Symbol matrix uses the 18px dense preset (1px 6px cells, 12px text) with no clipped labels at 1600, while 390 substitutes three narrow cards by design."
+    },
+    {
+      "id": "list",
+      "files": {
+        "1600": "patterns-dense-list-1600.png",
+        "390": "patterns-dense-list-390.png"
+      },
+      "covers": "Pattern list renders its three rows in the dense TanStack table at 1600 and as three narrow cards at 390 with no clipped text or duplicate scroll cues."
+    },
+    {
+      "id": "watch",
+      "files": {
+        "1600": "patterns-dense-watch-1600.png",
+        "390": "patterns-dense-watch-390.png"
+      },
+      "covers": "Watch tab shows the dense 3/3 row table at 1600 and the same three rows at 390 with an intact toolbar and a working horizontal-scroll cue."
+    }
+  ],
+  "note": "These are the independent verifier's final A+ regrade frames from its verify2 pass (not the implementer's earlier captures). E2E fixtures were mocked with the repo's standard helpers — setupApiMocks, loginAsTestUser, setupHomePatternMocks and setupPatternEvidenceMocks, plus inline watch fixtures via apiRoute — so the live app could produce these states. The independent verifier's A+ regrade closed the pre-existing 390 toolbar defects: no clipped text, no overlapping controls, 12px minimum toolbar font and a working horizontal scroll (scrollLeft 0 to 80) on the watch table. Source pixels represent head 18f76843; the PR head will be one commit later with no source or pixel change."
+}
