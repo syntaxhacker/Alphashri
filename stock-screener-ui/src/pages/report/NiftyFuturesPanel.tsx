@@ -3,6 +3,7 @@ import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { CompactPanel, CompactStat, CompactStatGrid } from "@/components/common/compact";
 import type { NiftyFutures, NiftyFuturesRegime } from "@/types/niftyReport";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { createECharts } from "./echartsSolid";
 import { formatReportCompact, formatReportFixed } from "./reportFormat";
 import { REPORT_FONT } from "./reportTokens";
@@ -116,14 +117,10 @@ export function NiftyFuturesPanel(props: {
     const oiLabels = ois.map((oi) => formatReportCompact(oi, { round: true }));
     void chart.setChartOption({
       animation: false,
-      "background-color": "transparent",
-      tooltip: {
-        trigger: "axis",
-        "background-color": palette.TOOLTIP_BG,
-        borderColor: palette.TOOLTIP_BORDER,
-        textStyle: { color: palette.TOOLTIP_TEXT, "font-size": `${REPORT_FONT.micro}px` },
-        axisPointer: { type: "line", lineStyle: { color: palette.CHART_MUTED } },
-        formatter: (params: unknown) => {
+      backgroundColor: "transparent",
+      tooltip: chartTooltip(
+        "axis",
+        (params: unknown) => {
           const list = Array.isArray(params) ? params : [params];
           const index = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? 0;
           const row = rows[index];
@@ -134,7 +131,10 @@ export function NiftyFuturesPanel(props: {
             `OI ${oiLabels[index]}`,
           ].join("<br/>");
         },
-      },
+        {
+          axisPointer: { type: "line", lineStyle: { color: palette.CHART_MUTED } },
+        },
+      ),
       grid: { left: 2, right: 2, top: 8, bottom: 2, containLabel: true },
       xAxis: {
         type: "category",

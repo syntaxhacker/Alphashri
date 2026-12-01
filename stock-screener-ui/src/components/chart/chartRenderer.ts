@@ -26,7 +26,6 @@ import {
   CHART_SPLIT,
   CHART_LIGHT_SPLIT,
   CHART_OVERLAY,
-  CHART_LIGHT_OVERLAY,
   CHART_DATAZOOM_BG,
   CHART_LIGHT_DATAZOOM_BG,
   CHART_CROSSHAIR,
@@ -107,7 +106,6 @@ export function buildChartOption(options: ChartRenderOptions): any {
   const mutedColor = isDark ? CHART_MUTED : CHART_LIGHT_MUTED;
   const borderColor = isDark ? CHART_BORDER : CHART_LIGHT_BORDER;
   const splitLineColor = isDark ? CHART_SPLIT : CHART_LIGHT_SPLIT;
-  const tooltipBg = isDark ? CHART_OVERLAY : CHART_LIGHT_OVERLAY;
   const dataZoomBg = isDark ? CHART_DATAZOOM_BG : CHART_LIGHT_DATAZOOM_BG;
 
   // Build candlestick data
@@ -176,10 +174,12 @@ export function buildChartOption(options: ChartRenderOptions): any {
   const chartOption: any = {
     backgroundColor: bgColor,
     animation: !isSmall,
+    // The tooltip ignores the legacy light toggle: a white popover on the dark
+    // chart canvas would be unreadable.
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross", lineStyle: { color: CHART_CROSSHAIR } },
-      backgroundColor: tooltipBg,
+      backgroundColor: CHART_OVERLAY,
       borderColor: borderColor,
       borderWidth: 1,
       textStyle: { color: textColor, fontSize: isSmall ? fontSizes.sm : fontSizes.md },

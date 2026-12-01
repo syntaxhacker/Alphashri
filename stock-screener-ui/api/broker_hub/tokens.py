@@ -4,7 +4,7 @@ from typing import Optional
 def recorder_token(broker: str) -> Optional[str]:
     """Resolve the access token for the recorder's broker.
 
-    Upstox uses the OAuth token directly; Fyers APIs need
+    Upstox uses the single Analytics Token resolver; Fyers APIs need
     ``"<APP_ID>:<ACCESS_TOKEN>"``. Returns ``None`` for a broker we do not know,
     so an unknown name can never fall through and spend another broker's
     credentials.
@@ -18,9 +18,9 @@ def recorder_token(broker: str) -> Optional[str]:
         return None
 
     if broker == "upstox":
-        from api.paper.live_stream import _get_upstox_token
+        from api.upstox_token import get_upstox_token
 
-        return _get_upstox_token()
+        return get_upstox_token()
 
     if not is_fyers_broker(broker):
         return None

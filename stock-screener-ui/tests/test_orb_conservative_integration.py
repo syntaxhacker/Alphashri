@@ -107,13 +107,26 @@ def test_orb_conservative_engine_integration(mock_screener_usage, mock_conservat
     Test: Run the BacktestEngine end-to-end with the ORB Conservative parameters
     and verify the final resulting P&L metrics align with a ~1.2% gain.
     """
+    from api import upstox_token
+
+    dummy_token = 'dummy-analytics-token'
+    monkeypatch.setenv('UPSTOX_ANALYTICS_TOKEN', dummy_token)
+    # Wrap the real resolver so the env-var read stays under test while its use is observable.
+    token_resolver = MagicMock(wraps=upstox_token.get_upstox_token)
+    monkeypatch.setattr(upstox_token, 'get_upstox_token', token_resolver)
+
     mock_api = MagicMock()
     mock_api.fetch_historical_data_v3.return_value = mock_conservative_data
     mock_api.fetch_intraday_data_v3.return_value = pd.DataFrame()
 
+    client_tokens = []
+
+    def fake_client_with_token(token, quiet=True):
+        client_tokens.append(token)
+        return mock_api, None
+
     monkeypatch.setattr('backtest.utils.get_upstox_client_from_db', lambda quiet=True: (mock_api, None))
-    monkeypatch.setattr('backtest.utils.get_upstox_client_with_token', lambda token, quiet=True: (mock_api, None))
-    monkeypatch.setattr('db.models.get_shared_broker_token', lambda broker: None)
+    monkeypatch.setattr('backtest.utils.get_upstox_client_with_token', fake_client_with_token)
 
     engine = BacktestEngine()
     
@@ -133,7 +146,10 @@ def test_orb_conservative_engine_integration(mock_screener_usage, mock_conservat
         days=1,
         params=conservative_params
     )
-    
+
+    token_resolver.assert_called_once_with()
+    assert client_tokens == [dummy_token], "The resolved analytics token should reach the Upstox client."
+
     assert result is not None, "BacktestEngine should return a results dictionary."
     assert 'results' in result, "Result dictionary should contain a 'results' key."
     assert 'chart_data' in result, "Result dictionary should contain a 'chart_data' key."

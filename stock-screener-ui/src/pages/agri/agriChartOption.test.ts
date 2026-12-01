@@ -110,12 +110,23 @@ describe("buildAgriChartOption — shared behaviour", () => {
     expect(dark.backgroundColor).toBe("transparent");
     expect(light.backgroundColor).toBe("transparent");
 
-    const darkTooltip = dark.tooltip as { backgroundColor: string; textStyle: { color: string } };
-    const lightTooltip = light.tooltip as { backgroundColor: string; textStyle: { color: string } };
+    const darkTooltip = dark.tooltip as {
+      backgroundColor: string;
+      borderColor: string;
+      textStyle: { color: string };
+    };
+    const lightTooltip = light.tooltip as {
+      backgroundColor: string;
+      borderColor: string;
+      textStyle: { color: string };
+    };
     expect(darkTooltip.backgroundColor).toBe(palette.CHART_DARK_OVERLAY);
+    expect(darkTooltip.borderColor).toBe(palette.BORDER);
     expect(darkTooltip.textStyle.color).toBe(palette.CHART_DARK_TEXT);
-    expect(lightTooltip.backgroundColor).toBe(palette.CHART_LIGHT_OVERLAY);
-    expect(lightTooltip.textStyle.color).toBe(palette.CHART_LIGHT_TEXT);
+    // The popover stays dark even when the legacy toggle repaints the canvas.
+    expect(lightTooltip.backgroundColor).toBe(palette.CHART_DARK_OVERLAY);
+    expect(lightTooltip.borderColor).toBe(palette.BORDER);
+    expect(lightTooltip.textStyle.color).toBe(palette.CHART_DARK_TEXT);
     expect(((light.yAxis as Series[])[0].splitLine as { lineStyle: { color: string } }).lineStyle.color).toBe(
       palette.CHART_LIGHT_SPLIT,
     );
@@ -454,7 +465,8 @@ describe("agriChartTheme — extracted pure helpers", () => {
     expect(light.muted).toBe(palette.CHART_LIGHT_MUTED);
     expect(light.border).toBe(palette.CHART_LIGHT_BORDER);
     expect(light.split).toBe(palette.CHART_LIGHT_SPLIT);
-    expect(light.tooltipBg).toBe(palette.CHART_LIGHT_OVERLAY);
+    expect(light.tooltipBg).toBe(palette.CHART_DARK_OVERLAY);
+    expect(light.tooltipBg).toBe(dark.tooltipBg);
     expect(light.crosshair).toBe(palette.CHART_CROSSHAIR);
   });
 

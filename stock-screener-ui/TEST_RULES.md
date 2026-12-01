@@ -23,7 +23,7 @@ would break this?* If the answer is "nothing plausible", delete it.
 | `expect(el).toBeInTheDocument()` as the only assertion | proves mount, not behaviour | assert the value/colour/class that matters |
 | asserting on an exact call count under fake timers | races; observes 2–4 instead of 1 | assert the settled state, or state the contract explicitly |
 | `vi.mock("@/ui")` in a page/feature test | the stub drops `c`/`fw`/`tt`/`size`, so a colour or typography regression **cannot fail** | render the real `@/ui`; it is local, dependency-free and fast |
-| a regression test that passes **before** the fix | proves nothing | prove it fails on the old code (revert via a `/tmp` copy, never `git checkout`) |
+| a regression test that passes **before** the fix | proves nothing | prove it fails on the old code (revert via a copy under `/workspaces/test-rag/.agent-artifacts/<task>/` in Codespaces, never `git checkout`) |
 | `expect(fn).toHaveBeenCalled()` when the argument matters | ignores the payload that caused the bug | assert the argument (`mock.calls[0][0]`) |
 | snapshot of an entire component | noisy, hides intent, breaks on styling | assert the specific invariants |
 | `toHaveStyle({ color: "..." })` against a mocked primitive | the mock never applies it | assert `className` contains the palette token, or render the real primitive |
@@ -82,7 +82,7 @@ Existing `@/ui` mocks are debt: retire one when you touch the file. Do not add n
 - `npx vitest run --changed` — touched files only, for a quick loop.
 - `bun run test` — the whole suite. **CI only.** Locally it starves the API/tape writer during
   market hours and takes >15 min, which is how tests stop being run at all.
-- Playwright: always pass a file filter. `--workers=4`, `--output=/tmp/...`.
+- Playwright: always pass a file filter. `--workers=4`, `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-output` in Codespaces (never `/tmp`).
 
 ### Test-process rules (fast path)
 

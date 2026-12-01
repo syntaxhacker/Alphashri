@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
   MarketMapView,
+  VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   type VisMode,
@@ -601,6 +602,33 @@ describe("visualization registry", () => {
     expect(VIS_RENDERERS.flow, "flow has no renderer").toBeTypeOf("function");
   });
 
+  test("every registered viz has an explicit data scope", () => {
+    expect(Object.keys(VIS_DATA_SCOPE).sort()).toEqual(VIS_OPTIONS.map((o) => o.value).sort());
+    for (const option of VIS_OPTIONS) {
+      expect(
+        Object.prototype.hasOwnProperty.call(VIS_DATA_SCOPE, option.value),
+        `${option.value} has no explicit data scope`,
+      ).toBe(true);
+      expect(["universe", "overall"]).toContain(VIS_DATA_SCOPE[option.value]);
+    }
+  });
+
+  test("only Themes reads the all-equity snapshot", () => {
+    expect(VIS_DATA_SCOPE.themes).toBe("overall");
+    for (const option of VIS_OPTIONS) {
+      expect(VIS_DATA_SCOPE[option.value], `${option.value} uses the wrong data scope`).toBe(
+        option.value === "themes" ? "overall" : "universe",
+      );
+    }
+    expect(VIS_OPTIONS.filter((o) => VIS_DATA_SCOPE[o.value] === "overall").map((o) => o.value)).toEqual([
+      "themes",
+    ]);
+  });
+
+  test("scope and renderer registries cover exactly the same modes", () => {
+    expect(Object.keys(VIS_DATA_SCOPE).sort()).toEqual(Object.keys(VIS_RENDERERS).sort());
+  });
+
   test("the default viz renders the heatmap implementation", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
     expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
@@ -768,8 +796,8 @@ describe("shared-code guard — NSE heatmap and sector treemap stay byte-identic
   // Frozen before the flat-map gate existed. The NSE heatmap calls the shared
   // builder directly; the sector treemap calls it through the wrapper. Neither
   // may inherit the flat map's label.show override or a new fill/order.
-  const FLAT_BEFORE = `{"tooltip":{"trigger":"item","backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"}},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"}}]}]}`;
-  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}]}]}`;
+  const FLAT_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"}},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"}}]}]}`;
+  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"}},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"}}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}]}]}`;
 
   test("(d) the NSE flat builder and the sector wrapper emit byte-identical options", () => {
     const flat = buildStockTreemapOption(stocks, "change_pct", MARKET_SIZE_METRICS, true, guardStyle, "metric");

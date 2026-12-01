@@ -34,7 +34,6 @@ from .api_helpers import (
     INSTRUMENT_CACHE_FILE,
     INSTRUMENT_LIST_URL,
     ORDER_URL,
-    create_upstox_auth,
     get_valid_symbol,
 )
 from .base_api_client import BaseAPIClient
@@ -198,13 +197,15 @@ def main():
         print("❌ Please set your UPSTOX_CONFIG in config.py")
         return
 
-    api = UpstoxAPI(api_key=UPSTOX_CONFIG['api_key'], api_secret=UPSTOX_CONFIG['api_secret'])
+    try:
+        api = UpstoxAPI(api_key=UPSTOX_CONFIG['api_key'], api_secret=UPSTOX_CONFIG['api_secret'])
+    except RuntimeError as exc:
+        print(f"\n❌ {exc}")
+        return
 
     if not api.auth_handler.access_token:
-        print("\n🚀 Starting authentication process...")
-        if not api.auth_handler.authenticate():
-            print("\nAuthentication failed. Exiting.")
-            return
+        print("\n❌ No Upstox credential available. Exiting.")
+        return
 
     print("\n--- Example 1: Fetching Daily Data for TATAMOTORS ---")
     to_date = datetime.now().strftime("%Y-%m-%d")
@@ -239,9 +240,7 @@ def main():
 
     print("\n--- Example 4: Enhanced Features Demo ---")
 
-    print("🔑 Testing token validation...")
-    is_token_valid = api.auth_handler.validate_token()
-    print(f"   Token valid: {is_token_valid}")
+    print("🔑 Using the configured read-only Analytics Token (no validation call).")
 
     print("🕐 Checking market hours...")
     is_market_open_result = api._is_market_open()

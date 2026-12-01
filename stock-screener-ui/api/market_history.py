@@ -19,6 +19,7 @@ import requests
 from config import IST
 from api import sector as _sector_module
 from api.sector_universe import DESCRIPTORS_BY_MARKET, SectorDescriptor
+from api.upstox_token import get_upstox_token
 
 logger = logging.getLogger(__name__)
 
@@ -58,11 +59,16 @@ def build_upstox_client():
 
     if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
         return None
+    try:
+        token = get_upstox_token()
+    except Exception:
+        return None
     api = UpstoxAPI(
         api_key=UPSTOX_API_KEY,
         api_secret=UPSTOX_API_SECRET,
         quiet=True,
     )
+    api.auth_handler.access_token = token
     if not api.instruments:
         api._download_and_cache_instruments()
     return api

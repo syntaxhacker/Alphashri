@@ -49,11 +49,10 @@ if not _NAUTILUS_AVAILABLE:
 
 
 def get_broker_access_token() -> Optional[str]:
-    """Resolve the shared Upstox token; the import stays here so patches still apply."""
-    from db.models import get_shared_broker_token
+    """Resolve the single Upstox analytics token; import stays lazy for patches."""
+    from api.upstox_token import get_upstox_token
 
-    token_data = get_shared_broker_token('upstox')
-    return token_data.get('access_token') if token_data else None
+    return get_upstox_token()
 
 
 def summarize_trades(trades: List[Dict], include_costs: bool) -> Dict[str, Any]:

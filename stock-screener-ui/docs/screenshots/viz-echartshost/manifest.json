@@ -1,7 +1,11 @@
 {
   "feature": "viz-echartshost",
   "route": "/options; /paper?view=aggregated",
+<<<<<<< HEAD
   "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
+=======
+  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
+>>>>>>> origin/develop
   "viewports": [
     1600,
     390

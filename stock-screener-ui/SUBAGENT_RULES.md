@@ -67,7 +67,7 @@ Capture matrix, naming, manifest and replacement checks: [`docs/SCREENSHOT_EVIDE
 - No DB writes, migrations, or seed runs.
 - No server start/stop/restart, no `start.sh`, no killing processes.
 - No dependency installs, no lockfile edits.
-- **Codespaces: never put worktrees, virtualenvs, fixtures, screenshots, logs or benchmark JSON in `/tmp`** — a container rebuild erases them. Use `/workspaces/test-rag/.agent-worktrees/<task>/` for worktrees and `/workspaces/test-rag/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp/opencode` is allowed only outside Codespaces, or for single-use files a committed script regenerates in one command.
+- **Codespaces: never put anything in `/tmp`** — not worktrees, virtualenvs, fixtures, screenshots, logs, benchmark JSON, temporary capture scripts, E2E output, or failing-first copies. A container rebuild or server restart erases it (this has destroyed verifier screenshots). Use `/workspaces/test-rag/.agent-worktrees/<task>/` for worktrees and `/workspaces/test-rag/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp` is usable only outside Codespaces; "single-use" is not an exemption.
 
 Violation risk → abort, report `blocked: <command>` + reason.
 
@@ -333,7 +333,7 @@ Never run Playwright without a file filter.
 ### Prove the fix, not the test
 
 If you fix a bug, the regression test must **fail without your fix**. Verify by
-temporarily reverting your change from a `/tmp` copy (never `git checkout`), running the
+temporarily reverting your change from a copy under `/workspaces/test-rag/.agent-artifacts/<task>/` (never `git checkout`), running the
 test, and restoring. State the before/after.
 
 If you added a test that passes both ways, it is not a regression test.
@@ -505,8 +505,8 @@ review, a green unit suite or a clean build does not waive performance.
   brief provides the already-running server and the tooling; otherwise it
   reports the exact command as a blocker and **only reports numbers it actually
   observed**. Never copy a number from a previous run or from the budget file.
-- **Artifacts.** Fixtures, screenshots, matrix JSON and logs go to
+- **Artifacts.** Fixtures, screenshots, matrix JSON, temporary scripts and logs go to
   `/workspaces/test-rag/.agent-artifacts/<task>/` in Codespaces (or
-  `/tmp/opencode/<task>/` outside); `perf/chart-perf-results.json` is the small
+  `/tmp/opencode/<task>/` only outside Codespaces); `perf/chart-perf-results.json` is the small
   gitignored result file. A report that leaves evidence only in `/tmp` is
-  incomplete.
+  incomplete, and in Codespaces even a "temporary" file must not be placed there.

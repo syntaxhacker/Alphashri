@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 
 from config import IST, UPSTOX_API_KEY, UPSTOX_API_SECRET
 from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+from api.upstox_token import get_upstox_token
 from api.utils import (
     make_cache_helpers,
     _compute_pearson_correlation_matrix,
@@ -173,8 +174,10 @@ async def compute_correlation(body: dict):
     if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
         raise HTTPException(status_code=500, detail="Upstox API credentials not configured")
 
+    token = get_upstox_token()
     try:
         api = UpstoxAPI(api_key=UPSTOX_API_KEY, api_secret=UPSTOX_API_SECRET, quiet=True)
+        api.auth_handler.access_token = token
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to initialize API: {str(e)}")
 

@@ -15,6 +15,7 @@ from trading.paper_trader import get_paper_trader
 from trading.risk_manager import get_risk_manager
 from trading.orb_signals import create_entry_signal
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
 from db.models import User
 from db.database import SessionLocal
 from db.models import StrategyConfig
@@ -239,6 +240,10 @@ def get_paper_chart(
             api_secret=config.UPSTOX_API_SECRET or "",
             quiet=True,
         )
+        try:
+            upstox_api.auth_handler.access_token = get_upstox_token()
+        except Exception:
+            upstox_api.auth_handler.access_token = None
 
         def _resample_to_timeframe(df_1m, tf: str):
             if df_1m is None or df_1m.empty:
@@ -960,6 +965,10 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
             api_secret=config.UPSTOX_API_SECRET or "",
             quiet=True,
         )
+        try:
+            upstox_api.auth_handler.access_token = get_upstox_token()
+        except Exception:
+            upstox_api.auth_handler.access_token = None
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
         from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
         df = upstox_api.fetch_historical_data_v3(

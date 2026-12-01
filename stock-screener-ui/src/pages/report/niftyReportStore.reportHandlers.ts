@@ -343,7 +343,7 @@ export function createReportHandlers(s: StoreState) {
           showError(
             "Live NIFTY unavailable",
             brokerToken
-              ? "Live NIFTY unavailable: the Upstox token is missing or expired. Reconnect in Settings → Brokers to resume live data."
+              ? "Live NIFTY unavailable: Set UPSTOX_ANALYTICS_TOKEN in the environment to resume live data."
               : `Live NIFTY unavailable: ${message}`,
           );
         }

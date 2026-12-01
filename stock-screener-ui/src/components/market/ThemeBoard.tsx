@@ -24,6 +24,12 @@ export const THEME_PERIODS = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"] as cons
 const PERIOD_OPTIONS = THEME_PERIODS.map((value) => ({ value, label: value }));
 const PERIOD_SET = new Set<string>(THEME_PERIODS);
 
+/** One template per breakpoint, shared by every board row so columns stay aligned. */
+const BOARD_GRID_COLUMNS = {
+  wide: "160px minmax(0,1fr) 56px 72px 112px",
+  narrow: "110px minmax(0,1fr) 56px 72px",
+} as const;
+
 function isThemePeriod(value: unknown): value is SectorPeriod {
   return typeof value === "string" && PERIOD_SET.has(value);
 }
@@ -80,8 +86,11 @@ export function asOfTime(raw: string | undefined): string {
   }
 }
 
-const changeText = (value: number): string =>
-  `${value > 0 ? "+" : ""}${finite(value).toFixed(2)}%`;
+/** A quoted row with no change prints a dash, never a fabricated +0.00%. */
+const changeText = (value: number | null | undefined): string =>
+  typeof value === "number" && Number.isFinite(value)
+    ? `${value > 0 ? "+" : ""}${value.toFixed(2)}%`
+    : "—";
 
 const breadthPct = (value: number | null | undefined): string =>
   typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "—";
@@ -102,10 +111,16 @@ const errorMessage = (error: unknown): string =>
 interface ThemeMember {
   symbol: string;
   name: string;
-  change: number;
+  change: number | null;
   cap: number | null;
   relVol: number | null;
 }
+
+/** The columns the member join needs from the all-equity snapshot. */
+type JoinRow = Pick<
+  MarketRow,
+  "symbol" | "name" | "close" | "change" | "relativeVolume" | "marketCapCr"
+>;
 
 const relVolText = (value: number | null): string =>
   value === null ? "—" : `${value.toFixed(1)}×`;
@@ -238,12 +253,12 @@ export function ThemeBoard(props: VisRenderProps) {
   };
   const themeName = () => detail()?.theme.name ?? selected()?.name ?? "";
 
-  /** Rail filters must not turn real members into "no quote" rows. */
-  const universe = () => props.allRows ?? props.rows;
+  /** The panel's all-equity snapshot: rail filters must not create "no quote" rows. */
+  const universe = () => props.overallRows ?? props.rows;
 
-  /** Join the theme's constituents to the unfiltered market snapshot. */
+  /** Join the theme's constituents to the all-equity snapshot. */
   const members = createMemo(() => {
-    const bySymbol = new Map<string, MarketRow>();
+    const bySymbol = new Map<string, JoinRow>();
     for (const row of universe() ?? []) {
       if (typeof row?.symbol === "string") bySymbol.set(row.symbol.trim().toUpperCase(), row);
     }
@@ -258,19 +273,25 @@ export function ThemeBoard(props: VisRenderProps) {
       quoted.push({
         symbol,
         name: row.name || symbol,
-        change: finite(row.change),
-        cap: typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr) ? row.marketCapCr : null,
+        change: typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
+        cap:
+          typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
+            ? row.marketCapCr
+            : null,
         relVol:
           typeof row.relativeVolume === "number" && Number.isFinite(row.relativeVolume)
             ? row.relativeVolume
             : null,
       });
     }
-    quoted.sort((a, b) => b.change - a.change || a.symbol.localeCompare(b.symbol));
+    const changeValue = (change: number | null): number => change ?? Number.NEGATIVE_INFINITY;
+    quoted.sort(
+      (a, b) => changeValue(b.change) - changeValue(a.change) || a.symbol.localeCompare(b.symbol),
+    );
     return { quoted, noQuote };
   });
   const memberExtent = createMemo(() =>
-    Math.max(0.5, ...members().quoted.map((member) => Math.abs(member.change))),
+    Math.max(0.5, ...members().quoted.map((member) => Math.abs(member.change ?? 0))),
   );
 
   // Real components: the registry panel polls `rows` every few seconds. Calling
@@ -286,21 +307,26 @@ export function ThemeBoard(props: VisRenderProps) {
         {(group, index) => {
           const key = () => themeSlug(group) ?? `no-slug-${index()}`;
           const marked = () => selectedKey() !== null && themeSlug(group) === selectedKey();
-          const change = finite(group.change);
+          const rawChange = group.change;
+          const change = finite(rawChange);
           const geometry = themeBarGeometry(change, extent());
           const rowClass = (clickable: boolean) =>
-            `flex w-full items-center gap-2 rounded-fin border px-2 py-1 text-left ${
+            `grid w-full min-w-0 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
               clickable
                 ? "cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1"
                 : "cursor-default"
             } ${marked() ? "ring-1 ring-fin-primary" : ""}`;
-          const rowStyle = () => ({ "border-color": VIZ_GRID, "background-color": VIZ_BG });
+          const rowStyle = () => ({
+            "border-color": VIZ_GRID,
+            "background-color": VIZ_BG,
+            "grid-template-columns": desktop()
+              ? BOARD_GRID_COLUMNS.wide
+              : BOARD_GRID_COLUMNS.narrow,
+          });
           const title = tooltipText(group);
           const RowContent = () => (
             <>
-              <Box
-                className={`${desktop() ? "w-[160px]" : "w-[110px]"} flex-shrink-0 min-w-0`}
-              >
+              <Box className="min-w-0">
                 <Text
                   span
                   size="xs"
@@ -325,7 +351,7 @@ export function ThemeBoard(props: VisRenderProps) {
                   </Text>
                 </Show>
               </Box>
-              <Box className="relative flex-1 min-w-0 h-4">
+              <Box className="relative w-full min-w-0 h-4">
                 <Box
                   className="absolute inset-y-0 w-px"
                   style={{ left: "50%", "background-color": VIZ_GRID }}
@@ -343,15 +369,15 @@ export function ThemeBoard(props: VisRenderProps) {
               <Text
                 span
                 size="xs"
-                class="w-14 flex-shrink-0 text-right font-mono tabular-nums"
-                c={change >= 0 ? VIZ_UP : VIZ_DOWN}
+                class="w-14 min-w-0 text-right font-mono tabular-nums"
+                c={typeof rawChange !== "number" ? VIZ_MUTED : rawChange >= 0 ? VIZ_UP : VIZ_DOWN}
               >
-                {changeText(change)}
+                {changeText(rawChange)}
               </Text>
               <Text
                 span
                 size="xs"
-                class="flex-shrink-0 font-mono tabular-nums"
+                class="min-w-0 text-right font-mono tabular-nums"
                 title={`${group.advances} advances / ${group.declines} declines`}
                 c={VIZ_MUTED}
               >
@@ -361,7 +387,7 @@ export function ThemeBoard(props: VisRenderProps) {
                 <Text
                   span
                   size="xs"
-                  class="flex-shrink-0 font-mono tabular-nums"
+                  class="min-w-0 text-right font-mono tabular-nums"
                   title={medianTip(group)}
                   data-testid={`theme-board-breadth-${key()}`}
                   c={VIZ_MUTED}
@@ -517,7 +543,7 @@ export function ThemeBoard(props: VisRenderProps) {
         </Button>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-change">
-          {changeText(finite(selected()?.change))}
+          {changeText(selected()?.change)}
         </Text>
       </ToolbarRow>
       <Text span size="sm" fw={700} c={VIZ_TEXT} data-testid="theme-board-detail-name">
@@ -567,77 +593,97 @@ export function ThemeBoard(props: VisRenderProps) {
               × = rel vol
             </Text>
           </Box>
+          {/* One scroll surface for the detail's own content: tiles grow to fit
+              their labels, and the no-quote line follows in normal flow. */}
           <Box
-            className={
-              desktop()
-                ? "grid flex-1 min-h-0 grid-cols-2 gap-1"
-                : "grid flex-1 min-h-0 grid-cols-3 gap-1"
-            }
-            style={{ "grid-auto-rows": desktop() ? "minmax(60px, 1fr)" : "44px" }}
-            data-testid="theme-board-member-tiles"
+            className={`min-h-0 flex-1 overflow-auto ${
+              desktop() ? "" : "max-h-[45vh]"
+            }`}
+            data-testid="theme-board-member-scroll"
           >
-            {/* Index keeps the button nodes across a poll. `members()` returns
-                fresh objects on every snapshot, so a keyed For would replace
-                every tile and drop the keyboard focus mid-interaction. */}
-            <Index each={members().quoted}>
-              {(member) => {
-                const fill = () => themeBarColor(member().change, memberExtent());
-                const label = () =>
-                  `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
-                return (
-                  <button
-                    type="button"
-                    title={label()}
-                    aria-label={label()}
-                    data-testid={`theme-board-member-${member().symbol}`}
-                    onClick={() => props.onSymbolClick?.(member().symbol)}
-                    className={`flex w-full flex-col items-start justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 ${
-                      desktop() ? "min-h-[60px]" : "min-h-[44px]"
-                    }`}
-                    style={{
-                      "background-color": fill(),
-                      "border-color": VIZ_BG,
-                    }}
-                  >
-                    <Box
-                      className="flex w-full min-w-0 flex-wrap items-baseline gap-x-1 leading-tight"
-                      data-testid={`theme-board-member-label-${member().symbol}`}
+            <Box
+              className="grid grid-cols-2 gap-1"
+              style={{
+                "grid-auto-rows": desktop() ? "minmax(60px, auto)" : "minmax(44px, auto)",
+              }}
+              data-testid="theme-board-member-tiles"
+            >
+              {/* Index keeps the button nodes across a poll. `members()` returns
+                  fresh objects on every snapshot, so a keyed For would replace
+                  every tile and drop the keyboard focus mid-interaction. */}
+              <Index each={members().quoted}>
+                {(member) => {
+                  const fill = () => themeBarColor(member().change ?? 0, memberExtent());
+                  const label = () =>
+                    `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
+                  return (
+                    <button
+                      type="button"
+                      title={label()}
+                      aria-label={label()}
+                      data-testid={`theme-board-member-${member().symbol}`}
+                      onClick={() => props.onSymbolClick?.(member().symbol)}
+                      className={`flex w-full flex-col items-start justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 ${
+                        desktop() ? "min-h-[60px]" : "min-h-[44px]"
+                      }`}
                       style={{
-                        "background-color": alpha(VIZ_BG, 0.62),
-                        "border-radius": "3px",
-                        padding: "1px 3px",
+                        "background-color": fill(),
+                        "border-color": VIZ_BG,
                       }}
                     >
-                      <Text span size="xs" fw={700} class="overflow-hidden break-words" style={{ color: VIZ_TEXT }}>
-                        {displaySymbol(member().symbol)}
-                      </Text>
-                      <Text
-                        span
-                        size="xs"
-                        class="font-mono tabular-nums overflow-hidden break-words"
-                        style={{ color: VIZ_TEXT }}
+                      <Box
+                        className="grid w-full min-w-0 items-baseline leading-tight"
+                        data-testid={`theme-board-member-label-${member().symbol}`}
+                        style={{
+                          "grid-template-columns": "minmax(0,1fr) 60px 44px",
+                          "background-color": alpha(VIZ_BG, 0.62),
+                          "border-radius": "3px",
+                          padding: "1px 3px",
+                        }}
                       >
-                        {changeText(member().change)}
-                      </Text>
-                      <Text
-                        span
-                        size="xs"
-                        class="font-mono tabular-nums overflow-hidden break-words"
-                        style={{ color: VIZ_TEXT }}
-                      >
-                        · {relVolText(member().relVol)}
-                      </Text>
-                    </Box>
-                  </button>
-                );
-              }}
-            </Index>
+                        <Text
+                          span
+                          size="xs"
+                          fw={700}
+                          class="col-span-3 min-w-0 overflow-hidden break-words"
+                          style={{ color: VIZ_TEXT, "grid-column": "1 / -1" }}
+                        >
+                          {displaySymbol(member().symbol)}
+                        </Text>
+                        <Text
+                          span
+                          size="xs"
+                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
+                          style={{ color: VIZ_TEXT, "grid-column": "2" }}
+                        >
+                          {changeText(member().change)}
+                        </Text>
+                        <Text
+                          span
+                          size="xs"
+                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
+                          style={{ color: VIZ_TEXT, "grid-column": "3" }}
+                        >
+                          {relVolText(member().relVol)}
+                        </Text>
+                      </Box>
+                    </button>
+                  );
+                }}
+              </Index>
+            </Box>
+            <Show when={members().noQuote.length > 0}>
+              <Text
+                span
+                size="xs"
+                c={VIZ_MUTED}
+                class="mt-1 block flex-shrink-0"
+                data-testid="theme-board-no-quote"
+              >
+                no quote: {members().noQuote.join(", ")}
+              </Text>
+            </Show>
           </Box>
-          <Show when={members().noQuote.length > 0}>
-            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-no-quote">
-              no quote: {members().noQuote.join(", ")}
-            </Text>
-          </Show>
         </Box>
       </Show>
     </Box>

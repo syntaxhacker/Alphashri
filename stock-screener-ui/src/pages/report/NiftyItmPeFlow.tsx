@@ -3,6 +3,7 @@ import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { CompactPanel, CompactStat, CompactStatGrid } from "@/components/common/compact";
 import type { NiftyItmPeFlow, NiftyItmPeFlowPoint, NiftyItmPeStrike } from "@/types/niftyReport";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { createECharts } from "./echartsSolid";
 import {
   formatReportCompact,
@@ -96,14 +97,10 @@ export function NiftyItmPeFlowPanel(props: {
     const shares = rows.map((row) => Math.min(100, Math.max(0, itmShareOf(row))));
     void chart.setChartOption({
       animation: false,
-      "background-color": "transparent",
-      tooltip: {
-        trigger: "axis",
-        "background-color": palette.TOOLTIP_BG,
-        borderColor: palette.TOOLTIP_BORDER,
-        textStyle: { color: palette.TOOLTIP_TEXT, "font-size": `${REPORT_FONT.micro}px` },
-        axisPointer: { type: "shadow", shadowStyle: { color: palette.alpha(palette.TEXT, 0.06) } },
-        formatter: (params: unknown) => {
+      backgroundColor: "transparent",
+      tooltip: chartTooltip(
+        "axis",
+        (params: unknown) => {
           const list = Array.isArray(params) ? params : [params];
           const index = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? 0;
           const row = rows[index];
@@ -115,7 +112,10 @@ export function NiftyItmPeFlowPanel(props: {
             `Spot ${formatReportNum(row.spot, { round: true })}`,
           ].join("<br/>");
         },
-      },
+        {
+          axisPointer: { type: "shadow", shadowStyle: { color: palette.alpha(palette.TEXT, 0.06) } },
+        },
+      ),
       grid: { left: 2, right: 2, top: 8, bottom: 2, containLabel: true },
       xAxis: {
         type: "category",
