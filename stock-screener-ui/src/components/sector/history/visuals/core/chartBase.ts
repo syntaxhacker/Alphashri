@@ -12,14 +12,7 @@
  * usable from both `build*Option` model functions and component tests.
  */
 
-import {
-  MONO,
-  TEXT,
-  TOOLTIP_BG,
-  TOOLTIP_BORDER,
-  TOOLTIP_TEXT,
-  CHART_CROSSHAIR,
-} from "@/ui/palette";
+import { MONO, TEXT } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import { CHART_MUTED, CHART_NEUTRAL } from "../chartPalette";
 
@@ -176,32 +169,11 @@ export function valueAxis(options: ValueAxisOptions = {}): Record<string, unknow
 }
 
 /**
- * One dark tooltip for every history chart. ECharts falls back to a white
- * popover when a chart omits these keys, which is how the four lab charts
- * ended up with light tooltips on the black canvas. The axis variant adds the
- * shared crosshair; item tooltips stay pointer-only.
+ * History visuals keep importing `tooltipStyle` from here; the single dark
+ * implementation now lives with the shared chart helpers so other ECharts
+ * surfaces can use the same contract without a second tooltip definition.
  */
-export function tooltipStyle<T = unknown>(
-  trigger: "item" | "axis",
-  formatter?: (params: T) => string,
-): Record<string, unknown> {
-  return {
-    trigger,
-    confine: true,
-    backgroundColor: TOOLTIP_BG,
-    borderColor: TOOLTIP_BORDER,
-    borderWidth: 1,
-    textStyle: {
-      color: TOOLTIP_TEXT,
-      fontFamily: MONO,
-      fontSize: LABEL_FONT,
-    },
-    ...(trigger === "axis"
-      ? { axisPointer: { type: "line", lineStyle: { color: CHART_CROSSHAIR } } }
-      : {}),
-    ...(formatter ? { formatter } : {}),
-  };
-}
+export { chartTooltip as tooltipStyle } from "@/utils/chart/tooltip";
 
 export interface YearMark {
   xAxis: string;

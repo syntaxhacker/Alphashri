@@ -6,9 +6,11 @@ import {
   TEXT,
   TOOLTIP_BG,
   TOOLTIP_BORDER,
+  TOOLTIP_LIGHT_BG,
   TOOLTIP_TEXT,
 } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { CHART_MUTED, CHART_NEUTRAL } from "../chartPalette";
 import {
   GRID_AXIS_BAND,
@@ -135,6 +137,23 @@ describe("tooltipStyle", () => {
     const tip = tooltipStyle("axis", formatter);
     expect(tip.formatter).toBe(formatter);
     expect(asDict(asDict(tip.axisPointer).lineStyle).color).toBe(CHART_CROSSHAIR);
+  });
+
+  it("re-exports the shared helper with the dark contract intact", () => {
+    for (const trigger of ["item", "axis"] as const) {
+      expect(tooltipStyle(trigger)).toEqual(chartTooltip(trigger));
+    }
+
+    const tip = tooltipStyle("item", undefined, {
+      backgroundColor: TOOLTIP_LIGHT_BG,
+      borderColor: TOOLTIP_LIGHT_BG,
+      textStyle: { color: TOOLTIP_LIGHT_BG },
+      confine: false,
+    });
+    expect(tip.backgroundColor).toBe(TOOLTIP_BG);
+    expect(tip.borderColor).toBe(TOOLTIP_BORDER);
+    expect(asDict(tip.textStyle).color).toBe(TOOLTIP_TEXT);
+    expect(tip.confine).toBe(true);
   });
 });
 

@@ -1,5 +1,6 @@
 import * as palette from "@/ui/palette";
 import type { NiftyReport } from "@/types/niftyReport";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { REPORT_FONT } from "./reportTokens";
 import { fmtStrike, formatIstTimeMs } from "./NiftyDepthMap.format";
 import {
@@ -41,19 +42,13 @@ export function buildDepthOption(report: NiftyReport): Record<string, unknown> {
   const istFmt = (v: unknown) => formatIstTimeMs(Number(v));
 
   return {
-    "background-color": "transparent",
+    backgroundColor: "transparent",
     animation: false,
     legend: { show: false },
     // The two grids no longer share a value axis (depth y is categorical),
     // so only the candle grid participates in pointer linking.
     axisPointer: { link: { yAxisIndex: [0] } },
-    tooltip: {
-      trigger: "item",
-      "background-color": palette.TOOLTIP_BG,
-      "border-color": palette.TOOLTIP_BORDER,
-      textStyle: { color: palette.TOOLTIP_TEXT, "font-size": `${REPORT_FONT.micro}px` },
-      formatter: depthTooltip(rows, report),
-    },
+    tooltip: chartTooltip("item", depthTooltip(rows, report)),
     grid: [
       { "left": "56px", right: "32%", "top": "16px", "bottom": "48px" },
       { left: "70%", "right": "64px", "top": "16px", "bottom": "48px" },

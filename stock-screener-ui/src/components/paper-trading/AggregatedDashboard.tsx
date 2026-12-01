@@ -22,6 +22,7 @@ import {
   SECTOR_RED,
 } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { TanStackTable, type TableColumnDef } from "./TanStackTable";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import { EChartSolid } from "./EChartSolid";
@@ -104,7 +105,7 @@ function DashboardSymbolCell(props: { symbol: string }) {
 function chartBase(xData: string[], series: any[], yFormatter = "₹{value}") {
   return {
     grid: { left: 48, right: 12, top: 16, bottom: 24 },
-    tooltip: { trigger: "axis" as const },
+    tooltip: chartTooltip("axis"),
     xAxis: { type: "category" as const, data: xData, axisLabel: { fontSize: typeSize("micro") }, splitLine },
     yAxis: { type: "value" as const, axisLabel: { fontSize: typeSize("micro"), formatter: yFormatter }, splitLine },
     series,
@@ -195,7 +196,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
     const bots = props.data.bot_rankings.slice(0, 8);
     return {
       grid: { left: 88, right: 12, top: 12, bottom: 20 },
-      tooltip: { trigger: "axis" as const },
+      tooltip: chartTooltip("axis"),
       xAxis: {
         type: "value" as const,
         axisLabel: { fontSize: typeSize("micro"), formatter: compactRupees, hideOverlap: true },
@@ -220,7 +221,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
 
 function ExitReasonChart(props: { data: PaperDashboardAnalyticsData }) {
   const option = () => ({
-    tooltip: { trigger: "item" as const },
+    tooltip: chartTooltip("item"),
     series: [{
       type: "pie",
       radius: ["42%", "70%"],

@@ -1,4 +1,4 @@
-import { AGRI_SEASON_STOPS, BORDER } from "@/ui/palette";
+import { AGRI_SEASON_STOPS, BORDER, CHART_DARK_OVERLAY, CHART_DARK_TEXT } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import { pickTextColor } from "@/utils/contrast";
 import {
@@ -107,7 +107,14 @@ export function buildAgriSeasonalityOption(
     legend: undefined,
     // A heatmap cell is a single item: an axis trigger would read the first
     // row in the hovered month and mislabel Tomato/Wheat as Onion.
-    tooltip: { ...(base.tooltip as Record<string, unknown>), trigger: "item" },
+    tooltip: {
+      ...(base.tooltip as Record<string, unknown>),
+      trigger: "item",
+      // Re-assert after the spread: the heatmap must never show a light popover.
+      backgroundColor: CHART_DARK_OVERLAY,
+      borderColor: BORDER,
+      textStyle: { color: CHART_DARK_TEXT, fontSize: typeSize("micro") },
+    },
     grid: [
       {
         // Give the 12 cells as much width as possible; row labels are short

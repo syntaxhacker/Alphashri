@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
-import type { NiftyFutures, NiftyFuturesRegime } from "@/types/niftyReport";
-import { NiftyFuturesPanel, regimeLabel, regimeTone } from "./NiftyFuturesPanel";
 import * as palette from "@/ui/palette";
+import type { NiftyFutures, NiftyFuturesRegime } from "@/types/niftyReport";
+import { chartTooltip } from "@/utils/chart/tooltip";
+import { NiftyFuturesPanel, regimeLabel, regimeTone } from "./NiftyFuturesPanel";
 
 const setChartOption = vi.hoisted(() => vi.fn());
 
@@ -59,6 +60,32 @@ describe("NiftyFuturesPanel", () => {
     expect(option.series[0]).toMatchObject({ name: "close", data: [25_980.5, 25_993.1] });
     expect(option.series[1]).toMatchObject({ name: "oi", data: [11_200_000, 11_480_000] });
     expect(option.series[1].yAxisIndex).toBe(1);
+  });
+
+  test("tooltip is always dark and keeps the axis formatter and line pointer", () => {
+    r(() => <NiftyFuturesPanel futures={futures()} />);
+
+    const option = (setChartOption.mock.calls.at(-1) ?? [])[0] as {
+      tooltip: Record<string, unknown>;
+    };
+    const tooltip = option.tooltip;
+    expect(tooltip.trigger).toBe("axis");
+    expect(tooltip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(tooltip.backgroundColor).not.toBe("#fff");
+    expect(tooltip.backgroundColor).not.toBe("#FFFFFF");
+    expect(tooltip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(tooltip.textStyle).toMatchObject({ color: palette.TOOLTIP_TEXT });
+    expect(tooltip["background-color"]).toBeUndefined();
+    expect(tooltip["border-color"]).toBeUndefined();
+    expect((tooltip.textStyle as Record<string, unknown>)["font-size"]).toBeUndefined();
+
+    const pointer = { type: "line", lineStyle: { color: palette.CHART_MUTED } };
+    expect(tooltip.axisPointer).toEqual(pointer);
+    const formatter = tooltip.formatter as (params: unknown) => string;
+    expect(tooltip).toEqual(chartTooltip("axis", formatter, { axisPointer: pointer }));
+    expect(formatter([{ dataIndex: 1 }])).toContain("Fut 25993.10");
+    expect(formatter([{ dataIndex: 1 }])).toContain("OI 11.48M");
+    expect(formatter([{ dataIndex: 99 }])).toBe("");
   });
 
   test("an absent block says unavailable and paints no chart", () => {
