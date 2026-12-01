@@ -1,11 +1,7 @@
 {
   "feature": "sector-history",
   "route": "/sector?tab=history",
-<<<<<<< HEAD
-  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
-=======
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
->>>>>>> origin/develop
+  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
   "viewports": [
     1600,
     390
@@ -192,5 +188,5 @@
       "covers": "Empty state when the market/lookback returns no core history."
     }
   ],
-  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
 }
