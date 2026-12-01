@@ -392,8 +392,8 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode-go/hy4-flash-free` ("Hy4 flash Free" under **OpenCode Go**) — user instruction, 2026-11-16 |
-| Never use | DeepSeek, `commandcode/*`, `opencode/hy4-flash-free`, or any other provider/model |
+| **Default and only model for all subagent work** | `opencode-go/hy4` ("Hy4" under **OpenCode Go**) — user instruction, 2026-12-01 |
+| Never use | `opencode/*` (including Nemotron/DeepSeek free), `commandcode/*`, `opencode-go/hy4-flash-free`, or any other provider/model |
 | If Go Hy4 is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
 
@@ -401,14 +401,13 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
   across a wave unless asked.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is 8 simultaneous subagents** (user instruction, 2026-11-16) until the
-  user says decrease to 5. Keep one agent per disjoint file set; if a wave would
-  overlap, queue the lane instead of sharing files.
-- Hard ceiling is the 8 above; do not dispatch a ninth lane. Queued lanes wait for a
-  free slot rather than sharing files.
-- Free tiers return `Free usage limit reached` mid-task and can leave the tree half-edited.
-  When that happens: dispatch a replacement subagent scoped to the affected files; the main
-  agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
+- **Concurrency is 1 simultaneous subagent** (user instruction, 2026-12-01) until the
+  user changes it. Do not dispatch a second lane while one is running; queue it.
+- Hard ceiling is 1. Queued lanes wait for the slot rather than sharing files.
+- Go usage limits return `Free usage limit reached` mid-task and can leave the tree
+  half-edited. When that happens: stop and report, and dispatch a replacement only after
+  the quota resets or Extra Usage is enabled; the main agent edits only under the §1
+  `MAIN-AGENT EXCEPTION` protocol (user approval first).
 - Verify every agent claim. Reports have asserted success while the page was blank, the
   build broken, or a test failing.
 - **Read this section before the first dispatch, not after.** It is the only place the
