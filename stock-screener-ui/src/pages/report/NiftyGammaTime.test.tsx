@@ -65,6 +65,10 @@ function gex(overrides?: Partial<NiftyGex>): NiftyGex {
   };
 }
 
+function strikeNet(strike: number, netGex: number) {
+  return { strike, callGex: Math.max(netGex, 0), putGex: Math.min(netGex, 0), netGex };
+}
+
 describe("buildGammaSeries", () => {
   test("skips null / undefined / non-finite net_gex and preserves tape order", () => {
     const series = buildGammaSeries([
@@ -180,6 +184,12 @@ describe("gammaStats fallbacks", () => {
       putWall: 25100,
     });
   });
+
+  test("a zero flip is absent, from the gex payload or the tape fallback", () => {
+    expect(gammaStats([], gex({ zeroCross: 0, strikes: [] }), 25958.65).flip).toBeNull();
+    expect(gammaStats([row({ flip: 0 })], undefined, 25958.65).flip).toBeNull();
+    expect(gammaStats([row({ flip: -1 })], undefined, 25958.65).flip).toBeNull();
+  });
 });
 
 describe("buildGammaChart", () => {
@@ -245,6 +255,11 @@ describe("NiftyGammaTime render", () => {
     const chart = screen.getByTestId("nifty-gamma-time-chart");
     expect(chart.querySelector("svg")).toBeInTheDocument();
     expect(screen.queryByTestId("nifty-gamma-time-empty")).not.toBeInTheDocument();
+    // Source comments must never leak into the rendered panel as text.
+    expect(screen.getByTestId("nifty-gamma-time-panel")).not.toHaveTextContent(
+      "Explicit px height",
+    );
+    expect(screen.getByTestId("nifty-gamma-time-panel")).not.toHaveTextContent("// Explicit");
   });
 
   test("uses the report's wall list for call/put walls", () => {
@@ -276,6 +291,8 @@ describe("NiftyGammaTime render", () => {
     expect(screen.getByTestId("nifty-gamma-now")).toHaveTextContent("n/a");
     expect(screen.getByTestId("nifty-gamma-now")).not.toHaveTextContent("17");
     expect(screen.getByTestId("nifty-gamma-flip")).toHaveTextContent("n/a");
+    // An OI proxy has no option greeks — no γ regime can be read from it.
+    expect(screen.queryByTestId("nifty-gamma-regime")).not.toBeInTheDocument();
   });
 
   test("tape-only (no gex) still resolves stats from the last row", () => {
@@ -311,6 +328,19 @@ describe("NiftyGammaTime render", () => {
     expect(screen.getByTestId("nifty-gamma-putwall")).toHaveTextContent("—");
   });
 
+  test("a zero flip renders as absent with no spot-vs-flip line", () => {
+    render(() =>
+      <NiftyGammaTime
+        rows={[row({ net_gex: 5.5, flip: 0 })]}
+        gex={gex({ zeroCross: 0, strikes: [] })}
+        spot={25958.65}
+      />,
+      { wrapper: TestWrapper },
+    );
+    expect(screen.getByTestId("nifty-gamma-flip")).toHaveTextContent("—");
+    expect(screen.queryByTestId("nifty-gamma-spot-flip")).not.toBeInTheDocument();
+  });
+
   test("explains the regime in words and shows spot vs flip", () => {
     render(() => 
       <NiftyGammaTime
@@ -325,8 +355,59 @@ describe("NiftyGammaTime render", () => {
       "70 pts above flip",
     );
     expect(screen.getByTestId("nifty-gamma-caption")).toHaveTextContent(
-      "0 line is the gamma flip",
+      "the line is the book total; the regime chip reads cumulative gamma at spot",
     );
+  });
+
+  test("net-long book but negative cumulative at spot reads SHORT γ", () => {
+    render(() =>
+      <NiftyGammaTime
+        rows={[row({ t: "2026-10-14T10:05:00+05:30", net_gex: 73.62 })]}
+        gex={gex({
+          strikes: [
+            strikeNet(25800, -200),
+            strikeNet(25900, -128.12),
+            strikeNet(26000, 300),
+            strikeNet(26100, 101.74),
+          ],
+          netTotal: 73.62,
+          regime: "long",
+          zeroCross: 26250,
+        })}
+        spot={25959.6}
+      />,
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId("nifty-gamma-regime")).toHaveTextContent("SHORT γ");
+    expect(screen.getByTestId("nifty-gamma-regime")).toHaveTextContent("accelerate");
+    // The stat stays the book total; only the chip is spot-relative.
+    expect(screen.getByTestId("nifty-gamma-now")).toHaveTextContent("+73.62 Cr");
+    expect(screen.getByTestId("nifty-gamma-now")).toHaveTextContent("Book net γ");
+  });
+
+  test("net-short book but positive cumulative at spot reads LONG γ", () => {
+    render(() =>
+      <NiftyGammaTime
+        rows={[row({ net_gex: -73.62 })]}
+        gex={gex({
+          strikes: [
+            strikeNet(25800, 200),
+            strikeNet(25900, 128.12),
+            strikeNet(26000, -300),
+            strikeNet(26100, -101.74),
+          ],
+          netTotal: -73.62,
+          regime: "short",
+          zeroCross: 25700,
+        })}
+        spot={25959.6}
+      />,
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId("nifty-gamma-regime")).toHaveTextContent("LONG γ");
+    expect(screen.getByTestId("nifty-gamma-now")).toHaveTextContent("-73.62 Cr");
   });
 });
 
@@ -364,5 +445,12 @@ describe("spotVsFlip", () => {
     expect(spotVsFlip(null, 22350)).toBeNull();
     expect(spotVsFlip(23083, null)).toBeNull();
     expect(spotVsFlip(undefined, undefined)).toBeNull();
+  });
+
+  test("zero / negative levels are absent, not a 25,959-pt flip", () => {
+    expect(spotVsFlip(25958.65, 0)).toBeNull();
+    expect(spotVsFlip(25958.65, null)).toBeNull();
+    expect(spotVsFlip(0, 25680)).toBeNull();
+    expect(spotVsFlip(25958.65, -5)).toBeNull();
   });
 });

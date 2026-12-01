@@ -249,6 +249,9 @@ const STRENGTH_VERDICTS = [
   "weak",
 ] as const satisfies readonly NiftyStrengthVerdict[];
 
+const FLOW_REASONS = ["no_flow", "price_conflict"] as const;
+const BUILD_SIDES = ["call", "put"] as const;
+
 /** `control` block — absent/empty → undefined, partial → null fields. */
 function normalizeControl(raw: unknown): NiftyControlBlock | undefined {
   const c = asBlock(raw);
@@ -256,6 +259,9 @@ function normalizeControl(raw: unknown): NiftyControlBlock | undefined {
   return {
     verdict: coerceVerdict(c.verdict, CONTROL_VERDICTS) as NiftyControlVerdict | null,
     flow_bias: nullNum(c.flow_bias ?? c.flowBias),
+    flow_reason: coerceVerdict(c.flow_reason ?? c.flowReason, FLOW_REASONS) as NiftyControlBlock["flow_reason"],
+    build_side: coerceVerdict(c.build_side ?? c.buildSide, BUILD_SIDES) as NiftyControlBlock["build_side"],
+    spot_change: nullNum(c.spot_change ?? c.spotChange),
     ce_doi: nullNum(c.ce_doi ?? c.ceDoi),
     pe_doi: nullNum(c.pe_doi ?? c.peDoi),
     atm_ce_iv: nullNum(c.atm_ce_iv ?? c.atmCeIv),

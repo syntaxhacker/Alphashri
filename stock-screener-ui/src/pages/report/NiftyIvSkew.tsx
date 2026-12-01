@@ -194,6 +194,21 @@ function numOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * 0-DTE fair value floors the vol at one session even when hours remain, so a
+ * straddle/richness comparison against it would be confidently wrong. The
+ * warning travels with the payload, so a stale or partial `dte` still counts.
+ */
+export function isExpiryDayEdge(
+  edge: NiftyPremiumEdge | null | undefined,
+): boolean {
+  if (!edge) return false;
+  return (
+    edge.dte === 0 ||
+    (Array.isArray(edge.warnings) && edge.warnings.includes("expiry_day"))
+  );
+}
+
 /** Headline numbers straight from the backend surface block. */
 function statsFromSurface(surface: NiftyIvSurface): IvSkewStats {
   const atm = surface.atm;
@@ -284,21 +299,56 @@ export function formatVolPts(v: number | null | undefined): string {
 /**
  * One dense read of the Black-76 fair-value block: fair straddle at HV30 vs
  * the traded straddle, the ATM legs' richness and the put-call-parity basis.
- * A null/absent block — or a block whose three anchor fields are all null —
- * returns null so the caller renders no line at all.
+ * On expiry day the comparison is dropped — a one-day vol floor is not
+ * comparable to hours of remaining time — leaving only the vol read, the
+ * "fair comparison off" note and the parity basis. A null/absent block — or a
+ * block whose anchor fields are all null — returns null so no line is shown.
  */
 export function premiumEdgeFairLine(
   edge: NiftyPremiumEdge | null | undefined,
 ): string | null {
   if (!edge) return null;
   const hv30 = numOrNull(edge.vol?.hv30);
+  const ivHv = numOrNull(edge.vol?.iv_hv);
   const fair = numOrNull(edge.atm?.straddle_fair);
   const mkt = numOrNull(edge.atm?.straddle_mkt);
   const basis = numOrNull(edge.forward?.basis_pts);
-  if (hv30 === null && fair === null && basis === null) return null;
+  const expiryDay = isExpiryDayEdge(edge);
+  if (
+    hv30 === null &&
+    fair === null &&
+    basis === null &&
+    !(expiryDay && ivHv !== null)
+  ) {
+    return null;
+  }
 
   const signedPct = (v: number): string =>
     `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+  // A stale block is the last live snapshot (15:29), not the official close.
+  // The time is taken verbatim from `as_of` (HH:MM at slice 11:16) so the
+  // reader knows exactly which tick the fair values belong to.
+  const staleSegment = (): string | null => {
+    if (edge.stale !== true) return null;
+    const time = typeof edge.as_of === "string" ? edge.as_of.slice(11, 16) : "";
+    return time ? `stale ${time}` : "stale";
+  };
+
+  if (expiryDay) {
+    const expirySegments: string[] = [];
+    if (hv30 !== null) expirySegments.push(`FAIR@HV30 ${hv30.toFixed(1)}`);
+    if (ivHv !== null) expirySegments.push(`IV/HV ${ivHv.toFixed(2)}`);
+    expirySegments.push("expiry day — fair comparison off");
+    // The parity forward is a market read, not a time-to-expiry model, so it
+    // survives the 0-DTE suppression; the straddle and richness fields do not.
+    if (basis !== null) {
+      expirySegments.push(`F−S ${basis > 0 ? "+" : ""}${basis.toFixed(1)}`);
+    }
+    const stale = staleSegment();
+    if (stale) expirySegments.push(stale);
+    return expirySegments.join(" · ");
+  }
+
   const segments: string[] = [];
   if (hv30 !== null) segments.push(`FAIR@HV30 ${hv30.toFixed(1)}`);
   if (fair !== null && mkt !== null) {
@@ -316,13 +366,8 @@ export function premiumEdgeFairLine(
   if (peRich !== null) atmParts.push(`put ${signedPct(peRich)}`);
   if (atmParts.length) segments.push(`ATM ${atmParts.join(" / ")}`);
   if (basis !== null) segments.push(`F−S ${basis > 0 ? "+" : ""}${basis.toFixed(1)}`);
-  // A stale block is the last live snapshot (15:29), not the official close.
-  // The time is taken verbatim from `as_of` (HH:MM at slice 11:16) so the
-  // reader knows exactly which tick the fair values belong to.
-  if (edge.stale === true) {
-    const time = typeof edge.as_of === "string" ? edge.as_of.slice(11, 16) : "";
-    segments.push(time ? `stale ${time}` : "stale");
-  }
+  const stale = staleSegment();
+  if (stale) segments.push(stale);
   return segments.length ? segments.join(" · ") : null;
 }
 
@@ -451,12 +496,15 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
   const fairTitle = createMemo(() => {
     const base =
       "Fair value is Black-76 on the put-call parity forward at 30-session realised vol (HV30); it is a vol assumption, not a target price.";
+    const expiryNote = isExpiryDayEdge(props.premiumEdge)
+      ? "Expiry day (0 DTE): the fair value floors vol at one session while only hours remain, so it is not comparable and the straddle/richness comparison is suppressed."
+      : "";
     const staleNote =
       props.premiumEdge?.stale === true
         ? "Stale: these are the last live fair values at the time shown, not the official close."
         : "";
     const why = premiumEdgeConflictExplanation(props.premiumEdge) ?? "";
-    return [base, staleNote, why].filter(Boolean).join(" ");
+    return [base, expiryNote, staleNote, why].filter(Boolean).join(" ");
   });
   const rows = createMemo(() => (Array.isArray(strikes()) ? strikes()! : []));
   const points = createMemo(() => {

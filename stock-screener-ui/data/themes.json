@@ -376,6 +376,27 @@
     ]
   },
   {
+    "slug": "psu-banks",
+    "name": "PSU Banks",
+    "category": "Financial",
+    "description": "Nifty PSU Bank constituents — 12 public-sector banks.",
+    "source": "curated",
+    "symbols": [
+      "BANKINDIA",
+      "SBIN",
+      "BANKBARODA",
+      "PNB",
+      "CANBK",
+      "UNIONBANK",
+      "INDIANB",
+      "MAHABANK",
+      "CENTRALBK",
+      "IOB",
+      "UCOBANK",
+      "PSB"
+    ]
+  },
+  {
     "slug": "building-materials",
     "name": "Building Materials",
     "category": "Materials",

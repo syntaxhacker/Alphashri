@@ -2,7 +2,7 @@
   "feature": "chart-tooltips-dark",
   "route": "/sector",
   "routeLabel": "Frames span the /agri, /paper, /options, /sector and /screener routes; /sector is the index route for this evidence set.",
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -61,5 +61,6 @@
       "covers": "Screener correlation tooltip stays dark and shows the date with three series values at both viewports."
     }
   ],
-  "note": "Independent verifier recorded VISUAL VERDICT: A+ — SHIP: YES on 12 real hover captures (bg rgb(31,36,45), text rgb(232,232,232) at ≥12.7:1, zero P0/P1). The two 390px frames (agri-band-light and sector-treemap-light) were recaptured after confine: true and overwritten in place in the source directory. Measured on the 10 promoted frames: eight read bg rgb(31,36,45) at 12.71–14.31:1; the two agri frames read bg rgba(14,16,18,0.95) (painted [26,28,30]) at 13.95:1. head dfc254bd is the source commit the pixels represent; the PR head will be one docs-only commit later with no source or pixel change."
+  "note": "Independent verifier recorded VISUAL VERDICT: A+ \u2014 SHIP: YES on 12 real hover captures (bg rgb(31,36,45), text rgb(232,232,232) at \u226512.7:1, zero P0/P1). The two 390px frames (agri-band-light and sector-treemap-light) were recaptured after confine: true and overwritten in place in the source directory. Measured on the 10 promoted frames: eight read bg rgb(31,36,45) at 12.71\u201314.31:1; the two agri frames read bg rgba(14,16,18,0.95) (painted [26,28,30]) at 13.95:1. head dfc254bd is the source commit the pixels represent; the PR head will be one docs-only commit later with no source or pixel change.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

@@ -1,7 +1,7 @@
 {
   "feature": "viz-options-dock",
-  "route": "/?tab=market (1600 dock) · /screener/fno (390 dock) · /options (IV skew SVG)",
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
+  "route": "/?tab=market (1600 dock) \u00b7 /screener/fno (390 dock) \u00b7 /options (IV skew SVG)",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -131,5 +131,6 @@
     }
   ],
   "source": "route-mocks",
-  "configIsolated": true
+  "configIsolated": true,
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

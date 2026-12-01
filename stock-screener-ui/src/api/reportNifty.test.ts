@@ -122,6 +122,53 @@ describe("normalizeReport (snake_case backend -> camelCase panel)", () => {
     expect(rep.flow_window?.["5m"]?.net).toBe(-1_599_000);
   });
 
+  test("maps the withheld-attribution fields from snake_case and camelCase", () => {
+    const snake = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "no_flow",
+        build_side: "call",
+        spot_change: 12.5,
+      },
+    });
+    expect(snake.control?.flow_reason).toBe("no_flow");
+    expect(snake.control?.build_side).toBe("call");
+    expect(snake.control?.spot_change).toBe(12.5);
+
+    const camel = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_put_build",
+        flowReason: "price_conflict",
+        buildSide: "put",
+        spotChange: -8.4,
+      },
+    });
+    expect(camel.control?.flow_reason).toBe("price_conflict");
+    expect(camel.control?.build_side).toBe("put");
+    expect(camel.control?.spot_change).toBe(-8.4);
+  });
+
+  test("unknown reason/side and non-finite spot change become null, never invented", () => {
+    const rep = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "bogus",
+        build_side: "sideways",
+        spot_change: "nope",
+      },
+    });
+    expect(rep.control?.flow_reason).toBeNull();
+    expect(rep.control?.build_side).toBeNull();
+    expect(rep.control?.spot_change).toBeNull();
+    expect(
+      normalizeReport({ ...snakeReport, control: { verdict: "call_writers" } }).control
+        ?.flow_reason,
+    ).toBeNull();
+  });
+
   test("gex absent stays undefined so old snapshots still render", () => {
     const rep = normalizeReport(snakeReport);
     expect(rep.gex).toBeUndefined();
