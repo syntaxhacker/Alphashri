@@ -32,10 +32,13 @@ export function AnalyticsChartCore(props: {
   optionKey: string;
   empty?: boolean;
   emptyText?: string;
+  /** Full, colour-independent description of the plot for assistive tech. */
+  ariaLabel?: string;
   testId?: string;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
+  let lib: any = null;
   let disposed = false;
   let resizeObserver: ResizeObserver | undefined;
   let resizeFrame = 0;
@@ -82,6 +85,30 @@ export function AnalyticsChartCore(props: {
     return !!rect && rect.width > 0 && rect.height > 0;
   };
 
+  /**
+   * A `display:none` tab (replay switches, an inactive analytics view) reports
+   * 0×0; `echarts.init` there prints "Can't get DOM width or height" and caches
+   * a dead canvas that only a later resize revives. Defer init while any
+   * ancestor is hidden — the ResizeObserver retries the moment the tab is
+   * shown. Measurement-less DOM shims (happy-dom) report 0×0 for *every* box,
+   * so we key off the computed style instead of clientWidth, which would never
+   * init in those environments.
+   */
+  const hasHiddenAncestor = (el: HTMLElement): boolean => {
+    for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") return true;
+    }
+    return false;
+  };
+
+  const ensureChart = () => {
+    if (disposed || chart || !lib || !chartEl) return;
+    if (hasHiddenAncestor(chartEl)) return;
+    chart = initCanvasChart(lib, chartEl, () => disposed || !chartEl);
+    if (chart) paint();
+  };
+
   onMount(() => {
     const el = chartEl;
     if (!el) return;
@@ -94,6 +121,9 @@ export function AnalyticsChartCore(props: {
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
         if (!hasArea(entries)) return;
+        // A hidden→visible tab transition has no window resize; this entry is
+        // the retry that inits a chart whose init was deferred at mount.
+        ensureChart();
         scheduleResize();
       });
       resizeObserver.observe(el);
@@ -107,10 +137,9 @@ export function AnalyticsChartCore(props: {
       }
     });
 
-    void loadEcharts().then((lib) => {
-      chart = initCanvasChart(lib, el, () => disposed || !chartEl);
-      if (!chart) return;
-      paint();
+    void loadEcharts().then((loaded) => {
+      lib = loaded;
+      ensureChart();
     });
   });
 
@@ -129,6 +158,9 @@ export function AnalyticsChartCore(props: {
 
   const testId = () => props.testId ?? "analytics-chart";
 
+  // The chart is an `img` for assistive tech but deliberately NOT a tab stop:
+  // the dashboard ChartFrame and the workspace tabpanel are the focusable
+  // role="img" wrappers, and a nested tabindex would add a second, dead stop.
   return (
     <Box
       className="relative min-h-0 flex-1"
@@ -137,6 +169,8 @@ export function AnalyticsChartCore(props: {
       <div
         ref={(node) => (chartEl = node)}
         data-testid={testId()}
+        role="img"
+        aria-label={props.ariaLabel ?? "Options analytics chart"}
         style={{ width: "100%", height: "100%" }}
       />
       <Show when={props.empty}>

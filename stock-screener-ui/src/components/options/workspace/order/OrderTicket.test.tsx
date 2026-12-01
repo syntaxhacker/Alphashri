@@ -1,0 +1,267 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
+import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { createOptionsWorkspace, type OptionsWorkspaceStore } from "@/state/optionsWorkspace";
+import { formatCurrencyCompact } from "@/utils/ui-helpers";
+import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.spec";
+import { OrderTicket } from "./OrderTicket";
+
+afterEach(cleanup);
+
+function store(withLegs = true): OptionsWorkspaceStore {
+  return createOptionsWorkspace({
+    urlEncoded: null,
+    persist: false,
+    initialState: {
+      strategy: {
+        id: "ticket-test",
+        name: "Bull call spread",
+        underlying: "RELIANCE",
+        legs: withLegs
+          ? [
+              {
+                id: "leg-buy",
+                symbol: "RELIANCE",
+                expiry: "2026-11-26",
+                strike: 1420,
+                right: "C",
+                side: "buy",
+                qty: 1,
+                entryPrice: 12.5,
+                multiplier: 1,
+              },
+              {
+                id: "leg-sell",
+                symbol: "RELIANCE",
+                expiry: "2026-11-26",
+                strike: 1450,
+                right: "C",
+                side: "sell",
+                qty: 1,
+                entryPrice: 6.2,
+                multiplier: 1,
+              },
+            ]
+          : [],
+      },
+      view: "build",
+      chart: "payoff",
+      whatIf: { dteDays: 30, ivPct: 15, rangePct: 10 },
+      selection: {},
+    },
+  });
+}
+
+function renderTicket(props: { store?: OptionsWorkspaceStore; onSubmit?: (r: PaperOrderRequest) => void } = {}) {
+  return renderWithProviders(() => (
+    <OrderTicket store={props.store ?? store()} onSubmit={props.onSubmit} />
+  ));
+}
+
+const BANNED = ["w-screen", "min-w-screen", "100vw", "overflow-x-scroll"];
+
+describe("OrderTicket", () => {
+  it("estimates net debit and costs with slippage from the store legs", () => {
+    renderTicket();
+    expect(screen.getByTestId("order-ticket-legs")).toBeInTheDocument();
+    expect(screen.getByTestId("order-estimate")).toHaveTextContent("NET DEBIT");
+    // 75 × (12.5 − 6.2) = 472.5; costs = 2 × 30 + 75 × 6.2 × 0.0015.
+    expect(screen.getByTestId("order-estimate")).toHaveTextContent(
+      formatCurrencyCompact(472.5),
+    );
+    expect(screen.getByTestId("order-costs")).toHaveTextContent(
+      formatCurrencyCompact(60 + 465 * 0.0015),
+    );
+    // A short call bracketed by a lower long call is a defined-risk spread:
+    // no naked-short margin warning may fire for it.
+    expect(screen.queryByTestId("order-margin-warning")).not.toBeInTheDocument();
+
+    fireEvent.input(screen.getByTestId("order-slippage-input"), { target: { value: "2" } });
+    // Two ticks at 0.05: buys pay 12.6, sells receive 6.1 → 75 × 6.5 = 487.5.
+    expect(screen.getByTestId("order-estimate")).toHaveTextContent(
+      formatCurrencyCompact(487.5),
+    );
+  });
+
+  it("uses adverse-side prices in bid-ask mode and the midpoint in mid mode", () => {
+    const quotes = {
+      "leg-buy": { bid: 12, ask: 14, ltp: 12.5 },
+      "leg-sell": { bid: 5, ask: 7, ltp: 6.2 },
+    };
+    renderWithProviders(() => <OrderTicket store={store()} quotes={quotes} />);
+
+    expect(screen.getByTestId("order-leg-price-leg-buy")).toHaveTextContent("12.50");
+    const mode = () => within(screen.getByTestId("order-price-mode")).getByRole("combobox");
+    fireEvent.input(mode(), { target: { value: "bid-ask" } });
+    expect(screen.getByTestId("order-leg-price-leg-buy")).toHaveTextContent("14.00");
+    expect(screen.getByTestId("order-leg-price-leg-sell")).toHaveTextContent("5.00");
+
+    fireEvent.input(mode(), { target: { value: "mid" } });
+    expect(screen.getByTestId("order-leg-price-leg-buy")).toHaveTextContent("13.00");
+  });
+
+  it("hands a validated request to onSubmit without recording a fill", () => {
+    const onSubmit = vi.fn();
+    renderTicket({ onSubmit });
+
+    fireEvent.input(screen.getByTestId("order-lots-input"), { target: { value: "2" } });
+    fireEvent.click(screen.getByTestId("order-submit"));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      underlying: "RELIANCE",
+      expiry: "2026-11-26",
+      source: "live",
+      slippageTicks: 0,
+      legs: [
+        { action: "BUY", opt: "CE", strike: 1420, premium: 12.5, lots: 2 },
+        { action: "SELL", opt: "CE", strike: 1450, premium: 6.2, lots: 2 },
+      ],
+    });
+  });
+
+  it("shows one empty line and keeps submit disabled with no legs", () => {
+    const onSubmit = vi.fn();
+    renderTicket({ store: store(false), onSubmit });
+
+    expect(screen.getByTestId("order-ticket-empty")).toHaveTextContent("No legs");
+    expect(screen.getByTestId("order-submit")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("order-submit"));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("shows the naked-short margin warning only when a short has no long cover", () => {
+    const naked = createOptionsWorkspace({
+      urlEncoded: null,
+      persist: false,
+      initialState: {
+        ...store().state(),
+        strategy: {
+          id: "naked",
+          name: "Short call",
+          underlying: "RELIANCE",
+          legs: [
+            {
+              id: "leg-sell",
+              symbol: "RELIANCE",
+              expiry: "2026-11-26",
+              strike: 1450,
+              right: "C",
+              side: "sell",
+              qty: 1,
+              entryPrice: 6.2,
+              multiplier: 1,
+            },
+          ],
+        },
+      },
+    });
+    renderWithProviders(() => <OrderTicket store={naked} onSubmit={vi.fn()} />);
+    expect(screen.getByTestId("order-margin-warning")).toHaveTextContent("Margin required");
+  });
+
+  it("disables submit and names the missing expiry instead of leaving a stale error", () => {
+    const noExpiry = createOptionsWorkspace({
+      urlEncoded: null,
+      persist: false,
+      initialState: {
+        ...store().state(),
+        strategy: {
+          id: "no-expiry",
+          name: "Missing expiry",
+          underlying: "RELIANCE",
+          legs: [
+            {
+              id: "leg-buy",
+              symbol: "RELIANCE",
+              expiry: "",
+              strike: 1420,
+              right: "C",
+              side: "buy",
+              qty: 1,
+              entryPrice: 12.5,
+              multiplier: 1,
+            },
+          ],
+        },
+      },
+    });
+    renderWithProviders(() => <OrderTicket store={noExpiry} onSubmit={vi.fn()} />);
+    expect(screen.getByTestId("order-submit")).toBeDisabled();
+    expect(screen.getByTestId("order-blocked-hint")).toHaveTextContent(/expiry/i);
+    expect(screen.queryByTestId("order-ticket-error")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a rejected submission without disabling the ticket permanently", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("Order rejected"));
+    renderTicket({ onSubmit });
+
+    fireEvent.click(screen.getByTestId("order-submit"));
+    const error = await screen.findByTestId("order-ticket-error");
+    expect(error).toHaveTextContent("Order rejected");
+    expect(screen.getByTestId("order-submit")).not.toBeDisabled();
+  });
+
+  it("respects per-leg qty when estimating and submitting a ratio strategy", () => {
+    const ratioStore = createOptionsWorkspace({
+      urlEncoded: null,
+      persist: false,
+      initialState: {
+        ...store().state(),
+        strategy: {
+          id: "ratio",
+          name: "Backspread",
+          underlying: "NIFTY",
+          legs: [
+            {
+              id: "leg-1",
+              symbol: "NIFTY",
+              expiry: "2026-11-26",
+              strike: 24000,
+              right: "C",
+              side: "buy",
+              qty: 1,
+              entryPrice: 120,
+              multiplier: 1,
+            },
+            {
+              id: "leg-2",
+              symbol: "NIFTY",
+              expiry: "2026-11-26",
+              strike: 24400,
+              right: "C",
+              side: "sell",
+              qty: 2,
+              entryPrice: 40,
+              multiplier: 1,
+            },
+          ],
+        },
+      },
+    });
+    const onSubmit = vi.fn();
+    renderWithProviders(() => <OrderTicket store={ratioStore} onSubmit={onSubmit} />);
+
+    // 75 × (120 − 2 × 40) = 3000 debit; the sold leg is two contracts.
+    expect(screen.getByTestId("order-estimate")).toHaveTextContent(formatCurrencyCompact(3000));
+    fireEvent.click(screen.getByTestId("order-submit"));
+    expect(onSubmit.mock.calls[0][0].legs.map((leg: { lots: number }) => leg.lots)).toEqual([1, 2]);
+  });
+
+  it.each([1600, 390])("keeps a single no-overflow class contract at %ipx", (width) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    const { container } = renderTicket();
+    const root = screen.getByTestId("workspace-order-ticket");
+    const controls = screen.getByTestId("order-ticket-controls");
+
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("min-w-0");
+    expect(controls.className).toContain("min-w-0");
+    for (const node of Array.from(container.querySelectorAll("*"))) {
+      const cls = node.getAttribute("class") ?? "";
+      for (const banned of BANNED) expect(cls, `<${node.tagName} class="${cls}">`).not.toContain(banned);
+    }
+  });
+});

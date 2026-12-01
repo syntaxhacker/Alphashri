@@ -81,6 +81,7 @@ export function TermPanel(props: { data: OptionsAnalytics; selectedExpiry: strin
         optionKey={optionKey()}
         empty={vm().points.length < 2}
         emptyText="Need at least two expiries with valid ATM IV"
+        ariaLabel="ATM implied volatility term structure: IV in percent by expiry, with front/back slope"
         testId="term-chart"
       />
       <Show when={vm().frontMissing}>
