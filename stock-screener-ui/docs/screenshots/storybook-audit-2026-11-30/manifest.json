@@ -1,9 +1,12 @@
 {
   "feature": "storybook-audit-2026-11-30",
   "route": "/?path=/story/design-system-overview--overview",
-  "routeLabel": "Storybook component stories — catalog stories, not an app route.",
-  "head": "c78dd17171431b27106f79db7c98fba497da9fb0",
-  "viewports": [1600, 390],
+  "routeLabel": "Storybook component stories \u2014 catalog stories, not an app route.",
+  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
+  "viewports": [
+    1600,
+    390
+  ],
   "sha256": {
     "storybook-audit-chartpreviews-expanded-1600.png": "bdb7bfaa2f0a1fceeb53ea37dd576c52e5bace5b8fa0698da1b339d347160592",
     "storybook-audit-chartpreviews-expanded-390.png": "a4aa0ae7a3c7d25a6fcce11609f92a6e8a7cb6d6d8566561eab562de4fc56d1a",
@@ -148,5 +151,6 @@
       "covers": "P&L badges and cells render their positive and negative treatments at both widths; badge meaning and contrast defects closed."
     }
   ],
-  "note": "Independent verifier: A+ — SHIP: YES on 73 stories plus 6 re-fixed stories. Two-stage capture: RangeInput, Overlay and States were re-fixed after the first pass, so their final frames come from verify2 (and f12 for the popover open state); the other frames come from the A+ verify pass. Source pixels represent head fa8c56f2; the PR head will be one commit later with no source or pixel change. These are Storybook catalog stories, not an app route. The route field holds a Storybook story URL because audit:evidence requires it to start with '/'; routeLabel records the honest description."
+  "note": "Independent verifier: A+ \u2014 SHIP: YES on 73 stories plus 6 re-fixed stories. Two-stage capture: RangeInput, Overlay and States were re-fixed after the first pass, so their final frames come from verify2 (and f12 for the popover open state); the other frames come from the A+ verify pass. Source pixels represent head fa8c56f2; the PR head will be one commit later with no source or pixel change. These are Storybook catalog stories, not an app route. The route field holds a Storybook story URL because audit:evidence requires it to start with '/'; routeLabel records the honest description.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

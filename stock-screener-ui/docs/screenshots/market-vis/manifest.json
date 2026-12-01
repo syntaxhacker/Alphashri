@@ -1,7 +1,7 @@
 {
   "feature": "market-vis",
   "route": "/screener?view=vis",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
   "viewports": [
     1600,
     390
@@ -175,7 +175,7 @@
         "390": "market-vis-panel-error-390.png",
         "1600": "market-vis-panel-error-1600.png"
       },
-      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).",
+      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing \u2014 the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI \u00d7 ADX, Sector 52W, Sector \u00d7 period, 52W range, Trend, Relative volume).",
       "mock": true,
       "primary": "market-error"
     },
@@ -185,7 +185,7 @@
         "390": "market-vis-panel-loading-390.png",
         "1600": "market-vis-panel-loading-1600.png"
       },
-      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).",
+      "covers": "Panel-level skeleton/error while the snapshot request is stalled/failing \u2014 the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI \u00d7 ADX, Sector 52W, Sector \u00d7 period, 52W range, Trend, Relative volume).",
       "mock": true,
       "primary": "market-skeleton"
     },
@@ -245,7 +245,7 @@
         "390": "market-vis-relvol-ge2-390.png",
         "1600": "market-vis-relvol-ge2-1600.png"
       },
-      "covers": "Relative volume restricted to the 2× threshold chip.",
+      "covers": "Relative volume restricted to the 2\u00d7 threshold chip.",
       "mock": false,
       "primary": "relvol-list"
     },
@@ -431,5 +431,6 @@
     }
   ],
   "source": "mixed-live-and-route-mocks",
-  "configIsolated": true
+  "configIsolated": true,
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }
