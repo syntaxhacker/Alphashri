@@ -1,7 +1,7 @@
 {
   "feature": "screener-vis-consistency",
   "route": "/screener?tab=market&view=vis&vis=rsiadx",
-  "head": "090099c4ad02dc60d67c7398fcd22b68ef498b0f",
+  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
   "viewports": [
     1600,
     390
@@ -118,7 +118,7 @@
         "390": "trending-gap-header-390.png",
         "1600": "trending-gap-header-1600.png"
       },
-      "covers": "Trending profile table: the 52W Gap % header and every price column are visible at 1600. At 390 the narrow table drops sector and renders identity, CHG% and complete two-decimal LTP values (₹2940.15, ₹4120.05, ₹1850.08); the spec asserts full currency text and cell width >= measured glyph width.",
+      "covers": "Trending profile table: the 52W Gap % header and every price column are visible at 1600. At 390 the narrow table drops sector and renders identity, CHG% and complete two-decimal LTP values (\u20b92940.15, \u20b94120.05, \u20b91850.08); the spec asserts full currency text and cell width >= measured glyph width.",
       "mock": true
     }
   ],
@@ -126,5 +126,6 @@
   "notes": {
     "D1": "The matrix overlay's absolute children now anchor to a pos='relative' outer Box (same pattern as CorrelationChart.tsx:201). Only correlation-period-{1600,390}.png changed pixels; the other 14 pre-existing PNGs are byte-identical to their prior hashes.",
     "D2": "Chosen: cross-reference the existing merged viz-market-vis loading/error frames with a notes field, and capture new correlation loading/error frames only. Justification: money-flow, range-52, rel-vol, rsi-adx and sector-52 loading/error frames are the app's panel-level MarketScreenerPanel skeleton / market-error alert, which replaces the entire Vis region before any Vis renderer mounts. They contain no mode renderer, no displayed symbols and no VIS_EMPTY_CLASS empty state, so this branch's symbol normalisation and empty-state class cannot change their pixels. A fresh capture at HEAD 75a402f6 was structurally identical (1600/390 skeleton and alert/Retry unchanged); observed byte differences were host font antialiasing only. Correlation is a separate tab with its own fetch, spinner and alert, with no evidence anywhere, so correlation-loading/correlation-error are added here. Cross-reference: docs/screenshots/viz-market-vis/manifest.json states money-flow-loading, range-52-loading, rel-vol-loading, rsi-adx-loading, sector-52-breadth-loading and the matching five *-error states at 1600 and 390 (the latter four of each are aliasOf the money-flow canonical state)."
-  }
+  },
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }
