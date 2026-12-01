@@ -6,8 +6,6 @@ import { useSearchParams } from "@solidjs/router";
 import { BrokerConnectionCard } from "../../components/settings/BrokerConnectionCard";
 import {
   getBrokerStatus,
-  connectUpstox,
-  disconnectUpstox,
   connectFyers,
   disconnectFyers,
   type BrokerStatus,
@@ -74,31 +72,15 @@ export function SettingsPage() {
   );
 
   createEffect(() => {
-    const connected = searchParams.upstox === "connected";
-    const fyersConnected = searchParams.fyers === "connected";
-    if (connected) {
-      addNotification({
-        type: "success",
-        message: "Upstox connected successfully!",
-        duration: 5000,
-      });
-    }
-    if (fyersConnected) {
-      addNotification({
-        type: "success",
-        message: "Fyers connected successfully!",
-        duration: 5000,
-      });
-    }
-    if (connected || fyersConnected) {
-      setSearchParams({ upstox: null, fyers: null });
-      void fetchStatus();
-    }
+    if (searchParams.fyers !== "connected") return;
+    addNotification({
+      type: "success",
+      message: "Fyers connected successfully!",
+      duration: 5000,
+    });
+    setSearchParams({ fyers: null });
+    void fetchStatus();
   });
-
-  const handleConnect = () => {
-    connectUpstox();
-  };
 
   const handleFyersConnect = () => {
     connectFyers();
@@ -118,27 +100,6 @@ export function SettingsPage() {
       addNotification({
         type: "error",
         message: "Failed to disconnect Fyers",
-        duration: 5000,
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    setLoading(true);
-    try {
-      await disconnectUpstox();
-      addNotification({
-        type: "success",
-        message: "Upstox disconnected successfully",
-        duration: 5000,
-      });
-      await fetchStatus();
-    } catch {
-      addNotification({
-        type: "error",
-        message: "Failed to disconnect Upstox",
         duration: 5000,
       });
     } finally {
@@ -185,13 +146,7 @@ export function SettingsPage() {
               Broker connections
             </Text>
           </div>
-          <BrokerConnectionCard
-            status={status()}
-            loading={loading()}
-            onConnect={handleConnect}
-            onDisconnect={handleDisconnect}
-            onRefresh={fetchStatus}
-          />
+          <BrokerConnectionCard status={status()} loading={loading()} />
           <Divider />
           <BrokerConnectionCard
             broker="fyers"

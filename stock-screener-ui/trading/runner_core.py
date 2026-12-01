@@ -480,28 +480,19 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
             # Fall back to creating UpstoxAPI directly via the full package path.
             if self._data_fetcher and not getattr(self._data_fetcher, 'upstox_api', None):
                 try:
+                    from api.upstox_token import get_upstox_token
                     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
                     import config as _cfg
+                    # TVScreenerUsage's "robust import setup" adds Alphashri/ to
+                    # sys.path, so import config may resolve to the parent project.
+                    # The resolver reads the single analytics env var independently.
+                    token = get_upstox_token()
                     api = UpstoxAPI(
                         api_key=_cfg.UPSTOX_CONFIG.get('api_key'),
                         api_secret=_cfg.UPSTOX_CONFIG.get('api_secret'),
                         quiet=True,
                     )
-                    # TVScreenerUsage's "robust import setup" adds Alphashri/ to
-                    # sys.path, making import config resolve to the parent project
-                    # (Alphashri/config.py). That config loads its own .env which
-                    # lacks UPSTOX_ACCESS_TOKEN. Re-load the UI's .env so the
-                    # token env var is available.
-                    if not api.auth_handler.access_token:
-                        from pathlib import Path as _P
-                        _dotenv = _P(__file__).resolve().parent.parent / '.env'
-                        if _dotenv.exists():
-                            from dotenv import load_dotenv
-                            load_dotenv(str(_dotenv), override=True)
-                        import os as _os
-                        _tok = _os.environ.get('UPSTOX_ACCESS_TOKEN')
-                        if _tok:
-                            api.auth_handler.access_token = _tok
+                    api.auth_handler.access_token = token
                     self._data_fetcher.upstox_api = api
                     console.print("[green]✅ Direct UpstoxAPI fallback created for data fetcher[/green]")
                 except Exception as e:

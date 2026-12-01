@@ -8,6 +8,7 @@ import config
 from fastapi import APIRouter, Query
 
 from api.screener import _to_float, _sanitize_for_json
+from api.upstox_token import get_upstox_token
 from api.utils import _ensure_datetime_index, _make_empty_chart_response
 
 router = APIRouter(tags=["chart"])
@@ -253,6 +254,12 @@ def get_chart_preview(
             symbol, tf, or_minutes,
             error=f'Failed to initialize API: {str(e)}'
         )
+    try:
+        api.auth_handler.access_token = get_upstox_token()
+    except Exception:
+        # The SDK may have populated its own token at construction; clear it
+        # when the single source is absent so it cannot win over the resolver.
+        api.auth_handler.access_token = None
 
     try:
         # Compute the last trading day using weekend + holiday checks

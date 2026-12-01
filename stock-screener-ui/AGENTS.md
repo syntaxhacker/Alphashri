@@ -376,20 +376,16 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 ## Market Data Auth
 - **Market data endpoints** (`/api/chart/preview`, `/api/paper/chart`, `/api/backtest/run`) use `UpstoxAPI` with `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` — **no OAuth broker token needed**
 - **`/api/market/snapshot` is app-auth protected** (route `Depends(get_current_user)`) so an anonymous `force=1` cannot trigger a full TV scan; the UI sends the normal bearer token. It is still **not** broker-OAuth gated.
-- **Options + broker endpoints** (`/api/options/*`, `/api/brokers/*`) require OAuth access token via `get_shared_broker_token('upstox')` — user must connect broker in Settings
-- **Live price streaming** (`/api/paper/live/stream`) also requires OAuth access token (uses `MarketDataStreamerV3` SDK)
+- **Options, broker and live-price read paths** (`/api/options/*`, `/api/brokers/*`, `/api/paper/live/stream`) resolve the single `UPSTOX_ANALYTICS_TOKEN` via `api/upstox_token.py:get_upstox_token()`; no OAuth connect is needed for GET-only reads (the app places no orders)
 - Never gate market data behind broker OAuth check
 
-## Upstox Token Storage (DB-first)
-- **Primary**: `broker_connections` table via `get_shared_broker_token('upstox')` (post-OAuth)  
-- **Fallback 1**: `.upstox_token.json` file in project root 
-- **Fallback 2**: `UPSTOX_ACCESS_TOKEN` env var
-- `upstox_auth.py`'s `UpstoxAuthHandler.load_token()` checks DB → file. `save_token()` still writes to file for backward compat.
-- `UPSTOX_CONFIG` dict in root `config.py` only has `api_key`/`api_secret` (removed `access_token`)
-- Stale file-only patterns fixed: `sector_data.py` uses `UpstoxAuthHandler`, `upstox_auth_refresh.py` checks DB first
-- **EOD GitHub Actions jobs** (`refresh-52w.yml`) use the 1-year, read-only **Analytics Token**: secret `UPSTOX_ANALYTICS_TOKEN` → env `UPSTOX_ACCESS_TOKEN`, which `UpstoxAuthHandler.load_token()` picks up. OAuth access tokens expire daily at 03:30 IST and Upstox issues **no refresh token**, so they cannot power unattended batch runs; the Analytics Token covers historical candles, quotes and option-chain reads (no static IP needed) but **cannot place or modify orders**. OAuth access tokens still power trading/paper/broker endpoints that need order placement.
-- For compute-only scripts (e.g. `scripts/compute_52w_ranges_upstox.py`), either the key+secret pair **or** `UPSTOX_ACCESS_TOKEN` is sufficient; a token-only run passes empty key/secret to `UpstoxAPI` and relies on the auth handler loading the env token.
-- **Running-app Analytics Token channel**: `UPSTOX_ANALYTICS_TOKEN` (the GitHub secret name, read directly by `api/upstox_token.py:resolve_analytics_token()`) is used **only** by read-only market-data consumers. Precedence for those callers is `UPSTOX_ANALYTICS_TOKEN` → OAuth DB → `.upstox_token.json`; the generic `UPSTOX_ACCESS_TOKEN` env remains excluded from the app path. Current opt-ins: `api/options.py:get_upstox_token()` (option chain, OHLC, spot and other GET-only quote paths that go through it), `api/paper/live_stream.py:_get_upstox_token()` (MarketDataStreamerV3 LTP SSE; also reached by `api/reports_api/nifty_md.py`, `nifty_oi_stream.py` and `api/broker_hub/tokens.py:recorder_token`, all read-only), and `chart_patterns/watch.py:_token()` (breakout-watch LTP batch). Order/broker paths (`api/brokers.py`, `api/paper` order placement, `trading/**`, HFT) never read this env var and keep the OAuth DB/file path; `resolve_upstox_token()` / `require_upstox_token()` are unchanged. Never call `UpstoxAuthHandler.validate_token()` on an Analytics Token — it hits `/v2/user/profile`, a User-category endpoint that needs a whitelisted static IP.
+## Upstox Token (single source: Analytics Token)
+- **Sole credential**: `UPSTOX_ANALYTICS_TOKEN` — a 1-year, GET-only Analytics Token used by every Upstox read (app and EOD jobs). Set it in the environment / GitHub secret; a missing or blank value fails loudly with `HTTPException(503)` telling you to configure it. No OAuth row, token file, legacy env var, cache or validation call is consulted.
+- **One resolver**: `api/upstox_token.py:get_upstox_token()` is the only implementation. `resolve_analytics_token`, `resolve_upstox_token(use_env=..., cache_ttl=...)`, `require_upstox_token(...)` and `clear_upstox_token_cache()` are deprecated API-compatible shims with no logic of their own; Wave 5 deletes them.
+- **Config**: root `config.py` defines `UPSTOX_ANALYTICS_TOKEN` from that single env read. `UPSTOX_ACCESS_TOKEN` and `UPSTOX_CONFIG["access_token"]` are deprecated mirrors of the same value, never a second source; `stock-screener-ui/config.py` re-exports them.
+- **EOD job** (`refresh-52w.yml`) passes `UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}` directly. `scripts/compute_52w_ranges_upstox.py` reads it (env or config) and injects it into its token-only `UpstoxAPI` client; no env alias is involved.
+- **Why**: OAuth access tokens expire daily at 03:30 IST with no refresh token, so they cannot power unattended jobs; Upstox validation hits a User-category endpoint needing a whitelisted static IP. The Analytics Token covers candles, quotes and option-chain GETs but **cannot place or modify orders**.
+- **Migration waves**: Wave 1 defines the resolver, config, CI/script and test contract. Later waves migrate read-only consumers (`api/options.py`, `api/paper/live_stream.py`, `chart_patterns/watch.py`, reports and broker-hub callers), remove the OAuth/DB/file fallbacks, and finally delete the deprecated shims and aliases. `upstox_auth.py`'s DB→file loader is legacy plumbing until those waves — no app read path may use it. Never call `UpstoxAuthHandler.validate_token()` on the Analytics Token.
 
 ## Upstox Data Debugging
 - `scripts/test_upstox_data.py` — quick V3 API health check: tests LTP + intraday for 5 symbols, detects Cloudflare 1015 blocks and token expiry
@@ -593,7 +589,7 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - Backend: pytest, files in `stock-screener-ui/tests/`
 - Run both before committing
 - **Read `TEST_RULES.md`** before writing or modifying any test — covers assertion conventions, mock patterns, accordion interaction, data-testid naming, and coverage requirements
-- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/tmp/...` to avoid clobbering. Verify locally before pushing.
+- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-output` (workspace path in Codespaces — never `/tmp`) to avoid clobbering. Verify locally before pushing.
 
 ### CI E2E architecture (learnings — 2026-09)
 - **20 shards max.** GitHub Free allows **20 concurrent jobs**; the repo is public so `ubuntu-latest` = 4 vCPU/16 GB. More shards than 20 just queue. `workers: 4`.
@@ -656,15 +652,15 @@ npx vitest run src/components/common/SymbolAutocomplete.test.tsx  # use vitest f
 
 **Worktrees are Codespaces-only.** Create `git worktree` checkouts only when running in a Codespace (`CODESPACES=true`, or the workspace is under `/workspaces/`). In every other environment, work in the current clone and do **not** create `.agent-worktrees/`.
 
-Container/sandbox rebuilds erase `/tmp`. In Codespaces, **never** put worktrees, virtualenvs, fixtures, screenshots, benchmark output or reusable scripts in `/tmp`:
+Container/sandbox rebuilds erase `/tmp` — a server restart has already destroyed verifier screenshots that lived there. In Codespaces, **never put anything in `/tmp`**, not even throwaway capture scripts, Playwright output, logs or one-off copies. Every artifact goes under `/workspaces/`:
 
 - Codespaces worktrees: `/workspaces/test-rag/.agent-worktrees/<task>/`.
-- Everything else (venvs, fixtures, captures, logs, benchmark JSON): `/workspaces/test-rag/.agent-artifacts/<task>/`.
+- Everything else (venvs, fixtures, captures, screenshots, logs, benchmark JSON, temporary scripts, E2E output, failing-first source copies): `/workspaces/test-rag/.agent-artifacts/<task>/`.
 - Both sit outside the repo, so they never dirty `Alphashri/`.
-- `/tmp/opencode` is allowed only outside Codespaces, or for single-use files regenerated by a committed script in one command.
+- `/tmp` and `/tmp/opencode` are only usable outside Codespaces. "Single-use" is not an exemption: a restart can erase a file before the command that consumes it finishes.
 - Anything that must survive belongs in the repo (committed code/docs/evidence) or under `.agent-artifacts`; use `.agent-worktrees` only in Codespaces. Clean up only the task's own artifact dir after the PR is merged and evidence is committed.
 - **Remove worktrees when they are no longer needed.** A worktree is for an active task only. After merge, abandonment, or when you stop working the task, stop its servers, preserve any uncommitted diff/untracked artifact under `.agent-artifacts/worktree-preserved/<name>/`, and `git worktree remove <path>` + `git worktree prune`. Keep the branch ref if it is unmerged; delete it with `-d` only after containment is confirmed. Run `git worktree list` at the start of a task and clean stale entries first.
-- Perf scripts default to the workspace artifact dir when `CODESPACES=true` (`/workspaces/test-rag/.agent-artifacts/chart-perf`), fall back to `/tmp/opencode/chart-perf`, and honour `CHART_PERF_ARTIFACT_DIR`.
+- Perf scripts use the workspace artifact dir when `CODESPACES=true` (`/workspaces/test-rag/.agent-artifacts/chart-perf`) and honour `CHART_PERF_ARTIFACT_DIR`; do not configure a `/tmp` fallback in Codespaces.
 
 ### Codespaces git authentication
 

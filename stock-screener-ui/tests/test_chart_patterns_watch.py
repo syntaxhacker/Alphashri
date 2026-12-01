@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -421,96 +421,76 @@ def test_tape_fallback_total_failure_stays_armed(monkeypatch):
         watch_mod._TAPE_CACHE.clear()
 
 
-def test_ltp_skips_doomed_call_when_token_expired(monkeypatch):
-    """A DB token older than its TTL skips the LTP HTTP call entirely."""
-    from datetime import datetime, timedelta, timezone
-
-    import db.models as models
-
-    stale = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+def test_token_reads_only_the_analytics_env(monkeypatch):
+    """The watch resolver has no OAuth DB/file/env fallback."""
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_should_be_ignored")
     monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {"access_token": "OLD", "token_timestamp": stale},
+        "db.models.get_shared_broker_token",
+        lambda name: {"access_token": "db_should_be_ignored"},
     )
-    assert watch_mod._upstox_token_expired() is True
+    with pytest.raises(HTTPException) as exc:
+        watch_mod._token()
+    assert exc.value.status_code == 503
 
-    import requests
-
-    def boom(*args, **kwargs):
-        raise AssertionError("LTP must not be called with an expired token")
-
-    monkeypatch.setattr(requests, "get", boom)
-    assert watch_mod._ltp_prices(["AAA"]) == {}
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", " analytics_token ")
+    assert watch_mod._token() == "analytics_token"
 
 
-def test_ltp_401_refreshes_token_and_retries(monkeypatch):
-    """HTTP 401 triggers one refresh attempt; the failed batch is retried
-    with the new token instead of falling back to per-symbol tape fetches."""
-    import sys
-    import types
-    from datetime import datetime, timezone
+def test_legacy_oauth_refresh_helpers_are_gone():
+    for name in ("_broker_token_data", "_upstox_token_expired", "_try_refresh_upstox_token"):
+        assert not hasattr(watch_mod, name)
 
-    import db.models as models
 
-    fresh_ts = datetime.now(timezone.utc).isoformat()
-    monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {
-            "access_token": "OLD",
-            "token_timestamp": fresh_ts,
-            "refresh_token": "RT",
-        },
-    )
-    assert watch_mod._upstox_token_expired() is False
+def test_ltp_uses_the_analytics_token_once(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
     monkeypatch.setattr(
         watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
     )
-
-    fake_mod = types.ModuleType("upstox_auth_refresh")
-    seen: dict = {}
-
-    def fake_refresh(refresh_token=None):
-        seen["refresh_token"] = refresh_token
-        return "NEW"
-
-    fake_mod.refresh_access_token = fake_refresh
-    monkeypatch.setitem(sys.modules, "upstox_auth_refresh", fake_mod)
 
     import requests
 
     used: list = []
 
     class _Resp:
-        def __init__(self, status, payload=None):
-            self.status_code = status
-            self._payload = payload or {}
+        status_code = 200
 
         def json(self):
-            return {"data": self._payload}
+            return {"data": {"KEY:AAA": {"last_price": 111.0}}}
 
     def fake_get(url, params=None, headers=None, timeout=None):
         used.append(headers["Authorization"])
-        if headers["Authorization"] == "Bearer OLD":
-            return _Resp(401)
-        return _Resp(200, {"KEY:AAA": {"last_price": 111.0}})
+        return _Resp()
 
     monkeypatch.setattr(requests, "get", fake_get)
     assert watch_mod._ltp_prices(["AAA"]) == {"AAA": 111.0}
-    assert used == ["Bearer OLD", "Bearer NEW"]
-    assert seen["refresh_token"] == "RT"
+    assert used == ["Bearer analytics_token"]
 
 
-def test_try_refresh_returns_none_without_helper(monkeypatch):
-    """No refresh module importable and no stored refresh token → ``None``,
-    never raises (callers fall back to the tape)."""
-    import sys
+def test_ltp_401_returns_empty_without_refresh(monkeypatch):
+    """A rejected token ends the batch; there is no OAuth refresh to retry."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
+    monkeypatch.setattr(
+        watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
+    )
 
-    import db.models as models
+    import requests
 
-    monkeypatch.setattr(models, "get_shared_broker_token", lambda name: None)
-    monkeypatch.delitem(sys.modules, "upstox_auth_refresh", raising=False)
-    monkeypatch.delitem(sys.modules, "upstox_auth", raising=False)
-    assert watch_mod._try_refresh_upstox_token() is None
+    used: list = []
+
+    class _Resp:
+        status_code = 401
+
+        def json(self):
+            return {"data": {}}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        used.append(headers["Authorization"])
+        return _Resp()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    assert watch_mod._ltp_prices(["AAA"]) == {}
+    assert used == ["Bearer analytics_token"]
 
 
 def test_live_honours_min_rel_volume(mock_quotes):

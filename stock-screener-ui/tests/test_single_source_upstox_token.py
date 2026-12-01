@@ -1,33 +1,77 @@
-"""Regression: upstox_common must resolve the config-owned token before raw env."""
+"""Regression: script token lookup goes through the one analytics resolver."""
 import sys
 from pathlib import Path
 
 import pytest
+import requests
+from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import config
+from api import upstox_token
 from scripts import upstox_common
 
-
-@pytest.mark.unit
-def test_config_token_takes_precedence_over_raw_env(monkeypatch):
-    monkeypatch.setattr(config, "UPSTOX_ACCESS_TOKEN", "config-token", raising=False)
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env-token")
-    assert upstox_common._token_from_env() == "config-token"
+ANALYTICS_ENV = "UPSTOX_ANALYTICS_TOKEN"
 
 
 @pytest.mark.unit
-def test_raw_env_is_fallback_when_config_has_no_token(monkeypatch):
-    monkeypatch.setattr(config, "UPSTOX_ACCESS_TOKEN", "", raising=False)
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env-token")
-    assert upstox_common._token_from_env() == "env-token"
+def test_token_uses_the_analytics_resolver(monkeypatch):
+    monkeypatch.setenv(ANALYTICS_ENV, "  analytics-value  ")
+    assert upstox_common.token() == "analytics-value"
 
 
 @pytest.mark.unit
-def test_token_with_source_prefers_config_after_db_and_file(monkeypatch):
-    monkeypatch.setattr(upstox_common, "_token_from_db", lambda: "")
-    monkeypatch.setattr(upstox_common, "_token_from_file", lambda: ("", ""))
-    monkeypatch.setattr(config, "UPSTOX_ACCESS_TOKEN", "config-token", raising=False)
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env-token")
-    assert upstox_common.token_with_source() == ("config-token", "UPSTOX_ACCESS_TOKEN env var")
+def test_token_with_source_reports_a_single_honest_source(monkeypatch):
+    monkeypatch.setenv(ANALYTICS_ENV, "analytics-value")
+    assert upstox_common.token_with_source() == ("analytics-value", ANALYTICS_ENV)
+
+
+@pytest.mark.unit
+def test_missing_analytics_token_fails_loudly(monkeypatch):
+    monkeypatch.delenv(ANALYTICS_ENV, raising=False)
+    with pytest.raises(RuntimeError) as excinfo:
+        upstox_common.token()
+    assert str(excinfo.value) == upstox_token._MISSING_TOKEN_DETAIL
+
+
+@pytest.mark.unit
+def test_http_failure_is_translated_to_a_cli_error(monkeypatch):
+    secret = "analytics-only-value"
+    monkeypatch.setenv(ANALYTICS_ENV, secret)
+
+    def _boom():
+        raise HTTPException(status_code=503, detail=upstox_token._MISSING_TOKEN_DETAIL)
+
+    monkeypatch.setattr(upstox_token, "get_upstox_token", _boom)
+    with pytest.raises(RuntimeError) as excinfo:
+        upstox_common.token()
+    assert str(excinfo.value) == upstox_token._MISSING_TOKEN_DETAIL
+    assert secret not in str(excinfo.value)
+
+
+@pytest.mark.unit
+def test_resolve_falls_back_to_the_single_source(monkeypatch):
+    monkeypatch.setenv(ANALYTICS_ENV, "analytics-value")
+    assert upstox_common._resolve("") == "analytics-value"
+    assert upstox_common._resolve("supplied") == "supplied"
+
+
+@pytest.mark.unit
+def test_read_helper_picks_up_the_analytics_token(monkeypatch):
+    monkeypatch.setenv(ANALYTICS_ENV, "analytics-value")
+    seen = {}
+
+    class _Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"data": {}}
+
+    def _fake_get(url, params=None, headers=None, timeout=None):
+        seen["headers"] = headers
+        return _Response()
+
+    monkeypatch.setattr(requests, "get", _fake_get)
+    upstox_common.get("/health-check", rate_limit=False)
+    assert seen["headers"]["Authorization"] == "Bearer analytics-value"
