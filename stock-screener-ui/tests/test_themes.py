@@ -59,6 +59,18 @@ SEED_ITEMS = [
 
 VALID = {"HAL", "BEL", "RVNL", "IRFC"}
 
+EXPECTED_PSU_SYMBOLS = {
+    "BANKINDIA", "SBIN", "BANKBARODA", "PNB", "CANBK", "UNIONBANK",
+    "INDIANB", "MAHABANK", "CENTRALBK", "IOB", "UCOBANK", "PSB",
+}
+
+
+def _psu_theme_from_seed():
+    items = seed_mod.load_theme_file(ROOT / "data" / "themes.json")
+    found = [i for i in items if i.get("slug") == "psu-banks"]
+    assert len(found) == 1
+    return found[0]
+
 
 
 def test_seed_upsert_creates_themes_and_drops_unknown(test_db):
@@ -128,6 +140,31 @@ def test_seed_dry_run_writes_nothing(test_db):
     assert test_db.query(ThemeConstituent).count() == 0
 
 
+def test_psu_banks_theme_in_seed_file():
+    theme = _psu_theme_from_seed()
+    assert theme["name"] == "PSU Banks"
+    assert theme["category"] == "Financial"
+    assert theme["source"] == "curated"
+    assert set(theme["symbols"]) == EXPECTED_PSU_SYMBOLS
+    assert len(theme["symbols"]) == 12
+    assert "J&KBANK" not in theme["symbols"]
+
+
+def test_psu_banks_round_trip(test_db):
+    summary = seed_mod.upsert_themes(
+        test_db, [_psu_theme_from_seed()], valid_symbols=set(EXPECTED_PSU_SYMBOLS)
+    )
+    assert summary["themes_created"] == 1
+    assert summary["constituents_inserted"] == 12
+    assert summary["unknown_symbols"] == []
+    theme = test_db.query(Theme).filter(Theme.slug == "psu-banks").one()
+    syms = {
+        r.symbol for r in test_db.query(ThemeConstituent)
+        .filter(ThemeConstituent.theme_id == theme.id).all()
+    }
+    assert syms == EXPECTED_PSU_SYMBOLS
+
+
 
 def _theme_df() -> pd.DataFrame:
     return pd.DataFrame({
@@ -191,15 +228,20 @@ def test_aggregate_theme_groups_exact_parity_edge_cases():
     items = sector_module._aggregate_theme_groups(df, 'change', mapping, info)
     assert json.dumps([g.model_dump() for g in items]) == json.dumps([
         {'name': 'Name t_shared1', 'change': 3.5, 'stock_count': 2,
-         'advances': 2, 'declines': 0, 'slug': 't_shared1'},
+         'advances': 2, 'declines': 0, 'slug': 't_shared1',
+         'near_high_pct': None, 'near_low_pct': None, 'median_pos_52w': None},
         {'name': 'Name t_shared2', 'change': 2.86, 'stock_count': 3,
-         'advances': 3, 'declines': 0, 'slug': 't_shared2'},
+         'advances': 3, 'declines': 0, 'slug': 't_shared2',
+         'near_high_pct': None, 'near_low_pct': None, 'median_pos_52w': None},
         {'name': 'Name t_tie1', 'change': 2.5, 'stock_count': 1,
-         'advances': 1, 'declines': 0, 'slug': 't_tie1'},
+         'advances': 1, 'declines': 0, 'slug': 't_tie1',
+         'near_high_pct': None, 'near_low_pct': None, 'median_pos_52w': None},
         {'name': 'Name t_tie2', 'change': 2.5, 'stock_count': 1,
-         'advances': 1, 'declines': 0, 'slug': 't_tie2'},
+         'advances': 1, 'declines': 0, 'slug': 't_tie2',
+         'near_high_pct': None, 'near_low_pct': None, 'median_pos_52w': None},
         {'name': 'Name t_nanw', 'change': 0.0, 'stock_count': 1,
-         'advances': 1, 'declines': 0, 'slug': 't_nanw'},
+         'advances': 1, 'declines': 0, 'slug': 't_nanw',
+         'near_high_pct': None, 'near_low_pct': None, 'median_pos_52w': None},
     ])
 
 
@@ -283,6 +325,37 @@ def test_theme_detail_and_404(theme_client):
 
     resp = theme_client.get("/api/sector/themes/no-such-theme")
     assert resp.status_code == 404
+
+
+@pytest.fixture
+def psu_theme_client(test_db_engine, test_db):
+    """TestClient with only the real psu-banks seed theme in the test DB."""
+    seed_mod.upsert_themes(
+        test_db, [_psu_theme_from_seed()], valid_symbols=set(EXPECTED_PSU_SYMBOLS)
+    )
+    sector_module._group_cache.clear()
+    TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    with patch.object(sector_module, "SessionLocal", TestSession):
+        app = FastAPI()
+        app.include_router(router)
+        with TestClient(app) as c:
+            yield c
+    sector_module._group_cache.clear()
+
+
+def test_psu_banks_theme_endpoints(psu_theme_client):
+    resp = psu_theme_client.get("/api/sector/themes")
+    assert resp.status_code == 200
+    themes = resp.json()["themes"]
+    by_slug = {t["slug"]: t for t in themes}
+    assert by_slug["psu-banks"]["member_count"] == 12
+
+    detail = psu_theme_client.get("/api/sector/themes/psu-banks")
+    assert detail.status_code == 200
+    data = detail.json()
+    assert data["theme"]["name"] == "PSU Banks"
+    assert len(data["constituents"]) == 12
+    assert set(data["constituents"]) == EXPECTED_PSU_SYMBOLS
 
 
 

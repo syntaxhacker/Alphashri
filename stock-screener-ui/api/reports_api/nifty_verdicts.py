@@ -179,7 +179,7 @@ def control_verdict(ce_doi: float, pe_doi: float,
 
 
 def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
-    """Price-confirmed directional OI flow in ₹ Cr.
+    """Price-confirmed premium-flow notional in ₹ Cr.
 
     Raw signed-delta ``positioning.flow`` assumes every added put is a long put
     (bearish). That is wrong on a rally: puts can add OI while their premium
@@ -191,9 +191,16 @@ def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
     * put OI up + put premium down = put writing (bullish)
     * put OI up + put premium up = put buying (bearish)
 
-    Delta-weighting keeps the ₹ Cr scale comparable with the existing control
-    block. Returns ``None`` when no leg has both ΔOI, delta and a non-zero
-    premium change; callers then fall back to the old raw signed flow.
+    The figure is the premium actually paid/received, not a delta-weighted OI
+    notional: ``Σ(call_ΔOI × call_price_change − put_ΔOI × put_price_change)
+    / 1e7``. OI is in units and ``price_change`` is the per-unit premium move,
+    so the product is already rupees — multiplying by spot again (as the old
+    formula did) reported a delta-OI notional and inflated the strip into the
+    tens of thousands of crore. ``spot`` stays in the signature for callers but
+    is deliberately unused.
+
+    Returns ``None`` when no leg has both ΔOI and a non-zero premium change;
+    callers then fall back to the old raw signed flow.
     """
     total = 0.0
     seen = False
@@ -204,19 +211,17 @@ def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
         pe = r.get("pe") or {}
         ce_doi = _i(ce.get("oi")) - _i(ce.get("prev_oi"))
         pe_doi = _i(pe.get("oi")) - _i(pe.get("prev_oi"))
-        ce_d = abs(_f(ce.get("delta")) or 0.0)
-        pe_d = abs(_f(pe.get("delta")) or 0.0)
         ce_pc = _f(ce.get("price_change"))
         pe_pc = _f(pe.get("price_change"))
-        if ce_doi and ce_d > 0 and ce_pc is not None and ce_pc != 0:
-            total += ce_doi * ce_d * (1.0 if ce_pc > 0 else -1.0)
+        if ce_doi and ce_pc is not None and ce_pc != 0:
+            total += ce_doi * ce_pc
             seen = True
-        if pe_doi and pe_d > 0 and pe_pc is not None and pe_pc != 0:
-            total += pe_doi * pe_d * (1.0 if pe_pc < 0 else -1.0)
+        if pe_doi and pe_pc is not None and pe_pc != 0:
+            total -= pe_doi * pe_pc
             seen = True
     if not seen:
         return None
-    return total * (_f(spot, 0.0) or 0.0) / 1e7
+    return total / 1e7
 
 
 def atm_ivs(rows: list[dict], spot: float) -> tuple[Optional[float], Optional[float]]:
@@ -249,6 +254,13 @@ def compute_control(rows: list[dict], spot: float,
     flow; the emitted ``flow_bias`` is the value actually used. ``spot_change``
     is the tape's 15m spot move, which gates the writer label itself (the flow
     number is left untouched so the panel still shows what the chain said).
+
+    Alongside the verdict the block explains WHY a neutral build label was
+    emitted: ``flow_reason`` is ``no_flow`` when no bias was available and
+    ``price_conflict`` when a present bias's writer label was demoted by the
+    spot move. ``build_side`` names the dominant adding side (``call``/``put``)
+    and ``spot_change`` echoes the 15m move, so the UI can distinguish a
+    missing flow frame from a contradiction without re-deriving either.
     """
     ce_doi = 0
     pe_doi = 0
@@ -272,11 +284,30 @@ def compute_control(rows: list[dict], spot: float,
     confirmed = premium_flow_bias(rows or [], _f(spot, 0.0) or 0.0)
     if confirmed is not None:
         bias = confirmed
+    verdict = control_verdict(ce_doi, pe_doi, bias, spot_change=spot_change)
+    # The neutral OI-build labels are reached two ways, and the panel needs to
+    # tell them apart: no flow frame at all, or a writer label demoted because
+    # the 15m spot move contradicted its implied direction.
+    flow_reason = None
+    if verdict in ("net_call_build", "net_put_build"):
+        flow_reason = "no_flow" if bias is None else "price_conflict"
+    build_side = None
+    if ce_doi > 0 and pe_doi > 0:
+        if ce_doi > pe_doi * 1.25:
+            build_side = "call"
+        elif pe_doi > ce_doi * 1.25:
+            build_side = "put"
+    move = _f(spot_change)
+    emitted_move = (round(move, 2) if move is not None and math.isfinite(move)
+                    else None)
     return {
-        "verdict": control_verdict(ce_doi, pe_doi, bias, spot_change=spot_change),
+        "verdict": verdict,
         "ce_doi": ce_doi,
         "pe_doi": pe_doi,
         "flow_bias": round(bias, 2) if bias is not None else None,
+        "flow_reason": flow_reason,
+        "build_side": build_side,
+        "spot_change": emitted_move,
         "atm_ce_iv": atm_ce_iv,
         "atm_pe_iv": atm_pe_iv,
         "put_skew": put_skew,

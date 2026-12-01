@@ -12,6 +12,10 @@ export interface ThemeMembersDrawerProps {
   onClose: () => void;
 }
 
+// 520px drawer / 390px mobile: 140px keeps long PSU symbols legible instead of
+// packing five truncating columns into the desktop drawer.
+export const THEME_MEMBERS_GRID_MIN = 140;
+
 export function ThemeMembersDrawer(props: ThemeMembersDrawerProps) {
   const dock = useSymbolDock();
   // MembersDrawer portals its rows to <body>, so a wrapper handler cannot see
@@ -87,7 +91,7 @@ export function ThemeMembersDrawer(props: ThemeMembersDrawerProps) {
       closeLabel="Close theme members"
       closeIconSize={15}
       width={520}
-      gridMin={96}
+      gridMin={THEME_MEMBERS_GRID_MIN}
       gridGap="2px"
       contentPx={1.25}
       headerGap={8}

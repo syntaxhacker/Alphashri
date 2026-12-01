@@ -66,7 +66,10 @@ def _tape_chain(rows):
 
 
 def _tape_row(t, spot, *, frozen=False, chain=None, **extra):
-    row = {"t": t, "spot": spot}
+    # Real tape rows carry the contract they were written for; omitting it
+    # would make a stale fixture indistinguishable from an unknown-contract
+    # row, which the block now deliberately suppresses.
+    row = {"t": t, "spot": spot, "expiry": EXPIRY}
     if frozen:
         row.update(cas=True, spot_frozen=True)
     if chain is not None:
@@ -199,15 +202,6 @@ class TestDegradation:
         assert "hv_unavailable" in block["warnings"]
         assert all(v is None for v in _fair_fields(block))
 
-    def test_dte_zero_uses_the_one_day_floor(self):
-        same_day = compute_premium_edge(_chain(), SPOT, SESSION, SESSION, 20.0)
-        next_day = compute_premium_edge(_chain(), SPOT, EXPIRY, SESSION, 20.0)
-        assert same_day["dte"] == 0
-        assert "expired" not in same_day["warnings"]
-        assert same_day["atm"]["ce_fair"] == next_day["atm"]["ce_fair"]
-        assert same_day["vol"]["expected_move_pts"] == \
-            next_day["vol"]["expected_move_pts"]
-
     def test_expired_expiry_has_no_fairs_but_keeps_market(self):
         block = compute_premium_edge(_chain(), SPOT, "2026-11-29", SESSION, 20.0)
         assert block["dte"] == -1
@@ -277,6 +271,68 @@ class TestDegradation:
         assert len(block["warnings"]) == len(set(block["warnings"]))
         assert block["warnings"] == [
             "hv_unavailable", "dte_missing", "no_forward", "atm_missing"]
+
+
+class TestExpiryDay:
+    """0-DTE: a one-session floor would double the fair and fake "cheap"."""
+
+    EXPIRY_DAY_SESSION = "2026-12-01"
+
+    @staticmethod
+    def _expiry_day_block(hv=20.0):
+        return compute_premium_edge(
+            _chain(), SPOT, TestExpiryDay.EXPIRY_DAY_SESSION,
+            TestExpiryDay.EXPIRY_DAY_SESSION, hv)
+
+    def test_expiry_day_suppresses_fairs_but_keeps_market_forward_and_vol(self):
+        block = self._expiry_day_block()
+        assert block["dte"] == 0
+        assert "expiry_day" in block["warnings"]
+        assert "expired" not in block["warnings"]
+        # No later consumer can print a misleading fair or rich comparison.
+        assert all(v is None for v in _fair_fields(block))
+        # The honest reads survive.
+        assert block["forward"]["value"] is not None
+        assert block["atm"]["strike"] == SPOT
+        assert block["atm"]["ce_ltp"] is not None
+        assert block["atm"]["pe_ltp"] is not None
+        assert block["atm"]["straddle_mkt"] is not None
+        assert block["vol"]["atm_iv"] == 20.0
+        assert block["vol"]["iv_hv"] == pytest.approx(1.0)
+        # sqrt(t) inherits the same one-day floor as the fair: omit it rather
+        # than publish a full-session move for an option with hours left.
+        assert block["vol"]["expected_move_pts"] is None
+        assert block["vol"]["expected_move_pct"] is None
+
+    def test_non_expiry_path_is_unchanged(self):
+        block = compute_premium_edge(_chain(), SPOT, EXPIRY, SESSION, 20.0)
+        assert block["dte"] == 1
+        assert "expiry_day" not in block["warnings"]
+        assert all(v is not None for v in _fair_fields(block))
+
+
+class TestNestedIv:
+    """The chain may expose IV under option_greeks rather than at top level."""
+
+    @pytest.mark.parametrize("greeks_key", ["option_greeks", "optionGreeks"])
+    def test_nested_greeks_iv_is_read_when_top_level_iv_is_absent(self, greeks_key):
+        rows = _chain()
+        row = _atm_row(rows)
+        for side in ("ce", "pe"):
+            leg = row[side]
+            leg.pop("iv", None)
+            leg[greeks_key] = {"iv": 26.79 if side == "ce" else 28.14}
+        block = compute_premium_edge(rows, SPOT, EXPIRY, SESSION, 20.0)
+        assert block["vol"]["atm_iv"] == pytest.approx(27.465, abs=0.01)
+        assert block["vol"]["iv_hv"] == pytest.approx(1.373, abs=0.001)
+
+    def test_top_level_iv_wins_over_nested_greeks(self):
+        rows = _chain()
+        row = _atm_row(rows)
+        for side in ("ce", "pe"):
+            row[side]["option_greeks"] = {"iv": 99.0}
+        block = compute_premium_edge(rows, SPOT, EXPIRY, SESSION, 20.0)
+        assert block["vol"]["atm_iv"] == 20.0
 
 
 class TestStaleCloseAndTrendConflict:
@@ -445,6 +501,75 @@ class TestStaleTapeIv:
         assert block["forward"]["value"] is None
         assert all(v is None for v in _fair_fields(block))
         assert block["spot"] == 26_150.55
+
+
+class TestStaleExpiryRoll:
+    """After a weekly roll the last live row still marks the OLD contract."""
+
+    @staticmethod
+    def _tape(expiry, *, with_ivs=True):
+        chain = _tape_chain(_chain())
+        extra = ({"atm_strike": 25_950.0, "atm_ce_iv": 26.61,
+                  "atm_pe_iv": 14.36} if with_ivs else {})
+        return [
+            _tape_row("2026-12-01T15:27:36+05:30", 25_971.55, frozen=True,
+                      chain=chain, expiry=expiry, **extra),
+            _tape_row("2026-12-01T15:39:36+05:30", 26_150.55, frozen=True,
+                      chain=chain, expiry=expiry),
+        ]
+
+    def test_rolled_report_expiry_does_not_price_old_live_marks(self):
+        block = compute_premium_edge(
+            _chain(), 26_150.55, "2026-12-08", "2026-12-01", 16.28,
+            tape_rows=self._tape("2026-12-01"), market_open=False)
+        assert block["stale"] is True
+        assert block["as_of"] == "2026-12-01T15:27:36+05:30"
+        # The block follows the tape row's contract, not the rolled report.
+        assert block["expiry"] == "2026-12-01"
+        assert block["dte"] == 0
+        assert "stale_close" in block["warnings"]
+        assert "expiry_day" in block["warnings"]
+        # The old -84.33% comparison cannot reappear: every derived time
+        # number is absent while the live marks stay intact.
+        assert all(v is None for v in _fair_fields(block))
+        assert block["vol"]["expected_move_pts"] is None
+        assert block["vol"]["expected_move_pct"] is None
+        assert block["forward"]["value"] is not None
+        assert block["atm"]["ce_ltp"] is not None
+        assert block["atm"]["pe_ltp"] is not None
+        assert block["atm"]["straddle_mkt"] is not None
+        assert block["vol"]["atm_iv"] == pytest.approx(20.49, abs=0.01)
+        assert block["vol"]["iv_hv"] is not None
+
+    def test_unknown_live_contract_suppresses_fairs_instead_of_mixing(self):
+        block = compute_premium_edge(
+            _chain(), 26_150.55, "2026-12-08", "2026-12-01", 16.28,
+            tape_rows=self._tape(None), market_open=False)
+        assert "live_expiry_missing" in block["warnings"]
+        assert all(v is None for v in _fair_fields(block))
+        assert block["vol"]["expected_move_pts"] is None
+        assert block["vol"]["expected_move_pct"] is None
+        assert block["atm"]["straddle_mkt"] is not None
+        assert block["vol"]["atm_iv"] is not None
+
+    def test_same_expiry_stale_row_keeps_fairs(self):
+        # Rows stamped 2026-11-30 (the report's session) for the same expiry:
+        # re-anchoring keeps dte == 1 and the normal fair/vol path.
+        chain = _tape_chain(_chain())
+        tape = [
+            _tape_row("2026-11-30T15:29:41+05:30", 25_971.55, frozen=True,
+                      chain=chain, expiry=EXPIRY, atm_strike=25_950.0,
+                      atm_ce_iv=26.61, atm_pe_iv=14.36),
+            _tape_row("2026-11-30T15:39:41+05:30", 26_150.55, frozen=True,
+                      chain=chain, expiry=EXPIRY),
+        ]
+        block = compute_premium_edge(
+            _chain(), 26_150.55, EXPIRY, SESSION, 20.0,
+            tape_rows=tape, market_open=False)
+        assert "expiry_day" not in block["warnings"]
+        assert "live_expiry_missing" not in block["warnings"]
+        assert all(v is not None for v in _fair_fields(block))
+        assert block["vol"]["expected_move_pts"] is not None
 
 
 class TestPayloadShape:
