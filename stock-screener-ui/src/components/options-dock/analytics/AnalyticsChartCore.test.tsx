@@ -133,6 +133,41 @@ describe("AnalyticsChartCore lifecycle", () => {
     expect(screen.getByTestId("smile-chart")).toBeInTheDocument();
     expect(screen.getByTestId("smile-chart-empty")).toHaveTextContent("No smile yet");
   });
+
+  test("names the chart for assistive tech without adding a nested tab stop", async () => {
+    render(() => (
+      <UIProvider>
+        <AnalyticsChartCore option={option("a")} optionKey="a" ariaLabel="IV smile by strike" />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalledTimes(1));
+    const chart = screen.getByTestId("analytics-chart");
+    expect(chart).toHaveAttribute("role", "img");
+    expect(chart).toHaveAttribute("aria-label", "IV smile by strike");
+    expect(chart).not.toHaveAttribute("tabindex");
+  });
+
+  test("defers init on a display:none tab, then inits on a sized observation", async () => {
+    const ro = stubResizeObserver();
+    const [hidden, setHidden] = createSignal(true);
+    render(() => (
+      <UIProvider>
+        <div style={{ display: hidden() ? "none" : "block" }}>
+          <AnalyticsChartCore option={option("a")} optionKey="a" />
+        </div>
+      </UIProvider>
+    ));
+
+    // echarts.init on a 0×0 hidden node prints "Can't get DOM width or
+    // height" and caches a dead canvas. The loader must not reach it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(echartsInit).not.toHaveBeenCalled();
+
+    setHidden(false);
+    ro.fire(376, 200);
+    await waitFor(() => expect(echartsInit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalledTimes(1));
+  });
 });
 
 type RoCallback = (entries: Array<{ contentRect: { width: number; height: number } }>) => void;

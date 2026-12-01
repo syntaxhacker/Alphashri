@@ -259,8 +259,8 @@ describe("SmilePanel legend, caption and wings", () => {
     expect(screen.getByTestId("smile-metric-rr")).toHaveTextContent("PUTS RICH");
     expect(screen.getByTestId("smile-metric-wings")).toHaveTextContent("WINGS VS ATM");
     expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("+0.8 vp");
-    expect(screen.getByTestId("smile-metric-max-pain")).toHaveTextContent("MAX PAIN ₹");
-    expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("100");
+    expect(screen.getByTestId("smile-metric-max-pain")).toHaveTextContent("MAX PAIN");
+    expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹ 100");
   });
 
   test("names a missing wing instead of showing a bare dash", async () => {
@@ -317,9 +317,10 @@ describe("SmilePanel — backend max pain is authoritative", () => {
     view({ data: dataWith(2950) });
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
 
-    // 2950 is deliberately different from the chain-computed 100.
-    expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("2950");
-    expect(screen.getByTestId("smile-metric-max-pain-value")).not.toHaveTextContent("100");
+    // 2950 is deliberately different from the chain-computed 100, and is
+    // grouped with the rupee sign as a real strike level.
+    expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹ 2,950");
+    expect(screen.getByTestId("smile-metric-max-pain-value")).not.toHaveTextContent("₹ 100");
     const marks = series("marks").markLine!.data!;
     expect(marks.some((mark) => mark.xAxis === 2950 && mark.name === "MP")).toBe(true);
   });
@@ -329,12 +330,12 @@ describe("SmilePanel — backend max pain is authoritative", () => {
     await waitFor(() => expect(screen.getByTestId("smile-metric-max-pain")).toBeInTheDocument());
 
     expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("—");
-    expect(screen.getByTestId("smile-metric-max-pain-value")).not.toHaveTextContent("100");
+    expect(screen.getByTestId("smile-metric-max-pain-value")).not.toHaveTextContent("₹ 100");
   });
 
   test("falls back to the computed strike when no backend frame is present", async () => {
     view();
-    await waitFor(() => expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("100"));
+    await waitFor(() => expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹ 100"));
   });
 });
 

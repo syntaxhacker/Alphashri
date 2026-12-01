@@ -493,6 +493,24 @@ export const UNUSUAL_PILL_ACTIVE_TEXT = "#8AE6D4";
 export const UNUSUAL_PILL_BORDER = "#30363D";
 export const UNUSUAL_PILL_TEXT = "#8B949E";
 
+// ----- Unified options workspace -------------------------------------------
+// A dedicated ramp and semantic inks for /options. One accent, one call, one
+// put, one profit, one loss, one warning and one selection ink: no terminal
+// green/red mixing. Text always carries the meaning; colour only reinforces it.
+export const OPTIONS_BG = "#070B14";
+export const OPTIONS_SURFACE = "#0F1C30";
+export const OPTIONS_RAISED = "#162A46";
+export const OPTIONS_BORDER = "#243A5C";
+export const OPTIONS_TEXT = "#E8EEF8";
+export const OPTIONS_MUTED = "#8DA2BD";
+export const OPTIONS_ACCENT = "#4C8DFF";
+export const OPTIONS_CALL = "#5AA9FF";
+export const OPTIONS_PUT = "#FFA94D";
+export const OPTIONS_PROFIT = "#31D0A0";
+export const OPTIONS_LOSS = "#FF6B6B";
+export const OPTIONS_WARN = "#F5C451";
+export const OPTIONS_SELECT = "#A78BFA";
+
 // ----- Patterns applied-filter chip ----------------------------------------
 export const PATTERN_CHIP_BG = "#484F58";
 
