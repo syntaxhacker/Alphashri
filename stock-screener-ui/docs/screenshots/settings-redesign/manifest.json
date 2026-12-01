@@ -1,0 +1,41 @@
+{
+  "feature": "settings-redesign",
+  "route": "/settings",
+  "head": "83db310ca2bcd4377b4bd2f8fc831927f90a4eae",
+  "viewports": [1600, 390],
+  "sha256": {
+    "settings-redesign-configured-1600.png": "3772ca3e42f6842c2cc771814abb70afdbdb8de30ab4745d20cbc6381f2a9eff",
+    "settings-redesign-configured-390.png": "defac90c15d68edff12acedc0d16cfb6fdb7d9d2b616cc3952457f10bc279043",
+    "settings-redesign-missing-1600.png": "0bac1af97adb41c923f7812b8f493a2de4e611963a5531885d6401613f52acdc",
+    "settings-redesign-missing-390.png": "840a12efd937bd98d7ce8d605227815a762083d4386e478c4274530f99b01717",
+    "settings-redesign-checking-1600.png": "4d805f8b928caa4df54de53e7faa4b8e989257b5abd4608b98553f7d850366b9",
+    "settings-redesign-checking-390.png": "134bc99a4ce2b42cc5d5cfc7ae69d79a6428630620747bce0b38329081e2a133"
+  },
+  "states": [
+    {
+      "id": "configured",
+      "files": {
+        "1600": "settings-redesign-configured-1600.png",
+        "390": "settings-redesign-configured-390.png"
+      },
+      "covers": "Settings broker connections show the Upstox Analytics Token badge as CONFIGURED beside a green enabled Market Ticker toggle and the Compact/Comfortable table-density selector."
+    },
+    {
+      "id": "missing",
+      "files": {
+        "1600": "settings-redesign-missing-1600.png",
+        "390": "settings-redesign-missing-390.png"
+      },
+      "covers": "Settings broker connections show the Upstox Analytics Token badge as NOT CONFIGURED with the environment-token hint while the display preferences remain unchanged."
+    },
+    {
+      "id": "checking",
+      "files": {
+        "1600": "settings-redesign-checking-1600.png",
+        "390": "settings-redesign-checking-390.png"
+      },
+      "covers": "Settings broker connections show the Upstox Analytics Token badge as CHECKING with a dimmed Fyers UNKNOWN row and disabled Refresh control while the status request is in flight."
+    }
+  ],
+  "note": "These six PNGs are the independent verifier's final frames from .agent-artifacts/settings-redesign/raw/, copied byte-for-byte; they carry the verifier's verdict A+ — SHIP: YES on all six frames (configured/missing/checking at 1600 and 390). The Settings redesign was implemented with a free OpenCode Go model but graded by an independent vision-capable model. Head c4f6a73c is the source commit the pixels represent; the PR head will be one docs-only commit later with no source or pixel change."
+}

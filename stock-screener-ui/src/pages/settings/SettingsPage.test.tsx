@@ -185,7 +185,13 @@ describe("SettingsPage", () => {
     renderSettings();
 
     const column = screen.getByTestId("settings-form-column");
-    expect(column).toHaveClass("w-full", "max-w-[720px]");
+    expect(column).toHaveClass(
+      "w-full",
+      "grid",
+      "grid-cols-1",
+      "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]",
+    );
+    expect(column.className).not.toMatch(/\bmax-w-\[\d+px\]/);
     expect(column).toContainElement(screen.getByTestId("upstox-token-card"));
     expect(column).toContainElement(screen.getByTestId("fyers-connection-card"));
     expect(column).toContainElement(screen.getByTestId("refresh-fyers-status-btn"));
