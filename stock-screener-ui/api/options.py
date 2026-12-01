@@ -35,12 +35,8 @@ UPSTOX_BASE = "https://api.upstox.com/v2"
 #: ``/v3/market-quote/ohlc`` (``upstox_client.api.market_quote_v3_api``), and
 #: ``market_data.market_data.fetch_ohlc_batch`` already uses it in production.
 UPSTOX_BASE_V3 = "https://api.upstox.com/v3"
-# Must match api/brokers.py (the OAuth writer), which uses config.BASE_DIR. This
-# previously used a hand-counted chain of `.parent`s that resolved to
-# /home/mysyntax/Documents, so this reader picked up a stale .upstox_token.json
-# living OUTSIDE the repo. The reader and the writer never agreed, so a missing
-# DB connection silently fell back to a months-old token instead of reporting
-# "not connected".
+#: Repo root, used to locate the bundled instruments list for F&O stock keys.
+#: Credentials never come from a file on a read path — see api.upstox_token.
 PROJECT_ROOT = Path(config.BASE_DIR)
 
 
@@ -209,52 +205,21 @@ def _stock_instrument_map() -> dict:
     return mapping
 
 
-#: Token lookups are a synchronous SQLite round-trip. One Nifty tape tick used
-#: to make 13 of them (chain, expiries, spot, Sensex, VIX, pivots, ...), and
-#: every one of those blocked the event loop for the duration of the query.
-#: Under write contention that is 5s per lookup (SQLAlchemy's SQLite
-#: ``busy_timeout``) — measured as the repeated /api/health timeouts. The
-#: token only changes on OAuth reconnect, so a short TTL is safe and keeps a
-#: reconnect visible within seconds. Resolution now lives in
-#: :mod:`api.upstox_token` (DB -> token file; no env fallback).
-_TOKEN_TTL_SEC = 30.0
-
-
+#: All read paths use the single Analytics Token. There is no OAuth row, token
+#: file, legacy env var or in-process cache left here: :mod:`api.upstox_token`
+#: owns resolution and raises HTTPException(503) when the token is unset.
 def clear_upstox_token_cache() -> None:
-    """Drop the cached token (call after an OAuth connect/disconnect)."""
+    """Deprecated no-op shim: no token cache exists (Wave 5 removes it)."""
     from api.upstox_token import clear_upstox_token_cache as _clear
 
     _clear()
-    # A chain fetched with the old token belongs to the old connection; a
-    # reconnect is exactly when the operator expects fresh quotes.
-    clear_option_chain_cache()
-    # The chain is not the only derived cache built from the old token's
-    # spot/IV: analytics payloads, the analytics RV cone and the RV daily-close
-    # series all outlive the chain's short TTL (45-900s). A reconnect must drop
-    # every one of them or it serves stale spot/IV until those TTLs lapse.
-    # Imports stay local: both modules reach back into api.options, so a
-    # module-level import here would close an import cycle.
-    from api.options_analytics import clear_analytics_cache
-    from api.options_rv import clear_rv_cache
-
-    clear_analytics_cache()  # analytics payloads + the analytics cone cache
-    clear_rv_cache()         # the provider daily-close series cache
 
 
 def get_upstox_token() -> str:
-    """Get a token for read-only option-chain / quote / spot calls.
+    """Get the single read-only Upstox credential (Analytics Token)."""
+    from api.upstox_token import get_upstox_token
 
-    ``UPSTOX_ANALYTICS_TOKEN`` wins when configured; the OAuth token from
-    DB -> token file is the fallback (30s in-process cache). The generic
-    ``UPSTOX_ACCESS_TOKEN`` env is still not consulted so disconnect clears
-    the connection state. Raises HTTPException(401) when neither exists.
-    """
-    from api.upstox_token import require_upstox_token, resolve_analytics_token
-
-    analytics_token = resolve_analytics_token()
-    if analytics_token:
-        return analytics_token
-    return require_upstox_token(use_env=False, cache_ttl=_TOKEN_TTL_SEC)
+    return get_upstox_token()
 
 
 #: Hard ceiling for a single Upstox REST call. The chain/contract endpoints
@@ -320,9 +285,8 @@ def _log_spot_source(source: str) -> None:
 async def fetch_upstox(
     endpoint: str, params: Optional[dict] = None, base: Optional[str] = None
 ) -> dict:
-    # The token comes from SQLite. A cache hit is cheap, but a miss (or the
-    # 30s refresh) is a synchronous query that must never run on the event
-    # loop — under write contention that was a 5s freeze per call.
+    # Resolution is a plain env read and stays off the event loop so callers
+    # keep one await shape (and HTTPException(503) when it is unset).
     from api.options import get_upstox_token as _get_token
     token = await asyncio.to_thread(_get_token)
     url = f"{base or UPSTOX_BASE}{endpoint}"
@@ -331,8 +295,6 @@ async def fetch_upstox(
     #  - httpx's timeout bounds connect/read per phase;
     #  - ``asyncio.wait_for`` bounds the WHOLE call (DNS + pool + retries), so
     #    a wedged connection can never outlive the caller's budget.
-    # The synchronous token lookup is pushed to a thread: it is a SQLite query
-    # and must never run on the event loop.
     timeout = httpx.Timeout(UPSTOX_TIMEOUT_SEC, connect=5.0)
 
     async def _get() -> dict:
