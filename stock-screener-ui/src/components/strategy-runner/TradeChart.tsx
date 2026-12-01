@@ -12,6 +12,7 @@ import {
   TRADING_RED,
 } from "../../config/colors";
 import { fetchChartPreview, previewDaysForDate, type PreviewCandle } from "../../api/chartPreview";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 interface TradeChartProps {
   symbol: string;
@@ -61,7 +62,7 @@ export function TradeChart(props: TradeChartProps) {
       const exitIdx = candles.findIndex((c) => c.time >= props.exitTime);
 
       const option = {
-        tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
+        tooltip: chartTooltip("axis", undefined, { axisPointer: { type: "cross" } }),
         grid: { left: 50, right: 20, top: 40, bottom: 30 },
         xAxis: { data: times, axisLabel: { rotate: 45, fontSize: typeSize("micro") }, show: entryIdx >= 0 },
         yAxis: {
