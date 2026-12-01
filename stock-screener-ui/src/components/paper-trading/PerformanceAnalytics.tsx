@@ -8,6 +8,7 @@ import { EChartSolid } from "./EChartSolid";
 import type { AnalyticsData, DailyPnLPoint, EquityCurvePoint } from "../../types/paperTrading";
 import { PERF_POSITIVE, PERF_NEGATIVE, POSITIVE, NEGATIVE, TEXT_MUTED, PRIMARY, INFO } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
+import { chartTooltip } from "@/utils/chart/tooltip";
 const splitLine = { lineStyle: { color: withAlpha(TEXT_MUTED, 0.12) } };
 
 function chartOption({
@@ -23,7 +24,7 @@ function chartOption({
 }) {
   return {
     grid: { left: 44, right: 8, top: 8, bottom: 22 },
-    tooltip: { trigger: "axis" as const, valueFormatter: tooltipFormatter },
+    tooltip: chartTooltip("axis", undefined, { valueFormatter: tooltipFormatter }),
     xAxis: { type: "category" as const, data: xData, axisLabel: { fontSize: typeSize("micro") }, splitLine },
     yAxis: { type: "value" as const, axisLabel: { fontSize: typeSize("micro"), formatter: yFormatter }, splitLine },
     series,

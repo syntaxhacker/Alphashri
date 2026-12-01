@@ -9,6 +9,7 @@ import {
 } from "./payoff";
 import { NT_HLINE, CHART_MUTED, CHART_AVG_ENTRY } from "@/ui/palette";
 import { EChartsHost } from "../../charts/EChartsHost";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 const LINE_COLOR = NT_HLINE;
 
@@ -61,15 +62,12 @@ export function PayoffChart(props: PayoffChartProps) {
     return {
       animation: false,
       backgroundColor: "transparent",
-      tooltip: {
-        trigger: "axis",
-        formatter: (params: unknown) => {
-          const point = Array.isArray(params) ? params[0] : params;
-          const value = (point as { value?: [number, number] })?.value;
-          if (!value) return "";
-          return `Spot ${Number(value[0]).toFixed(1)}<br/>P&amp;L ${formatINR(Number(value[1]))}`;
-        },
-      },
+      tooltip: chartTooltip("axis", (params: unknown) => {
+        const point = Array.isArray(params) ? params[0] : params;
+        const value = (point as { value?: [number, number] })?.value;
+        if (!value) return "";
+        return `Spot ${Number(value[0]).toFixed(1)}<br/>P&amp;L ${formatINR(Number(value[1]))}`;
+      }),
       grid: { left: 8, right: 40, top: 8, bottom: 20, containLabel: true },
       xAxis: { type: "value", scale: true, name: "Spot", axisLabel: { hideOverlap: true }, splitLine: { show: false } },
       yAxis: { type: "value", scale: true, name: "P&L ₹", splitLine: { show: false } },

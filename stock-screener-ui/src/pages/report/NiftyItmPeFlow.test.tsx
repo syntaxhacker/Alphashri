@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
+import * as palette from "@/ui/palette";
 import type { NiftyItmPeFlow, NiftyItmPeFlowPoint } from "@/types/niftyReport";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { NiftyItmPeFlowPanel, itmFlowSignature, itmShareOf, sessionShare } from "./NiftyItmPeFlow";
 
 const setChartOption = vi.hoisted(() => vi.fn());
@@ -120,6 +122,32 @@ describe("NiftyItmPeFlowPanel", () => {
     expect(option.series[0]).toMatchObject({ name: "itm-pe-vol", data: [25_000, 40_000] });
     expect(option.series[1]).toMatchObject({ name: "share", data: [25, 40] });
     expect(option.series[1].yAxisIndex).toBe(1);
+  });
+
+  test("tooltip is always dark and keeps the axis formatter and shadow pointer", () => {
+    r(() => <NiftyItmPeFlowPanel flow={flow()} spot={25_980} />);
+
+    const option = (setChartOption.mock.calls.at(-1) ?? [])[0] as {
+      tooltip: Record<string, unknown>;
+    };
+    const tooltip = option.tooltip;
+    expect(tooltip.trigger).toBe("axis");
+    expect(tooltip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(tooltip.backgroundColor).not.toBe("#fff");
+    expect(tooltip.backgroundColor).not.toBe("#FFFFFF");
+    expect(tooltip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(tooltip.textStyle).toMatchObject({ color: palette.TOOLTIP_TEXT });
+    expect(tooltip["background-color"]).toBeUndefined();
+    expect(tooltip["border-color"]).toBeUndefined();
+    expect((tooltip.textStyle as Record<string, unknown>)["font-size"]).toBeUndefined();
+
+    const pointer = { type: "shadow", shadowStyle: { color: palette.alpha(palette.TEXT, 0.06) } };
+    expect(tooltip.axisPointer).toEqual(pointer);
+    const formatter = tooltip.formatter as (params: unknown) => string;
+    expect(tooltip).toEqual(chartTooltip("axis", formatter, { axisPointer: pointer }));
+    expect(formatter([{ dataIndex: 1 }])).toContain("ITM PE 40.00K");
+    expect(formatter([{ dataIndex: 1 }])).toContain("Share 40.0%");
+    expect(formatter([{ dataIndex: 99 }])).toBe("");
   });
 
   test("top strikes are volume-ranked and capped at five", () => {

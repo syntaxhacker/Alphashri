@@ -14,6 +14,8 @@ import {
   DEPTH_MAX_ROWS,
 } from "./NiftyDepthMap";
 import type { NiftyReport } from "@/types/niftyReport";
+import * as palette from "@/ui/palette";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 function strikeAt(strike: number, ceOi: number, peOi: number, chg = 0) {
   return {
@@ -293,6 +295,28 @@ describe("topOiLabelStrikes", () => {
 });
 
 describe("buildDepthOption", () => {
+  test("tooltip is always dark and keeps the depth formatter", () => {
+    const opt = buildDepthOption(mockReport()) as unknown as {
+      tooltip: Record<string, unknown>;
+    };
+    const tooltip = opt.tooltip;
+    expect(tooltip.trigger).toBe("item");
+    expect(tooltip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(tooltip.backgroundColor).not.toBe("#fff");
+    expect(tooltip.backgroundColor).not.toBe("#FFFFFF");
+    expect(tooltip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(tooltip.textStyle).toMatchObject({ color: palette.TOOLTIP_TEXT });
+    expect(tooltip["background-color"]).toBeUndefined();
+    expect(tooltip["border-color"]).toBeUndefined();
+    expect((tooltip.textStyle as Record<string, unknown>)["font-size"]).toBeUndefined();
+    expect(tooltip.axisPointer).toBeUndefined();
+
+    const formatter = tooltip.formatter as (params: unknown) => string;
+    expect(tooltip).toEqual(chartTooltip("item", formatter));
+    expect(formatter(null)).toBe("");
+    expect(formatter({ seriesName: "CE OI", value: [2000, "25700"] })).toContain("CE OI 2.0k");
+  });
+
   test("has candle + CE/PE bars + two dominance series", () => {
     const opt = asOpt(mockReport());
     expect(opt.series.map((s) => s.name)).toEqual([

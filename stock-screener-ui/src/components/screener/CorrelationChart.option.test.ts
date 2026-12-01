@@ -6,6 +6,7 @@ import {
   CORRELATION_MIN_HEIGHT,
 } from "./CorrelationChart";
 import type { CorrelationDataPoint } from "../../api/correlation";
+import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "@/ui/palette";
 
 const SYMBOLS = ["TCS", "INFY", "RELIANCE"];
 const TIMESTAMPS = ["2026-04-01", "2026-04-02", "2026-04-03"];
@@ -47,6 +48,18 @@ describe("buildCorrelationOption", () => {
     expect(infy.markPoint?.label?.formatter).toBe("INFY");
     expect(infy.markPoint?.label?.show).toBe(true);
     expect(infy.markPoint?.data?.[0]?.coord).toEqual([0, 0]);
+  });
+
+  test("the tooltip is always dark and keeps its crosshair axis pointer", () => {
+    const tooltip = buildCorrelationOption(normalized, SYMBOLS).tooltip as Record<string, unknown>;
+    expect(tooltip).toMatchObject({
+      trigger: "axis",
+      axisPointer: { type: "cross", snap: true },
+      backgroundColor: TOOLTIP_BG,
+      borderColor: TOOLTIP_BORDER,
+      confine: true,
+    });
+    expect((tooltip.textStyle as { color: string }).color).toBe(TOOLTIP_TEXT);
   });
 
   test("the top legend band cannot cover the y-axis name at 390 or 1600", () => {

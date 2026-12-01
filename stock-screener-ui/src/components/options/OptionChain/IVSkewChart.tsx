@@ -4,6 +4,7 @@ import { createMemo } from "solid-js";
 import * as palette from "@/ui/palette";
 import type { AnalyticsIvPoint } from "@/api/optionsAnalytics";
 import { smilePoints, type OptionSide } from "@/utils/optionsAnalyticsMath";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { CompactPanel } from "../../common/compact";
 import { EChartsHost } from "../../charts/EChartsHost";
 
@@ -100,22 +101,14 @@ export function buildIvSkewOption(
     // This chart is evidence-captured byte-for-byte; an in-flight ECharts
     // animation leaves the line's first antialiased pixel run-dependent.
     animation: false,
-    tooltip: {
-      trigger: "axis",
-      formatter: (params: any) => {
-        const rows = Array.isArray(params) ? params : [params];
-        const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
-        const lines = rows
-          .filter((p: any) => p.value != null)
-          .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
-        return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
-      },
-      backgroundColor: isDark ? palette.CHART_DROPDOWN : palette.SURFACE,
-      textStyle: {
-        color: isDark ? palette.TEXT : palette.TOOLTIP_LIGHT_TEXT,
-        fontSize: typeSize("micro"),
-      },
-    },
+    tooltip: chartTooltip("axis", (params: any) => {
+      const rows = Array.isArray(params) ? params : [params];
+      const strike = rows[0]?.axisValue ?? rows[0]?.name ?? "";
+      const lines = rows
+        .filter((p: any) => p.value != null)
+        .map((p: any) => `${p.seriesName}: ${Number(p.value).toFixed(1)}%`);
+      return lines.length ? `Strike: ${strike}<br/>${lines.join("<br/>")}` : `Strike: ${strike}`;
+    }),
     legend: {
       data: ["Call OTM IV", "Put OTM IV"],
       textStyle: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
