@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { ThemeMembersDrawer } from "./ThemeMembersDrawer";
+import { THEME_MEMBERS_GRID_MIN, ThemeMembersDrawer } from "./ThemeMembersDrawer";
 import { SymbolDockContext } from "../common/symbolDockContext";
 
 const { mockFetchThemeDetail, dockOpen } = vi.hoisted(() => ({
@@ -71,6 +71,31 @@ describe("ThemeMembersDrawer", () => {
       "https://www.tradingview.com/chart/?symbol=NSE%3AHAL",
     );
     expect(screen.getByTestId("theme-member-chart-BEL")).toHaveAttribute("href", "/chart/BEL");
+  });
+
+  test("member grid uses a wide minimum so long PSU symbols render in full", async () => {
+    expect(THEME_MEMBERS_GRID_MIN).toBe(140);
+    const psuSymbols = ["BANKBARODA", "CENTRALBK", "MAHABANK", "UNIONBANK"];
+    mockFetchThemeDetail.mockResolvedValue({
+      theme: {
+        slug: "psu-banks",
+        name: "PSU Banks",
+        category: "Financials",
+        description: "Public sector banks",
+        member_count: psuSymbols.length,
+      },
+      constituents: psuSymbols,
+    });
+    renderDrawer();
+
+    const firstRow = await screen.findByTestId("theme-member-BANKBARODA");
+    const gridStyle = firstRow.parentElement?.getAttribute("style") ?? "";
+    expect(gridStyle).toContain(
+      `repeat(auto-fill, minmax(${THEME_MEMBERS_GRID_MIN}px, 1fr))`,
+    );
+    for (const symbol of psuSymbols) {
+      expect(screen.getByText(symbol)).toBeInTheDocument();
+    }
   });
 
   test("chart affordance opens the dock instead of navigating to /chart/:symbol", async () => {

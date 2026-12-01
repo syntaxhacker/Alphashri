@@ -2,8 +2,11 @@
   "feature": "upstox-analytics-token",
   "route": "/settings",
   "routeLabel": "Settings page for configured / missing / checking; alert-token-notice is a Storybook story (design-system-components-feedback-alert--with-action) opened at iframe.html?id=<id>&viewMode=story, not an app route.",
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
-  "viewports": [1600, 390],
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
+  "viewports": [
+    1600,
+    390
+  ],
   "sha256": {
     "upstox-token-settings-configured-1600.png": "883a0907822281c37f5ba0e7c06361f23c9a8978b16ebdc1d1031366aaad2687",
     "upstox-token-settings-configured-390.png": "b8186c236429bde0cf4cd6652fa5bb5918ced5d4a5bfa931d5a6de8b91b64891",
@@ -48,5 +51,6 @@
       "covers": "Storybook With Action story renders the amber Upstox analytics token not configured notice with its Open Settings action and close control."
     }
   ],
-  "note": "Recaptured from the already-running UI and Storybook after a server restart wiped /tmp and destroyed the earlier raw frames; setupApiMocks, loginAsTestUser and a brokers/status mock per state were used for the Settings frames, and the alert frame comes from the Storybook iframe story. The independent visual verifier's A+ verdict applies to this same source head 67b2769f, so these bytes represent the approved pixels; the PR head will be one commit later with no source or pixel change."
+  "note": "Recaptured from the already-running UI and Storybook after a server restart wiped /tmp and destroyed the earlier raw frames; setupApiMocks, loginAsTestUser and a brokers/status mock per state were used for the Settings frames, and the alert frame comes from the Storybook iframe story. The independent visual verifier's A+ verdict applies to this same source head 67b2769f, so these bytes represent the approved pixels; the PR head will be one commit later with no source or pixel change.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

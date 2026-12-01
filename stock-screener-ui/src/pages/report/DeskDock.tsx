@@ -1,4 +1,4 @@
-import { createEffect, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createEffect, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { ActionIcon, Box, useMediaQuery } from "@/ui";
 import { IconX } from "@/components/common/Icons";
@@ -128,8 +128,26 @@ export function DeskDock(props: {
   const uid = createUniqueId();
   const activeTab = () => props.tabs.find((tab) => tab.key === active()) ?? null;
   let sheetEl: HTMLDivElement | undefined;
+  let sheetTabsEl: HTMLDivElement | undefined;
 
   const toggle = (key: DeskDockKey) => props.onActiveChange(active() === key ? null : key);
+
+  // The 390px tab strip is horizontally scrollable and opens on whichever
+  // dock tab was tapped; without this the active label can sit off-screen
+  // while its panel body is already correct. Desktop uses the drawer instead.
+  createEffect(
+    on(
+      () => mobile() && active(),
+      (key) => {
+        if (!key || !sheetTabsEl) return;
+        const tab = sheetTabsEl.querySelector<HTMLElement>(
+          `[data-testid="desk-dock-sheet-tab-${key}"]`,
+        );
+        if (!tab || typeof tab.scrollIntoView !== "function") return;
+        tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      },
+    ),
+  );
 
   createEffect(() => {
     const tabs = props.tabs;
@@ -335,6 +353,7 @@ export function DeskDock(props: {
                   scroller so it stays pinned inside the 390px viewport. */}
               <div
                 data-testid="desk-dock-sheet-tabs"
+                ref={(el) => (sheetTabsEl = el)}
                 class="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto"
               >
                 <For each={props.tabs}>

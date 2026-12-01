@@ -1,8 +1,11 @@
 {
   "feature": "patterns-dense",
   "route": "/patterns",
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
-  "viewports": [1600, 390],
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
+  "viewports": [
+    1600,
+    390
+  ],
   "sha256": {
     "patterns-dense-matrix-1600.png": "98d15e2a02b1a4ca9e459547c8989dab5c65251a88d7d95ef97c9b856901226d",
     "patterns-dense-matrix-390.png": "7389ff106f167737f7ac69eaac57ecc3b78f0310e708b87d2c9e3409855ee4b8",
@@ -37,5 +40,6 @@
       "covers": "Watch tab shows the dense 3/3 row table at 1600 and the same three rows at 390 with an intact toolbar and a working horizontal-scroll cue."
     }
   ],
-  "note": "These are the independent verifier's final A+ regrade frames from its verify2 pass (not the implementer's earlier captures). E2E fixtures were mocked with the repo's standard helpers — setupApiMocks, loginAsTestUser, setupHomePatternMocks and setupPatternEvidenceMocks, plus inline watch fixtures via apiRoute — so the live app could produce these states. The independent verifier's A+ regrade closed the pre-existing 390 toolbar defects: no clipped text, no overlapping controls, 12px minimum toolbar font and a working horizontal scroll (scrollLeft 0 to 80) on the watch table. Source pixels represent head 18f76843; the PR head will be one commit later with no source or pixel change."
+  "note": "These are the independent verifier's final A+ regrade frames from its verify2 pass (not the implementer's earlier captures). E2E fixtures were mocked with the repo's standard helpers \u2014 setupApiMocks, loginAsTestUser, setupHomePatternMocks and setupPatternEvidenceMocks, plus inline watch fixtures via apiRoute \u2014 so the live app could produce these states. The independent verifier's A+ regrade closed the pre-existing 390 toolbar defects: no clipped text, no overlapping controls, 12px minimum toolbar font and a working horizontal scroll (scrollLeft 0 to 80) on the watch table. Source pixels represent head 18f76843; the PR head will be one commit later with no source or pixel change.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

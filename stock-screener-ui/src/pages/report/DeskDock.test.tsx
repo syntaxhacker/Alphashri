@@ -42,6 +42,28 @@ function withMobile(fn: () => void) {
   }
 }
 
+/** happy-dom may or may not implement scrollIntoView; pin a recording spy. */
+function withScrollIntoView(fn: (calls: { args: unknown[]; target: HTMLElement }[]) => void) {
+  const original = HTMLElement.prototype.scrollIntoView;
+  const calls: { args: unknown[]; target: HTMLElement }[] = [];
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLElement, ...args: unknown[]) {
+      calls.push({ args, target: this });
+    },
+  });
+  try {
+    fn(calls);
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: original,
+    });
+  }
+}
+
 /** What a sighted desktop user reads in a closed bar tab, including its live value. */
 const visibleTabText = (button: HTMLElement, key: DeskDockKey, index: number) => {
   const summary = button.querySelector(`[id$="-bar-summary-${key}"]`)?.textContent ?? "";
@@ -166,6 +188,38 @@ describe("desk dock help", () => {
       expect(document.activeElement).toBe(close);
       fireEvent.click(close);
       expect(onActiveChange).toHaveBeenCalledWith(null);
+    });
+  });
+
+  test("mobile sheet scrolls the active tab into view when the drawer opens", () => {
+    withMobile(() => {
+      withScrollIntoView((calls) => {
+        render(() => <DeskDock tabs={tabs()} active="analytics" onActiveChange={() => {}} />, {
+          wrapper: UIProvider,
+        });
+
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls[0].args).toEqual([{ block: "nearest", inline: "nearest" }]);
+        expect(calls[0].target).toBe(screen.getByTestId("desk-dock-sheet-tab-analytics"));
+      });
+    });
+  });
+
+  test("mobile sheet re-scrolls when the active tab changes", () => {
+    withMobile(() => {
+      withScrollIntoView((calls) => {
+        const [active, setActive] = createSignal<DeskDockKey | null>("flow");
+        render(() => <DeskDock tabs={tabs()} active={active()} onActiveChange={setActive} />, {
+          wrapper: UIProvider,
+        });
+
+        expect(calls.at(-1)?.target).toBe(screen.getByTestId("desk-dock-sheet-tab-flow"));
+
+        fireEvent.click(screen.getByTestId("desk-dock-sheet-tab-analytics"));
+        expect(active()).toBe("analytics");
+        expect(calls.at(-1)?.target).toBe(screen.getByTestId("desk-dock-sheet-tab-analytics"));
+        expect(calls.at(-1)?.args).toEqual([{ block: "nearest", inline: "nearest" }]);
+      });
     });
   });
 
