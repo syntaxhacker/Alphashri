@@ -70,7 +70,12 @@ REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 UPSTOX_API_KEY = os.getenv("UPSTOX_API_KEY") or os.getenv("UPSTOX_CLIENT_ID")
 UPSTOX_API_SECRET = os.getenv("UPSTOX_API_SECRET") or os.getenv("UPSTOX_CLIENT_SECRET")
-UPSTOX_ACCESS_TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN")
+# The sole Upstox credential. api/upstox_token.py reads the environment directly
+# at call time; this module-level value is only for unmigrated scripts.
+UPSTOX_ANALYTICS_TOKEN = os.getenv("UPSTOX_ANALYTICS_TOKEN", "")
+# Deprecated (Wave 5): alias of the analytics token, never a second env read, so
+# unmigrated scripts cannot silently pick up a different credential.
+UPSTOX_ACCESS_TOKEN = UPSTOX_ANALYTICS_TOKEN
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 API_BASE_URL = os.getenv("API_BASE_URL", f"http://localhost:{PORT}")
@@ -81,7 +86,8 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 UPSTOX_CONFIG = {
     "api_key": UPSTOX_API_KEY or "",
     "api_secret": UPSTOX_API_SECRET or "",
-    "access_token": UPSTOX_ACCESS_TOKEN or "",
+    # Deprecated (Wave 5): mirror of UPSTOX_ANALYTICS_TOKEN, not a separate source.
+    "access_token": UPSTOX_ANALYTICS_TOKEN,
     "api_key_primary": os.getenv("UPSTOX_API_KEY_PRIMARY", UPSTOX_API_KEY or ""),
     "api_secret_primary": os.getenv("UPSTOX_API_SECRET_PRIMARY", UPSTOX_API_SECRET or ""),
     "username": os.getenv("UPSTOX_USERNAME", ""),

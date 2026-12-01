@@ -9,6 +9,7 @@ from datetime import datetime
 
 import config
 from api.tv import get_scanner_data
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 
 from trading.week52.config import (
@@ -129,7 +130,7 @@ def _resplit_52w_buckets(data: dict, touched_gap_pct: float) -> None:
 
 
 def _create_upstox_api(provider: str):
-    """Return (api, use_api) using same credential resolution as fetch_screener_data."""
+    """Return (api, use_api) with the single analytics token attached to the client."""
     if provider != 'upstox':
         return None, False
     try:
@@ -140,16 +141,14 @@ def _create_upstox_api(provider: str):
         pass
     try:
         from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-        from upstox_trader.config_and_utils.upstox_auth import UpstoxAuthHandler
 
         api_key = getattr(config, 'UPSTOX_API_KEY', None)
         api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
         if api_key and api_secret:
-            auth = UpstoxAuthHandler(api_key, api_secret, quiet=True)
-            if auth.load_token():
-                api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-                api.auth_handler.access_token = auth.access_token
-                return api, True
+            token = get_upstox_token()
+            api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
+            api.auth_handler.access_token = token
+            return api, True
     except Exception:
         pass
     return None, False
@@ -517,7 +516,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
     if not use_api:
         warning = (
             "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET "
-            "or connect via Settings > Brokers for live LTP and Days Ago (from daily bars). "
+            "and UPSTOX_ANALYTICS_TOKEN in the environment for live LTP and Days Ago (from daily bars). "
             "Days Ago uses batch OHLC when stored, else touch history in DB."
         )
     else:

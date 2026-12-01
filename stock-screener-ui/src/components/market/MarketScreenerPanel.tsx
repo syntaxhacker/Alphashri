@@ -66,6 +66,7 @@ import { alpha, PRIMARY } from "@/ui/palette";
 import { MarketFilterRail } from "./MarketFilterRail";
 import {
   MARKET_VIEW_OPTIONS,
+  VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   normalizeMarketView,
@@ -800,6 +801,19 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       deferCacheUntilEnabled: true,
       wireFormat,
     });
+
+  // Themes joins curated members that can sit outside the selected universe, so
+  // it alone reads the all-equity snapshot. Every other vis stays on the
+  // selected universe — no second scan for sector treemap, heatmap or tables.
+  const { rows: overallRows } = useMarketSnapshotSolid(() => "all_equity", {
+    enabled: () =>
+      VIS_DATA_SCOPE[visMode()] === "overall" &&
+      viewMode() !== "value" &&
+      !sectionsActive() &&
+      configReady(),
+    deferCacheUntilEnabled: true,
+    wireFormat,
+  });
 
   // Filters belong to one universe's snapshot; carrying them across a universe
   // switch silently hides every row of the new universe.
@@ -1651,7 +1665,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     <Dynamic
                       component={VIS_RENDERERS[visMode()]}
                       rows={filteredRows()}
-                      allRows={rows()}
+                      overallRows={overallRows()}
                       onSymbolClick={selectAndOpen}
                       currency={currency()}
                       sizeBy={sizeBy()}

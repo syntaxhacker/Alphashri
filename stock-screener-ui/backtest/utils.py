@@ -31,6 +31,8 @@ def _get_api_credentials() -> Tuple[Optional[str], Optional[str]]:
 
 
 def get_upstox_client_from_db(quiet: bool = True):
+    """Deprecated name: client built with the single analytics token attached."""
+    from api.upstox_token import get_upstox_token
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
 
     _api_key, _error = _get_api_credentials()
@@ -42,21 +44,10 @@ def get_upstox_client_from_db(quiet: bool = True):
         return None, "UPSTOX_API_SECRET environment variable is not set"
 
     try:
-        # Same client class market_data.fetch_candles uses. Historical candles work
-        # with just the API key, so a broker OAuth token is a preference, not a
-        # requirement — attach it when present and otherwise proceed tokenless.
         client = UpstoxAPI(api_key=_api_key, api_secret=_api_secret, quiet=quiet)
-
-        try:
-            from db.models import get_shared_broker_token
-            token_data = get_shared_broker_token('upstox')
-            token = token_data.get('access_token') if token_data else None
-            auth = getattr(client, 'auth_handler', None)
-            if token and auth is not None:
-                auth.access_token = token
-        except Exception:
-            pass
-
+        auth = getattr(client, 'auth_handler', None)
+        if auth is not None:
+            auth.access_token = get_upstox_token()
         return client, None
 
     except Exception as e:

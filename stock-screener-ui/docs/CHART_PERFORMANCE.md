@@ -30,14 +30,15 @@ the matrix; a change that can alter render cost also runs `bun run perf:chart`.
 ## Ephemeral filesystems (read before writing fixtures or screenshots)
 
 This workspace lives under `/workspaces/` in Codespaces. A container/sandbox
-reset wipes `/tmp`; that has already destroyed a worktree's uncommitted fixes,
-fixtures, a virtualenv and 28 screenshots.
+reset or server restart wipes `/tmp`; that has already destroyed a worktree's
+uncommitted fixes, fixtures, a virtualenv and screenshots (including verifier
+evidence captured late in a task).
 
 - Worktrees go in `/workspaces/test-rag/.agent-worktrees/<task>/`.
-- Virtualenvs, fixtures, captures, logs and benchmark JSON go in
-  `/workspaces/test-rag/.agent-artifacts/<task>/`.
-- `/tmp/opencode` is allowed only outside Codespaces, or for single-use files
-  that a committed script regenerates in one command.
+- Virtualenvs, fixtures, captures, screenshots, temporary scripts, Playwright
+  output, logs and benchmark JSON go in `/workspaces/test-rag/.agent-artifacts/<task>/`.
+- In Codespaces, **nothing** goes in `/tmp` — not even a "single-use" file that
+  a committed script could regenerate. `/tmp/opencode` is only for outside Codespaces.
 
 The perf scripts resolve this automatically:
 

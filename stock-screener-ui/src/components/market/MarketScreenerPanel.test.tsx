@@ -94,13 +94,13 @@ vi.mock("../../utils/loadEcharts", () => ({
 const themeBoardStub = vi.hoisted(() => ({
   latestProps: null as null | {
     rows?: readonly { symbol: string }[];
-    allRows?: readonly { symbol: string }[];
+    overallRows?: readonly { symbol: string }[];
   },
 }));
 vi.mock("./ThemeBoard", () => ({
   ThemeBoard: (props: {
     rows?: readonly { symbol: string }[];
-    allRows?: readonly { symbol: string }[];
+    overallRows?: readonly { symbol: string }[];
   }) => {
     themeBoardStub.latestProps = props;
     return <div data-testid="theme-board" />;
@@ -336,7 +336,7 @@ describe("MarketScreenerPanel — universe dropdown", () => {
     // The old searchable input kept its chosen label as the query, so a second
     // open filtered the list down to Nifty 50 and USA disappeared.
     expect(Array.from(select.options, (option) => option.textContent)).toContain("USA");
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty50");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
   });
 });
 
@@ -405,7 +405,7 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
     expect(screen.getByTestId("market-warming-hint")).toBeInTheDocument();
     chooseUniverse("Nifty 500");
     expect(screen.queryByTestId("market-warming-hint")).not.toBeInTheDocument();
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
   });
 
   test("warming-hint switch button jumps to Nifty 500", async () => {
@@ -414,7 +414,7 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
     );
     r(() => <MarketScreenerPanel />);
         await fireEvent.click(screen.getByTestId("market-warming-switch"));
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
   });
 
   test("timeout error with no rows shows the error panel", async () => {
@@ -927,16 +927,36 @@ describe("MarketScreenerPanel — Movers view", () => {
     expect(sizeControl()).toBeInTheDocument();
   });
 
-  test("a rail filter narrows rows but leaves the renderer's allRows as the full snapshot", async () => {
-    const CAP_ROWS: MarketRow[] = [
+  test("a rail filter narrows rows but Themes still gets the all-equity snapshot", async () => {
+    const UNIVERSE_ROWS: MarketRow[] = [
       row("DEFENCE1", { capTier: "mid" }),
       row("HEAVY1", { capTier: "large" }),
       row("TINY1", { capTier: "small" }),
     ];
-    mockUseMarketSnapshot.mockReturnValue(
-      hookResult({ rows: CAP_ROWS, total: CAP_ROWS.length }),
-    );
+    // Out-of-universe members the board must still be able to quote.
+    const ALL_EQUITY_ROWS: MarketRow[] = [
+      ...UNIVERSE_ROWS,
+      row("ASTRAMICRO", { capTier: "mid" }),
+      row("IDEAFORGE", { capTier: "mid" }),
+      row("PARAS", { capTier: "small" }),
+    ];
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig(defaultMarketConfig({ universe: "nifty500" })),
+    });
+    mockUseMarketSnapshot.mockImplementation((universe) => {
+      const base = hookResult();
+      return {
+        ...base,
+        rows: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS : UNIVERSE_ROWS),
+        total: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS.length : UNIVERSE_ROWS.length),
+      };
+    });
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500"));
 
     // Cap: Mid is the filter from the 390 capture: it drops most constituents.
     fireEvent.click(screen.getByTestId("market-cap-mid"));
@@ -944,12 +964,27 @@ describe("MarketScreenerPanel — Movers view", () => {
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 3");
 
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
-    fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
+    const selector = () => screen.getByTestId("market-vis-selector");
+    fireEvent.click(within(selector()).getByText("Themes"));
     await screen.findByTestId("theme-board");
 
+    // `enabled()` is the hook's fetch boundary; no other vis may open it.
+    const overallEnabled = () =>
+      mockUseMarketSnapshot.mock.calls.find(([u]) => u() === "all_equity")?.[1]?.enabled?.() as boolean;
+    await waitFor(() => expect(overallEnabled()).toBe(true));
+
     const props = themeBoardStub.latestProps!;
-    expect(props.allRows?.map((item) => item.symbol)).toEqual(["DEFENCE1", "HEAVY1", "TINY1"]);
     expect(props.rows?.map((item) => item.symbol)).toEqual(["DEFENCE1"]);
+    expect(props.overallRows?.map((item) => item.symbol)).toEqual(
+      ALL_EQUITY_ROWS.map((item) => item.symbol),
+    );
+    expect(props.overallRows?.map((item) => item.symbol)).toEqual(
+      expect.arrayContaining(["ASTRAMICRO", "IDEAFORGE", "PARAS"]),
+    );
+
+    fireEvent.click(within(selector()).getByText("Sector treemap"));
+    await screen.findByTestId("market-sector-map-view");
+    expect(overallEnabled()).toBe(false);
   });
 
   test("fullscreen sector treemap survives a data refresh (rows change does not remount the viz)", async () => {
@@ -1312,7 +1347,7 @@ describe("MarketScreenerPanel — saved filters", () => {
     expect(screen.queryByTestId("market-row-ONGC")).toBeNull();
     // A restored sector still hides the constant SECTOR column.
     expect(screen.queryByText("SECTOR")).toBeNull();
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
 
     // Reading a config is not an edit: no echoing PUT, no new revision.
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -1503,7 +1538,7 @@ describe("MarketScreenerPanel — saved filters", () => {
 
       // Fails on the buggy code: the mirror's pre-hydration write closes the
       // latch, so nifty50 and its persisted filters are discarded.
-      expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty50");
+      expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
       expect(universeSelect()).toHaveValue("nifty50");
       expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 60");
       expect(screen.getByTestId("market-filter-chip-sma20")).toBeInTheDocument();
@@ -1973,7 +2008,7 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(screen.getByTestId("market-filter-chip-mcap")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 50");
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("us");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us");
     // The reset effect must not fire on a later tick either.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
@@ -2531,7 +2566,8 @@ describe("MarketScreenerPanel — wait for saved config before the first snapsho
       | undefined;
     expect(options?.enabled?.()).toBe(false);
     expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
-    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(1);
+    // Two hook instances: the selected universe and the idle all-equity one.
+    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(2);
 
     resolveConfig({
       scope: "market.filters",
@@ -2542,7 +2578,7 @@ describe("MarketScreenerPanel — wait for saved config before the first snapsho
     });
 
     await waitFor(() => expect(options?.enabled?.()).toBe(true));
-    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(2);
   });
 });
 

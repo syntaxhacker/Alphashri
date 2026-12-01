@@ -12,10 +12,19 @@
 - [x] Settings page container is rendered with `data-testid="settings-page"`
 - [x] Page title "Settings" is displayed
 - [x] Page description text is displayed
-- [x] Broker connection card is rendered with "Upstox Connection" title
+- [x] Upstox analytics token card is rendered with "Upstox Analytics Token" title
+- [x] Fyers connection card is rendered with "Fyers Connection" title
 - [x] Market Ticker section is displayed
 
-## Broker Connection Card
+## Upstox Analytics Token Card
+- [x] Configured status shows green "Configured" badge
+- [x] Configured status shows "Upstox analytics token configured." helper text
+- [x] Not-configured status shows red "Not configured" badge
+- [x] Not-configured status shows "Upstox analytics token not configured — set it in the environment to load live data." helper text
+- [x] Loading with no status shows "Checking" badge and "Checking the analytics token status." helper text
+- [x] The card has no Connect, Disconnect or Refresh control (the token is set in the environment)
+
+## Fyers Connection Card
 - [x] Connected status shows green "Connected" badge
 - [x] Connected status shows "Expires in Xh Ym" text
 - [x] Connected status shows Disconnect button
@@ -25,19 +34,19 @@
 - [x] Expired status (negative expires_in_hours) shows yellow "Expired" badge
 - [x] Refresh button is visible and clickable
 
-## Broker Connect/Disconnect Flow
-- [x] Clicking Connect button calls connectUpstox API
-- [x] Clicking Disconnect button calls disconnectUpstox API
+## Fyers Connect/Disconnect Flow
+- [x] Clicking Connect button opens the Fyers auth URL
+- [x] Clicking Disconnect button calls disconnectFyers API
 - [x] Successful disconnect shows success notification
 - [x] Failed disconnect shows error notification
 - [x] Loading state disables buttons (data-loading attribute)
-- [x] "upstox=connected" query param triggers success notification
-- [x] "upstox=connected" query param triggers status refresh
+- [x] "fyers=connected" query param triggers success notification
+- [x] "fyers=connected" query param triggers status refresh
 - [x] Notification duration is 5000ms for both connect and disconnect
 
 ## Broker Status Polling
-- [x] Broker status is fetched on component mount
-- [x] Broker status is polled every 60 seconds
+- [x] Upstox and Fyers statuses are fetched on component mount
+- [x] Statuses are polled every 60 seconds while the market is open
 - [x] Polling interval is cleared on unmount
 
 ## Market Ticker Toggle

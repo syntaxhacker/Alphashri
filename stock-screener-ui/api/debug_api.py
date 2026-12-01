@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
 from trading.week52.config import LEGACY_RECENT_TOUCH_BAND_MULTIPLIER
 from trading.week52.math import gap_pct_from_price_to_52w_high, signed_gap_pct_to_52w_high
 from trading.week52_utils import calculate_52w_high
@@ -21,7 +22,9 @@ def _fetch_daily_data_for_debug(symbol: str, date_str: Optional[str] = None) -> 
     if not api_key or not api_secret:
         raise HTTPException(status_code=503, detail="UPSTOX_API_KEY not configured")
 
+    token = get_upstox_token()
     api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
+    api.auth_handler.access_token = token
 
     if date_str:
         from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")

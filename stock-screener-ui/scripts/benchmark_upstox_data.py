@@ -37,15 +37,8 @@ INSTRUMENTS_FILE = ROOT_DIR / "upstox_trader" / "config_and_utils" / "nse_instru
 
 def get_token() -> str:
     token, source = upstox_common.token_with_source()
-    if token:
-        print(f"  source: {source}")
-        return token
-    raise RuntimeError(
-        "No Upstox access token found.\n"
-        "  Connect your broker via Settings -> Upstox, or\n"
-        "  set UPSTOX_ACCESS_TOKEN env var, or\n"
-        f"  create {ROOT_DIR / '.upstox_token.json'}"
-    )
+    print(f"  source: {source}")
+    return token
 
 
 def load_symbols() -> list[dict]:

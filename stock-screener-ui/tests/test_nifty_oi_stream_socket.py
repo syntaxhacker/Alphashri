@@ -59,9 +59,8 @@ def test_disconnect_helper_swallows_a_failing_disconnect():
 
 def test_run_ws_hands_the_streamer_back(monkeypatch):
     import upstox_client
-    import api.paper.live_stream as live_stream
 
-    monkeypatch.setattr(live_stream, "_get_upstox_token", lambda: "token")
+    monkeypatch.setattr(nifty_oi_stream, "get_upstox_token", lambda: "token")
     monkeypatch.setattr(upstox_client, "MarketDataStreamerV3", _FakeStreamer)
 
     streamer = nifty_oi_stream._run_ws(
@@ -87,7 +86,7 @@ async def test_task_closes_the_socket_when_it_stops(monkeypatch):
         "_resolve_subscriptions",
         lambda: (["NSE_FO|1"], {"NSE_FO|1": (100.0, "ce")}),
     )
-    monkeypatch.setattr("trading.utils.is_market_open", lambda *a, **k: True)
+    monkeypatch.setattr("trading.utils.is_derivatives_open", lambda *a, **k: True)
 
     task = asyncio.create_task(nifty_oi_stream.nifty_oi_stream_task())
     try:

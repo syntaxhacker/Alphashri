@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from api.screener import _sanitize_for_json
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -240,6 +241,10 @@ async def get_chart_data(
                     api_secret=app_config.UPSTOX_API_SECRET or "",
                     quiet=True,
                 )
+                try:
+                    upstox_api.auth_handler.access_token = get_upstox_token()
+                except Exception:
+                    upstox_api.auth_handler.access_token = None
 
                 sym = symbol.upper()
                 tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 1440: ('days', 1), 10080: ('weeks', 1), 43200: ('months', 1)}

@@ -38,6 +38,8 @@ const THEME_NAMES = [
   "Telecom",
 ] as const;
 
+const MEMBER_LABEL_COLUMNS = "minmax(0,1fr) 60px 44px";
+
 const viewport = vi.hoisted(() => ({ narrow: false }));
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: query.includes("min-width: 900px") ? !viewport.narrow : false,
@@ -198,11 +200,11 @@ const quotedRows = () => [
 
 function renderBoard(
   onSymbolClick = vi.fn(),
-  rows: MarketRow[] = [],
-  allRows?: MarketRow[],
+  overallRows: MarketRow[] = [],
+  rows: MarketRow[] = overallRows,
 ) {
   renderWithProviders(() => (
-    <ThemeBoard rows={rows} allRows={allRows} onSymbolClick={onSymbolClick} />
+    <ThemeBoard rows={rows} overallRows={overallRows} onSymbolClick={onSymbolClick} />
   ));
   return onSymbolClick;
 }
@@ -234,6 +236,22 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     await screen.findByTestId("theme-board");
     const rows = screen.getAllByTestId(/^theme-board-row-/);
     expect(rows).toHaveLength(24);
+
+    // One shared grid template keeps every row's numeric columns aligned.
+    for (const row of rows) {
+      expect(row.className).toContain("grid");
+      expect(row.className).not.toContain("gap-2");
+      expect(row.style.getPropertyValue("grid-template-columns")).toBe(
+        "160px minmax(0,1fr) 56px 72px 112px",
+      );
+      const numeric = Array.from(row.children).slice(2);
+      expect(numeric).toHaveLength(3);
+      for (const cell of numeric) {
+        expect(cell.className).toContain("min-w-0");
+        expect(cell.className).toContain("text-right");
+        expect(cell.className).toContain("tabular-nums");
+      }
+    }
 
     // Coverage / truncation proof: every full theme name is present in the DOM,
     // with no ellipsis style or truncate class on any label.
@@ -282,6 +300,39 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board-asof")).toHaveTextContent("as of 05:30");
   });
 
+  test("a theme with no change prints a dash, not a fabricated 0.00%", async () => {
+    state.groupsHandler = () =>
+      Promise.resolve({
+        ...groupPayload(),
+        groups: groupPayload().groups.map((group, index) =>
+          index === 0
+            ? {
+                ...group,
+                name: "No Change Theme",
+                slug: "no-change",
+                change: null as unknown as number,
+              }
+            : index === 1
+              ? { ...group, name: "Flat Theme", slug: "flat", change: 0 }
+              : group,
+        ),
+      });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+
+    const missing = screen.getByTestId("theme-board-row-no-change");
+    expect(missing).toHaveTextContent("—");
+    expect(missing.textContent).not.toContain("0.00%");
+    expect(missing.getAttribute("title")).toContain("No Change Theme · —");
+    const bar = screen.getByTestId("theme-board-bar-no-change");
+    expect(bar.style.getPropertyValue("left")).toBe("50%");
+    expect(Number.parseFloat(bar.style.getPropertyValue("width"))).toBe(0);
+    expect(screen.getByTestId("theme-board-row-flat")).toHaveTextContent("0.00%");
+
+    fireEvent.click(missing);
+    expect(await screen.findByTestId("theme-board-detail-change")).toHaveTextContent("—");
+  });
+
   test("changing the period refetches with the new period and renders its payload", async () => {
     renderBoard();
     await screen.findByTestId("theme-board");
@@ -321,6 +372,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(aaa.getAttribute("title")).toContain("AAA Full Name");
     expect(aaa.getAttribute("title")).toContain("AI Infrastructure");
     expect(aaa.getAttribute("title")).toContain("rel vol 3.0×");
+    const aaaLabel = screen.getByTestId("theme-board-member-label-AAA");
+    const aaaSpans = Array.from(aaaLabel.querySelectorAll("span"));
+    expect(aaaLabel.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
+    expect(aaaSpans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
+    expect(aaaSpans[1]!.style.getPropertyValue("grid-column")).toBe("2");
+    expect(aaaSpans[2]!.style.getPropertyValue("grid-column")).toBe("3");
+    expect(aaaSpans[2]).toHaveTextContent(/^3\.0×$/);
 
     // Mid-ramp fills need a scrim so VIZ_TEXT always clears 4.5:1.
     const scrim = screen.getByTestId("theme-board-member-label-AAA");
@@ -344,10 +402,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(legend).not.toHaveTextContent("not gain/loss");
     const tilesBox = screen.getByTestId("theme-board-member-tiles");
     expect(tilesBox.className).toContain("grid");
-    expect(tilesBox.className).toContain("flex-1");
+    expect(tilesBox.className).toContain("grid-cols-2");
     expect(tilesBox.className).not.toContain("max-h-");
     expect(tilesBox.className).not.toContain("overflow-auto");
-    expect(tilesBox.style.getPropertyValue("grid-auto-rows")).toContain("60px");
+    expect(tilesBox.style.getPropertyValue("grid-auto-rows")).toBe("minmax(60px, auto)");
+    const scroll = screen.getByTestId("theme-board-member-scroll");
+    expect(scroll.className).toContain("overflow-auto");
+    expect(scroll.className).not.toContain("max-h-");
     expect(state.detailCalls[0]?.slug).toBe("theme-1");
     expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
   });
@@ -572,7 +633,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     );
   });
 
-  test("desktop member grid is uniform two columns with wrapping labels", async () => {
+  test("desktop member grid is uniform two columns with aligned label cells", async () => {
     const symbols = Array.from({ length: 13 }, (_, index) => `M${String(index).padStart(2, "0")}`);
     state.detailHandler = () =>
       Promise.resolve({ ...detailPayload("theme-1"), constituents: symbols });
@@ -593,11 +654,27 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(grid.className).not.toContain("overflow-auto");
     expect(grid.style.getPropertyValue("grid-auto-rows")).toContain("60px");
     expect(tiles.every((tile) => tile.style.getPropertyValue("grid-column") === "")).toBe(true);
-    for (const tile of tiles) {
-      for (const span of Array.from(tile.querySelectorAll("span"))) {
+    const labels = screen.getAllByTestId(/^theme-board-member-label-/);
+    expect(labels).toHaveLength(13);
+    for (const label of labels) {
+      expect(label.className).toContain("grid");
+      expect(label.className).toContain("items-baseline");
+      expect(label.className).toContain("min-w-0");
+      expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
+      const spans = Array.from(label.querySelectorAll("span"));
+      expect(spans).toHaveLength(3);
+      expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
+      expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
+      expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
+      for (const span of spans) {
         expect(span.className).not.toContain("whitespace-nowrap");
         expect(span.className).toContain("overflow-hidden");
         expect(span.className).toContain("break-words");
+        expect(span.className).toContain("min-w-0");
+      }
+      for (const numeric of spans.slice(1)) {
+        expect(numeric.className).toContain("text-right");
+        expect(numeric.className).toContain("tabular-nums");
       }
     }
     expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
@@ -633,13 +710,58 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const tiles = screen.getAllByTestId(/^theme-board-member-[A-Z]/);
     expect(tiles).toHaveLength(13);
     const grid = screen.getByTestId("theme-board-member-tiles");
-    expect(grid.className).toContain("grid-cols-3");
-    expect(grid.className).not.toContain("grid-cols-2");
+    expect(grid.className).toContain("grid-cols-2");
+    expect(grid.className).not.toContain("grid-cols-3");
     expect(grid.className).not.toContain("max-h-");
     expect(grid.className).not.toContain("overflow-auto");
-    expect(grid.style.getPropertyValue("grid-auto-rows")).toContain("44px");
+    expect(grid.style.getPropertyValue("grid-auto-rows")).toBe("minmax(44px, auto)");
     expect(tiles.every((tile) => tile.className.includes("min-h-[44px]"))).toBe(true);
+    const scroll = screen.getByTestId("theme-board-member-scroll");
+    expect(scroll.className).toContain("overflow-auto");
+    expect(scroll.className).toContain("max-h-[45vh]");
     expect(tiles.every((tile) => tile.style.getPropertyValue("grid-column") === "")).toBe(true);
+    const labels = screen.getAllByTestId(/^theme-board-member-label-/);
+    expect(labels).toHaveLength(13);
+    for (const label of labels) {
+      expect(label.className).toContain("grid");
+      expect(label.className).toContain("min-w-0");
+      expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
+      const spans = Array.from(label.querySelectorAll("span"));
+      expect(spans).toHaveLength(3);
+      expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
+      expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
+      expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
+      for (const span of spans) {
+        expect(span.className).toContain("break-words");
+        expect(span.className).not.toContain("whitespace-nowrap");
+      }
+    }
+  });
+
+  test("narrow long symbols span the full tile label instead of a cramped track", async () => {
+    viewport.narrow = true;
+    const symbols = ["DATAPATTNS", "MTARTECH"];
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: symbols });
+    renderBoard(
+      vi.fn(),
+      symbols.map((symbol, index) => memberRow(symbol, 1 + index, 100, 2)),
+    );
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const tiles = await screen.findAllByTestId(/^theme-board-member-[A-Z]/);
+    expect(tiles).toHaveLength(2);
+    expect(screen.getByTestId("theme-board-member-tiles").className).toContain("grid-cols-2");
+    const label = screen.getByTestId("theme-board-member-label-DATAPATTNS");
+    expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
+    const spans = Array.from(label.querySelectorAll("span"));
+    expect(spans[0]).toHaveTextContent("DATAPATTNS");
+    expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
+    expect(spans[0]!.className).toContain("break-words");
+    expect(spans[0]!.className).not.toContain("whitespace-nowrap");
+    expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
+    expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
   });
 
   test("constituents without a quote appear in a muted no-quote row", async () => {
@@ -651,9 +773,118 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const noQuote = screen.getByTestId("theme-board-no-quote");
     expect(noQuote).toHaveTextContent("no quote: BBB, CCC");
     expect(screen.queryByTestId("theme-board-member-BBB")).not.toBeInTheDocument();
+    // The line is a flow sibling after the grid inside the one scroll surface,
+    // so it can never paint over a tile row.
+    const scroll = screen.getByTestId("theme-board-member-scroll");
+    expect(noQuote.parentElement).toBe(scroll);
+    expect(noQuote.previousElementSibling).toBe(screen.getByTestId("theme-board-member-tiles"));
+    expect(noQuote.className).toContain("flex-shrink-0");
+    expect(scroll.className).toContain("overflow-auto");
   });
 
-  test("member join uses allRows when a rail filter truncates rows", async () => {
+  test("out-of-universe members are found in overallRows without a second quote lookup", async () => {
+    const outside = [
+      memberRow("ASTRAMICRO", -0.75, 300, 1.1),
+      memberRow("IDEAFORGE", 1.25, 400, 1.2),
+      memberRow("PARAS", null, 500, null),
+    ];
+    state.groupsHandler = () =>
+      Promise.resolve({
+        ...groupPayload(),
+        groups: groupPayload().groups.map((group, index) =>
+          index === 0 ? { ...group, name: "Drones & Space", slug: "drones-space" } : group,
+        ),
+      });
+    state.detailHandler = () =>
+      Promise.resolve({
+        theme: { ...detailPayload("drones-space").theme, name: "Drones & Space", member_count: 6 },
+        constituents: ["AAA", "BBB", "CCC", "ASTRAMICRO", "IDEAFORGE", "PARAS"],
+      });
+
+    // `overallRows` is the panel's all-equity snapshot: the three theme members
+    // outside the selected rail universe are present there; `rows` is empty.
+    renderBoard(vi.fn(), [...quotedRows(), ...outside], []);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-drones-space"));
+    await screen.findByTestId("theme-board-member-AAA");
+    expect(screen.getByTestId("theme-board-detail-name")).toHaveTextContent("Drones & Space");
+    expect(state.detailCalls[0]?.slug).toBe("drones-space");
+
+    expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
+    expect(
+      screen.getAllByTestId(/^theme-board-member-[A-Z]/).map((tile) => tile.getAttribute("data-testid")),
+    ).toEqual([
+      "theme-board-member-AAA",
+      "theme-board-member-IDEAFORGE",
+      "theme-board-member-CCC",
+      "theme-board-member-ASTRAMICRO",
+      "theme-board-member-BBB",
+      "theme-board-member-PARAS",
+    ]);
+    expect(screen.getByTestId("theme-board-member-IDEAFORGE")).toHaveTextContent("+1.25%");
+    expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("—");
+    expect(screen.getByTestId("theme-board-member-PARAS").textContent).not.toContain("0.00%");
+  });
+
+  test("a late detail response is dropped when the theme is switched", async () => {
+    const stale = deferred<ReturnType<typeof detailPayload>>();
+    state.detailHandler = (slug) =>
+      slug === "theme-1"
+        ? stale.promise
+        : Promise.resolve({ ...detailPayload(slug), constituents: ["BBB"] });
+
+    renderBoard(vi.fn(), [memberRow("AAA", 1, 100, 1), memberRow("BBB", 2, 100, 1)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await vi.waitFor(() => expect(state.detailCalls).toHaveLength(1));
+    expect(state.detailCalls[0]!.signal!.aborted).toBe(false);
+
+    fireEvent.click(screen.getByTestId("theme-board-detail-close"));
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-2"));
+    expect(await screen.findByTestId("theme-board-member-BBB")).toBeInTheDocument();
+    expect(state.detailCalls[0]!.signal!.aborted).toBe(true);
+
+    stale.resolve({ ...detailPayload("theme-1"), constituents: ["AAA"] });
+    await flush();
+    expect(screen.queryByTestId("theme-board-member-AAA")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
+  });
+
+  test("an in-flight detail request is aborted on unmount", async () => {
+    const pending = deferred<ReturnType<typeof detailPayload>>();
+    state.detailHandler = () => pending.promise;
+
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await vi.waitFor(() => expect(state.detailCalls).toHaveLength(1));
+    const signal = state.detailCalls[0]!.signal!;
+    expect(signal.aborted).toBe(false);
+    cleanup();
+    expect(signal.aborted).toBe(true);
+    pending.resolve(detailPayload("theme-1"));
+    await flush();
+    expect(screen.queryByTestId("theme-board-member-heatmap")).not.toBeInTheDocument();
+  });
+
+  test("a present row with a null change renders a dash, not +0.00%", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA", "ZERO"] });
+    renderBoard(vi.fn(), [memberRow("AAA", null, 900, 2.2), memberRow("ZERO", 0, 100, 1)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const aaa = await screen.findByTestId("theme-board-member-AAA");
+    expect(aaa).toHaveTextContent("—");
+    expect(aaa.textContent).not.toContain("0.00%");
+    expect(aaa.textContent).not.toContain("NaN");
+    expect(aaa.getAttribute("title")).toContain("AAA Full Name");
+    const zero = screen.getByTestId("theme-board-member-ZERO");
+    expect(zero).toHaveTextContent("0.00%");
+    expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
+  });
+
+  test("member join uses overallRows when a rail filter truncates rows", async () => {
     const symbols = Array.from({ length: 13 }, (_, index) => `M${String(index).padStart(2, "0")}`);
     const all = symbols.map((symbol, index) => memberRow(symbol, index - 6, 100 + index, 1));
     state.detailHandler = () =>
@@ -661,8 +892,8 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
         ...detailPayload("theme-1"),
         constituents: [...symbols, "ZZZZ"],
       });
-    // Only one row survives the rail filter; the unfiltered snapshot has all 13.
-    renderBoard(vi.fn(), [all[0]!], all);
+    // Only one row survives the rail filter; the all-equity snapshot has all 13.
+    renderBoard(vi.fn(), all, [all[0]!]);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
@@ -703,6 +934,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
     expect(screen.getAllByTestId(/^theme-board-row-/)).toHaveLength(24);
+    const narrowRow = screen.getByTestId("theme-board-row-theme-1");
+    expect(narrowRow.style.getPropertyValue("grid-template-columns")).toBe(
+      "110px minmax(0,1fr) 56px 72px",
+    );
+    expect(Array.from(narrowRow.children).slice(2)).toHaveLength(2);
     for (const name of THEME_NAMES) {
       const index = THEME_NAMES.indexOf(name);
       const label = screen.getByTestId(`theme-board-name-theme-${index + 1}`);
@@ -761,7 +997,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
   test("a poll (rows prop change) does not blur the focused member row", async () => {
     const [rows, setRows] = createSignal<MarketRow[]>(quotedRows());
     renderWithProviders(() => (
-      <ThemeBoard rows={rows()} allRows={rows()} onSymbolClick={vi.fn()} />
+      <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
     ));
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));

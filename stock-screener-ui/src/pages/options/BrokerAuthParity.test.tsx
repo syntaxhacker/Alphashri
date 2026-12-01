@@ -115,6 +115,8 @@ async function expectThreeIdenticalAuthNotices() {
     .map((el) => el.textContent);
   expect(new Set(messages).size).toBe(1);
   expect(messages[0]).toBe(BROKER_AUTH_MESSAGE);
+  expect(messages[0]).toContain("analytics token");
+  expect(screen.queryAllByText(/Upstox connection required/i)).toHaveLength(0);
 
   const actions = screen.getAllByRole("link", { name: BROKER_AUTH_ACTION });
   expect(actions).toHaveLength(3);
@@ -193,8 +195,8 @@ describe("broker auth copy — one message, one action across options surfaces",
   });
 
   it("(c) a 401 renders reconnect even when a token is believed present", async () => {
-    // A valid-looking token in storage is what the Settings page would read to
-    // claim "connected, expires in 11m". The panel must trust the typed 401.
+    // A stale credential in storage must not soften the typed 401: the notice
+    // is driven only by the error kind, never by a believed-present token.
     localStorage.setItem(
       "alphashri_token",
       "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.signature",
