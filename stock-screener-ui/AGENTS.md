@@ -750,7 +750,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- At least 10 agents total for a large multi-file refactor; run them in waves sized to the host (3–5 active) and never two owners on one file.
+- Run **one subagent at a time** until the user changes the limit; queue the next lane and never let two owners touch one file.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -798,7 +798,8 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/hy4-flash` ("Hy4 flash" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4-flash"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*`, DeepSeek, or any other provider/model. `opencode-go/beam-free` is free but **cannot accept image input** (`read` on a PNG returns "this model does not support image input"), so it is unusable for any visual gate; `opencode/hy4-flash-free` is a different provider whose free quota exhausted mid-audit. Model routing is owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode-go/hy4` ("Hy4" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/*` (including Nemotron/DeepSeek free), `opencode-go/hy4-flash-free`, DeepSeek, or any other provider/model. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
 - Escalate a single agent to a stronger model **only** for correctness-critical work (adversarial verification, final holdout) and state why.
@@ -819,13 +820,12 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch in dependency-ordered waves.** One agent, one file set, one measurable outcome. For a
-   large multi-file refactor use **at least 10 agents total** across foundation → consumer →
-   verification waves, keeping 3–5 active at once so file ownership and memory stay sane. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4-flash"`). Give
+3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
+   user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
+   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
-   working on non-overlapping review, gates or evidence while they run.
+   working on non-overlapping review, gates or evidence only after the lane is quiet.
 4. **Integrate small, verify by lane.** Review each report, run its targeted tests/typecheck/lint,
    then commit that lane on its own. Do not accumulate a 2,000-line unverified branch. A lane report
    without exact test counts is rejected.
