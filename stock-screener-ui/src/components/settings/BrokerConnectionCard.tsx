@@ -1,5 +1,5 @@
 import { mergeProps, Show } from "solid-js";
-import { Text, Badge, Button, ToolbarRow, Box, Stack } from "@/ui";
+import { Text, Badge, Button, Box, Stack, Group } from "@/ui";
 import { IconPlugConnected, IconPlugX, IconRefresh } from "@/components/common/Icons";
 import type { BrokerStatus } from "../../api/brokers";
 
@@ -41,7 +41,6 @@ export function getStatusBadge(status: BrokerStatus | null) {
 }
 
 export function BrokerConnectionCard(props: BrokerConnectionCardProps) {
-  // Defaults land on mergeProps so props stay getters (no destructuring).
   const p = mergeProps(
     {
       broker: "upstox",
@@ -55,31 +54,27 @@ export function BrokerConnectionCard(props: BrokerConnectionCardProps) {
     (p.status.expires_in_hours === null || p.status.expires_in_hours >= 0);
   const checking = () => !p.status && p.loading;
 
-  // The analytics token is set in the environment, not through this UI, so the
-  // Upstox surface states the current state and offers no broker controls.
   if (p.broker === "upstox") {
     return (
-      <Box id="upstox-token-card" data-testid="upstox-token-card" className="w-full">
+      <Box id="upstox-token-card" data-testid="upstox-token-card" className="w-full min-w-0">
         <Stack gap={4}>
-          <ToolbarRow justify="space-between" gap={8} style={{ "flex-wrap": "wrap", "row-gap": "8px" }}>
-            <Box className="flex min-w-0 flex-wrap items-center gap-2">
-              <Text fw={600} size="sm">
-                {p.title}
-              </Text>
-              <span data-testid="upstox-token-status-badge">
-                <Show
-                  when={!checking()}
-                  fallback={<Badge color="secondary">Checking</Badge>}
-                >
-                  {isConnected() ? (
-                    <Badge color="success">Configured</Badge>
-                  ) : (
-                    <Badge color="error">Not configured</Badge>
-                  )}
-                </Show>
-              </span>
-            </Box>
-          </ToolbarRow>
+          <Group gap={8} align="center" wrap="wrap" className="min-w-0">
+            <Text fw={600} size="sm" className="min-w-0">
+              {p.title}
+            </Text>
+            <span data-testid="upstox-token-status-badge">
+              <Show
+                when={!checking()}
+                fallback={<Badge color="secondary">Checking</Badge>}
+              >
+                {isConnected() ? (
+                  <Badge color="success">Configured</Badge>
+                ) : (
+                  <Badge color="error">Not configured</Badge>
+                )}
+              </Show>
+            </span>
+          </Group>
           <Text size="xs" c="dimmed">
             {checking()
               ? "Checking the analytics token status."
@@ -98,11 +93,11 @@ export function BrokerConnectionCard(props: BrokerConnectionCardProps) {
   const expiresTestId = () => `${p.broker}-expires-text`;
 
   return (
-    <Box id={cardTestId()} data-testid={cardTestId()} className="w-full">
-      <Stack gap={4}>
-        <ToolbarRow justify="space-between" gap={8} style={{ "flex-wrap": "wrap", "row-gap": "8px" }}>
-          <Box className="flex min-w-0 flex-wrap items-center gap-2">
-            <Text fw={600} size="sm">
+    <Box id={cardTestId()} data-testid={cardTestId()} className="w-full min-w-0">
+      <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <Stack gap={4} className="min-w-0 flex-1">
+          <Group gap={8} align="center" wrap="wrap" className="min-w-0">
+            <Text fw={600} size="sm" className="min-w-0">
               {p.title}
             </Text>
             <span data-testid={statusTestId()}>{getStatusBadge(p.status)}</span>
@@ -111,54 +106,54 @@ export function BrokerConnectionCard(props: BrokerConnectionCardProps) {
                 Expires in {formatExpiresIn(p.status?.expires_in_hours ?? null)}
               </Text>
             </Show>
-          </Box>
-          <Box className="flex items-center gap-2">
-            <Show
-              when={isConnected()}
-              fallback={
-                <Button
-                  size="sm"
-                  leftSection={<IconPlugConnected size={16} />}
-                  variant="filled"
-                  color="success"
-                  onClick={() => p.onConnect?.()}
-                  loading={p.loading}
-                  data-testid={`connect-${p.broker}-btn`}
-                >
-                  Connect
-                </Button>
-              }
-            >
+          </Group>
+          <Show when={!isConnected()}>
+            <Text size="xs" c="dimmed">
+              {p.hint}
+            </Text>
+          </Show>
+        </Stack>
+        <Group gap={8} align="center" wrap="wrap" className="shrink-0">
+          <Show
+            when={isConnected()}
+            fallback={
               <Button
                 size="sm"
-                leftSection={<IconPlugX size={16} />}
+                leftSection={<IconPlugConnected size={16} />}
                 variant="filled"
-                color="error"
-                onClick={() => p.onDisconnect?.()}
+                color="success"
+                onClick={() => p.onConnect?.()}
                 loading={p.loading}
-                data-testid={`disconnect-${p.broker}-btn`}
+                data-testid={`connect-${p.broker}-btn`}
               >
-                Disconnect
+                Connect
               </Button>
-            </Show>
+            }
+          >
             <Button
               size="sm"
-              leftSection={<IconRefresh size={16} />}
-              variant="subtle"
-              onClick={() => p.onRefresh?.()}
+              leftSection={<IconPlugX size={16} />}
+              variant="filled"
+              color="error"
+              onClick={() => p.onDisconnect?.()}
               loading={p.loading}
-              data-testid={refreshTestId()}
+              data-testid={`disconnect-${p.broker}-btn`}
             >
-              Refresh
+              Disconnect
             </Button>
-          </Box>
-        </ToolbarRow>
-        <Show when={!isConnected()}>
-          <Text size="xs" c="dimmed">
-            {p.hint}
-          </Text>
-        </Show>
-      </Stack>
+          </Show>
+          <Button
+            size="sm"
+            leftSection={<IconRefresh size={16} />}
+            variant="subtle"
+            onClick={() => p.onRefresh?.()}
+            loading={p.loading}
+            data-testid={refreshTestId()}
+          >
+            Refresh
+          </Button>
+        </Group>
+      </div>
     </Box>
   );
 }
