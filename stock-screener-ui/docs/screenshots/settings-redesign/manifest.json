@@ -1,7 +1,7 @@
 {
   "feature": "settings-redesign",
   "route": "/settings",
-  "head": "c4f6a73c",
+  "head": "83db310ca2bcd4377b4bd2f8fc831927f90a4eae",
   "viewports": [1600, 390],
   "sha256": {
     "settings-redesign-configured-1600.png": "3772ca3e42f6842c2cc771814abb70afdbdb8de30ab4745d20cbc6381f2a9eff",
