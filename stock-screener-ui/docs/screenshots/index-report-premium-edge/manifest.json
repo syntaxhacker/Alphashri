@@ -1,7 +1,7 @@
 {
   "feature": "index-report-premium-edge",
   "route": "/report/index",
-  "head": "50ab9c75a4683c115949f335b871c4107f33e4a5",
+  "head": "83db310ca2bcd4377b4bd2f8fc831927f90a4eae",
   "viewports": [1600, 390],
   "sha256": {
     "index-report-premium-edge-close-1600.png": "2fc96b12d42d2af0006f2684385d52870e5136cd69c1784ba8da8a04555a8e46",
