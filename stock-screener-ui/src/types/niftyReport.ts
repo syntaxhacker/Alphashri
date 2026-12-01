@@ -99,8 +99,10 @@ export interface NiftyGex {
  *
  * `*_writers` / `*_buyers` need OI build *and* signed flow agreement: added
  * put OI on a bearish tape is put BUYING (bearish), not put writing. The
- * neutral `net_*_build` labels are used when the flow block is absent, because
- * OI share alone cannot identify the participant.
+ * neutral `net_*_build` labels are used when the buyer/writer attribution is
+ * withheld: `flow_reason` says why (`no_flow` or `price_conflict`), and
+ * `build_side` / `spot_change` explain the conflict. OI build is real in both
+ * cases; only WHO built it is unknown.
  */
 export type NiftyControlVerdict =
   | "call_writers"
@@ -131,6 +133,12 @@ export interface NiftyControlBlock {
   verdict: NiftyControlVerdict | null;
   /** Net premium flow in ₹ crore (signed, session-cumulative). */
   flow_bias?: number | null;
+  /** Why buyer/writer attribution was withheld on a `net_*_build` verdict. */
+  flow_reason?: "no_flow" | "price_conflict" | null;
+  /** Side whose OI actually built (`no_flow` may still carry this). */
+  build_side?: "call" | "put" | null;
+  /** 15-minute spot move in points; the writer claim is checked against it. */
+  spot_change?: number | null;
   ce_doi: number | null;
   pe_doi: number | null;
   atm_ce_iv: number | null;

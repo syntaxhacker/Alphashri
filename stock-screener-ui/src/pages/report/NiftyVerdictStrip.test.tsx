@@ -14,6 +14,7 @@ import {
   VERDICT_DASH,
   controlAccent,
   controlDetail,
+  controlHint,
   controlLabel,
   fmtVerdictChange,
   fmtVerdictNum,
@@ -24,7 +25,11 @@ import {
   strengthAccent,
   vixAccent,
 } from "./NiftyVerdictStrip";
-import type { NiftyPremiumEdge, NiftyRegimeBlock } from "@/types/niftyReport";
+import type {
+  NiftyControlBlock,
+  NiftyPremiumEdge,
+  NiftyRegimeBlock,
+} from "@/types/niftyReport";
 
 afterEach(cleanup);
 
@@ -80,6 +85,9 @@ describe("normalizeReport verdict blocks (snake_case -> typed, null-safe)", () =
       skew: -2.4,
       gex_regime: "short",
       flow_bias: null,
+      flow_reason: null,
+      build_side: null,
+      spot_change: null,
     });
     expect(rep.regime?.verdict).toBe("range_sell_premium");
     expect(rep.regime?.straddle_pct).toBe(-20);
@@ -312,9 +320,9 @@ describe("control verdict labels", () => {
     expect(primary.textContent).toBe("SESSION · CALL BUYING");
   });
 
-  test("missing flow degrades to a neutral OI-build label", () => {
-    expect(controlLabel("net_put_build")).toBe("OI BUILD · FLOW UNKNOWN");
-    expect(controlLabel("net_call_build")).toBe("OI BUILD · FLOW UNKNOWN");
+  test("withheld attribution degrades to an unconfirmed-writer OI-build label", () => {
+    expect(controlLabel("net_put_build")).toBe("OI BUILD · WRITER UNCONFIRMED");
+    expect(controlLabel("net_call_build")).toBe("OI BUILD · WRITER UNCONFIRMED");
   });
 
   test("known verdicts keep their existing labels, absent -> dash", () => {
@@ -323,6 +331,104 @@ describe("control verdict labels", () => {
     expect(controlLabel("balanced")).toBe("SESSION · BALANCED");
     expect(controlLabel(null)).toBe(VERDICT_DASH);
     expect(controlLabel(undefined)).toBe(VERDICT_DASH);
+  });
+});
+
+describe("controlHint (backend reason for withheld attribution)", () => {
+  const block = (over: Partial<NiftyControlBlock>): NiftyControlBlock => ({
+    verdict: "net_call_build",
+    ce_doi: 1,
+    pe_doi: 1,
+    atm_ce_iv: 1,
+    atm_pe_iv: 1,
+    skew: 1,
+    gex_regime: "short",
+    ...over,
+  });
+
+  test("no_flow says the OI build is real but the participant is unknown", () => {
+    expect(controlHint(block({ flow_reason: "no_flow" }))).toBe(
+      "No flow evidence in this frame — OI build is real, but buyer/writer is unknown.",
+    );
+  });
+
+  test("price_conflict names the build side and the contradicting 15m move", () => {
+    expect(
+      controlHint(
+        block({ flow_reason: "price_conflict", build_side: "call", spot_change: 12.5 }),
+      ),
+    ).toBe("Calls build, but the 15m move (+12.5 pts) contradicts call writers.");
+    expect(
+      controlHint(
+        block({ flow_reason: "price_conflict", build_side: "put", spot_change: -8.4 }),
+      ),
+    ).toBe("Puts build, but the 15m move (-8.4 pts) contradicts put writers.");
+  });
+
+  test("price_conflict omits the move when spot_change is null or non-finite", () => {
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: "call", spot_change: null })),
+    ).toBe("Calls build, but the 15m move contradicts call writers.");
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: "call", spot_change: NaN })),
+    ).toBe("Calls build, but the 15m move contradicts call writers.");
+  });
+
+  test("price_conflict without a build_side never invents a side", () => {
+    const withMove =
+      "OI build, but the 15m move (+12.5 pts) contradicts the writer claim.";
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: 12.5 })),
+    ).toBe(withMove);
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: undefined, spot_change: 12.5 })),
+    ).toBe(withMove);
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", spot_change: 12.5 })),
+    ).toBe(withMove);
+
+    for (const hint of [
+      withMove,
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: null })),
+    ]) {
+      expect(hint).not.toContain("Calls");
+      expect(hint).not.toContain("Puts");
+      expect(hint).toContain("contradicts the writer claim");
+    }
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: null })),
+    ).toBe("OI build, but the 15m move contradicts the writer claim.");
+  });
+
+  test("confirmed and absent reasons produce no hint", () => {
+    expect(controlHint(block({ flow_reason: null }))).toBe("");
+    expect(controlHint(block({}))).toBe("");
+    expect(controlHint(null)).toBe("");
+    expect(controlHint(undefined)).toBe("");
+  });
+
+  test("the control cell carries the hint in its title tooltip", () => {
+    const report = normalizeReport({
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "no_flow",
+        ce_doi: 1,
+        pe_doi: 1,
+        atm_ce_iv: 1,
+        atm_pe_iv: 1,
+        skew: 1,
+        gex_regime: "short",
+      },
+    } as Record<string, unknown>);
+    render(() => (
+      <UIProvider>
+        <NiftyVerdictStrip report={report} />
+      </UIProvider>
+    ));
+    expect(screen.getByTestId("nifty-verdict-control")).toHaveAttribute(
+      "title",
+      expect.stringContaining("No flow evidence in this frame"),
+    );
   });
 });
 

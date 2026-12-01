@@ -4,7 +4,7 @@ import { Text } from "@/ui";
 import { MiniLineChart, type MiniSeries } from "@/components/common/charts/MiniLineChart";
 import { LocalCompactPanel, LocalCompactStat, LocalEmptyState } from "./reportBits";
 import * as palette from "@/ui/palette";
-import { gexFlipAtSpot } from "./niftyGex";
+import { gexFlipAtSpot, gexRegimeAtSpot } from "./niftyGex";
 import type { NiftyGex, NiftyTape, NiftyTapeRow, NiftyWall } from "@/types/niftyReport";
 import { REPORT_RADIUS } from "./reportTokens";
 
@@ -276,7 +276,16 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
     () => gammaStats(rows(), gex(), spot(), walls(), degraded()),
   );
   const chart = createMemo(() => buildGammaChart(series()));
-  const regime = () => gammaRegime(stats().now);
+  // The book total is not the regime. The report's rule is cumulative net
+  // gamma through the strikes at/below spot: a net-long book can still be
+  // short gamma where spot actually trades. A degraded (OI-proxy) frame or a
+  // tape-only frame (no GEX payload) falls back to the per-minute total —
+  // which is null for a proxy, so no chip is shown.
+  const regime = () => {
+    if (degraded() || !gex()) return gammaRegime(stats().now);
+    const side = gexRegimeAtSpot(gex(), spot(), gex()?.regime ?? "flat");
+    return gammaRegime(side === "long" ? 1 : side === "short" ? -1 : 0);
+  };
   const flipDistance = () => spotVsFlip(spot(), stats().flip);
 
   return (
@@ -301,7 +310,7 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
         >
           <LocalCompactStat
             testId="nifty-gamma-now"
-            label="Net gamma now"
+            label="Book net γ"
             value={degraded() ? GAMMA_NA : formatGammaCr(stats().now)}
             tone={
               degraded()
@@ -350,7 +359,7 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
               {regime()!.label}
             </Text>
             <Text size="xs" span className="min-w-0" style={{ color: palette.TEXT_MUTED }}>
-              {regime()!.detail}
+              {gex() ? "At spot · " : ""}{regime()!.detail}
             </Text>
             <Show when={flipDistance()}>
               <Text
@@ -358,7 +367,7 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
                 size="xs"
                 span
                 c="dimmed"
-                className="whitespace-nowrap"
+                className="min-w-0"
               >
                 Spot {formatGammaLevel(spot())} · {flipDistance()}
               </Text>
@@ -380,9 +389,9 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
             />
           }
         >
-          // Explicit px height (never vh — vh balloons on tall monitors).
-          // 80px still resolves the single net-gamma line + zero line; the
-          // line spans the full inner box edge to edge.
+          {/* Explicit px height (never vh — vh balloons on tall monitors).
+              80px still resolves the single net-gamma line + zero line; the
+              line spans the full inner box edge to edge. */}
           <MiniLineChart
             series={chart().series}
             labels={chart().labels}
@@ -397,7 +406,7 @@ export function NiftyGammaTime(props: NiftyGammaTimeProps) {
           <Text data-testid="nifty-gamma-caption" size="xs" span c="dimmed">
             {degraded()
               ? "Open-interest proxy (no option greeks in this frame) — the scale is contracts, not ₹ Cr/point."
-              : "Net dealer gamma each minute (₹ Cr) · the 0 line is the gamma flip — above it dealers dampen moves (pinning), below it they amplify them (squeeze)."}
+              : "Net dealer gamma each minute (₹ Cr) · the line is the book total; the regime chip reads cumulative gamma at spot."}
           </Text>
         </Show>
       </div>
