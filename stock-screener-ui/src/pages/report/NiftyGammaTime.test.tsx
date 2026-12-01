@@ -184,6 +184,12 @@ describe("gammaStats fallbacks", () => {
       putWall: 25100,
     });
   });
+
+  test("a zero flip is absent, from the gex payload or the tape fallback", () => {
+    expect(gammaStats([], gex({ zeroCross: 0, strikes: [] }), 25958.65).flip).toBeNull();
+    expect(gammaStats([row({ flip: 0 })], undefined, 25958.65).flip).toBeNull();
+    expect(gammaStats([row({ flip: -1 })], undefined, 25958.65).flip).toBeNull();
+  });
 });
 
 describe("buildGammaChart", () => {
@@ -322,6 +328,19 @@ describe("NiftyGammaTime render", () => {
     expect(screen.getByTestId("nifty-gamma-putwall")).toHaveTextContent("—");
   });
 
+  test("a zero flip renders as absent with no spot-vs-flip line", () => {
+    render(() =>
+      <NiftyGammaTime
+        rows={[row({ net_gex: 5.5, flip: 0 })]}
+        gex={gex({ zeroCross: 0, strikes: [] })}
+        spot={25958.65}
+      />,
+      { wrapper: TestWrapper },
+    );
+    expect(screen.getByTestId("nifty-gamma-flip")).toHaveTextContent("—");
+    expect(screen.queryByTestId("nifty-gamma-spot-flip")).not.toBeInTheDocument();
+  });
+
   test("explains the regime in words and shows spot vs flip", () => {
     render(() => 
       <NiftyGammaTime
@@ -426,5 +445,12 @@ describe("spotVsFlip", () => {
     expect(spotVsFlip(null, 22350)).toBeNull();
     expect(spotVsFlip(23083, null)).toBeNull();
     expect(spotVsFlip(undefined, undefined)).toBeNull();
+  });
+
+  test("zero / negative levels are absent, not a 25,959-pt flip", () => {
+    expect(spotVsFlip(25958.65, 0)).toBeNull();
+    expect(spotVsFlip(25958.65, null)).toBeNull();
+    expect(spotVsFlip(0, 25680)).toBeNull();
+    expect(spotVsFlip(25958.65, -5)).toBeNull();
   });
 });

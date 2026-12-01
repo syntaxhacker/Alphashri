@@ -53,6 +53,16 @@ function finiteOrNull(v: unknown): number | null {
 }
 
 /**
+ * A flip is an index level, so only a positive finite value is real. A zero
+ * (the post-close sentinel) or a negative level is a missing value, not a
+ * level 25,959 points below spot.
+ */
+function positiveOrNull(v: unknown): number | null {
+  const n = finiteOrNull(v);
+  return n !== null && n > 0 ? n : null;
+}
+
+/**
  * `HH:MM` label for a tape timestamp. Handles IST ISO
  * (`2026-10-14T13:06:00+05:30`), bare clock (`13:06`) and epoch strings;
  * anything unparseable falls back to the raw text (never blank).
@@ -154,7 +164,7 @@ export function gammaStats(
   // the previous minute, the frame is what is on screen.
   const now = finiteOrNull(gex?.netTotal) ?? finiteOrNull(last?.net_gex);
   const flip =
-    gexFlipAtSpot(gex, Number(spot)) ?? finiteOrNull(last?.flip);
+    positiveOrNull(gexFlipAtSpot(gex, Number(spot))) ?? positiveOrNull(last?.flip);
 
   return { now, flip, callWall, putWall };
 }
@@ -222,8 +232,8 @@ export function spotVsFlip(
   spot: number | null | undefined,
   flip: number | null | undefined,
 ): string | null {
-  const s = finiteOrNull(spot);
-  const f = finiteOrNull(flip);
+  const s = positiveOrNull(spot);
+  const f = positiveOrNull(flip);
   if (s === null || f === null) return null;
   const d = s - f;
   if (d === 0) return "at flip";
