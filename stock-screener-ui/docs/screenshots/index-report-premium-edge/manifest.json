@@ -1,16 +1,11 @@
 {
   "feature": "index-report-premium-edge",
   "route": "/report/index",
-<<<<<<< HEAD
-  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
+  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
   "viewports": [
     1600,
     390
   ],
-=======
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
-  "viewports": [1600, 390],
->>>>>>> origin/develop
   "sha256": {
     "index-report-premium-edge-close-1600.png": "2fc96b12d42d2af0006f2684385d52870e5136cd69c1784ba8da8a04555a8e46",
     "index-report-premium-edge-close-390.png": "2934b5448b712faf106ce9558bf29784e3d91ee5e015bbcb65b20d204186dcd4",
@@ -36,5 +31,5 @@
     }
   ],
   "known_pre_existing": "The WINDOWS SESSION premium-flow figure still uses delta notional rather than true premium; this is a separate known defect the user asked to defer, not part of this change.",
-  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
 }
