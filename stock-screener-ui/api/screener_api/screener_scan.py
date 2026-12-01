@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 import config
 from api.tv import get_scanner_data
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from trading.week52.config import LEGACY_TOUCH_BAND_MULTIPLIER
 from trading.week52.math import gap_pct_from_price_to_52w_high
@@ -742,21 +743,22 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         except (ValueError, ImportError):
             try:
                 from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                from upstox_trader.config_and_utils.upstox_auth import UpstoxAuthHandler
-                import config
                 api_key = getattr(config, 'UPSTOX_API_KEY', None)
                 api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
                 if api_key and api_secret:
-                    auth = UpstoxAuthHandler(api_key, api_secret, quiet=True)
-                    if auth.load_token():
-                        api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-                        api.auth_handler.access_token = auth.access_token
-                        use_api = True
+                    token = get_upstox_token()
+                    api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
+                    api.auth_handler.access_token = token
+                    use_api = True
             except Exception:
                 pass
 
     if not use_api and _retry_api:
-        warning = "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET or connect via Settings > Brokers to enable live price lookups and 'days_ago' calculation."
+        warning = (
+            "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET "
+            "and UPSTOX_ANALYTICS_TOKEN in the environment to enable live price lookups "
+            "and 'days_ago' calculation."
+        )
 
     use_intraday = (mode == 'intraday')
     use_52w_buckets = screener in PROFILES_WITH_52W_BUCKETS

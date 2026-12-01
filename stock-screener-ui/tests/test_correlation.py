@@ -24,6 +24,11 @@ from api.correlation import (
 )
 
 
+@pytest.fixture(autouse=True)
+def analytics_token(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics-token-for-tests")
+
+
 @pytest.fixture
 def isolated_cache(tmp_path, monkeypatch):
     """Bind all four cache helpers to tmp_path so tests never touch experiments/."""
@@ -359,3 +364,25 @@ class TestCorrelationEndpoint:
 
         response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
         assert response.status_code == 500
+
+    def test_api_client_uses_the_analytics_token(self, client, monkeypatch, isolated_cache):
+        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
+        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
+
+        mock_api = MagicMock()
+        mock_api.fetch_historical_data_v3.return_value = None
+        with patch.object(mod, "UpstoxAPI", return_value=mock_api) as factory:
+            response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
+
+        assert response.status_code == 200
+        factory.assert_called_once()
+        assert mock_api.auth_handler.access_token == "analytics-token-for-tests"
+
+    def test_missing_analytics_token_returns_503(self, client, monkeypatch, isolated_cache):
+        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
+        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+
+        response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
+        assert response.status_code == 503
+        assert "UPSTOX_ANALYTICS_TOKEN" in response.json()["detail"]

@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(_BASE).parent))  # for upstox_trader
 sys.path.insert(0, _BASE)
 
 import config
+from api.upstox_token import get_upstox_token
 
 _TF_TO_UPSTOX: Dict[int, tuple] = {
     1: ("minutes", 1),
@@ -112,31 +113,35 @@ _client_cache = None
 
 
 def _reload_token_if_missing(client):
-    """Refresh a cached client whose auth handler was built before OAuth.
+    """Attach the analytics token to a cached client that has none yet.
 
-    The API process can start before the user connects Upstox. The cached
-    client then keeps ``access_token=None`` forever, so chain endpoints that
-    build a fresh token keep working while candle fetches silently return
-    empty. A DB token arriving later must be picked up without a restart.
+    A process can start before the analytics token is configured; a cached
+    client then keeps ``access_token=None`` forever and candle fetches silently
+    return empty. The token is resolved on use so a late configuration is
+    picked up without a restart.
     """
     auth = getattr(client, "auth_handler", None)
     if auth is None or getattr(auth, "access_token", None):
         return client
     try:
-        auth.load_token()
+        auth.access_token = get_upstox_token()
     except Exception:
         logger.debug("cached Upstox client token reload failed", exc_info=True)
     return client
 
 
 def get_api_client():
-    """Get an UpstoxAPI client. Tries env credentials first, falls back to DB token."""
+    """Get the cached read-only Upstox client with the analytics token attached."""
     global _client_cache
     if _client_cache is not None:
         return _reload_token_if_missing(_client_cache)
 
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-    from backtest.utils import get_upstox_client_from_db
+
+    try:
+        token = get_upstox_token()
+    except Exception:
+        return None
 
     try:
         _client_cache = UpstoxAPI(
@@ -144,16 +149,14 @@ def get_api_client():
             api_secret=config.UPSTOX_API_SECRET,
             quiet=True,
         )
-        return _reload_token_if_missing(_client_cache)
+        auth = getattr(_client_cache, "auth_handler", None)
+        if auth is None:
+            _client_cache = None
+            return None
+        auth.access_token = token
+        return _client_cache
     except Exception:
-        pass
-
-    client = get_upstox_client_from_db()
-    if isinstance(client, tuple):
-        _client_cache = client[0] if client[0] else None
-    else:
-        _client_cache = client
-    return _reload_token_if_missing(_client_cache) if _client_cache is not None else None
+        return None
 
 
 def _lookback_days(spec_minutes: int, lookback_bars: int) -> int:
@@ -1116,7 +1119,7 @@ def fetch_ohlc_batch(
     session's close) are rejected so the scan falls back to the per-symbol
     tape path.
 
-    Never raises: returns ``{}`` on any failure (missing OAuth token, unresolved
+    Never raises: returns ``{}`` on any failure (missing analytics token, unresolved
     keys, HTTP error, bad payload) and ``{}`` for an empty symbol list.
     """
     syms = [str(s).upper() for s in (symbols or []) if str(s or "").strip()]
@@ -1130,9 +1133,9 @@ def fetch_ohlc_batch(
     keys = _ohlc_instrument_keys(syms)
     if not keys:
         return {}
-    api = get_api_client()
-    token = getattr(getattr(api, "auth_handler", None), "access_token", None)
-    if not token:
+    try:
+        token = get_upstox_token()
+    except Exception:
         return {}
     try:
         configuration = Configuration()

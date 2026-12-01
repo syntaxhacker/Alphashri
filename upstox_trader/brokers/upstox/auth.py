@@ -5,8 +5,10 @@ from ...config_and_utils.upstox_auth import UpstoxAuthHandler
 
 
 class UpstoxAuth(BrokerAuth):
-    """Upstox OAuth2 authentication.
-    Delegates to the existing UpstoxAuthHandler.
+    """Upstox read-only credential access.
+
+    Delegates to UpstoxAuthHandler, which resolves the single Analytics Token.
+    OAuth exchange, validation and persistence are intentionally absent.
     """
 
     def __init__(
@@ -55,17 +57,19 @@ class UpstoxAuth(BrokerAuth):
     def get_access_token(self) -> Optional[str]:
         return self._get_handler().access_token
 
-    def validate_token(self) -> bool:
-        return self._get_handler().validate_token()
-
-    def refresh_token(self) -> bool:
-        return self._get_handler().refresh_token()
-
     def get_headers(self) -> Dict[str, str]:
         return self._get_handler().get_headers()
 
     def load_token(self) -> bool:
         return self._get_handler().load_token()
+
+    # Deprecated compatibility shims; none touch the Upstox credential store.
+
+    def validate_token(self) -> Optional[str]:
+        return self._get_handler().validate_token()
+
+    def refresh_token(self) -> bool:
+        return self._get_handler().refresh_token()
 
     def save_token(self) -> bool:
         return self._get_handler().save_token()

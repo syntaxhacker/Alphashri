@@ -286,25 +286,17 @@ class TickByTickStreamer:
             print(f"❌ Token refresh failed: {e}")
 
     def _manual_token_refresh(self):
-        """Manual token refresh as fallback."""
+        """Re-resolve the single read-only credential; there is no file to clear."""
         try:
-            # Clear the current token
             self.upstox_api.auth_handler.access_token = None
 
-            # Remove the cached token file to force fresh authentication
-            token_file = Path.home() / ".upstox_token.json"
-            if token_file.exists():
-                token_file.unlink()
+            if self.upstox_api.auth_handler.load_token():
+                print("✅ Credential re-resolved from the single resolver!")
 
-            # Re-authenticate
-            if self.upstox_api.auth_handler.authenticate():
-                print("✅ Re-authentication successful!")
-
-                # Retry WebSocket connection with new token
                 print("🔄 Retrying WebSocket connection...")
                 self._retry_websocket_connection()
             else:
-                print("❌ Re-authentication failed")
+                print("❌ Credential resolution failed")
 
         except Exception as e:
             print(f"❌ Manual token refresh failed: {e}")

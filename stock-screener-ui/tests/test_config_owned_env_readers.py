@@ -10,6 +10,7 @@ import config
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+ROOT_CONFIG = PROJECT_ROOT.parent / "config.py"
 
 
 class _Socket:
@@ -55,27 +56,33 @@ def test_redis_url_still_falls_back_to_raw_env(monkeypatch):
 
 
 @pytest.mark.unit
-def test_upstox_env_token_prefers_config(monkeypatch, tmp_path):
-    import api.upstox_token as ut
-
-    monkeypatch.setattr(ut.db.models, "get_shared_broker_token", lambda *a, **k: None)
-    monkeypatch.setattr(ut, "TOKEN_FILE", tmp_path / "missing.json")
-    monkeypatch.setattr(config, "UPSTOX_ACCESS_TOKEN", "config-token")
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env-token")
-    ut.clear_upstox_token_cache()
-    assert ut.resolve_upstox_token(use_env=True) == "config-token"
+def test_root_config_derives_upstox_credentials_from_analytics_env(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "cfg-analytics-token")
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "cfg-decoy-token")
+    ns = runpy.run_path(str(ROOT_CONFIG))
+    assert ns["UPSTOX_ANALYTICS_TOKEN"] == "cfg-analytics-token"
+    assert ns["UPSTOX_ACCESS_TOKEN"] == "cfg-analytics-token"
+    assert ns["UPSTOX_CONFIG"]["access_token"] == "cfg-analytics-token"
 
 
 @pytest.mark.unit
-def test_upstox_env_token_falls_back_to_raw_env(monkeypatch, tmp_path):
-    import api.upstox_token as ut
+def test_ui_config_shim_reexports_analytics_token(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "shim-analytics-token")
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "shim-decoy-token")
+    ns = runpy.run_path(str(PROJECT_ROOT / "config.py"))
+    assert ns["UPSTOX_ANALYTICS_TOKEN"] == "shim-analytics-token"
+    assert ns["UPSTOX_ACCESS_TOKEN"] == "shim-analytics-token"
+    assert ns["UPSTOX_CONFIG"]["access_token"] == "shim-analytics-token"
 
-    monkeypatch.setattr(ut.db.models, "get_shared_broker_token", lambda *a, **k: None)
-    monkeypatch.setattr(ut, "TOKEN_FILE", tmp_path / "missing.json")
-    monkeypatch.setattr(config, "UPSTOX_ACCESS_TOKEN", "")
-    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env-token")
-    ut.clear_upstox_token_cache()
-    assert ut.resolve_upstox_token(use_env=True) == "env-token"
+
+@pytest.mark.unit
+def test_root_config_ignores_legacy_upstox_env(monkeypatch):
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy-only-token")
+    ns = runpy.run_path(str(ROOT_CONFIG))
+    assert ns["UPSTOX_ANALYTICS_TOKEN"] == ""
+    assert ns["UPSTOX_ACCESS_TOKEN"] == ""
+    assert ns["UPSTOX_CONFIG"]["access_token"] == ""
 
 
 @pytest.mark.unit

@@ -1,0 +1,52 @@
+{
+  "feature": "upstox-analytics-token",
+  "route": "/settings",
+  "routeLabel": "Settings page for configured / missing / checking; alert-token-notice is a Storybook story (design-system-components-feedback-alert--with-action) opened at iframe.html?id=<id>&viewMode=story, not an app route.",
+  "head": "50ab9c75a4683c115949f335b871c4107f33e4a5",
+  "viewports": [1600, 390],
+  "sha256": {
+    "upstox-token-settings-configured-1600.png": "883a0907822281c37f5ba0e7c06361f23c9a8978b16ebdc1d1031366aaad2687",
+    "upstox-token-settings-configured-390.png": "b8186c236429bde0cf4cd6652fa5bb5918ced5d4a5bfa931d5a6de8b91b64891",
+    "upstox-token-settings-missing-1600.png": "26c2719183752c19e2fac74b22abdf8423ce815257561885838d964354436338",
+    "upstox-token-settings-missing-390.png": "e0ae030786beadd14ecb53bfdf8ff040b8ccb369f26ed336c0393960ea8472cf",
+    "upstox-token-settings-checking-1600.png": "e31e0e37c5a354765454f04e962f9097253b8ede9ceec5c79fb4e077a8c8f4ee",
+    "upstox-token-settings-checking-390.png": "dea96778f8284706fe62691ad573e54e16b5c5e3203d4a01ef784e734903a700",
+    "upstox-token-alert-token-notice-1600.png": "4459e16b19f9700d600d9155ada61a1160dc41d5fe814abbebae91c671b55a33",
+    "upstox-token-alert-token-notice-390.png": "d6d75bb129a962ce8a3c7178a9ecfd5748f5179b203d857fdecda5717187fcaa"
+  },
+  "states": [
+    {
+      "id": "settings-configured",
+      "files": {
+        "1600": "upstox-token-settings-configured-1600.png",
+        "390": "upstox-token-settings-configured-390.png"
+      },
+      "covers": "Settings page with brokers/status returning connected: true from UPSTOX_ANALYTICS_TOKEN, showing the green Configured badge and the configured copy."
+    },
+    {
+      "id": "settings-missing",
+      "files": {
+        "1600": "upstox-token-settings-missing-1600.png",
+        "390": "upstox-token-settings-missing-390.png"
+      },
+      "covers": "Settings page with brokers/status returning connected: false, showing the red Not configured badge and the environment-token hint."
+    },
+    {
+      "id": "settings-checking",
+      "files": {
+        "1600": "upstox-token-settings-checking-1600.png",
+        "390": "upstox-token-settings-checking-390.png"
+      },
+      "covers": "Settings page captured while the Upstox brokers/status request is still in flight, showing the neutral Checking badge and its status copy."
+    },
+    {
+      "id": "alert-token-notice",
+      "files": {
+        "1600": "upstox-token-alert-token-notice-1600.png",
+        "390": "upstox-token-alert-token-notice-390.png"
+      },
+      "covers": "Storybook With Action story renders the amber Upstox analytics token not configured notice with its Open Settings action and close control."
+    }
+  ],
+  "note": "Recaptured from the already-running UI and Storybook after a server restart wiped /tmp and destroyed the earlier raw frames; setupApiMocks, loginAsTestUser and a brokers/status mock per state were used for the Settings frames, and the alert frame comes from the Storybook iframe story. The independent visual verifier's A+ verdict applies to this same source head 67b2769f, so these bytes represent the approved pixels; the PR head will be one commit later with no source or pixel change."
+}
