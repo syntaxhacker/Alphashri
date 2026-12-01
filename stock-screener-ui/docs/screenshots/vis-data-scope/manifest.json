@@ -1,0 +1,31 @@
+{
+  "feature": "vis-data-scope",
+  "route": "/screener?view=vis",
+  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
+  "viewports": [1600, 390],
+  "sha256": {
+    "vis-scope-themes-1600.png": "edae1052856dc04ed5646eba6b62430eb1c13addd09e43f0185a44a636395e53",
+    "vis-scope-themes-390.png": "e9e2505298c5a6bb81cf9a7e62d91e884ef8ba033ee46ad92f5f7a2cd2ec7354",
+    "vis-scope-sector-1600.png": "e21e229d6def56aefcd7f188642f5f691529f86ebf2643fbf445d66ae7559f43",
+    "vis-scope-sector-390.png": "f734c2221b8b026f5c496795fe3be4097cac9ed8b7ccc150ed320d1deb30a47e"
+  },
+  "states": [
+    {
+      "id": "themes-overall",
+      "files": {
+        "1600": "vis-scope-themes-1600.png",
+        "390": "vis-scope-themes-390.png"
+      },
+      "covers": "Themes with Nifty 500 selected renders all six Drones & Space members from the all-equity snapshot with zero `symbols=` fallback requests."
+    },
+    {
+      "id": "sector-universe",
+      "files": {
+        "1600": "vis-scope-sector-1600.png",
+        "390": "vis-scope-sector-390.png"
+      },
+      "covers": "Sector treemap with Nifty 500 selected shows 9 stocks across 4 sectors from the Nifty 500 snapshot only with zero all-equity requests."
+    }
+  ],
+  "note": "Independent verifier regrade of these four final A+ frames: A+ — SHIP: YES at both states and viewports (1600×1000 and 390×844). Measured network assertions from `separation.spec.ts`: Themes scope=overall with Nifty 500 selected fired 0 `symbols=` fallback requests, 1 all-equity snapshot request and 1 Nifty 500 snapshot request; Sector scope=universe fired 0 all-equity requests and 1 Nifty 500 snapshot request, with the count reading `9 stocks · 4 sectors` from Nifty 500 only. Pixels represent HEAD 91de12bf; the PR head will be one docs-only commit later with no pixel change."
+}

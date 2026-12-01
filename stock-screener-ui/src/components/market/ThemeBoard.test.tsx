@@ -9,7 +9,6 @@ import { alpha, VIZ_BG, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
-import type { MarketQuote } from "@/api/marketScreener";
 import { ThemeBoard } from "./ThemeBoard";
 
 const THEME_NAMES = [
@@ -82,15 +81,11 @@ type DetailHandler = (slug: string) => Promise<{
   constituents: string[];
 }>;
 
-type QuoteHandler = (symbols: string[]) => Promise<MarketQuote[]>;
-
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ classify?: string; period?: string; signal?: AbortSignal }>,
   detailCalls: [] as Array<{ slug: string; signal?: AbortSignal }>,
-  quoteCalls: [] as Array<{ symbols: string[]; signal?: AbortSignal }>,
   groupsHandler: null as GroupHandler | null,
   detailHandler: null as DetailHandler | null,
-  quoteHandler: null as QuoteHandler | null,
 }));
 
 vi.mock("@/api/sector", () => ({
@@ -106,13 +101,6 @@ vi.mock("@/api/rotation", () => ({
   fetchThemeDetail: (slug: string, signal?: AbortSignal) => {
     state.detailCalls.push({ slug, signal });
     return state.detailHandler ? state.detailHandler(slug) : Promise.resolve(detailPayload(slug));
-  },
-}));
-
-vi.mock("@/api/marketScreener", () => ({
-  fetchQuotes: (symbols: string[], init?: RequestInit) => {
-    state.quoteCalls.push({ symbols, signal: init?.signal });
-    return state.quoteHandler ? state.quoteHandler(symbols) : Promise.resolve([]);
   },
 }));
 
@@ -210,19 +198,13 @@ const quotedRows = () => [
   memberRow("CCC", 0.5, 200, 1.4),
 ];
 
-const quoteRow = (symbol: string, change: number | null): MarketQuote => ({
-  symbol,
-  close: 100,
-  change,
-});
-
 function renderBoard(
   onSymbolClick = vi.fn(),
-  rows: MarketRow[] = [],
-  allRows?: MarketRow[],
+  overallRows: MarketRow[] = [],
+  rows: MarketRow[] = overallRows,
 ) {
   renderWithProviders(() => (
-    <ThemeBoard rows={rows} allRows={allRows} onSymbolClick={onSymbolClick} />
+    <ThemeBoard rows={rows} overallRows={overallRows} onSymbolClick={onSymbolClick} />
   ));
   return onSymbolClick;
 }
@@ -236,7 +218,6 @@ beforeEach(() => {
   viewport.narrow = false;
   state.calls.length = 0;
   state.detailCalls.length = 0;
-  state.quoteCalls.length = 0;
   state.groupsHandler = (params) =>
     Promise.resolve(
       groupPayload(
@@ -245,7 +226,6 @@ beforeEach(() => {
       ),
     );
   state.detailHandler = null;
-  state.quoteHandler = null;
 });
 
 afterEach(cleanup);
@@ -802,9 +782,12 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(scroll.className).toContain("overflow-auto");
   });
 
-  test("a nifty500 theme fetches full-market quotes for members outside the universe", async () => {
-    const missing = ["ASTRAMICRO", "IDEAFORGE", "PARAS"];
-    const pending = deferred<MarketQuote[]>();
+  test("out-of-universe members are found in overallRows without a second quote lookup", async () => {
+    const outside = [
+      memberRow("ASTRAMICRO", -0.75, 300, 1.1),
+      memberRow("IDEAFORGE", 1.25, 400, 1.2),
+      memberRow("PARAS", null, 500, null),
+    ];
     state.groupsHandler = () =>
       Promise.resolve({
         ...groupPayload(),
@@ -815,33 +798,18 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     state.detailHandler = () =>
       Promise.resolve({
         theme: { ...detailPayload("drones-space").theme, name: "Drones & Space", member_count: 6 },
-        constituents: ["AAA", "BBB", "CCC", ...missing],
+        constituents: ["AAA", "BBB", "CCC", "ASTRAMICRO", "IDEAFORGE", "PARAS"],
       });
-    state.quoteHandler = () => pending.promise;
 
-    // `allRows` is the selected nifty500 snapshot: the three theme members
-    // below are absent there even though the full-market snapshot has them.
-    renderBoard(vi.fn(), [], quotedRows());
+    // `overallRows` is the panel's all-equity snapshot: the three theme members
+    // outside the selected rail universe are present there; `rows` is empty.
+    renderBoard(vi.fn(), [...quotedRows(), ...outside], []);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-drones-space"));
     await screen.findByTestId("theme-board-member-AAA");
     expect(screen.getByTestId("theme-board-detail-name")).toHaveTextContent("Drones & Space");
-
-    await vi.waitFor(() => expect(state.quoteCalls).toHaveLength(1));
     expect(state.detailCalls[0]?.slug).toBe("drones-space");
-    expect(state.quoteCalls[0]!.symbols).toEqual(missing);
-    expect(screen.getByTestId("theme-board-no-quote")).toHaveTextContent(
-      "no quote: ASTRAMICRO, IDEAFORGE, PARAS",
-    );
 
-    pending.resolve([
-      quoteRow("ASTRAMICRO", -0.75),
-      quoteRow("IDEAFORGE", 1.25),
-      quoteRow("PARAS", null),
-    ]);
-    await vi.waitFor(() =>
-      expect(screen.getAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(6),
-    );
     expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
     expect(
       screen.getAllByTestId(/^theme-board-member-[A-Z]/).map((tile) => tile.getAttribute("data-testid")),
@@ -854,54 +822,49 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       "theme-board-member-PARAS",
     ]);
     expect(screen.getByTestId("theme-board-member-IDEAFORGE")).toHaveTextContent("+1.25%");
-    expect(screen.getByTestId("theme-board-member-IDEAFORGE")).toHaveTextContent("—");
     expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("—");
-    expect(state.quoteCalls).toHaveLength(1);
+    expect(screen.getByTestId("theme-board-member-PARAS").textContent).not.toContain("0.00%");
   });
 
-  test("a late fallback quote response is dropped when the theme is switched", async () => {
-    const stale = deferred<MarketQuote[]>();
-    state.quoteHandler = (symbols) =>
-      symbols.includes("ASTRAMICRO") ? stale.promise : Promise.resolve([]);
+  test("a late detail response is dropped when the theme is switched", async () => {
+    const stale = deferred<ReturnType<typeof detailPayload>>();
     state.detailHandler = (slug) =>
-      Promise.resolve({
-        ...detailPayload(slug),
-        constituents: slug === "theme-1" ? ["AAA", "ASTRAMICRO"] : ["BBB"],
-      });
+      slug === "theme-1"
+        ? stale.promise
+        : Promise.resolve({ ...detailPayload(slug), constituents: ["BBB"] });
 
     renderBoard(vi.fn(), [memberRow("AAA", 1, 100, 1), memberRow("BBB", 2, 100, 1)]);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
-    await vi.waitFor(() => expect(state.quoteCalls).toHaveLength(1));
-    expect(state.quoteCalls[0]!.signal!.aborted).toBe(false);
+    await vi.waitFor(() => expect(state.detailCalls).toHaveLength(1));
+    expect(state.detailCalls[0]!.signal!.aborted).toBe(false);
 
     fireEvent.click(screen.getByTestId("theme-board-detail-close"));
     fireEvent.click(screen.getByTestId("theme-board-row-theme-2"));
     expect(await screen.findByTestId("theme-board-member-BBB")).toBeInTheDocument();
-    expect(state.quoteCalls[0]!.signal!.aborted).toBe(true);
+    expect(state.detailCalls[0]!.signal!.aborted).toBe(true);
 
-    stale.resolve([quoteRow("ASTRAMICRO", 9)]);
+    stale.resolve({ ...detailPayload("theme-1"), constituents: ["AAA"] });
     await flush();
-    expect(screen.queryByTestId("theme-board-member-ASTRAMICRO")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-member-AAA")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
   });
 
-  test("an in-flight fallback quote request is aborted on unmount", async () => {
-    const pending = deferred<MarketQuote[]>();
-    state.quoteHandler = () => pending.promise;
-    state.detailHandler = () =>
-      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA", "ASTRAMICRO"] });
+  test("an in-flight detail request is aborted on unmount", async () => {
+    const pending = deferred<ReturnType<typeof detailPayload>>();
+    state.detailHandler = () => pending.promise;
 
     renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
-    await vi.waitFor(() => expect(state.quoteCalls).toHaveLength(1));
-    const signal = state.quoteCalls[0]!.signal!;
+    await vi.waitFor(() => expect(state.detailCalls).toHaveLength(1));
+    const signal = state.detailCalls[0]!.signal!;
     expect(signal.aborted).toBe(false);
     cleanup();
     expect(signal.aborted).toBe(true);
-    pending.resolve([quoteRow("ASTRAMICRO", 2)]);
+    pending.resolve(detailPayload("theme-1"));
     await flush();
+    expect(screen.queryByTestId("theme-board-member-heatmap")).not.toBeInTheDocument();
   });
 
   test("a present row with a null change renders a dash, not +0.00%", async () => {
@@ -919,10 +882,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const zero = screen.getByTestId("theme-board-member-ZERO");
     expect(zero).toHaveTextContent("0.00%");
     expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
-    expect(state.quoteCalls).toHaveLength(0);
   });
 
-  test("member join uses allRows when a rail filter truncates rows", async () => {
+  test("member join uses overallRows when a rail filter truncates rows", async () => {
     const symbols = Array.from({ length: 13 }, (_, index) => `M${String(index).padStart(2, "0")}`);
     const all = symbols.map((symbol, index) => memberRow(symbol, index - 6, 100 + index, 1));
     state.detailHandler = () =>
@@ -930,8 +892,8 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
         ...detailPayload("theme-1"),
         constituents: [...symbols, "ZZZZ"],
       });
-    // Only one row survives the rail filter; the unfiltered snapshot has all 13.
-    renderBoard(vi.fn(), [all[0]!], all);
+    // Only one row survives the rail filter; the all-equity snapshot has all 13.
+    renderBoard(vi.fn(), all, [all[0]!]);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
@@ -1035,7 +997,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
   test("a poll (rows prop change) does not blur the focused member row", async () => {
     const [rows, setRows] = createSignal<MarketRow[]>(quotedRows());
     renderWithProviders(() => (
-      <ThemeBoard rows={rows()} allRows={rows()} onSymbolClick={vi.fn()} />
+      <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
     ));
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
