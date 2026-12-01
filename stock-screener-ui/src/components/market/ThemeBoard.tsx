@@ -15,8 +15,6 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
-import { fetchQuotes } from "@/api/marketScreener";
-import type { MarketQuote } from "@/api/marketScreener";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
 import type { ThemeDetailResponse } from "@/types/rotation";
@@ -118,7 +116,7 @@ interface ThemeMember {
   relVol: number | null;
 }
 
-/** The columns the member join needs; both snapshot rows and quote fallbacks fit it. */
+/** The columns the member join needs from the all-equity snapshot. */
 type JoinRow = Pick<
   MarketRow,
   "symbol" | "name" | "close" | "change" | "relativeVolume" | "marketCapCr"
@@ -146,7 +144,6 @@ export function ThemeBoard(props: VisRenderProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [selected, setSelected] = createSignal<SectorGroup | null>(null);
   const [detail, setDetail] = createSignal<ThemeDetailResponse | null>(null);
-  const [fallbackQuotes, setFallbackQuotes] = createSignal<MarketQuote[]>([]);
   const [detailLoading, setDetailLoading] = createSignal(false);
   const [detailError, setDetailError] = createSignal<string | null>(null);
   const [detailReload, setDetailReload] = createSignal(0);
@@ -198,7 +195,6 @@ export function ThemeBoard(props: VisRenderProps) {
     const slug = group ? themeSlug(group) : null;
     const _attempt = detailReload();
     detailController?.abort();
-    setFallbackQuotes([]);
     if (!slug) {
       setDetail(null);
       setDetailLoading(false);
@@ -216,18 +212,6 @@ export function ThemeBoard(props: VisRenderProps) {
         if (controller.signal.aborted || detailController !== controller) return;
         setDetail(payload);
         setDetailLoading(false);
-        // Members missing from the selected universe get one cheap all-equity
-        // quote request; the same controller cancels it on close or switch.
-        const missing = members().noQuote;
-        if (missing.length === 0) return;
-        void fetchQuotes(missing, { signal: controller.signal })
-          .then((quotes) => {
-            if (controller.signal.aborted || detailController !== controller) return;
-            setFallbackQuotes(quotes);
-          })
-          .catch(() => {
-            // Best effort: a failed fallback keeps the honest "no quote" line.
-          });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || detailController !== controller) return;
@@ -269,24 +253,12 @@ export function ThemeBoard(props: VisRenderProps) {
   };
   const themeName = () => detail()?.theme.name ?? selected()?.name ?? "";
 
-  /** Rail filters must not turn real members into "no quote" rows. */
-  const universe = () => props.allRows ?? props.rows;
+  /** The panel's all-equity snapshot: rail filters must not create "no quote" rows. */
+  const universe = () => props.overallRows ?? props.rows;
 
-  /** Join the theme's constituents to the unfiltered snapshot, then to quote fallbacks. */
+  /** Join the theme's constituents to the all-equity snapshot. */
   const members = createMemo(() => {
     const bySymbol = new Map<string, JoinRow>();
-    for (const quote of fallbackQuotes()) {
-      const key = quote.symbol.trim().toUpperCase();
-      if (!key) continue;
-      bySymbol.set(key, {
-        symbol: quote.symbol,
-        name: quote.symbol,
-        close: quote.close,
-        change: quote.change,
-        relativeVolume: null,
-        marketCapCr: null,
-      });
-    }
     for (const row of universe() ?? []) {
       if (typeof row?.symbol === "string") bySymbol.set(row.symbol.trim().toUpperCase(), row);
     }
