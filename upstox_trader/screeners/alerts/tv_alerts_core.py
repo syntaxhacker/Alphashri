@@ -82,24 +82,18 @@ class TVAlertsOnly:
             return
 
         try:
-            console.print("[dim]🔑 Initializing Upstox API with cached token...[/dim]")
+            console.print("[dim]🔑 Initializing Upstox API with the read-only Analytics Token...[/dim]")
             self.upstox_api = UpstoxAPI(
                 api_key=UPSTOX_CONFIG.get('api_key'),
                 api_secret=UPSTOX_CONFIG.get('api_secret')
             )
 
             if not self.upstox_api.auth_handler.access_token:
-                console.print("[yellow]🔑 No cached token - authenticating (browser will open)...[/yellow]")
-                if not self.upstox_api.auth_handler.authenticate():
-                    console.print("[red]❌ Upstox authentication failed[/red]")
-                    console.print("[red]💡 Please check your UPSTOX_CONFIG credentials[/red]")
-                    self.upstox_api = None
-                    return
-                else:
-                    console.print("[green]✅ Upstox authentication successful[/green]")
-            else:
-                token_age = self._get_token_age()
-                console.print(f"[green]✅ Token loaded from cache (age: {token_age:.1f}h, no browser needed!)[/green]")
+                console.print("[red]❌ No Upstox credential available[/red]")
+                console.print("[red]💡 Set UPSTOX_ANALYTICS_TOKEN in the environment[/red]")
+                self.upstox_api = None
+                return
+            console.print("[green]✅ Analytics Token loaded via the single resolver[/green]")
 
             console.print("[dim]📡 Setting up real-time streaming...[/dim]")
             self.realtime_streaming_enabled = self._setup_realtime_streaming_working()
@@ -116,20 +110,6 @@ class TVAlertsOnly:
             console.print("[red]💡 Check your UPSTOX_CONFIG credentials and network connection[/red]")
             self.upstox_api = None
             self.realtime_streaming_enabled = False
-
-    def _get_token_age(self):
-        try:
-            import json
-            from pathlib import Path
-            token_file = Path(__file__).resolve().parent.parent.parent / ".upstox_token.json"
-            if token_file.exists():
-                with open(token_file) as f:
-                    data = json.load(f)
-                    ts = datetime.fromisoformat(data['timestamp'])
-                    return (datetime.now() - ts).total_seconds() / 3600
-        except:
-            pass
-        return 0.0
 
     def _setup_realtime_streaming(self) -> bool:
         if not self.upstox_api:
@@ -343,15 +323,15 @@ class TVAlertsOnly:
 
     def _handle_token_refresh(self):
         try:
-            console.print("[dim]🔐 Re-authenticating with Upstox...[/dim]")
+            console.print("[dim]🔑 Re-resolving the read-only Upstox credential...[/dim]")
 
             self.upstox_api.auth_handler.access_token = None
 
-            if self.upstox_api.auth_handler.authenticate():
-                console.print("[green]✅ Re-authentication successful![/green]")
+            if self.upstox_api.auth_handler.load_token():
+                console.print("[green]✅ Credential re-resolved![/green]")
                 self._retry_websocket_connection()
             else:
-                console.print("[red]❌ Re-authentication failed[/red]")
+                console.print("[red]❌ Credential resolution failed[/red]")
 
         except Exception as e:
             console.print(f"[red]❌ Token refresh failed: {e}[/red]")

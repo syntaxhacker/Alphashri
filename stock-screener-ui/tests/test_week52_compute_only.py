@@ -9,7 +9,7 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -28,6 +28,7 @@ class _FakeUpstoxAPI:
     def __init__(self, *args, **kwargs):
         self.args = args
         self.kwargs = kwargs
+        self.auth_handler = SimpleNamespace(access_token=None)
 
 
 class _ExplodingSession:
@@ -47,6 +48,7 @@ def compute_only_env(monkeypatch, tmp_path):
     stub = ModuleType(UPSTOX_MODULE)
     stub.UpstoxAPI = _FakeUpstoxAPI
     monkeypatch.setitem(sys.modules, UPSTOX_MODULE, stub)
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "compute-only-test-token")
     monkeypatch.setattr(config, "UPSTOX_API_KEY", "test-key")
     monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
     monkeypatch.setattr(batch, "SessionLocal", _ExplodingSession)

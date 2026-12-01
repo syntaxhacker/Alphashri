@@ -127,10 +127,12 @@ class UpstoxClientAdapter(BaseAPIClient):
             **kwargs,
         )
 
-    # --- Auth helpers (for token injection) ---
+    # --- Auth helpers ---
 
     def load_token(self) -> bool:
+        """Resolve the single read-only credential through the broker layer."""
         return self._client.auth.load_token()
 
-    def validate_token(self) -> bool:
+    def validate_token(self) -> Optional[str]:
+        """Deprecated no-op shim; no validation call is made."""
         return self._client.auth.validate_token()

@@ -372,7 +372,7 @@ def _append_jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def get_token() -> str:
-    """Shared Upstox token (DB → file). Empty string when unavailable."""
+    """Shared Upstox credential via the single resolver; ``""`` when unavailable."""
     try:
         from api.options import get_upstox_token
 

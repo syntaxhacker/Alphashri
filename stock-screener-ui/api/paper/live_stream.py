@@ -6,12 +6,10 @@ LTP updates for open positions to the frontend.
 """
 
 import sys
-import os
 import json
 import asyncio
 import threading
 from pathlib import Path
-from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -24,16 +22,16 @@ from db.models import User
 router = APIRouter(prefix="/api/paper/live", tags=["Paper Trading Live"])
 
 
-def _get_upstox_token() -> Optional[str]:
-    """Get a token for the read-only LTP WebSocket feed.
+def _get_upstox_token() -> str:
+    """Resolve the single credential for the read-only LTP WebSocket feed.
 
-    ``UPSTOX_ANALYTICS_TOKEN`` wins when configured, then DB (OAuth) ->
-    .upstox_token.json. The generic ``UPSTOX_ACCESS_TOKEN`` env stays excluded
-    so a stale manual token cannot revive a disconnected feed. Never raises.
+    Raises ``HTTPException(503)`` when ``UPSTOX_ANALYTICS_TOKEN`` is unset; the
+    SSE generator turns that into an explicit error event instead of an empty
+    feed.
     """
-    from api.upstox_token import resolve_analytics_token, resolve_upstox_token
+    from api.upstox_token import get_upstox_token
 
-    return resolve_analytics_token() or resolve_upstox_token(use_env=False)
+    return get_upstox_token()
 
 
 def _get_instrument_keys(user_id: int) -> tuple[list[str], dict[str, str]]:
@@ -122,112 +120,117 @@ async def live_price_stream(user: User = Depends(get_current_user)):
     SSE endpoint that streams live LTP updates for all open positions.
     Uses Upstox MarketDataStreamerV3 (WebSocket V3, mode=ltpc).
     """
-    token = _get_upstox_token()
-    if not token:
-        raise HTTPException(
-            status_code=401,
-            detail="No Upstox access token. Connect broker via Settings.",
-        )
-
-    instrument_keys, sym_to_key = _get_instrument_keys(user.id)
-    if not instrument_keys:
-        return StreamingResponse(
-            iter([f"event: nosymbols\ndata: {json.dumps({'message': 'No open positions'})}\n\n"]),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
-
-    # Upstox V3 max 5000 instrument keys per connection (ltpc mode)
-    if len(instrument_keys) > 5000:
-        instrument_keys = instrument_keys[:5000]
-
-    key_to_sym = {v: k for k, v in sym_to_key.items()}
-
     import queue as thr_queue
-    # maxsize 10000 to bound memory; overflow is dropped gracefully via Full exception
-    q: thr_queue.Queue = thr_queue.Queue(maxsize=10000)
-    closed = threading.Event()
-
-    def _run_streamer():
-        nonlocal closed
-        streamer_instance = None
-        try:
-            import upstox_client
-            from upstox_client import MarketDataStreamerV3
-
-            cfg = upstox_client.Configuration()
-            cfg.access_token = token
-            client = upstox_client.ApiClient(cfg)
-
-            streamer = MarketDataStreamerV3(client, [], mode="ltpc")
-            streamer_instance = streamer
-
-            def on_message(data):
-                if closed.is_set():
-                    return
-                feeds = data.get("feeds", {}) if isinstance(data, dict) else {}
-                current_ts = data.get("currentTs", "")
-                for instrument_key, feed in feeds.items():
-                    if not isinstance(feed, dict):
-                        continue
-                    ltpc = feed.get("ltpc", {})
-                    ltp = ltpc.get("ltp")
-                    if ltp is not None:
-                        sym = key_to_sym.get(instrument_key) or (
-                            instrument_key.split("|")[-1]
-                            if "|" in instrument_key
-                            else instrument_key
-                        )
-                        event = {
-                            "type": "price",
-                            "instrument_key": instrument_key,
-                            "symbol": sym,
-                            "ltp": ltp,
-                            "ltq": ltpc.get("ltq"),
-                            "ts": ltpc.get("ltt", current_ts),
-                        }
-                        try:
-                            q.put_nowait(event)
-                        except thr_queue.Full:
-                            pass
-
-            def on_error(err):
-                if closed.is_set():
-                    return
-                try:
-                    q.put_nowait({"type": "error", "message": str(err)})
-                except thr_queue.Full:
-                    pass
-
-            def on_open():
-                streamer.subscribe(instrument_keys, "ltpc")
-
-            streamer.on("message", on_message)
-            streamer.on("error", on_error)
-            streamer.on("open", on_open)
-            streamer.connect()
-
-            while not closed.is_set():
-                closed.wait(timeout=1)
-
-        except Exception as e:
-            if not closed.is_set():
-                try:
-                    q.put_nowait({"type": "error", "message": str(e)})
-                except thr_queue.Full:
-                    pass
-        finally:
-            if streamer_instance:
-                try:
-                    streamer_instance.disconnect()
-                except Exception:
-                    pass
-
-    thread = threading.Thread(target=_run_streamer, daemon=True)
-    thread.start()
 
     async def event_generator():
         loop = asyncio.get_running_loop()
+
+        # Resolving inside the stream keeps the failure observable: a missing
+        # credential yields one explicit error event and closes. There is no
+        # fallback token and no silent empty feed.
+        try:
+            token = _get_upstox_token()
+        except HTTPException as exc:
+            yield (
+                "event: error\ndata: "
+                f"{json.dumps({'type': 'error', 'message': str(exc.detail)})}\n\n"
+            )
+            return
+
+        instrument_keys, sym_to_key = _get_instrument_keys(user.id)
+        if not instrument_keys:
+            yield (
+                "event: nosymbols\ndata: "
+                f"{json.dumps({'message': 'No open positions'})}\n\n"
+            )
+            return
+
+        # Upstox V3 max 5000 instrument keys per connection (ltpc mode)
+        if len(instrument_keys) > 5000:
+            instrument_keys = instrument_keys[:5000]
+
+        key_to_sym = {v: k for k, v in sym_to_key.items()}
+        # maxsize 10000 to bound memory; overflow is dropped gracefully via Full exception
+        q: thr_queue.Queue = thr_queue.Queue(maxsize=10000)
+        closed = threading.Event()
+
+        def _run_streamer():
+            streamer_instance = None
+            try:
+                import upstox_client
+                from upstox_client import MarketDataStreamerV3
+
+                cfg = upstox_client.Configuration()
+                cfg.access_token = token
+                client = upstox_client.ApiClient(cfg)
+
+                streamer = MarketDataStreamerV3(client, [], mode="ltpc")
+                streamer_instance = streamer
+
+                def on_message(data):
+                    if closed.is_set():
+                        return
+                    feeds = data.get("feeds", {}) if isinstance(data, dict) else {}
+                    current_ts = data.get("currentTs", "")
+                    for instrument_key, feed in feeds.items():
+                        if not isinstance(feed, dict):
+                            continue
+                        ltpc = feed.get("ltpc", {})
+                        ltp = ltpc.get("ltp")
+                        if ltp is not None:
+                            sym = key_to_sym.get(instrument_key) or (
+                                instrument_key.split("|")[-1]
+                                if "|" in instrument_key
+                                else instrument_key
+                            )
+                            event = {
+                                "type": "price",
+                                "instrument_key": instrument_key,
+                                "symbol": sym,
+                                "ltp": ltp,
+                                "ltq": ltpc.get("ltq"),
+                                "ts": ltpc.get("ltt", current_ts),
+                            }
+                            try:
+                                q.put_nowait(event)
+                            except thr_queue.Full:
+                                pass
+
+                def on_error(err):
+                    if closed.is_set():
+                        return
+                    try:
+                        q.put_nowait({"type": "error", "message": str(err)})
+                    except thr_queue.Full:
+                        pass
+
+                def on_open():
+                    streamer.subscribe(instrument_keys, "ltpc")
+
+                streamer.on("message", on_message)
+                streamer.on("error", on_error)
+                streamer.on("open", on_open)
+                streamer.connect()
+
+                while not closed.is_set():
+                    closed.wait(timeout=1)
+
+            except Exception as e:
+                if not closed.is_set():
+                    try:
+                        q.put_nowait({"type": "error", "message": str(e)})
+                    except thr_queue.Full:
+                        pass
+            finally:
+                if streamer_instance:
+                    try:
+                        streamer_instance.disconnect()
+                    except Exception:
+                        pass
+
+        thread = threading.Thread(target=_run_streamer, daemon=True)
+        thread.start()
+
         try:
             yield "event: connected\ndata: {}\n\n"
             while True:

@@ -20,12 +20,10 @@ Usage:
 import sys
 import os
 import time as time_module
-import json
 import threading
 import signal
 import atexit
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Dict, List, Optional, Any
 from rich.console import Console
 from rich.table import Table
@@ -58,40 +56,24 @@ console = Console()
 # ============================================================================
 
 def init_upstox_auth(api_key: str, api_secret: str) -> Optional[Any]:
-    """Initialize Upstox authentication with cached token"""
+    """Initialize the read-only Upstox credential via the single resolver."""
     if not UPSTOX_AVAILABLE:
         return None
 
     try:
-        console.print("[dim]🔑 Loading Upstox token from cache...[/dim]")
+        console.print("[dim]🔑 Loading Upstox Analytics Token...[/dim]")
         auth = create_upstox_auth(api_key, api_secret, quiet=True)
 
         if not auth.access_token:
-            console.print("[yellow]🔑 No cached token - authenticating...[/yellow]")
-            auth.authenticate()
+            console.print("[red]❌ No Upstox credential available[/red]")
+            return None
 
-        # Get token age
-        token_age = get_token_age()
-        console.print(f"[green]✅ Upstox connected (token age: {token_age:.1f}h)[/green]")
+        console.print("[green]✅ Upstox connected (read-only Analytics Token)[/green]")
         return auth
 
     except Exception as e:
         console.print(f"[red]❌ Upstox init failed: {e}[/red]")
         return None
-
-
-def get_token_age() -> float:
-    """Get token age in hours"""
-    try:
-        token_file = Path(__file__).parent.parent.parent / ".upstox_token.json"
-        if token_file.exists():
-            with open(token_file) as f:
-                data = json.load(f)
-                ts = datetime.fromisoformat(data['timestamp'])
-                return (datetime.now() - ts).total_seconds() / 3600
-    except:
-        pass
-    return 0.0
 
 
 def get_instrument_key(symbol: str, auth: Any) -> Optional[str]:
@@ -149,9 +131,8 @@ def fetch_batch_prices(symbols: List[str], auth: Any) -> Dict[str, float]:
                         prices[symbol] = float(info['last_price'])
                 return prices
         elif response.status_code == 401:
-            # Token expired, refresh
-            auth.refresh_token()
-            return fetch_batch_prices(symbols, auth)  # Retry once
+            console.print("[yellow]⚠️ Upstox rejected the read-only credential (401)[/yellow]")
+            return {}
 
     except Exception as e:
         console.print(f"[red]❌ Batch price fetch error: {e}[/red]")

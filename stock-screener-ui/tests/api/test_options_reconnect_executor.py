@@ -1,8 +1,8 @@
 """Regressions for two option-analytics review findings.
 
-1. A broker reconnect must invalidate *every* cache derived from the old
-   token's spot/IV (chain, analytics, analytics RV cone and RV daily series),
-   not just the short-lived chain cache.
+1. The deprecated ``clear_upstox_token_cache()`` wrapper is a no-op: the single
+   resolver caches no token, so a reconnect no longer invalidates caches built
+   from a credential that cannot change.
 2. Cold RV builds run on a dedicated executor so same-symbol lock waiters
    cannot occupy asyncio's default executor and starve unrelated ``to_thread``
    work. Single-flight and cache semantics stay intact.
@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -47,12 +48,8 @@ def _install(monkeypatch, module_name, **funcs):
     return module
 
 
-class TestReconnectClearsAllDerivedCaches:
-    def test_reconnect_drops_analytics_rv_and_chain_together(self, monkeypatch):
-        import api.upstox_token as ut
-
-        monkeypatch.setattr(ut, "clear_upstox_token_cache", lambda: None)
-
+class TestReconnectCacheShim:
+    def test_clear_token_cache_shim_is_a_noop(self):
         now = time.monotonic()
         chain_key = op._chain_cache_key("NIFTY", "2026-11-17", "open")
         analytics_key = f"{oa._ANALYTICS_KEY_PREFIX}NIFTY:1:open"
@@ -61,17 +58,22 @@ class TestReconnectClearsAllDerivedCaches:
         oa._rv_cache["NIFTY"] = (now, {"cone": [[1, 12.0]]})
         rv._rv_cache[("NIFTY", 750)] = {"ts": now, "closes": (), "as_of": None}
 
+        assert op.clear_upstox_token_cache() is None
+
         assert chain_key in ou._cache
         assert analytics_key in ou._cache
         assert "NIFTY" in oa._rv_cache
         assert ("NIFTY", 750) in rv._rv_cache
 
-        op.clear_upstox_token_cache()
+    def test_options_token_read_uses_the_single_resolver(self, monkeypatch):
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_should_be_ignored")
+        with pytest.raises(HTTPException) as exc:
+            op.get_upstox_token()
+        assert exc.value.status_code == 503
 
-        assert chain_key not in ou._cache
-        assert analytics_key not in ou._cache
-        assert "NIFTY" not in oa._rv_cache
-        assert ("NIFTY", 750) not in rv._rv_cache
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
+        assert op.get_upstox_token() == "analytics_token"
 
 
 class TestRvDedicatedExecutor:

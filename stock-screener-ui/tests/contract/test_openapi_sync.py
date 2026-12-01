@@ -95,10 +95,12 @@ class TestSchemaBuilds:
         )
 
     def test_path_count_floor(self, schema):
-        # Floor lowered 244 → 243 (2026-11-29): the /api/reports/sim router (2 paths) was intentionally removed with its frontend client.
+        # Floor lowered 243 → 240 (2026-11-30): the Upstox OAuth removal intentionally
+        # deleted GET /api/brokers/upstox/auth, GET /api/brokers/upstox/callback and
+        # POST /api/brokers/upstox/disconnect (240 paths / 263 operations).
         path_count = len(schema.get("paths") or {})
-        assert path_count >= 243, (
-            f"Only {path_count} paths in the live schema (expected >= 243). "
+        assert path_count >= 240, (
+            f"Only {path_count} paths in the live schema (expected >= 240). "
             "A router import probably failed and was swallowed by a try/except."
         )
 

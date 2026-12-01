@@ -178,7 +178,7 @@ export const WithAction: Story = {
                     <Alert
                       color="warning"
                       variant="light"
-                      title="Upstox connection required"
+                      title="Upstox analytics token not configured"
                       icon={<span aria-hidden="true">!</span>}
                       action={
                         <Button
@@ -195,7 +195,7 @@ export const WithAction: Story = {
                         setResult("Close selected — the warning was removed.");
                       }}
                     >
-                      Reconnect in Settings to load live options data.
+                      Set the analytics token in the environment to load live options data.
                     </Alert>
                   </Show>
                 </Specimen>

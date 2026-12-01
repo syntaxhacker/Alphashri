@@ -4,7 +4,7 @@
 Grid search over: entry_threshold, min_drought, sl, trail, max_hold.
 Tests on liquid NSE stocks with 800 days of data.
 """
-import sys, os, json, sqlite3, itertools, time
+import sys, os, itertools, time
 import numpy as np, pandas as pd
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -13,18 +13,17 @@ SCRIPT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SCRIPT_DIR); sys.path.insert(0, os.path.join(SCRIPT_DIR, '..'))
 sys.path.insert(0, os.path.join(SCRIPT_DIR, '..', 'upstox_trader'))
 
+from api.upstox_token import get_upstox_token
 from config_and_utils.free_indian_apis import UpstoxAPI
 from experiments.ema_benchmark import calc_costs
 
 CAPITAL = 100000; H52P = 252
 
-# Get token
-token = sqlite3.connect(os.path.join(SCRIPT_DIR, 'db', 'alphashri.db')).execute(
-    "SELECT access_token FROM broker_connections WHERE broker_name='upstox' LIMIT 1").fetchone()[0]
-with open(os.path.join(SCRIPT_DIR, '..', '.upstox_token.json'), 'w') as f:
-    json.dump({'access_token': token}, f)
-
+token = get_upstox_token()
 api = UpstoxAPI('dummy', 'dummy', quiet=True)
+auth = getattr(api, 'auth_handler', None)
+if auth is not None:
+    auth.access_token = token
 
 # Load ALL stocks from the latest full batch run
 summary_path = os.path.join(SCRIPT_DIR, 'experiments', 'output', 'run_20260628_232416', 'stocks_summary.csv')

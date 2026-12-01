@@ -65,7 +65,7 @@ on expiry day.
 
 ### Before the open
 1. `./start.sh start` (use `restart > /tmp/opencode/r.log 2>&1` if already running — **never pipe `start.sh`**, it hangs).
-2. **Broker token** — open `http://localhost:8765/api/brokers/upstox/auth` (Upstox tokens expire daily). Without it the tape cannot record and everything downstream is blind.
+2. **Analytics token** — set `UPSTOX_ANALYTICS_TOKEN` in the environment before starting the API (one GET-only token, no daily OAuth login). Without it the tape cannot record and everything downstream is blind.
 3. Verify recording: `curl -s localhost:8765/api/reports/nifty/tape/status` → `last_skip` must not be `chain-failed`.
 4. Verify equity bots are off: `.env` has `EQUITY_BOTS_DISABLED=1`.
 5. Start the loop + watchdog:
@@ -175,7 +175,7 @@ The loop auto-exits any ledger position at its **stop/target** — `enter` is en
 
 ## 6. Known issues / gotchas
 
-- **Tape starts only once the broker token is set.** On 2026-10-19 the tape began at 10:33 — the morning is gone. Set the token **before 09:15**.
+- **Tape starts only once `UPSTOX_ANALYTICS_TOKEN` is set in the environment.** On 2026-10-19 a daily OAuth token had expired and the tape began at 10:33 — the morning is gone. The analytics token does not expire daily, but it still has to be configured **before 09:15**.
 - **The recorder/HTTP can hang** for 2–5 min (the snapshot is 25 MB and the per-minute work can block the loop). The checker fails fast if the tape is >5 min stale; restart the API and continue.
 - **Code artifact (resolved 2026-10-20):** a short straddle was once mis-marked as
   a long by old loop code (it read only the PE leg) and force-closed for −₹3,059

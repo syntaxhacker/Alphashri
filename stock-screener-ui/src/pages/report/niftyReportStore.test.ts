@@ -244,7 +244,9 @@ describe("createNiftyReportStore", () => {
 
     expect(store.selection.date()).toBe("2026-11-19");
     expect(showErrorMock).toHaveBeenCalledTimes(1);
-    expect(String(showErrorMock.mock.calls[0]?.[1])).toContain("Settings → Brokers");
+    expect(String(showErrorMock.mock.calls[0]?.[1])).toContain(
+      "Set UPSTOX_ANALYTICS_TOKEN in the environment to resume live data.",
+    );
     expect(store.data.error()).toBeNull();
 
     dispose();

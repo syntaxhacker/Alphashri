@@ -20,6 +20,7 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from db.models.taxonomy import Theme, ThemeConstituent
 from api.utils import (
@@ -395,6 +396,7 @@ async def _fetch_sector_data_for_market(
                 api_secret=UPSTOX_API_SECRET,
                 quiet=True
             )
+            api.auth_handler.access_token = get_upstox_token()
             if not api.instruments:
                 api._download_and_cache_instruments()
 
