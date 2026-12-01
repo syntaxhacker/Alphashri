@@ -798,6 +798,8 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
+
+- **Poor mode (user-triggered).** When the user says **"we poor"**, do not read, open, inspect, create, generate, or capture any image or screenshot; do not call image tools or Playwright screenshots. Verify programmatically only: tests, typecheck, lint, build, DOM/ARIA/text assertions, token/contrast guards. State that the visual A+ gate is **not certified**; do not claim it. Stay in this mode until the user changes it.
 - **Default and only subagent model: `opencode-go/hy4` ("Hy4" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/*` (including Nemotron/DeepSeek free), `opencode/hy4-flash-free`, `opencode-go/hy4-flash-free`, DeepSeek, or any other provider/model. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.

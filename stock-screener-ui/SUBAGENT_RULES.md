@@ -399,6 +399,11 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 - The user's standing instruction is **one model for every agent** — do not mix models
   across a wave unless asked.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
+  read/open/create/capture images or screenshots, and no image tools may be called. Verify
+  programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions). Do not
+  claim a visual A+; state that the visual gate is uncertified. This overrides evidence
+  capture requirements until the user changes it.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
 - **Concurrency is 1 simultaneous subagent** (user instruction, 2026-12-01) until the
