@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChartCandle, PatternOverlay } from "@/types/chartPatterns";
 import { buildPatternChartOption } from "./patternChartOption";
+import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "@/ui/palette";
 import { IST_CANDLES, UTC_CANDLES as CANDLES, UTC_HIT as HIT, expectCompactPivotMarkersOmitted, seriesOf } from "./patternTestFixtures";
 
 interface SeriesLike {
@@ -32,6 +33,28 @@ describe("buildPatternChartOption pivot markers", () => {
 
   it("omits pivot markers on compact sparklines", () => {
     expectCompactPivotMarkersOmitted(CANDLES, HIT);
+  });
+
+  it("uses the always-dark tooltip with a crosshair on full charts", () => {
+    const tooltip = buildPatternChartOption({ candles: CANDLES, hit: HIT, compact: false }).tooltip as Record<string, unknown>;
+    expect(tooltip).toMatchObject({
+      trigger: "axis",
+      backgroundColor: TOOLTIP_BG,
+      borderColor: TOOLTIP_BORDER,
+      confine: true,
+    });
+    expect((tooltip.textStyle as { color: string }).color).toBe(TOOLTIP_TEXT);
+    const pointer = tooltip.axisPointer as {
+      type: string;
+      label: { formatter: (p: { value: string }) => string };
+    };
+    expect(pointer.type).toBe("cross");
+    expect(pointer.label.formatter({ value: "2026-05-04T18:30:00+00:00" })).toContain("05 May 2026");
+  });
+
+  it("keeps tooltips disabled on compact sparklines", () => {
+    const option = buildPatternChartOption({ candles: CANDLES, hit: HIT, compact: true });
+    expect(option.tooltip).toEqual({ show: false });
   });
 
   it("formats the pivot tooltip as price at the readable datetime", () => {

@@ -1,5 +1,14 @@
 import { describe, expect, test } from "vitest";
 import {
+  CHART_CROSSHAIR,
+  MONO,
+  TOOLTIP_BG,
+  TOOLTIP_BORDER,
+  TOOLTIP_LIGHT_BG,
+  TOOLTIP_TEXT,
+} from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
+import {
   IV_SKEW_GRID_BOTTOM_NARROW,
   IV_SKEW_GRID_BOTTOM_WIDE,
   buildIvSkewOption,
@@ -92,4 +101,45 @@ describe("IV skew legend band", () => {
       expect(option.grid.bottom - option.xAxis.axisLabel.fontSize).toBeGreaterThanOrEqual(28);
     });
   }
+});
+
+describe("IV skew tooltip", () => {
+  const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
+
+  test("uses the shared always-dark tooltip in both theme branches", () => {
+    for (const isDark of [false, true]) {
+      const tooltip = (buildIvSkewOption(smile, isDark, false) as { tooltip: Record<string, any> })
+        .tooltip;
+
+      expect(tooltip.trigger).toBe("axis");
+      expect(tooltip.backgroundColor).toBe(TOOLTIP_BG);
+      expect(tooltip.borderColor).toBe(TOOLTIP_BORDER);
+      expect(tooltip.borderWidth).toBe(1);
+      expect(tooltip.confine).toBe(true);
+      expect(tooltip.textStyle).toEqual({
+        color: TOOLTIP_TEXT,
+        fontFamily: MONO,
+        fontSize: typeSize("micro"),
+      });
+      expect(tooltip.axisPointer.lineStyle.color).toBe(CHART_CROSSHAIR);
+      expect(JSON.stringify(tooltip).toLowerCase()).not.toContain(
+        TOOLTIP_LIGHT_BG.toLowerCase(),
+      );
+    }
+  });
+
+  test("keeps the two-series hover payload in the shared formatter", () => {
+    const tooltip = (buildIvSkewOption(smile, false, false) as { tooltip: Record<string, any> })
+      .tooltip;
+
+    expect(
+      tooltip.formatter([
+        { seriesName: "Call OTM IV", value: 18.24, axisValue: 24000 },
+        { seriesName: "Put OTM IV", value: null, axisValue: 24000 },
+      ]),
+    ).toBe("Strike: 24000<br/>Call OTM IV: 18.2%");
+    expect(tooltip.formatter({ seriesName: "Put OTM IV", value: 16, name: 23900 })).toBe(
+      "Strike: 23900<br/>Put OTM IV: 16.0%",
+    );
+  });
 });

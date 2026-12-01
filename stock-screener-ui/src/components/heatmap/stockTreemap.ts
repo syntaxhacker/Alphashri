@@ -1,13 +1,6 @@
 import { typeSize } from "@/ui";
 import type { HeatmapStock } from "../../api/heatmap";
-import {
-  TOOLTIP_DARK_BG,
-  TOOLTIP_LIGHT_BG,
-  TOOLTIP_DARK_BORDER,
-  TOOLTIP_LIGHT_BORDER,
-  TOOLTIP_DARK_TEXT,
-  TOOLTIP_LIGHT_TEXT,
-} from "../../config/colors";
+import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
 import {
   METRICS,
   formatMarketCap,
@@ -178,14 +171,16 @@ export function buildStockTreemapOption(
   // two callers leave the flag off and get byte-identical output.
   if (style.sortTilesByValueDesc) data.sort((a, b) => b.value - a.value);
 
-  const tooltipBg = isDark ? TOOLTIP_DARK_BG : TOOLTIP_LIGHT_BG;
-  const tooltipBorder = isDark ? TOOLTIP_DARK_BORDER : TOOLTIP_LIGHT_BORDER;
-  const tooltipText = isDark ? TOOLTIP_DARK_TEXT : TOOLTIP_LIGHT_TEXT;
+  // The canvas stays dark in both app themes; only the tile borders follow `isDark`.
+  const tooltipBg = TOOLTIP_BG;
+  const tooltipBorder = TOOLTIP_BORDER;
+  const tooltipText = TOOLTIP_TEXT;
   const borderColor = isDark ? style.borderDark : style.borderLight;
 
   return {
     tooltip: {
       trigger: "item" as const,
+      confine: true,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText },
@@ -193,30 +188,30 @@ export function buildStockTreemapOption(
         const d = params.data;
         if (!d) return "";
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px;color:${tooltipText}">${d.name}</div>`,
-          `<div style="color:${tooltipText};font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${d.name}</div>`,
+          `<div style="font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`,
           `<div style="margin-top:8px">`,
-          `  <div style="color:${tooltipText}">${d.metricLabel}: <b>${d.metricValue}</b></div>`,
+          `  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`,
         ];
         if (sizeByMetric) {
           lines.push(
-            `  <div style="color:${tooltipText}">Tile size: <b>|${activeMetric.label}|</b></div>`,
+            `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
           );
         }
         if (d.pe != null && Number(d.pe) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">P/E: <b>${d.pe}</b></div>`);
+          lines.push(`  <div>P/E: <b>${d.pe}</b></div>`);
         }
         if (d.mcap != null && Number(d.mcap) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">MCap: <b>${formatMarketCap(Number(d.mcap))}</b></div>`);
+          lines.push(`  <div>MCap: <b>${formatMarketCap(Number(d.mcap))}</b></div>`);
         }
         if (d.gap52 != null && d.gap52 !== "") {
-          lines.push(`  <div style="color:${tooltipText}">52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
+          lines.push(`  <div>52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
         }
         if (d.score != null && d.score !== "") {
-          lines.push(`  <div style="color:${tooltipText}">Score: <b>${d.score}</b></div>`);
+          lines.push(`  <div>Score: <b>${d.score}</b></div>`);
         }
         if (d.price != null && Number.isFinite(Number(d.price)) && Number(d.price) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">Price: <b>₹${Number(d.price).toFixed(2)}</b></div>`);
+          lines.push(`  <div>Price: <b>₹${Number(d.price).toFixed(2)}</b></div>`);
         }
         if (d.change != null && d.change !== "" && Number.isFinite(Number(d.change))) {
           const ch = Number(d.change);
@@ -226,7 +221,7 @@ export function buildStockTreemapOption(
           );
         }
         if (d.sector) {
-          lines.push(`  <div style="color:${tooltipText}">Sector: ${d.sector}</div>`);
+          lines.push(`  <div>Sector: ${d.sector}</div>`);
         }
         lines.push(`</div>`);
         return lines.join("\n");

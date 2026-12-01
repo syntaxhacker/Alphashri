@@ -13,12 +13,9 @@ import {
   getSignedMetricColor,
 } from "../../components/heatmap/stockTreemap";
 import {
-  TOOLTIP_DARK_BG,
-  TOOLTIP_LIGHT_BG,
-  TOOLTIP_DARK_BORDER,
-  TOOLTIP_LIGHT_BORDER,
-  TOOLTIP_DARK_TEXT,
-  TOOLTIP_LIGHT_TEXT,
+  TOOLTIP_BG,
+  TOOLTIP_BORDER,
+  TOOLTIP_TEXT,
   TRADING_GREEN,
   TRADING_RED,
   CREAM,
@@ -202,13 +199,15 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
     };
   });
 
-  const tooltipBg = isDark ? TOOLTIP_DARK_BG : TOOLTIP_LIGHT_BG;
-  const tooltipBorder = isDark ? TOOLTIP_DARK_BORDER : TOOLTIP_LIGHT_BORDER;
-  const tooltipText = isDark ? TOOLTIP_DARK_TEXT : TOOLTIP_LIGHT_TEXT;
+  // The canvas stays dark in both app themes; only the tile borders follow `isDark`.
+  const tooltipBg = TOOLTIP_BG;
+  const tooltipBorder = TOOLTIP_BORDER;
+  const tooltipText = TOOLTIP_TEXT;
 
   return {
     tooltip: {
       trigger: "item" as const,
+      confine: true,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText },
@@ -216,20 +215,20 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
         const d = params.data;
         if (!d) return "";
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px;color:${tooltipText}">${d.name}</div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${d.name}</div>`,
           `<div style="margin-top:6px">`,
-          `  <div style="color:${tooltipText}">Avg Change: <b>${formatPercentage(Number(d.avg_change))}</b></div>`,
-          `  <div style="color:${tooltipText}">Stocks: <b>${d.stock_count}</b></div>`,
-          `  <div style="color:${tooltipText}">Advances: <b style="color:${TRADING_GREEN}">${d.advances}</b> / Declines: <b style="color:${TRADING_RED}">${d.declines}</b></div>`,
+          `  <div>Avg Change: <b>${formatPercentage(Number(d.avg_change))}</b></div>`,
+          `  <div>Stocks: <b>${d.stock_count}</b></div>`,
+          `  <div>Advances: <b style="color:${TRADING_GREEN}">${d.advances}</b> / Declines: <b style="color:${TRADING_RED}">${d.declines}</b></div>`,
         ];
         if (d.avg_rsi != null && Number(d.avg_rsi) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">Avg RSI: <b>${Number(d.avg_rsi).toFixed(1)}</b></div>`);
+          lines.push(`  <div>Avg RSI: <b>${Number(d.avg_rsi).toFixed(1)}</b></div>`);
         }
         if (d.avg_adx != null && Number(d.avg_adx) > 0) {
-          lines.push(`  <div style="color:${tooltipText}">Avg ADX: <b>${Number(d.avg_adx).toFixed(1)}</b></div>`);
+          lines.push(`  <div>Avg ADX: <b>${Number(d.avg_adx).toFixed(1)}</b></div>`);
         }
         if (d.top_movers) {
-          lines.push(`  <div style="color:${tooltipText};margin-top:4px;font-size:${typeSize("micro")}px;opacity:0.8">Top: ${d.top_movers}</div>`);
+          lines.push(`  <div style="margin-top:4px;font-size:${typeSize("micro")}px;opacity:0.8">Top: ${d.top_movers}</div>`);
         }
         lines.push(`</div>`);
         return lines.join("\n");
