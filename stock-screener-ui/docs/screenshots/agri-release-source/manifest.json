@@ -1,7 +1,7 @@
 {
   "feature": "agri-release-source",
   "route": "/agri?source=release:data-2026-11",
-  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -83,5 +83,5 @@
       "covers": "Honest ok:true empty payload (data_source empty, zero series/quotes) with chart and table empty-state copy."
     }
   ],
-  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }
