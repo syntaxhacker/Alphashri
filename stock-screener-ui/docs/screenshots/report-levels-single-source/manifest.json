@@ -1,7 +1,7 @@
 {
   "feature": "report-levels-single-source",
   "route": "/report/index",
-  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -21,5 +21,5 @@
     }
   ],
   "known_pre_existing": "The WINDOWS SESSION premium-flow figure still uses delta notional; this is a separate known defect the user asked to defer.",
-  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

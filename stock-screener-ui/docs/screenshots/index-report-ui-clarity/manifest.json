@@ -1,7 +1,7 @@
 {
   "feature": "index-report-ui-clarity",
   "route": "/report/index",
-  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -88,5 +88,5 @@
     "loading and error are deliberately mocked with Playwright route handlers; no live server state can produce them on demand. snapshot-empty is not mocked: it is the application's own no-payload selection state with a single explicit reason line.",
     "All 14 PNGs are viewport-sized captures (1600x1000 and 390x844) and were read back after writing to confirm complete 09:15 / 10:00 labels at 1600 and 09:30 / 10:00 at 390."
   ],
-  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

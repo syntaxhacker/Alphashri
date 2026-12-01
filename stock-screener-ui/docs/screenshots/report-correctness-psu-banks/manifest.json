@@ -1,7 +1,7 @@
 {
   "feature": "report-correctness-psu-banks",
   "route": "/report/index + /sector?kind=theme&period=1M&group=theme:psu-banks#rotation",
-  "head": "8813da7fe6a5a2d69fe4c2574d37d1a5efca2d80",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -12,7 +12,7 @@
     "fair-expiry-day-1600.png": "4d8deb5fadbdc755fac2c0ce60e34176d31710cd8829a9fc4b0bfc94ba26142f",
     "fair-expiry-day-390.png": "85c2fa140ea1f8e3fe3d922e33a8412bb6f0e07f8068e73f138974f363cd7f14",
     "psu-detail-1600.png": "c3726eb7a87064a71df3cfafb59a6f45e17fd919984fb9d53936bda4922884a8",
-    "psu-detail-390.png": "bcb696dd13aeefe921535655079553d4aab49ce30c1038efab92e2b55b2f1960",
+    "psu-detail-390.png": "165e3a9a787a5e7e30ae97712c8bcebd34e2f8cc2853e739544cf7e5482cc0e9",
     "psu-members-1600.png": "f2550d0ca73ea14abe9b7ca7ec8f61c09371ebec35c7af2e87b7a18455a529ec",
     "psu-members-390.png": "7e29a6013ad8d41a041ffdeacc11daf3b31ae739c1ee62f27e797e56f9c79c02"
   },

@@ -1,7 +1,7 @@
 {
   "feature": "storybook-visual-remediation",
   "route": "/?path=/story/design-system-overview--overview",
-  "head": "0b567fb8d2344bda8601d34e63fc641e62afcaab",
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
   "viewports": [
     1600,
     390
@@ -88,5 +88,5 @@
   },
   "captureSpec": "tests/e2e/storybook-visual-remediation-evidence.spec.ts",
   "determinism": "Each state is captured twice with motion frozen, reduced motion emulated, pointer parked off-viewport and focus cleared; expect.poll requires two consecutive byte-identical PNG buffers before the file is written.",
-  "head_advanced_for": "resolved merge; non-visual src/api normalization; pixels unchanged"
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

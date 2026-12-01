@@ -1,8 +1,11 @@
 {
   "feature": "theme-board-quotes",
   "route": "/screener?view=vis",
-  "head": "4c1b6e560c70ce3d3352995b95bd553edd915929",
-  "viewports": [1600, 390],
+  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
+  "viewports": [
+    1600,
+    390
+  ],
   "sha256": {
     "theme-board-board-list-1600.png": "94900ab8697fc0cdec254820927728d310721dccc355d8791d32d89e43faf187",
     "theme-board-board-list-390.png": "0b60284e7874a05326afd8b130d962edec14d55dfedb3840c1dcc12636a4e5cf",
@@ -37,5 +40,6 @@
       "covers": "Drones & Space when the quote fallback returns nothing: three quote-bearing member tiles render with the honest `no quote: IDEAFORGE, ASTRAMICRO, PARAS` line and no clipped labels at 390."
     }
   ],
-  "note": "Independent verifier regrade: A+ — SHIP: YES on all six states (board-list, drones-resolved, drones-fallback-empty at 1600×1000 and 390×844), regraded from the final verifier frames. The full-market quote fallback resolves Drones & Space members with a single `symbols=IDEAFORGE,ASTRAMICRO,PARAS` request, so all six member tiles render with no `no quote:` line; the honest `no quote:` line appears only in drones-fallback-empty, when that one fallback request returns nothing. Canvas theme / light-mode work is not part of this feature lane's scope."
+  "note": "Independent verifier regrade: A+ \u2014 SHIP: YES on all six states (board-list, drones-resolved, drones-fallback-empty at 1600\u00d71000 and 390\u00d7844), regraded from the final verifier frames. The full-market quote fallback resolves Drones & Space members with a single `symbols=IDEAFORGE,ASTRAMICRO,PARAS` request, so all six member tiles render with no `no quote:` line; the honest `no quote:` line appears only in drones-fallback-empty, when that one fallback request returns nothing. Canvas theme / light-mode work is not part of this feature lane's scope.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }
