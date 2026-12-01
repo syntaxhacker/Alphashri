@@ -111,6 +111,21 @@ export const VIS_OPTIONS = [
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
+/** Which row snapshot a renderer reads: the selected universe or the whole market. */
+export type VisDataScope = "universe" | "overall";
+
+/**
+ * Keys come from VIS_OPTIONS so a new vis cannot silently omit a scope. Only
+ * Themes reads past the selected universe: its curated members include tickers
+ * outside Nifty 500, so it needs the all-equity snapshot to quote every member.
+ */
+export const VIS_DATA_SCOPE: Record<VisMode, VisDataScope> = Object.fromEntries(
+  VIS_OPTIONS.map((option): [VisMode, VisDataScope] => [
+    option.value,
+    option.value === "themes" ? "overall" : "universe",
+  ]),
+) as Record<VisMode, VisDataScope>;
+
 const VIS_IDS: ReadonlySet<string> = new Set(VIS_OPTIONS.map((o) => o.value));
 export const DEFAULT_VIS_MODE: VisMode = VIS_OPTIONS[0]!.value;
 
@@ -127,11 +142,12 @@ export interface VisRenderProps {
   /** Filtered rows: the heatmap and sector treemap tile only what is in view. */
   rows: MarketRow[];
   /**
-   * Unfiltered snapshot. Renderers that need a universe-wide join (the Themes
-   * detail resolves its constituents here) use `allRows` instead of `rows`, so
-   * a rail filter cannot turn a quoted member into "no quote".
+   * All-equity snapshot, supplied only when `VIS_DATA_SCOPE[mode] === "overall"`.
+   * Themes is the only such renderer: its curated members include tickers
+   * outside Nifty 500, so joining against filtered `rows` would turn a quoted
+   * member into "no quote".
    */
-  allRows?: MarketRow[];
+  overallRows?: MarketRow[];
   onSymbolClick?: (symbol: string) => void;
   currency?: CurrencyCode;
   sizeBy?: MarketSizeMetric;

@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
   MarketMapView,
+  VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   type VisMode,
@@ -599,6 +600,33 @@ describe("visualization registry", () => {
       expect(VIS_RENDERERS[mode], `${mode} has no renderer`).toBeTypeOf("function");
     }
     expect(VIS_RENDERERS.flow, "flow has no renderer").toBeTypeOf("function");
+  });
+
+  test("every registered viz has an explicit data scope", () => {
+    expect(Object.keys(VIS_DATA_SCOPE).sort()).toEqual(VIS_OPTIONS.map((o) => o.value).sort());
+    for (const option of VIS_OPTIONS) {
+      expect(
+        Object.prototype.hasOwnProperty.call(VIS_DATA_SCOPE, option.value),
+        `${option.value} has no explicit data scope`,
+      ).toBe(true);
+      expect(["universe", "overall"]).toContain(VIS_DATA_SCOPE[option.value]);
+    }
+  });
+
+  test("only Themes reads the all-equity snapshot", () => {
+    expect(VIS_DATA_SCOPE.themes).toBe("overall");
+    for (const option of VIS_OPTIONS) {
+      expect(VIS_DATA_SCOPE[option.value], `${option.value} uses the wrong data scope`).toBe(
+        option.value === "themes" ? "overall" : "universe",
+      );
+    }
+    expect(VIS_OPTIONS.filter((o) => VIS_DATA_SCOPE[o.value] === "overall").map((o) => o.value)).toEqual([
+      "themes",
+    ]);
+  });
+
+  test("scope and renderer registries cover exactly the same modes", () => {
+    expect(Object.keys(VIS_DATA_SCOPE).sort()).toEqual(Object.keys(VIS_RENDERERS).sort());
   });
 
   test("the default viz renders the heatmap implementation", async () => {
