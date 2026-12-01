@@ -1,7 +1,7 @@
 {
   "feature": "patterns-dense",
   "route": "/patterns",
-  "head": "18f76843",
+  "head": "50ab9c75a4683c115949f335b871c4107f33e4a5",
   "viewports": [1600, 390],
   "sha256": {
     "patterns-dense-matrix-1600.png": "98d15e2a02b1a4ca9e459547c8989dab5c65251a88d7d95ef97c9b856901226d",

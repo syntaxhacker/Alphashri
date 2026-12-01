@@ -1,7 +1,7 @@
 {
   "feature": "report-levels-single-source",
   "route": "/report/index",
-  "head": "2fa31125da0fcc8f82097fab5e6a2cb6f0d9d759",
+  "head": "50ab9c75a4683c115949f335b871c4107f33e4a5",
   "viewports": [1600, 390],
   "sha256": {
     "report-levels-chart-1600.png": "d394bf166dc632a1c6691e09d844115a6b5295b4c7a59d03cd31772a6ea6b15f",
