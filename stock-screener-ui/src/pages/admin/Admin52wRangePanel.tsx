@@ -231,8 +231,8 @@ export function Admin52wRangePanel() {
           </Stack>
         </CompactPanel>
 
-        <ToolbarRow gap={4} justify="space-between" wrap={false} data-testid="admin-52w-toolbar">
-          <ToolbarRow gap={4} wrap={false}>
+        <ToolbarRow gap={4} justify="space-between" wrap data-testid="admin-52w-toolbar">
+          <ToolbarRow gap={4} wrap>
             <Show when={vm().running} fallback={
               <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={startBatch} loading={starting()} data-testid="admin-52w-run">
                 Run batch
@@ -261,7 +261,7 @@ export function Admin52wRangePanel() {
               </Button>
             </Show>
           </ToolbarRow>
-          <ToolbarRow gap={4} wrap={false}>
+          <ToolbarRow gap={4} wrap>
             <Checkbox
               label="Full refresh (~2466 EQ symbols, no skip-existing)"
               checked={fullRefresh()}
