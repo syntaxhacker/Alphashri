@@ -81,6 +81,16 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
         return None
 
 
+def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
+    """Read the synced 52W high/low for the chart overlay.
+
+    A tiny read of ``stock_52w_range``; no candles and no detector run. The
+    chart can draw the reference lines even while the LevelBook snapshot is
+    empty.
+    """
+    return _load_week52(symbol)
+
+
 def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
     if timeframe in _INTRADAY_TIMEFRAMES:
         return {"basis": "session"}

@@ -7,7 +7,7 @@ import type {
   Trendline,
 } from "@/types/chartPatterns";
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
-import { NEGATIVE, POSITIVE } from "@/ui/palette";
+import { NEGATIVE, POSITIVE, WARNING } from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { createAxisIndex } from "./axisIndex";
@@ -117,6 +117,8 @@ export interface BuildPatternTVDataInput {
   indicators?: ChartIndicators | null;
   /** Server-computed support/resistance bands (view-only overlay). */
   srZones?: SRZone[];
+  /** Synced 52W high/low reference lines (orange, optional). */
+  week52?: { high?: number | null; low?: number | null } | null;
   /** Chart timeframe used to reject an indicator bundle built for another TF. */
   timeframe?: string;
   /**
@@ -187,6 +189,7 @@ export function buildPatternTVData({
   historyHits = [],
   indicators,
   srZones,
+  week52,
   timeframe,
   timeZone,
 }: BuildPatternTVDataInput): BuildPatternTVDataResult {
@@ -236,6 +239,29 @@ export function buildPatternTVData({
   }));
 
   const levels: TVLevel[] = [];
+  // 52W highs/lows come from the synced range table, so they are reference
+  // lines rather than pattern geometry. Orange keeps them distinct from the
+  // pattern trendlines and the S/R bands.
+  const week52High = Number(week52?.high);
+  const week52Low = Number(week52?.low);
+  if (Number.isFinite(week52High) && week52High > 0) {
+    levels.push({
+      price: week52High,
+      color: WARNING,
+      title: "52W High",
+      lineStyle: "dashed",
+      width: 1,
+    });
+  }
+  if (Number.isFinite(week52Low) && week52Low > 0) {
+    levels.push({
+      price: week52Low,
+      color: WARNING,
+      title: "52W Low",
+      lineStyle: "dashed",
+      width: 1,
+    });
+  }
 
   const selectedId = hit?.pattern_id;
   const selectedStart = hit?.start_date ?? null;

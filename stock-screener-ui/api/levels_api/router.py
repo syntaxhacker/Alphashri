@@ -13,11 +13,30 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from api.utils import _sanitize_for_json
-from .service import build_levels_payload
+from .service import build_levels_payload, load_week52_range
 
 ROUTER_PREFIX = "/api/levels"
 
 router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
+
+
+@router.get(
+    "/{symbol}/week52",
+    summary="Synced 52-week high/low for a symbol",
+    description=(
+        "Small read of the synced 52W range table for chart reference lines. "
+        "Returns 404 when the symbol has no synced 52W row; it never fetches "
+        "candles and never runs the LevelBook detectors."
+    ),
+)
+def week52_for_symbol(symbol: str):
+    symbol = (symbol or "").strip().upper()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="symbol required")
+    payload = load_week52_range(symbol)
+    if payload is None:
+        raise HTTPException(status_code=404, detail=f"no synced 52W range for '{symbol}'")
+    return _sanitize_for_json({"symbol": symbol, **payload})
 
 
 @router.get(

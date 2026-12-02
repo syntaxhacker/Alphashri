@@ -123,6 +123,33 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
     assert "trendline" in payload["sources"]
 
 
+def test_week52_overlay_returns_the_synced_range(monkeypatch):
+    monkeypatch.setattr(
+        "api.levels_api.service._load_week52",
+        lambda symbol: {
+            "high": 120.0,
+            "low": 80.0,
+            "close": 110.0,
+            "days_ago": 4,
+        },
+    )
+    response = _client().get(f"{ROUTER_PREFIX}/{SYMBOL}/week52")
+    assert response.status_code == 200
+    assert response.json() == {
+        "symbol": SYMBOL,
+        "high": 120.0,
+        "low": 80.0,
+        "close": 110.0,
+        "days_ago": 4,
+    }
+
+
+def test_week52_overlay_is_404_without_a_synced_row():
+    response = _client().get(f"{ROUTER_PREFIX}/MISSING/week52")
+    assert response.status_code == 404
+    assert "no synced 52W range" in response.json()["detail"]
+
+
 def _build_52w_stock_data():
     """One canonical screener row with every 52W column populated."""
     return screener_scan._build_stock_data(

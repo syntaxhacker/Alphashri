@@ -77,6 +77,39 @@ describe("buildPatternTVData", () => {
     expect(out.levels).toEqual([]);
   });
 
+  it("draws available 52W high/low as orange reference lines", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: makeHit(),
+      week52: { high: 120, low: 80 },
+    });
+    expect(out.levels).toEqual([
+      {
+        price: 120,
+        color: WARNING,
+        title: "52W High",
+        lineStyle: "dashed",
+        width: 1,
+      },
+      {
+        price: 80,
+        color: WARNING,
+        title: "52W Low",
+        lineStyle: "dashed",
+        width: 1,
+      },
+    ]);
+  });
+
+  it("omits 52W lines when the synced range has no usable price", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      week52: { high: null, low: 0 },
+    });
+    expect(out.levels).toEqual([]);
+  });
+
   it("draws the selected pattern solid and siblings dashed", () => {
     const out = buildPatternTVData({
       candles: CANDLES,

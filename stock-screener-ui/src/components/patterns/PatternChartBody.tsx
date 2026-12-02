@@ -173,6 +173,8 @@ export interface PatternChartBodyProps {
   indicators?: ChartIndicators | null;
   /** Historical reaction zones from the symbol-chart payload. */
   srZones?: SRZone[];
+  /** Synced 52W high/low; drawn as orange reference lines when available. */
+  week52?: { high?: number | null; low?: number | null } | null;
   asOf?: string | null;
   loading?: boolean;
   /** Chart endpoint failure code, shown under the empty state. */
@@ -487,6 +489,7 @@ function FullscreenTV(props: {
   timeframe?: string | null;
   indicators?: ChartIndicators | null;
   srZones?: SRZone[];
+  week52?: { high?: number | null; low?: number | null } | null;
 }) {
   // Built exactly once per (candles, hit, overlays, indicators) change; the
   // legend and the chart receive the same object so timezone/session parsing
@@ -499,6 +502,7 @@ function FullscreenTV(props: {
       historyHits: props.historyHits,
       indicators: props.indicators,
       srZones: props.srZones,
+      week52: props.week52,
       timeframe: props.timeframe ?? undefined,
       timeZone: props.timeZone,
     }),
@@ -836,6 +840,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             timeframe={props.timeframe}
             indicators={props.indicators}
             srZones={props.srZones}
+            week52={props.week52}
           />
         </Box>
 

@@ -210,6 +210,18 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
+  test("synced 52W high/low appear in the chart legend", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        week52={{ high: 120, low: 80 }}
+      />
+    ));
+    expect(screen.getByText("52W High")).toBeInTheDocument();
+    expect(screen.getByText("52W Low")).toBeInTheDocument();
+  });
+
   test("with a hit: chart keeps the 80/20 split and the side column renders", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const column = screen.getByTestId("patterns-chart-column");

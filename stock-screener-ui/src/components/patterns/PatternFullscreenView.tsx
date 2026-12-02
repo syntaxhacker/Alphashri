@@ -49,6 +49,8 @@ export interface PatternFullscreenViewProps {
   indicators?: ChartIndicators | null;
   /** Historical reaction zones from the chart payload. */
   srZones?: SRZone[];
+  /** Synced 52W high/low reference lines. */
+  week52?: { high?: number | null; low?: number | null } | null;
   timeframe?: string | null;
   /** Timeframe ladder for the selector (falls back to the contract ladder). */
   timeframes?: TFSpec[];
@@ -104,6 +106,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       timeframe={props.timeframe ?? null}
       indicators={props.indicators ?? null}
       srZones={props.srZones ?? []}
+      week52={props.week52}
       asOf={props.asOf ?? null}
       docked={props.docked ?? false}
       fill={props.docked ?? false}
