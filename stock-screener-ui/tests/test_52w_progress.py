@@ -170,13 +170,14 @@ class TestGithubSummary:
 def test_redis_disabled_before_worker_pool(monkeypatch, tmp_path, flag):
     class FakeUpstoxAPI:
         def __init__(self, *args, **kwargs):
-            pass
+            self.auth_handler = SimpleNamespace(access_token=None)
 
     stub = ModuleType("upstox_trader.config_and_utils.upstox_api")
     stub.UpstoxAPI = FakeUpstoxAPI
     monkeypatch.setitem(sys.modules, "upstox_trader.config_and_utils.upstox_api", stub)
     monkeypatch.setattr(batch.config, "UPSTOX_API_KEY", "test-key")
     monkeypatch.setattr(batch.config, "UPSTOX_API_SECRET", "test-secret")
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-token")
     monkeypatch.setattr(batch, "load_symbols", lambda *a, **k: ["AAA"])
     monkeypatch.setenv("REDIS_DISABLED", "")
     seen = {}

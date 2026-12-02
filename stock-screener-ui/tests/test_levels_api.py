@@ -34,7 +34,7 @@ _REQUIRED_LEVEL_KEYS = {
     "id", "symbol", "timeframe", "as_of", "kind", "source", "geometry",
     "side", "strength", "touches", "price", "bottom", "top",
     "start_price", "end_price", "start_as_of", "end_as_of",
-    "evidence", "detector_version", "schema_version",
+    "evidence", "detector_version", "schema_version", "level_key", "touch",
 }
 # The existing 52W columns the screener emits. The additive endpoint must not
 # redefine them and must not be needed to produce them.
@@ -61,7 +61,12 @@ def _client():
 
 
 @pytest.fixture(autouse=True)
-def _patch_candles():
+def _patch_candles(monkeypatch):
+    # The live path reads the 52W table too; keep this contract test isolated
+    # from whatever the developer's local database happens to contain.
+    monkeypatch.setattr(
+        "api.levels_api.service._load_week52", lambda symbol: None
+    )
     with patch(
         "chart_patterns.candles.fetch_for_timeframe",
         return_value=_synthetic_frame(),
@@ -80,7 +85,9 @@ def existing_column_identity():
 
 
 def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
-    response = _client().get(f"{ROUTER_PREFIX}/{SYMBOL}?timeframe={TIMEFRAME}")
+    response = _client().get(
+        f"{ROUTER_PREFIX}/{SYMBOL}?timeframe={TIMEFRAME}&source=live"
+    )
     assert response.status_code == 200
     payload = response.json()
 
@@ -99,7 +106,9 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
     assert isinstance(payload["levels"], list) and len(payload["levels"]) > 0
     for level in payload["levels"]:
         assert _REQUIRED_LEVEL_KEYS.issubset(level)
-        assert level["source"] in ("price_action", "trendline")
+        assert level["source"] in (
+            "price_action", "pivot", "session", "vwap", "week52", "trendline",
+        )
         assert level["geometry"] in ("horizontal", "zone", "segment")
         assert level["side"] in ("below", "above", "inside", None)
         assert level["evidence"] is not None

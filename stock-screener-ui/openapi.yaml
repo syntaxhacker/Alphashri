@@ -8202,7 +8202,7 @@ paths:
       - symbols
   /api/levels/{symbol}:
     get:
-      description: 'Additive read of the LevelBook for a symbol: returns the fused support/resistance zones and confirmed trendline segments plus the current spot. The endpoint only wraps the existing ``market_levels.build_level_book`` service and never mutates or replaces the 52W screener columns, the original chart S/R, or any other consumer output.'
+      description: 'Additive read of the LevelBook for a symbol: fused S/R zones, pivots, 52W high/low, previous-session levels, VWAP and trendlines plus the current spot. By default the daily precomputed book is served; ``source=live`` forces a candle fetch and detector run, and ``source=snapshot`` returns 404 when no stored book exists. The endpoint never mutates or replaces the 52W screener columns, the original chart S/R, or any other consumer output.'
       operationId: levels_for_symbol_api_levels__symbol__get
       parameters:
       - in: path
@@ -8231,6 +8231,16 @@ paths:
           - type: 'null'
           description: Limit the candle window passed to the detectors.
           title: Lookback Bars
+      - description: auto uses the daily precomputed book and falls back live; live forces a fetch.
+        in: query
+        name: source
+        required: false
+        schema:
+          default: auto
+          description: auto uses the daily precomputed book and falls back live; live forces a fetch.
+          pattern: ^(auto|snapshot|live)$
+          title: Source
+          type: string
       responses:
         '200':
           content:
@@ -8243,7 +8253,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-      summary: Fused LevelBook S/R + trendline for a symbol
+      summary: Fused LevelBook levels for a symbol
       tags:
       - levels
   /api/market-ticker:

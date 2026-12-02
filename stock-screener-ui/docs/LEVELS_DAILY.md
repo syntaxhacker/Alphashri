@@ -1,0 +1,87 @@
+# Daily all-NSE LevelBook snapshot
+
+The LevelBook contract is now produced once per weekday for every NSE EQ
+symbol from the **same** daily bars the 52W EOD job already fetches. There is
+no second Upstox pass and no duplicate S/R, pivot, 52W or VWAP math.
+
+## Pipeline
+
+```text
+refresh-52w.yml (weekdays 19:00 / 21:00 IST)
+  fetch 400 daily bars per NSE EQ symbol
+  ├─ 52w/YYYY-MM-DD.json.gz
+  └─ levels/YYYY-MM-DD.jsonl.gz   (one LevelBook per symbol)
+        + manifests/levels-YYYY-MM-DD.json
+                    │
+        release-sync watcher (or scripts/import_levels_asset.py --latest)
+                    ▼
+        stock_level_book (latest snapshot per symbol/timeframe)
+                    │
+        GET /api/levels/{symbol}?source=auto
+```
+
+The asset manifest carries `kind: "levels"`, `as_of`, `symbols`, `sha256` and
+`schema_version`. The workflow validates every line, refuses an empty/partial
+book, and uploads the asset alongside the 52W pair. The import verifies the
+manifest hash before writing.
+
+## Detector lanes
+
+| Source | What it adds | Input |
+|---|---|---|
+| `price_action` | Existing S/R zones + touch metadata | daily bars |
+| `pivot` | Classic pivots from the completed session HLC | daily bars |
+| `week52` | 52W high/low, day age, touch count/recency | existing 52W range entry + bars |
+| `session` | PDH / PDL / PDC | completed session HLC |
+| `vwap` | Session VWAP on intraday frames; 20-day daily typical-price VWAP on daily bars (explicitly labelled) | bars |
+| `trendline` | Existing trendline segments | daily bars |
+
+New lanes are opt-in through detector inputs (`week52`, `session_hlc`,
+`vwap_config`), so existing `build_level_book` callers keep their old payloads.
+Options lanes (`gex`, `walls`) remain available for F&O underlyings but are not
+part of the all-NSE equity batch.
+
+## Touch metadata
+
+Every serialized level carries `touch`:
+
+```json
+{"count": 3, "first_as_of": "...", "last_as_of": "...", "bars_since": 2}
+```
+
+The chart S/R lane uses its own touch history; 52W/session use a shared
+ATR-agnostic 0.2% price/zone scan over the fetched window. `level_key` is the
+cross-snapshot identity (it deliberately excludes `as_of`), while `id` remains
+the snapshot-scoped id.
+
+## API
+
+`GET /api/levels/{symbol}?timeframe=1D&source=auto`
+
+- `auto` (default): stored snapshot, live fallback when no row exists.
+- `snapshot`: stored snapshot only; `404` when absent.
+- `live`: candle fetch + detector run (the pre-existing behaviour).
+
+The response includes `snapshot: {as_of, computed_at, source, source_hash}` for
+stored rows.
+
+## Operations
+
+- Run the 52W workflow manually with `limit: 20` for a smoke test; it publishes
+  nothing for a partial run.
+- Import a local asset:
+  `.venv/bin/python scripts/import_levels_asset.py --path levels-YYYY-MM-DD.jsonl.gz --manifest levels-YYYY-MM-DD.json`
+- The watcher checks the newest published Levels asset on its normal 15-minute
+  poll; it only applies a newer `as_of`.
+- `stock_level_book` is a latest-snapshot table. Daily history is not retained
+  yet; add a dated history table only when a consumer needs it.
+
+## Known boundaries
+
+- Daily VWAP is a daily typical-price anchored value, not the chart's intraday
+  session line. True session VWAP is available on intraday frames (and can be
+  added to the EOD batch from Upstox `atp` later).
+- Weekly/monthly frames do not get session/pivot/VWAP lanes by default.
+- A 52W touch count is limited to the fetched daily window; the table's
+  historical touch rows are not merged into this first snapshot.
+- The UI panel that groups these levels is still a separate consumer.

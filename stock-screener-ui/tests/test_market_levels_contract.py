@@ -28,11 +28,14 @@ from market_levels.models import (
     SESSION,
     SUPPORT,
     TRENDLINE,
+    VWAP,
     WALL,
+    WEEK52,
     DetectorSpec,
     Level,
     LevelBook,
     level_id,
+    stable_level_key,
 )
 
 LEVEL_FIELDS = (
@@ -108,13 +111,16 @@ def test_constants_and_field_order():
         "max_pain",
         "trendline",
     )
-    assert (PRICE_ACTION, GEX, OI, SESSION) == (
+    assert (PRICE_ACTION, GEX, OI, SESSION, WEEK52, VWAP) == (
         "price_action",
         "gex",
         "oi",
         "session",
+        "week52",
+        "vwap",
     )
     assert PIVOT == "pivot" and TRENDLINE == "trendline"
+    assert callable(stable_level_key)
     assert tuple(Level.__dataclass_fields__) == LEVEL_FIELDS
     assert tuple(DetectorSpec.__dataclass_fields__) == (
         "id",
