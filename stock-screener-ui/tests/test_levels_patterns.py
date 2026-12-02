@@ -54,6 +54,8 @@ def test_pattern_matrix_returns_six_timeframes_and_latest_job(session_factory):
             [
                 _job("old-15m", "15m", datetime(2026, 11, 28, 15, 30)),
                 _job("new-15m", "15m", datetime(2026, 12, 1, 15, 30)),
+                # A newer no-hit scan must not erase the last known hit.
+                _job("empty-15m", "15m", datetime(2026, 12, 2, 15, 30)),
                 _job("day", "1D", datetime(2026, 12, 1, 15, 30)),
             ]
         )

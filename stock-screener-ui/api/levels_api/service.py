@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
+from sqlalchemy import and_, func
+
 from chart_patterns._ist_date import ist_calendar_date
 from market_levels import build_level_book
 from market_levels.projection import project_book, serialize_level
@@ -109,36 +111,52 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
 
         session = SessionLocal()
         try:
-            # Resolve the latest completed job per timeframe first. A single
-            # joined scan over every historical job for a symbol grows without
-            # bound; seven indexed lookups stay flat as the scan history grows.
-            jobs: dict[str, PatternComputeJob] = {}
-            for timeframe in PATTERN_TIMEFRAMES:
-                job = (
-                    session.query(PatternComputeJob)
-                    .filter(
-                        PatternComputeJob.timeframe == timeframe,
-                        PatternComputeJob.status == "completed",
-                    )
-                    .order_by(PatternComputeJob.finished_at.desc())
-                    .first()
+            # Latest completed job **that produced a hit for this symbol**, per
+            # timeframe. A no-hit scan must not erase the last known pattern;
+            # the returned scanned_at tells the UI how old that evidence is.
+            latest = (
+                session.query(
+                    PatternHit.timeframe.label("timeframe"),
+                    func.max(PatternComputeJob.finished_at).label("finished_at"),
                 )
-                if job is None:
-                    continue
-                jobs[timeframe] = job
-                empty[timeframe]["job_id"] = job.id
-                empty[timeframe]["universe"] = job.universe
-                empty[timeframe]["scanned_at"] = (
-                    job.finished_at.isoformat() if job.finished_at else None
+                .join(PatternComputeJob, PatternHit.job_id == PatternComputeJob.id)
+                .filter(
+                    PatternHit.symbol == symbol.upper(),
+                    PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
+                    PatternComputeJob.status == "completed",
                 )
+                .group_by(PatternHit.timeframe)
+                .subquery()
+            )
+            jobs = (
+                session.query(PatternComputeJob)
+                .join(
+                    latest,
+                    and_(
+                        PatternComputeJob.timeframe == latest.c.timeframe,
+                        PatternComputeJob.finished_at == latest.c.finished_at,
+                    ),
+                )
+                .all()
+            )
             if not jobs:
                 return empty
+            job_ids = {job.id for job in jobs}
+            for job in jobs:
+                bucket = empty.get(job.timeframe)
+                if bucket is None:
+                    continue
+                bucket["job_id"] = job.id
+                bucket["universe"] = job.universe
+                bucket["scanned_at"] = (
+                    job.finished_at.isoformat() if job.finished_at else None
+                )
 
             rows = (
                 session.query(PatternHit)
                 .filter(
                     PatternHit.symbol == symbol.upper(),
-                    PatternHit.job_id.in_([job.id for job in jobs.values()]),
+                    PatternHit.job_id.in_(job_ids),
                 )
                 .order_by(PatternHit.confidence.desc())
                 .all()
