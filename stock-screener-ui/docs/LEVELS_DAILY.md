@@ -107,14 +107,18 @@ stored rows.
 
 ## Measured (2026-12-02, local venv)
 
-- 200-symbol live batch: **71.5s**, **2.8 symbols/s**, 0 level-compute
-  failures, **188KB** gzipped level asset. At the same rate the 2,776-symbol
-  published universe is ~16–17 min; the levels add ~2 min of detection.
+- **2,000-symbol live batch:** **80.1s**, **25.3 symbols/s**, 0 level-compute
+  failures (1 no-data skip), 24 workers / 0.03s delay. At the same rate the
+  2,776-symbol published universe is ~110s; the full 9,941-name instrument
+  list is ~6.6 min. Exact runs and the thread sweep are in
+  [`LEVELBOOK_PERF_LOG.md`](./LEVELBOOK_PERF_LOG.md).
+- The daily workflow uses **24 workers / 0.03s delay**; 32 workers was slower
+  (thread contention) and no 429s were seen on the 2,000-symbol sustained run.
 - 30 random NSE symbols: 0 invariant failures (required pivot/52W/session/VWAP
   lanes, valid geometry/side/touch, no duplicate ids).
-- 12 random snapshot round-trip: 12/12 identical level counts/sources after
-  import + `source=snapshot`.
-- Stored snapshot read: ~0.8ms; pattern matrix read: ~1.3–2.6ms.
+- 25/25 random snapshot round-trip from a 200-book asset; earlier 12/12.
+- Stored snapshot read: ~0.8ms; HTTP endpoint ~7.5ms; pattern matrix read
+  ~1.3–2.5ms; matrix payload max ~1KB.
 - The compute-only batch no longer imports `api` (projection lives in
   `market_levels.projection`); a preflight catches a broken detector stack
   before the full fetch. The 21:00 catch-up exits immediately when both of

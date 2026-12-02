@@ -104,6 +104,8 @@ jobs:
             --summary-json build/52w.summary.json
             --no-db
             --no-redis
+            --workers 24
+            --delay 0.03
             --max-symbols "$LIMIT"
             --allow-empty
           )
