@@ -898,6 +898,16 @@ def fetch_for_timeframe(
     time_variant = _asof_time_variant(as_of_date)
     if time_variant:
         variant = f"{variant}.{time_variant}" if variant else time_variant
+    # A non-default provider gets its own cache namespace; Upstox keeps the
+    # historical key shape. Never let a fallback serve another provider's bars.
+    try:
+        from market_feed import cache_namespace
+
+        source_ns = cache_namespace("india")
+    except Exception:
+        source_ns = ""
+    if source_ns:
+        variant = f"{variant}.{source_ns}" if variant else source_ns
 
     import config
     to_date = as_of_part or datetime.now(config.IST).strftime("%Y-%m-%d")

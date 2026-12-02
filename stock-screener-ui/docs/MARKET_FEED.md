@@ -22,8 +22,10 @@ screener ─────┘
 - `CandleBatch(frame, source, as_of, cached, warnings)` — `frame` is the same
   normalized UTC OHLCV frame the chart/pattern engine already consumes.
 - `CandleSource` — one method: `candles(request) -> CandleBatch`.
-- Errors: `NoDataError`, `AuthError`, `RateLimitError`, `UnsupportedMarket`.
-  A missing market never silently falls back to India.
+- `Quote` / `QuoteSource` — batch quotes with OHLC, `as_of`, and the one-row
+  daily `frame` used by the chart-pattern partial-bar path.
+- Errors: `NoDataError`, `AuthError`, `RateLimitError`, `UnsupportedMarket`,
+  `QuoteUnavailable`. A missing market never silently falls back to India.
 
 `daily_only=True` keeps a `1D` read on the historical daily endpoint. The
 general live-edge `1D` path may splice the 1-minute tape for completed-session
@@ -67,15 +69,17 @@ is a follow-up, not a silent promise.
 | Screener 90-day touch history | `feed_frame("1D", daily_only=True)` | |
 | Screener 52W top-N LTP | `feed_frame("1m")` | |
 | Paper market price helper | `feed_frame("1m")` | |
+| Chart-pattern daily partial bars | `market_feed.quotes(symbols)` | one V3 OHLC batch; `Quote.frame` is appended to the daily series |
 
 ### Deliberately not migrated yet
 
 | Area | Why |
 |---|---|
 | `api/sector.py`, `api/market_history.py` | index/ETF reads address Upstox **instrument keys**, not trading symbols. The contract needs an instrument-key read (or a symbol→key resolver) before this is a real single source; the raw daily endpoint is also intentionally one decade-capped request. |
-| `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. The backtest runner itself still requires `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` in `backtest/utils.py`. |
+| `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. The backtest client itself is already token-only (`backtest/utils.py`). |
 | `api/paper/endpoints.py` replay/history | mixed replay, tape and broker boundaries; it needs its own parity pass rather than a mechanical swap. |
-| `api/market_ticker.py`, `api/market_screen/snapshot.py` quotes | the contract currently covers candles and the LevelBook snapshot; a typed `QuoteSource`/`quotes()` is the next gateway slice. |
+| `api/reports_api/movers.py` quotes | report-specific v2 LTP/change payload; the batch `Quote` contract does not carry those fields yet. |
+| `api/market_ticker.py` | global index/commodity tickers via yfinance; a different market/provider surface. |
 | Recorder/tape, WebSocket ticks, broker orders, options chain | event-sourced or write paths with different semantics; not candle reads. |
 | `scripts/debug_*`, research scripts | not product paths. |
 
@@ -142,6 +146,7 @@ Other live checks with the same token-only environment:
 - options realized-vol cone: `as_of=2026-12-01`, no warnings
 - chart preview: 25 resampled candles, `09:15–15:15` IST, ORB end `10:00`
 - paper price helper: 1,349.1
+- batch quotes: RELIANCE 1,349.1 / TCS 2,522.3, `as_of=2026-12-02`
 
 Raw report: `docs/evidence/live-data-checks-2026-12-02.json`.
 
@@ -165,8 +170,11 @@ register(TradingViewAdapter(), market="india")
 ```
 
 The adapter implements `candles(request)` and returns `CandleBatch` with
-`source`, `as_of` and warnings. Register it only after the parity harness has
-green results for the supported timeframes; never let an unknown market reuse
-another provider. Before enabling a second provider for the same market,
-include `source` in the chart/pattern disk-cache keys so a fallback cannot
-serve the other provider's cached bars.
+`source`, `as_of` and warnings; add `quotes(symbols)` if it can serve them.
+Register it only after the parity harness has green results for the supported
+timeframes; never let an unknown market reuse another provider.
+
+`market_feed.cache_namespace(market)` returns an empty suffix for the built-in
+Upstox source and `src:<name>` for any other adapter. Chart and pattern cache
+keys include that suffix, so a fallback cannot serve the other provider's
+cached bars.

@@ -269,9 +269,18 @@ def get_chart_preview(
     or_minutes: int = Query(45, ge=15, le=240, description="Opening range period in minutes")
 ):
     from cache.redis_client import cache_get, cache_set, make_cache_key
-    from market_feed import frame as feed_frame
+    from market_feed import cache_namespace, frame as feed_frame
 
-    cache_key = make_cache_key("chart", symbol.upper(), tf=tf, days=days, or_minutes=or_minutes)
+    namespace = cache_namespace("india")
+    key_extra = {"source": namespace} if namespace else {}
+    cache_key = make_cache_key(
+        "chart",
+        symbol.upper(),
+        tf=tf,
+        days=days,
+        or_minutes=or_minutes,
+        **key_extra,
+    )
     cached = cache_get(cache_key)
     if cached is not None:
         cached["from_cache"] = True

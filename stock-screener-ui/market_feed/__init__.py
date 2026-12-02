@@ -12,10 +12,22 @@ from .contract import (
     CandleSource,
     MarketFeedError,
     NoDataError,
+    Quote,
+    QuoteSource,
+    QuoteUnavailable,
     RateLimitError,
     UnsupportedMarket,
 )
-from .router import MarketFeed, candles, feed, frame, register
+from .router import (
+    MarketFeed,
+    cache_namespace,
+    candles,
+    feed,
+    frame,
+    quote,
+    quotes,
+    register,
+)
 from .snapshots import load_level_snapshot
 
 __all__ = [
@@ -26,11 +38,17 @@ __all__ = [
     "MarketFeed",
     "MarketFeedError",
     "NoDataError",
+    "Quote",
+    "QuoteSource",
+    "QuoteUnavailable",
     "RateLimitError",
     "UnsupportedMarket",
+    "cache_namespace",
     "candles",
     "feed",
     "frame",
     "load_level_snapshot",
+    "quote",
+    "quotes",
     "register",
 ]

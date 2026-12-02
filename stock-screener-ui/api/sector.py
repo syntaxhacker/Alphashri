@@ -315,15 +315,11 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        frame = pd.DataFrame(candles)
-        if frame.empty or frame.shape[1] < 5:
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
             return None
-        # V3 may append open interest (7th column); keep OHLCV only.
-        frame = frame.iloc[:, :6]
-        names = ["timestamp", "open", "high", "low", "close", "volume"]
-        frame.columns = names[: frame.shape[1]]
-        frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
-        frame = frame.dropna(subset=["timestamp"]).set_index("timestamp").sort_index()
         # Correlation aligns frames by index; normalize to IST date-only so a
         # mixed Upstox/yfinance fallback cannot compare tz-aware to tz-naive.
         index = pd.DatetimeIndex(frame.index)

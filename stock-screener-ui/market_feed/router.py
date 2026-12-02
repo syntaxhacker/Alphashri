@@ -16,6 +16,8 @@ from .contract import (
     CandleRequest,
     CandleSource,
     NoDataError,
+    Quote,
+    QuoteUnavailable,
     UnsupportedMarket,
 )
 
@@ -52,6 +54,32 @@ class MarketFeed:
             return self.candles(request).frame
         except NoDataError:
             return None
+
+    def quotes(self, symbols: list[str], *, market: Optional[str] = None) -> dict[str, Quote]:
+        adapter = self.adapter_for(market)
+        read = getattr(adapter, "quotes", None)
+        if read is None:
+            raise QuoteUnavailable(
+                f"adapter {getattr(adapter, 'name', adapter)!r} does not provide quotes"
+            )
+        cleaned = [str(symbol).upper() for symbol in symbols if str(symbol or "").strip()]
+        return read(cleaned)
+
+    def quote(self, symbol: str, *, market: Optional[str] = None) -> Optional[Quote]:
+        return self.quotes([symbol], market=market).get(str(symbol or "").upper())
+
+    def source_for(self, market: Optional[str] = None) -> str:
+        return str(getattr(self.adapter_for(market), "name", "") or "")
+
+    def cache_namespace(self, market: Optional[str] = None) -> str:
+        """Cache-key suffix for non-default providers.
+
+        The built-in Upstox source keeps the historical key shape; a second
+        adapter gets a distinct namespace so a fallback cannot serve the other
+        provider's cached bars.
+        """
+        source = self.source_for(market)
+        return "" if source in ("", "upstox") else f"src:{source}"
 
     @staticmethod
     def _key(market: Optional[str]) -> str:
@@ -93,6 +121,18 @@ def candles(
             api_client=api_client,
         )
     )
+
+
+def cache_namespace(market: str = "india") -> str:
+    return feed.cache_namespace(market)
+
+
+def quotes(symbols: list[str], *, market: str = "india") -> dict[str, Quote]:
+    return feed.quotes(symbols, market=market)
+
+
+def quote(symbol: str, *, market: str = "india") -> Optional[Quote]:
+    return feed.quote(symbol, market=market)
 
 
 def frame(

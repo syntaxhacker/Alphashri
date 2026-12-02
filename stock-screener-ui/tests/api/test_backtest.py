@@ -14,6 +14,13 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+
+@pytest.fixture(autouse=True)
+def _backtest_analytics_token(monkeypatch):
+    """Backtests use the read-only analytics token, never key/secret."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-analytics-token")
+
+
 # Modules stubbed while this test module resolves backtest strategy classes.
 # Scoped to this module (see _stub_nautilus_trader fixture) so the stub cannot
 # poison other test modules that expect real nautilus.
@@ -869,54 +876,30 @@ class TestBacktestDataFormatting:
 
 
 class TestBacktestRunCredentialCheck:
-    """Test credential validation in POST /api/backtest/run."""
+    """Backtests use the read-only analytics token only."""
 
-    def test_run_returns_503_when_no_api_key_and_no_token(self, client, auth_headers, monkeypatch):
-        """The key/secret gate owns this 503; no OAuth token path is consulted."""
-        import config
-        from unittest.mock import patch as upatch
+    def test_run_returns_503_when_no_token(self, client, auth_headers, monkeypatch):
         monkeypatch.delenv('UPSTOX_ANALYTICS_TOKEN', raising=False)
-        with upatch.object(config, 'UPSTOX_API_KEY', None), \
-             upatch.object(config, 'UPSTOX_API_SECRET', None):
-            response = client.post(
-                "/api/backtest/run",
-                json={
-                    'strategy': 'orb',
-                    'symbols': ['RELIANCE'],
-                    'params': {},
-                    'days': 90,
-                },
-                headers=auth_headers,
-            )
+        response = client.post(
+            "/api/backtest/run",
+            json={
+                'strategy': 'orb',
+                'symbols': ['RELIANCE'],
+                'params': {},
+                'days': 90,
+            },
+            headers=auth_headers,
+        )
 
         assert response.status_code == 503
-        assert 'Upstox API credentials not configured' in response.json()['detail']
+        assert 'UPSTOX_ANALYTICS_TOKEN' in response.json()['detail']
 
-    def test_run_rejects_when_api_key_missing(self, client, auth_headers):
-        """Test request fails when no API key is set (broker token no longer bypasses this)."""
+    def test_run_allows_without_key_or_secret(self, client, auth_headers):
+        """API key/secret are constructor details, not a credential gate."""
         import config
         from unittest.mock import patch as upatch
         with upatch.object(config, 'UPSTOX_API_KEY', None), \
              upatch.object(config, 'UPSTOX_API_SECRET', None):
-            response = client.post(
-                "/api/backtest/run",
-                json={
-                    'strategy': 'orb',
-                    'symbols': ['RELIANCE'],
-                    'params': {},
-                    'days': 90,
-                },
-                headers=auth_headers,
-            )
-
-        assert response.status_code == 503
-
-    def test_run_allows_when_api_key_present(self, client, auth_headers):
-        """Test request proceeds when UPSTOX_API_KEY is set."""
-        import config
-        from unittest.mock import patch as upatch
-        with upatch.object(config, 'UPSTOX_API_KEY', 'test-key'), \
-             upatch.object(config, 'UPSTOX_API_SECRET', 'test-secret'):
             response = client.post(
                 "/api/backtest/run",
                 json={
@@ -1041,8 +1024,8 @@ class TestBacktestTokenResolver:
         stub = ModuleType("upstox_trader.config_and_utils.upstox_api")
         stub.UpstoxAPI = _FakeAPI
         monkeypatch.setitem(sys.modules, "upstox_trader.config_and_utils.upstox_api", stub)
-        monkeypatch.setattr(config, "UPSTOX_API_KEY", "test-key")
-        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", "")
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "")
         monkeypatch.setattr(resolver, "get_upstox_token", lambda: "analytics-token")
 
         client, error = utils.get_upstox_client_from_db(quiet=True)

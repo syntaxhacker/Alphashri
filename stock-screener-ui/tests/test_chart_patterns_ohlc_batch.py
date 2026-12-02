@@ -143,13 +143,17 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch, sdk_configs):
         ts = _today_ts_ms()
         return {
             "data": {
-                "NSE_EQ|123": {
+                # Real V3 payload: wire key is colon-separated, while the
+                # body carries the pipe-separated instrument key.
+                "NSE_EQ:RELIANCE": {
+                    "instrument_token": "NSE_EQ|123",
                     "live_ohlc": {
                         "open": 100.0, "high": 110.0, "low": 90.0,
                         "close": 105.0, "volume": 5000.0, "ts": ts,
                     },
                 },
-                "NSE_EQ|456": {
+                "NSE_EQ:TCS": {
+                    "instrument_token": "NSE_EQ|456",
                     "live_ohlc": {
                         "open": 200.0, "high": 210.0, "low": 190.0,
                         "close": 205.0, "volume": 6000.0, "ts": ts,
