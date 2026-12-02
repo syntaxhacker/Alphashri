@@ -83,7 +83,8 @@ jobs:
           grep -vE '^(tradingview-screener|preciz)' requirements.txt \
             | uv pip install --system --python 3.12 -r /dev/stdin
           uv pip install --system --python 3.12 'pandas-ta==0.4.71b0'
-          uv pip install --system --python 3.12 --no-deps tradingview-screener
+          # tradingview-screener 3.2.2 is vendored at stock-screener-ui/tradingview_screener
+          # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
 
       - name: Resolve dates (Asia/Kolkata)
         id: dates
