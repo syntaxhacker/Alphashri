@@ -82,6 +82,8 @@ def test_pattern_matrix_returns_six_timeframes_and_latest_job(session_factory):
     ]
     assert matrix["1D"]["job_id"] == "day"
     assert matrix["1D"]["hits"][0]["pattern_id"] == "cup_handle"
+    assert "pivots" not in matrix["1D"]["hits"][0]
+    assert "trendlines" not in matrix["1D"]["hits"][0]
     assert matrix["4h"] == {
         "job_id": None,
         "universe": None,

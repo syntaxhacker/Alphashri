@@ -89,6 +89,41 @@ def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
     return None
 
 
+def _serialize_pattern_hit(hit: Any) -> dict[str, Any]:
+    """Compact summary for the matrix; full geometry stays in the pattern API.
+
+    ``PatternHit.to_dict`` parses payload_json and ships pivots/trendline
+    points — ~19KB per hit, which is the wrong shape for a six-timeframe
+    matrix. The matrix only needs the trade/read fields; the existing
+    chart-patterns detail endpoint remains the source for drawing geometry.
+    """
+    return {
+        "id": hit.id,
+        "uuid": hit.uuid,
+        "pattern_id": hit.pattern_id,
+        "pattern_name": hit.pattern_name,
+        "family": hit.family,
+        "direction": hit.direction,
+        "status": hit.status,
+        "quality": hit.quality,
+        "confidence": hit.confidence,
+        "start_date": hit.start_date,
+        "end_date": hit.end_date,
+        "start_price": hit.start_price,
+        "end_price": hit.end_price,
+        "breakout_level": hit.breakout_level,
+        "target": hit.target,
+        "stop": hit.stop,
+        "rr": hit.rr,
+        "bars_ago": hit.bars_ago,
+        "volume_confirmed": bool(hit.volume_confirmed),
+        "base_days": hit.base_days,
+        "range_pct": hit.range_pct,
+        "range_pos": hit.range_pos,
+        "created_at": hit.created_at.isoformat() if hit.created_at else None,
+    }
+
+
 def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
     """Latest stored pattern hits per timeframe, keyed by the six matrix TFs.
 
@@ -164,7 +199,7 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
             for hit in rows:
                 bucket = empty.get(hit.timeframe)
                 if bucket is not None and len(bucket["hits"]) < _MAX_PATTERN_HITS:
-                    bucket["hits"].append(hit.to_dict())
+                    bucket["hits"].append(_serialize_pattern_hit(hit))
             return empty
         finally:
             session.close()
