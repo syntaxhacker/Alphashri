@@ -6,6 +6,7 @@ import {
   fetchFnoScreener,
   FNO_PRESETS,
   FNO_PUT_PRESETS,
+  type FnoScreenerCallPreset,
   type FnoScreenerPreset,
 } from "./fnoScreener";
 import { fetchWithAuth } from "../state/auth";
@@ -118,7 +119,14 @@ describe("buildFnoScreenerUrl", () => {
 
 describe("FNO_PRESETS", () => {
   test("covers all five presets with label + description", () => {
-    for (const name of ["cheap_momentum", "max_torque", "balanced", "high_pop", "breakout"] as FnoScreenerPreset[]) {
+    const names = [
+      "cheap_momentum",
+      "max_torque",
+      "balanced",
+      "high_pop",
+      "breakout",
+    ] satisfies FnoScreenerCallPreset[];
+    for (const name of names) {
       expect(FNO_PRESETS[name].label).toBeTruthy();
       expect(FNO_PRESETS[name].description).toBeTruthy();
     }
