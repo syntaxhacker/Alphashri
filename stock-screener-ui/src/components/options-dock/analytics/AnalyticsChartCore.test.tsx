@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { createSignal } from "solid-js";
@@ -132,6 +132,41 @@ describe("AnalyticsChartCore lifecycle", () => {
 
     expect(screen.getByTestId("smile-chart")).toBeInTheDocument();
     expect(screen.getByTestId("smile-chart-empty")).toHaveTextContent("No smile yet");
+  });
+
+  test("names the chart for assistive tech without adding a nested tab stop", async () => {
+    render(() => (
+      <UIProvider>
+        <AnalyticsChartCore option={option("a")} optionKey="a" ariaLabel="IV smile by strike" />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalledTimes(1));
+    const chart = screen.getByTestId("analytics-chart");
+    expect(chart).toHaveAttribute("role", "img");
+    expect(chart).toHaveAttribute("aria-label", "IV smile by strike");
+    expect(chart).not.toHaveAttribute("tabindex");
+  });
+
+  test("defers init on a display:none tab, then inits on a sized observation", async () => {
+    const ro = stubResizeObserver();
+    const [hidden, setHidden] = createSignal(true);
+    render(() => (
+      <UIProvider>
+        <div style={{ display: hidden() ? "none" : "block" }}>
+          <AnalyticsChartCore option={option("a")} optionKey="a" />
+        </div>
+      </UIProvider>
+    ));
+
+    // echarts.init on a 0×0 hidden node prints "Can't get DOM width or
+    // height" and caches a dead canvas. The loader must not reach it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(echartsInit).not.toHaveBeenCalled();
+
+    setHidden(false);
+    ro.fire(376, 200);
+    await waitFor(() => expect(echartsInit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -270,5 +305,62 @@ describe("AnalyticsChartCore host resize", () => {
     raf.flush();
 
     expect(chartStub.resize).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Regression for the analytics IV/positioning E2E warning: `echarts.init` on a
+ * 0×0 host logs "Can't get DOM width or height". happy-dom cannot measure any
+ * box, so these tests make the layout probe report a measurable box (real-
+ * browser mode) and drive sizes through the stubbed observer instead. The
+ * chart's own size is never read directly while a ResizeObserver is available,
+ * so a mount with no positive observation stays deferred.
+ */
+describe("AnalyticsChartCore zero-size deferral", () => {
+  let widthSpy: ReturnType<typeof vi.spyOn>;
+  let heightSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    widthSpy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+    heightSpy = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+  });
+
+  afterEach(() => {
+    widthSpy.mockRestore();
+    heightSpy.mockRestore();
+  });
+
+  test("a zero-size mount does not call echarts.init", async () => {
+    stubResizeObserver();
+    stubRaf();
+    render(() => (
+      <UIProvider>
+        <AnalyticsChartCore option={option("a")} optionKey="a" />
+      </UIProvider>
+    ));
+
+    // Let the async loader resolve and its `.then` attempt init; with no
+    // positive observation the instance must still not be created.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(echartsInit).not.toHaveBeenCalled();
+    expect(chartStub.setOption).not.toHaveBeenCalled();
+  });
+
+  test("a positive resize initialises exactly once", async () => {
+    const ro = stubResizeObserver();
+    stubRaf();
+    render(() => (
+      <UIProvider>
+        <AnalyticsChartCore option={option("a")} optionKey="a" />
+      </UIProvider>
+    ));
+    await Promise.resolve();
+    expect(echartsInit).not.toHaveBeenCalled();
+
+    // Two positive observations must not create two instances.
+    ro.fire(376, 200);
+    ro.fire(368, 200);
+    await waitFor(() => expect(echartsInit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalledTimes(1));
   });
 });

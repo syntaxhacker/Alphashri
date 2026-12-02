@@ -351,9 +351,10 @@ describe("ReplayPanel", () => {
     vi.unstubAllGlobals();
   });
 
+  // A real 390px viewport matches both the tablet and the compact breakpoint.
   function stubNarrowViewport() {
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
-      matches: query.includes("max-width: 639px"),
+      matches: query.includes("max-width: 639px") || query.includes("max-width: 479px"),
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -959,6 +960,73 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-table-scroll-hint")).toHaveTextContent("Scroll sideways");
   });
 
+  test("390px stacks playback controls and keeps the full frame timestamp readable", async () => {
+    stubNarrowViewport();
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-frame-timestamp");
+
+    const controls = screen.getByTestId("replay-controls");
+    expect(controls.className).toContain("flex-col");
+    expect(controls.className).toContain("gap-2");
+    expect(controls.className).not.toContain("overflow-hidden");
+    expect(screen.getByTestId("replay-controls-primary").className).toContain("flex-wrap");
+    for (const id of ["replay-play", "replay-speed", "replay-clock", "replay-scrubber"]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+
+    const stamp = screen.getByTestId("replay-frame-timestamp");
+    expect(stamp).toHaveTextContent(`Frame 2 of 2 at ${ASOF_LAST_FRAME}`);
+    expect(stamp.className).toContain("whitespace-normal");
+    expect(stamp.className).toContain("break-words");
+    expect(stamp.className).not.toContain("truncate");
+    expect(screen.getByTestId("replay-scrubber-max").getAttribute("aria-valuetext")).toContain("Frame 2 of 2");
+
+    moveSlider("replay-scrubber", "Home");
+    expect(stamp).toHaveTextContent("Frame 1 of 2 at 2026-11-17T09:48:00+05:30");
+    expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
+  });
+
+  test("390px stacks range controls and shows the complete range text with units", async () => {
+    stubNarrowViewport();
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-range-summary");
+
+    const range = screen.getByTestId("replay-range-controls");
+    expect(range.className).toContain("flex-col");
+    expect(range.className).toContain("gap-2");
+    expect(screen.getByTestId("replay-range-controls-primary").className).toContain("flex-wrap");
+
+    const summary = screen.getByTestId("replay-range-summary");
+    expect(summary).toHaveTextContent("Plus minus 8 percent spot range");
+    expect(summary.className).toContain("whitespace-normal");
+    expect(summary.className).not.toContain("truncate");
+    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("IV unavailable");
+
+    moveSlider("replay-range-slider", "End");
+    expect(summary).toHaveTextContent("Plus minus 20 percent spot range");
+    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+  });
+
+  test("390px introduces no full-width or hidden-masking layout classes", async () => {
+    stubNarrowViewport();
+    setPendingOrder(request);
+    const { container } = render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-frame-timestamp");
+    for (const node of Array.from(container.querySelectorAll("*"))) {
+      const cls = node.getAttribute("class") ?? "";
+      for (const banned of ["w-screen", "min-w-screen", "100vw", "overflow-x-scroll"]) {
+        expect(cls, `<${node.tagName} class="${cls}">`).not.toContain(banned);
+      }
+    }
+    for (const testId of ["replay-frame-timestamp", "replay-range-summary", "replay-cell-note"]) {
+      const node = screen.queryByTestId(testId);
+      if (node) expect(node.className).not.toContain("overflow-hidden");
+    }
+  });
+
   test("wide viewports keep descriptive tab labels and a persistent scroll hint", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -1053,6 +1121,25 @@ describe("ReplayPanel", () => {
     expect(grid.querySelector("[data-testid='replay-path-chart']")).not.toBeNull();
   });
 
+  test("390px bounds both chart boxes so the x-axis ticks stay inside the visible band", async () => {
+    stubNarrowViewport();
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-charts-grid");
+
+    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("260px");
+    // A definite height (not flex-1 + a tall min-height) stops the canvas
+    // growing past the overflow-hidden playback panel and clipping its axis.
+    const path = screen.getByTestId("replay-path-chart");
+    expect(path.className).toContain("h-[260px]");
+    expect(path.className).toContain("shrink-0");
+    expect(path.className).not.toContain("min-h-[320px]");
+    const payoff = screen.getByTestId("replay-payoff-panel").firstElementChild?.className ?? "";
+    expect(payoff).toContain("h-[280px]");
+    expect(payoff).toContain("shrink-0");
+    expect(payoff).not.toContain("min-h-[320px]");
+  });
+
   test("chart options use readable labels, tinted areas and surfaced mark labels", () => {
     const path = pathChartOption(replay, replay.frames[1].t) as unknown as ChartOption;
     expect(path.xAxis.axisLabel.fontSize).toBe(typeSize("micro"));
@@ -1075,6 +1162,24 @@ describe("ReplayPanel", () => {
     const spot = pRows[2].markLine?.data.find((mark) => mark.label?.formatter === "SPOT");
     expect(spot?.label?.backgroundColor).toBe(palette.SURFACE);
     expect(payoff.tooltip.formatter({ value: [83, -900] })).toContain("Expiry payoff");
+  });
+
+  test("compact path chart widens label gutters and thins category ticks", () => {
+    const read = (compact: boolean) => pathChartOption(replay, replay.frames[1].t, compact) as unknown as {
+      grid: { bottom: string };
+      xAxis: { axisLabel: { interval?: string | number; hideOverlap?: boolean; formatter: (value: string) => string } };
+    };
+    const wide = read(false);
+    const narrow = read(true);
+
+    expect(wide.grid.bottom).toBe("26px");
+    expect(narrow.grid.bottom).toBe("40px");
+    expect(wide.xAxis.axisLabel.interval).toBeUndefined();
+    // "auto" + hideOverlap hid every tick at 390; show all four HH:MM labels.
+    expect(narrow.xAxis.axisLabel.interval).toBe(0);
+    expect(narrow.xAxis.axisLabel.hideOverlap).toBe(false);
+    expect(wide.xAxis.axisLabel.formatter(replay.frames[1].t)).toBe("11-17 09:49");
+    expect(narrow.xAxis.axisLabel.formatter(replay.frames[1].t)).toBe("09:49");
   });
 });
 

@@ -30,6 +30,7 @@ import {
   setupApiMocks,
   setupHomeDeskMocks,
   setupNiftyReportMocks,
+  setupOptionDockMocks,
   setupOptionsMocks,
   setupUserConfigMocks,
   setupSectorMocks,
@@ -185,8 +186,21 @@ const ROUTES: readonly AuditRoute[] = [
   {
     name: "options",
     path: "/options",
-    ready: '[data-testid="options-chain-panel"]',
-    setup: (page) => setupOptionsMocks(page),
+    // /options mounts the unified workspace: the legacy `options-view` /
+    // `options-chain-panel` selectors never appear and timed out the audit.
+    ready: '[data-testid="options-workspace-shell"]',
+    setup: async (page) => {
+      // The unified container reads the dock endpoints (/options/underlying/*,
+      // /options/chain/*), not the legacy plural routes setupOptionsMocks
+      // covers. Reuse the existing dock mocks, registered last so they win,
+      // and keep the market closed so the loaded shell does not poll.
+      await setupOptionsMocks(page);
+      await setupOptionDockMocks(page, { marketState: "closed" });
+    },
+    verify: async (page) => {
+      await expect(page.getByTestId("options-toolbar")).toBeVisible();
+      await expect(page.getByTestId("options-workspace-content")).toBeVisible();
+    },
   },
   {
     name: "home",
