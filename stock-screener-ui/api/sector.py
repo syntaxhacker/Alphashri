@@ -368,6 +368,7 @@ async def _fetch_sector_data_for_market(
     if market == "india":
         # Build instrument key map
         key_map = _get_instrument_key_map()
+        api = None
         try:
             from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
             from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
@@ -382,45 +383,43 @@ async def _fetch_sector_data_for_market(
             api.auth_handler.access_token = get_upstox_token()
             if not api.instruments:
                 api._download_and_cache_instruments()
-
-
-            fallback_map = {
-                "NIFTY 50": "^NSEI",
-                "NIFTY BANK": "^NSEBANK",
-                "NIFTY IT": "^CNXIT",
-                "NIFTY FMCG": "^CNXFMCG",
-                "NIFTY PHARMA": "^CNXPHARMA",
-                "NIFTY AUTO": "^CNXAUTO",
-                "NIFTY ENERGY": "^CNXENERGY",
-                "NIFTY METAL": "^CNXMETAL",
-                "NIFTY REALTY": "^CNXREALTY",
-                "NIFTY CONSUMPTION": "^CNXCONSUM",
-                "NIFTY FIN_SERVICE": "^CNXFIN",
-            }
-            for display_name, fallback_key in NIFTY_SECTOR_INDICES:
-                # Prefer the instrument map, but the descriptor's canonical key
-                # is the fallback when display names differ (e.g. FIN_SERVICE).
-                instrument_key = next(
-                    (v for k, v in key_map.items() if k.upper() == display_name),
-                    None,
-                ) or fallback_key
-
-                df = None
-                if instrument_key:
-                    df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
-
-                if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
-                    results[display_name] = df
-                else:
-                    # Upstox failed or no instrument key — fallback to yfinance
-                    yf_symbol = fallback_map.get(display_name)
-                    if yf_symbol:
-                        df = await _fetch_yfinance_data(yf_symbol, lookback_days)
-                        if df is not None and not df.empty and len(df) >= 5:
-                            results[display_name] = df
-
         except Exception:
-            pass
+            api = None
+
+        fallback_map = {
+            "NIFTY 50": "^NSEI",
+            "NIFTY BANK": "^NSEBANK",
+            "NIFTY IT": "^CNXIT",
+            "NIFTY FMCG": "^CNXFMCG",
+            "NIFTY PHARMA": "^CNXPHARMA",
+            "NIFTY AUTO": "^CNXAUTO",
+            "NIFTY ENERGY": "^CNXENERGY",
+            "NIFTY METAL": "^CNXMETAL",
+            "NIFTY REALTY": "^CNXREALTY",
+            "NIFTY CONSUMPTION": "^CNXCONSUM",
+            "NIFTY FIN_SERVICE": "^CNXFIN",
+        }
+        for display_name, fallback_key in NIFTY_SECTOR_INDICES:
+            # Prefer the instrument map, but the descriptor's canonical key
+            # is the fallback when display names differ (e.g. FIN_SERVICE).
+            instrument_key = next(
+                (v for k, v in key_map.items() if k.upper() == display_name),
+                None,
+            ) or fallback_key
+
+            df = None
+            if api is not None and instrument_key:
+                df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
+
+            if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
+                results[display_name] = df
+            else:
+                # Upstox failed or no client/key — fallback to yfinance
+                yf_symbol = fallback_map.get(display_name)
+                if yf_symbol:
+                    df = await _fetch_yfinance_data(yf_symbol, lookback_days)
+                    if df is not None and not df.empty and len(df) >= 5:
+                        results[display_name] = df
 
     elif market == "america":
         for display_name, yf_symbol in US_SECTOR_ETFS:
