@@ -7,6 +7,7 @@ from market_feed.contract import (
     CandleBatch,
     CandleRequest,
     NoDataError,
+    Quote,
     RateLimitError,
     as_of_ist,
 )
@@ -65,3 +66,34 @@ class UpstoxAdapter:
             as_of=as_of,
             warnings=warnings,
         )
+
+    def quotes(self, symbols: list[str]) -> dict[str, Quote]:
+        """Batch quotes through the existing OHLC endpoint; never raises."""
+        from market_data import market_data as legacy
+
+        try:
+            frames = legacy.fetch_ohlc_batch(list(symbols), interval="1d") or {}
+        except Exception:
+            return {}
+        out: dict[str, Quote] = {}
+        for symbol, frame in frames.items():
+            if frame is None or getattr(frame, "empty", True):
+                continue
+            row = frame.iloc[-1]
+            try:
+                quote = Quote(
+                    symbol=str(symbol).upper(),
+                    source=_NAME,
+                    price=float(row["close"]),
+                    open=float(row["open"]),
+                    high=float(row["high"]),
+                    low=float(row["low"]),
+                    close=float(row["close"]),
+                    volume=float(row.get("volume", 0.0) or 0.0),
+                    as_of=as_of_ist(frame.index[-1]),
+                    frame=frame,
+                )
+            except Exception:
+                continue
+            out[quote.symbol] = quote
+        return out

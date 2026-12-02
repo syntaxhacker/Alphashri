@@ -789,8 +789,14 @@ def run_job(job_id: str) -> None:
         and candles._today_is_session()
     ):
         try:
-            from market_data.market_data import fetch_ohlc_batch
-            partial_bars = fetch_ohlc_batch(symbols, interval="1d") or {}
+            from market_feed import quotes
+
+            batch = quotes(symbols)
+            partial_bars = {
+                symbol: quote.frame
+                for symbol, quote in batch.items()
+                if quote.frame is not None
+            }
         except Exception:
             partial_bars = {}
 

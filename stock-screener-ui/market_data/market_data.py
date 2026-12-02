@@ -1172,8 +1172,19 @@ def fetch_ohlc_batch(
                 data = getattr(resp, "data", None)
             if not isinstance(data, dict):
                 continue
-            for key, quote in data.items():
+            for wire_key, quote in data.items():
+                # V3 keys the payload by "NSE_EQ:SYMBOL"; the instrument key in
+                # the body is the reliable join. Older payloads used the pipe
+                # key directly, so accept both.
+                key = (
+                    quote.get("instrument_token")
+                    if isinstance(quote, dict)
+                    else getattr(quote, "instrument_token", None)
+                )
+                key = str(key or wire_key)
                 syms_for_key = syms_by_key.get(key)
+                if not syms_for_key and ":" in key:
+                    syms_for_key = syms_by_key.get(key.replace(":", "|", 1))
                 if not syms_for_key:
                     continue
                 vals = _quote_ohlcv(quote)

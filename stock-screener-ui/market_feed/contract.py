@@ -46,6 +46,12 @@ class UnsupportedMarket(MarketFeedError):
     kind = "unsupported_market"
 
 
+class QuoteUnavailable(MarketFeedError):
+    """The selected adapter does not implement quotes."""
+
+    kind = "quote_unavailable"
+
+
 @dataclass(frozen=True)
 class CandleRequest:
     """One canonical candle read.
@@ -102,6 +108,26 @@ class CandleBatch:
         return not self.empty
 
 
+@dataclass(frozen=True)
+class Quote:
+    """One current quote plus the one-row daily bar it came from.
+
+    ``frame`` is kept for callers that append the quote to a daily series
+    (the chart-pattern partial-bar path); ``price`` is the last close.
+    """
+
+    symbol: str
+    source: str
+    price: Optional[float] = None
+    open: Optional[float] = None
+    high: Optional[float] = None
+    low: Optional[float] = None
+    close: Optional[float] = None
+    volume: Optional[float] = None
+    as_of: Optional[str] = None
+    frame: Optional[pd.DataFrame] = None
+
+
 @runtime_checkable
 class CandleSource(Protocol):
     """A provider adapter for candle reads."""
@@ -110,6 +136,16 @@ class CandleSource(Protocol):
     market: str
 
     def candles(self, request: CandleRequest) -> CandleBatch: ...
+
+
+@runtime_checkable
+class QuoteSource(Protocol):
+    """A provider adapter for batch quote reads."""
+
+    name: str
+    market: str
+
+    def quotes(self, symbols: list[str]) -> dict[str, Quote]: ...
 
 
 def as_of_ist(value: Any) -> Optional[str]:

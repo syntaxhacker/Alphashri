@@ -1,4 +1,10 @@
 {
+  "backtest": {
+    "client": "UpstoxAPI",
+    "daily_rows": 21,
+    "keys_empty": true,
+    "symbol": "RELIANCE"
+  },
   "chart_preview": {
     "error": null,
     "first": "2026-12-02T09:15",
@@ -58,6 +64,19 @@
   "paper_price": {
     "price": 1349.1,
     "symbol": "RELIANCE"
+  },
+  "quotes": {
+    "as_of": "2026-12-02",
+    "batch_rows_each": 1,
+    "prices": {
+      "RELIANCE": 1349.1,
+      "TCS": 2522.3
+    },
+    "source": "upstox",
+    "symbols": [
+      "RELIANCE",
+      "TCS"
+    ]
   },
   "sector_history": {
     "bars_each": 247,

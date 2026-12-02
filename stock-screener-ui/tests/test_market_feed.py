@@ -12,10 +12,13 @@ from market_feed import (
     CandleRequest,
     MarketFeed,
     NoDataError,
+    QuoteUnavailable,
     UnsupportedMarket,
     candles,
     feed,
     frame,
+    quote,
+    quotes,
     register,
 )
 from market_feed.adapters.upstox import UpstoxAdapter
@@ -173,6 +176,51 @@ def test_empty_batch_is_falsey_and_rows_are_counted():
 def test_as_of_ist_handles_missing_values():
     assert as_of_ist(None) is None
     assert as_of_ist(pd.NaT) is None
+
+
+def test_quotes_wrap_the_batch_endpoint_and_keep_the_bar(monkeypatch):
+    from market_data import market_data
+
+    bar = _frame().tail(1)
+    seen = {}
+
+    def fake_batch(symbols, interval="1d"):
+        seen["symbols"] = list(symbols)
+        seen["interval"] = interval
+        return {"RELIANCE": bar}
+
+    monkeypatch.setattr(market_data, "fetch_ohlc_batch", fake_batch)
+    batch = quotes(["RELIANCE", "TCS"])
+    assert seen == {"symbols": ["RELIANCE", "TCS"], "interval": "1d"}
+    assert set(batch) == {"RELIANCE"}
+    quoted = batch["RELIANCE"]
+    assert quoted.price == pytest.approx(101.5)
+    assert quoted.high == pytest.approx(102.0)
+    assert quoted.as_of == "2026-12-02"
+    assert quoted.frame is bar
+
+
+def test_quote_is_the_single_symbol_facade(monkeypatch):
+    from market_data import market_data
+
+    bar = _frame().tail(1)
+    monkeypatch.setattr(market_data, "fetch_ohlc_batch", lambda *a, **k: {"TCS": bar})
+    assert quote("tcs").symbol == "TCS"
+    assert quote("MISSING") is None
+
+
+def test_cache_namespace_is_empty_for_upstox_and_named_for_others():
+    isolated = MarketFeed()
+    assert isolated.cache_namespace("india") == ""
+    isolated.register(FakeAdapter(_frame()))
+    assert isolated.cache_namespace("india") == "src:fake"
+
+
+def test_quotes_fail_explicitly_when_an_adapter_has_none():
+    isolated = MarketFeed()
+    isolated.register(FakeAdapter(_frame()))
+    with pytest.raises(QuoteUnavailable):
+        isolated.quotes(["RELIANCE"])
 
 
 def test_daily_only_rejects_a_partial_bar_request():

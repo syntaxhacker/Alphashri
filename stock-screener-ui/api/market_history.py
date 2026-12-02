@@ -136,15 +136,11 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        frame = pd.DataFrame(candles)
-        if frame.empty or frame.shape[1] < 5:
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
             return None
-        # V3 may include open interest as a seventh column; keep OHLCV only.
-        frame = frame.iloc[:, :6]
-        names = ["timestamp", "open", "high", "low", "close", "volume"]
-        frame.columns = names[: frame.shape[1]]
-        frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
-        frame = frame.dropna(subset=["timestamp"]).set_index("timestamp").sort_index()
         return normalize_daily_frame(frame)
     except Exception:
         logger.warning(
