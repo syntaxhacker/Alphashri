@@ -70,6 +70,7 @@ is a follow-up, not a silent promise.
 | Screener 52W top-N LTP | `feed_frame("1m")` | |
 | Paper market price helper | `feed_frame("1m")` | |
 | Chart-pattern daily partial bars | `market_feed.quotes(symbols)` | one V3 OHLC batch; `Quote.frame` is appended to the daily series |
+| Paper 52W levels | `feed_frame("1D", daily_only=True)` | same one-call daily window |
 
 ### Deliberately not migrated yet
 
