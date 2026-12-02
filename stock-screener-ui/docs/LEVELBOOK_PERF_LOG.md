@@ -62,6 +62,17 @@ synthetic 365-bar daily frame measured **0.08 ms/call** through the gateway
 roughly **0.22 s of aggregate CPU**, below run-to-run noise. The batch still
 makes exactly one historical daily request per symbol.
 
+## Live `market_feed` batch run (2026-12-02)
+
+- 500 symbols requested, **499 ok / 1 no-data skip / 0 failures**.
+- 499 LevelBooks written, **0 level-compute failures**.
+- 38.0s on this box (13.1/s). A raw-frame control on the same box took
+  26.6s; both paths make one historical request per symbol, and wall time is
+  API latency/rate-limit bound. Adapter overhead measured at 0.08ms/symbol.
+- Parity against the raw-frame control: **499/499 52W ranges identical,
+  499/499 LevelBooks identical**.
+- Evidence: `docs/evidence/market-feed-batch-parity-2026-12-02.json`.
+
 ## Reproduce
 
 ```bash
