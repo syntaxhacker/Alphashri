@@ -52,6 +52,46 @@ class Run52wRangeRequest(BaseModel):
     full_refresh: bool = False
 
 
+class ReleaseSyncRequest(BaseModel):
+    levels_only: bool = False
+
+
+def run_release_sync(*, levels_only: bool = False) -> dict:
+    """Apply the newest published agri/52W assets and the LevelBook snapshot.
+
+    This is the same path as the 15-minute release-sync watcher; the admin
+    button exists so a fresh publish can be pulled immediately. A busy lock is
+    reported as ``busy`` rather than queued so the UI can retry.
+    """
+    from scripts.import_levels_asset import sync_latest_levels
+    from scripts.sync_refresh_assets import SyncBusy, run_sync
+
+    token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or None
+    result: dict = {
+        "status": "ok",
+        "release": None,
+        "levels": None,
+        "errors": [],
+    }
+    if not levels_only:
+        try:
+            summary = run_sync(mode="latest", allow_empty=True, token=token)
+            result["release"] = summary.as_dict()
+        except SyncBusy as exc:
+            result["status"] = "busy"
+            result["errors"].append(f"release sync busy: {exc}")
+            return result
+        except Exception as exc:
+            result["errors"].append(f"release sync: {type(exc).__name__}: {exc}")
+    try:
+        result["levels"] = sync_latest_levels(token=token)
+    except Exception as exc:
+        result["errors"].append(f"levels sync: {type(exc).__name__}: {exc}")
+    if result["errors"]:
+        result["status"] = "partial" if (result["release"] or result["levels"]) else "failed"
+    return result
+
+
 def clear_52w_range_data(*, clear_db: bool) -> dict:
     """Clear Redis 52W cache; optionally wipe stock_52w_range table for full Upstox rerun."""
     from cache.redis_client import invalidate_52w_range_cache, invalidate_screener_cache
@@ -274,6 +314,19 @@ async def run_52w_range_batch(
         "message": "Batch started in background. Poll GET /api/admin/52w-range-status for progress.",
         "options": body.model_dump(),
     }
+
+
+@router.post("/api/admin/release-sync")
+async def sync_release_assets(
+    body: ReleaseSyncRequest = ReleaseSyncRequest(),
+    current_user=Depends(get_current_user),
+):
+    """Apply the latest published release assets + LevelBook snapshot (admin only)."""
+    _require_admin(current_user)
+    result = await asyncio.to_thread(run_release_sync, levels_only=body.levels_only)
+    if result["status"] == "busy":
+        raise HTTPException(status_code=409, detail=result["errors"][0])
+    return result
 
 
 @router.get("/api/admin/llm-stats")

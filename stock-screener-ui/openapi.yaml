@@ -2259,6 +2259,14 @@ components:
       - refresh_token
       title: RefreshRequest
       type: object
+    ReleaseSyncRequest:
+      properties:
+        levels_only:
+          default: false
+          title: Levels Only
+          type: boolean
+      title: ReleaseSyncRequest
+      type: object
     ReplayConfigSaveRequest:
       properties:
         config:
@@ -4837,6 +4845,34 @@ paths:
       security:
       - bearerAuth: []
       summary: Update Pattern Timeframe
+      tags:
+      - admin
+  /api/admin/release-sync:
+    post:
+      description: Apply the latest published release assets + LevelBook snapshot (admin only).
+      operationId: sync_release_assets_api_admin_release_sync_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseSyncRequest'
+              default:
+                levels_only: false
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Sync Release Assets
       tags:
       - admin
   /api/agri/commodities:

@@ -115,6 +115,58 @@ class TestAdmin52wRange:
         assert response.json()["schedule"]["interval_sec"] == 3600
 
 
+class TestAdminReleaseSync:
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok",
+            "release": {"week52_dates": ["2026-12-02"], "agri_dates": []},
+            "levels": {"status": "applied", "symbols": 2466},
+            "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 200
+        assert response.json()["levels"]["symbols"] == 2466
+        mock_sync.assert_called_once_with(levels_only=False)
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_levels_only(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok", "release": None,
+            "levels": {"status": "current", "as_of": "2026-12-02"}, "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={"levels_only": True},
+        )
+        assert response.status_code == 200
+        mock_sync.assert_called_once_with(levels_only=True)
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_busy(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "busy",
+            "release": None,
+            "levels": None,
+            "errors": ["release sync busy"],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 409
+
+    def test_sync_release_assets_not_admin(self, client, auth_headers):
+        response = client.post("/api/admin/release-sync", headers=auth_headers, json={})
+        assert response.status_code == 403
+
+
 class TestAdminLLMStats:
     """Tests for GET /api/admin/llm-stats"""
 
