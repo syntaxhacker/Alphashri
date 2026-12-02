@@ -8,7 +8,8 @@ import type { OptionPaperPosition } from "@/types/optionsPaper";
 
 function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
-  return `${position.legs.length} legs · ${position.legs
+  const count = position.legs.length;
+  return `${count} ${count === 1 ? "leg" : "legs"} · ${position.legs
     .map((leg) => `${leg.action} ${leg.optType} ${leg.strike.toLocaleString("en-IN")}`)
     .join(" / ")}`;
 }

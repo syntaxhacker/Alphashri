@@ -18,6 +18,7 @@ import {
 } from "@/ui/palette";
 import type { OptionLeg, OptionsWorkspaceStore, OptionsWhatIf } from "@/types/optionsWorkspace";
 import { EChart } from "../../../common/EChart";
+import { splitPayoffSeries } from "@/components/options-dock/charts/payoffSeries";
 import { buildPayoffModel, legsToExpiries, type LegGreeks, type PayoffModel } from "./payoffModel";
 
 export interface PayoffPanelProps {
@@ -63,9 +64,12 @@ function expiryLabel(expiry: string, asOf?: string): string {
   if (!parts) return expiry || "—";
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const label = `${Number(parts[3])} ${months[Number(parts[2]) - 1] ?? parts[2]}`;
-  if (!asOf || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return label;
+  // Frame as-of values are full IST timestamps; key the DTE off the date part
+  // so the column keeps its "· Nd" suffix instead of falling back to the label.
+  const day = asOf?.slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return label;
   const dte = Math.round(
-    (Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86_400_000,
+    (Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000,
   );
   return `${label} · ${Math.max(0, dte)}d`;
 }
@@ -82,7 +86,8 @@ interface SurfaceArgs {
 function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
   const { model, spot, legs } = args;
   const points = model.curve.points;
-  const xs = points.map((point) => String(Math.round(point.spot)));
+  const series = splitPayoffSeries(points, model.curve.breakevens);
+  const xs = series.xs.map((value) => String(value));
   const nearestX = (target: number): string => {
     if (points.length === 0) return "";
     let best = points[0];
@@ -91,8 +96,8 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
     }
     return String(Math.round(best.spot));
   };
-  const profit = points.map((point) => (point.pnl >= 0 ? Math.round(point.pnl) : null));
-  const loss = points.map((point) => (point.pnl < 0 ? Math.round(point.pnl) : null));
+  const profit = series.profit;
+  const loss = series.loss;
 
   // Guide text is redundant with the leg chips and the KPI footer, and it
   // collided with the plot at 1600. Only the coloured lines stay.
@@ -612,6 +617,14 @@ export function PayoffPanel(props: PayoffPanelProps) {
                 <Text size="xs" c={OPTIONS_PROFIT} className="font-mono">PROFIT +</Text>
                 <Text size="xs" c={OPTIONS_MUTED} className="font-mono">— no quote</Text>
               </Flex>
+              <Text
+                size="xs"
+                c={OPTIONS_MUTED}
+                className="shrink-0 px-2 pb-1 font-mono"
+                data-testid="payoff-basis-caption"
+              >
+                cells = intrinsic + model time value · flat IV · r=6.5%
+              </Text>
               <Box className="min-h-0 min-w-0 flex-1">
                 <EChart
                   option={heatmapOption()}
@@ -695,7 +708,15 @@ export function PayoffPanel(props: PayoffPanelProps) {
               <Text
                 size="xs"
                 c={OPTIONS_MUTED}
-                className="shrink-0 px-2 py-1 font-mono sm:hidden"
+                className="shrink-0 px-2 pt-1 font-mono"
+                data-testid="payoff-basis-caption"
+              >
+                cells = intrinsic + model time value · flat IV · r=6.5%
+              </Text>
+              <Text
+                size="xs"
+                c={OPTIONS_MUTED}
+                className="shrink-0 px-2 py-1 font-mono"
                 data-testid="payoff-scroll-hint"
               >
                 Scroll for all strike rows

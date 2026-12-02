@@ -52,6 +52,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
     all().filter((row) => (filter() === "open" ? row.status === "open" : row.status !== "open")),
   );
   const openCount = createMemo(() => all().filter((row) => row.status === "open").length);
+  const closedCount = createMemo(() => all().filter((row) => row.status !== "open").length);
   const selected = createMemo(
     () => all().find((row) => row.id === state().selectedPositionId) ?? visible()[0] ?? null,
   );
@@ -95,22 +96,24 @@ export function PositionsPanel(props: PositionsPanelProps) {
   return (
     <WorkspacePanel
       title="Positions"
-      kicker={`${openCount()} open`}
+      kicker={`${visible().length} ${filter()}`}
       data-testid={props["data-testid"] ?? "workspace-positions"}
       className={`min-h-0 min-w-0 ${props.className ?? ""}`}
       actions={
-        <Button
-          size="xs"
-          variant="subtle"
-          data-testid="positions-add-leg"
-          disabled={!selected() || selected()!.legs.length >= 4}
-          onClick={() => {
-            props.onAddLeg?.(selected()!);
-            setAddLegOpen(true);
-          }}
-        >
-          Add leg
-        </Button>
+        <Show when={filter() === "open"}>
+          <Button
+            size="xs"
+            variant="subtle"
+            data-testid="positions-add-leg"
+            disabled={selected()?.status !== "open" || (selected()?.legs.length ?? 0) >= 4}
+            onClick={() => {
+              props.onAddLeg?.(selected()!);
+              setAddLegOpen(true);
+            }}
+          >
+            Add leg
+          </Button>
+        </Show>
       }
     >
       <Box className="flex min-h-0 min-w-0 flex-col gap-2">
@@ -139,7 +142,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
               color: filter() === "closed" ? OPTIONS_TEXT : OPTIONS_MUTED,
             }}
           >
-            Closed
+            Closed {closedCount()}
           </button>
         </ToolbarRow>
 
@@ -166,7 +169,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
             data-testid="positions-scroll"
             className="min-h-0 min-w-0 w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
           >
-            <Box className="min-w-[520px] [&_td]:px-3! [&_td]:py-2! [&_th]:text-ui-micro!">
+            <Box className="min-w-[520px] [&_td]:px-3! [&_td]:py-2! [&_th]:px-3! [&_th]:text-ui-micro! [&_th]:whitespace-normal! [&_th]:leading-tight">
               <TanStackTable
                 data={visible()}
                 columns={columns}
