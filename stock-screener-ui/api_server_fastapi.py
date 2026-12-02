@@ -1420,6 +1420,8 @@ _include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at 
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
 
+_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy")
+
 _include_api("api.news_routes", "router", "news", msg="✅ News API loaded")
 
 try:
