@@ -1275,6 +1275,8 @@ def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
     if "volume" in df.columns:
         agg["volume"] = "sum"
+    for column in df.columns:
+        agg.setdefault(column, "last")
     result = (
         df.resample(rule, label="left", closed="left")
         .agg(agg)

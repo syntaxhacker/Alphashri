@@ -82,3 +82,34 @@ def test_one_frame_feeds_range_and_levelbook(tmp_path):
         row = json.loads(handle.readline())
     assert row["symbol"] == "RELIANCE"
     assert row["payload"]["levels"] == payload["levels"]
+
+
+def test_levelbook_projection_rounds_evidence_prices():
+    from market_levels.models import Level
+    from market_levels.projection import serialize_level
+
+    level = Level(
+        id="x",
+        symbol="RELIANCE",
+        timeframe="1D",
+        as_of="2026-12-02",
+        kind="support",
+        source="price_action",
+        price=123.4567,
+        evidence={"last_touch_price": 120.98765, "bars_since_touch": 4},
+    )
+    projected = serialize_level(level)
+    assert projected["price"] == 123.46
+    assert projected["evidence"] == {
+        "last_touch_price": 120.99,
+        "bars_since_touch": 4,
+    }
+
+
+def test_resample_without_a_volume_column_does_not_raise():
+    from market_data.market_data import _resample
+
+    frame = _frame(6).drop(columns=["volume"])
+    out = _resample(frame, 5)
+    assert not out.empty
+    assert list(out.columns) == ["open", "high", "low", "close"]
