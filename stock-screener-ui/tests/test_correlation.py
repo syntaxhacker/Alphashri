@@ -44,6 +44,14 @@ def isolated_cache(tmp_path, monkeypatch):
 @pytest.mark.unit
 class TestComputeCorrelation:
 
+    def test_correlation_frames_are_returned_in_ist(self):
+        idx = pd.date_range("2026-04-01 18:30", periods=2, freq="D", tz="UTC")
+        df = pd.DataFrame({"close": [100.0, 101.0]}, index=idx)
+        out = mod._to_ist_frame(df)
+        assert out is not None
+        assert out.index[0].hour == 0
+        assert out.index[0].date().isoformat() == "2026-04-02"
+
     def test_perfectly_correlated_series(self):
         idx = pd.date_range("2026-04-01", periods=20, freq="1D")
         base = np.array([100.0] * 20) * np.cumprod(1 + np.array([0.01, -0.005, 0.02, -0.01, 0.015, -0.008, 0.012, -0.003, 0.018, -0.007, 0.009, -0.011, 0.014, -0.006, 0.01, -0.004, 0.016, -0.009, 0.011, -0.002]))

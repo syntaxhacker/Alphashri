@@ -1,6 +1,14 @@
 {
   "chart_preview": {
     "error": null,
+    "first": "2026-12-02T09:15",
+    "last": "2026-12-02T15:15",
+    "orb": {
+      "date": "2026-12-02",
+      "end": "10:00",
+      "high": 1368.0,
+      "low": 1341.0
+    },
     "symbol": "RELIANCE",
     "timeframe": 15,
     "total_candles": 25
@@ -32,6 +40,7 @@
       "RELIANCE",
       "TCS"
     ],
+    "timestamps": "IST (+05:30)",
     "warning": null
   },
   "credential_model": "UPSTOX_ANALYTICS_TOKEN only; API key/secret empty",

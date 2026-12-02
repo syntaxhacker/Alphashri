@@ -38,6 +38,23 @@ _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = make_cache_he
 
 # ===== Data fetching =====
 
+def _to_ist_frame(df: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """Keep the response's timestamps in the exchange wall clock.
+
+    ``market_feed`` returns UTC. Correlation math is tz-safe, but the
+    normalized overlay and ``meta`` dates are user-visible; the retired fetch
+    returned IST, so convert back before returning.
+    """
+    if df is None or getattr(df, "empty", True):
+        return df
+    index = getattr(df, "index", None)
+    if getattr(index, "tz", None) is None:
+        return df
+    out = df.copy()
+    out.index = index.tz_convert(IST)
+    return out
+
+
 async def _fetch_symbol_data(
     symbol: str, timeframe: str, period: int, period_unit: str
 ) -> Optional[pd.DataFrame]:
@@ -52,7 +69,7 @@ async def _fetch_symbol_data(
 
         from market_feed import frame as feed_frame
 
-        return await asyncio.to_thread(
+        df = await asyncio.to_thread(
             feed_frame,
             symbol,
             "1D" if timeframe == "daily" else "1m",
@@ -60,6 +77,7 @@ async def _fetch_symbol_data(
             to_date=to_date,
             daily_only=timeframe == "daily",
         )
+        return _to_ist_frame(df)
     except Exception:
         return None
 
