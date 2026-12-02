@@ -1,0 +1,759 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+  Switch,
+} from "solid-js";
+import { Box, Button, Select, Text } from "@/ui";
+import { OPTIONS_BORDER, OPTIONS_MUTED, OPTIONS_SURFACE, OPTIONS_TEXT } from "@/ui/palette";
+import {
+  fetchChain,
+  fetchUnderlying,
+  type ChainRow as DockChainRow,
+  type UnderlyingInfo,
+} from "@/api/optionsDock";
+import { fetchReplaySessions, placeOptionPaperOrder } from "@/api/optionsPaper";
+import { getOptionsPaperState, setPendingOrder, upsertPosition } from "@/state/optionsPaper";
+import { optionsWorkspace } from "@/state/optionsWorkspace";
+import type {
+  OptionPaperLegInput,
+  OptionPaperPendingOrder,
+  ReplaySession,
+} from "@/types/optionsPaper";
+import type { OptionLeg, OptionsView, OptionsWorkspaceStore } from "@/types/optionsWorkspace";
+import type { DockLeg } from "@/state/optionsDock";
+import type { ChainRow as StrategyChainRow } from "@/utils/optionsStrategies";
+import {
+  encodeOptionsWorkspace,
+  readOptionsWorkspaceParam,
+  readOptionsWorkspaceParamFromLocation,
+} from "@/utils/optionsWorkspaceUrl";
+import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.spec";
+import { OPTIONS_VIEWS } from "./shell/WorkspaceViewTabs";
+import { OptionsWorkspaceShell, WorkspaceToolbar } from "./shell";
+import { LegEditor } from "./common/LegEditor";
+import { OptionChainGrid, type ChainGridRow, type ChainRight } from "./common/OptionChainGrid";
+import { StrategyPicker } from "./common/StrategyPicker";
+import { WorkspaceState } from "./common/WorkspaceState";
+import { PayoffPanel } from "./build/PayoffPanel";
+import type { LegGreeks } from "./build/payoffModel";
+import { RiskStrip } from "./build/RiskStrip";
+import { PositionsPanel } from "./positions/PositionsPanel";
+import type { OrderQuote } from "./order/OrderTicket";
+import { ReplayWorkspace } from "./replay/ReplayWorkspace";
+import { AnalyticsPanel } from "./analytics/AnalyticsPanel";
+
+// Deferred so a route-module import does not evaluate the order helper's
+// co-located describe() block outside a test suite registration.
+const OrderTicket = lazy(() => import("./order/OrderTicket").then((m) => ({ default: m.OrderTicket })));
+
+const UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
+const DEFAULT_LOT_SIZE = 75;
+const DEFAULT_TICK_SIZE = 0.05;
+const REPLAY_ENTRY_TIME = "09:47:00+05:30";
+
+type ChainStatus = "loading" | "ready" | "error";
+type ReplayLookupStatus = "loading" | "ready" | "empty";
+
+interface ReplayLookup {
+  underlying: string;
+  status: ReplayLookupStatus;
+  error: string | null;
+  entryTs?: string;
+}
+
+function todayIst(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+/** Recorded sessions are the only source of a replay entry time — never invent one. */
+function recordedEntryTs(
+  sessions: readonly ReplaySession[],
+  underlying: string,
+  today: string,
+): string | undefined {
+  const candidates = sessions
+    .filter(
+      (session) =>
+        session.underlying.toUpperCase() === underlying.toUpperCase() &&
+        /^\d{4}-\d{2}-\d{2}$/.test(session.date) &&
+        session.date <= today,
+    )
+    .map((session) => session.date)
+    .sort((a, b) => b.localeCompare(a));
+  return candidates[0] ? `${candidates[0]}T${REPLAY_ENTRY_TIME}` : undefined;
+}
+
+function legInstrumentKey(leg: OptionLeg, rows: readonly DockChainRow[]): string | undefined {
+  const direct = (leg as OptionLeg & { instrumentKey?: string }).instrumentKey;
+  if (direct) return direct;
+  const row = rows.find((candidate) => candidate.strike === leg.strike);
+  return (leg.right === "P" ? row?.pe : row?.ce)?.instrumentKey || undefined;
+}
+
+function samePendingOrder(
+  pending: OptionPaperPendingOrder | null,
+  next: OptionPaperPendingOrder,
+): boolean {
+  if (!pending) return false;
+  if (pending.underlying.toUpperCase() !== next.underlying.toUpperCase()) return false;
+  if (pending.expiry.slice(0, 10) !== next.expiry.slice(0, 10)) return false;
+  if ((pending.source === "replay") !== (next.source === "replay")) return false;
+  if (pending.legs.length !== next.legs.length) return false;
+  return pending.legs.every((leg, index) => {
+    const candidate = next.legs[index];
+    return leg.action === candidate.action
+      && leg.opt === candidate.opt
+      && Number(leg.strike) === Number(candidate.strike)
+      && leg.lots === candidate.lots
+      && (leg.instrumentKey ?? "") === (candidate.instrumentKey ?? "");
+  });
+}
+
+export interface OptionsWorkspaceContainerProps {
+  /** Inject a store for tests or a host with its own persistence; one per workspace. */
+  store?: OptionsWorkspaceStore;
+  "data-testid"?: string;
+  className?: string;
+}
+
+export function toChainGridRows(rows: readonly DockChainRow[]): ChainGridRow[] {
+  return rows.map((row) => ({
+    strike: row.strike,
+    ce: { bid: row.ce.bid, ask: row.ce.ask, last: row.ce.ltp, oi: row.ce.oi, iv: row.ce.iv },
+    pe: { bid: row.pe.bid, ask: row.pe.ask, last: row.pe.ltp, oi: row.pe.oi, iv: row.pe.iv },
+  }));
+}
+
+export function toStrategyRows(rows: readonly DockChainRow[]): StrategyChainRow[] {
+  return rows.map((row) => ({
+    strike: row.strike,
+    // NaN is an unpriced quote. A zero here would build a "free" premium leg.
+    ce: { ltp: row.ce.ltp ?? Number.NaN, oi: row.ce.oi, iv: row.ce.iv },
+    pe: { ltp: row.pe.ltp ?? Number.NaN, oi: row.pe.oi, iv: row.pe.iv },
+  }));
+}
+
+function toDockLegs(legs: readonly OptionLeg[]): DockLeg[] {
+  return legs.map((leg) => ({
+    side: leg.side,
+    type: leg.right === "P" ? "PE" : "CE",
+    strike: leg.strike,
+    premium: leg.entryPrice ?? 0,
+    lots: Math.max(1, leg.qty),
+    lotSize: leg.multiplier || DEFAULT_LOT_SIZE,
+    key: `${leg.expiry}|${leg.right}|${leg.strike}|${leg.side}`,
+    expiry: leg.expiry,
+  }));
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function readDeepLink(search: string): { underlying?: string; expiry?: string; view?: OptionsView } {
+  const params = new URLSearchParams(search);
+  const underlying = params.get("underlying")?.trim().toUpperCase();
+  const expiry = params.get("expiry") ?? "";
+  const view = params.get("view") ?? "";
+  return {
+    ...(underlying ? { underlying } : {}),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(expiry) ? { expiry } : {}),
+    ...((OPTIONS_VIEWS as readonly string[]).includes(view) ? { view: view as OptionsView } : {}),
+  };
+}
+
+/**
+ * The composed /options workspace. One store owns the strategy; this host owns
+ * only the chain frame and the URL mirror, so tab switches and leg edits never
+ * start a second workspace or a second chain request.
+ */
+export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps) {
+  const store = props.store ?? optionsWorkspace;
+  const [frameRows, setFrameRows] = createSignal<readonly DockChainRow[]>([]);
+  const [frameSpot, setFrameSpot] = createSignal(0);
+  const [frameIv, setFrameIv] = createSignal<number | null>(null);
+  const [asOf, setAsOf] = createSignal<string | undefined>();
+  const [listing, setListing] = createSignal<UnderlyingInfo | null>(null);
+  const [status, setStatus] = createSignal<ChainStatus>("loading");
+  const [failure, setFailure] = createSignal("");
+  const [expiry, setExpiry] = createSignal("");
+
+  let metaController: AbortController | null = null;
+  let chainController: AbortController | null = null;
+  let requestSeq = 0;
+  let sessionsController: AbortController | null = null;
+  let sessionsCache: ReplayLookup | null = null;
+  let workspaceSeeded = false;
+  const [replayLookup, setReplayLookup] = createSignal<ReplayLookup | null>(null);
+
+  // URL wins over the saved workspace. Do this before any effect reads state,
+  // so the first URL mirror cannot overwrite the incoming deep link.
+  if (typeof window !== "undefined") {
+    const encoded = readOptionsWorkspaceParamFromLocation();
+    const hydrated = encoded ? store.hydrate(encoded) : false;
+    const link = readDeepLink(window.location.search);
+    if (!hydrated) {
+      if (link.underlying) store.setUnderlying(link.underlying);
+      if (link.view) store.setView(link.view);
+    }
+    // An explicit expiry outranks a saved leg's expiry; `?s=` still owns a
+    // hydrated structure's leg expiries. With zero legs nothing else carries it.
+    const hasLegs = store.state().strategy.legs.length > 0;
+    if (link.expiry && (!hydrated || !hasLegs)) {
+      if (hasLegs) store.setExpiry(link.expiry);
+      setExpiry(link.expiry);
+    } else {
+      setExpiry(store.state().strategy.legs[0]?.expiry || "");
+    }
+  }
+
+  let lastMirror: string | null = null;
+  createEffect(() => {
+    // encodeOptionsWorkspace(store.state()) subscribes to every leg/view/what-if field.
+    const encoded = encodeOptionsWorkspace(store.state());
+    const nextSymbol = store.state().strategy.underlying;
+    const nextExpiry = expiry();
+    const nextView = store.state().view;
+    if (typeof window === "undefined") return;
+    const signature = `${encoded}|${nextSymbol}|${nextExpiry}|${nextView}`;
+    if (signature === lastMirror) return;
+    lastMirror = signature;
+    const params = new URLSearchParams(window.location.search);
+    params.set("underlying", nextSymbol);
+    if (nextExpiry) params.set("expiry", nextExpiry);
+    else params.delete("expiry");
+    params.set("view", nextView);
+    params.set("s", encoded);
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  });
+
+  const symbol = () => store.state().strategy.underlying;
+  const legs = () => store.state().strategy.legs;
+  const gridRows = createMemo(() => toChainGridRows(frameRows()));
+  const strategyRows = createMemo(() => toStrategyRows(frameRows()));
+  const spot = () => (frameSpot() > 0 ? frameSpot() : listing()?.spot ?? 0);
+  const iv = () => (frameIv() != null && frameIv()! > 0 ? frameIv()! / 100 : null);
+  const expiries = createMemo(() => {
+    const dates = new Set<string>((listing()?.expiries ?? []).map((entry) => entry.date));
+    for (const leg of legs()) if (leg.expiry) dates.add(leg.expiry);
+    if (expiry()) dates.add(expiry());
+    return [...dates].sort();
+  });
+  const expiryMeta = createMemo(() =>
+    (listing()?.expiries ?? []).find((entry) => entry.date === expiry()),
+  );
+  const lotSize = () => expiryMeta()?.lotSize || DEFAULT_LOT_SIZE;
+  const tickSize = () => expiryMeta()?.tickSize || DEFAULT_TICK_SIZE;
+  const marketStatus = () => {
+    const raw = listing()?.marketState;
+    if (raw === "open") return "live";
+    if (raw === "pre_open") return "delayed";
+    return "snapshot";
+  };
+
+  const quotes = createMemo<Readonly<Record<string, OrderQuote>>>(() => {
+    const out: Record<string, OrderQuote> = {};
+    for (const leg of legs()) {
+      const row = frameRows().find((candidate) => candidate.strike === leg.strike);
+      const quote = leg.right === "P" ? row?.pe : row?.ce;
+      if (!quote) continue;
+      const entry: OrderQuote = { lotSize: lotSize() };
+      for (const key of ["ltp", "bid", "ask"] as const) {
+        const value = quote[key];
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) entry[key] = value;
+      }
+      out[leg.id] = entry;
+    }
+    return out;
+  });
+
+  const greeksByLeg = (leg: OptionLeg): LegGreeks | null => {
+    const row = frameRows().find((candidate) => candidate.strike === leg.strike);
+    const quote = leg.right === "P" ? row?.pe : row?.ce;
+    if (!quote) return null;
+    return { delta: quote.delta, gamma: quote.gamma, theta: quote.theta, vega: quote.vega };
+  };
+
+  /** Invalidate before any await so a late response cannot paint a new selection. */
+  function invalidateChain(): void {
+    chainController?.abort();
+    chainController = null;
+    requestSeq++;
+  }
+
+  async function loadChain(): Promise<void> {
+    const targetSymbol = symbol();
+    const targetExpiry = expiry();
+    if (!targetSymbol || !targetExpiry) {
+      setStatus("error");
+      setFailure("Select an underlying and expiry");
+      return;
+    }
+    invalidateChain();
+    const controller = new AbortController();
+    chainController = controller;
+    const seq = requestSeq;
+    setStatus("loading");
+    setFailure("");
+    try {
+      const frame = await fetchChain(targetSymbol, targetExpiry, controller.signal);
+      if (controller.signal.aborted || seq !== requestSeq) return;
+      setFrameRows(frame?.rows ?? []);
+      setFrameSpot(frame?.spot ?? 0);
+      setFrameIv(frame?.atmIv ?? null);
+      setAsOf(frame?.asOf ?? undefined);
+      setStatus("ready");
+    } catch (error) {
+      if (controller.signal.aborted || seq !== requestSeq) return;
+      setFrameRows([]);
+      setFrameSpot(0);
+      setFrameIv(null);
+      setFailure(errorText(error));
+      setStatus("error");
+    }
+  }
+
+  async function loadUnderlying(): Promise<void> {
+    invalidateChain();
+    metaController?.abort();
+    const controller = new AbortController();
+    metaController = controller;
+    setStatus("loading");
+    setFailure("");
+    try {
+      const info = await fetchUnderlying(symbol(), controller.signal);
+      if (controller.signal.aborted) return;
+      setListing(info ?? null);
+      const next =
+        expiry() || info?.defaultExpiry || info?.expiries[0]?.date || "";
+      if (!expiry() && next) setExpiry(next);
+      if (legs().length > 0 && next) store.setExpiry(next);
+      if (!next) {
+        setStatus("error");
+        setFailure("No listed expiry for this underlying");
+        return;
+      }
+      await loadChain();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setListing(null);
+      setFailure(errorText(error));
+      setStatus("error");
+    }
+  }
+
+  function pickStrike(strike: number, right: ChainRight) {
+    const row = frameRows().find((candidate) => candidate.strike === strike);
+    const quote = right === "P" ? row?.pe : row?.ce;
+    const premium = quote?.ltp;
+    store.addLeg({
+      symbol: symbol(),
+      expiry: expiry(),
+      strike,
+      right,
+      side: "buy",
+      qty: 1,
+      ...(typeof premium === "number" && premium > 0 ? { entryPrice: premium } : {}),
+      multiplier: lotSize(),
+    });
+    const legsNow = store.state().strategy.legs;
+    const added = legsNow[legsNow.length - 1];
+    if (added) store.setSelection({ legId: added.id, strike: added.strike });
+  }
+
+  function clearWorkspaceSeed(): void {
+    if (!workspaceSeeded) return;
+    setPendingOrder(null);
+    workspaceSeeded = false;
+  }
+
+  function applyLookup(lookup: ReplayLookup): void {
+    if (store.state().view !== "replay" || symbol() !== lookup.underlying || legs().length === 0) return;
+    if (lookup.status !== "ready" || !lookup.entryTs) {
+      clearWorkspaceSeed();
+      setReplayLookup(lookup);
+      return;
+    }
+    const pendingLegs: OptionPaperLegInput[] = legs().map((leg) => {
+      const instrumentKey = legInstrumentKey(leg, frameRows());
+      return {
+        action: leg.side === "sell" ? "SELL" : "BUY",
+        opt: leg.right === "P" ? "PE" : "CE",
+        strike: leg.strike,
+        lots: Math.max(1, leg.qty),
+        ...(instrumentKey ? { instrumentKey } : {}),
+      };
+    });
+    const next: OptionPaperPendingOrder = {
+      underlying: symbol(),
+      expiry: expiry(),
+      source: "replay",
+      entryTs: lookup.entryTs,
+      legs: pendingLegs,
+      atmIv: frameIv(),
+    };
+    if (!samePendingOrder(getOptionsPaperState().pendingOrder, next)) {
+      setPendingOrder(next);
+      workspaceSeeded = true;
+    }
+    // Mount the panel only after the global preview is in place: it reads the
+    // pending order once on mount.
+    setReplayLookup(lookup);
+  }
+
+  async function loadSessions(symbolValue: string): Promise<void> {
+    sessionsController?.abort();
+    const controller = new AbortController();
+    sessionsController = controller;
+    setReplayLookup({ underlying: symbolValue, status: "loading", error: null });
+    try {
+      const sessions = await fetchReplaySessions(controller.signal);
+      if (controller.signal.aborted || symbol() !== symbolValue) return;
+      const entryTs = recordedEntryTs(sessions, symbolValue, todayIst());
+      const settled: ReplayLookup = entryTs
+        ? { underlying: symbolValue, status: "ready", error: null, entryTs }
+        : { underlying: symbolValue, status: "empty", error: null };
+      sessionsCache = settled;
+      applyLookup(settled);
+    } catch (error) {
+      if (controller.signal.aborted || symbol() !== symbolValue) return;
+      const settled: ReplayLookup = { underlying: symbolValue, status: "empty", error: errorText(error) };
+      sessionsCache = settled;
+      applyLookup(settled);
+    } finally {
+      if (sessionsController === controller) sessionsController = null;
+    }
+  }
+
+  createEffect(() => {
+    const view = store.state().view;
+    if (view !== "replay") {
+      clearWorkspaceSeed();
+      return;
+    }
+    const currentSymbol = symbol();
+    if (legs().length === 0) {
+      clearWorkspaceSeed();
+      return;
+    }
+    if (sessionsCache?.underlying === currentSymbol) {
+      applyLookup(sessionsCache);
+      return;
+    }
+    if (sessionsController) return;
+    void loadSessions(currentSymbol);
+  });
+
+  function changeUnderlying(symbolValue: string | null) {
+    const next = symbolValue?.trim().toUpperCase();
+    if (!next || next === symbol()) return;
+    // Invalidate every in-flight chain/session response before state changes.
+    invalidateChain();
+    metaController?.abort();
+    sessionsController?.abort();
+    sessionsController = null;
+    sessionsCache = null;
+    setReplayLookup(null);
+    clearWorkspaceSeed();
+    store.setUnderlying(next);
+    setExpiry("");
+    setFrameRows([]);
+    setFrameSpot(0);
+    setFrameIv(null);
+    setAsOf(undefined);
+    setListing(null);
+    setStatus("loading");
+    setFailure("");
+    void loadUnderlying();
+  }
+
+  function changeExpiry(value: string | null) {
+    if (!value || value === expiry()) return;
+    invalidateChain();
+    setExpiry(value);
+    store.setExpiry(value);
+    setFrameRows([]);
+    setFrameSpot(0);
+    setFrameIv(null);
+    setAsOf(undefined);
+    setStatus("loading");
+    void loadChain();
+  }
+
+  const submitOrder = async (request: PaperOrderRequest): Promise<void> => {
+    const result = await placeOptionPaperOrder(request);
+    if (!result || result.dryRun || !result.position) {
+      throw new Error("The paper order was not booked");
+    }
+    upsertPosition(result.position);
+  };
+
+  function onPopState(): void {
+    const encoded = readOptionsWorkspaceParam(window.location.search);
+    const link = readDeepLink(window.location.search);
+    if (encoded && store.hydrate(encoded)) {
+      const hasLegs = store.state().strategy.legs.length > 0;
+      setExpiry(link.expiry && !hasLegs ? link.expiry : store.state().strategy.legs[0]?.expiry || "");
+      return;
+    }
+
+    if (link.underlying) store.setUnderlying(link.underlying);
+    if (link.view) store.setView(link.view);
+    const hasLegs = store.state().strategy.legs.length > 0;
+    if (link.expiry && !hasLegs) {
+      setExpiry(link.expiry);
+    } else {
+      if (link.expiry && hasLegs) store.setExpiry(link.expiry);
+      setExpiry(link.expiry || store.state().strategy.legs[0]?.expiry || "");
+    }
+  }
+
+  onMount(() => {
+    window.addEventListener("popstate", onPopState);
+    void loadUnderlying();
+  });
+  onCleanup(() => {
+    window.removeEventListener("popstate", onPopState);
+    metaController?.abort();
+    chainController?.abort();
+    sessionsController?.abort();
+  });
+
+  const toolbar = (
+    <WorkspaceToolbar
+      symbol={symbol()}
+      spot={spot() > 0 ? spot() : undefined}
+      asOf={asOf()}
+      expiry={expiry()}
+      status={marketStatus()}
+      onRefresh={() => void loadUnderlying()}
+    >
+      <Box className="flex min-w-0 flex-1 items-center lg:flex-none">
+        <Select
+          size="xs"
+          className="w-full lg:w-[104px]"
+          aria-label="Underlying"
+          data-testid="workspace-underlying-select"
+          data={UNDERLYINGS.map((value) => ({ value, label: value }))}
+          value={symbol()}
+          onChange={(value) => changeUnderlying(value)}
+        />
+      </Box>
+      <Box className="flex min-w-0 flex-1 items-center lg:flex-none">
+        <Select
+          size="xs"
+          className="w-full lg:w-[128px]"
+          aria-label="Expiry"
+          data-testid="workspace-expiry-select"
+          data={expiries().map((date) => ({ value: date, label: date }))}
+          value={expiry()}
+          onChange={(value) => changeExpiry(value)}
+        />
+      </Box>
+    </WorkspaceToolbar>
+  );
+
+  const buildView = (
+    <>
+      <Box className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <Show when={status() === "loading"}>
+          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
+            <WorkspaceState kind="loading" message="Loading chain" data-testid="workspace-chain-loading" />
+          </Box>
+        </Show>
+        <Show when={status() === "error"}>
+          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
+            <WorkspaceState
+              kind="error"
+              message={failure() || "Could not load the option chain"}
+              actionLabel="Retry"
+              onAction={() => void loadUnderlying()}
+              data-testid="workspace-chain-error"
+            />
+          </Box>
+        </Show>
+        <Show when={status() === "ready"}>
+          <Box
+            className="flex h-[360px] min-h-0 min-w-0 shrink-0 flex-col border lg:h-auto lg:flex-1"
+            style={{ "border-color": OPTIONS_BORDER }}
+          >
+            <OptionChainGrid
+              rows={gridRows()}
+              spot={spot()}
+              onPick={pickStrike}
+              selectedStrike={store.state().selection.strike}
+            />
+          </Box>
+        </Show>
+        <Box
+          className="flex h-[260px] min-h-0 min-w-0 shrink-0 flex-col border lg:h-auto lg:flex-1"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
+          <LegEditor
+            store={store}
+            legs={legs()}
+            symbol={symbol()}
+            expiry={expiry()}
+            spot={spot() > 0 ? spot() : undefined}
+            strikes={frameRows().map((row) => row.strike)}
+            expiries={expiries()}
+            lotSize={lotSize()}
+            selectedLegId={store.state().selection.legId}
+            onSelectLeg={(id) => {
+              const leg = store.state().strategy.legs.find((candidate) => candidate.id === id);
+              if (leg) store.setSelection({ legId: id, strike: leg.strike });
+            }}
+          />
+        </Box>
+      </Box>
+    </>
+  );
+
+  const bottom = (
+    <Box className="flex min-h-0 min-w-0 flex-col gap-2 lg:flex-row">
+      <Box className="min-w-0 flex-1">
+        <RiskStrip store={store} spot={spot()} iv={iv()} asOf={asOf()} greeksByLeg={greeksByLeg} />
+      </Box>
+      <Box className="min-w-0 lg:w-[360px] lg:shrink-0">
+        <Suspense>
+          <OrderTicket store={store} quotes={quotes()} tickSize={tickSize()} onSubmit={submitOrder} />
+        </Suspense>
+      </Box>
+    </Box>
+  );
+
+  const replayContent = () => {
+    const lookup = replayLookup();
+    if (legs().length === 0 || !lookup || lookup.status !== "ready" || !lookup.entryTs) {
+      const noLegs = legs().length === 0;
+      const loading = !noLegs && (!lookup || lookup.status === "loading");
+      const title = noLegs
+        ? "Build a structure to replay"
+        : loading
+          ? "Loading recorded sessions"
+          : `No recorded session for ${symbol()}`;
+      const detail = loading
+        ? null
+        : lookup?.error ?? "Replay needs a recorded chain session.";
+      return (
+        <Box data-testid="workspace-replay" className="h-full min-h-0 min-w-0">
+          <Box
+            data-testid="workspace-replay-empty"
+            bg={OPTIONS_SURFACE}
+            className="flex h-full min-h-[180px] min-w-0 flex-col items-center justify-center gap-2 border px-4 py-4 text-center"
+            style={{ "border-color": OPTIONS_BORDER }}
+          >
+            <Text component="span" fw="semibold" c={OPTIONS_TEXT} className="max-w-full break-words">
+              {title}
+            </Text>
+            <Show when={detail}>
+              {(message) => (
+                <Text
+                  component="span"
+                  size="xs"
+                  c={OPTIONS_MUTED}
+                  data-testid="workspace-replay-empty-detail"
+                  className="max-w-full break-words"
+                >
+                  {message()}
+                </Text>
+              )}
+            </Show>
+            <Button
+              size="xs"
+              variant="subtle"
+              data-testid="workspace-state-action"
+              onClick={() => store.setView("build")}
+            >
+              Build
+            </Button>
+          </Box>
+        </Box>
+      );
+    }
+    return (
+      <ReplayWorkspace
+        underlying={symbol()}
+        expiry={expiry()}
+        greeks={
+          <RiskStrip store={store} spot={spot()} iv={iv()} asOf={asOf()} greeksByLeg={greeksByLeg} />
+        }
+      />
+    );
+  };
+
+  return (
+    <OptionsWorkspaceShell
+      toolbar={toolbar}
+      view={store.state().view}
+      onViewChange={(view) => store.setView(view)}
+      data-testid={props["data-testid"]}
+      className={props.className}
+      leftRail={
+        <Show when={store.state().view === "build"}>
+          <StrategyPicker
+            store={store}
+            symbol={symbol()}
+            expiry={expiry()}
+            spot={spot()}
+            rows={strategyRows()}
+            lotSize={lotSize()}
+          />
+        </Show>
+      }
+      center={
+        <Switch>
+          <Match when={store.state().view === "positions"}>
+            <PositionsPanel onBuild={() => store.setView("build")} className="h-full" />
+          </Match>
+          <Match when={store.state().view === "replay"}>{replayContent()}</Match>
+          <Match when={store.state().view === "analytics"}>
+            <AnalyticsPanel
+              symbol={symbol()}
+              rows={frameRows()}
+              spot={spot()}
+              atmIv={frameIv()}
+              legs={toDockLegs(legs())}
+              expiry={expiry() || null}
+              dteYears={store.state().whatIf.dteDays / 365}
+              className="h-full"
+            />
+          </Match>
+          <Match when={store.state().view === "build"}>
+            <PayoffPanel
+              store={store}
+              spot={spot()}
+              iv={iv()}
+              asOf={asOf()}
+              expiries={expiries()}
+              greeksByLeg={greeksByLeg}
+            />
+          </Match>
+        </Switch>
+      }
+      right={<Show when={store.state().view === "build"}>{buildView}</Show>}
+      bottom={<Show when={store.state().view === "build"}>{bottom}</Show>}
+    />
+  );
+}
+
+export default OptionsWorkspaceContainer;
