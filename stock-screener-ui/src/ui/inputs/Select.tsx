@@ -447,6 +447,13 @@ function SearchableSelect(props: {
     return () => document.removeEventListener("mousedown", handleOutside);
   });
 
+  // When the query changes, the filtered list shrinks/grows. Reset highlighted
+  // so a stale index can never index past the end of the new filtered list.
+  createEffect(() => {
+    query();
+    setHighlighted(-1);
+  });
+
   /**
    * The listbox is portalled and `fixed`, positioned from the field's rect. An
    * absolute child is clipped by any ancestor with `overflow` — the market
