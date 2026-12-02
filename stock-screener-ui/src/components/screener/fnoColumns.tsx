@@ -2,7 +2,7 @@ import type { TableColumnDef } from "../common/TanStackTable";
 import { Box, Tooltip } from "@/ui";
 import { BadgeCell, NumCell, TextCell } from "../common/tableCells";
 import { SymbolLink } from "../common/SymbolLink";
-import type { FnoScreenerRow } from "../../api/fnoScreener";
+import type { FnoScreenerRow, FnoScreenerSide } from "../../api/fnoScreener";
 import { formatNumber, formatPercentage } from "@/utils/ui-helpers";
 
 function setupTone(
@@ -66,6 +66,7 @@ function money2(value: number): string {
 }
 
 export function buildFnoColumns(
+  side: FnoScreenerSide,
   onSymbolClick?: (symbol: string) => void,
 ): TableColumnDef<FnoScreenerRow>[] {
   return [
@@ -153,17 +154,69 @@ export function buildFnoColumns(
       id: "call",
       // Sort on the raw strike number; the cell still shows the formatted label.
       accessorFn: (r) => r.strike,
-      header: "CALL",
+      header: side === "put" ? "PUT" : "CALL",
       size: 76,
       meta: { align: "left" },
       cell: ({ row }) => (
         <TextCell
-          value={row.original.call}
+          value={row.original.contract ?? row.original.call}
           fw={600}
           testId={`fno-cell-call-${row.original.symbol}`}
         />
       ),
     },
+    ...(side === "put"
+      ? ([
+          {
+            id: "pcr",
+            accessorFn: (r) => r.pcr,
+            header: "PCR",
+            size: 68,
+            meta: { align: "right" },
+            cell: ({ row }) => (
+              <NumCell
+                value={row.original.pcr}
+                dash={DASH}
+                format={(v) => v.toFixed(2)}
+                testId={`fno-cell-pcr-${row.original.symbol}`}
+              />
+            ),
+          },
+          {
+            id: "pe_oi_doi",
+            accessorFn: (r) => r.pe_oi_doi,
+            header: "PE OI Δ",
+            size: 96,
+            meta: { align: "right" },
+            cell: ({ row }) => (
+              <NumCell
+                value={row.original.pe_oi_doi}
+                dash={DASH}
+                signed
+                format={(v) =>
+                  `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString("en-IN")}`
+                }
+                testId={`fno-cell-pe-oi-doi-${row.original.symbol}`}
+              />
+            ),
+          },
+          {
+            id: "pe_vol_share",
+            accessorFn: (r) => r.pe_vol_share,
+            header: "PUT VOL%",
+            size: 88,
+            meta: { align: "right" },
+            cell: ({ row }) => (
+              <NumCell
+                value={row.original.pe_vol_share}
+                dash={DASH}
+                format={(v) => `${(v * 100).toFixed(1)}%`}
+                testId={`fno-cell-put-vol-${row.original.symbol}`}
+              />
+            ),
+          },
+        ] satisfies TableColumnDef<FnoScreenerRow>[])
+      : []),
     {
       id: "spot",
       accessorFn: (r) => r.spot,

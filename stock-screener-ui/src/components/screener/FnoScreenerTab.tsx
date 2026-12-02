@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, For, onCleanup } from "solid-js";
+import { Show, batch, createEffect, createMemo, createSignal, For, onCleanup } from "solid-js";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { IconRefresh } from "./icons";
 import {
@@ -25,10 +25,12 @@ import { buildFnoColumns } from "./fnoColumns";
 import {
   fetchFnoScreener,
   FNO_PRESETS,
+  FNO_PUT_PRESETS,
   type FnoScreenerParams,
   type FnoScreenerPreset,
   type FnoScreenerResponse,
   type FnoScreenerRow,
+  type FnoScreenerSide,
 } from "../../api/fnoScreener";
 import { formatPercentage, formatNumber } from "@/utils/ui-helpers";
 import * as palette from "@/ui/palette";
@@ -41,12 +43,26 @@ const COST_STEP = 500;
 
 const POP_DOMAIN: [number, number] = [0, 100];
 
-const PRESET_OPTIONS = Object.entries(FNO_PRESETS).map(([value, meta]) => ({
-  value: value as FnoScreenerPreset,
-  label: meta.label,
-}));
+const DEFAULT_PRESET: Record<FnoScreenerSide, FnoScreenerPreset> = {
+  call: "cheap_momentum",
+  put: "put_momentum",
+};
+
+const SIDE_OPTIONS = [
+  { value: "call", label: "Calls" },
+  { value: "put", label: "Puts" },
+];
+
+function presetOptions(side: FnoScreenerSide) {
+  const presets = side === "put" ? FNO_PUT_PRESETS : FNO_PRESETS;
+  return Object.entries(presets).map(([value, meta]) => ({
+    value: value as FnoScreenerPreset,
+    label: meta.label,
+  }));
+}
 
 function screenerParams(
+  side: FnoScreenerSide,
   preset: FnoScreenerPreset,
   expiry: string,
   maxCost: number | undefined,
@@ -54,6 +70,7 @@ function screenerParams(
   refresh = false,
 ): FnoScreenerParams {
   return {
+    side,
     preset,
     ...(expiry ? { expiry } : {}),
     limit: DEFAULT_LIMIT,
@@ -65,7 +82,8 @@ function screenerParams(
 
 export function FnoScreenerTab() {
   const dock = useSymbolDock();
-  const [preset, setPreset] = createSignal<FnoScreenerPreset>("cheap_momentum");
+  const [side, setSide] = createSignal<FnoScreenerSide>("call");
+  const [preset, setPreset] = createSignal<FnoScreenerPreset>(DEFAULT_PRESET.call);
   const [expiry, setExpiry] = createSignal<string>("");
   const [costMin, setCostMin] = createSignal<number | undefined>(undefined);
   const [costMax, setCostMax] = createSignal<number | undefined>(undefined);
@@ -95,20 +113,32 @@ export function FnoScreenerTab() {
     }
   };
 
-  // Fetch on mount and whenever preset / expiry / cost cap / POP floor change.
+  // Switching side resets the preset to that side's default; both signals are
+  // set in one handler so the effect below fires once with the new pair.
+  const handleSideChange = (next: string) => {
+    const nextSide = next as FnoScreenerSide;
+    if (nextSide === side()) return;
+    batch(() => {
+      setPreset(DEFAULT_PRESET[nextSide]);
+      setSide(nextSide);
+    });
+  };
+
+  // Fetch on mount and whenever side / preset / expiry / cost cap / POP floor change.
   // Stale in-flight requests are aborted via the AbortController above.
   createEffect(() => {
+    const s = side();
     const p = preset();
     const e = expiry();
     const mc = costMax();
     const pop = popMin();
-    void fetchData(screenerParams(p, e, mc, pop));
+    void fetchData(screenerParams(s, p, e, mc, pop));
   });
 
   onCleanup(() => abortController?.abort());
 
   const handleRefresh = () => {
-    void fetchData(screenerParams(preset(), expiry(), costMax(), popMin(), true));
+    void fetchData(screenerParams(side(), preset(), expiry(), costMax(), popMin(), true));
   };
 
   // The API filters one end of each pair (`max_cost`, `min_pop`); the opposite
@@ -168,7 +198,8 @@ export function FnoScreenerTab() {
   const showEmpty = () =>
     !isLoading() && error() === null && rows().length === 0 && backendIssue() === null;
 
-  const columns = createMemo(() => buildFnoColumns((sym) => dock.open(sym)));
+  const options = createMemo(() => presetOptions(side()));
+  const columns = createMemo(() => buildFnoColumns(side(), (sym) => dock.open(sym)));
 
   return (
     <CompactPanel testId="fno-panel" scrollable>
@@ -177,6 +208,13 @@ export function FnoScreenerTab() {
           <Text size="sm" fw={700} data-testid="fno-title">
             F&amp;O MOMENTUM
           </Text>
+          <SegmentedControl
+            size="xs"
+            value={side()}
+            onChange={handleSideChange}
+            data={SIDE_OPTIONS}
+            data-testid="fno-side"
+          />
           <Box className="max-w-full min-w-0 flex-shrink-0 overflow-x-auto">
             <Tabs
               value={preset()}
@@ -184,7 +222,7 @@ export function FnoScreenerTab() {
               data-testid="fno-preset-tabs"
             >
               <TabsList>
-                <For each={PRESET_OPTIONS}>
+                <For each={options()}>
                   {({ value, label }) => (
                     <Tab value={value} data-testid={`fno-preset-${value}`}>
                       {label}
@@ -438,7 +476,7 @@ export function FnoRowDetail(props: { row: FnoScreenerRow; expiry?: string }) {
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
 
   const legType = (): "CE" | "PE" => {
-    const raw = String(row().call ?? "").trim().toUpperCase();
+    const raw = String(row().contract ?? row().call ?? "").trim().toUpperCase();
     return raw === "PE" || raw.split(/\s+/).at(-1) === "PE" ? "PE" : "CE";
   };
   const legs = (): DockLeg[] => [
