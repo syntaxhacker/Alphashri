@@ -20,6 +20,7 @@ import type {
 import { PatternChartBody } from "./PatternChartBody";
 import { PatternChartToolbar } from "./PatternChartToolbar";
 import { chartHrefForSymbol } from "@/components/common/symbolDockContext";
+import { useWeek52Range } from "@/hooks/useWeek52Range";
 import type { ChartMarket } from "@/utils/chart/time";
 
 export interface PatternFullscreenViewProps {
@@ -72,6 +73,18 @@ export interface PatternFullscreenViewProps {
 }
 
 export function PatternFullscreenView(props: PatternFullscreenViewProps) {
+  // The chart page owns its own 52W read and passes the prop. Other surfaces
+  // (patterns results, symbol dock) rely on this fallback; an explicit null
+  // means the owner is still loading, so do not duplicate the request.
+  const fallbackSymbol = () => props.symbol ?? props.hit?.symbol ?? "";
+  const ownsWeek52Read = () =>
+    props.week52 === undefined &&
+    (props.market ?? "india") !== "usa" &&
+    !props.asOf;
+  const fallbackWeek52 = useWeek52Range(fallbackSymbol, ownsWeek52Read);
+  const week52 = () =>
+    props.week52 !== undefined ? props.week52 : (fallbackWeek52() ?? null);
+
   const title = () => {
     const symbol = props.hit?.symbol ?? props.symbol;
     // The fullscreen header identifies the instrument *and* frame so the
@@ -106,7 +119,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       timeframe={props.timeframe ?? null}
       indicators={props.indicators ?? null}
       srZones={props.srZones ?? []}
-      week52={props.week52}
+      week52={week52()}
       asOf={props.asOf ?? null}
       docked={props.docked ?? false}
       fill={props.docked ?? false}

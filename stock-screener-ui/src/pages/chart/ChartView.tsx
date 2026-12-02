@@ -3,8 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
-import { fetchWeek52Range } from "@/api/levels";
-import type { Week52Range } from "@/types/levels";
+import { useWeek52Range } from "@/hooks/useWeek52Range";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -657,25 +656,10 @@ const ChartView = () => {
   // 52W reference lines are current-session data, so they are omitted on a
   // historical replay chart. The chart fetch and this read are independent;
   // a missing row only means no lines, never a chart failure.
-  const [week52, setWeek52] = createSignal<Week52Range | null>(null);
-  createEffect(() => {
-    const sym = symbol().trim();
-    if (!sym || isUS() || asOf()) {
-      setWeek52(null);
-      return;
-    }
-    let active = true;
-    fetchWeek52Range(sym)
-      .then((range) => {
-        if (active) setWeek52(range);
-      })
-      .catch(() => {
-        if (active) setWeek52(null);
-      });
-    onCleanup(() => {
-      active = false;
-    });
-  });
+  const week52 = useWeek52Range(
+    () => symbol(),
+    () => !!symbol().trim() && !isUS() && !asOf(),
+  );
 
   /** Patch one search param while keeping the rest (notably `market=usa`). */
   const patchSearchParams = (patch: Record<string, string | string[] | null | undefined>) => {
@@ -997,7 +981,7 @@ const ChartView = () => {
               timeframe={timeframe()}
               indicators={chart.state().indicators}
               srZones={chart.state().srZones}
-              week52={week52()}
+              week52={week52() ?? null}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -1025,7 +1009,7 @@ const ChartView = () => {
             overlays={chart.state().overlays}
             indicators={chart.state().indicators}
             srZones={chart.state().srZones}
-            week52={week52()}
+            week52={week52() ?? null}
             timeframe={timeframe()}
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}
