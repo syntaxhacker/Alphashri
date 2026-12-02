@@ -218,7 +218,7 @@ def load_snapshot(symbol: str, timeframe: str) -> Optional[dict[str, Any]]:
     implementation (and the DB model dependency) lives in
     :mod:`market_feed.snapshots`.
     """
-    from market_feed.snapshots import load_level_snapshot
+    from market_feed import load_level_snapshot
 
     return load_level_snapshot(symbol, timeframe)
 

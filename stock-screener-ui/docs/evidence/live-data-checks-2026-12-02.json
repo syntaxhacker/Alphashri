@@ -23,12 +23,17 @@
       1088,
       3989
     ],
-    "overlapping_close_max_diff": 0.0,
+    "overlapping_ohlcv_max_diff": 0.0,
     "recovered_bars": [
       37,
       136
     ],
     "symbol": "RELIANCE",
+    "symbols_checked": [
+      "RELIANCE",
+      "TCS",
+      "HDFCBANK"
+    ],
     "window_days": [
       1,
       5

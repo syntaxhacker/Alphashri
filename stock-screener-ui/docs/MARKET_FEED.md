@@ -128,7 +128,7 @@ IST session), so segment dates built from a UTC frame were one day early.
 A chart-route comparison also found the old history+intraday concat used a
 row-wise `drop_duplicates()`, which removed flat one-minute bars. For RELIANCE
 over 3 days it returned 1,088 bars; the gateway returns all 1,125, with every
-overlapping close identical. Dedupe is now timestamp-only. The 5-day window
+overlapping OHLCV value identical. Dedupe is now timestamp-only. The 5-day window
 recovers 136 bars (3,989 → 4,125). The same comparison caught a second chart
 bug: the gateway frame is UTC, but candle labels and ORB buckets are exchange
 wall-clock values. The chart now converts to IST before resampling; a live
