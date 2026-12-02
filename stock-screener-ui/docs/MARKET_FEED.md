@@ -75,6 +75,7 @@ is a follow-up, not a silent promise.
 | `api/sector.py`, `api/market_history.py` | index/ETF reads address Upstox **instrument keys**, not trading symbols. The contract needs an instrument-key read (or a symbol→key resolver) before this is a real single source; the raw daily endpoint is also intentionally one decade-capped request. |
 | `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. The backtest runner itself still requires `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` in `backtest/utils.py`. |
 | `api/paper/endpoints.py` replay/history | mixed replay, tape and broker boundaries; it needs its own parity pass rather than a mechanical swap. |
+| `api/market_ticker.py`, `api/market_screen/snapshot.py` quotes | the contract currently covers candles and the LevelBook snapshot; a typed `QuoteSource`/`quotes()` is the next gateway slice. |
 | Recorder/tape, WebSocket ticks, broker orders, options chain | event-sourced or write paths with different semantics; not candle reads. |
 | `scripts/debug_*`, research scripts | not product paths. |
 
@@ -163,4 +164,6 @@ register(TradingViewAdapter(), market="india")
 The adapter implements `candles(request)` and returns `CandleBatch` with
 `source`, `as_of` and warnings. Register it only after the parity harness has
 green results for the supported timeframes; never let an unknown market reuse
-another provider.
+another provider. Before enabling a second provider for the same market,
+include `source` in the chart/pattern disk-cache keys so a fallback cannot
+serve the other provider's cached bars.

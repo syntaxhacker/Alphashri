@@ -16,6 +16,7 @@ from .contract import (
     UnsupportedMarket,
 )
 from .router import MarketFeed, candles, feed, frame, register
+from .snapshots import load_level_snapshot
 
 __all__ = [
     "AuthError",
@@ -30,5 +31,6 @@ __all__ = [
     "candles",
     "feed",
     "frame",
+    "load_level_snapshot",
     "register",
 ]
