@@ -805,6 +805,30 @@ def _coalesced_fetch(key: tuple, fn, *, symbol: str, tf_id: str) -> Optional[pd.
     return result
 
 
+def _feed_frame(
+    symbol: str,
+    timeframe: str,
+    *,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    api_client=None,
+) -> Optional[pd.DataFrame]:
+    """Provider-neutral fetch through the single market_feed gateway.
+
+    The gateway returns the same frame/None shape the cache expects; provider
+    selection, auth mapping and provenance live in its adapter.
+    """
+    from market_feed import frame as feed_frame
+
+    return feed_frame(
+        symbol,
+        timeframe,
+        from_date=from_date,
+        to_date=to_date,
+        api_client=api_client,
+    )
+
+
 def fetch_for_timeframe(
     symbol: str,
     tf_id: str,
@@ -854,8 +878,6 @@ def fetch_for_timeframe(
     ``fetch_candles_for_timeframe`` core only (never the legacy wrapper), so
     one tape fetch serves both the bar and the marker.
     """
-    from market_data.market_data import fetch_candles_for_timeframe
-
     spec = _resolve_timeframe(tf_id)
     minutes = int(_attr(spec, "minutes", 0) or 0)
     source_tf = _attr(spec, "source_tf", None)
@@ -931,7 +953,7 @@ def fetch_for_timeframe(
                     if stale is not None:
                         last_cached = frame_last_date(stale)
                         if last_cached and last_cached < _last_completed_session().isoformat():
-                            tail = fetch_candles_for_timeframe(
+                            tail = _feed_frame(
                                 symbol,
                                 tf_id,
                                 from_date=last_cached,
@@ -949,7 +971,7 @@ def fetch_for_timeframe(
                         src_minutes = minutes
                         fetch_tf_id = tf_id
 
-                    out = fetch_candles_for_timeframe(
+                    out = _feed_frame(
                         symbol,
                         fetch_tf_id,
                         from_date=eff_from,

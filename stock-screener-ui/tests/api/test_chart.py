@@ -60,8 +60,18 @@ def _isolated_chart_cache(monkeypatch):
 
 
 def _patch_chart_api(mock_api):
-    # The route imports UpstoxAPI from upstox_api, not free_indian_apis.
-    return patch('upstox_trader.config_and_utils.upstox_api.UpstoxAPI', return_value=mock_api)
+    """Patch the one upstream read the market_feed adapter delegates to.
+
+    The adapter contract (routing, provenance, error mapping) is covered by
+    ``tests/test_market_feed.py``; here the route only needs the frame.
+    """
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        return mock_api.fetch_historical_data_v3(
+            symbol=symbol, unit="minutes", interval=1
+        )
+
+    return patch("market_data.market_data.fetch_candles_for_timeframe", fake_fetch)
 
 
 def _get_chart_response(client, symbol, data=None, side_effect=None, **params):
@@ -77,7 +87,7 @@ class TestChartPreview:
     ):
         mock_api = _make_chart_api(sample_candles_data)
 
-        with patch('upstox_trader.config_and_utils.upstox_api.UpstoxAPI', return_value=mock_api), \
+        with _patch_chart_api(mock_api), \
              patch('config.UPSTOX_API_KEY', 'test_key'), \
              patch('config.UPSTOX_API_SECRET', 'test_secret'):
 
@@ -171,7 +181,7 @@ class TestChartPreview:
     def test_chart_preview_exception_handling(self, client):
         mock_api = _make_chart_api(side_effect=Exception("Network error"))
 
-        with patch('upstox_trader.config_and_utils.upstox_api.UpstoxAPI', return_value=mock_api), \
+        with _patch_chart_api(mock_api), \
              patch('config.UPSTOX_API_KEY', 'test_key'), \
              patch('config.UPSTOX_API_SECRET', 'test_secret'):
 
