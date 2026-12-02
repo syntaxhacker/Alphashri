@@ -164,19 +164,15 @@ class TestChartPreview:
         assert data['orb_zones'] == []
         assert data['pivot_levels'] == []
 
-    def test_chart_preview_api_unavailable(self, client):
-        with patch('config.UPSTOX_API_KEY', ''), \
-             patch('config.UPSTOX_API_SECRET', ''):
+    def test_chart_preview_provider_returns_no_data(self, client):
+        response = _get_chart_response(client, "RELIANCE", data=None)
+        assert response.status_code == 200
+        data = response.json()
 
-            response = client.get("/api/chart/preview/RELIANCE")
-            assert response.status_code == 200
-            data = response.json()
-
-            assert 'error' in data
-            assert data['error'] == 'Upstox API credentials not configured'
-            assert data['candles'] == []
-            assert data['orb_zones'] == []
-            assert data['pivot_levels'] == []
+        assert data['symbol'] == 'RELIANCE'
+        assert data['candles'] == []
+        assert data['orb_zones'] == []
+        assert data['pivot_levels'] == []
 
     def test_chart_preview_exception_handling(self, client):
         mock_api = _make_chart_api(side_effect=Exception("Network error"))

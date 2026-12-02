@@ -1,0 +1,64 @@
+{
+  "chart_preview": {
+    "error": null,
+    "symbol": "RELIANCE",
+    "timeframe": 15,
+    "total_candles": 25
+  },
+  "chart_route": {
+    "cause": "old history+intraday concat used row-wise drop_duplicates; new dedupe is timestamp-only",
+    "new_bars": [
+      1125,
+      4125
+    ],
+    "old_bars": [
+      1088,
+      3989
+    ],
+    "overlapping_close_max_diff": 0.0,
+    "recovered_bars": [
+      37,
+      136
+    ],
+    "symbol": "RELIANCE",
+    "window_days": [
+      1,
+      5
+    ]
+  },
+  "correlation": {
+    "matrix_rows": 2,
+    "symbols": [
+      "RELIANCE",
+      "TCS"
+    ],
+    "warning": null
+  },
+  "credential_model": "UPSTOX_ANALYTICS_TOKEN only; API key/secret empty",
+  "date": "2026-12-02",
+  "options_rv": {
+    "as_of": "2026-12-01",
+    "symbol": "RELIANCE",
+    "warnings": []
+  },
+  "paper_price": {
+    "price": 1349.1,
+    "symbol": "RELIANCE"
+  },
+  "sector_history": {
+    "bars_each": 247,
+    "requested": 11,
+    "returned": 11,
+    "sources": [
+      "upstox"
+    ]
+  },
+  "sector_indices": {
+    "bars_each": 27,
+    "requested": 11,
+    "returned": 11,
+    "sources": [
+      "upstox"
+    ]
+  }
+}

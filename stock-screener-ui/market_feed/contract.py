@@ -78,15 +78,16 @@ class CandleRequest:
 class CandleBatch:
     """A normalized candle frame plus its provenance.
 
-    ``frame`` stays ``None`` for a no-data result; callers that only need the
-    frame can use :func:`market_feed.frame`, which preserves the legacy
-    ``DataFrame | None`` contract.
+    Adapters raise :class:`NoDataError` instead of returning an empty batch;
+    callers that only need the frame can use :func:`market_feed.frame`, which
+    preserves the legacy ``DataFrame | None`` contract. ``frame=None`` remains
+    valid for callers that model an empty batch themselves.
     """
 
     frame: Optional[pd.DataFrame]
     source: str
     as_of: Optional[str] = None
-    cached: bool = False
+    cached: Optional[bool] = None  # None = adapter cannot report provenance
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -116,6 +117,8 @@ def as_of_ist(value: Any) -> Optional[str]:
     if value is None:
         return None
     try:
+        if pd.isna(value):
+            return None
         stamp = pd.Timestamp(value)
         if stamp.tzinfo is None:
             stamp = stamp.tz_localize("UTC")

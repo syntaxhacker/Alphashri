@@ -144,11 +144,11 @@ def _create_upstox_api(provider: str):
 
         api_key = getattr(config, 'UPSTOX_API_KEY', None)
         api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
-        if api_key and api_secret:
-            token = get_upstox_token()
-            api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-            api.auth_handler.access_token = token
-            return api, True
+        # Token-only deployments may leave key/secret empty.
+        token = get_upstox_token()
+        api = UpstoxAPI(api_key=api_key or "", api_secret=api_secret or "", quiet=True)
+        api.auth_handler.access_token = token
+        return api, True
     except Exception:
         pass
     return None, False

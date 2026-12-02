@@ -19,6 +19,7 @@ from market_feed import (
     register,
 )
 from market_feed.adapters.upstox import UpstoxAdapter
+from market_feed.contract import as_of_ist
 
 
 def _frame() -> pd.DataFrame:
@@ -161,9 +162,17 @@ def test_module_facade_is_the_shared_registry():
         feed._adapters = previous
 
 
-def test_empty_batch_is_falsey():
+def test_empty_batch_is_falsey_and_rows_are_counted():
     assert not CandleBatch(None, "upstox")
-    assert CandleBatch(_frame(), "upstox")
+    assert CandleBatch(None, "upstox").rows == 0
+    batch = CandleBatch(_frame(), "upstox")
+    assert batch
+    assert batch.rows == 2
+
+
+def test_as_of_ist_handles_missing_values():
+    assert as_of_ist(None) is None
+    assert as_of_ist(pd.NaT) is None
 
 
 def test_daily_only_rejects_a_partial_bar_request():

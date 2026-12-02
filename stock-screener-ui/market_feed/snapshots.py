@@ -1,8 +1,9 @@
 """Read the published daily data products without touching a provider.
 
-The daily batch writes one LevelBook row per symbol. Charts and level pages
-must prefer that synced row over a live fetch, so the read lives beside the
-candle gateway rather than inside the API layer.
+The daily batch writes one LevelBook row per symbol. Level pages must prefer
+that synced row over a live compute; charts still need candles, so they read
+the candle gateway. The snapshot read lives beside that gateway rather than
+inside the API layer.
 """
 
 from __future__ import annotations

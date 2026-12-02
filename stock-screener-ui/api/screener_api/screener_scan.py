@@ -754,11 +754,11 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
                 from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
                 api_key = getattr(config, 'UPSTOX_API_KEY', None)
                 api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
-                if api_key and api_secret:
-                    token = get_upstox_token()
-                    api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-                    api.auth_handler.access_token = token
-                    use_api = True
+                # Token-only deployments may leave key/secret empty.
+                token = get_upstox_token()
+                api = UpstoxAPI(api_key=api_key or "", api_secret=api_secret or "", quiet=True)
+                api.auth_handler.access_token = token
+                use_api = True
             except Exception:
                 pass
 
