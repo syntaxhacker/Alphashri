@@ -2,11 +2,14 @@ import { createEffect, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Box, Text } from "@/ui";
 import { loadEcharts } from "@/utils/loadEcharts";
 import {
+  boxSizingAvailable,
   disposeCanvasChart,
+  hasChartArea,
   initCanvasChart,
   onWindowResize,
   setChartOption,
   useChartInk,
+  type ChartSize,
 } from "../charts/chartDefaults";
 
 /**
@@ -17,9 +20,9 @@ import {
 const EMPTY_MIN_HEIGHT = "48px";
 
 /**
- * The one ECharts lifecycle every analytics tab shares: init on mount, canvas
- * renderer, repaint only on a real change, follow the host's size, dispose on
- * unmount.
+ * The one ECharts lifecycle every analytics tab shares: init once the host has
+ * a positive box, canvas renderer, repaint only on a real change, follow the
+ * host's size, dispose on unmount.
  *
  * `option` is deliberately NOT a reactive dependency — hosts rebuild it inline
  * on every render, and a fresh object identity must not trigger a paint. The
@@ -42,6 +45,14 @@ export function AnalyticsChartCore(props: {
   let disposed = false;
   let resizeObserver: ResizeObserver | undefined;
   let resizeFrame = 0;
+  /** Last positive content-box size delivered by the observer. */
+  let lastSize: ChartSize | undefined;
+  /**
+   * Real browsers deliver ResizeObserver entries, so init waits for a positive
+   * measurement. Measurement-less DOM shims (happy-dom) never deliver one, so
+   * they must not block on a size that cannot be observed.
+   */
+  let requiresMeasuredSize = false;
 
   const chartMuted = useChartInk();
 
@@ -80,19 +91,12 @@ export function AnalyticsChartCore(props: {
     });
   };
 
-  const hasArea = (entries: ResizeObserverEntry[]) => {
-    const rect = entries[entries.length - 1]?.contentRect;
-    return !!rect && rect.width > 0 && rect.height > 0;
-  };
-
   /**
    * A `display:none` tab (replay switches, an inactive analytics view) reports
    * 0×0; `echarts.init` there prints "Can't get DOM width or height" and caches
    * a dead canvas that only a later resize revives. Defer init while any
    * ancestor is hidden — the ResizeObserver retries the moment the tab is
-   * shown. Measurement-less DOM shims (happy-dom) report 0×0 for *every* box,
-   * so we key off the computed style instead of clientWidth, which would never
-   * init in those environments.
+   * shown.
    */
   const hasHiddenAncestor = (el: HTMLElement): boolean => {
     for (let node: HTMLElement | null = el; node; node = node.parentElement) {
@@ -102,9 +106,22 @@ export function AnalyticsChartCore(props: {
     return false;
   };
 
+  /** Fallback for browsers without ResizeObserver: measure the live box. */
+  const measureFromElement = () => {
+    const el = chartEl;
+    if (!el) return;
+    const width = el.clientWidth;
+    const height = el.clientHeight;
+    lastSize = width > 0 && height > 0 ? { width, height } : undefined;
+  };
+
   const ensureChart = () => {
     if (disposed || chart || !lib || !chartEl) return;
     if (hasHiddenAncestor(chartEl)) return;
+    // A hidden/zero-size tab mount has no measurable box yet. Wait for the
+    // ResizeObserver's positive entry (delivered after layout) instead of
+    // initing on 0×0, which ECharts warns about and caches as a dead canvas.
+    if (requiresMeasuredSize && !hasChartArea(lastSize)) return;
     chart = initCanvasChart(lib, chartEl, () => disposed || !chartEl);
     if (chart) paint();
   };
@@ -113,20 +130,36 @@ export function AnalyticsChartCore(props: {
     const el = chartEl;
     if (!el) return;
 
+    requiresMeasuredSize = typeof ResizeObserver !== "undefined" && boxSizingAvailable();
+
     // The observer is the real fix: the container changes width without a
     // window resize (scrollbar, dock maximize, 390 breakpoint) and the canvas
     // kept its old width, so the last x-axis label was clipped. The window
     // listener stays as a fallback when ResizeObserver is unavailable.
-    onWindowResize(scheduleResize);
+    const onResize = () => {
+      if (typeof ResizeObserver === "undefined") measureFromElement();
+      ensureChart();
+      scheduleResize();
+    };
+    onWindowResize(onResize);
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
-        if (!hasArea(entries)) return;
+        const rect = entries[entries.length - 1]?.contentRect;
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          // A collapsed/hidden box clears the measured size so init is deferred
+          // again; never resize a chart into a zero-size box.
+          lastSize = undefined;
+          return;
+        }
+        lastSize = { width: rect.width, height: rect.height };
         // A hidden→visible tab transition has no window resize; this entry is
         // the retry that inits a chart whose init was deferred at mount.
         ensureChart();
         scheduleResize();
       });
       resizeObserver.observe(el);
+    } else {
+      measureFromElement();
     }
     onCleanup(() => {
       resizeObserver?.disconnect();
@@ -166,12 +199,18 @@ export function AnalyticsChartCore(props: {
       className="relative min-h-0 flex-1"
       style={props.empty ? { "min-height": EMPTY_MIN_HEIGHT } : undefined}
     >
+      {/*
+       * Absolute inset fills the `relative` flex parent outright. A percentage
+       * height resolves to 0 against a flex item whose own height comes from
+       * flex-1, so `height:100%` handed ECharts a 0-height box; ECharts then
+       * fell back to parsing "100%" as 100px and warned on every init.
+       */}
       <div
         ref={(node) => (chartEl = node)}
         data-testid={testId()}
         role="img"
         aria-label={props.ariaLabel ?? "Options analytics chart"}
-        style={{ width: "100%", height: "100%" }}
+        style={{ position: "absolute", inset: 0 }}
       />
       <Show when={props.empty}>
         <Box
