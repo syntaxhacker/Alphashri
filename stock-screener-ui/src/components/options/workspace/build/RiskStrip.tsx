@@ -43,6 +43,8 @@ function RiskCell(props: {
   testId: string;
   tone?: string;
   title?: string;
+  /** Long values wrap inside the cell instead of being clipped. */
+  wrap?: boolean;
 }) {
   return (
     <Box
@@ -50,7 +52,9 @@ function RiskCell(props: {
       title={props.title}
       role="group"
       aria-label={`${props.label} ${props.value}`}
-      className="min-w-[104px] flex-1 border-l px-2 py-1 sm:min-w-[112px] lg:min-w-0 first:border-l-0"
+      className={`min-w-[104px] flex-1 border-l px-2 py-1 sm:min-w-[112px] lg:min-w-0 first:border-l-0 ${
+        props.wrap ? "min-w-[140px] lg:min-w-[150px]" : ""
+      }`}
       style={{ "border-color": OPTIONS_BORDER }}
     >
       <Text
@@ -67,7 +71,9 @@ function RiskCell(props: {
         component="span"
         size="xs"
         fw="semibold"
-        className="block truncate font-mono tabular-nums"
+        className={`block font-mono tabular-nums ${
+          props.wrap ? "whitespace-normal break-words leading-tight" : "truncate"
+        }`}
         style={{ "font-size": `${typeSize("micro")}px`, color: props.tone }}
         data-testid={`${props.testId}-value`}
       >
@@ -161,6 +167,7 @@ export function RiskStrip(props: RiskStripProps) {
           value={breakevens()}
           testId="risk-breakevens"
           tone={breakevens() === "—" ? OPTIONS_MUTED : OPTIONS_SELECT}
+          wrap
         />
         <RiskCell label="Δ units" value={greek(greeks().delta, 2)} testId="risk-delta" />
         <RiskCell label="Γ per ₹" value={greek(greeks().gamma, 4)} testId="risk-gamma" />
