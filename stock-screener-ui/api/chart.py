@@ -236,10 +236,11 @@ def _to_exchange_time(df):
 
 
 def build_chart_payload(symbol: str, df, tf: int, or_minutes: int) -> dict:
-    """Build the preview payload from an already-windowed 1-minute frame.
+    """Build the preview payload from an already-windowed exchange-time frame.
 
     Pure (no cache/network), so the parity verifier can compare the payload
-    produced from the legacy fetch and the market_feed fetch.
+    produced from the legacy fetch and the market_feed fetch. A raw gateway
+    frame is UTC; call :func:`_to_exchange_time` first.
     """
     orb_zones = _calculate_orb_zones(df, or_minutes)
     pivot_levels = _calculate_pivot_points(df)
