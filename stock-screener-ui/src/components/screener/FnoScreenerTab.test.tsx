@@ -665,4 +665,67 @@ describe("FnoScreenerTab", () => {
     await waitFor(() => expect(screen.getAllByTestId("fno-row-IRFC")).toHaveLength(1));
     expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/5 symbols \/ 6 contracts/);
   });
+
+  it("switching to Puts swaps the preset list and refetches with side=put and the put default", async () => {
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    expect(screen.getByTestId("fno-preset-cheap_momentum")).toBeInTheDocument();
+    const firstSignal = mockFetchFnoScreener.mock.calls[0][1]?.signal as AbortSignal;
+
+    fireEvent.click(screen.getByRole("button", { name: "Puts" }));
+
+    await waitFor(() => expect(mockFetchFnoScreener).toHaveBeenCalledTimes(2));
+    const putParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+    expect(putParams).toMatchObject({ side: "put", preset: "put_momentum", limit: 50 });
+    expect(buildFnoScreenerUrl(putParams)).toContain("side=put&preset=put_momentum");
+    expect(firstSignal.aborted).toBe(true);
+
+    for (const id of ["put_momentum", "put_breakdown", "put_value", "put_high_pop"]) {
+      expect(screen.getByTestId(`fno-preset-${id}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId("fno-preset-cheap_momentum")).not.toBeInTheDocument();
+  });
+
+  it("switching back to Calls restores the call presets and the call default", async () => {
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Puts" }));
+    await waitFor(() => expect(screen.getByTestId("fno-preset-put_momentum")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Calls" }));
+
+    await waitFor(() => {
+      const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+      expect(lastParams).toMatchObject({ side: "call", preset: "cheap_momentum" });
+    });
+    expect(screen.getByTestId("fno-preset-cheap_momentum")).toBeInTheDocument();
+    expect(screen.getByTestId("fno-preset-breakout")).toBeInTheDocument();
+    expect(screen.queryByTestId("fno-preset-put_momentum")).not.toBeInTheDocument();
+  });
+
+  it("renders put-side contract and OI columns once the put response resolves", async () => {
+    mockFetchFnoScreener.mockResolvedValue({
+      ...baseResponse,
+      side: "put",
+      rows: baseResponse.rows.map((r) => ({
+        ...r,
+        side: "put" as const,
+        contract: `${r.strike} PE`,
+        pcr: 1.12,
+        pe_oi_doi: 2400,
+        pe_vol_share: 0.35,
+      })),
+    });
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    expect(within(screen.getByTestId("fno-table")).getByText("CALL")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Puts" }));
+    await waitFor(() => expect(within(screen.getByTestId("fno-table")).getByText("PUT")).toBeInTheDocument());
+
+    expect(screen.getByTestId("fno-cell-call-RELIANCE")).toHaveTextContent("3000 PE");
+    expect(screen.getByTestId("fno-cell-pcr-RELIANCE")).toHaveTextContent("1.12");
+    expect(screen.getByTestId("fno-cell-pe-oi-doi-RELIANCE")).toHaveTextContent("+2,400");
+    expect(screen.getByTestId("fno-cell-put-vol-RELIANCE")).toHaveTextContent("35.0%");
+  });
 });

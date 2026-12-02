@@ -1,4 +1,4 @@
-"""F&O momentum screener: OTM call picks across the NSE stock F&O universe.
+"""F&O momentum screener: OTM call and put picks across the NSE stock F&O universe.
 
 The screener builds one raw snapshot per expiry (momentum + chain candidates)
 and applies presets/user filters on top of it, so a preset switch is a pure
@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 import config
 from api.options import fetch_upstox, get_instrument_key
+from api.options_levels import compute_max_pain
 from common.numbers import strict_float
 
 logger = logging.getLogger("options_screener")
@@ -46,7 +47,7 @@ MAX_SPREAD_PCT = 8.0
 MIN_DELTA = 0.03
 MIN_POP = 3.0
 
-_CANDIDATES = ("cheap_momentum", "max_torque", "balanced", "high_pop", "breakout")
+_SIDES = ("call", "put")
 
 #: Presets define the inclusion rules; explicit request params replace the
 #: matching preset value (so `max_cost=4000` can loosen cheap_momentum's 3000
@@ -87,6 +88,45 @@ PRESETS: dict[str, dict] = {
         "vol_ratio_min": 1.1,
         "near_high": True,
         "sort": (("move_2pct_est", True),),
+    },
+    # Put presets sit on the same candidate gates as calls (MIN_OI,
+    # MIN_OPTION_VOLUME, MAX_SPREAD_PCT, abs(delta)>=MIN_DELTA, MIN_POP), which
+    # build_candidates applies before any preset sees a row. Their cost/pop/vol
+    # defaults restate those gates so explicit request overrides cannot drop them.
+    "put_momentum": {
+        "side": "put",
+        "max_cost": MAX_LOT_COST,
+        "min_pop": MIN_POP,
+        "volume_min": MIN_OPTION_VOLUME,
+        "d1_lt": 0.0,
+        "d5_lt": 0.0,
+        "vol_ratio_min": 1.0,
+        "sort": (("move_2pct_est", True),),
+    },
+    "put_breakdown": {
+        "side": "put",
+        "max_cost": MAX_LOT_COST,
+        "min_pop": MIN_POP,
+        "volume_min": MIN_OPTION_VOLUME,
+        "above20_lt": 0.0,
+        "d5_le": -2.0,
+        "setup_in": ("WEAK",),
+        "sort": (("d5", False),),
+    },
+    "put_value": {
+        "side": "put",
+        "max_cost": MAX_LOT_COST,
+        "min_pop": MIN_POP,
+        "volume_min": MIN_OPTION_VOLUME,
+        "iv_le": 35.0,
+        "sort": (("iv", False),),
+    },
+    "put_high_pop": {
+        "side": "put",
+        "max_cost": MAX_LOT_COST,
+        "min_pop": 25.0,
+        "volume_min": MIN_OPTION_VOLUME,
+        "sort": (("pop", True),),
     },
 }
 
@@ -300,8 +340,30 @@ def spread_pct(bid: float, ask: float) -> float | None:
     return (ask - bid) / mid * 100.0
 
 
+def _parse_leg(leg) -> dict:
+    """Parse one CE/PE leg; both sides share exactly the same field set."""
+    leg = leg or {}
+    market = leg.get("market_data") or {}
+    greeks = leg.get("option_greeks") or {}
+    return {
+        "ltp": _f(market.get("ltp")),
+        "bid": _f(market.get("bid_price")),
+        "ask": _f(market.get("ask_price")),
+        "oi": _f(market.get("oi")),
+        # Upstox prev_oi is the prior-session close, used for chain-level dOI.
+        "prev_oi": _f(market.get("prev_oi")),
+        "volume": _f(market.get("volume")),
+        "delta": _f(greeks.get("delta")),
+        "gamma": _f(greeks.get("gamma")),
+        "theta": _f(greeks.get("theta")),
+        "vega": _f(greeks.get("vega")),
+        "iv": _f(greeks.get("iv")),
+        "pop": _f(greeks.get("pop")),
+    }
+
+
 def parse_chain(payload) -> dict:
-    """Flatten an Upstox /option/chain payload to {spot, calls:[...]}."""
+    """Flatten an Upstox /option/chain payload to {spot, calls, puts}."""
     data = payload or {}
     contracts = data.get("data") or []
     spot = _f(data.get("underlying_spot_price"))
@@ -309,32 +371,67 @@ def parse_chain(payload) -> dict:
         spot = _f((contracts[0] or {}).get("underlying_spot_price"))
 
     calls: list[dict] = []
+    puts: list[dict] = []
     for item in contracts:
         if not isinstance(item, dict):
             continue
-        call = item.get("call_options") or {}
-        market = call.get("market_data") or {}
-        greeks = call.get("option_greeks") or {}
         strike = _f(item.get("strike_price"))
         if strike <= 0:
             continue
-        calls.append(
-            {
-                "strike": strike,
-                "ltp": _f(market.get("ltp")),
-                "bid": _f(market.get("bid_price")),
-                "ask": _f(market.get("ask_price")),
-                "oi": _f(market.get("oi")),
-                "volume": _f(market.get("volume")),
-                "delta": _f(greeks.get("delta")),
-                "gamma": _f(greeks.get("gamma")),
-                "theta": _f(greeks.get("theta")),
-                "vega": _f(greeks.get("vega")),
-                "iv": _f(greeks.get("iv")),
-                "pop": _f(greeks.get("pop")),
-            }
+        call = _parse_leg(item.get("call_options"))
+        call["strike"] = strike
+        calls.append(call)
+        put = _parse_leg(item.get("put_options"))
+        put["strike"] = strike
+        puts.append(put)
+    return {"spot": spot, "calls": calls, "puts": puts}
+
+
+def _chain_metrics(chain: dict) -> dict:
+    """Chain-wide OI / volume / wall / max-pain fields shared by both sides."""
+    calls = chain.get("calls") or []
+    puts = chain.get("puts") or []
+    ce_oi = sum(_f(c.get("oi")) for c in calls)
+    pe_oi = sum(_f(p.get("oi")) for p in puts)
+    ce_doi = sum(_f(c.get("oi")) - _f(c.get("prev_oi")) for c in calls)
+    pe_doi = sum(_f(p.get("oi")) - _f(p.get("prev_oi")) for p in puts)
+    ce_vol = sum(_f(c.get("volume")) for c in calls)
+    pe_vol = sum(_f(p.get("volume")) for p in puts)
+    vol_total = ce_vol + pe_vol
+
+    # Max pain needs one strike per row, so merge the two legs by strike.
+    by_strike: dict[float, dict] = {}
+    for key, entries in (("ce_oi", calls), ("pe_oi", puts)):
+        for entry in entries:
+            strike = _f(entry.get("strike"))
+            if strike <= 0:
+                continue
+            merged = by_strike.setdefault(
+                strike, {"strike": strike, "ce_oi": 0, "pe_oi": 0}
+            )
+            merged[key] += int(_f(entry.get("oi")))
+    pain = compute_max_pain(list(by_strike.values()))
+
+    def wall(entries: list[dict]) -> float:
+        # Highest OI wins; lowest strike breaks ties so the value is stable.
+        best = max(
+            entries,
+            key=lambda e: (_f(e.get("oi")), -_f(e.get("strike"))),
+            default=None,
         )
-    return {"spot": spot, "calls": calls}
+        return round(_f(best.get("strike")), 2) if best and _f(best.get("oi")) > 0 else 0.0
+
+    return {
+        "pcr": round(pe_oi / ce_oi, 4) if ce_oi > 0 else 0.0,
+        "pe_oi": int(pe_oi),
+        "ce_oi": int(ce_oi),
+        "pe_oi_doi": int(pe_doi),
+        "ce_oi_doi": int(ce_doi),
+        "pe_vol_share": round(pe_vol / vol_total, 4) if vol_total > 0 else 0.0,
+        "max_pain": round(pain, 2) if pain is not None else 0.0,
+        "put_wall": wall(puts),
+        "call_wall": wall(calls),
+    }
 
 
 def build_candidates(
@@ -352,68 +449,84 @@ def build_candidates(
     if spot <= 0 or lot <= 0:
         return []
 
+    metrics = _chain_metrics(chain)
     rows: list[dict] = []
-    for call in chain.get("calls") or []:
-        strike = _f(call.get("strike"))
-        if strike <= 0:
-            continue
-        otm = (strike - spot) / spot * 100.0
-        if otm < otm_min or otm > otm_max:
-            continue
+    # One pass over the full parsed chain: a second side costs no upstream call.
+    for side, entries, suffix in (
+        ("call", chain.get("calls") or [], "CE"),
+        ("put", chain.get("puts") or [], "PE"),
+    ):
+        for entry in entries:
+            strike = _f(entry.get("strike"))
+            if strike <= 0:
+                continue
+            otm = ((strike - spot) if side == "call" else (spot - strike)) / spot * 100.0
+            if otm < otm_min or otm > otm_max:
+                continue
 
-        premium = _f(call.get("ltp"))
-        if premium <= MIN_PREMIUM:
-            continue
-        cost = premium * lot
-        if cost > max_cost:
-            continue
+            premium = _f(entry.get("ltp"))
+            if premium <= MIN_PREMIUM:
+                continue
+            cost = premium * lot
+            if cost > max_cost:
+                continue
 
-        oi = _f(call.get("oi"))
-        volume = _f(call.get("volume"))
-        if oi < MIN_OI or volume < MIN_OPTION_VOLUME:
-            continue
+            oi = _f(entry.get("oi"))
+            volume = _f(entry.get("volume"))
+            if oi < MIN_OI or volume < MIN_OPTION_VOLUME:
+                continue
 
-        bid = _f(call.get("bid"))
-        ask = _f(call.get("ask"))
-        spread = spread_pct(bid, ask)
-        if spread is None or spread > MAX_SPREAD_PCT:
-            continue
+            bid = _f(entry.get("bid"))
+            ask = _f(entry.get("ask"))
+            spread = spread_pct(bid, ask)
+            if spread is None or spread > MAX_SPREAD_PCT:
+                continue
 
-        delta = _f(call.get("delta"))
-        gamma = _f(call.get("gamma"))
-        pop = _f(call.get("pop"))
-        if delta < MIN_DELTA or pop < MIN_POP:
-            continue
+            delta = _f(entry.get("delta"))
+            gamma = _f(entry.get("gamma"))
+            pop = _f(entry.get("pop"))
+            if abs(delta) < MIN_DELTA or pop < MIN_POP:
+                continue
 
-        rows.append(
-            {
-                "symbol": symbol,
-                "spot": round(spot, 2),
-                "d1": round(_f(momentum.get("d1")), 2),
-                "d5": round(_f(momentum.get("d5")), 2),
-                "vol_ratio": round(_f(momentum.get("vol_ratio")), 2),
-                "above20": round(_f(momentum.get("above20")), 2),
-                "setup": momentum.get("setup") or "WATCH",
-                "call": f"{strike:g} CE",
-                "strike": round(strike, 2),
-                "otm_pct": round(otm, 2),
-                "premium": round(premium, 2),
-                "cost_lot": int(round(cost)),
-                "breakeven": round(strike + premium, 2),
-                "pop": round(pop, 1),
-                "delta": round(delta, 3),
-                "gamma": round(gamma, 3),
-                "theta": round(_f(call.get("theta")), 3),
-                "vega": round(_f(call.get("vega")), 3),
-                "iv": round(_f(call.get("iv")), 1),
-                "oi": int(oi),
-                "volume": int(volume),
-                "spread_pct": round(spread, 1),
-                "move_2pct_est": round(move_2pct_est(delta, gamma, spot, premium), 1),
-                # Internal only: breakout preset compares spot against hi20.
-                "_hi20": _f(momentum.get("hi20")),
-            }
-        )
+            contract = f"{strike:g} {suffix}"
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "side": side,
+                    "contract": contract,
+                    "spot": round(spot, 2),
+                    "d1": round(_f(momentum.get("d1")), 2),
+                    "d5": round(_f(momentum.get("d5")), 2),
+                    "vol_ratio": round(_f(momentum.get("vol_ratio")), 2),
+                    "above20": round(_f(momentum.get("above20")), 2),
+                    "setup": momentum.get("setup") or "WATCH",
+                    # Kept for call-only clients; identical to `contract`.
+                    "call": contract,
+                    "strike": round(strike, 2),
+                    "otm_pct": round(otm, 2),
+                    "premium": round(premium, 2),
+                    "cost_lot": int(round(cost)),
+                    "breakeven": round(
+                        strike + premium if side == "call" else strike - premium, 2
+                    ),
+                    "pop": round(pop, 1),
+                    # Signed on the wire for puts; filters use abs() below.
+                    "delta": round(delta, 3),
+                    "gamma": round(gamma, 3),
+                    "theta": round(_f(entry.get("theta")), 3),
+                    "vega": round(_f(entry.get("vega")), 3),
+                    "iv": round(_f(entry.get("iv")), 1),
+                    "oi": int(oi),
+                    "volume": int(volume),
+                    "spread_pct": round(spread, 1),
+                    "move_2pct_est": round(
+                        move_2pct_est(abs(delta), gamma, spot, premium), 1
+                    ),
+                    **metrics,
+                    # Internal only: breakout preset compares spot against hi20.
+                    "_hi20": _f(momentum.get("hi20")),
+                }
+            )
     return rows
 
 
@@ -421,14 +534,26 @@ def apply_preset(
     rows: list[dict],
     preset: str,
     *,
+    side: str = "call",
     max_cost: float | None = None,
     min_pop: float | None = None,
     min_volume: float | None = None,
 ) -> list[dict]:
+    if side not in _SIDES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"bad side {side!r}, want one of {list(_SIDES)}",
+        )
     cfg = PRESETS[preset]
+    preset_side = cfg.get("side", "call")
+    if preset_side != side:
+        raise HTTPException(
+            status_code=400,
+            detail=f"preset {preset!r} is for side {preset_side!r}, not {side!r}",
+        )
     cost_cap = cfg.get("max_cost", MAX_LOT_COST) if max_cost is None else max_cost
     pop_floor = cfg.get("min_pop", 0.0) if min_pop is None else min_pop
-    volume_floor = 0.0 if min_volume is None else min_volume
+    volume_floor = cfg.get("volume_min", 0.0) if min_volume is None else min_volume
 
     kept: list[dict] = []
     for row in rows:
@@ -450,18 +575,28 @@ def apply_preset(
             continue
         if cfg.get("exclude_setups") and row.get("setup") in cfg["exclude_setups"]:
             continue
+        if cfg.get("setup_in") and row.get("setup") not in cfg["setup_in"]:
+            continue
+        if "d1_lt" in cfg and _f(row.get("d1")) >= cfg["d1_lt"]:
+            continue
+        if "d5_lt" in cfg and _f(row.get("d5")) >= cfg["d5_lt"]:
+            continue
+        if "d5_le" in cfg and _f(row.get("d5")) > cfg["d5_le"]:
+            continue
+        if "above20_lt" in cfg and _f(row.get("above20")) >= cfg["above20_lt"]:
+            continue
+        if "iv_le" in cfg and _f(row.get("iv")) > cfg["iv_le"]:
+            continue
         if cfg.get("near_high"):
             hi20 = _f(row.get("_hi20"))
             if hi20 <= 0 or _f(row.get("spot")) < 0.98 * hi20:
                 continue
         kept.append(row)
 
-    sort_keys = cfg.get("sort") or ()
-    if sort_keys:
-        kept.sort(
-            key=lambda r: tuple(_f(r.get(k)) for k, _ in sort_keys),
-            reverse=True,
-        )
+    # Stable least-significant-key-first passes allow mixed sort directions;
+    # all-descending call presets keep their previous ordering.
+    for key, descending in reversed(cfg.get("sort") or ()):
+        kept.sort(key=lambda r, k=key: _f(r.get(k)), reverse=bool(descending))
     return kept
 
 
@@ -470,6 +605,7 @@ def public_row(row: dict) -> dict:
 
 
 def _empty_response(
+    side: str,
     expiry: str | None,
     expiries: list[dict],
     preset: str,
@@ -479,6 +615,7 @@ def _empty_response(
     return {
         "status": "ok",
         "as_of": datetime.now(config.IST).isoformat(),
+        "side": side,
         "expiry": expiry or "",
         "expiries": expiries,
         "preset": preset,
@@ -646,7 +783,8 @@ async def _build_snapshot(
 @router.get("/screener")
 async def get_options_screener(
     expiry: str | None = Query(None, description="Expiry YYYY-MM-DD (nearest by default)"),
-    preset: str = Query("cheap_momentum", description="|".join(_CANDIDATES)),
+    side: str = Query("call", description="call|put"),
+    preset: str | None = Query(None, description="|".join(PRESETS)),
     limit: int = Query(100, ge=1, le=500),
     max_cost: float | None = Query(None, ge=0, description="Max cost per lot (₹)"),
     min_pop: float | None = Query(None, description="Min probability of profit (%)"),
@@ -655,7 +793,15 @@ async def get_options_screener(
     otm_max: float = Query(10.0, ge=0, description="Max OTM %"),
     refresh: bool = Query(False, description="Bypass snapshot/chain/momentum caches"),
 ):
-    """Rank OTM calls on the NSE stock F&O universe by momentum and torque."""
+    """Rank OTM calls or puts on the NSE stock F&O universe by momentum and torque."""
+    if side not in _SIDES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"bad side {side!r}, want one of {list(_SIDES)}",
+        )
+    # Only an omitted preset gets a side-aware default; an explicit one is
+    # always validated below, so a cross-side pairing still fails loudly.
+    preset = preset or ("put_momentum" if side == "put" else "cheap_momentum")
     if preset not in PRESETS:
         raise HTTPException(
             status_code=400,
@@ -681,6 +827,7 @@ async def get_options_screener(
     except Exception as exc:  # noqa: BLE001 - missing file must not 500
         logger.warning("options screener: instruments unavailable: %s", exc)
         return _empty_response(
+            side,
             expiry,
             [],
             preset,
@@ -698,7 +845,7 @@ async def get_options_screener(
     ]
     if not expiry_dates:
         return _empty_response(
-            expiry, expiries, preset, [], ["no listed F&O expiries"]
+            side, expiry, expiries, preset, [], ["no listed F&O expiries"]
         )
 
     if expiry is None:
@@ -740,6 +887,7 @@ async def get_options_screener(
                 )
             else:
                 return _empty_response(
+                    side,
                     expiry,
                     expiries,
                     preset,
@@ -747,13 +895,16 @@ async def get_options_screener(
                     ["snapshot build failed"],
                 )
 
+    # Older cached snapshots predate `side`; those rows are calls.
     matched_rows = apply_preset(
         [
             row
             for row in snapshot["rows"]
-            if otm_min <= _f(row.get("otm_pct")) <= otm_max
+            if (row.get("side") or "call") == side
+            and otm_min <= _f(row.get("otm_pct")) <= otm_max
         ],
         preset,
+        side=side,
         max_cost=max_cost,
         min_pop=min_pop,
         min_volume=min_volume,
@@ -764,6 +915,7 @@ async def get_options_screener(
     return {
         "status": "ok",
         "as_of": snapshot["as_of"],
+        "side": side,
         "expiry": expiry,
         "expiries": expiries,
         "preset": preset,

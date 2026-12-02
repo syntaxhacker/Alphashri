@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach } from "vitest";
-import { buildFnoScreenerUrl, fetchFnoScreener, FNO_PRESETS, type FnoScreenerPreset } from "./fnoScreener";
+import {
+  buildFnoScreenerUrl,
+  fetchFnoScreener,
+  FNO_PRESETS,
+  FNO_PUT_PRESETS,
+  type FnoScreenerPreset,
+} from "./fnoScreener";
 import { fetchWithAuth } from "../state/auth";
 
 vi.mock("../state/auth", () => ({
@@ -85,6 +91,17 @@ describe("buildFnoScreenerUrl", () => {
     expect(url).not.toContain("min_pop");
   });
 
+  test("includes side=put when a side is provided", () => {
+    expect(buildFnoScreenerUrl({ side: "put" })).toContain("side=put");
+    expect(buildFnoScreenerUrl({ side: "call", preset: "put_momentum" })).toContain("side=call");
+  });
+
+  test("omits side when it is undefined", () => {
+    const url = buildFnoScreenerUrl({ preset: "balanced", side: undefined });
+    expect(url).not.toContain("side=");
+    expect(url.split("?")[1]).toBe("preset=balanced");
+  });
+
   test("sends refresh=true only when refresh is set", () => {
     expect(buildFnoScreenerUrl({ refresh: true })).toContain("refresh=true");
     expect(buildFnoScreenerUrl({ refresh: false })).not.toContain("refresh");
@@ -105,6 +122,28 @@ describe("FNO_PRESETS", () => {
       expect(FNO_PRESETS[name].label).toBeTruthy();
       expect(FNO_PRESETS[name].description).toBeTruthy();
     }
+  });
+});
+
+describe("FNO_PUT_PRESETS", () => {
+  test("covers the four put presets with their exact labels", () => {
+    const expected = {
+      put_momentum: "Put Momentum",
+      put_breakdown: "Put Breakdown",
+      put_value: "Cheap IV",
+      put_high_pop: "High POP",
+    } as const;
+    expect(Object.keys(FNO_PUT_PRESETS).sort()).toEqual(Object.keys(expected).sort());
+    for (const name of Object.keys(expected) as Array<keyof typeof expected>) {
+      expect(FNO_PUT_PRESETS[name].label).toBe(expected[name]);
+      expect(FNO_PUT_PRESETS[name].description).toBeTruthy();
+    }
+  });
+
+  test("does not alter the call presets", () => {
+    expect(Object.keys(FNO_PRESETS).sort()).toEqual(
+      ["balanced", "breakout", "cheap_momentum", "high_pop", "max_torque"].sort(),
+    );
   });
 });
 
