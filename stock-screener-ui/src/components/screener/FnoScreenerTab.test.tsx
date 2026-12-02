@@ -728,4 +728,29 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-cell-pe-oi-doi-RELIANCE")).toHaveTextContent("+2,400");
     expect(screen.getByTestId("fno-cell-put-vol-RELIANCE")).toHaveTextContent("35.0%");
   });
+
+  it("renders put-only metric cells as a dash when the backend omits them", async () => {
+    mockFetchFnoScreener.mockResolvedValue({
+      ...baseResponse,
+      side: "put",
+      rows: baseResponse.rows.map((r) => ({
+        ...r,
+        side: "put" as const,
+        contract: `${r.strike} PE`,
+        pcr: undefined,
+        pe_oi_doi: undefined,
+        pe_vol_share: undefined,
+      })),
+    });
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Puts" }));
+    await waitFor(() => expect(within(screen.getByTestId("fno-table")).getByText("PUT")).toBeInTheDocument());
+
+    expect(screen.getByTestId("fno-cell-pcr-RELIANCE")).toHaveTextContent("–");
+    expect(screen.getByTestId("fno-cell-pe-oi-doi-RELIANCE")).toHaveTextContent("–");
+    expect(screen.getByTestId("fno-cell-put-vol-RELIANCE")).toHaveTextContent("–");
+    expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
 });

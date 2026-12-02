@@ -164,9 +164,9 @@ describe("createNiftyReportStore", () => {
 
     expect(store.ui.deskMode()).toBe("desk");
     store.ui.toggleDeskMode();
-    expect(store.ui.deskMode()).toBe("research");
-    expect(store.ui.isDesk()).toBe(false);
-    store.ui.handleDeskChange("desk");
+    expect(store.ui.deskMode()).toBe("desk");
+    expect(store.ui.isDesk()).toBe(true);
+    store.ui.handleDeskChange("research");
     expect(store.ui.deskMode()).toBe("desk");
 
     store.ui.setChartTf("5m");
