@@ -12,7 +12,7 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 |---|---|
 | Main agent | Brief authoring, review, integration, **only git actor**, verifier dispatch, approver |
 | Subagent | Scoped implementation inside one brief, including its screenshots; reports to main, never to the user |
-| Independent verifier | Read-only, separate session; grades screenshots + running UI per `UI_RULES.md` §7 |
+| Independent verifier | Separate session; grades screenshots + running UI per `UI_RULES.md` §7, and fixes/recaptures every defect it finds in the same session |
 | Approver | Main agent (or named human); records the verifier's A+ verdict; no self-approval |
 
 - Subagents never ask the user anything and never spawn subagents.
@@ -22,9 +22,13 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 
 ### Visual verifier + approver (UI work)
 
-- **Independence.** The implementer captures the screenshots; a separate read-only verifier that
-  authored none of the changed files grades the PNGs plus the running UI.
-- **Grade, don't bless.** One A+/A/B/C/F grade with every defect at exact file:line + screenshot coordinates and its fix; A/B/C/F are FAIL, not `looks fine`/`minor`. Implement **every** item, recapture and regrade until A+; a user rejection voids A+.
+- **Independence.** The implementer captures the screenshots; a separate verifier that authored
+  none of the changed files grades the PNGs plus the running UI.
+- **Fix in place.** When the verifier finds a defect, it fixes it immediately in the same
+  session, recaptures the affected states and regrades — it does not hand the list back to
+  another agent. It still may not commit/push/PR (main is the only git actor) or approve its
+  own verdict.
+- **Grade, don't bless.** One A+/A/B/C/F grade with every defect at exact file:line + screenshot coordinates and its fix; A/B/C/F are FAIL, not `looks fine`/`minor`. Fix **every** item, recapture and regrade until A+; a user rejection voids A+.
 - **Approver and commit gate.** The main agent records A+ as approver and is the sole git actor; no
   self-verification or self-approval. No commit, push or PR before A+; only A+ ships, and any later UI change voids it.
 
