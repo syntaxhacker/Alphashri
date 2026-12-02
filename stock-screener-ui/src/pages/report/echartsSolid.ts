@@ -16,10 +16,34 @@ type EChartsHandle = {
 export function createECharts(options: { onChartClick?: (params: unknown) => void } = {}) {
   let el: HTMLDivElement | undefined;
   let chart: EChartsHandle | null = null;
+  let lib: any = null;
+  let pending: unknown = null;
   let cancelled = false;
   let ro: ResizeObserver | null = null;
 
-  const handleResize = () => chart?.resize();
+  /**
+   * ECharts prints "Can't get DOM width or height" and leaves an unusable
+   * canvas when `init` runs on a hidden tab panel (`display:none` → 0×0). Init
+   * is deferred until the node has a real box; the ResizeObserver retries when
+   * the tab becomes visible, then applies the option that arrived while hidden.
+   */
+  const ensure = () => {
+    if (!el || cancelled || !lib) return;
+    if (!chart) {
+      if (el.clientWidth <= 0 || el.clientHeight <= 0) return;
+      chart = lib.init(el, null) as EChartsHandle;
+      if (options.onChartClick) chart.on("click", options.onChartClick);
+    }
+    if (pending !== null) {
+      chart.setOption(pending, true);
+      pending = null;
+    }
+  };
+
+  const handleResize = () => {
+    ensure();
+    chart?.resize();
+  };
   window.addEventListener("resize", handleResize);
 
   onCleanup(() => {
@@ -32,30 +56,24 @@ export function createECharts(options: { onChartClick?: (params: unknown) => voi
   });
 
   const setChartOption = async (option: unknown) => {
+    pending = option;
     if (!el || cancelled) return;
-    const echartsLib = await loadEcharts();
-    if (!el || cancelled || !echartsLib) return;
-
-    let instance = chart;
-    if (!instance) {
-      instance = echartsLib.init(el, null) as EChartsHandle;
-      chart = instance;
-      if (options.onChartClick) {
-        instance.on("click", options.onChartClick);
-      }
-    }
-
-    instance.setOption(option, true);
-    instance.resize();
+    lib = lib ?? (await loadEcharts());
+    if (!el || cancelled || !lib) return;
+    ensure();
+    chart?.resize();
   };
 
   return {
     ref: (node: HTMLDivElement) => {
       el = node;
       if (typeof ResizeObserver !== "undefined" && el && !ro) {
-        ro = new ResizeObserver(() => chart?.resize());
+        ro = new ResizeObserver(() => {
+          handleResize();
+        });
         ro.observe(el);
       }
+      ensure();
     },
     setChartOption,
   };

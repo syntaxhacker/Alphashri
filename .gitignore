@@ -6,6 +6,8 @@ __pycache__/
 .Python
 env/
 build/
+!stock-screener-ui/src/components/options/workspace/build/
+!stock-screener-ui/src/components/options/workspace/build/**
 develop-eggs/
 dist/
 downloads/
