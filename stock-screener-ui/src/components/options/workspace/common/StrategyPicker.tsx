@@ -215,7 +215,7 @@ export function StrategyPicker(props: StrategyPickerProps) {
       c={OPTIONS_TEXT}
       className={`flex h-full min-h-0 w-full max-w-full flex-col ${props.className ?? ""}`}
     >
-      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={4} clip>
+      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={8}>
         <TextInput
           size="xs"
           value={query()}

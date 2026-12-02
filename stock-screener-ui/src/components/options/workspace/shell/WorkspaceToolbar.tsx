@@ -41,7 +41,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
         data-testid="options-toolbar-symbol"
         c={OPTIONS_TEXT}
         fw="semibold"
-        className="font-mono tabular-nums lg:max-w-[120px] lg:truncate"
+        className="font-mono tabular-nums whitespace-nowrap"
       >
         {props.symbol}
       </Text>
@@ -99,7 +99,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
           bg={statusInk()}
           className="h-1.5 w-1.5 shrink-0 rounded-full"
         />
-        <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase" className="lg:truncate">
+        <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase" className="whitespace-nowrap">
           {status()}
         </Text>
       </Box>

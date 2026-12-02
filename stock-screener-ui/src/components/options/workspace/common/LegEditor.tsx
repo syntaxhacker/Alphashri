@@ -196,7 +196,7 @@ export function LegEditor(props: LegEditorProps) {
               data-testid={`leg-chip-${leg.id}`}
               aria-pressed={selected()?.id === leg.id}
               onClick={() => selectLeg(leg.id)}
-              className="min-w-0 max-w-full truncate px-1 py-0.5 text-left"
+              className="min-w-0 max-w-full px-2 py-1 text-left"
               style={{
                 color: OPTIONS_TEXT,
                 "background-color": selected()?.id === leg.id

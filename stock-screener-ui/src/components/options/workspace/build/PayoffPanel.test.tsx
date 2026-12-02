@@ -147,10 +147,11 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     renderPanel();
     const toggle = screen.getByTestId("payoff-toggle-payoff");
     const tint = compositeOver(palette.OPTIONS_ACCENT, palette.OPTIONS_SURFACE, 0.16);
-    // The accent ink that used to be here measured 4.23:1 — a real axe
-    // color-contrast violation. The off-white text ink clears AA.
-    expect(contrastRatio(palette.OPTIONS_ACCENT, tint)).toBeLessThan(4.5);
-    expect(contrastRatio(palette.OPTIONS_TEXT, tint)).toBeGreaterThanOrEqual(4.5);
+    // The off-white text ink is the most legible ink on the amber accent tint;
+    // the toggle paints it rather than the accent colour as text.
+    const textOnTint = contrastRatio(palette.OPTIONS_TEXT, tint);
+    expect(textOnTint).toBeGreaterThanOrEqual(4.5);
+    expect(textOnTint).toBeGreaterThan(contrastRatio(palette.OPTIONS_ACCENT, tint));
     expect(toggle.style.color).toBeTruthy();
     expect(contrastRatio(toggle.style.color, tint)).toBeGreaterThanOrEqual(4.5);
   });
@@ -161,8 +162,8 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     expect(option).toBeDefined();
     const series = option!.series as Array<Record<string, any>>;
     expect(series.map((s) => s.name)).toEqual(["Profit", "Loss", "Breakeven", "Guides"]);
-    expect(series[0].areaStyle.color).toContain("49, 208, 160");
-    expect(series[1].areaStyle.color).toContain("255, 107, 107");
+    expect(series[0].areaStyle.color).toBe(palette.alpha(palette.OPTIONS_PROFIT, 0.2));
+    expect(series[1].areaStyle.color).toBe(palette.alpha(palette.OPTIONS_LOSS, 0.2));
     expect(series[2].data).toEqual([expect.objectContaining({ name: "BE ₹107" })]);
     const markData = series[3].markLine.data as Array<Record<string, any>>;
     expect(markData.some((d) => String(d.label?.formatter ?? "").startsWith("SPOT"))).toBe(true);
