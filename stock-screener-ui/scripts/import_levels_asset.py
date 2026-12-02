@@ -289,6 +289,7 @@ def sync_latest_levels(
     if pair is None:
         return {"status": "none"}
     as_of = pair["as_of"]
+    current = None
     try:
         from db.database import SessionLocal
         from db.models.level_book import StockLevelBook
@@ -296,19 +297,28 @@ def sync_latest_levels(
         session = SessionLocal()
         try:
             current = session.query(StockLevelBook).order_by(StockLevelBook.as_of.desc()).first()
-            if current is not None and current.as_of >= as_of:
-                return {"status": "current", "as_of": current.as_of}
         finally:
             session.close()
     except Exception:
         pass
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    payload_path = CACHE_DIR / str(pair["payload"]["name"])
     manifest_path = CACHE_DIR / str(pair["manifest"]["name"])
-    _download(str(pair["payload"]["browser_download_url"]), payload_path, token)
-    _download(str(pair["manifest"]["browser_download_url"]), manifest_path, token)
+    payload_path = CACHE_DIR / str(pair["payload"]["name"])
     try:
+        _download(str(pair["manifest"]["browser_download_url"]), manifest_path, token)
+        manifest = _load_manifest(manifest_path)
+        expected_sha = str(manifest.get("sha256") or "")
+        if current is not None:
+            if current.as_of > as_of:
+                return {"status": "current", "as_of": current.as_of}
+            if (
+                current.as_of == as_of
+                and expected_sha
+                and current.source_hash == expected_sha
+            ):
+                return {"status": "current", "as_of": current.as_of}
+        _download(str(pair["payload"]["browser_download_url"]), payload_path, token)
         return apply_levels_file(payload_path, manifest_path, dry_run=dry_run)
     finally:
         if not dry_run:

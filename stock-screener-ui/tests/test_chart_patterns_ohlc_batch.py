@@ -187,6 +187,38 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch, sdk_configs):
     assert calls["keys"] == "NSE_EQ|123,NSE_EQ|456"
 
 
+def test_quote_ohlcv_keeps_zero_volume():
+    assert md._quote_ohlcv(
+        {
+            "live_ohlc": {
+                "open": 100.0,
+                "high": 101.0,
+                "low": 99.0,
+                "close": 100.5,
+                "volume": 0,
+            },
+            "last_price": 999.0,
+        }
+    ) == (100.0, 101.0, 99.0, 100.5, 0)
+
+
+def test_ohlc_bar_frame_normalizes_tz_aware_day_and_always_has_volume():
+    import config
+
+    expected = (
+        pd.Timestamp("2026-12-02")
+        .tz_localize(config.IST)
+        .tz_convert("UTC")
+    )
+    for day in (
+        pd.Timestamp("2026-12-02 07:04", tz="UTC"),
+        pd.Timestamp("2026-12-02", tz=config.IST),
+    ):
+        frame = md._ohlc_bar_frame(100, 101, 99, 100.5, None, day=day)
+        assert frame.index[0] == expected
+        assert frame.iloc[0]["volume"] == 0.0
+
+
 def test_fetch_ohlc_batch_chunks_at_500(monkeypatch, sdk_configs):
     keys = {f"SYM{i}": f"NSE_EQ|{i}" for i in range(600)}
     monkeypatch.setattr(md, "_ohlc_instrument_keys", lambda syms: dict(keys))

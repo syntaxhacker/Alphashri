@@ -330,15 +330,19 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
     return target
 
 
-def fetch_daily_frame(api, symbol: str, to_date: str | None):
+def fetch_daily_frame(
+    api, symbol: str, to_date: str | None, window: tuple[str, str] | None = None
+):
     """The single daily-bar fetch used by both the 52W range and LevelBook.
 
     Reads through the market-data gateway with ``daily_only`` so the batch
     keeps exactly one historical call per symbol (no live-edge tape splice).
+    ``window`` pins the run's from/to dates so a run crossing IST midnight
+    cannot mix two as-of dates.
     """
     from market_feed import frame as feed_frame
 
-    from_date, to_str = _date_range(to_date)
+    from_date, to_str = window or _date_range(to_date)
     df = feed_frame(
         symbol,
         "1D",
@@ -472,12 +476,21 @@ def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp")
-    opener = gzip.open if target.suffix == ".gz" else open
-    with opener(tmp, "wt", encoding="utf-8") as handle:
-        for symbol in sorted(rows):
-            handle.write(json.dumps(rows[symbol], separators=(",", ":"), sort_keys=True))
-            handle.write("\n")
-    os.replace(tmp, target)
+    blob = "".join(
+        json.dumps(rows[symbol], separators=(",", ":"), sort_keys=True) + "\n"
+        for symbol in sorted(rows)
+    ).encode("utf-8")
+    if target.suffix == ".gz":
+        blob = gzip.compress(blob, mtime=0)
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(blob)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
     return target
 
 
@@ -703,9 +716,11 @@ def main() -> None:
             sys.exit(1)
         start_job(len(symbols), skip_existing=args.skip_existing, skip_updated_today=args.skip_updated_today)
 
-    # Every LevelBook in this run carries the publication date, not each
-    # symbol's last bar: the release manifest and importer require one as_of.
-    run_as_of = _date_range(args.to_date)[1]
+    # Resolve the window once: every LevelBook in this run carries the
+    # publication date, and all symbols use the same candle bounds even if the
+    # run crosses IST midnight.
+    window = _date_range(args.to_date)
+    run_as_of = window[1]
 
     rate_lock = Lock()
     last_call = [0.0]
@@ -725,7 +740,7 @@ def main() -> None:
                 if entry is None:
                     return symbol, None, None, "no_data"
                 return symbol, entry, None, None
-            frame = fetch_daily_frame(api, symbol, args.to_date)
+            frame = fetch_daily_frame(api, symbol, args.to_date, window)
             if frame is None:
                 return symbol, None, None, "no_data"
             entry = range_from_frame(frame)
