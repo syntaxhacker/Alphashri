@@ -1,0 +1,247 @@
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, untrack, type JSX } from "solid-js";
+import { Box, Button, Text } from "@/ui";
+import {
+  OPTIONS_ACCENT,
+  OPTIONS_BORDER,
+  OPTIONS_MUTED,
+  OPTIONS_TEXT,
+} from "@/ui/palette";
+import type { ChainRow } from "@/api/optionsDock";
+import type { DockLeg } from "@/state/optionsDock";
+import { optionsDockState } from "@/state/optionsDock";
+import { loadAnalytics, optionsAnalyticsState, refreshAnalytics } from "@/state/optionsAnalytics";
+import { dteYearsBetween } from "@/utils/optionsMath";
+import { ProbPanel } from "@/components/options-dock/analytics/ProbPanel";
+import { SmilePanel } from "@/components/options-dock/analytics/SmilePanel";
+import { SurfacePanel } from "@/components/options-dock/analytics/SurfacePanel";
+import { TermPanel } from "@/components/options-dock/analytics/TermPanel";
+import { WorkspacePanel } from "../common/WorkspacePanel";
+import { WorkspaceState } from "../common/WorkspaceState";
+
+export type WorkspaceAnalyticsTab = "skew" | "iv" | "positioning";
+
+const TABS: ReadonlyArray<{ id: WorkspaceAnalyticsTab; label: string; testId: string }> = [
+  { id: "skew", label: "Skew", testId: "analytics-workspace-tab-skew" },
+  { id: "iv", label: "IV", testId: "analytics-workspace-tab-iv" },
+  { id: "positioning", label: "Positioning", testId: "analytics-workspace-tab-positioning" },
+];
+
+export interface AnalyticsPanelProps {
+  /** Controlled tab; omit for local state. */
+  tab?: WorkspaceAnalyticsTab;
+  onTabChange?: (tab: WorkspaceAnalyticsTab) => void;
+  symbol?: string;
+  rows?: readonly ChainRow[];
+  spot?: number;
+  atmIv?: number | null;
+  legs?: readonly DockLeg[];
+  expiry?: string | null;
+  dteYears?: number;
+  "data-testid"?: string;
+  className?: string;
+}
+
+/**
+ * One tab set over the existing analytics panels. No KPI wall and no second
+ * strip: each tab reuses one surface already owned by the options dock.
+ */
+export function AnalyticsPanel(props: AnalyticsPanelProps) {
+  const [internal, setInternal] = createSignal<WorkspaceAnalyticsTab>(props.tab ?? "skew");
+  const active = () => props.tab ?? internal();
+  const select = (tab: WorkspaceAnalyticsTab) => {
+    if (props.tab === undefined) setInternal(tab);
+    props.onTabChange?.(tab);
+  };
+
+  const symbol = createMemo(() => (props.symbol ?? optionsDockState.symbol ?? "").trim().toUpperCase());
+  const rows = createMemo<ChainRow[]>(() => [...(props.rows ?? optionsDockState.chain?.rows ?? [])]);
+  const legs = createMemo<DockLeg[]>(() => [...(props.legs ?? optionsDockState.legs ?? [])]);
+  const spot = () => props.spot ?? optionsDockState.chain?.spot ?? 0;
+  const atmIv = () => props.atmIv ?? optionsDockState.chain?.atmIv ?? null;
+  const expiry = () => props.expiry ?? optionsDockState.expiry ?? null;
+  const dteYears = () =>
+    props.dteYears ??
+    (expiry() ? dteYearsBetween(new Date().toISOString().slice(0, 10), expiry()!) : 7 / 365);
+  // The what-if horizon is passed in years; the disclosure has to name it in days.
+  const dteDays = () => {
+    const days = Math.round(dteYears() * 365);
+    return Number.isFinite(days) && days > 0 ? days : 1;
+  };
+
+  let lastLoaded: string | null = null;
+  createEffect(() => {
+    const current = symbol();
+    if (current !== lastLoaded) {
+      lastLoaded = current;
+      if (current) untrack(() => void loadAnalytics(current));
+    }
+  });
+  onCleanup(() => {
+    lastLoaded = null;
+  });
+
+  const data = () => optionsAnalyticsState.data;
+  const ready = () => optionsAnalyticsState.status === "ready" && data() != null;
+  const bf25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.bf25 ?? null;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = TABS.findIndex((tab) => tab.id === active());
+    let next = index;
+    if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
+    else if (event.key === "Home") next = 0;
+    else next = TABS.length - 1;
+    const tab = TABS[next].id;
+    select(tab);
+    (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)?.focus();
+  };
+
+  return (
+    <WorkspacePanel
+      title="Analytics"
+      kicker={symbol() || "No underlying"}
+      data-testid={props["data-testid"] ?? "workspace-analytics"}
+      className={`min-h-0 min-w-0 ${props.className ?? ""}`}
+      actions={
+        <Button
+          size="xs"
+          variant="subtle"
+          disabled={!symbol() || optionsAnalyticsState.status === "loading"}
+          onClick={() => void refreshAnalytics()}
+          data-testid="analytics-workspace-refresh"
+        >
+          Refresh
+        </Button>
+      }
+    >
+      <Show
+        when={symbol()}
+        fallback={<WorkspaceState kind="empty" message="Select an underlying." data-testid="analytics-workspace-empty" />}
+      >
+        <Box
+          data-testid="analytics-workspace-content-wrap"
+          className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2"
+        >
+          <Box
+            role="tablist"
+            aria-label="Options analytics"
+            data-testid="analytics-workspace-tablist"
+            onKeyDown={onKeyDown}
+            className="flex min-h-[30px] min-w-0 shrink-0 gap-2 overflow-x-auto border-b"
+            style={{ "border-color": OPTIONS_BORDER }}
+          >
+            <ForTabs active={active()} select={select} />
+          </Box>
+
+          <Show when={optionsAnalyticsState.status === "error"}>
+            <WorkspaceState
+              kind="error"
+              message={optionsAnalyticsState.error?.message ?? "Analytics unavailable."}
+              actionLabel="Retry"
+              onAction={() => void refreshAnalytics()}
+              data-testid="analytics-workspace-error"
+            />
+          </Show>
+
+          <Box
+            role="tabpanel"
+            id={`analytics-panel-${active()}`}
+            aria-labelledby={`analytics-tab-${active()}`}
+            tabIndex={0}
+            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto lg:overflow-hidden"
+            data-testid="analytics-workspace-content"
+          >
+            <Switch>
+              <Match when={active() === "skew"}>
+                <SmilePanel
+                  rows={rows()}
+                  spot={spot()}
+                  atmIv={atmIv()}
+                  legs={legs()}
+                  bf25={bf25()}
+                  data={data()}
+                />
+              </Match>
+              <Match when={active() === "iv"}>
+                <Show
+                  when={ready()}
+                  fallback={<WorkspaceState kind="loading" message="Loading analytics" data-testid="analytics-workspace-loading" />}
+                >
+                  <Box className="flex min-h-0 min-w-0 w-full flex-col gap-2 overflow-y-auto">
+                    {/* A shrink-0 wrapper with no height used to hand the chart
+                        a 0px box → ECharts "Can't get DOM width or height". */}
+                    <Box className="flex min-h-[220px] min-w-0 w-full shrink-0 flex-col">
+                      <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By expiry</Text>
+                      <TermPanel data={data()!} selectedExpiry={expiry()} />
+                    </Box>
+                    <Box className="flex min-h-[260px] min-w-0 w-full shrink-0 flex-col border-t" style={{ "border-color": OPTIONS_BORDER }}>
+                      <Text component="span" size="xs" c={OPTIONS_MUTED} className="uppercase">By strike × expiry</Text>
+                      <SurfacePanel data={data()!} selectedExpiry={expiry()} />
+                    </Box>
+                  </Box>
+                </Show>
+              </Match>
+              <Match when={active() === "positioning"}>
+                <Box
+                  className="flex min-h-[260px] min-w-0 w-full flex-1 flex-col"
+                  role="group"
+                  aria-label="Probability of profit analysis"
+                >
+                  <Text
+                    component="span"
+                    size="xs"
+                    c={OPTIONS_MUTED}
+                    className="shrink-0"
+                    data-testid="analytics-workspace-dte-label"
+                  >
+                    Prob · what-if DTE {dteDays()}d
+                  </Text>
+                  <ProbPanel
+                    legs={legs()}
+                    spot={spot()}
+                    iv={atmIv()}
+                    dteYears={dteYears()}
+                    data={data()}
+                  />
+                </Box>
+              </Match>
+            </Switch>
+          </Box>
+        </Box>
+      </Show>
+    </WorkspacePanel>
+  );
+}
+
+function ForTabs(props: {
+  active: WorkspaceAnalyticsTab;
+  select: (tab: WorkspaceAnalyticsTab) => void;
+}): JSX.Element {
+  return (
+    <For each={TABS}>
+      {(tab) => (
+        <button
+          type="button"
+          role="tab"
+          id={`analytics-tab-${tab.id}`}
+          aria-controls={`analytics-panel-${tab.id}`}
+          data-tab={tab.id}
+          data-testid={tab.testId}
+          aria-selected={props.active === tab.id}
+          tabIndex={props.active === tab.id ? 0 : -1}
+          onClick={() => props.select(tab.id)}
+          className="inline-flex shrink-0 items-center border-b-2 px-2 py-1 font-mono text-ui-micro uppercase outline-none focus-visible:ring-1"
+          style={{
+            "border-color": props.active === tab.id ? OPTIONS_ACCENT : "transparent",
+            color: props.active === tab.id ? OPTIONS_TEXT : OPTIONS_MUTED,
+          }}
+        >
+          {tab.label}
+        </button>
+      )}
+    </For>
+  );
+}
+
+export default AnalyticsPanel;
