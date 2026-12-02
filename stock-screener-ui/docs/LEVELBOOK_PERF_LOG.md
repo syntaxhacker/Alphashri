@@ -73,6 +73,14 @@ makes exactly one historical daily request per symbol.
   499/499 LevelBooks identical**.
 - Evidence: `docs/evidence/market-feed-batch-parity-2026-12-02.json`.
 
+## Full synced-universe LevelBook run (2026-12-02)
+
+- **2,793 / 2,793** symbols, **0 failures**, **0 level-compute failures**.
+- **116.2s**, **24.2 symbols/s** with 24 workers / 0.03s delay.
+- All books share `as_of=2026-12-02`; display prices trimmed to paise.
+- Imported into `stock_level_book` and published as
+  `levels-2026-12-02.jsonl.gz` + manifest.
+
 ## Reproduce
 
 ```bash
