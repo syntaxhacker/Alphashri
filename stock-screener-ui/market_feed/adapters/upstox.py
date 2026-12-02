@@ -36,7 +36,10 @@ class UpstoxAdapter:
                 api_client=request.api_client,
             )
         except Exception as exc:
-            status = getattr(exc, "status_code", None)
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None) or getattr(
+                exc, "status_code", None
+            )
             if status in (401, 403):
                 raise AuthError(str(exc)) from exc
             if status == 429:
