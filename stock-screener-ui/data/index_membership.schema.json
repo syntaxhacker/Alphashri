@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alphashri.local/schemas/index_membership.schema.json",
+  "title": "Symbol taxonomy — index membership registry",
+  "description": "Optional, hand-maintained registry at data/index_membership.json. When the file is absent the taxonomy endpoint reports only NIFTY 50 (from movers.NIFTY50_WEIGHTS). Never fabricate members: only list symbols verified from a dated, citable source.",
+  "type": "object",
+  "required": ["as_of", "source", "indices"],
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "type": "string",
+      "description": "ISO date (YYYY-MM-DD) the constituent lists were verified."
+    },
+    "source": {
+      "type": "string",
+      "description": "Human-readable citation for the constituent lists (e.g. NSE Indices factsheet)."
+    },
+    "indices": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/index"}
+    }
+  },
+  "$defs": {
+    "index": {
+      "type": "object",
+      "required": ["id", "name", "symbols"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable uppercase id, e.g. NIFTY100, NIFTY200, NIFTY500, MIDCPNIFTY, NIFTYNXT50.",
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "name": {"type": "string", "description": "Display name, e.g. 'NIFTY 100'."},
+        "as_of": {"type": "string", "description": "Per-index override of the top-level as_of."},
+        "source": {"type": "string", "description": "Per-index override of the top-level source."},
+        "symbols": {
+          "type": "array",
+          "description": "Verified constituent trading symbols (bare NSE symbols). Empty arrays are ignored — no invented members.",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "weights": {
+          "type": "object",
+          "description": "Optional verified weight_pct by symbol. Omit entirely when weights are not verified.",
+          "additionalProperties": {"type": "number"}
+        }
+      }
+    }
+  }
+}
