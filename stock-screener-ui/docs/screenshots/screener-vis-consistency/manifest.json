@@ -1,7 +1,7 @@
 {
   "feature": "screener-vis-consistency",
   "route": "/screener?tab=market&view=vis&vis=rsiadx",
-  "head": "fffc5d719216d1548cb16d3e105b97d38ef0dfc9",
+  "head": "87addddbe0714b47d411d1fdc37ea8d40f0d2f6c",
   "viewports": [
     1600,
     390

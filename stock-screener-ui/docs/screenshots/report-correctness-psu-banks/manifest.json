@@ -1,7 +1,7 @@
 {
   "feature": "report-correctness-psu-banks",
   "route": "/report/index + /sector?kind=theme&period=1M&group=theme:psu-banks#rotation",
-  "head": "fffc5d719216d1548cb16d3e105b97d38ef0dfc9",
+  "head": "87addddbe0714b47d411d1fdc37ea8d40f0d2f6c",
   "viewports": [
     1600,
     390
