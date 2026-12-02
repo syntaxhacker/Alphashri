@@ -92,7 +92,7 @@ def build_level_book(
     detector_ctx.update(inputs)
     if ctx is not None:
         detector_ctx.update(ctx)
-    if detector_ctx.get("session") is None:
+    if not detector_ctx.get("session"):
         # Daily bars are stamped 18:30 UTC, i.e. the next IST session. Segment
         # dates must use the exchange session, not the UTC calendar date.
         try:
