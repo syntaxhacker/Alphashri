@@ -17,6 +17,7 @@ import json
 from typing import Any, Optional
 
 from sqlalchemy import and_, func
+from sqlalchemy.orm import defer
 
 from chart_patterns._ist_date import ist_calendar_date
 from market_levels import build_level_book
@@ -189,6 +190,10 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
 
             rows = (
                 session.query(PatternHit)
+                # The matrix never reads payload_json (the ~19KB geometry
+                # blob); loading only the summary columns keeps the query and
+                # response small without changing any matrix field.
+                .options(defer(PatternHit.payload_json))
                 .filter(
                     PatternHit.symbol == symbol.upper(),
                     PatternHit.job_id.in_(job_ids),
