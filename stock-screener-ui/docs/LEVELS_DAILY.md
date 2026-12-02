@@ -71,12 +71,14 @@ scans** (`pattern_compute_jobs` + `pattern_hits`), not recomputed:
 }
 ```
 
-Each timeframe is always present; an empty `hits` list means the latest
-completed scan produced no hit for that symbol. The daily batch does not fetch
-intraday data, so 15m/1h/4h values appear as the normal chart-pattern scans run;
-1D/1W/1M can be populated by a daily/weekly/monthly scan. The matrix is a
-join over the latest completed job per timeframe, so its cost stays flat as
-scan history grows.
+Each timeframe is always present. The matrix shows the latest completed scan
+**that produced a hit for this symbol**, with `scanned_at`/`universe` exposing
+its age; a newer no-hit scan does not erase the last known pattern. An empty
+`hits` list means no stored hit exists for that timeframe. The daily batch does
+not fetch intraday data, so 15m/1h/4h values appear as the normal chart-pattern
+scans run; 1D/1W/1M can be populated by a daily/weekly/monthly scan. The query
+is bounded to one latest-hit job per timeframe, so its cost stays flat as scan
+history grows.
 
 ## API
 
