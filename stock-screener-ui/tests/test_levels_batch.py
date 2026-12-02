@@ -26,6 +26,30 @@ def _frame(n: int = 140) -> pd.DataFrame:
     )
 
 
+def test_levelbook_projection_trims_prices_to_paise():
+    frame = _frame()
+    entry = batch.range_from_frame(frame)
+    recorded = batch.levels_from_frame("RELIANCE", frame, entry)
+    assert recorded is not None
+    for level in recorded["payload"]["levels"]:
+        for key in ("price", "bottom", "top", "start_price", "end_price"):
+            value = level.get(key)
+            if value is None:
+                continue
+            assert abs(value * 100 - round(value * 100)) < 1e-9, (key, value)
+    spot = recorded["payload"]["spot"]
+    assert abs(spot * 100 - round(spot * 100)) < 1e-9
+
+
+def test_levelbook_asset_as_of_is_the_run_date():
+    frame = _frame()
+    entry = batch.range_from_frame(frame)
+    recorded = batch.levels_from_frame("RELIANCE", frame, entry, "2026-12-02")
+    assert recorded is not None
+    assert recorded["as_of"] == "2026-12-02"
+    assert recorded["payload"]["as_of"] == "2026-12-02"
+
+
 def test_one_frame_feeds_range_and_levelbook(tmp_path):
     frame = _frame()
     entry = batch.range_from_frame(frame)

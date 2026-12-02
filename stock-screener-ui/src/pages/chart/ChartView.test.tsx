@@ -20,6 +20,7 @@ vi.mock("@/api/chartPatterns", () => ({
 }));
 
 vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
   fetchWeek52Range: vi.fn(async () => null),
 }));
 

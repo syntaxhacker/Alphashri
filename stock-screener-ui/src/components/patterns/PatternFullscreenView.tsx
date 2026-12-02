@@ -20,7 +20,8 @@ import type {
 import { PatternChartBody } from "./PatternChartBody";
 import { PatternChartToolbar } from "./PatternChartToolbar";
 import { chartHrefForSymbol } from "@/components/common/symbolDockContext";
-import { useWeek52Range } from "@/hooks/useWeek52Range";
+import { useLevelBook } from "@/hooks/useLevelBook";
+import type { LevelBookPayload } from "@/types/levels";
 import type { ChartMarket } from "@/utils/chart/time";
 
 export interface PatternFullscreenViewProps {
@@ -52,6 +53,8 @@ export interface PatternFullscreenViewProps {
   srZones?: SRZone[];
   /** Synced 52W high/low reference lines. */
   week52?: { high?: number | null; low?: number | null } | null;
+  /** Precomputed LevelBook; authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   timeframe?: string | null;
   /** Timeframe ladder for the selector (falls back to the contract ladder). */
   timeframes?: TFSpec[];
@@ -77,13 +80,15 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   // (patterns results, symbol dock) rely on this fallback; an explicit null
   // means the owner is still loading, so do not duplicate the request.
   const fallbackSymbol = () => props.symbol ?? props.hit?.symbol ?? "";
-  const ownsWeek52Read = () =>
-    props.week52 === undefined &&
+  const ownsLevelBookRead = () =>
+    props.levelBook === undefined &&
     (props.market ?? "india") !== "usa" &&
     !props.asOf;
-  const fallbackWeek52 = useWeek52Range(fallbackSymbol, ownsWeek52Read);
-  const week52 = () =>
-    props.week52 !== undefined ? props.week52 : (fallbackWeek52() ?? null);
+  const fallbackLevelBook = useLevelBook(fallbackSymbol, ownsLevelBookRead);
+  const levelBook = () =>
+    props.levelBook !== undefined
+      ? props.levelBook
+      : (fallbackLevelBook() ?? null);
 
   const title = () => {
     const symbol = props.hit?.symbol ?? props.symbol;
@@ -119,7 +124,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       timeframe={props.timeframe ?? null}
       indicators={props.indicators ?? null}
       srZones={props.srZones ?? []}
-      week52={week52()}
+      week52={props.week52}
+      levelBook={levelBook()}
       asOf={props.asOf ?? null}
       docked={props.docked ?? false}
       fill={props.docked ?? false}

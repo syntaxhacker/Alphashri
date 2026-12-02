@@ -3,7 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
-import { useWeek52Range } from "@/hooks/useWeek52Range";
+import { useLevelBook } from "@/hooks/useLevelBook";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -656,7 +656,7 @@ const ChartView = () => {
   // 52W reference lines are current-session data, so they are omitted on a
   // historical replay chart. The chart fetch and this read are independent;
   // a missing row only means no lines, never a chart failure.
-  const week52 = useWeek52Range(
+  const levelBook = useLevelBook(
     () => symbol(),
     () => !!symbol().trim() && !isUS() && !asOf(),
   );
@@ -981,7 +981,7 @@ const ChartView = () => {
               timeframe={timeframe()}
               indicators={chart.state().indicators}
               srZones={chart.state().srZones}
-              week52={week52() ?? null}
+              levelBook={levelBook() ?? null}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -1009,7 +1009,7 @@ const ChartView = () => {
             overlays={chart.state().overlays}
             indicators={chart.state().indicators}
             srZones={chart.state().srZones}
-            week52={week52() ?? null}
+            levelBook={levelBook() ?? null}
             timeframe={timeframe()}
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}

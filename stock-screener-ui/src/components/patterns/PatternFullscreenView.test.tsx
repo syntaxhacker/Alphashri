@@ -31,9 +31,10 @@ import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatter
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
 vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
   fetchWeek52Range: vi.fn(async () => null),
 }));
-import { fetchWeek52Range } from "@/api/levels";
+import { fetchLevelBook } from "@/api/levels";
 import {
   __resetChartIndicatorPrefsForTests,
   setChartIndicator,
@@ -149,13 +150,49 @@ describe("PatternFullscreenView", () => {
     
   });
 
-  test("loads the synced 52W range when the parent does not pass one", async () => {
-    vi.mocked(fetchWeek52Range).mockResolvedValueOnce({
+  test("loads the LevelBook when the parent does not pass one", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValueOnce({
+      schema_version: 1,
       symbol: "IRCON",
-      high: 120,
-      low: 80,
-      close: 113.4,
-      days_ago: 2,
+      timeframe: "1D",
+      as_of: "2026-09-26",
+      spot: 104,
+      sources: ["week52", "session"],
+      levels: [
+        {
+          id: "w52h",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "resistance",
+          source: "week52",
+          geometry: "horizontal",
+          price: 120,
+          evidence: { role: "52w_high" },
+        },
+        {
+          id: "w52l",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "support",
+          source: "week52",
+          geometry: "horizontal",
+          price: 80,
+          evidence: { role: "52w_low" },
+        },
+        {
+          id: "pdh",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "resistance",
+          source: "session",
+          geometry: "horizontal",
+          price: 118,
+          evidence: { role: "PDH" },
+        },
+      ],
     });
     render(() => (
       <PatternFullscreenView
@@ -167,7 +204,8 @@ describe("PatternFullscreenView", () => {
     ));
     expect(await screen.findByText("52W High")).toBeInTheDocument();
     expect(screen.getByText("52W Low")).toBeInTheDocument();
-    expect(fetchWeek52Range).toHaveBeenCalledWith("IRCON");
+    expect(screen.getByText("PDH")).toBeInTheDocument();
+    expect(fetchLevelBook).toHaveBeenCalledWith("IRCON", "1D");
   });
 
   test("livePrice/liveChange render the LTP line in both the modal and the dock", () => {
