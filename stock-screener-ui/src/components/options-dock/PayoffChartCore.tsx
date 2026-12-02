@@ -13,11 +13,14 @@ import {
   CHART_LABEL_FONT_SIZE,
   TOOLTIP_BASE,
   axisLabelInk,
+  boxSizingAvailable,
   disposeCanvasChart,
+  hasChartArea,
   initCanvasChart,
   onWindowResize,
   setChartOption,
   useChartInk,
+  type ChartSize,
 } from "./charts/chartDefaults";
 import { ivDecimalOrNaN, toOptionLegs } from "./charts/payoffMath";
 
@@ -446,7 +449,17 @@ export function PayoffChartCore(props: {
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
+  let lib: any = null;
   let disposed = false;
+  let resizeObserver: ResizeObserver | undefined;
+  /** Last positive content-box size delivered by the observer. */
+  let lastSize: ChartSize | undefined;
+  /**
+   * Real browsers deliver ResizeObserver entries, so init waits for a positive
+   * measurement. Measurement-less DOM shims (happy-dom) never deliver one, so
+   * they must not block on a size that cannot be observed.
+   */
+  let requiresMeasuredSize = false;
 
   /** Reading the scheme here repaints the canvas labels when the theme flips. */
   const chartMuted = useChartInk();
@@ -523,18 +536,14 @@ export function PayoffChartCore(props: {
   };
 
   onMount(() => {
-    // A viewport change flips the narrow caption layout too, so repaint the
-    // option after the canvas has been resized into its new box.
-    onWindowResize(() => {
-      chart?.resize();
-      paint();
-    });
     const el = chartEl;
     if (!el) return;
-    void loadEcharts().then((lib) => {
-      chart = initCanvasChart(lib, el, () => disposed || !chartEl);
+
+    requiresMeasuredSize = typeof ResizeObserver !== "undefined" && boxSizingAvailable();
+
+    /** First paint after init: merge mode keeps the axis annotations. */
+    const initialPaint = () => {
       if (!chart) return;
-      // Merge mode: `notMerge: true` wipes the axis annotations on every tick.
       setChartOption(
         chart,
         buildOption(
@@ -552,6 +561,60 @@ export function PayoffChartCore(props: {
           isNarrowChart(el),
         ),
       );
+    };
+
+    const tryInit = () => {
+      if (disposed || chart || !lib || !chartEl) return;
+      // A hidden/zero-size tab mount has no measurable box yet. Wait for the
+      // ResizeObserver's positive entry (delivered after layout) instead of
+      // initing on 0×0, which ECharts warns about and caches as a dead canvas.
+      if (requiresMeasuredSize && !hasChartArea(lastSize)) return;
+      chart = initCanvasChart(lib, chartEl, () => disposed || !chartEl);
+      if (chart) initialPaint();
+    };
+
+    /** Fallback for browsers without ResizeObserver: measure the live box. */
+    const measureFromElement = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      lastSize = width > 0 && height > 0 ? { width, height } : undefined;
+    };
+
+    // A viewport change flips the narrow caption layout too, so repaint the
+    // option after the canvas has been resized into its new box.
+    const onResize = () => {
+      if (typeof ResizeObserver === "undefined") measureFromElement();
+      tryInit();
+      chart?.resize();
+      paint();
+    };
+    onWindowResize(onResize);
+
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver((entries) => {
+        const rect = entries[entries.length - 1]?.contentRect;
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          // A collapsed/hidden box clears the measured size so init is deferred
+          // again; never resize a chart into a zero-size box.
+          lastSize = undefined;
+          return;
+        }
+        lastSize = { width: rect.width, height: rect.height };
+        // Retry an init deferred at mount, then follow the measured box.
+        tryInit();
+        if (chart) {
+          chart.resize();
+          paint();
+        }
+      });
+      resizeObserver.observe(el);
+    } else {
+      measureFromElement();
+    }
+
+    void loadEcharts().then((loaded) => {
+      lib = loaded;
+      tryInit();
     });
   });
 
@@ -559,6 +622,8 @@ export function PayoffChartCore(props: {
 
   onCleanup(() => {
     disposed = true;
+    resizeObserver?.disconnect();
+    resizeObserver = undefined;
     chart = disposeCanvasChart(chart);
   });
 
@@ -591,11 +656,16 @@ export function PayoffChartCore(props: {
         className={props.height != null ? "relative shrink-0" : "relative min-h-0 flex-1"}
         style={props.height != null ? { height: `${props.height}px` } : { "min-height": "96px" }}
       >
+        {/*
+         * Absolute inset fills the `relative` flex parent outright. Percentage
+         * height resolves to 0 against a flex item whose height comes from
+         * flex-1, which handed ECharts a 0-height box and the init warning.
+         */}
         <div
           ref={(node) => (chartEl = node)}
           data-testid={props["data-testid"] ?? "options-payoff-chart"}
           data-points={snapshot()?.points.length ?? 0}
-          style={{ width: "100%", height: "100%" }}
+          style={{ position: "absolute", inset: 0 }}
         />
         <Show when={!snapshot()}>
           <Box
