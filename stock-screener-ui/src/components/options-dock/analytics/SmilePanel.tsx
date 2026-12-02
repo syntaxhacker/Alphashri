@@ -128,7 +128,7 @@ export function SmilePanel(props: {
     },
     {
       label: "MAX PAIN",
-      value: pain() != null ? `₹ ${groupStrike(pain() as number)}` : "—",
+      value: pain() != null ? `₹${groupStrike(pain() as number)}` : "—",
       testId: "smile-metric-max-pain",
     },
   ];

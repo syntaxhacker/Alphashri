@@ -241,7 +241,7 @@ function analyticsBody() {
       dteDays: dte,
       spot: SPOT,
       atmIv: Number((18.6 + shift).toFixed(2)),
-      metrics: { rr25: 1.2, fly25: 0.4, slope: -0.03, r2: 0.93, n: strikes.length * 2 },
+      metrics: { rr25: -1.8, fly25: 0.4, slope: -0.03, r2: 0.93, n: strikes.length * 2 },
       iv: ivFor(shift),
       ...(index === 0
         ? {
@@ -262,7 +262,7 @@ function analyticsBody() {
     term: ladder.map(({ dte, shift }) => ({
       dte,
       atmIv: Number((18.6 + shift).toFixed(2)),
-      rr25: 1.2,
+      rr25: -1.8,
       bf25: 0.4,
     })),
     surface: {
@@ -1111,7 +1111,18 @@ evidenceTest("build-loaded", async (page) => {
       await expect(activePage.getByTestId("payoff-graph")).toBeVisible();
       await expectChartPainted(activePage, "payoff-graph");
       await waitForSettled(activePage, '[data-testid="payoff-panel"]');
-      if (width === 390) await scrollIntoContentArea(activePage, "payoff-graph");
+      // The 390 frame that proves the loaded chain is the chain itself: the
+      // panel is taller than the 390 content window, so align its top (header
+      // + strikes) rather than centring a single cell.
+      if (width === 390) {
+        await activePage.getByTestId("option-chain-grid").evaluate((el) => {
+          const scroller = el.closest<HTMLElement>('[data-testid="options-workspace-content"]');
+          if (!scroller) return;
+          scroller.scrollTop +=
+            el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        });
+        await expect(activePage.getByTestId("chain-side-CE")).toBeVisible();
+      }
     },
   });
 });
@@ -1491,6 +1502,9 @@ evidenceTest("analytics-positioning", async (page, control) => {
       await expect(activePage.getByTestId("analytics-workspace-dte-label")).toBeVisible();
       await expect(activePage.getByTestId("analytics-prob")).toBeVisible();
       await expect(activePage.getByTestId("prob-chart")).toBeVisible();
+      // A visible box is not paint: init is deferred until the ResizeObserver
+      // reports a real size, and an early capture produced a blank canvas.
+      await expectChartPainted(activePage, "prob-chart");
       expectNoChartRuntimeError(control);
       await waitForSettled(activePage, '[data-testid="workspace-analytics"]');
       if (width === 390) await ensureChartInViewport(activePage, "prob-chart");

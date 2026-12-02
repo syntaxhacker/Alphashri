@@ -221,7 +221,7 @@ export function ProbPanel(props: {
         testId: "prob-metric-density",
       },
       {
-        label: "POP",
+        label: skewAvailable ? "POP · FLAT / SKEW" : "POP",
         value: popValue,
         testId: "prob-metric-pop",
       },

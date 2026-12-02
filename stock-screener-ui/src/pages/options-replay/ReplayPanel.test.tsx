@@ -511,7 +511,9 @@ describe("ReplayPanel", () => {
 
     const grid = path.parentElement?.parentElement?.parentElement;
     expect(grid?.className).toContain("grid-cols-1");
-    expect(grid?.className).toContain("lg:grid-cols-2");
+    // One chart tab is visible at a time, so a second desktop column would
+    // leave half the panel empty beside the chart.
+    expect(grid?.className).not.toContain("lg:grid-cols-2");
     expect(grid?.className).toContain("gap-4");
     expect(grid?.className).toContain("flex-1");
     expect(grid?.className).toContain("min-h-0");
@@ -1135,7 +1137,7 @@ describe("ReplayPanel", () => {
     expect(path.className).toContain("shrink-0");
     expect(path.className).not.toContain("min-h-[320px]");
     const payoff = screen.getByTestId("replay-payoff-panel").firstElementChild?.className ?? "";
-    expect(payoff).toContain("h-[280px]");
+    expect(payoff).toContain("h-[360px]");
     expect(payoff).toContain("shrink-0");
     expect(payoff).not.toContain("min-h-[320px]");
   });
