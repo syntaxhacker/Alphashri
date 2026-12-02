@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import {
   CandlestickSeries,
   ColorType,
@@ -28,6 +28,7 @@ import {
   buildPatternTVData,
   srZoneLabel,
   type BuildPatternTVDataResult,
+  type TVLevel,
   type TVLine,
   type TVMarker,
   type TVRect,
@@ -35,7 +36,7 @@ import {
 } from "./patternTVData";
 import { ZONE_BORDER_ALPHA, ZoneBandPrimitive } from "./ZoneBandPrimitive";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
-import { chartPriceLocale } from "./chartFormat";
+import { chartPriceLocale, formatChartPrice } from "./chartFormat";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import { MARKET_TIME_ZONE, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
@@ -124,6 +125,11 @@ interface CachedZoneLabel {
   fullText: string;
   compactText: string;
   fallbackTexts: string[];
+}
+
+interface OffscreenLevel extends TVLevel {
+  side: "above" | "below";
+  distance: number;
 }
 
 interface CachedIndicatorLabel {
@@ -555,6 +561,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
+  const [offscreenLevels, setOffscreenLevels] = createSignal<OffscreenLevel[]>([]);
 
   // Pan/zoom fires the visible-range callback on every frame. Marker selection
   // and overlay label metadata are data/hidden dependent, so cache them and
@@ -647,6 +654,48 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const timeframe = props.timeframe ?? props.hit?.timeframe ?? "";
     return `${symbol}|${timeframe}|${first}|${last}`;
   };
+
+  /**
+   * Price lines outside the current autoscale window are clipped by the
+   * library. Surface them as compact edge badges so a 52W extreme or a wide
+   * S/R level never silently disappears when the candles occupy a narrower
+   * range.
+   */
+  const syncOffscreenLevels = () => {
+    const candle = candleSeries;
+    if (!candle || typeof candle.priceScale !== "function") {
+      setOffscreenLevels([]);
+      return;
+    }
+    let range: { from: number; to: number } | null = null;
+    try {
+      range = candle.priceScale().getVisibleRange();
+    } catch {
+      range = null;
+    }
+    if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to)) {
+      setOffscreenLevels([]);
+      return;
+    }
+    const seen = new Set<string>();
+    const next: OffscreenLevel[] = [];
+    for (const level of data().levels) {
+      if (hiddenRef.has(level.title)) continue;
+      const id = `${level.title}|${level.price}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (level.price > range.to) {
+        next.push({ ...level, side: "above", distance: level.price - range.to });
+      } else if (level.price < range.from) {
+        next.push({ ...level, side: "below", distance: range.from - level.price });
+      }
+    }
+    next.sort((a, b) => a.distance - b.distance);
+    setOffscreenLevels(next);
+  };
+
+  const levelsAbove = createMemo(() => offscreenLevels().filter((l) => l.side === "above"));
+  const levelsBelow = createMemo(() => offscreenLevels().filter((l) => l.side === "below"));
 
   onMount(() => {
     if (!containerEl) return;
@@ -744,11 +793,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       // both are cheap once the per-data caches are warm.
       const onRangeChange = () => {
         updateMarkers();
+        syncOffscreenLevels();
         scheduleOverlayDraw();
       };
       const onResize = () => {
         overlayGeometryDirty = true;
         updateMarkers();
+        syncOffscreenLevels();
         scheduleOverlayDraw();
       };
       ts.subscribeVisibleLogicalRangeChange(onRangeChange);
@@ -1068,6 +1119,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       fittedKey = nextKey;
       fitContentWithTimePadding();
     }
+    syncOffscreenLevels();
   });
 
   /** Build the data/hidden/locale-scoped label metadata once, then reuse it. */
@@ -1433,6 +1485,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     });
     updateMarkers();
     syncZones();
+    syncOffscreenLevels();
     drawEndLabels();
   });
 
@@ -1469,6 +1522,52 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         data-testid="patterns-tv-overlay"
         style={{ position: "absolute", inset: "0", "pointer-events": "none", "z-index": 3 }}
       />
+      <Show when={levelsAbove().length > 0}>
+        <div
+          data-testid="patterns-tv-offscreen-above"
+          class="pointer-events-none absolute left-2 top-1 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+        >
+          <For each={levelsAbove().slice(0, 3)}>
+            {(level) => (
+              <span
+                data-testid={`patterns-tv-offscreen-above-${level.title}`}
+                class="rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                style={{
+                  color: level.color,
+                  "border-color": withAlpha(level.color, 0.5),
+                  "background-color": withAlpha(palette.BG, 0.85),
+                }}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is above the visible range`}
+              >
+                ↑ {level.title} {formatChartPrice(level.price, props.market)}
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={levelsBelow().length > 0}>
+        <div
+          data-testid="patterns-tv-offscreen-below"
+          class="pointer-events-none absolute bottom-1 left-2 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+        >
+          <For each={levelsBelow().slice(0, 3)}>
+            {(level) => (
+              <span
+                data-testid={`patterns-tv-offscreen-below-${level.title}`}
+                class="rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                style={{
+                  color: level.color,
+                  "border-color": withAlpha(level.color, 0.5),
+                  "background-color": withAlpha(palette.BG, 0.85),
+                }}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is below the visible range`}
+              >
+                ↓ {level.title} {formatChartPrice(level.price, props.market)}
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }

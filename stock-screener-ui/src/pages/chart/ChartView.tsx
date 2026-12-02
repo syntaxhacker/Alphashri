@@ -676,6 +676,21 @@ const ChartView = () => {
     market,
   });
 
+  const livePrice = createMemo(() => {
+    if (asOf()) return null;
+    const candles = chart.state().candles;
+    return candles.length ? candles[candles.length - 1]?.c ?? null : null;
+  });
+  const liveChange = createMemo(() => {
+    if (asOf()) return null;
+    const candles = chart.state().candles;
+    if (candles.length < 2) return null;
+    const last = candles[candles.length - 1]?.c;
+    const prev = candles[candles.length - 2]?.c;
+    if (!last || !prev) return null;
+    return ((last - prev) / prev) * 100;
+  });
+
   createEffect(() => {
     let active = true;
     fetchTimeframes()
@@ -982,6 +997,8 @@ const ChartView = () => {
               indicators={chart.state().indicators}
               srZones={chart.state().srZones}
               levelBook={levelBook() ?? null}
+              livePrice={livePrice()}
+              liveChange={liveChange()}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -1010,6 +1027,8 @@ const ChartView = () => {
             indicators={chart.state().indicators}
             srZones={chart.state().srZones}
             levelBook={levelBook() ?? null}
+            livePrice={livePrice()}
+            liveChange={liveChange()}
             timeframe={timeframe()}
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}

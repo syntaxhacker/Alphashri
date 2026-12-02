@@ -126,8 +126,6 @@ export interface BuildPatternTVDataInput {
   indicators?: ChartIndicators | null;
   /** Server-computed support/resistance bands (view-only overlay). */
   srZones?: SRZone[];
-  /** Synced 52W high/low reference lines (orange, optional). */
-  week52?: { high?: number | null; low?: number | null } | null;
   /** Precomputed LevelBook; the authoritative source for all reference levels. */
   levelBook?: LevelBookPayload | null;
   /** Chart timeframe used to reject an indicator bundle built for another TF. */
@@ -200,7 +198,6 @@ export function buildPatternTVData({
   historyHits = [],
   indicators,
   srZones,
-  week52,
   levelBook,
   timeframe,
   timeZone,
@@ -273,29 +270,23 @@ export function buildPatternTVData({
   // Chart-pattern indicators/trendlines stay separate; every S/R, 52W,
   // session, pivot and VWAP line comes from this one payload.
   const levelBookLevels = levelBook?.levels ?? [];
-  if (levelBookLevels.length > 0) {
-    for (const level of levelBookLevels) {
-      if (level.geometry !== "horizontal") continue;
-      const role = String(level.evidence?.role ?? "");
-      if (level.source === "week52") {
-        addLevel(
-          level.price,
-          WARNING,
-          role === "52w_low" ? "52W Low" : "52W High",
-        );
-      } else if (level.source === "session") {
-        if (role !== "PDH" && role !== "PDL") continue;
-        addLevel(
-          level.price,
-          role === "PDH" ? PIVOT_OR_HIGH : PIVOT_OR_LOW,
-          role,
-        );
-      }
+  for (const level of levelBookLevels) {
+    if (level.geometry !== "horizontal") continue;
+    const role = String(level.evidence?.role ?? "");
+    if (level.source === "week52") {
+      addLevel(
+        level.price,
+        WARNING,
+        role === "52w_low" ? "52W Low" : "52W High",
+      );
+    } else if (level.source === "session") {
+      if (role !== "PDH" && role !== "PDL") continue;
+      addLevel(
+        level.price,
+        role === "PDH" ? PIVOT_OR_HIGH : PIVOT_OR_LOW,
+        role,
+      );
     }
-  } else {
-    // Compatibility path for callers that only have the small 52W read.
-    addLevel(week52?.high, WARNING, "52W High");
-    addLevel(week52?.low, WARNING, "52W Low");
   }
 
   const selectedId = hit?.pattern_id;
@@ -453,10 +444,12 @@ export function buildPatternTVData({
       legendName: SR_ZONE_LEGEND_NAMES[kind],
     });
   }
-  const zones: TVRect[] = selectDisplaySRZones(
-    levelBookZones.length > 0
-      ? levelBookZones
-      : alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
+  // A loaded LevelBook is authoritative even when it contains no zones: never
+  // merge a second S/R source back in. The chart payload is only a fallback
+  // for hosts that do not read the LevelBook (US and historical replay).
+  const fallbackZones = levelBook
+    ? []
+    : alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
           kind: zone.kind,
           top: zone.top,
           bottom: zone.bottom,
@@ -469,7 +462,9 @@ export function buildPatternTVData({
             : {}),
           color: zone.color,
           legendName: zone.legendName,
-        })),
+        }));
+  const zones: TVRect[] = selectDisplaySRZones(
+    levelBook ? levelBookZones : fallbackZones,
     lastEpoch,
   );
 

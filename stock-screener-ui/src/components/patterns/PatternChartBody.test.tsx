@@ -210,16 +210,39 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
-  test("synced 52W high/low appear in the chart legend", () => {
+  test("synced 52W high/low from the LevelBook appear in the chart legend", () => {
     render(() => (
       <PatternChartBody
         hit={null}
         candles={CANDLES}
-        week52={{ high: 120, low: 80 }}
+        levelBook={{
+          schema_version: 1,
+          symbol: "TEST",
+          timeframe: "1D",
+          as_of: "2026-04-05",
+          spot: 104,
+          sources: ["week52"],
+          levels: [
+            {
+              id: "w52h", symbol: "TEST", timeframe: "1D", as_of: "2026-04-05",
+              kind: "resistance", source: "week52", geometry: "horizontal",
+              price: 120, evidence: { role: "52w_high" },
+            },
+            {
+              id: "w52l", symbol: "TEST", timeframe: "1D", as_of: "2026-04-05",
+              kind: "support", source: "week52", geometry: "horizontal",
+              price: 80, evidence: { role: "52w_low" },
+            },
+          ],
+        }}
       />
     ));
-    expect(screen.getByText("52W High")).toBeInTheDocument();
-    expect(screen.getByText("52W Low")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-chart-legend-item-52W High")).toHaveTextContent(
+      /52W High\s*₹120\.00/,
+    );
+    expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
+      /52W Low\s*₹80\.00/,
+    );
   });
 
   test("with a hit: chart keeps the 80/20 split and the side column renders", () => {

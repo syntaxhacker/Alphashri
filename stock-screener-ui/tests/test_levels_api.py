@@ -123,6 +123,14 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
     assert "trendline" in payload["sources"]
 
 
+def test_levels_payload_can_skip_the_pattern_matrix():
+    response = _client().get(
+        f"{ROUTER_PREFIX}/{SYMBOL}?timeframe={TIMEFRAME}&source=live&include_patterns=false"
+    )
+    assert response.status_code == 200
+    assert response.json()["patterns"] == {}
+
+
 def test_week52_overlay_returns_the_synced_range(monkeypatch):
     monkeypatch.setattr(
         "api.levels_api.service._load_week52",

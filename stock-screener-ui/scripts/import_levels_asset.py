@@ -193,13 +193,15 @@ def apply_levels_file(
     """Verify, validate and upsert one local asset pair."""
     payload_path = Path(payload_path)
     as_of = None
+    source_hash: Optional[str] = None
     if manifest_path is not None:
         manifest = _load_manifest(Path(manifest_path))
         as_of = str(manifest.get("as_of") or manifest.get("date") or "")[:10]
         expected_sha = str(manifest.get("sha256") or "")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha):
             raise LevelsImportError("Manifest sha256 is not 64 hex characters")
-        if not hmac.compare_digest(expected_sha.lower(), _sha256(payload_path)):
+        source_hash = _sha256(payload_path)
+        if not hmac.compare_digest(expected_sha.lower(), source_hash):
             raise LevelsImportError("LevelBook payload checksum does not match manifest")
         expected_symbols = manifest.get("symbols")
         if not isinstance(expected_symbols, int) or expected_symbols < 0:
@@ -219,7 +221,8 @@ def apply_levels_file(
     if dry_run:
         return {"status": "dry_run", "as_of": as_of, "symbols": len(rows)}
 
-    source_hash = _sha256(payload_path)
+    if source_hash is None:
+        source_hash = _sha256(payload_path)
     applied = _upsert_rows(rows, as_of, source_hash)
     return {
         "status": "applied",

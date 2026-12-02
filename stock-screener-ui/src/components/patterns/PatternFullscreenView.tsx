@@ -51,8 +51,6 @@ export interface PatternFullscreenViewProps {
   indicators?: ChartIndicators | null;
   /** Historical reaction zones from the chart payload. */
   srZones?: SRZone[];
-  /** Synced 52W high/low reference lines. */
-  week52?: { high?: number | null; low?: number | null } | null;
   /** Precomputed LevelBook; authoritative source for all reference levels. */
   levelBook?: LevelBookPayload | null;
   timeframe?: string | null;
@@ -124,7 +122,6 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       timeframe={props.timeframe ?? null}
       indicators={props.indicators ?? null}
       srZones={props.srZones ?? []}
-      week52={props.week52}
       levelBook={levelBook()}
       asOf={props.asOf ?? null}
       docked={props.docked ?? false}

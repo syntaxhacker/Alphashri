@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from market_feed.contract import (
     AuthError,
     CandleBatch,
@@ -13,6 +15,7 @@ from market_feed.contract import (
 )
 
 _NAME = "upstox"
+logger = logging.getLogger(__name__)
 
 
 class UpstoxAdapter:
@@ -73,7 +76,8 @@ class UpstoxAdapter:
 
         try:
             frames = legacy.fetch_ohlc_batch(list(symbols), interval="1d") or {}
-        except Exception:
+        except Exception as exc:
+            logger.warning("Upstox batch quote fetch failed: %s", exc)
             return {}
         out: dict[str, Quote] = {}
         for symbol, frame in frames.items():

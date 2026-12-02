@@ -8,6 +8,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from typing import Optional, List
 
 from fastapi import APIRouter, Query, HTTPException, Depends
@@ -19,6 +20,7 @@ router = APIRouter(tags=["admin"])
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_NSE_EQ = 2466
+_IST = ZoneInfo("Asia/Kolkata")
 
 
 def _require_admin(current_user):
@@ -91,7 +93,11 @@ def run_release_sync(*, levels_only: bool = False) -> dict:
     except Exception as exc:
         result["errors"].append(f"levels sync: {type(exc).__name__}: {exc}")
     if result["errors"]:
-        result["status"] = "partial" if (result["release"] or result["levels"]) else "failed"
+        release_ok = isinstance(result["release"], dict)
+        levels_ok = isinstance(result["levels"], dict) and result["levels"].get(
+            "status"
+        ) in {"applied", "current"}
+        result["status"] = "partial" if (release_ok or levels_ok) else "failed"
     return result
 
 
@@ -145,7 +151,7 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
     return {
         "job": job,
         "database": _52w_range_db_stats(),
-        "fetched_at": datetime.now().isoformat(),
+        "fetched_at": datetime.now(_IST).isoformat(),
         "schedule": {
             "interval_sec": interval,
             "mode": "manual",
@@ -214,7 +220,16 @@ def _blocking_52w_job() -> dict | None:
     return None
 
 
-def _watch_52w_batch_subprocess(proc: "subprocess.Popen") -> None:
+def _log_tail(path: Path, limit: int = 600) -> str:
+    """Last ``limit`` characters of a batch log, for crash diagnostics."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    return data[-limit:].decode("utf-8", errors="replace").strip()
+
+
+def _watch_52w_batch_subprocess(proc: "subprocess.Popen", log_path: Path | None = None) -> None:
     """Wait for a detached 52W batch process; write a terminal status if it
     exits without one (crash/hang-kill), so 'running' can never stick forever."""
     import threading
@@ -236,7 +251,9 @@ def _watch_52w_batch_subprocess(proc: "subprocess.Popen") -> None:
             job = get_job_status() or {}
             if job.get("status") == "running":
                 if rc != 0:
-                    fail_job(f"batch subprocess exited (code={rc}) without terminal status")
+                    tail = _log_tail(log_path) if log_path is not None else ""
+                    detail = f"batch subprocess exited (code={rc}) without terminal status"
+                    fail_job(f"{detail}: {tail}" if tail else detail)
                 else:
                     fail_job("batch subprocess exited without terminal status")
         except Exception:
@@ -270,15 +287,18 @@ def _run_52w_batch_subprocess(skip_existing: bool, redis: bool, limit: int, skip
     child_env = os.environ.copy()
     child_env["UPSTOX_RL_CONSUMER"] = os.environ.get("UPSTOX_52W_RL_CONSUMER", "scan52w")
     child_env.setdefault("UPSTOX_RL_CAP_SCAN52W", "60")
+    log_path = _PROJECT_ROOT / "logs" / "52w-batch.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(_PROJECT_ROOT),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            env=child_env,
-        )
+        with open(log_path, "ab", buffering=0) as log_handle:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(_PROJECT_ROOT),
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=child_env,
+            )
     except Exception as e:
         # Launch failure must not leave a stale "running" status behind.
         try:
@@ -289,7 +309,7 @@ def _run_52w_batch_subprocess(skip_existing: bool, redis: bool, limit: int, skip
             pass
         raise
     try:
-        _watch_52w_batch_subprocess(proc)
+        _watch_52w_batch_subprocess(proc, log_path)
     except Exception:
         pass
 
@@ -352,7 +372,7 @@ async def get_llm_stats(
         return {
             "recent_runs": recent_runs,
             "aggregate": aggregate_stats,
-            "fetched_at": datetime.now().isoformat()
+            "fetched_at": datetime.now(_IST).isoformat()
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
