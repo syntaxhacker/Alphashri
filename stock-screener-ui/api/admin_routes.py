@@ -35,11 +35,14 @@ def _52w_range_db_stats() -> dict:
     try:
         row_count = db.query(Stock52WeekRange).count()
         latest = db.query(func.max(Stock52WeekRange.updated_at)).scalar()
+        # The published universe can grow past the old constant; never show
+        # >100% coverage when a release contains more symbols than expected.
+        expected = max(_EXPECTED_NSE_EQ, row_count)
         return {
             "db_row_count": row_count,
             "db_latest_updated_at": latest.isoformat() if latest else None,
-            "expected_universe": _EXPECTED_NSE_EQ,
-            "coverage_pct": round(100.0 * row_count / _EXPECTED_NSE_EQ, 1) if _EXPECTED_NSE_EQ else 0,
+            "expected_universe": expected,
+            "coverage_pct": round(100.0 * row_count / expected, 1) if expected else 0,
         }
     finally:
         db.close()
