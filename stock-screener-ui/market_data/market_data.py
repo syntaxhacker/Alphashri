@@ -20,6 +20,7 @@ Usage:
 import logging
 import math
 import sys
+import threading
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
@@ -178,7 +179,7 @@ def _lookback_days(spec_minutes: int, lookback_bars: int) -> int:
     return max(1, min(3650, days))
 
 
-_DELEGATING_TIMEFRAMES: set[tuple[str, str]] = set()
+_DELEGATING_LOCAL = threading.local()
 
 
 def _delegate_to_pattern_candles(
@@ -193,9 +194,12 @@ def _delegate_to_pattern_candles(
 ) -> Optional[pd.DataFrame]:
     """Fetch a custom timeframe via ``chart_patterns.candles`` (source + resample)."""
     key = (str(symbol or "").upper(), str(timeframe))
-    if key in _DELEGATING_TIMEFRAMES:
+    seen = getattr(_DELEGATING_LOCAL, "keys", None)
+    if seen is None:
+        seen = _DELEGATING_LOCAL.keys = set()
+    if key in seen:
         return None
-    _DELEGATING_TIMEFRAMES.add(key)
+    seen.add(key)
     try:
         from chart_patterns.candles import fetch_for_timeframe
 
@@ -210,7 +214,7 @@ def _delegate_to_pattern_candles(
     except Exception:
         return None
     finally:
-        _DELEGATING_TIMEFRAMES.discard(key)
+        seen.discard(key)
 
 
 def fetch_candles_for_timeframe(
@@ -803,21 +807,29 @@ def _ohlc_instrument_keys(symbols: list[str]) -> dict[str, str]:
     Single source for OHLC and watch live-price lookups; returns ``{}`` when
     the instruments table is unavailable. Never raises.
     """
-    try:
-        from api.symbols import _load_instruments
-        from chart_patterns._symbols import norm_symbol
+    from chart_patterns._symbols import norm_symbol
+    from db.database import SessionLocal
+    from db.models import Instrument
 
-        want = {norm_symbol(s) for s in symbols}
-        want.discard("")
-        out: dict[str, str] = {}
-        for inst in _load_instruments() or []:
-            sym = norm_symbol(inst.get("trading_symbol"))
-            key = inst.get("instrument_key")
-            if sym and sym in want and key:
-                out[sym] = str(key)
-        return out
-    except Exception:
+    want = {norm_symbol(s) for s in symbols}
+    want.discard("")
+    if not want:
         return {}
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(Instrument.trading_symbol, Instrument.instrument_key)
+            .filter(Instrument.segment == "NSE_EQ")
+            .all()
+        )
+    finally:
+        db.close()
+    out: dict[str, str] = {}
+    for trading_symbol, instrument_key in rows:
+        sym = norm_symbol(trading_symbol)
+        if sym in want and instrument_key:
+            out[sym] = str(instrument_key)
+    return out
 
 
 def _ohlc_bar_frame(open_, high, low, close, volume, day=None) -> pd.DataFrame:
@@ -843,12 +855,10 @@ def _ohlc_bar_frame(open_, high, low, close, volume, day=None) -> pd.DataFrame:
         "low": float(low),
         "close": float(close),
     }
-    if volume is not None:
-        try:
-            row["volume"] = float(volume)
-        except (TypeError, ValueError):
-            row["volume"] = 0.0
-    ts = pd.Timestamp(day).tz_localize(_IST).tz_convert("UTC")
+    try:
+        row["volume"] = float(volume) if volume is not None else 0.0
+    except (TypeError, ValueError):
+        row["volume"] = 0.0
     return pd.DataFrame([row], index=pd.DatetimeIndex([ts]))
 
 
@@ -1078,7 +1088,9 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
             get = ohlc.get
             volume = ohlc.get("volume")
             if volume is None:
-                volume = quote.get("volume") or quote.get("last_price")
+                volume = quote.get("volume")
+            if volume is None:
+                volume = quote.get("last_price")
         else:
             ohlc = (
                 getattr(quote, "live_ohlc", None)
@@ -1088,9 +1100,9 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
             get = lambda k: getattr(ohlc, k, None)
             volume = getattr(ohlc, "volume", None)
             if volume is None:
-                volume = getattr(quote, "volume", None) or getattr(
-                    quote, "last_price", None
-                )
+                volume = getattr(quote, "volume", None)
+            if volume is None:
+                volume = getattr(quote, "last_price", None)
         o = float(get("open"))
         h = float(get("high"))
         l = float(get("low"))

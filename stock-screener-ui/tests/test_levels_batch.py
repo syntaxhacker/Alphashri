@@ -26,6 +26,16 @@ def _frame(n: int = 140) -> pd.DataFrame:
     )
 
 
+def test_levels_jsonl_gzip_is_deterministic(tmp_path):
+    rows = {
+        "BBB": {"symbol": "BBB", "as_of": "2026-12-02", "payload": {"levels": []}},
+        "AAA": {"symbol": "AAA", "as_of": "2026-12-02", "payload": {"levels": []}},
+    }
+    a = batch.write_levels_jsonl(tmp_path / "a.jsonl.gz", rows)
+    b = batch.write_levels_jsonl(tmp_path / "b.jsonl.gz", rows)
+    assert a.read_bytes() == b.read_bytes()
+
+
 def test_levelbook_projection_trims_prices_to_paise():
     frame = _frame()
     entry = batch.range_from_frame(frame)
