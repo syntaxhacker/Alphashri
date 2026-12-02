@@ -92,8 +92,8 @@ Evidence mechanics — capture matrix, naming, manifest, replacement and URL che
 
 | Role | Owns | Must not |
 |---|---|---|
-| Implementing agent | Builds the UI, captures screenshots, fixes every verdict item, resubmits | Verify, grade or approve its own visuals |
-| Independent verifier | Read-only review of actual screenshots + running UI; one grade and defect list | Edit a changed file, add evidence, or be an implementer of the change |
+| Implementing agent | Builds the UI and captures screenshots; fixes defects handed back before the verifier takes over | Verify, grade or approve its own visuals |
+| Independent verifier | Separate session; reviews actual screenshots + running UI, then fixes every defect it finds, recaptures and regrades | Commit/push/PR, or approve its own verdict |
 | Approver | Accepts/rejects the verdict and records the decision | Approve their own implementation or their own verification |
 
 - The verifier is a **separate session** the main agent dispatches after the screenshots exist and authored none of the changed files; a main agent that implemented the change cannot verify or approve it.
@@ -166,9 +166,9 @@ Required before regrade: <numbered list of every defect and suggestion; "none" o
 ### 7.6 Loop, record and commit/PR gate
 
 1. The implementer captures every screenshot at the final UI HEAD; the main agent dispatches the verifier (§7.1).
-2. The verifier grades and lists every defect and suggestion.
-3. The implementer implements **all** of them, recaptures and resubmits. No triage, no waivers.
-4. The verifier regrades the fresh screenshots. Repeat until A+.
+2. The verifier grades and, for every defect, fixes it immediately in the same session.
+3. The verifier recaptures the affected states and regrades. No triage, no waivers, no hand-off to another implementer.
+4. Repeat until A+.
 5. The approver records the grade, verifier, approver and screenshot paths.
 
 - **No `git commit`, `git push`, or PR before A+ is recorded.** Record grade, verifier, approver and every screenshot path in the PR body (or commit message).
