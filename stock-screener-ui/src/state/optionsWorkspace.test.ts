@@ -29,7 +29,7 @@ function urlState(): OptionsWorkspaceState {
       id: "from-url",
       name: "URL Strategy",
       underlying: "BANKNIFTY",
-      legs: [leg("sell", 50000)],
+      legs: [{ ...leg("sell", 50000), id: "url-leg" }],
     },
     view: "analytics",
     chart: "table",

@@ -69,6 +69,16 @@ function valueOf(quote: ChainGridQuote | null | undefined, field: (typeof QUOTE_
 }
 
 /**
+ * WCAG 2.5.3 (label in name): a quote button's accessible name must start with
+ * the exact visible value, then add the strike/side/field context. Leading with
+ * the value keeps axe's label-content-name-mismatch happy while the context
+ * still tells a screen-reader user which contract the number belongs to.
+ */
+function quoteAriaLabel(strikeText: string, side: ChainSide, fieldLabel: string, value: string): string {
+  return `${value}, ${side} ${fieldLabel} at strike ${strikeText}`;
+}
+
+/**
  * One-quarter of the table is reserved for the strike column so "24,150 ATM"
  * fits in full; the ten quote columns share the rest at ~47px each, enough for
  * "12,000" at the 12px monospace floor. Percentages keep it width-independent.
@@ -144,7 +154,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
 
   const atmBadge = () => (
     <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-0.5 whitespace-nowrap text-ui-micro">
-      ATM
+      {" ATM"}
     </Text>
   );
 
@@ -245,7 +255,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                         <button
                           type="button"
                           data-testid={`chain-${row.strike}-CE-${field.key}`}
-                          aria-label={`${row.strike} CE ${field.label}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), "CE", field.label, valueOf(row.ce, field.key))}
                           onClick={() => pick(row, "C")}
                           class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
                           style={{ color: OPTIONS_TEXT }}
@@ -259,7 +269,6 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                     <button
                       type="button"
                       data-testid={`chain-strike-${row.strike}`}
-                      aria-label={`Select strike ${row.strike}`}
                       onClick={() => pick(row)}
                       class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
                       style={{ color: OPTIONS_ACCENT }}
@@ -274,7 +283,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                         <button
                           type="button"
                           data-testid={`chain-${row.strike}-PE-${field.key}`}
-                          aria-label={`${row.strike} PE ${field.label}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), "PE", field.label, valueOf(row.pe, field.key))}
                           onClick={() => pick(row, "P")}
                           class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
                           style={{ color: OPTIONS_TEXT }}
@@ -351,7 +360,6 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                     <button
                       type="button"
                       data-testid={`chain-narrow-strike-${row.strike}`}
-                      aria-label={`Select strike ${row.strike}`}
                       onClick={() => pick(row)}
                       class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
                       style={{ color: OPTIONS_ACCENT }}
@@ -366,7 +374,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                         <button
                           type="button"
                           data-testid={`chain-narrow-${row.strike}-${field.key}`}
-                          aria-label={`${row.strike} ${side()} ${field.label}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), side(), field.label, valueOf(side() === "CE" ? row.ce : row.pe, field.key))}
                           onClick={() => pick(row, side() === "PE" ? "P" : "C")}
                           class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
                           style={{ color: OPTIONS_TEXT }}

@@ -104,8 +104,35 @@ describe("OptionChainGrid", () => {
     // number into an ellipsis at 1600. Selection is carried by data-selected,
     // the row fill and the accessible name instead.
     expect(screen.getByTestId("chain-strike-24900")).toHaveTextContent("24,900");
-    expect(screen.getByTestId("chain-strike-24900")).toHaveAttribute("aria-label", "Select strike 24900");
+    // No conflicting aria-label: the strike button's accessible name is its
+    // visible text, so label-in-name (WCAG 2.5.3) can never disagree.
+    expect(screen.getByTestId("chain-strike-24900")).not.toHaveAttribute("aria-label");
     expect(screen.getByTestId("chain-row-24800")).toHaveAttribute("data-selected", "false");
+  });
+
+  it("names every quote button with its visible value and contract context", () => {
+    renderGrid();
+
+    const cases = [
+      ["chain-24800-CE-bid", "110", "CE", "Bid"],
+      ["chain-24800-PE-iv", "16.4%", "PE", "IV"],
+      ["chain-24800-CE-oi", "1,200", "CE", "OI"],
+    ] as const;
+
+    for (const [id, visible, side, field] of cases) {
+      const button = screen.getByTestId(id);
+      const label = button.getAttribute("aria-label") ?? "";
+      expect(button).toHaveTextContent(visible);
+      expect(label).toContain(visible);
+      expect(label).toContain(side);
+      expect(label).toContain(field);
+      expect(label).toContain("strike 24,800");
+    }
+
+    const narrow = screen.getByTestId("chain-narrow-24800-bid");
+    expect(narrow).toHaveTextContent("110");
+    expect(narrow.getAttribute("aria-label")).toContain("110");
+    expect(narrow.getAttribute("aria-label")).toContain("CE");
   });
 
   it("shows a one-line empty state and never nests buttons", () => {

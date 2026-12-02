@@ -189,6 +189,9 @@ export function StrategyPicker(props: StrategyPickerProps) {
 
   const entriesFor = (tier: Tier) => matches().filter((entry) => entry.tier === tier);
   const isCollapsed = (tier: Tier) => query().trim() === "" && collapsed().has(tier);
+  // One source for both the visible summary and the accessible name, so they
+  // can never disagree (WCAG 2.5.3 label-in-name).
+  const summaryFor = (id: string) => legSummary(built().get(id) ?? null);
 
   function toggleTier(tier: Tier) {
     setCollapsed((previous) => {
@@ -250,7 +253,7 @@ export function StrategyPicker(props: StrategyPickerProps) {
                       <button
                         type="button"
                         data-testid={`strategy-${entry.id}`}
-                        aria-label={`Apply ${entry.name}`}
+                        aria-label={`Apply ${entry.name}: ${summaryFor(entry.id)}`}
                         disabled={!built().get(entry.id)?.length}
                         onClick={() => apply(entry)}
                         className="flex w-full min-w-0 flex-col gap-1 px-1 py-1 text-left leading-tight enabled:hover:bg-[var(--ui-button-neutral-surface-alt)] disabled:opacity-[0.45]"
@@ -272,7 +275,7 @@ export function StrategyPicker(props: StrategyPickerProps) {
                           data-testid={`strategy-summary-${entry.id}`}
                           className="min-w-0 break-words text-right font-mono tabular-nums"
                         >
-                          {legSummary(built().get(entry.id) ?? null)}
+                          {summaryFor(entry.id)}
                         </Text>
                       </button>
                     )}
