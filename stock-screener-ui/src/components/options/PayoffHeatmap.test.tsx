@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import * as palette from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
 
 type ChartProps = {
   option: Record<string, any>;
@@ -341,6 +342,17 @@ describe("payoffHeatmapOption — pricing vs genuine exclusions", () => {
 });
 
 describe("payoffHeatmapOption — tooltip and annotations", () => {
+  test("tooltip styling uses the shared dark surface and light text", () => {
+    const opt = option();
+    expect(opt.tooltip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(opt.tooltip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(opt.tooltip.textStyle).toEqual({
+      color: palette.OPTION_PAYOFF_TOOLTIP_TEXT,
+      fontSize: typeSize("micro"),
+    });
+    expect(JSON.stringify(opt)).not.toContain('"background-color"');
+  });
+
   test("tooltip has every field and escapes injected HTML", () => {
     const opt = option();
     const formatter = opt.tooltip.formatter as (p: unknown) => string;

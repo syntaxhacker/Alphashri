@@ -157,7 +157,7 @@ describe("TermPanel", () => {
     expect(selected.data).toEqual([["23 NOV", 79.7]]);
     expect(selected.symbolSize).toBeGreaterThanOrEqual(8);
     expect(selected.itemStyle?.color).toBe(palette.PRIMARY);
-    expect(selected.label?.formatter).toBe("SEL 23 NOV");
+    expect(selected.label?.formatter).toBe("SEL");
     // The point's own IV label owns the top slot; SEL sits beside the marker
     // so it never lands in the x-axis tick band on a short 390px plot.
     expect(selected.label?.position).toBe("right");

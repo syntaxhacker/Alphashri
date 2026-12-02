@@ -338,6 +338,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const [selectedExpiry, setSelectedExpiry] = createSignal<string | null>(null);
   const [cellNote, setCellNote] = createSignal<string | null>(null);
   const isNarrow = useMediaQuery("(max-width: 639px)");
+  // The slider/readout rows are single nowrap lines; below 480px they must be
+  // decomposed into stacked rows so the complete timestamps and labels are read.
+  const isCompact = useMediaQuery("(max-width: 479px)");
   const navigate = useNavigate();
   const pathChart = createECharts();
 
@@ -476,7 +479,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   });
 
   createEffect(() => {
-    const option = pathChartOption(result(), asOf());
+    const option = pathChartOption(result(), asOf(), isCompact());
     // The chart div is mounted by a <Show>; wait for that ref before init.
     queueMicrotask(() => {
       void pathChart.setChartOption(option).then(
@@ -532,6 +535,117 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const stateMotion = () =>
     `${transitionClass("state")} ${reducedMotionClass()} ${isCommitted() ? "scale-100 opacity-100" : "scale-[0.98] opacity-95"}`;
   const buttonMotion = () => `${transitionClass("button")} ${reducedMotionClass()}`;
+
+  // The readout row in the DS slider is a single nowrap line, so at 390px it
+  // cannot hold a full timestamp. Below 480px the same controls are composed
+  // into stacked rows and the complete text gets its own wrapping line; above
+  // that breakpoint the original one-row layout is untouched.
+  const flowTextClass = () =>
+    isCompact() ? "shrink-0 min-w-0 whitespace-normal break-words" : "shrink-0 truncate";
+  const framePosition = () =>
+    `Frame ${Math.min(index() + 1, frames().length)} of ${frames().length}`;
+  const fullFrameText = () => `${framePosition()} at ${asOf() ?? "no priced frame"}`;
+
+  const playControl = () => (
+    <ActionIcon
+      size="sm"
+      variant="light"
+      color="primary"
+      data-testid="replay-play"
+      className={buttonMotion()}
+      aria-label={playing() ? "Pause replay" : "Play replay"}
+      title={playing() ? "Pause replay (Space)" : "Play replay (Space)"}
+      onClick={() => {
+        if (!playing() && index() >= frames().length - 1) setIndex(0);
+        setPlaying(!playing());
+      }}
+    >
+      <Show when={playing()} fallback={<PlayGlyph />}>
+        <PauseGlyph />
+      </Show>
+    </ActionIcon>
+  );
+
+  const speedControl = () => (
+    <Select
+      data-testid="replay-speed"
+      size="xs"
+      w={84}
+      value={String(speed())}
+      onChange={(value) => value && setSpeed(Number(value))}
+      data={SPEEDS.map((value) => ({ value: String(value), label: `${value}×` }))}
+      aria-label="Replay speed"
+    />
+  );
+
+  const scrubberControl = () => (
+    <Box className={isCompact() ? "w-full min-w-0" : "min-w-20 flex-1"}>
+      <Slider
+        testId="replay-scrubber"
+        label="Replay playhead"
+        min={0}
+        max={Math.max(0, frames().length - 1)}
+        step={1}
+        value={index()}
+        onChange={(value) => {
+          setPlaying(false);
+          setIndex(value);
+        }}
+        formatValue={(value) =>
+          isCompact()
+            ? `Frame ${Math.min(value + 1, frames().length)} of ${frames().length}`
+            : `Frame ${Math.min(value + 1, frames().length)} of ${frames().length} at ${frames()[value]?.t ?? "no priced frame"}`
+        }
+      />
+    </Box>
+  );
+
+  const clockControl = () => (
+    <Text
+      size="xs"
+      className={`font-mono tabular-nums shrink-0 ${playheadMotion()}`}
+      data-testid="replay-clock"
+    >
+      {asOf() ? asOf()!.replace("T", " ").slice(0, 16) : "no priced frame"}
+    </Text>
+  );
+
+  const rangeSliderControl = () => (
+    <Box className={isCompact() ? "w-full min-w-0" : "w-28 shrink-0"} title={`Spot range ±${rangePct()}%`}>
+      <Slider
+        testId="replay-range-slider"
+        label="Payoff matrix spot range"
+        min={0}
+        max={RANGE_STEPS.length - 1}
+        step={1}
+        value={rangeIndex()}
+        onChange={(value) => {
+          if (Number.isInteger(value) && value >= 0 && value < RANGE_STEPS.length) setRangeIndex(value);
+        }}
+        formatValue={(value) =>
+          isCompact()
+            ? `±${RANGE_STEPS[value] ?? rangePct()}% spot range`
+            : `Plus minus ${RANGE_STEPS[value] ?? rangePct()} percent spot range`
+        }
+      />
+    </Box>
+  );
+
+  const rangeReadouts = () => (
+    <>
+      <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-range-label">
+        ±{rangePct()}%
+      </Text>
+      <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-iv-readout">
+        {chainIv() === null ? "IV unavailable" : `${chainIv()!.toFixed(2)}% IV`}
+      </Text>
+      <Show when={ivUnavailable()}>
+        <Badge size="xs" variant="outline" color="warning" data-testid="replay-table-intrinsic-badge">
+          INTRINSIC ONLY
+        </Badge>
+      </Show>
+    </>
+  );
 
   return (
     <div className="h-full min-h-0 w-full flex flex-col gap-2 overflow-hidden" data-testid="options-replay-panel">
@@ -627,69 +741,45 @@ export function ReplayPanel(props: ReplayPanelProps) {
       >
         <div className="flex-1 min-h-0 w-full flex flex-col gap-3 overflow-y-auto">
           <WorkstationPanel title="PLAYBACK" testId="replay-playback" className="flex-1 min-h-[260px]">
-            <ToolbarRow gap={8} data-testid="replay-controls" className="shrink-0">
-              <ActionIcon
-                size="sm"
-                variant="light"
-                color="primary"
-                data-testid="replay-play"
-                className={buttonMotion()}
-                aria-label={playing() ? "Pause replay" : "Play replay"}
-                title={playing() ? "Pause replay (Space)" : "Play replay (Space)"}
-                onClick={() => {
-                  if (!playing() && index() >= frames().length - 1) setIndex(0);
-                  setPlaying(!playing());
-                }}
-              >
-                <Show when={playing()} fallback={<PlayGlyph />}>
-                  <PauseGlyph />
-                </Show>
-              </ActionIcon>
-              <Select
-                data-testid="replay-speed"
-                size="xs"
-                w={84}
-                value={String(speed())}
-                onChange={(value) => value && setSpeed(Number(value))}
-                data={SPEEDS.map((value) => ({ value: String(value), label: `${value}×` }))}
-                aria-label="Replay speed"
-              />
-              <Box className="min-w-20 flex-1">
-                <Slider
-                  testId="replay-scrubber"
-                  label="Replay playhead"
-                  min={0}
-                  max={Math.max(0, frames().length - 1)}
-                  step={1}
-                  value={index()}
-                  onChange={(value) => {
-                    setPlaying(false);
-                    setIndex(value);
-                  }}
-                  formatValue={(value) =>
-                    `Frame ${Math.min(value + 1, frames().length)} of ${frames().length} at ${frames()[value]?.t ?? "no priced frame"}`
-                  }
-                />
-              </Box>
-              <Text
-                size="xs"
-                className={`font-mono tabular-nums shrink-0 ${playheadMotion()}`}
-                data-testid="replay-clock"
-              >
-                {asOf() ? asOf()!.replace("T", " ").slice(0, 16) : "no priced frame"}
-              </Text>
-              <Show when={!isNarrow()}>
-                <Badge
+            <Show
+              when={isCompact()}
+              fallback={
+                <ToolbarRow gap={8} data-testid="replay-controls" className="shrink-0">
+                  {playControl()}
+                  {speedControl()}
+                  {scrubberControl()}
+                  {clockControl()}
+                  <Show when={!isNarrow()}>
+                    <Badge
+                      size="xs"
+                      variant="outline"
+                      color="warning"
+                      className={`shrink-0 ${playheadMotion()}`}
+                      data-testid="replay-playhead"
+                    >
+                      PLAYHEAD
+                    </Badge>
+                  </Show>
+                </ToolbarRow>
+              }
+            >
+              <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
+                <ToolbarRow gap={8} data-testid="replay-controls-primary" className="shrink-0 min-w-0">
+                  {playControl()}
+                  {speedControl()}
+                  {clockControl()}
+                </ToolbarRow>
+                {scrubberControl()}
+                <Text
                   size="xs"
-                  variant="outline"
-                  color="warning"
-                  className={`shrink-0 ${playheadMotion()}`}
-                  data-testid="replay-playhead"
+                  c="dimmed"
+                  data-testid="replay-frame-timestamp"
+                  className={`font-mono tabular-nums ${flowTextClass()}`}
                 >
-                  PLAYHEAD
-                </Badge>
-              </Show>
-            </ToolbarRow>
+                  {fullFrameText()}
+                </Text>
+              </div>
+            </Show>
 
             <Show when={gapCount() > 0 || view().priced === false}>
               <Text size="xs" c="warning" data-testid="replay-gaps" className="shrink-0">
@@ -707,34 +797,32 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
             {/* Range and IV controls are shared by the workbench, table and heatmap
                 so a single pair of testids moves every payoff view together. */}
-            <ToolbarRow gap={8} className="shrink-0" data-testid="replay-range-controls">
-              <Text size="xs" fw={700} className="uppercase shrink-0">SPOT RANGE / IV</Text>
-              <Box className="w-28 shrink-0" title={`Spot range ±${rangePct()}%`}>
-                <Slider
-                  testId="replay-range-slider"
-                  label="Payoff matrix spot range"
-                  min={0}
-                  max={RANGE_STEPS.length - 1}
-                  step={1}
-                  value={rangeIndex()}
-                  onChange={(value) => {
-                    if (Number.isInteger(value) && value >= 0 && value < RANGE_STEPS.length) setRangeIndex(value);
-                  }}
-                  formatValue={(value) => `Plus minus ${RANGE_STEPS[value] ?? rangePct()} percent spot range`}
-                />
-              </Box>
-              <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-range-label">
-                ±{rangePct()}%
-              </Text>
-              <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-iv-readout">
-                {chainIv() === null ? "IV unavailable" : `${chainIv()!.toFixed(2)}% IV`}
-              </Text>
-              <Show when={ivUnavailable()}>
-                <Badge size="xs" variant="outline" color="warning" data-testid="replay-table-intrinsic-badge">
-                  INTRINSIC ONLY
-                </Badge>
-              </Show>
-            </ToolbarRow>
+            <Show
+              when={isCompact()}
+              fallback={
+                <ToolbarRow gap={8} className="shrink-0" data-testid="replay-range-controls">
+                  <Text size="xs" fw={700} className="uppercase shrink-0">SPOT RANGE / IV</Text>
+                  {rangeSliderControl()}
+                  {rangeReadouts()}
+                </ToolbarRow>
+              }
+            >
+              <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-range-controls">
+                <ToolbarRow gap={8} data-testid="replay-range-controls-primary" className="shrink-0 min-w-0">
+                  <Text size="xs" fw={700} className="uppercase shrink-0">SPOT RANGE / IV</Text>
+                  {rangeReadouts()}
+                </ToolbarRow>
+                {rangeSliderControl()}
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid="replay-range-summary"
+                  className={flowTextClass()}
+                >
+                  {`Plus minus ${rangePct()} percent spot range`}
+                </Text>
+              </div>
+            </Show>
 
             <Tabs
               value={viewTab()}
@@ -827,7 +915,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0 w-full"
                 style={{
                   display: viewTab() === "path" || viewTab() === "payoff" ? "grid" : "none",
-                  "min-height": "240px",
+                  // A `flex-1` chart with a 320px min-height grew past the
+                  // overflow-hidden panel at 390 and lost its x-axis ticks. A
+                  // bounded box keeps the axes inside the visible band.
+                  "min-height": isCompact() ? "260px" : "240px",
                 }}
                 data-testid="replay-charts-grid"
               >
@@ -837,12 +928,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     <div
                       ref={pathChart.ref}
                       data-testid="replay-path-chart"
-                      className={`w-full min-w-0 flex-1 min-h-[240px] ${panelMotion()}`}
+                      className={`w-full min-w-0 ${isCompact() ? "h-[260px] shrink-0" : "min-h-[240px] flex-1"} ${panelMotion()}`}
                     />
                   </div>
                 </TabsPanel>
                 <TabsPanel value="payoff" keepMounted className="min-h-0" data-testid="replay-payoff-panel">
-                  <div className={`flex flex-col min-w-0 min-h-0 h-full ${panelMotion()}`}>
+                  <div className={`flex flex-col min-w-0 ${isCompact() ? "h-[280px] shrink-0" : "h-full min-h-0"} ${panelMotion()}`}>
                     <Text size="xs" fw={700} className="uppercase shrink-0">EXPIRY PAYOFF</Text>
                     <PayoffWorkbench
                       legs={workbenchLegs()}
@@ -862,18 +953,18 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 announces through the same live region. */}
             <Show when={cellNote()}>
               <div role="status" aria-live="polite" className="shrink-0 min-w-0">
-                <Text size="xs" c="info" data-testid="replay-cell-note" className="shrink-0 truncate mt-2" title={cellNote()!}>
+                <Text size="xs" c="info" data-testid="replay-cell-note" className={`${flowTextClass()} mt-2`} title={cellNote()!}>
                   {cellNote()}
                 </Text>
               </div>
             </Show>
             <Show when={projectedNote()}>
-              <Text size="xs" c="dimmed" data-testid="replay-projected-note" className="shrink-0 mt-4">
+              <Text size="xs" c="dimmed" data-testid="replay-projected-note" className={`${flowTextClass()} mt-4`}>
                 Projected expiries ({projectedLabels().join(", ")}) keep the structure's weekday; no prices are inferred.
               </Text>
             </Show>
 
-            <Text size="xs" c="dimmed" className="shrink-0 truncate" title={footnote()}>
+            <Text size="xs" c="dimmed" className={flowTextClass()} title={footnote()}>
               {footnote()}
             </Text>
           </WorkstationPanel>

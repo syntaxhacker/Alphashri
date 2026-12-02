@@ -88,6 +88,7 @@ export function replayPayoffTooltipHtml(raw: unknown): string {
 export function pathChartOption(
   result: OptionReplayResult | null,
   asOf: string | null,
+  compact = false,
 ): Record<string, unknown> {
   const frames: ReplayFrame[] = result?.frames ?? [];
   const points: Array<[string, number]> = frames.map((frame) => [frame.t, finite(frame.netPnl) ?? 0]);
@@ -97,7 +98,11 @@ export function pathChartOption(
   return {
     animation: false,
     backgroundColor: "transparent",
-    grid: { left: "12px", right: "16px", top: "18px", bottom: "26px", containLabel: true },
+    // A 390px cell needs wider gutters and a sparser tick set; at 1600 the
+    // original margins and label density are preserved.
+    grid: compact
+      ? { left: "6px", right: "8px", top: "26px", bottom: "40px", containLabel: true }
+      : { left: "12px", right: "16px", top: "18px", bottom: "26px", containLabel: true },
     tooltip: {
       ...tooltipBase,
       trigger: "axis",
@@ -109,7 +114,12 @@ export function pathChartOption(
       data: frames.map((frame) => frame.t),
       axisLabel: {
         ...axisLabel,
-        formatter: (value: string) => value.slice(5, 16).replace("T", " "),
+        // "auto" + hideOverlap dropped every tick at 390; four HH:MM labels
+        // are short enough to show all of them without collision.
+        ...(compact ? { interval: 0, hideOverlap: false } : {}),
+        formatter: (value: string) => compact
+          ? value.slice(11, 16)
+          : value.slice(5, 16).replace("T", " "),
       },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
     },

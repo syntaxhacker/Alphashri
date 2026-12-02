@@ -1,5 +1,5 @@
 rookiepy>=0.2.0
-tradingview-screener>=2.0.0
+# tradingview-screener is vendored at stock-screener-ui/tradingview_screener (MIT 3.2.2); no PyPI install
 rich>=13.0.0
 pandas>=2.0.0
 numpy>=1.24.2

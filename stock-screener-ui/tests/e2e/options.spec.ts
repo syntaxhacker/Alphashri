@@ -1,11 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { setupApiMocks, loginAsTestUser, setupOptionsMocks } from "../mocks/apiResponses";
 
+// `/options` now mounts the unified workspace; the legacy option view these
+// specs exercise is reachable only behind the rollback flag.
+const OPTIONS_LEGACY_URL = "/options?legacy=1";
+
 async function setupOptionsPage(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await setupOptionsMocks(page);
-  await page.goto("/options");
+  await page.goto(OPTIONS_LEGACY_URL);
   await page.waitForSelector('[data-testid="options-chain-panel"]', { timeout: 10000 });
 }
 
@@ -21,18 +25,22 @@ test.describe("Options View - Navigation and Basic Display", () => {
     await page.waitForSelector('[data-testid="app-shell"]', { timeout: 10000 });
 
     await page.locator('[data-testid="nav-options"]').click();
+    await expect(page).toHaveURL(/\/options/);
+    // The side menu now opens the unified workspace; load the legacy view for
+    // the option-view assertions below.
+    await page.goto(OPTIONS_LEGACY_URL);
     await expect(page.locator('[data-testid="options-view"]')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('[data-testid="options-nav"]')).toBeVisible();
   });
 
   test("@smoke should load options view directly from URL", async ({ page }) => {
-    await page.goto("/options");
+    await page.goto(OPTIONS_LEGACY_URL);
     await page.waitForSelector('[data-testid="options-view"]', { timeout: 10000 });
     await expect(page.locator('[data-testid="options-view"]')).toBeVisible();
   });
 
   test("should display option chain panel by default", async ({ page }) => {
-    await page.goto("/options");
+    await page.goto(OPTIONS_LEGACY_URL);
     await page.waitForSelector('[data-testid="options-chain-panel"]', { timeout: 10000 });
     await expect(page.locator('[data-testid="options-chain-panel"]')).toBeVisible();
   });
