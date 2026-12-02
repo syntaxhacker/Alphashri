@@ -115,8 +115,23 @@ describe("StrategyPicker", () => {
     fireEvent.click(toggle);
     expect(screen.getByTestId("strategy-long_call")).toBeInTheDocument();
 
-    expect(screen.getByRole("button", { name: "Apply Long call" }).tagName).toBe("BUTTON");
+    expect(screen.getByRole("button", { name: /Apply Long call/ }).tagName).toBe("BUTTON");
     expect(screen.getByTestId("strategy-search")).toHaveAttribute("aria-label", "Search strategies");
+  });
+
+  it("names each strategy button with its visible name and strike summary", () => {
+    renderPicker({ applyPreset: vi.fn() });
+
+    const row = screen.getByTestId("strategy-iron_condor");
+    const name = screen.getByTestId("strategy-name-iron_condor").textContent ?? "";
+    const summary = screen.getByTestId("strategy-summary-iron_condor").textContent ?? "";
+    const label = row.getAttribute("aria-label") ?? "";
+
+    // The old name was only "Apply Iron condor": it omitted the visible strike
+    // summary, a real axe label-content-name-mismatch violation.
+    expect(label).toContain(name);
+    expect(label).toContain(summary);
+    expect(label).toContain("Apply");
   });
 
   it("stays a one-column sheet with no nested buttons", () => {

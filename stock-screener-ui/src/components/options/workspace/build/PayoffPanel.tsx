@@ -380,7 +380,11 @@ function Toggle(props: { active: boolean; label: string; testId: string; onClick
       onClick={props.onClick}
       class="rounded-sm px-2 py-0.5 font-mono uppercase"
       style={{
-        color: props.active ? OPTIONS_ACCENT : OPTIONS_MUTED,
+        // The accent ink over its own 16% tint measures only 4.23:1 — below
+        // AA. Keep the accent fill/rail as the active affordance but pair it
+        // with the off-white text ink (11.6:1), the palette's low-alpha-tint
+        // rule. The accent-as-text was a real axe color-contrast violation.
+        color: props.active ? OPTIONS_TEXT : OPTIONS_MUTED,
         "background-color": props.active ? alpha(OPTIONS_ACCENT, 0.16) : "transparent",
         "border-bottom": `2px solid ${props.active ? OPTIONS_ACCENT : "transparent"}`,
       }}
@@ -509,6 +513,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
           </Text>
           <NumberInput
             data-testid="whatif-dte"
+            aria-label="Days to expiry (DTE)"
             size="xs"
             w={64}
             min={0}
@@ -525,6 +530,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
           </Text>
           <NumberInput
             data-testid="whatif-iv"
+            aria-label="Implied volatility (IV %)"
             size="xs"
             w={64}
             min={0}
@@ -541,6 +547,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
           </Text>
           <NumberInput
             data-testid="whatif-range"
+            aria-label="Payoff range (%)"
             size="xs"
             w={64}
             min={1}

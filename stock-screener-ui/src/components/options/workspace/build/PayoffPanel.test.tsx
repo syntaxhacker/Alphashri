@@ -7,6 +7,7 @@ import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { compositeOver, contrastRatio } from "@/utils/contrast";
 
 type ChartProps = {
   option: Record<string, any>;
@@ -128,6 +129,30 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     expect(store.state().strategy.legs).toHaveLength(2);
     expect(screen.getByTestId("payoff-view-values").textContent).toContain("DTE 7d");
     expect(screen.getByTestId("payoff-view-values").textContent).toContain("IV 22%");
+  });
+
+  it("gives every what-if input an accessible name (axe label rule)", () => {
+    renderPanel();
+    const cases = [
+      ["whatif-dte-input", "Days to expiry (DTE)"],
+      ["whatif-iv-input", "Implied volatility (IV %)"],
+      ["whatif-range-input", "Payoff range (%)"],
+    ] as const;
+    for (const [id, label] of cases) {
+      expect(screen.getByTestId(id)).toHaveAttribute("aria-label", label);
+    }
+  });
+
+  it("paints the active toggle ink at >= 4.5:1 on its accent tint", () => {
+    renderPanel();
+    const toggle = screen.getByTestId("payoff-toggle-payoff");
+    const tint = compositeOver(palette.OPTIONS_ACCENT, palette.OPTIONS_SURFACE, 0.16);
+    // The accent ink that used to be here measured 4.23:1 — a real axe
+    // color-contrast violation. The off-white text ink clears AA.
+    expect(contrastRatio(palette.OPTIONS_ACCENT, tint)).toBeLessThan(4.5);
+    expect(contrastRatio(palette.OPTIONS_TEXT, tint)).toBeGreaterThanOrEqual(4.5);
+    expect(toggle.style.color).toBeTruthy();
+    expect(contrastRatio(toggle.style.color, tint)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("paints the payoff with profit/loss areas, spot, breakeven dots and leg strikes", () => {
