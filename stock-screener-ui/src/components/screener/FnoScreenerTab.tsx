@@ -213,9 +213,15 @@ export function FnoScreenerTab() {
             value={side()}
             onChange={handleSideChange}
             data={SIDE_OPTIONS}
+            // The track clips when squeezed; at 390 the side switch must keep
+            // both labels whole while the preset strip scrolls on its own line.
+            className="shrink-0"
             data-testid="fno-side"
           />
-          <Box className="max-w-full min-w-0 flex-shrink-0 overflow-x-auto">
+          <Box
+            data-testid="fno-preset-scroll"
+            className="max-w-full min-w-0 flex-shrink-0 overflow-x-auto"
+          >
             <Tabs
               value={preset()}
               onChange={(v) => v && setPreset(v as FnoScreenerPreset)}

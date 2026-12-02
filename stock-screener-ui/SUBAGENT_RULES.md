@@ -392,20 +392,22 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode-go/hy4-flash` ("Hy4 flash" under **OpenCode Go**) — user instruction, 2026-11-30 |
-| Never use | DeepSeek, `commandcode/*`, `opencode/hy4-flash-free` (separate provider, free quota exhausted), `opencode-go/beam-free` (no image input), or any other provider/model |
-| If Hy4 Flash is unavailable (overload/quota) | stop and report; do not substitute another model — measured: `opencode-go/beam-free` cannot see PNGs, `opencode/hy4-flash-free` hit its free limit |
+| **Default and only model for all subagent work** | `opencode-go/deepseek-v4.1-flash` ("DeepSeek V4.1 Flash", the current session model) — user instruction, 2026-12-02 |
+| Never use | `opencode/*`, `commandcode/*`, or any other provider/model without explicit user approval |
+| If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
 
 - The user's standing instruction is **one model for every agent** — do not mix models
   across a wave unless asked.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is 8 simultaneous subagents** (user instruction, 2026-11-16) until the
-  user says decrease to 5. Keep one agent per disjoint file set; if a wave would
-  overlap, queue the lane instead of sharing files.
-- Hard ceiling is the 8 above; do not dispatch a ninth lane. Queued lanes wait for a
-  free slot rather than sharing files.
+- **Concurrency is 1 simultaneous subagent** (user instruction, 2026-12-01) until the
+  user changes it. Do not dispatch a second lane while one is running; queue it.
+- Hard ceiling is 1. Queued lanes wait for the slot rather than sharing files.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, no subagent may
+  read/open/create/capture images or screenshots, and no image tools may be called.
+  Verify programmatically only (tests, typecheck, lint, build, DOM/ARIA/text assertions).
+  Do not claim a visual A+; state the gate is uncertified until the user changes it.
 - Free tiers return `Free usage limit reached` mid-task and can leave the tree half-edited.
   When that happens: dispatch a replacement subagent scoped to the affected files; the main
   agent edits only under the §1 `MAIN-AGENT EXCEPTION` protocol (user approval first).
