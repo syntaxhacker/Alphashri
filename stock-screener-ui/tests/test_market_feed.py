@@ -133,6 +133,23 @@ def test_upstox_adapter_maps_auth_errors(monkeypatch):
         UpstoxAdapter().candles(CandleRequest("RELIANCE", "1D"))
 
 
+def test_upstox_adapter_maps_requests_rate_limit(monkeypatch):
+    import requests
+
+    from market_data import market_data
+    from market_feed import RateLimitError
+
+    response = requests.Response()
+    response.status_code = 429
+
+    def boom(*args, **kwargs):
+        raise requests.HTTPError("slow down", response=response)
+
+    monkeypatch.setattr(market_data, "fetch_candles_for_timeframe", boom)
+    with pytest.raises(RateLimitError):
+        UpstoxAdapter().candles(CandleRequest("RELIANCE", "1D"))
+
+
 def test_module_facade_is_the_shared_registry():
     adapter = FakeAdapter(_frame())
     previous = dict(feed._adapters)
