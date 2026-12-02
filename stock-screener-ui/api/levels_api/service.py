@@ -17,74 +17,18 @@ import json
 from typing import Any, Optional
 
 from chart_patterns._ist_date import ist_calendar_date
-from market_levels import Level, LevelBook, build_level_book, stable_level_key
+from market_levels import build_level_book
+from market_levels.projection import project_book, serialize_level
 
 OHLC_COLUMNS = ("open", "high", "low", "close")
 _INTRADAY_TIMEFRAMES = {"1m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h"}
+PATTERN_TIMEFRAMES = ("15m", "1h", "4h", "1D", "1W", "1M")
+_MAX_PATTERN_HITS = 10
 
 
 def _ist_date(value: Any) -> Optional[str]:
     """Format a timestamp's IST calendar date (the URL never leaks UTC dates)."""
     return ist_calendar_date(value)
-
-
-def serialize_level(level: Level) -> dict[str, Any]:
-    """Project one frozen ``Level`` onto a flat, JSON-safe dict.
-
-    Every geometry field is emitted (``None`` when not applicable) so the
-    consumer can render horizontal / zone / segment levels uniformly.
-    ``evidence`` is copied (never mutated) to keep provenance immutable.
-    """
-    return {
-        "id": level.id,
-        "level_key": stable_level_key(level),
-        "symbol": level.symbol,
-        "timeframe": level.timeframe,
-        "as_of": level.as_of,
-        "kind": level.kind,
-        "source": level.source,
-        "geometry": level.geometry,
-        "side": level.side,
-        "strength": level.strength,
-        "touches": level.touches,
-        "touch": {
-            "count": level.touches,
-            "first_as_of": level.evidence.get("first_touch_as_of")
-            or level.evidence.get("start_date"),
-            "last_as_of": level.evidence.get("last_touch_as_of")
-            or level.evidence.get("end_date"),
-            "bars_since": level.evidence.get("bars_since_touch"),
-            "last_price": level.evidence.get("last_touch_price"),
-        },
-        "price": level.price,
-        "bottom": level.bottom,
-        "top": level.top,
-        "start_price": level.start_price,
-        "end_price": level.end_price,
-        "start_as_of": level.start_as_of,
-        "end_as_of": level.end_as_of,
-        "evidence": dict(level.evidence),
-        "detector_version": level.detector_version,
-        "schema_version": level.schema_version,
-    }
-
-
-def project_book(book: LevelBook, *, candle_count: int) -> dict[str, Any]:
-    """Project a fused ``LevelBook`` onto the public response shape."""
-    sources: list[str] = []
-    for level in book.levels:
-        if level.source not in sources:
-            sources.append(level.source)
-    return {
-        "schema_version": book.schema_version,
-        "symbol": book.symbol,
-        "timeframe": book.timeframe,
-        "as_of": book.as_of,
-        "spot": book.spot,
-        "candle_count": candle_count,
-        "sources": sources,
-        "levels": [serialize_level(level) for level in book.levels],
-    }
 
 
 def _as_float(value: Any) -> Optional[float]:
@@ -141,6 +85,73 @@ def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
     if timeframe == "1D":
         return {"basis": "daily", "window": 20}
     return None
+
+
+def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
+    """Latest stored pattern hits per timeframe, keyed by the six matrix TFs.
+
+    Pattern compute stays in the existing chart-patterns scan; the LevelBook
+    only reads its results. A timeframe with no stored hit is still returned
+    with an empty ``hits`` list so the matrix has a stable shape.
+    """
+    empty = {
+        timeframe: {
+            "job_id": None,
+            "universe": None,
+            "scanned_at": None,
+            "hits": [],
+        }
+        for timeframe in PATTERN_TIMEFRAMES
+    }
+    try:
+        from db.database import SessionLocal
+        from db.models.chart_patterns import PatternComputeJob, PatternHit
+
+        session = SessionLocal()
+        try:
+            # Resolve the latest completed job per timeframe first. A single
+            # joined scan over every historical job for a symbol grows without
+            # bound; seven indexed lookups stay flat as the scan history grows.
+            jobs: dict[str, PatternComputeJob] = {}
+            for timeframe in PATTERN_TIMEFRAMES:
+                job = (
+                    session.query(PatternComputeJob)
+                    .filter(
+                        PatternComputeJob.timeframe == timeframe,
+                        PatternComputeJob.status == "completed",
+                    )
+                    .order_by(PatternComputeJob.finished_at.desc())
+                    .first()
+                )
+                if job is None:
+                    continue
+                jobs[timeframe] = job
+                empty[timeframe]["job_id"] = job.id
+                empty[timeframe]["universe"] = job.universe
+                empty[timeframe]["scanned_at"] = (
+                    job.finished_at.isoformat() if job.finished_at else None
+                )
+            if not jobs:
+                return empty
+
+            rows = (
+                session.query(PatternHit)
+                .filter(
+                    PatternHit.symbol == symbol.upper(),
+                    PatternHit.job_id.in_([job.id for job in jobs.values()]),
+                )
+                .order_by(PatternHit.confidence.desc())
+                .all()
+            )
+            for hit in rows:
+                bucket = empty.get(hit.timeframe)
+                if bucket is not None and len(bucket["hits"]) < _MAX_PATTERN_HITS:
+                    bucket["hits"].append(hit.to_dict())
+            return empty
+        finally:
+            session.close()
+    except Exception:
+        return empty
 
 
 def load_snapshot(symbol: str, timeframe: str) -> Optional[dict[str, Any]]:
@@ -203,9 +214,11 @@ def build_levels_payload(
     Returns a JSON-safe dict; ``None`` means candles could not be fetched or
     the frame lacked OHLC columns.
     """
+    patterns = load_pattern_matrix(symbol)
     if source != "live":
         snapshot = load_snapshot(symbol, timeframe)
         if snapshot is not None:
+            snapshot["patterns"] = patterns
             return snapshot
         if source == "snapshot":
             return None
@@ -251,4 +264,6 @@ def build_levels_payload(
         spot=spot,
         ctx=ctx or None,
     )
-    return project_book(book, candle_count=len(frame))
+    payload = project_book(book, candle_count=len(frame))
+    payload["patterns"] = patterns
+    return payload

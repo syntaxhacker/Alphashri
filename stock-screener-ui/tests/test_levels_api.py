@@ -28,7 +28,7 @@ TIMEFRAME = "1D"
 
 _REQUIRED_RESPONSE_KEYS = {
     "schema_version", "symbol", "timeframe", "as_of", "spot",
-    "candle_count", "sources", "levels",
+    "candle_count", "sources", "levels", "patterns",
 }
 _REQUIRED_LEVEL_KEYS = {
     "id", "symbol", "timeframe", "as_of", "kind", "source", "geometry",
@@ -99,6 +99,7 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
     assert payload["as_of"]
     assert payload["spot"] is not None
     assert payload["candle_count"] > 0
+    assert set(payload["patterns"]) == {"15m", "1h", "4h", "1D", "1W", "1M"}
     # no 52W column names leak into the additive payload
     assert not (set(_EXISTING_52W_COLUMNS) & set(payload))
 

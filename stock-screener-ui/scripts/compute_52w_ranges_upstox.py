@@ -370,8 +370,8 @@ def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
     existing chart functions, and ``week52`` consumes the range entry above.
     """
     try:
-        from api.levels_api.service import project_book
         from market_levels import build_level_book
+        from market_levels.projection import project_book
 
         last = df.iloc[-1]
         as_of = pd.Timestamp(df.index[-1])
@@ -408,6 +408,49 @@ def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
         logger = __import__("logging").getLogger(__name__)
         logger.warning("levels failed symbol=%s error=%s", symbol, exc)
         return None
+
+
+def preflight_levels() -> None:
+    """Fail before the full fetch when the detector stack cannot import.
+
+    The LevelBook lanes pull the chart indicators/ATR stack (pandas-ta/numba
+    in production). Discovering a missing dependency after a 20+ minute NSE
+    fetch wastes the whole run, so build one tiny synthetic book first.
+    """
+    import numpy as np
+
+    from market_levels import build_level_book
+
+    x = np.arange(120, dtype=float)
+    close = 100.0 + 0.05 * x + 1.0 * np.sin(x / 4.0)
+    frame = pd.DataFrame(
+        {
+            "open": close - 0.2,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": 1000.0 + x * 10.0,
+        },
+        index=pd.date_range("2026-01-01", periods=120, freq="D", tz="UTC"),
+    )
+    hlc = {
+        "high": float(frame["high"].iloc[-1]),
+        "low": float(frame["low"].iloc[-1]),
+        "close": float(frame["close"].iloc[-1]),
+    }
+    build_level_book(
+        symbol="PREFLIGHT",
+        timeframe="1D",
+        as_of="2026-04-30",
+        candles=frame,
+        pivot_hlc=hlc,
+        spot=float(close[-1]),
+        ctx={
+            "session_hlc": {**hlc, "as_of": "2026-04-30"},
+            "vwap_config": {"basis": "daily", "window": 20},
+            "week52": {"high": float(frame["high"].max()), "low": float(frame["low"].min()), "close": float(close[-1])},
+        },
+    )
 
 
 def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
@@ -618,6 +661,14 @@ def main() -> None:
     if not analytics_token:
         print("UPSTOX_ANALYTICS_TOKEN (env / config) must be set")
         sys.exit(1)
+
+    if args.levels_output:
+        try:
+            preflight_levels()
+            print("LevelBook preflight passed")
+        except Exception as exc:
+            print(f"LevelBook preflight failed: {type(exc).__name__}: {exc}")
+            sys.exit(1)
 
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
 

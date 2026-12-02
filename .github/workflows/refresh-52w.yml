@@ -67,7 +67,8 @@ jobs:
       - name: Install 52W dependencies
         run: |
           uv pip install --system --python 3.12 \
-            sqlalchemy pandas numpy python-dotenv requests redis rich
+            sqlalchemy pandas numpy python-dotenv requests redis rich \
+            'pandas-ta==0.4.71b0'
 
       - name: Fetch NSE instrument universe
         run: python stock-screener-ui/scripts/fetch_instruments.py
@@ -77,8 +78,23 @@ jobs:
         env:
           TO_DATE: ${{ inputs.to_date }}
           LIMIT: ${{ inputs.limit || '0' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          # The 19:00 and 21:00 crons are primary + catch-up. If the primary
+          # already published both assets for today, do not fetch the whole
+          # NSE universe a second time. A manual dispatch always runs.
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            DATE=$(TZ=Asia/Kolkata date +%F)
+            TAG="data-${DATE:0:7}"
+            ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+            if printf '%s\n' "$ASSETS" | grep -Fxq "${DATE}.json.gz" \
+              && printf '%s\n' "$ASSETS" | grep -Fxq "levels-${DATE}.jsonl.gz"; then
+              echo "Today's 52W + LevelBook assets already published for $DATE; skipping catch-up."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           mkdir -p build
           RAW=build/52w.json
           ARGS=(
