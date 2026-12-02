@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from market_feed.contract import (
     AuthError,
     CandleBatch,
@@ -34,6 +32,7 @@ class UpstoxAdapter:
                 to_date=request.to_date,
                 as_of_date=request.as_of_date,
                 include_partial_today=request.include_partial_today,
+                daily_backfill=not request.daily_only,
                 api_client=request.api_client,
             )
         except Exception as exc:
@@ -63,9 +62,3 @@ class UpstoxAdapter:
             as_of=as_of,
             warnings=warnings,
         )
-
-    def quote(self, symbol: str) -> dict[str, Any] | None:
-        from market_data import market_data as legacy
-
-        frame = legacy.fetch_ohlc_batch([symbol])
-        return frame.get(symbol.upper()) if frame else None

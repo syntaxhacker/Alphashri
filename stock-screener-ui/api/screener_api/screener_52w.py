@@ -167,7 +167,16 @@ def _enrich_top_with_ltp(stocks: list[dict], api, top_n: int, touched_gap_pct: f
         if high_52w <= 0:
             continue
         try:
-            df = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
+            from market_feed import frame as feed_frame
+
+            today = datetime.now(config.IST).strftime("%Y-%m-%d")
+            df = feed_frame(
+                symbol,
+                "1m",
+                from_date=today,
+                to_date=today,
+                api_client=api,
+            )
             if df is None or df.empty:
                 continue
             ltp = float(df['close'].iloc[-1])

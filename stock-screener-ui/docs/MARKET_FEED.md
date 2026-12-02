@@ -1,0 +1,115 @@
+# MarketFeed — one read gateway for market data
+
+`market_feed` is the only place product code asks for candles or the published
+daily snapshot. Consumers name a symbol, timeframe and window; they never
+choose Upstox vs TradingView vs Yahoo, build a provider client, or duplicate
+the fetch/window/error policy.
+
+```
+api/chart.py ─┐
+patterns ─────┤
+LevelBook ────┼──▶ market_feed ──▶ CandleSource adapter ──▶ provider
+52W batch ────┤                     (upstox, later tv/yahoo)
+screener ─────┘
+```
+
+## Contract
+
+`market_feed/contract.py`
+
+- `CandleRequest(symbol, timeframe, market="india", lookback_bars, from_date,
+  to_date, as_of_date, include_partial_today, daily_only, api_client)`
+- `CandleBatch(frame, source, as_of, cached, warnings)` — `frame` is the same
+  normalized UTC OHLCV frame the chart/pattern engine already consumes.
+- `CandleSource` — one method: `candles(request) -> CandleBatch`.
+- Errors: `NoDataError`, `AuthError`, `RateLimitError`, `UnsupportedMarket`.
+  A missing market never silently falls back to India.
+
+`daily_only=True` keeps a `1D` read on the historical daily endpoint. The
+general live-edge `1D` path may splice the 1-minute tape for completed-session
+backfill or today's partial bar; batch producers that need exactly one call
+per symbol opt out.
+
+## Rules
+
+1. **Adapters own provider translation.** They map client construction,
+   endpoint choice, auth/rate-limit errors and provenance. They contain no
+   indicator, level or pattern math.
+2. **Consumers own analysis.** A chart, detector or batch may compute from the
+   returned frame, but must not fetch a provider directly.
+3. **No silent fallback.** Unknown market, no data, auth failure and rate limit
+   stay distinguishable. `frame()` preserves the legacy `DataFrame | None`
+   shape only for no-data; other `MarketFeedError`s propagate.
+4. **One cache/fetch.** `chart_patterns.candles.fetch_for_timeframe` keeps its
+   existing disk cache/session semantics and now fetches only through
+   `market_feed`, so the chart, pattern scan and LevelBook live fallback cannot
+   diverge.
+5. **Synced data first.** `market_feed.snapshots.load_level_snapshot` reads the
+   precomputed daily LevelBook row; `/api/levels` serves it before falling back
+   to a live compute.
+
+## Migrated consumers
+
+| Consumer | Path | Notes |
+|---|---|---|
+| Chart preview `/api/chart/preview` | `feed_frame(symbol, "1m", …)` | same 1-minute frame; payload builder extracted for parity checks |
+| Chart patterns, scans, LevelBook live fallback | `chart_patterns.candles.fetch_for_timeframe` → `feed_frame` | one cached fetch |
+| Daily LevelBook + 52W batch | `feed_frame(..., "1D", daily_only=True)` | same one-call-per-symbol throughput |
+| `/api/levels` precomputed read | `market_feed.snapshots.load_level_snapshot` | API alias kept for compatibility |
+| Correlation | `feed_frame("1D" / "1m")` | daily is `daily_only` |
+| Options realized-vol closes | `feed_frame("1D", daily_only=True)` | no tape splice |
+| Screener 90-day touch history | `feed_frame("1D", daily_only=True)` | |
+| Screener 52W top-N LTP | `feed_frame("1m")` | |
+| Paper market price helper | `feed_frame("1m")` | |
+
+### Deliberately not migrated yet
+
+| Area | Why |
+|---|---|
+| `api/sector.py`, `api/market_history.py` | index/ETF reads address Upstox **instrument keys**, not trading symbols. The contract needs an instrument-key read (or a symbol→key resolver) before this is a real single source; the raw daily endpoint is also intentionally one decade-capped request. |
+| `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. |
+| `api/paper/endpoints.py` replay/history | mixed replay, tape and broker boundaries; it needs its own parity pass rather than a mechanical swap. |
+| Recorder/tape, WebSocket ticks, broker orders, options chain | event-sourced or write paths with different semantics; not candle reads. |
+| `scripts/debug_*`, research scripts | not product paths. |
+
+## Parity harness
+
+`scripts/verify_market_feed.py`
+
+```bash
+# deterministic, no credentials (CI-safe)
+python scripts/verify_market_feed.py --offline
+
+# same provider, fetched twice: legacy vs gateway
+python scripts/verify_market_feed.py --live --symbols RELIANCE,TCS \
+  --timeframes 1D,1h --json /tmp/parity.json
+```
+
+Live mode compares:
+
+1. candle frames — row count, columns, index, NaN masks, per-column deltas;
+2. chart payload — `api.chart.build_chart_payload` from both frames;
+3. LevelBook — same production `build_level_book` + projection;
+4. pattern hits — id/status/direction/confidence/geometry fields.
+
+Policy:
+
+- Same upstream (`upstox` → `upstox`): **exact**, tolerance `1e-12` only for
+  float serialization noise. Any delta is a failure.
+- Different upstream: the harness must name both sources; price tolerance is
+  `0.01%`, volume differences are reported and never silently accepted.
+- A live run can race a newly closed bar. The report keeps both row counts and
+  the first/last timestamp; re-run rather than widening the tolerance.
+
+## Adding a provider
+
+```python
+from market_feed import register
+
+register(TradingViewAdapter(), market="india")
+```
+
+The adapter implements `candles(request)` and returns `CandleBatch` with
+`source`, `as_of` and warnings. Register it only after the parity harness has
+green results for the supported timeframes; never let an unknown market reuse
+another provider.

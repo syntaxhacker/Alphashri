@@ -36,9 +36,25 @@ class RateLimitError(MarketFeedError):
     kind = "rate_limit"
 
 
+class UnsupportedMarket(MarketFeedError):
+    """No adapter is registered for the requested market.
+
+    Never silently route a market to another provider: a US chart that
+    receives Indian candles is worse than an explicit failure.
+    """
+
+    kind = "unsupported_market"
+
+
 @dataclass(frozen=True)
 class CandleRequest:
-    """One canonical candle read."""
+    """One canonical candle read.
+
+    ``daily_only`` keeps the read on the historical daily endpoint. The
+    general live-edge ``1D`` path may additionally splice today's 1-minute
+    tape (backfill/partial bar); batch producers that need exactly one call
+    per symbol set this flag.
+    """
 
     symbol: str
     timeframe: str
@@ -48,7 +64,14 @@ class CandleRequest:
     to_date: Optional[str] = None
     as_of_date: Optional[str] = None
     include_partial_today: bool = False
+    daily_only: bool = False
     api_client: Any = None
+
+    def __post_init__(self) -> None:
+        if self.daily_only and self.include_partial_today:
+            raise ValueError(
+                "daily_only and include_partial_today are mutually exclusive"
+            )
 
 
 @dataclass(frozen=True)
@@ -69,6 +92,10 @@ class CandleBatch:
     @property
     def empty(self) -> bool:
         return self.frame is None or getattr(self.frame, "empty", True)
+
+    @property
+    def rows(self) -> int:
+        return 0 if self.empty else int(len(self.frame))
 
     def __bool__(self) -> bool:
         return not self.empty

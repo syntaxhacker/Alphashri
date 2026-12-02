@@ -215,9 +215,18 @@ def estimate_days_to_52w(current_price, high_52w, adx, atr, recent_return_5d, pe
 def _fetch_90d_daily(api, symbol):
     """Fetch 90 days of daily bars for touch/near-high analysis. None on failure."""
     try:
+        from market_feed import frame as feed_frame
+
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
         from_date = (datetime.now(config.IST) - timedelta(days=90)).strftime('%Y-%m-%d')
-        df = api.fetch_historical_data_v3(symbol=symbol, unit='days', interval=1, to_date=to_date, from_date=from_date)
+        df = feed_frame(
+            symbol,
+            "1D",
+            from_date=from_date,
+            to_date=to_date,
+            daily_only=True,
+            api_client=api,
+        )
         if df is None or df.empty:
             return None
         return df
