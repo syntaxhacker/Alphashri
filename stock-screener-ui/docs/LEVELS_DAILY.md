@@ -54,6 +54,30 @@ ATR-agnostic 0.2% price/zone scan over the fetched window. `level_key` is the
 cross-snapshot identity (it deliberately excludes `as_of`), while `id` remains
 the snapshot-scoped id.
 
+## Pattern matrix
+
+The LevelBook response also carries `patterns` for the six matrix timeframes:
+`15m`, `1h`, `4h`, `1D`, `1W`, `1M`. It is **read from the existing pattern
+scans** (`pattern_compute_jobs` + `pattern_hits`), not recomputed:
+
+```json
+"patterns": {
+  "15m": {"job_id": "...", "universe": "nifty50",
+          "scanned_at": "...", "hits": [{"pattern_id": "...",
+          "pattern_name": "...", "direction": "...", "status": "...",
+          "confidence": 0.84, "breakout_level": 1480.0, ...}]},
+  "1h": {"job_id": null, "universe": null, "scanned_at": null, "hits": []},
+  "...": {}
+}
+```
+
+Each timeframe is always present; an empty `hits` list means the latest
+completed scan produced no hit for that symbol. The daily batch does not fetch
+intraday data, so 15m/1h/4h values appear as the normal chart-pattern scans run;
+1D/1W/1M can be populated by a daily/weekly/monthly scan. The matrix is a
+join over the latest completed job per timeframe, so its cost stays flat as
+scan history grows.
+
 ## API
 
 `GET /api/levels/{symbol}?timeframe=1D&source=auto`

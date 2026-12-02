@@ -26,7 +26,8 @@ router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
     description=(
         "Additive read of the LevelBook for a symbol: fused S/R zones, "
         "pivots, 52W high/low, previous-session levels, VWAP and trendlines "
-        "plus the current spot. By default the daily precomputed book is "
+        "plus the current spot and the latest stored pattern hits for 15m, "
+        "1h, 4h, 1D, 1W and 1M. By default the daily precomputed book is "
         "served; ``source=live`` forces a candle fetch and detector run, and "
         "``source=snapshot`` returns 404 when no stored book exists. The "
         "endpoint never mutates or replaces the 52W screener columns, the "

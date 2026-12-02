@@ -97,6 +97,7 @@ def test_apply_levels_file_upserts_and_snapshot_reads(tmp_path: Path, session_fa
 
     auto = build_levels_payload("RELIANCE", source="snapshot")
     assert auto is not None and auto["snapshot"]["as_of"] == "2026-12-01"
+    assert set(auto["patterns"]) == {"15m", "1h", "4h", "1D", "1W", "1M"}
     assert build_levels_payload("MISSING", source="snapshot") is None
 
 

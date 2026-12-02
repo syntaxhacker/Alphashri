@@ -261,7 +261,8 @@ def test_public_all_is_unique_resolvable_and_matches_public_surface():
     # Variable by design: further submodules can appear as lanes are imported;
     # only these load-dependent names are allowed outside __all__.
     assert surface - set(names) <= {
-        "models", "registry", "fusion", "service", "detectors", "touches"
+        "models", "registry", "fusion", "service", "detectors", "touches",
+        "projection",
     }
 
 
