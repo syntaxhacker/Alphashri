@@ -133,6 +133,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 ## Python Environment
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
 - **Virtual env**: `.venv/` (created with `uv venv --python 3.12.13`)
+- **Vendored `tradingview-screener`**: upstream PyPI (simple/JSON) and its GitHub repo were removed on 2026-12-02. The MIT 3.2.2 source is vendored at `stock-screener-ui/tradingview_screener/`; do **not** add it back to `requirements.txt` or any workflow. `PYTHONPATH` / the `stock-screener-ui` cwd resolves it. Provenance, per-file hashes and the archived `dist-info` are in `tradingview_screener/VENDORED.md` and `vendor/tradingview_screener-3.2.2.dist-info/`.
 - **Codespaces venv check order** (the repo-local venv is often absent in a fresh Codespace):
   1. `stock-screener-ui/.venv/bin/python` — repo-local, gitignored, created by `uv venv --python 3.12.13`.
   2. If absent: the task-scoped venv `/workspaces/test-rag/.agent-artifacts/<task>/venv/bin/python` (current task: `/workspaces/test-rag/.agent-artifacts/pr319/venv/bin/python`, Python 3.12.13).
