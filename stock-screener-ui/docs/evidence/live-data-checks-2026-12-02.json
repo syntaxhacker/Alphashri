@@ -61,6 +61,11 @@
     "symbol": "RELIANCE",
     "warnings": []
   },
+  "paper_52w": {
+    "high_52w": 1611.8,
+    "low_52w": 1152.2,
+    "symbol": "RELIANCE"
+  },
   "paper_price": {
     "price": 1349.1,
     "symbol": "RELIANCE"
