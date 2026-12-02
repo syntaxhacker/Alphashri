@@ -3,6 +3,8 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
+import { fetchWeek52Range } from "@/api/levels";
+import type { Week52Range } from "@/types/levels";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -652,6 +654,29 @@ const ChartView = () => {
   );
   const isUS = () => market() === "usa";
 
+  // 52W reference lines are current-session data, so they are omitted on a
+  // historical replay chart. The chart fetch and this read are independent;
+  // a missing row only means no lines, never a chart failure.
+  const [week52, setWeek52] = createSignal<Week52Range | null>(null);
+  createEffect(() => {
+    const sym = symbol().trim();
+    if (!sym || isUS() || asOf()) {
+      setWeek52(null);
+      return;
+    }
+    let active = true;
+    fetchWeek52Range(sym)
+      .then((range) => {
+        if (active) setWeek52(range);
+      })
+      .catch(() => {
+        if (active) setWeek52(null);
+      });
+    onCleanup(() => {
+      active = false;
+    });
+  });
+
   /** Patch one search param while keeping the rest (notably `market=usa`). */
   const patchSearchParams = (patch: Record<string, string | string[] | null | undefined>) => {
     setSearchParams({ ...searchParams, ...patch }, { replace: true });
@@ -972,6 +997,7 @@ const ChartView = () => {
               timeframe={timeframe()}
               indicators={chart.state().indicators}
               srZones={chart.state().srZones}
+              week52={week52()}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -999,6 +1025,7 @@ const ChartView = () => {
             overlays={chart.state().overlays}
             indicators={chart.state().indicators}
             srZones={chart.state().srZones}
+            week52={week52()}
             timeframe={timeframe()}
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}

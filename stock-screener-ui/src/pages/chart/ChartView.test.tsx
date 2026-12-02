@@ -19,6 +19,10 @@ vi.mock("@/api/chartPatterns", () => ({
   fetchTimeframes: vi.fn(),
 }));
 
+vi.mock("@/api/levels", () => ({
+  fetchWeek52Range: vi.fn(async () => null),
+}));
+
 vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
 }));
