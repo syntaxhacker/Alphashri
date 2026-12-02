@@ -571,6 +571,33 @@ def test_build_candidates_put_rows_otm_breakeven_delta_and_metrics():
         assert row["call_wall"] == pytest.approx(105.0)
 
 
+def test_build_candidates_put_otm_bounds_exclude_outside_2_to_10():
+    chain = {"spot": 100.0, "puts": [
+        {"strike": 98.0, "ltp": 1.0, "bid": 0.99, "ask": 1.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.25, "gamma": 0.02, "theta": -0.02, "vega": 0.02,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 99.0, "ltp": 0.5, "bid": 0.49, "ask": 0.51,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.12, "gamma": 0.01, "theta": -0.01, "vega": 0.01,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 90.0, "ltp": 2.0, "bid": 1.99, "ask": 2.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.45, "gamma": 0.03, "theta": -0.03, "vega": 0.03,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 85.0, "ltp": 3.0, "bid": 2.99, "ask": 3.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.65, "gamma": 0.02, "theta": -0.04, "vega": 0.02,
+         "iv": 30.0, "pop": 20.0},
+    ]}
+    puts = [r for r in mod.build_candidates("X", MOMENTUM["IRFC"], chain, 1000)
+            if r["side"] == "put"]
+    otms = sorted(round(r["otm_pct"], 2) for r in puts)
+    # 2.0% and 10.0% OTM sit on the boundary and are kept; 1.0% and 15.0% are excluded.
+    assert otms == [2.0, 10.0]
+    assert [r["strike"] for r in puts] == [98.0, 90.0]
+
+
 def test_apply_preset_put_momentum_filters_and_sorts():
     rows = [
         internal_row(symbol="SLOWER", side="put", d1=-1.0, d5=-3.0,
