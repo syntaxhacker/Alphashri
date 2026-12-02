@@ -11,8 +11,7 @@ from typing import Optional
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
-from config import IST, UPSTOX_API_KEY, UPSTOX_API_SECRET
-from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+from config import IST
 from api.upstox_token import get_upstox_token
 from api.utils import (
     make_cache_helpers,
@@ -40,9 +39,9 @@ _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = make_cache_he
 # ===== Data fetching =====
 
 async def _fetch_symbol_data(
-    api, symbol: str, timeframe: str, period: int, period_unit: str
+    symbol: str, timeframe: str, period: int, period_unit: str
 ) -> Optional[pd.DataFrame]:
-    """Fetch OHLCV data for a single symbol."""
+    """Fetch OHLCV data for a single symbol through the gateway."""
     try:
         now = datetime.now(IST)
         to_date = now.strftime("%Y-%m-%d")
@@ -60,7 +59,6 @@ async def _fetch_symbol_data(
             from_date=from_date,
             to_date=to_date,
             daily_only=timeframe == "daily",
-            api_client=api,
         )
     except Exception:
         return None
@@ -166,18 +164,12 @@ async def compute_correlation(body: dict):
         cached["cached"] = True
         return cached
 
-    if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-        raise HTTPException(status_code=500, detail="Upstox API credentials not configured")
-
-    token = get_upstox_token()
-    try:
-        api = UpstoxAPI(api_key=UPSTOX_API_KEY, api_secret=UPSTOX_API_SECRET, quiet=True)
-        api.auth_handler.access_token = token
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to initialize API: {str(e)}")
+    # Fail fast with the one truthful credential error; the gateway resolves
+    # and caches the actual client when no client is cached yet.
+    get_upstox_token()
 
     fetch_tasks = [
-        _fetch_symbol_data(api, sym, timeframe, int(period), period_unit)
+        _fetch_symbol_data(sym, timeframe, int(period), period_unit)
         for sym in symbols
     ]
     results = await asyncio.gather(*fetch_tasks)

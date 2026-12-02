@@ -260,12 +260,6 @@ def get_chart_preview(
         cached["from_cache"] = True
         return cached
 
-    if not config.UPSTOX_API_KEY or not config.UPSTOX_API_SECRET:
-        return _make_empty_chart_response(
-            symbol, tf, or_minutes,
-            error='Upstox API credentials not configured'
-        )
-
     try:
         # Compute the last trading day using weekend + holiday checks
         last_trading_day = _get_last_trading_day()

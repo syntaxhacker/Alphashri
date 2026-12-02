@@ -8,7 +8,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -283,9 +283,6 @@ class TestCorrelationEndpoint:
         assert response.status_code == 400
 
     def test_valid_request_with_mocked_api(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
-        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
-
         idx = pd.date_range("2026-04-01", periods=30, freq="1D")
         df = pd.DataFrame({
             "open": np.arange(100.0, 130.0),
@@ -295,10 +292,9 @@ class TestCorrelationEndpoint:
             "volume": [1000] * 30,
         }, index=idx)
 
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = df
-
-        with patch.object(mod, "UpstoxAPI", return_value=mock_api):
+        with patch(
+            "market_data.market_data.fetch_candles_for_timeframe", return_value=df
+        ):
             response = client.post("/api/correlation/", json={
                 "symbols": ["RELIANCE", "TCS"],
                 "timeframe": "daily",
@@ -314,9 +310,6 @@ class TestCorrelationEndpoint:
         assert "cached" in body
 
     def test_cache_hit_returns_cached_true(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
-        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
-
         cached_data = {
             "matrix": [[1.0, 0.8], [0.8, 1.0]],
             "symbols": ["RELIANCE", "TCS"],
@@ -339,13 +332,9 @@ class TestCorrelationEndpoint:
         assert body["matrix"] == [[1.0, 0.8], [0.8, 1.0]]
 
     def test_insufficient_data_returns_warning(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
-        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
-
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = None
-
-        with patch.object(mod, "UpstoxAPI", return_value=mock_api):
+        with patch(
+            "market_data.market_data.fetch_candles_for_timeframe", return_value=None
+        ):
             response = client.post("/api/correlation/", json={
                 "symbols": ["RELIANCE", "TCS"],
                 "timeframe": "daily",
@@ -358,29 +347,20 @@ class TestCorrelationEndpoint:
         assert "warning" in body
         assert body["matrix"] == []
 
-    def test_missing_credentials_returns_500(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr("api.correlation.UPSTOX_API_KEY", None)
-        monkeypatch.setattr("api.correlation.UPSTOX_API_SECRET", "test_secret")
+    def test_gateway_resolves_the_client(self, client, monkeypatch, isolated_cache):
+        seen = {}
 
-        response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
-        assert response.status_code == 500
+        def fake_fetch(symbol, timeframe, **kwargs):
+            seen["api_client"] = kwargs.get("api_client")
+            return None
 
-    def test_api_client_uses_the_analytics_token(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
-        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
-
-        mock_api = MagicMock()
-        mock_api.fetch_historical_data_v3.return_value = None
-        with patch.object(mod, "UpstoxAPI", return_value=mock_api) as factory:
+        with patch("market_data.market_data.fetch_candles_for_timeframe", fake_fetch):
             response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
 
         assert response.status_code == 200
-        factory.assert_called_once()
-        assert mock_api.auth_handler.access_token == "analytics-token-for-tests"
+        assert seen["api_client"] is None
 
     def test_missing_analytics_token_returns_503(self, client, monkeypatch, isolated_cache):
-        monkeypatch.setattr(mod, "UPSTOX_API_KEY", "test_key")
-        monkeypatch.setattr(mod, "UPSTOX_API_SECRET", "test_secret")
         monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
 
         response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})

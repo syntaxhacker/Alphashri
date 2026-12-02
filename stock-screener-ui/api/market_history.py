@@ -57,15 +57,14 @@ def build_upstox_client():
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
     from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-    if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-        return None
     try:
         token = get_upstox_token()
     except Exception:
         return None
+    # The analytics token is the only credential; key/secret may be empty.
     api = UpstoxAPI(
-        api_key=UPSTOX_API_KEY,
-        api_secret=UPSTOX_API_SECRET,
+        api_key=UPSTOX_API_KEY or "",
+        api_secret=UPSTOX_API_SECRET or "",
         quiet=True,
     )
     api.auth_handler.access_token = token

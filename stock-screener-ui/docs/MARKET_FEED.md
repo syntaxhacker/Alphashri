@@ -48,6 +48,12 @@ per symbol opt out.
    precomputed daily LevelBook row; `/api/levels` serves it before falling back
    to a live compute.
 
+Current limitation: the legacy Upstox core is fail-soft — it catches provider
+HTTP errors and returns `None`, so the adapter reports `NoDataError` for those
+cases. `AuthError` / `RateLimitError` are wired and tested for exceptions that
+escape (and for future adapters); making the core re-raise a structured error
+is a follow-up, not a silent promise.
+
 ## Migrated consumers
 
 | Consumer | Path | Notes |
@@ -67,7 +73,7 @@ per symbol opt out.
 | Area | Why |
 |---|---|
 | `api/sector.py`, `api/market_history.py` | index/ETF reads address Upstox **instrument keys**, not trading symbols. The contract needs an instrument-key read (or a symbol→key resolver) before this is a real single source; the raw daily endpoint is also intentionally one decade-capped request. |
-| `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. |
+| `api/backtest_routes.py` timeframe refresh | the old path asks Upstox for native `hours/4`, `weeks/1`, `months/1`; the unified registry currently resamples `4h` from `1h` and uses daily-derived `1W`/`1M`. Move only after a native-parity check. The backtest runner itself still requires `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` in `backtest/utils.py`. |
 | `api/paper/endpoints.py` replay/history | mixed replay, tape and broker boundaries; it needs its own parity pass rather than a mechanical swap. |
 | Recorder/tape, WebSocket ticks, broker orders, options chain | event-sourced or write paths with different semantics; not candle reads. |
 | `scripts/debug_*`, research scripts | not product paths. |
@@ -117,6 +123,23 @@ The parity run caught a real date bug: daily bars are stamped 18:30 UTC (next
 IST session), so segment dates built from a UTC frame were one day early.
 `build_level_book` now defaults detector dates to the market session
 (`Asia/Kolkata` for India); the 499/499 match above is after that fix.
+
+A chart-route comparison also found the old history+intraday concat used a
+row-wise `drop_duplicates()`, which removed flat one-minute bars. For RELIANCE
+over 3 days it returned 1,088 bars; the gateway returns all 1,125, with every
+overlapping close identical. Dedupe is now timestamp-only. The 5-day window
+recovers 136 bars (3,989 → 4,125).
+
+Other live checks with the same token-only environment:
+
+- sector indices: **11/11**, 27 bars each, all `source=upstox`
+- sector history: **11/11**, 247 bars each, all `source=upstox`
+- correlation: 2×2 matrix, no warning
+- options realized-vol cone: `as_of=2026-12-01`, no warnings
+- chart preview: 25 resampled candles, no error
+- paper price helper: 1,349.1
+
+Raw report: `docs/evidence/live-data-checks-2026-12-02.json`.
 
 Raw report: `docs/evidence/market-feed-batch-parity-2026-12-02.json`.
 
