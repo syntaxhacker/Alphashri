@@ -21,8 +21,7 @@ yfinance>=0.2.0
 # Upstox market-data SDK (WebSocket feed + REST clients). Import name: upstox_client.
 upstox-python-sdk>=2.30.0
 
-# TradingView screener
-tradingview-screener>=2.0.0
+# TradingView screener — vendored at stock-screener-ui/tradingview_screener (MIT 3.2.2); no PyPI install
 rich>=13.0.0
 scrapling[fetchers]>=0.4.0
 curl_cffi>=0.5.0
