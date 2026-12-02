@@ -29,6 +29,11 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
 import { PatternFullscreenView } from "./PatternFullscreenView";
+
+vi.mock("@/api/levels", () => ({
+  fetchWeek52Range: vi.fn(async () => null),
+}));
+import { fetchWeek52Range } from "@/api/levels";
 import {
   __resetChartIndicatorPrefsForTests,
   setChartIndicator,
@@ -105,6 +110,11 @@ const INDICATORS: ChartIndicators = {
   crosses: [],
 };
 
+const WEEK52_CANDLES = [
+  { t: "2026-09-25", o: 100, h: 105, l: 99, c: 102, v: 1000 },
+  { t: "2026-09-26", o: 102, h: 106, l: 101, c: 104, v: 1200 },
+];
+
 const ZONES: SRZone[] = [
   {
     kind: "sr",
@@ -137,6 +147,27 @@ describe("PatternFullscreenView", () => {
     expect(screen.queryByText("Stop")).toBeNull();
     expect(screen.queryByText("R:R")).toBeNull();
     
+  });
+
+  test("loads the synced 52W range when the parent does not pass one", async () => {
+    vi.mocked(fetchWeek52Range).mockResolvedValueOnce({
+      symbol: "IRCON",
+      high: 120,
+      low: 80,
+      close: 113.4,
+      days_ago: 2,
+    });
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={WEEK52_CANDLES}
+      />
+    ));
+    expect(await screen.findByText("52W High")).toBeInTheDocument();
+    expect(screen.getByText("52W Low")).toBeInTheDocument();
+    expect(fetchWeek52Range).toHaveBeenCalledWith("IRCON");
   });
 
   test("livePrice/liveChange render the LTP line in both the modal and the dock", () => {
