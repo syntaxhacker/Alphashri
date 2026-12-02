@@ -1,7 +1,7 @@
 {
   "feature": "fno-put-mode",
   "route": "/screener/fno",
-  "head": "fffc5d719216d1548cb16d3e105b97d38ef0dfc9",
+  "head": "87addddbe0714b47d411d1fdc37ea8d40f0d2f6c",
   "viewports": [1600, 390],
   "sha256": {
     "fno-calls-1600.png": "11045892b2348885b69ad65042353130daf33b32d531fa652a09a7bbe69bd2a0",
