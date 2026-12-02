@@ -247,7 +247,7 @@ jobs:
           set -euo pipefail
           ASSET="build/52w/${DATE}.json.gz"
           MANIFEST="build/manifests/52w-${DATE}.json"
-          LEVELS_ASSET="build/levels/${DATE}.jsonl.gz"
+          LEVELS_ASSET="build/levels/levels-${DATE}.jsonl.gz"
           LEVELS_MANIFEST="build/manifests/levels-${DATE}.json"
           mkdir -p "$(dirname "$ASSET")" "$(dirname "$MANIFEST")" \
             "$(dirname "$LEVELS_ASSET")" "$(dirname "$LEVELS_MANIFEST")"
