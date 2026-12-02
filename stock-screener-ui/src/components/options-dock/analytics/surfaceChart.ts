@@ -244,6 +244,20 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
         type: "heatmap",
         data: cells.quotes.map((cell) => [cell.x, cell.y, Number(cell.iv.toFixed(1))]),
         itemStyle: { borderColor: palette.BG, borderWidth: 0.5 },
+        // Every cell prints its own IV: the colour ramp supports the value, it
+        // never carries it. A dark backing keeps the label readable on the
+        // light orange end of the scale as well as the blue end.
+        label: {
+          show: true,
+          position: "inside",
+          formatter: (params: { value?: [number, number, number] }) =>
+            typeof params.value?.[2] === "number" ? params.value[2].toFixed(1) : "",
+          color: palette.TEXT,
+          fontSize: CHART_LABEL_FONT_SIZE,
+          backgroundColor: palette.alpha(palette.BG, 0.72),
+          padding: [1, 2],
+          borderRadius: 2,
+        },
         emphasis: { itemStyle: { borderColor: palette.TEXT, borderWidth: 1 } },
       },
       {

@@ -614,7 +614,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     <Box className={isCompact() ? "w-full min-w-0" : "w-28 shrink-0"} title={`Spot range ±${rangePct()}%`}>
       <Slider
         testId="replay-range-slider"
-        label="Payoff matrix spot range"
+        label={isCompact() ? "SPOT RANGE" : "Payoff matrix spot range"}
         min={0}
         max={RANGE_STEPS.length - 1}
         step={1}
@@ -740,7 +740,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
         }
       >
         <div className="flex-1 min-h-0 w-full flex flex-col gap-3 overflow-y-auto">
-          <WorkstationPanel title="PLAYBACK" testId="replay-playback" className="flex-1 min-h-[260px]">
+          <WorkstationPanel
+            title="PLAYBACK"
+            testId="replay-playback"
+            className={isCompact() ? "shrink-0" : "flex-1 min-h-[260px]"}
+          >
             <Show
               when={isCompact()}
               fallback={
@@ -829,7 +833,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               onChange={(value) => {
                 if (value === "table" || value === "matrix" || value === "path" || value === "payoff") setViewTab(value);
               }}
-              className="flex-1 min-h-[560px] lg:min-h-0"
+              className="flex-1 min-h-[440px] lg:min-h-0"
               data-testid="replay-view-tabs"
             >
               <TabsList
@@ -912,7 +916,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </TabsPanel>
 
               <div
-                className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0 w-full"
+                className="grid grid-cols-1 gap-4 flex-1 min-h-0 w-full"
                 style={{
                   display: viewTab() === "path" || viewTab() === "payoff" ? "grid" : "none",
                   // A `flex-1` chart with a 320px min-height grew past the
@@ -933,7 +937,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   </div>
                 </TabsPanel>
                 <TabsPanel value="payoff" keepMounted className="min-h-0" data-testid="replay-payoff-panel">
-                  <div className={`flex flex-col min-w-0 ${isCompact() ? "h-[280px] shrink-0" : "h-full min-h-0"} ${panelMotion()}`}>
+                  <div className={`flex flex-col min-w-0 ${isCompact() ? "h-[360px] shrink-0" : "h-full min-h-0"} ${panelMotion()}`}>
                     <Text size="xs" fw={700} className="uppercase shrink-0">EXPIRY PAYOFF</Text>
                     <PayoffWorkbench
                       legs={workbenchLegs()}

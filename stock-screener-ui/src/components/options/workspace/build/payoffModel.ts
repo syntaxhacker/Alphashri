@@ -154,7 +154,10 @@ export function buildPayoffModel(input: PayoffModelInput): PayoffModel {
     expiries,
     iv: Number.isFinite(iv) ? iv : null,
     rangePct: range,
-    asOf: input.asOf,
+    // The chain frame carries a full IST timestamp; the matrix keys T off the
+    // calendar date. Passing the raw timestamp failed its ISO-date guard and
+    // silently fell back to "today", which mis-dated every cell's time value.
+    asOf: input.asOf?.slice(0, 10),
   });
   const greeks = hasLegs
     ? aggregateGreeks(mathLegs, (leg) => {

@@ -65,6 +65,12 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
     const coverage = g.total > 0 ? Math.round((g.coverage / g.total) * 100) : 0;
     const noFront = !frontHasQuotes(g);
     const frontRr25 = props.data.expiries[0]?.rr25 ?? null;
+    const rrLabel = (): string => {
+      if (frontRr25 == null || !Number.isFinite(frontRr25)) return SURFACE_METRIC_LABELS.skew;
+      if (frontRr25 < 0) return `${SURFACE_METRIC_LABELS.skew} · PUTS RICH`;
+      if (frontRr25 > 0) return `${SURFACE_METRIC_LABELS.skew} · CALLS RICH`;
+      return SURFACE_METRIC_LABELS.skew;
+    };
     return [
       {
         label: SURFACE_METRIC_LABELS.grid,
@@ -82,7 +88,7 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
         testId: "surface-metric-ridge",
       },
       {
-        label: SURFACE_METRIC_LABELS.skew,
+        label: rrLabel(),
         value: noFront ? NO_FRONT_QUOTES : formatVp(frontRr25),
         testId: "surface-metric-skew",
       },

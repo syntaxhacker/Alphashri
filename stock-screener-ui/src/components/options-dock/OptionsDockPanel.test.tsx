@@ -404,7 +404,8 @@ describe("OptionsDockPanel", () => {
     const lastCall = chartStub.setOption.mock.calls.at(-1)?.[0] as {
       series?: { data?: unknown[] }[];
     };
-    expect(lastCall?.series?.[0]?.data).toHaveLength(241);
+    // 241 sampled spots plus one exact crossing column per breakeven.
+    expect(lastCall?.series?.[0]?.data).toHaveLength(243);
   });
 
   test("the §4.1 condor prices at POP 69.7 % on a two-day T", () => {
