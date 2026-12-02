@@ -13,7 +13,6 @@ recomputing anything.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Optional
 
 from sqlalchemy import and_, func
@@ -213,48 +212,15 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
 
 
 def load_snapshot(symbol: str, timeframe: str) -> Optional[dict[str, Any]]:
-    """Read the precomputed daily book; no candles and no detector work.
+    """Read the precomputed daily book through the market-data gateway.
 
-    The stored payload is already projected (``level_key`` + ``touch`` are in
-    every level), so this is a single row read plus two JSON decodes.
+    Kept as a thin alias so existing API tests/imports stay stable; the
+    implementation (and the DB model dependency) lives in
+    :mod:`market_feed.snapshots`.
     """
-    try:
-        from db.database import SessionLocal
-        from db.models.level_book import StockLevelBook
+    from market_feed.snapshots import load_level_snapshot
 
-        session = SessionLocal()
-        try:
-            row = (
-                session.query(StockLevelBook)
-                .filter(
-                    StockLevelBook.symbol == symbol.upper(),
-                    StockLevelBook.timeframe == timeframe,
-                )
-                .first()
-            )
-            if row is None:
-                return None
-            payload = {
-                "schema_version": row.schema_version,
-                "symbol": row.symbol,
-                "timeframe": row.timeframe,
-                "as_of": row.as_of,
-                "spot": row.spot,
-                "candle_count": row.candle_count,
-                "sources": json.loads(row.sources_json or "[]"),
-                "levels": json.loads(row.levels_json or "[]"),
-            }
-            payload["snapshot"] = {
-                "as_of": row.as_of,
-                "computed_at": row.computed_at.isoformat() if row.computed_at else None,
-                "source": "precomputed",
-                "source_hash": row.source_hash,
-            }
-            return payload
-        finally:
-            session.close()
-    except Exception:
-        return None
+    return load_level_snapshot(symbol, timeframe)
 
 
 def build_levels_payload(

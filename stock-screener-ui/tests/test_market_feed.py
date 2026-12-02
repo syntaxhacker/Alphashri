@@ -12,6 +12,7 @@ from market_feed import (
     CandleRequest,
     MarketFeed,
     NoDataError,
+    UnsupportedMarket,
     candles,
     feed,
     frame,
@@ -65,11 +66,11 @@ def test_frame_preserves_legacy_none_contract():
     assert feed.frame(CandleRequest("RELIANCE", "1D")) is None
 
 
-def test_unknown_market_falls_back_to_india():
+def test_unknown_market_fails_explicitly_instead_of_cross_routing():
     feed = MarketFeed()
-    adapter = FakeAdapter(_frame())
-    feed.register(adapter)
-    assert feed.adapter_for("usa") is adapter
+    feed.register(FakeAdapter(_frame()))
+    with pytest.raises(UnsupportedMarket):
+        feed.candles(CandleRequest("AAPL", "1D", market="usa"))
 
 
 def test_upstox_adapter_calls_the_one_core_fetch(monkeypatch):
@@ -96,6 +97,21 @@ def test_upstox_adapter_calls_the_one_core_fetch(monkeypatch):
     assert result.source == "upstox"
     assert calls[0][0:2] == ("RELIANCE", "1D")
     assert calls[0][2]["lookback_bars"] == 400
+    assert calls[0][2]["daily_backfill"] is True
+
+
+def test_daily_only_disables_the_live_edge_tape(monkeypatch):
+    from market_data import market_data
+
+    seen = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return _frame()
+
+    monkeypatch.setattr(market_data, "fetch_candles_for_timeframe", fake_fetch)
+    UpstoxAdapter().candles(CandleRequest("RELIANCE", "1D", daily_only=True))
+    assert seen["daily_backfill"] is False
 
 
 def test_upstox_adapter_maps_no_data(monkeypatch):
@@ -131,3 +147,8 @@ def test_module_facade_is_the_shared_registry():
 def test_empty_batch_is_falsey():
     assert not CandleBatch(None, "upstox")
     assert CandleBatch(_frame(), "upstox")
+
+
+def test_daily_only_rejects_a_partial_bar_request():
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        CandleRequest("RELIANCE", "1D", daily_only=True, include_partial_today=True)

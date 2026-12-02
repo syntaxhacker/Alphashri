@@ -13,6 +13,7 @@ from .contract import (
     MarketFeedError,
     NoDataError,
     RateLimitError,
+    UnsupportedMarket,
 )
 from .router import MarketFeed, candles, feed, frame, register
 
@@ -25,6 +26,7 @@ __all__ = [
     "MarketFeedError",
     "NoDataError",
     "RateLimitError",
+    "UnsupportedMarket",
     "candles",
     "feed",
     "frame",

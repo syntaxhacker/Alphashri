@@ -222,6 +222,7 @@ def fetch_candles_for_timeframe(
     to_date: str | None = None,
     as_of_date: str | None = None,
     include_partial_today: bool = False,
+    daily_backfill: bool = True,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Fetch OHLCV candles for every registered timeframe from one method.
@@ -269,6 +270,10 @@ def fetch_candles_for_timeframe(
         as_of_date: Historical pin for ``to_date`` when ``to_date`` is None.
         include_partial_today: Append the synthetic current-session bar on
             "1D" (opt-in; off by default).
+        daily_backfill: On a live-edge "1D" window, splice completed sessions
+            that the daily endpoint lags from the 1-minute tape (default).
+            Set ``False`` for exactly one historical call per symbol; batch
+            producers that already handle their own edge use this.
         api_client: Optional UpstoxAPI instance. If None, uses
             get_api_client().
 
@@ -338,6 +343,7 @@ def fetch_candles_for_timeframe(
                 and not df.empty
                 and timeframe == "1D"
                 and eff_to == today_str
+                and daily_backfill
             ):
                 # Live edge: the official daily frame lags the minute tape by
                 # >= 1 session, so top up missing *completed* sessions first.

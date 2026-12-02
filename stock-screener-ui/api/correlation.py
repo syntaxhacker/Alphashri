@@ -51,22 +51,17 @@ async def _fetch_symbol_data(
         else:
             from_date = (now - timedelta(minutes=period)).strftime("%Y-%m-%d")
 
-        chart_unit = "days" if timeframe == "daily" else "minutes"
-        df = await asyncio.to_thread(
-            api.fetch_historical_data_v3,
-            symbol=symbol,
-            unit=chart_unit,
-            interval=1,
+        from market_feed import frame as feed_frame
+
+        return await asyncio.to_thread(
+            feed_frame,
+            symbol,
+            "1D" if timeframe == "daily" else "1m",
             from_date=from_date,
             to_date=to_date,
+            daily_only=timeframe == "daily",
+            api_client=api,
         )
-        if timeframe == "intraday" and (df is None or df.empty):
-            df = await asyncio.to_thread(
-                api.fetch_intraday_data_v3,
-                symbol=symbol,
-                interval="1",
-            )
-        return df
     except Exception:
         return None
 

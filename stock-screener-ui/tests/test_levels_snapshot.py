@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from api.levels_api.service import build_levels_payload, load_snapshot
+from market_feed.snapshots import load_level_snapshot
 from scripts.import_levels_asset import apply_levels_file
 
 
@@ -94,6 +95,9 @@ def test_apply_levels_file_upserts_and_snapshot_reads(tmp_path: Path, session_fa
     assert snapshot["snapshot"]["source"] == "precomputed"
     assert len(snapshot["levels"]) == 1
     assert snapshot["levels"][0]["touch"]["count"] == 2
+    # The gateway reads the same row; the API alias must not diverge.
+    assert load_level_snapshot("RELIANCE", "1D") == snapshot
+    assert load_level_snapshot("MISSING", "1D") is None
 
     auto = build_levels_payload("RELIANCE", source="snapshot")
     assert auto is not None and auto["snapshot"]["as_of"] == "2026-12-01"

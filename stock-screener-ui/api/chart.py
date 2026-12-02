@@ -219,6 +219,31 @@ def _filter_to_last_n_trading_days(df, n: int):
     return df[df.index.date >= cutoff_date]
 
 
+def build_chart_payload(symbol: str, df, tf: int, or_minutes: int) -> dict:
+    """Build the preview payload from an already-windowed 1-minute frame.
+
+    Pure (no cache/network), so the parity verifier can compare the payload
+    produced from the legacy fetch and the market_feed fetch.
+    """
+    orb_zones = _calculate_orb_zones(df, or_minutes)
+    pivot_levels = _calculate_pivot_points(df)
+    df_tf = _resample_candles(df, tf)
+    candles = _format_candles_for_chart(df_tf)
+
+    high_52w = _calculate_52w_high(df)
+
+    return _sanitize_for_json({
+        'symbol': symbol,
+        'candles': candles,
+        'orb_zones': orb_zones,
+        'pivot_levels': pivot_levels,
+        'high_52w': high_52w,
+        'timeframe': tf,
+        'or_minutes': or_minutes,
+        'total_candles': len(candles),
+    })
+
+
 @router.get("/api/chart/preview/{symbol}")
 def get_chart_preview(
     symbol: str,
@@ -259,23 +284,7 @@ def get_chart_preview(
         # Filter to the last N trading days
         df = _filter_to_last_n_trading_days(df, days)
 
-        orb_zones = _calculate_orb_zones(df, or_minutes)
-        pivot_levels = _calculate_pivot_points(df)
-        df_tf = _resample_candles(df, tf)
-        candles = _format_candles_for_chart(df_tf)
-
-        high_52w = _calculate_52w_high(df)
-
-        result = _sanitize_for_json({
-            'symbol': symbol,
-            'candles': candles,
-            'orb_zones': orb_zones,
-            'pivot_levels': pivot_levels,
-            'high_52w': high_52w,
-            'timeframe': tf,
-            'or_minutes': or_minutes,
-            'total_candles': len(candles),
-        })
+        result = build_chart_payload(symbol, df, tf, or_minutes)
 
         cache_set(cache_key, result, ttl=60)
         return result

@@ -11,7 +11,13 @@ from typing import Optional
 
 import pandas as pd
 
-from .contract import CandleBatch, CandleRequest, CandleSource, NoDataError
+from .contract import (
+    CandleBatch,
+    CandleRequest,
+    CandleSource,
+    NoDataError,
+    UnsupportedMarket,
+)
 
 _DEFAULT_MARKET = "india"
 
@@ -28,13 +34,15 @@ class MarketFeed:
 
     def adapter_for(self, market: Optional[str]) -> CandleSource:
         key = self._key(market)
-        if key in self._adapters:
-            return self._adapters[key]
-        if _DEFAULT_MARKET not in self._adapters:
+        adapter = self._adapters.get(key)
+        if adapter is None and key == _DEFAULT_MARKET:
             from .adapters.upstox import UpstoxAdapter
 
-            self._adapters[_DEFAULT_MARKET] = UpstoxAdapter()
-        return self._adapters[_DEFAULT_MARKET]
+            adapter = UpstoxAdapter()
+            self._adapters[key] = adapter
+        if adapter is None:
+            raise UnsupportedMarket(f"no adapter registered for market {key!r}")
+        return adapter
 
     def candles(self, request: CandleRequest) -> CandleBatch:
         return self.adapter_for(request.market).candles(request)
@@ -68,6 +76,7 @@ def candles(
     to_date: str | None = None,
     as_of_date: str | None = None,
     include_partial_today: bool = False,
+    daily_only: bool = False,
     api_client=None,
 ) -> CandleBatch:
     return feed.candles(
@@ -80,6 +89,7 @@ def candles(
             to_date=to_date,
             as_of_date=as_of_date,
             include_partial_today=include_partial_today,
+            daily_only=daily_only,
             api_client=api_client,
         )
     )
@@ -95,6 +105,7 @@ def frame(
     to_date: str | None = None,
     as_of_date: str | None = None,
     include_partial_today: bool = False,
+    daily_only: bool = False,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Legacy-shaped frame read; preserves ``DataFrame | None``."""
@@ -110,6 +121,7 @@ def frame(
             to_date=to_date,
             as_of_date=as_of_date,
             include_partial_today=include_partial_today,
+            daily_only=daily_only,
             api_client=api_client,
         ).frame
     except NoDataError:

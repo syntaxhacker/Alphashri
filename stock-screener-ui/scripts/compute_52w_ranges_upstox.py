@@ -331,14 +331,21 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
 
 
 def fetch_daily_frame(api, symbol: str, to_date: str | None):
-    """The single daily-bar fetch used by both the 52W range and LevelBook."""
+    """The single daily-bar fetch used by both the 52W range and LevelBook.
+
+    Reads through the market-data gateway with ``daily_only`` so the batch
+    keeps exactly one historical call per symbol (no live-edge tape splice).
+    """
+    from market_feed import frame as feed_frame
+
     from_date, to_str = _date_range(to_date)
-    df = api.fetch_historical_data_v3(
-        symbol=symbol,
-        unit="days",
-        interval=1,
-        to_date=to_str,
+    df = feed_frame(
+        symbol,
+        "1D",
         from_date=from_date,
+        to_date=to_str,
+        daily_only=True,
+        api_client=api,
     )
     if df is None or df.empty or len(df) < 2:
         return None
@@ -797,18 +804,17 @@ def main() -> None:
         print(f"Dry-run sample {sym}: {entry}")
 
     if args.summary_json:
-        write_run_summary(
-            args.summary_json,
-            {
-                "as_of": _date_range(args.to_date)[1],
-                "ok": ok,
-                "failed": failed,
-                "skipped": skipped,
-                "total": len(symbols),
-                "levels_ok": len(all_levels) if args.levels_output else None,
-                "levels_failed": levels_failed if args.levels_output else None,
-            },
-        )
+        summary = {
+            "as_of": _date_range(args.to_date)[1],
+            "ok": ok,
+            "failed": failed,
+            "skipped": skipped,
+            "total": len(symbols),
+        }
+        if args.levels_output:
+            summary["levels_ok"] = len(all_levels)
+            summary["levels_failed"] = levels_failed
+        write_run_summary(args.summary_json, summary)
 
     elapsed = time.monotonic() - t0
     reporter.finish(ok, skipped, failed)
