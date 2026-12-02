@@ -102,6 +102,21 @@ stored rows.
 - `stock_level_book` is a latest-snapshot table. Daily history is not retained
   yet; add a dated history table only when a consumer needs it.
 
+## Measured (2026-12-02, local venv)
+
+- 200-symbol live batch: **71.5s**, **2.8 symbols/s**, 0 level-compute
+  failures, **188KB** gzipped level asset. At the same rate the 2,776-symbol
+  published universe is ~16–17 min; the levels add ~2 min of detection.
+- 30 random NSE symbols: 0 invariant failures (required pivot/52W/session/VWAP
+  lanes, valid geometry/side/touch, no duplicate ids).
+- 12 random snapshot round-trip: 12/12 identical level counts/sources after
+  import + `source=snapshot`.
+- Stored snapshot read: ~0.8ms; pattern matrix read: ~1.3–2.6ms.
+- The compute-only batch no longer imports `api` (projection lives in
+  `market_levels.projection`); a preflight catches a broken detector stack
+  before the full fetch. The 21:00 catch-up exits immediately when both of
+  today's assets are already published.
+
 ## Known boundaries
 
 - Daily VWAP is a daily typical-price anchored value, not the chart's intraday
