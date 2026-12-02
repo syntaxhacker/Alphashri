@@ -8,7 +8,6 @@ import config
 from fastapi import APIRouter, Query
 
 from api.screener import _to_float, _sanitize_for_json
-from api.upstox_token import get_upstox_token
 from api.utils import _ensure_datetime_index, _make_empty_chart_response
 
 router = APIRouter(tags=["chart"])
@@ -228,9 +227,7 @@ def get_chart_preview(
     or_minutes: int = Query(45, ge=15, le=240, description="Opening range period in minutes")
 ):
     from cache.redis_client import cache_get, cache_set, make_cache_key
-    import config as app_config
-    from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-    import pandas as pd
+    from market_feed import frame as feed_frame
 
     cache_key = make_cache_key("chart", symbol.upper(), tf=tf, days=days, or_minutes=or_minutes)
     cached = cache_get(cache_key)
@@ -238,28 +235,11 @@ def get_chart_preview(
         cached["from_cache"] = True
         return cached
 
-    api_key = app_config.UPSTOX_API_KEY
-    api_secret = app_config.UPSTOX_API_SECRET
-
-    if not api_key or not api_secret:
+    if not config.UPSTOX_API_KEY or not config.UPSTOX_API_SECRET:
         return _make_empty_chart_response(
             symbol, tf, or_minutes,
             error='Upstox API credentials not configured'
         )
-
-    try:
-        api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-    except Exception as e:
-        return _make_empty_chart_response(
-            symbol, tf, or_minutes,
-            error=f'Failed to initialize API: {str(e)}'
-        )
-    try:
-        api.auth_handler.access_token = get_upstox_token()
-    except Exception:
-        # The SDK may have populated its own token at construction; clear it
-        # when the single source is absent so it cannot win over the resolver.
-        api.auth_handler.access_token = None
 
     try:
         # Compute the last trading day using weekend + holiday checks
@@ -270,22 +250,8 @@ def get_chart_preview(
         from_date = (datetime.strptime(last_trading_day, '%Y-%m-%d') - timedelta(days=calendar_days_back)).strftime('%Y-%m-%d')
         to_date = last_trading_day
 
-        # Fetch historical data
-        df = api.fetch_historical_data_v3(
-            symbol=symbol, unit='minutes', interval=1,
-            from_date=from_date, to_date=to_date
-        )
-
-        # Supplement with intraday data if available
-        try:
-            df_intraday = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
-            if df_intraday is not None and hasattr(df_intraday, 'empty') and not df_intraday.empty:
-                if df is None or (hasattr(df, 'empty') and df.empty):
-                    df = df_intraday
-                else:
-                    df = pd.concat([df, df_intraday]).drop_duplicates(keep='last').sort_index()
-        except Exception:
-            pass
+        # One provider-neutral read; the adapter owns history + intraday splicing.
+        df = feed_frame(symbol, "1m", from_date=from_date, to_date=to_date)
 
         if df is None or not hasattr(df, 'empty') or df.empty:
             return _make_empty_chart_response(symbol, tf, or_minutes, high_52w=False)
