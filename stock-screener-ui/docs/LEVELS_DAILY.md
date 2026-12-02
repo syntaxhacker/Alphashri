@@ -71,7 +71,10 @@ scans** (`pattern_compute_jobs` + `pattern_hits`), not recomputed:
 }
 ```
 
-Each timeframe is always present. The matrix shows the latest completed scan
+Each hit is a compact summary (pattern id/name, direction/status, confidence,
+levels, dates, bars ago); the full pivots/trendline geometry stays in the
+existing chart-patterns detail endpoint. Each timeframe is always present.
+The matrix shows the latest completed scan
 **that produced a hit for this symbol**, with `scanned_at`/`universe` exposing
 its age; a newer no-hit scan does not erase the last known pattern. An empty
 `hits` list means no stored hit exists for that timeframe. The daily batch does
