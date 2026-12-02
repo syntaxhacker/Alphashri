@@ -18,8 +18,11 @@ no usable data (not an error).
 | 2026-12-02 | 500 | 32 | 0.02s | 24.8s | 20.3/s | 499 | 0 | Thread contention; slower than 24 |
 | 2026-12-02 | 1,000 | 24 | 0.03s | 43.8s | 23.1/s | 999 | 0 | 1 no-data skip |
 | 2026-12-02 | **2,000** | **24** | **0.03s** | **80.1s** | **25.3/s** | **1,999** | **0** | **Best sustained; 1 no-data skip** |
+| 2026-12-02 | **500 (GitHub runner)** | **24** | **0.03s** | **19.5s** | **25.6/s** | **499** | **0** | **Real CI dry run; 1 no-data skip** |
 
-**Selected daily-workflow setting: 24 workers, 0.03s delay.**
+**Selected daily-workflow setting: 24 workers, 0.03s delay.** Validated on the
+GitHub-hosted runner: 500 symbols at 25.6/s, 0 failures, 19.5s (dry run
+`46917749667`).
 
 - Full published universe (2,776 symbols): ~**110s** at 25.3/s before startup.
 - Full NSE instrument list (9,941 symbols): ~**6.6 min** at 25.3/s; not run
