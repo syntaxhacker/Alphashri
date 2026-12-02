@@ -54,6 +54,14 @@ Run `46886939076`, `limit=5`, `dry_run=true`:
 The dry run caught a missing **FastAPI** dependency in `upstox_auth.py`; the
 workflow now installs `fastapi` with the rest of the runner deps.
 
+## `market_feed` adapter overhead
+
+The daily batch now reads through `market_feed` with `daily_only=True`. A
+synthetic 365-bar daily frame measured **0.08 ms/call** through the gateway
+(one provider request, no tape splice); the full 2,797-symbol universe adds
+roughly **0.22 s of aggregate CPU**, below run-to-run noise. The batch still
+makes exactly one historical daily request per symbol.
+
 ## Reproduce
 
 ```bash
