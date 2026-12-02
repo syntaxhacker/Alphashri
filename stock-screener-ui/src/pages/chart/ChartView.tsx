@@ -683,12 +683,26 @@ const ChartView = () => {
   });
   const liveChange = createMemo(() => {
     if (asOf()) return null;
+    const price = livePrice();
+    if (price == null) return null;
+    // Day change must use the previous session close, not the previous
+    // intraday candle. The LevelBook session level carries PDC for every
+    // timeframe; the daily candle fallback covers the pre-load window.
+    const pdcLevel = levelBook()?.levels.find(
+      (level) =>
+        level.source === "session" &&
+        String(level.evidence?.role ?? "") === "PDC" &&
+        typeof level.price === "number" &&
+        level.price > 0,
+    );
+    const pdc = pdcLevel?.price;
+    if (pdc != null) return ((price - pdc) / pdc) * 100;
+    if (timeframe() !== "1D") return null;
     const candles = chart.state().candles;
     if (candles.length < 2) return null;
-    const last = candles[candles.length - 1]?.c;
     const prev = candles[candles.length - 2]?.c;
-    if (!last || !prev) return null;
-    return ((last - prev) / prev) * 100;
+    if (!prev) return null;
+    return ((price - prev) / prev) * 100;
   });
 
   createEffect(() => {
