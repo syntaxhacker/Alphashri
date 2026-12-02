@@ -247,7 +247,7 @@ describe("ReportToolbar freshness indicators", () => {
       "nifty-index-toggle": ["NIFTY", "SENSEX", "RELIANCE"],
       "nifty-mode-toggle": ["Live", "EOD"],
       "nifty-view-toggle": ["Chart", "Depth"],
-      "nifty-desk-toggle": ["DESK", "RESEARCH"],
+      "nifty-desk-toggle": ["DESK"],
     };
     for (const [testid, options] of Object.entries(toggles)) {
       const buttons = [...screen.getByTestId(testid).querySelectorAll("button")] as HTMLButtonElement[];
@@ -280,10 +280,10 @@ describe("ReportToolbar freshness indicators", () => {
     expect(liveButton()).not.toHaveAttribute("title");
     expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
       "aria-label",
-      "Live or EOD, chart or depth, desk or research",
+      "Live or EOD, chart or depth, desk",
     );
     expect(modeSegmentLabel(false)).toBe("Live");
-    expect(modeGroupAriaLabel(false)).toBe("Live or EOD, chart or depth, desk or research");
+    expect(modeGroupAriaLabel(false)).toBe("Live or EOD, chart or depth, desk");
 
     cleanup();
     (harness.store.data as any).report = () => ({
@@ -300,7 +300,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(labels()).toEqual(["Close", "EOD"]);
     expect(screen.getByTestId("toolbar-group-mode")).toHaveAttribute(
       "aria-label",
-      "Close or EOD, chart or depth, desk or research",
+      "Close or EOD, chart or depth, desk",
     );
     await waitFor(() =>
       expect(liveButton()).toHaveAttribute("title", MODE_CLOSED_TOOLTIP),
@@ -309,7 +309,7 @@ describe("ReportToolbar freshness indicators", () => {
     fireEvent.click(liveButton());
     expect(handleModeChange).toHaveBeenCalledWith("live");
     expect(modeSegmentLabel(true)).toBe("Close");
-    expect(modeGroupAriaLabel(true)).toBe("Close or EOD, chart or depth, desk or research");
+    expect(modeGroupAriaLabel(true)).toBe("Close or EOD, chart or depth, desk");
   });
 
   test("the header is two deliberate bands at 390 and one dense row at 1600", () => {
@@ -403,7 +403,12 @@ describe("ReportToolbar freshness indicators", () => {
       const toggle = screen.getByTestId(id);
       expect(toggle.className, id).toContain("[aria-pressed='true']");
       expect(toggle.querySelectorAll('button[aria-pressed="true"]'), id).toHaveLength(1);
-      expect(toggle.querySelectorAll('button[aria-pressed="false"]').length, id).toBeGreaterThan(0);
+      // Desk is now a single always-pressed option, so unpressed = total - 1; for
+      // the multi-option toggles that resolves to exactly one unpressed button.
+      expect(
+        toggle.querySelectorAll('button[aria-pressed="false"]').length,
+        id,
+      ).toBe(toggle.querySelectorAll("button").length - 1);
       const buttons = [...toggle.querySelectorAll("button")];
       for (const button of buttons) {
         expect(button.tagName).toBe("BUTTON");

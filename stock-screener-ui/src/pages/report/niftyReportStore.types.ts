@@ -30,9 +30,10 @@ export type ReportIndex = "nifty" | "sensex";
 export type ChartView = "chart" | "depth";
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,
- *  which still describes the old DESK / RESEARCH strip inside monitor. */
+ *  which is now fixed to "desk" (the research variant is retired — the desk
+ *  surface covers the same reads). */
 export type ReportView = "monitor" | "desk";
-export type DeskMode = "desk" | "research";
+export type DeskMode = "desk";
 export type SideTab = "chain" | "heatmap";
 export type HeatMetric = "oi" | "volume" | "premium";
 

@@ -8,12 +8,22 @@ import { API_BASE } from "@/api/config";
 
 const FNO_SCREENER_API = `${API_BASE}/api/options/screener`;
 
-export type FnoScreenerPreset =
+export type FnoScreenerSide = "call" | "put";
+
+export type FnoScreenerCallPreset =
   | "cheap_momentum"
   | "max_torque"
   | "balanced"
   | "high_pop"
   | "breakout";
+
+export type FnoScreenerPutPreset =
+  | "put_momentum"
+  | "put_breakdown"
+  | "put_value"
+  | "put_high_pop";
+
+export type FnoScreenerPreset = FnoScreenerCallPreset | FnoScreenerPutPreset;
 
 export interface FnoScreenerExpiry {
   date: string;
@@ -44,6 +54,19 @@ export interface FnoScreenerRow {
   volume: number;
   spread_pct: number;
   move_2pct_est: number;
+  /** New contract metadata — optional so older call payloads still parse. */
+  side?: FnoScreenerSide;
+  contract?: string;
+  pcr?: number;
+  pe_oi?: number;
+  ce_oi?: number;
+  pe_oi_doi?: number;
+  ce_oi_doi?: number;
+  /** 0..1 fraction of total option volume on the PE side. */
+  pe_vol_share?: number;
+  max_pain?: number;
+  put_wall?: number;
+  call_wall?: number;
 }
 
 export interface FnoScreenerError {
@@ -54,6 +77,7 @@ export interface FnoScreenerError {
 
 export interface FnoScreenerResponse {
   status: "ok";
+  side?: FnoScreenerSide;
   as_of: string;
   expiry: string;
   expiries: FnoScreenerExpiry[];
@@ -71,6 +95,7 @@ export interface FnoScreenerResponse {
 }
 
 export interface FnoScreenerParams {
+  side?: FnoScreenerSide;
   expiry?: string;
   preset?: FnoScreenerPreset;
   limit?: number;
@@ -82,12 +107,19 @@ export interface FnoScreenerParams {
   refresh?: boolean;
 }
 
-export const FNO_PRESETS: Record<FnoScreenerPreset, { label: string; description: string }> = {
+export const FNO_PRESETS: Record<FnoScreenerCallPreset, { label: string; description: string }> = {
   cheap_momentum: { label: "Cheap Momentum", description: "Low-premium setups riding intraday momentum" },
   max_torque: { label: "Max Torque", description: "High gamma/delta leverage for quick scalps" },
   balanced: { label: "Balanced", description: "POP, premium and IV efficiency in one score" },
   high_pop: { label: "High POP", description: "Highest probability-of-profit calls" },
   breakout: { label: "Breakout", description: "Setups triggering on breakout candles" },
+};
+
+export const FNO_PUT_PRESETS: Record<FnoScreenerPutPreset, { label: string; description: string }> = {
+  put_momentum: { label: "Put Momentum", description: "Weak 1D/5D names with put OI building" },
+  put_breakdown: { label: "Put Breakdown", description: "Below the 20-DMA, WEAK setup, 5D ≤ −2%" },
+  put_value: { label: "Cheap IV", description: "Lowest implied-vol puts (IV ≤ 35)" },
+  put_high_pop: { label: "High POP", description: "Highest probability-of-profit puts (POP ≥ 25)" },
 };
 
 export const FNO_DEFAULT_LIMIT = 50;
@@ -100,6 +132,7 @@ function setNumberParam(params: URLSearchParams, key: string, value: number | un
 /** Build the screener URL from params, omitting empty values (testable seam). */
 export function buildFnoScreenerUrl(params: FnoScreenerParams = {}): string {
   const searchParams = new URLSearchParams();
+  if (params.side) searchParams.set("side", params.side);
   if (params.expiry) searchParams.set("expiry", params.expiry);
   if (params.preset) searchParams.set("preset", params.preset);
   setNumberParam(searchParams, "limit", params.limit);
