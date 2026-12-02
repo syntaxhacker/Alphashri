@@ -22,7 +22,7 @@ class UpstoxAdapter:
     market = "india"
 
     def candles(self, request: CandleRequest) -> CandleBatch:
-        from market_data import market_data as legacy
+        import market_data.market_data as legacy
 
         try:
             frame = legacy.fetch_candles_for_timeframe(
@@ -69,7 +69,7 @@ class UpstoxAdapter:
 
     def quotes(self, symbols: list[str]) -> dict[str, Quote]:
         """Batch quotes through the existing OHLC endpoint; never raises."""
-        from market_data import market_data as legacy
+        import market_data.market_data as legacy
 
         try:
             frames = legacy.fetch_ohlc_batch(list(symbols), interval="1d") or {}
