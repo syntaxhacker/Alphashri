@@ -460,7 +460,7 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
       trigger: "item",
       backgroundColor: palette.TOOLTIP_BG,
       borderColor: palette.TOOLTIP_BORDER,
-      textStyle: { color: palette.OPTION_PAYOFF_TOOLTIP_TEXT, fontSize: PAYOFF_LABEL_FONT_SIZE },
+      textStyle: { color: palette.OPTION_PAYOFF_TOOLTIP_TEXT, fontSize: typeSize("micro") },
       formatter: (raw: unknown) => {
         const params = (Array.isArray(raw) ? raw[0] : raw) as { data?: Record<string, unknown> } | undefined;
         const source = params?.data ?? {};

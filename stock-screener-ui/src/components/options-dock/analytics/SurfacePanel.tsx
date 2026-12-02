@@ -96,16 +96,17 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
         optionKey={optionKey()}
         empty={empty()}
         emptyText="No surface grid"
+        ariaLabel="IV surface heatmap: implied volatility in percent by strike and expiry; missing quotes are hatched"
         testId="surface-chart"
       />
       <Text
         size="xs"
         c="dimmed"
-        className="shrink-0 truncate px-1.5 py-0.5 font-mono"
+        className="shrink-0 break-words px-1.5 py-0.5 font-mono"
         style={{ "font-size": `${typeSize("micro")}px` }}
         data-testid="surface-caption"
       >
-        Strikes × expiries · blank/hatched = no valid IV quote (not zero)
+        Strikes × expiries · blank/hatched = no valid IV quote (not zero) · colour: low IV → high IV
       </Text>
       <AnalyticsFooter metrics={metrics()} testId="surface-footer" />
     </Box>

@@ -196,6 +196,44 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     itemStyle: { color },
   });
 
+  /**
+   * The caption legend promises Spot / Max pain / ATM markers. markLine labels
+   * are deliberately hidden (co-located captions stacked into "AMP" / "14MP"),
+   * so the *named* level markers live on their own scatter series with a
+   * per-point label and hideOverlap — a visible, non-garbled key.
+   */
+  const allPoints = [...ce, ...pe];
+  const ivs = allPoints.map((point) => point.iv).filter((iv) => Number.isFinite(iv));
+  const levelY = ivs.length ? roundIv(Math.min(...ivs)) : 0;
+  const seeds = [
+    ...(spot > 0
+      ? [{ x: spot, name: "SPOT", symbol: "triangle" as const, symbolSize: 10, color: palette.PRIMARY }]
+      : []),
+    ...(atm != null
+      ? [{ x: atm, name: "ATM", symbol: "circle" as const, symbolSize: 8, color: palette.INFO }]
+      : []),
+    ...(pain != null
+      ? [{ x: pain, name: "MAX PAIN", symbol: "diamond" as const, symbolSize: 10, color: palette.WARNING }]
+      : []),
+  ];
+  // Spot, ATM and max pain frequently share one strike. Three co-located
+  // markers + hideOverlap used to leave only SPOT visible, so the legend lied.
+  // Merge them into one named marker listing every level at that strike.
+  const byStrike = new Map<number, typeof seeds>();
+  for (const seed of seeds) {
+    const group = byStrike.get(seed.x);
+    if (group) group.push(seed);
+    else byStrike.set(seed.x, [seed]);
+  }
+  const levelMarkers = [...byStrike.entries()].map(([x, group]) => ({
+    name: group.map((seed) => seed.name).join(" · "),
+    value: [x, levelY],
+    symbol: group[0].symbol,
+    symbolSize: group[0].symbolSize,
+    itemStyle: { color: group[0].color },
+    label: { color: group[0].color },
+  }));
+
   // Axis names are not painted: `containLabel` does not reserve room for them,
   // so a name row would either eat the plot or overlap the tick labels in a
   // 70px canvas. The strike axis is obvious, and the y ticks carry the unit.
@@ -205,8 +243,10 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     animation: false,
     backgroundColor: "transparent",
     // More vertical padding than the old 16/2: a 390px plot packed the wing
-    // captions and strike ticks into the same few pixels.
-    grid: { left: 2, right: 12, top: 24, bottom: 8, containLabel: true },
+    // captions and strike ticks into the same few pixels. The right gutter
+    // reserves room for the CALLS/PUTS end labels and the final full strike
+    // tick so neither is clipped at 390.
+    grid: { left: 2, right: 46, top: 24, bottom: 8, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.TOOLTIP_BG,
@@ -256,6 +296,16 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         symbolSize: 3,
         lineStyle: { width: 1.5, color: palette.INFO },
         itemStyle: { color: palette.INFO },
+        // Direct label on the line itself: the legend alone is not a readable
+        // name once the two curves are close together in a 390px band.
+        endLabel: {
+          show: true,
+          formatter: "CALLS",
+          color: palette.INFO,
+          fontSize: CHART_LABEL_FONT_SIZE,
+          fontFamily: palette.MONO,
+          distance: 2,
+        },
       },
       {
         name: "Puts",
@@ -265,6 +315,34 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         symbolSize: 3,
         lineStyle: { width: 1.5, color: palette.WARNING },
         itemStyle: { color: palette.WARNING },
+        endLabel: {
+          show: true,
+          formatter: "PUTS",
+          color: palette.WARNING,
+          fontSize: CHART_LABEL_FONT_SIZE,
+          fontFamily: palette.MONO,
+          distance: 2,
+        },
+      },
+      {
+        name: "Levels",
+        type: "scatter",
+        silent: true,
+        z: 6,
+        tooltip: { show: false },
+        labelLayout: { hideOverlap: true },
+        label: {
+          show: true,
+          position: "bottom" as const,
+          distance: 3,
+          formatter: "{b}",
+          fontSize: CHART_LABEL_FONT_SIZE,
+          fontFamily: palette.MONO,
+          backgroundColor: palette.SURFACE,
+          padding: [0, 1],
+          borderRadius: 2,
+        },
+        data: levelMarkers,
       },
       {
         name: "25Δ wings",
