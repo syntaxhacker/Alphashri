@@ -265,3 +265,30 @@ class TestChartPreview:
 
         response_lower = _get_chart_response(client, "reliance", data=sample_candles_data)
         assert response_lower.status_code == 200
+
+
+def test_chart_labels_and_orb_use_ist_not_utc():
+    """The gateway frame is UTC; the chart contract is IST wall-clock time."""
+    from api.chart import _to_exchange_time, build_chart_payload
+
+    idx = pd.date_range(
+        "2026-12-02 03:45", periods=30, freq="1min", tz="UTC"
+    )
+    df = pd.DataFrame(
+        {
+            "open": [100.0] * 30,
+            "high": [101.0] * 30,
+            "low": [99.0] * 30,
+            "close": [100.5] * 30,
+            "volume": [1000.0] * 30,
+        },
+        index=idx,
+    )
+    exchange = _to_exchange_time(df)
+    assert exchange.index[0].hour == 9
+    assert exchange.index[0].minute == 15
+    assert exchange.index[0].date().isoformat() == "2026-12-02"
+
+    payload = build_chart_payload("RELIANCE", exchange, 15, 45)
+    assert payload["candles"][0]["time"] == "2026-12-02T09:15"
+    assert payload["candles"][0]["time_str"] == "09:15"

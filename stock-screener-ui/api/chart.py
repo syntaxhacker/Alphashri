@@ -219,6 +219,22 @@ def _filter_to_last_n_trading_days(df, n: int):
     return df[df.index.date >= cutoff_date]
 
 
+def _to_exchange_time(df):
+    """Render a UTC gateway frame with the exchange's IST wall clock.
+
+    ORB buckets and candle labels are exchange-time values; the gateway
+    contract is UTC, so converting here keeps the retired IST index semantics.
+    """
+    if df is None or getattr(df, "empty", True):
+        return df
+    index = getattr(df, "index", None)
+    if getattr(index, "tz", None) is None:
+        return df
+    out = df.copy()
+    out.index = index.tz_convert(config.IST)
+    return out
+
+
 def build_chart_payload(symbol: str, df, tf: int, or_minutes: int) -> dict:
     """Build the preview payload from an already-windowed 1-minute frame.
 
@@ -274,6 +290,9 @@ def get_chart_preview(
 
         if df is None or not hasattr(df, 'empty') or df.empty:
             return _make_empty_chart_response(symbol, tf, or_minutes, high_52w=False)
+
+        # The gateway returns UTC; ORB buckets and labels are exchange-time.
+        df = _to_exchange_time(df)
 
         # Filter to the last N trading days
         df = _filter_to_last_n_trading_days(df, days)

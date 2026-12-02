@@ -129,15 +129,18 @@ A chart-route comparison also found the old history+intraday concat used a
 row-wise `drop_duplicates()`, which removed flat one-minute bars. For RELIANCE
 over 3 days it returned 1,088 bars; the gateway returns all 1,125, with every
 overlapping close identical. Dedupe is now timestamp-only. The 5-day window
-recovers 136 bars (3,989 → 4,125).
+recovers 136 bars (3,989 → 4,125). The same comparison caught a second chart
+bug: the gateway frame is UTC, but candle labels and ORB buckets are exchange
+wall-clock values. The chart now converts to IST before resampling; a live
+preview spans `09:15–15:15` with a `09:15–10:00` opening range.
 
 Other live checks with the same token-only environment:
 
 - sector indices: **11/11**, 27 bars each, all `source=upstox`
 - sector history: **11/11**, 247 bars each, all `source=upstox`
-- correlation: 2×2 matrix, no warning
+- correlation: 2×2 matrix, no warning, timestamps in IST (`+05:30`)
 - options realized-vol cone: `as_of=2026-12-01`, no warnings
-- chart preview: 25 resampled candles, no error
+- chart preview: 25 resampled candles, `09:15–15:15` IST, ORB end `10:00`
 - paper price helper: 1,349.1
 
 Raw report: `docs/evidence/live-data-checks-2026-12-02.json`.

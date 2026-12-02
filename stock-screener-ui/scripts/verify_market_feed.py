@@ -149,9 +149,10 @@ def pattern_payload(symbol: str, frame: pd.DataFrame, timeframe: str) -> list[di
 
 
 def chart_payload(symbol: str, frame: pd.DataFrame, tf_minutes: int = 15) -> dict:
-    from api.chart import build_chart_payload
+    from api.chart import _to_exchange_time, build_chart_payload
 
-    return build_chart_payload(symbol, frame, tf_minutes, 45)
+    # Match the route: the gateway frame is UTC, the chart contract is IST.
+    return build_chart_payload(symbol, _to_exchange_time(frame), tf_minutes, 45)
 
 
 def _live_window(timeframe: str) -> tuple[str, str]:
