@@ -429,8 +429,9 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
     <PatternScrollRegion
       testId="patterns-matrix-scroll-region"
       cueTestId="patterns-matrix-scroll-cue"
-      ariaLabel="Pattern matrix, scroll sideways for more columns"
+      ariaLabel="Pattern matrix, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
+      vertical
     >
       <TanStackTable<PatternMatrixRow>
         data={visibleRows()}
