@@ -25,6 +25,28 @@ def _rounded_price(value: Any) -> Any:
     return round(number, 2)
 
 
+_EVIDENCE_PRICE_KEYS = {
+    "last_touch_price",
+    "last_price",
+    "price",
+    "bottom",
+    "top",
+    "start_price",
+    "end_price",
+    "close",
+    "spot",
+}
+
+
+def _rounded_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
+    """Round known price fields so one payload never mixes precision."""
+    out = dict(evidence)
+    for key in _EVIDENCE_PRICE_KEYS:
+        if key in out:
+            out[key] = _rounded_price(out[key])
+    return out
+
+
 def serialize_level(level: Level) -> dict[str, Any]:
     """Project one frozen ``Level`` onto a flat, JSON-safe dict."""
     return {
@@ -55,7 +77,7 @@ def serialize_level(level: Level) -> dict[str, Any]:
         "end_price": _rounded_price(level.end_price),
         "start_as_of": level.start_as_of,
         "end_as_of": level.end_as_of,
-        "evidence": dict(level.evidence),
+        "evidence": _rounded_evidence(level.evidence),
         "detector_version": level.detector_version,
         "schema_version": level.schema_version,
     }

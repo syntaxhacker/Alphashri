@@ -202,10 +202,20 @@ describe("PatternFullscreenView", () => {
         candles={WEEK52_CANDLES}
       />
     ));
-    expect(await screen.findByText("52W High")).toBeInTheDocument();
-    expect(screen.getByText("52W Low")).toBeInTheDocument();
-    expect(screen.getByText("PDH")).toBeInTheDocument();
-    expect(fetchLevelBook).toHaveBeenCalledWith("IRCON", "1D");
+    expect(
+      await screen.findByTestId("patterns-chart-legend-item-52W High"),
+    ).toHaveTextContent(/52W High\s*₹120\.00/);
+    expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
+      /52W Low\s*₹80\.00/,
+    );
+    expect(screen.getByTestId("patterns-chart-legend-item-PDH")).toHaveTextContent(
+      /PDH\s*₹118\.00/,
+    );
+    expect(fetchLevelBook).toHaveBeenCalledWith(
+      "IRCON",
+      "1D",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   test("livePrice/liveChange render the LTP line in both the modal and the dock", () => {

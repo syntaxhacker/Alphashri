@@ -69,6 +69,10 @@ def levels_for_symbol(
         pattern="^(auto|snapshot|live)$",
         description="auto uses the daily precomputed book and falls back live; live forces a fetch.",
     ),
+    include_patterns: bool = Query(
+        default=True,
+        description="Include the six-timeframe pattern matrix; chart overlays can disable it.",
+    ),
 ):
     """Return the additive LevelBook snapshot for ``symbol``."""
     symbol = (symbol or "").strip().upper()
@@ -82,6 +86,7 @@ def levels_for_symbol(
         timeframe=timeframe,
         lookback_bars=lookback_bars,
         source=source,
+        include_patterns=include_patterns,
     )
     if payload is None:
         detail = (

@@ -81,7 +81,26 @@ describe("buildPatternTVData", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: makeHit(),
-      week52: { high: 120, low: 80 },
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: 120, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 80, evidence: { role: "52w_low" },
+          },
+        ],
+      },
     });
     expect(out.levels).toEqual([
       {
@@ -157,11 +176,30 @@ describe("buildPatternTVData", () => {
     expect(out.zones[0]).toMatchObject({ top: 106, bottom: 104, kind: "resistance" });
   });
 
-  it("omits 52W lines when the synced range has no usable price", () => {
+  it("omits 52W lines when the LevelBook has no usable price", () => {
     const out = buildPatternTVData({
       candles: CANDLES,
       hit: null,
-      week52: { high: null, low: 0 },
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: null, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 0, evidence: { role: "52w_low" },
+          },
+        ],
+      },
     });
     expect(out.levels).toEqual([]);
   });

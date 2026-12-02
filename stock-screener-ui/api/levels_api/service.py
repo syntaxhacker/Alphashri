@@ -240,6 +240,7 @@ def build_levels_payload(
     lookback_bars: Optional[int] = None,
     api_client=None,
     source: str = "auto",
+    include_patterns: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Build and project a LevelBook for ``symbol``, or ``None`` on no data.
 
@@ -248,14 +249,17 @@ def build_levels_payload(
     Returns a JSON-safe dict; ``None`` means candles could not be fetched or
     the frame lacked OHLC columns.
     """
-    patterns = load_pattern_matrix(symbol)
     if source != "live":
         snapshot = load_snapshot(symbol, timeframe)
         if snapshot is not None:
-            snapshot["patterns"] = patterns
+            snapshot["patterns"] = (
+                load_pattern_matrix(symbol) if include_patterns else {}
+            )
             return snapshot
         if source == "snapshot":
             return None
+
+    patterns = load_pattern_matrix(symbol) if include_patterns else {}
 
     from chart_patterns.candles import fetch_for_timeframe
 

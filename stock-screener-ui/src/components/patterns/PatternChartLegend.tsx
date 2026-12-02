@@ -7,6 +7,8 @@ type CSSProperties = JSX.CSSProperties;
 export interface PatternLegendLine {
   name: string;
   color: string;
+  /** Optional exact price/value shown after the label. */
+  value?: string;
 }
 
 export interface PatternChartLegendProps {
@@ -33,6 +35,7 @@ export function legendEntryBudget(width: number): number {
 interface LegendEntry {
   name: string;
   color: string;
+  value?: string;
 }
 
 const ENTRY_CLASS =
@@ -69,6 +72,7 @@ function EntryButton(props: {
       style={props.isHidden ? { "text-decoration": "line-through" } : undefined}
     >
       {props.entry.name}
+      {props.entry.value ? ` ${props.entry.value}` : ""}
     </Text>
   );
 
@@ -111,16 +115,22 @@ function EntryButton(props: {
  */
 export function PatternChartLegend(props: PatternChartLegendProps) {
   const entries = createMemo(() => {
-    const seen = new Map<string, string>();
+    const seen = new Map<string, LegendEntry>();
     for (const line of [
       ...(props.lines ?? []),
       ...(props.levels ?? []),
       ...(props.markers ?? []),
     ]) {
       if (!line?.name || !line?.color) continue;
-      if (!seen.has(line.name)) seen.set(line.name, line.color);
+      if (!seen.has(line.name)) {
+        seen.set(line.name, {
+          name: line.name,
+          color: line.color,
+          ...(line.value ? { value: line.value } : {}),
+        });
+      }
     }
-    return [...seen.entries()].map(([name, color]) => ({ name, color }));
+    return [...seen.values()];
   });
 
   const budget = createMemo(() => {

@@ -9,7 +9,10 @@ inside the API layer.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
 
 
 def load_level_snapshot(symbol: str, timeframe: str = "1D") -> Optional[dict[str, Any]]:
@@ -55,5 +58,6 @@ def load_level_snapshot(symbol: str, timeframe: str = "1D") -> Optional[dict[str
             return payload
         finally:
             session.close()
-    except Exception:
+    except Exception as exc:
+        logger.warning("LevelBook snapshot read failed: %s", exc)
         return None
