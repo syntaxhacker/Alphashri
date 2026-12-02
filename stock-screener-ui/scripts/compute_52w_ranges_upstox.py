@@ -14,6 +14,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
+import pandas as pd
+
 _project_root = Path(__file__).resolve().parents[1]
 # Parent first so project_root ends up at sys.path[0]: config/db/trading must resolve
 # to stock-screener-ui (its DB has stock_52w_range), not the parent project.
@@ -328,7 +330,8 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
     return target
 
 
-def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None:
+def fetch_daily_frame(api, symbol: str, to_date: str | None):
+    """The single daily-bar fetch used by both the 52W range and LevelBook."""
     from_date, to_str = _date_range(to_date)
     df = api.fetch_historical_data_v3(
         symbol=symbol,
@@ -339,7 +342,11 @@ def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None
     )
     if df is None or df.empty or len(df) < 2:
         return None
+    return df
 
+
+def range_from_frame(df) -> dict | None:
+    """Compute the existing 52W range from an already-fetched frame."""
     highs = df["high"].astype(float).tolist()
     lows = df["low"].astype(float).tolist()
     closes = df["close"].astype(float).tolist()
@@ -349,6 +356,72 @@ def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None
         if days is not None:
             entry["days_ago"] = days
     return entry
+
+
+def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None:
+    df = fetch_daily_frame(api, symbol, to_date)
+    return range_from_frame(df) if df is not None else None
+
+
+def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
+    """Build the LevelBook from the same bars the 52W range just used.
+
+    No second fetch and no second 52W/S-R formula: the detectors wrap the
+    existing chart functions, and ``week52`` consumes the range entry above.
+    """
+    try:
+        from api.levels_api.service import project_book
+        from market_levels import build_level_book
+
+        last = df.iloc[-1]
+        as_of = pd.Timestamp(df.index[-1])
+        if as_of.tzinfo is None:
+            as_of = as_of.tz_localize("UTC")
+        as_of_text = as_of.tz_convert(config.IST).date().isoformat()
+        spot = float(df["close"].iloc[-1])
+        pivot_hlc = {
+            "high": float(last["high"]),
+            "low": float(last["low"]),
+            "close": float(last["close"]),
+        }
+        ctx = {
+            "session_hlc": {**pivot_hlc, "as_of": as_of_text},
+            "vwap_config": {"basis": "daily", "window": 20},
+            "week52": entry,
+        }
+        book = build_level_book(
+            symbol=symbol,
+            timeframe="1D",
+            as_of=as_of_text,
+            candles=df,
+            pivot_hlc=pivot_hlc,
+            spot=spot,
+            ctx=ctx,
+        )
+        return {
+            "symbol": symbol,
+            "as_of": as_of_text,
+            "payload": project_book(book, candle_count=len(df)),
+        }
+    except Exception as exc:
+        # A level-book failure must not invalidate the 52W range.
+        logger = __import__("logging").getLogger(__name__)
+        logger.warning("levels failed symbol=%s error=%s", symbol, exc)
+        return None
+
+
+def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
+    """Write one JSON object per symbol, deterministically, atomically."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    opener = gzip.open if target.suffix == ".gz" else open
+    with opener(tmp, "wt", encoding="utf-8") as handle:
+        for symbol in sorted(rows):
+            handle.write(json.dumps(rows[symbol], separators=(",", ":"), sort_keys=True))
+            handle.write("\n")
+    os.replace(tmp, target)
+    return target
 
 
 def persist_ranges(data: dict, redis: bool) -> tuple[int, int]:
@@ -422,6 +495,14 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--levels-output",
+        metavar="PATH",
+        help=(
+            "Also build one LevelBook per symbol from the same fetched bars "
+            "and write JSONL to PATH ('.gz' compresses). No second fetch."
+        ),
+    )
+    parser.add_argument(
         "--summary-json",
         metavar="PATH",
         help="Write {as_of, ok, failed, skipped, total} run counts to PATH",
@@ -456,7 +537,7 @@ def main() -> None:
     args = parser.parse_args()
 
     global JOB_STATUS_ENABLED
-    compute_only = bool(args.output_json)
+    compute_only = bool(args.output_json or args.levels_output)
     db_writes = not (args.dry_run or args.no_db or compute_only)
     db_reads = not (args.dry_run or args.no_db)
     redis_enabled = not (args.dry_run or args.no_redis or compute_only) and args.redis
@@ -567,21 +648,32 @@ def main() -> None:
                 time.sleep(args.delay - elapsed)
             last_call[0] = time.monotonic()
 
-    def _work(symbol: str) -> tuple[str, dict | None, str | None]:
+    def _work(symbol: str) -> tuple[str, dict | None, dict | None, str | None]:
         try:
             _throttle()
-            entry = fetch_range_for_symbol(api, symbol, args.to_date)
+            if not args.levels_output:
+                entry = fetch_range_for_symbol(api, symbol, args.to_date)
+                if entry is None:
+                    return symbol, None, None, "no_data"
+                return symbol, entry, None, None
+            frame = fetch_daily_frame(api, symbol, args.to_date)
+            if frame is None:
+                return symbol, None, None, "no_data"
+            entry = range_from_frame(frame)
             if entry is None:
-                return symbol, None, "no_data"
-            return symbol, entry, None
+                return symbol, None, None, "no_data"
+            levels = levels_from_frame(symbol, frame, entry)
+            return symbol, entry, levels, None
         except Exception as exc:
-            return symbol, None, str(exc)
+            return symbol, None, None, str(exc)
 
     ok = 0
     failed = 0
     skipped = 0
     pending: dict = {}
     all_ok: dict = {}
+    all_levels: dict[str, dict] = {}
+    levels_failed = 0
     total_added = 0
     total_updated = 0
     t0 = time.monotonic()
@@ -592,10 +684,15 @@ def main() -> None:
         done = 0
         for fut in as_completed(futures):
             done += 1
-            symbol, entry, err = fut.result()
+            symbol, entry, levels, err = fut.result()
             if entry:
                 ok += 1
                 all_ok[symbol] = entry
+                if args.levels_output:
+                    if levels is not None:
+                        all_levels[symbol] = levels
+                    else:
+                        levels_failed += 1
                 if db_writes:
                     a, u = queue_range(pending, symbol, entry)
                     total_added += a
@@ -631,11 +728,18 @@ def main() -> None:
         store_52w_ranges(merged)
         print(f"Redis cache updated ({len(merged)} symbols).")
 
-    if compute_only:
+    if args.output_json:
         as_of = _date_range(args.to_date)[1]
         payload = build_ranges_payload(as_of, all_ok)
         written = write_ranges_json(args.output_json, payload)
         print(f"Wrote {payload['count']} ranges ({as_of}) to {written}")
+
+    if args.levels_output:
+        written = write_levels_jsonl(args.levels_output, all_levels)
+        print(
+            f"Wrote {len(all_levels)} LevelBooks to {written} "
+            f"({levels_failed} level-compute failures)"
+        )
 
     if args.dry_run and all_ok:
         sym, entry = next(iter(all_ok.items()))
@@ -650,6 +754,8 @@ def main() -> None:
                 "failed": failed,
                 "skipped": skipped,
                 "total": len(symbols),
+                "levels_ok": len(all_levels) if args.levels_output else None,
+                "levels_failed": levels_failed if args.levels_output else None,
             },
         )
 

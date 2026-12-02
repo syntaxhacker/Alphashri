@@ -22,14 +22,15 @@ router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
 
 @router.get(
     "/{symbol}",
-    summary="Fused LevelBook S/R + trendline for a symbol",
+    summary="Fused LevelBook levels for a symbol",
     description=(
-        "Additive read of the LevelBook for a symbol: returns the fused "
-        "support/resistance zones and confirmed trendline segments plus the "
-        "current spot. The endpoint only wraps the existing "
-        "``market_levels.build_level_book`` service and never mutates or "
-        "replaces the 52W screener columns, the original chart S/R, or any "
-        "other consumer output."
+        "Additive read of the LevelBook for a symbol: fused S/R zones, "
+        "pivots, 52W high/low, previous-session levels, VWAP and trendlines "
+        "plus the current spot. By default the daily precomputed book is "
+        "served; ``source=live`` forces a candle fetch and detector run, and "
+        "``source=snapshot`` returns 404 when no stored book exists. The "
+        "endpoint never mutates or replaces the 52W screener columns, the "
+        "original chart S/R, or any other consumer output."
     ),
 )
 def levels_for_symbol(
@@ -43,8 +44,13 @@ def levels_for_symbol(
         ge=1,
         description="Limit the candle window passed to the detectors.",
     ),
+    source: str = Query(
+        default="auto",
+        pattern="^(auto|snapshot|live)$",
+        description="auto uses the daily precomputed book and falls back live; live forces a fetch.",
+    ),
 ):
-    """Return the additive LevelBook S/R + trendline snapshot for ``symbol``."""
+    """Return the additive LevelBook snapshot for ``symbol``."""
     symbol = (symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=400, detail="symbol required")
@@ -55,12 +61,15 @@ def levels_for_symbol(
         symbol=symbol,
         timeframe=timeframe,
         lookback_bars=lookback_bars,
+        source=source,
     )
     if payload is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"no candle data for '{symbol}' at timeframe '{timeframe}'",
+        detail = (
+            f"no stored LevelBook for '{symbol}' at timeframe '{timeframe}'"
+            if source == "snapshot"
+            else f"no candle data for '{symbol}' at timeframe '{timeframe}'"
         )
+        raise HTTPException(status_code=404, detail=detail)
     return _sanitize_for_json(payload)
 
 
