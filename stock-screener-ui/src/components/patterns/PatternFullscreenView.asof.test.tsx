@@ -12,6 +12,7 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
 vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
   fetchWeek52Range: vi.fn(async () => null),
 }));
 

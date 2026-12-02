@@ -7,12 +7,21 @@ import type {
   Trendline,
 } from "@/types/chartPatterns";
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
-import { NEGATIVE, POSITIVE, WARNING } from "@/ui/palette";
+import {
+  NEGATIVE,
+  PIVOT_OR_HIGH,
+  PIVOT_OR_LOW,
+  POSITIVE,
+  WARNING,
+} from "@/ui/palette";
+import type { LevelBookPayload } from "@/types/levels";
 import { withAlpha } from "@/utils/color";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { createAxisIndex } from "./axisIndex";
 import {
   CROSSES_LEGEND_NAME,
+  SR_ZONE_COLORS,
+  SR_ZONE_LEGEND_NAMES,
   alignIndicatorCrosses,
   alignIndicatorSeries,
   alignSRZones,
@@ -119,6 +128,8 @@ export interface BuildPatternTVDataInput {
   srZones?: SRZone[];
   /** Synced 52W high/low reference lines (orange, optional). */
   week52?: { high?: number | null; low?: number | null } | null;
+  /** Precomputed LevelBook; the authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   /** Chart timeframe used to reject an indicator bundle built for another TF. */
   timeframe?: string;
   /**
@@ -190,6 +201,7 @@ export function buildPatternTVData({
   indicators,
   srZones,
   week52,
+  levelBook,
   timeframe,
   timeZone,
 }: BuildPatternTVDataInput): BuildPatternTVDataResult {
@@ -239,28 +251,51 @@ export function buildPatternTVData({
   }));
 
   const levels: TVLevel[] = [];
-  // 52W highs/lows come from the synced range table, so they are reference
-  // lines rather than pattern geometry. Orange keeps them distinct from the
-  // pattern trendlines and the S/R bands.
-  const week52High = Number(week52?.high);
-  const week52Low = Number(week52?.low);
-  if (Number.isFinite(week52High) && week52High > 0) {
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+  const addLevel = (
+    price: unknown,
+    color: string,
+    title: string,
+    lineStyle: "solid" | "dashed" = "dashed",
+  ) => {
+    const value = Number(price);
+    if (!Number.isFinite(value) || value <= 0) return;
     levels.push({
-      price: week52High,
-      color: WARNING,
-      title: "52W High",
-      lineStyle: "dashed",
+      price: round2(value),
+      color,
+      title,
+      lineStyle,
       width: 1,
     });
-  }
-  if (Number.isFinite(week52Low) && week52Low > 0) {
-    levels.push({
-      price: week52Low,
-      color: WARNING,
-      title: "52W Low",
-      lineStyle: "dashed",
-      width: 1,
-    });
+  };
+
+  // The precomputed LevelBook is the single source for reference levels.
+  // Chart-pattern indicators/trendlines stay separate; every S/R, 52W,
+  // session, pivot and VWAP line comes from this one payload.
+  const levelBookLevels = levelBook?.levels ?? [];
+  if (levelBookLevels.length > 0) {
+    for (const level of levelBookLevels) {
+      if (level.geometry !== "horizontal") continue;
+      const role = String(level.evidence?.role ?? "");
+      if (level.source === "week52") {
+        addLevel(
+          level.price,
+          WARNING,
+          role === "52w_low" ? "52W Low" : "52W High",
+        );
+      } else if (level.source === "session") {
+        if (role !== "PDH" && role !== "PDL") continue;
+        addLevel(
+          level.price,
+          role === "PDH" ? PIVOT_OR_HIGH : PIVOT_OR_LOW,
+          role,
+        );
+      }
+    }
+  } else {
+    // Compatibility path for callers that only have the small 52W read.
+    addLevel(week52?.high, WARNING, "52W High");
+    addLevel(week52?.low, WARNING, "52W Low");
   }
 
   const selectedId = hit?.pattern_id;
@@ -390,22 +425,52 @@ export function buildPatternTVData({
     };
   });
 
-  const zones: TVRect[] = selectDisplaySRZones(
-    alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
-      kind: zone.kind,
-      top: zone.top,
-      bottom: zone.bottom,
-      start: zone.start,
-      end: zone.end,
-      touches: zone.touches,
-      score: zone.score,
-      ...(zone.bars_since_touch !== undefined
-        ? { bars_since_touch: zone.bars_since_touch }
+  const lastEpoch = sortedEpochs[sortedEpochs.length - 1] ?? 0;
+  const levelBookZones: TVRect[] = [];
+  for (const level of levelBookLevels) {
+    if (level.source !== "price_action" || level.geometry !== "zone") continue;
+    const top = Number(level.top);
+    const bottom = Number(level.bottom);
+    if (!Number.isFinite(top) || !Number.isFinite(bottom) || top <= bottom) continue;
+    const kind = (
+      level.kind === "support" || level.kind === "resistance" ? level.kind : "sr"
+    ) as SRZone["kind"];
+    const start = level.start_as_of ? toTVTime(level.start_as_of) : 0;
+    if (!Number.isFinite(start) || !lastEpoch) continue;
+    const touches = Math.max(0, Math.round(Number(level.touches ?? 0)));
+    levelBookZones.push({
+      kind,
+      top: round2(top),
+      bottom: round2(bottom),
+      start,
+      end: lastEpoch,
+      touches,
+      score: Math.round(Number(level.strength ?? 1) * 100),
+      ...(typeof level.evidence?.bars_since_touch === "number"
+        ? { bars_since_touch: level.evidence.bars_since_touch }
         : {}),
-      color: zone.color,
-      legendName: zone.legendName,
-    })),
-    sortedEpochs[sortedEpochs.length - 1]!,
+      color: SR_ZONE_COLORS[kind],
+      legendName: SR_ZONE_LEGEND_NAMES[kind],
+    });
+  }
+  const zones: TVRect[] = selectDisplaySRZones(
+    levelBookZones.length > 0
+      ? levelBookZones
+      : alignSRZones(srZones, sortedEpochs, timeZone).map((zone) => ({
+          kind: zone.kind,
+          top: zone.top,
+          bottom: zone.bottom,
+          start: zone.start,
+          end: zone.end,
+          touches: zone.touches,
+          score: zone.score,
+          ...(zone.bars_since_touch !== undefined
+            ? { bars_since_touch: zone.bars_since_touch }
+            : {}),
+          color: zone.color,
+          legendName: zone.legendName,
+        })),
+    lastEpoch,
   );
 
   return { candles: tvCandles, volume, levels, lines, indicatorLines, markers, zones };

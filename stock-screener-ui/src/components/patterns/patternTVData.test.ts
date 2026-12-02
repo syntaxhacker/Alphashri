@@ -101,6 +101,62 @@ describe("buildPatternTVData", () => {
     ]);
   });
 
+  it("uses the LevelBook as the single source for 52W and PDH/PDL lines", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["week52", "session", "pivot", "price_action"],
+        levels: [
+          {
+            id: "w52h", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "week52", geometry: "horizontal",
+            price: 120, evidence: { role: "52w_high" },
+          },
+          {
+            id: "w52l", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "week52", geometry: "horizontal",
+            price: 80, evidence: { role: "52w_low" },
+          },
+          {
+            id: "pdh", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "session", geometry: "horizontal",
+            price: 118, evidence: { role: "PDH" },
+          },
+          {
+            id: "pdl", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "session", geometry: "horizontal",
+            price: 88, evidence: { role: "PDL" },
+          },
+          {
+            id: "pp", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "pivot", source: "pivot", geometry: "horizontal",
+            price: 103, evidence: { pivot_key: "pp" },
+          },
+          {
+            id: "sr", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "resistance", source: "price_action", geometry: "zone",
+            top: 106, bottom: 104, start_as_of: "2026-04-01",
+            strength: 0.8, touches: 3, evidence: {},
+          },
+        ],
+      },
+    });
+    expect(out.levels.map((level) => level.title)).toEqual([
+      "52W High",
+      "52W Low",
+      "PDH",
+      "PDL",
+    ]);
+    expect(out.zones).toHaveLength(1);
+    expect(out.zones[0]).toMatchObject({ top: 106, bottom: 104, kind: "resistance" });
+  });
+
   it("omits 52W lines when the synced range has no usable price", () => {
     const out = buildPatternTVData({
       candles: CANDLES,

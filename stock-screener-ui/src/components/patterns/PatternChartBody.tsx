@@ -17,6 +17,7 @@ import type {
   PatternOverlay,
   SRZone,
 } from "@/types/chartPatterns";
+import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
@@ -175,6 +176,8 @@ export interface PatternChartBodyProps {
   srZones?: SRZone[];
   /** Synced 52W high/low; drawn as orange reference lines when available. */
   week52?: { high?: number | null; low?: number | null } | null;
+  /** Precomputed LevelBook; authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   asOf?: string | null;
   loading?: boolean;
   /** Chart endpoint failure code, shown under the empty state. */
@@ -490,6 +493,7 @@ function FullscreenTV(props: {
   indicators?: ChartIndicators | null;
   srZones?: SRZone[];
   week52?: { high?: number | null; low?: number | null } | null;
+  levelBook?: LevelBookPayload | null;
 }) {
   // Built exactly once per (candles, hit, overlays, indicators) change; the
   // legend and the chart receive the same object so timezone/session parsing
@@ -503,6 +507,7 @@ function FullscreenTV(props: {
       indicators: props.indicators,
       srZones: props.srZones,
       week52: props.week52,
+      levelBook: props.levelBook,
       timeframe: props.timeframe ?? undefined,
       timeZone: props.timeZone,
     }),
@@ -841,6 +846,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             indicators={props.indicators}
             srZones={props.srZones}
             week52={props.week52}
+            levelBook={props.levelBook}
           />
         </Box>
 

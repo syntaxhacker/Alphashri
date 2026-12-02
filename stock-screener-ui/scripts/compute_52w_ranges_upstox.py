@@ -370,21 +370,28 @@ def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None
     return range_from_frame(df) if df is not None else None
 
 
-def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
+def levels_from_frame(
+    symbol: str, df, entry: dict, as_of_text: str | None = None
+) -> dict | None:
     """Build the LevelBook from the same bars the 52W range just used.
 
     No second fetch and no second 52W/S-R formula: the detectors wrap the
     existing chart functions, and ``week52`` consumes the range entry above.
+
+    ``as_of_text`` is the asset publication date. All books in one run must
+    share it or the release manifest cannot import them. When omitted, the
+    frame's last session is used (direct callers/tests).
     """
     try:
         from market_levels import build_level_book
         from market_levels.projection import project_book
 
         last = df.iloc[-1]
-        as_of = pd.Timestamp(df.index[-1])
-        if as_of.tzinfo is None:
-            as_of = as_of.tz_localize("UTC")
-        as_of_text = as_of.tz_convert(config.IST).date().isoformat()
+        last_as_of = pd.Timestamp(df.index[-1])
+        if last_as_of.tzinfo is None:
+            last_as_of = last_as_of.tz_localize("UTC")
+        last_as_of_text = last_as_of.tz_convert(config.IST).date().isoformat()
+        book_as_of = as_of_text or last_as_of_text
         spot = float(df["close"].iloc[-1])
         pivot_hlc = {
             "high": float(last["high"]),
@@ -392,14 +399,14 @@ def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
             "close": float(last["close"]),
         }
         ctx = {
-            "session_hlc": {**pivot_hlc, "as_of": as_of_text},
+            "session_hlc": {**pivot_hlc, "as_of": last_as_of_text},
             "vwap_config": {"basis": "daily", "window": 20},
             "week52": entry,
         }
         book = build_level_book(
             symbol=symbol,
             timeframe="1D",
-            as_of=as_of_text,
+            as_of=book_as_of,
             candles=df,
             pivot_hlc=pivot_hlc,
             spot=spot,
@@ -407,7 +414,7 @@ def levels_from_frame(symbol: str, df, entry: dict) -> dict | None:
         )
         return {
             "symbol": symbol,
-            "as_of": as_of_text,
+            "as_of": book_as_of,
             "payload": project_book(book, candle_count=len(df)),
         }
     except Exception as exc:
@@ -696,6 +703,10 @@ def main() -> None:
             sys.exit(1)
         start_job(len(symbols), skip_existing=args.skip_existing, skip_updated_today=args.skip_updated_today)
 
+    # Every LevelBook in this run carries the publication date, not each
+    # symbol's last bar: the release manifest and importer require one as_of.
+    run_as_of = _date_range(args.to_date)[1]
+
     rate_lock = Lock()
     last_call = [0.0]
 
@@ -720,7 +731,7 @@ def main() -> None:
             entry = range_from_frame(frame)
             if entry is None:
                 return symbol, None, None, "no_data"
-            levels = levels_from_frame(symbol, frame, entry)
+            levels = levels_from_frame(symbol, frame, entry, run_as_of)
             return symbol, entry, levels, None
         except Exception as exc:
             return symbol, None, None, str(exc)

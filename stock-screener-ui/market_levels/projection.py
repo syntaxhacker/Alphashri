@@ -12,6 +12,19 @@ from typing import Any
 from .models import Level, LevelBook, stable_level_key
 
 
+def _rounded_price(value: Any) -> Any:
+    """Trim display prices to paise; keep None/non-finite values untouched."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return value
+    if number != number or number in (float("inf"), float("-inf")):
+        return value
+    return round(number, 2)
+
+
 def serialize_level(level: Level) -> dict[str, Any]:
     """Project one frozen ``Level`` onto a flat, JSON-safe dict."""
     return {
@@ -33,13 +46,13 @@ def serialize_level(level: Level) -> dict[str, Any]:
             "last_as_of": level.evidence.get("last_touch_as_of")
             or level.evidence.get("end_date"),
             "bars_since": level.evidence.get("bars_since_touch"),
-            "last_price": level.evidence.get("last_touch_price"),
+            "last_price": _rounded_price(level.evidence.get("last_touch_price")),
         },
-        "price": level.price,
-        "bottom": level.bottom,
-        "top": level.top,
-        "start_price": level.start_price,
-        "end_price": level.end_price,
+        "price": _rounded_price(level.price),
+        "bottom": _rounded_price(level.bottom),
+        "top": _rounded_price(level.top),
+        "start_price": _rounded_price(level.start_price),
+        "end_price": _rounded_price(level.end_price),
         "start_as_of": level.start_as_of,
         "end_as_of": level.end_as_of,
         "evidence": dict(level.evidence),
@@ -59,7 +72,7 @@ def project_book(book: LevelBook, *, candle_count: int) -> dict[str, Any]:
         "symbol": book.symbol,
         "timeframe": book.timeframe,
         "as_of": book.as_of,
-        "spot": book.spot,
+        "spot": _rounded_price(book.spot),
         "candle_count": candle_count,
         "sources": sources,
         "levels": [serialize_level(level) for level in book.levels],
