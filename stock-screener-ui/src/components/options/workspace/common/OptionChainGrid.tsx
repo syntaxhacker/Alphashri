@@ -79,9 +79,10 @@ function quoteAriaLabel(strikeText: string, side: ChainSide, fieldLabel: string,
 }
 
 /**
- * One-quarter of the table is reserved for the strike column so "24,150 ATM"
- * fits in full; the ten quote columns share the rest at ~47px each, enough for
- * "12,000" at the 12px monospace floor. Percentages keep it width-independent.
+ * 14% of the table is reserved for the strike column so "24,150 ATM" fits in
+ * full; the ten quote columns share the rest at 8.6% each. Percentages keep it
+ * width-independent. Every header and body cell uses the same 4px padding on
+ * the 8pt rhythm, so numeric-right / text-centre columns line up exactly.
  */
 const STRIKE_COL = "14%";
 const QUOTE_COL = "8.6%";
@@ -153,7 +154,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
   }
 
   const atmBadge = () => (
-    <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-0.5 whitespace-nowrap text-ui-micro">
+    <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-1 whitespace-nowrap text-ui-micro">
       {" ATM"}
     </Text>
   );
@@ -172,9 +173,9 @@ export function OptionChainGrid(props: OptionChainGridProps) {
       <span id="option-chain-grid-summary" class="sr-only" data-testid="option-chain-grid-summary">
         {summary()}
       </span>
-      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={4} clip>
+      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={8}>
         <WorkspaceKicker>Chain</WorkspaceKicker>
-        <Text component="span" size="xs" c={OPTIONS_MUTED} className={NUM} truncate>
+        <Text component="span" size="xs" c={OPTIONS_MUTED} className={NUM}>
           {props.spot.toLocaleString("en-IN")}
         </Text>
         <Button
@@ -215,30 +216,30 @@ export function OptionChainGrid(props: OptionChainGridProps) {
           </colgroup>
           <thead>
             <tr>
-              <th colSpan={5} class="px-1 text-center" style={{ color: OPTIONS_CALL }}>
+              <th colSpan={5} class="px-1 py-1 text-center" style={{ color: OPTIONS_CALL }}>
                 CE
               </th>
-              <th class="px-1 text-center" style={{ color: OPTIONS_MUTED }}>
+              <th class="px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
                 Strike
               </th>
-              <th colSpan={5} class="px-1 text-center" style={{ color: OPTIONS_PUT }}>
+              <th colSpan={5} class="px-1 py-1 text-center" style={{ color: OPTIONS_PUT }}>
                 PE
               </th>
             </tr>
             <tr>
               <For each={QUOTE_FIELDS}>
                 {(field) => (
-                  <th class={`min-w-0 whitespace-nowrap px-0.5 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
                     {field.label}
                   </th>
                 )}
               </For>
-              <th class="whitespace-nowrap px-0.5 text-center" style={{ color: OPTIONS_MUTED }}>
+              <th class="whitespace-nowrap px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
                 ₹
               </th>
               <For each={QUOTE_FIELDS}>
                 {(field) => (
-                  <th class={`min-w-0 whitespace-nowrap px-0.5 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
                     {field.label}
                   </th>
                 )}
@@ -251,7 +252,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                 <tr data-testid={`chain-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
                   <For each={QUOTE_FIELDS}>
                     {(field) => (
-                      <td class="min-w-0 px-0.5 py-0.5 text-right">
+                      <td class="min-w-0 px-1 py-1 text-right">
                         <button
                           type="button"
                           data-testid={`chain-${row.strike}-CE-${field.key}`}
@@ -265,7 +266,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                       </td>
                     )}
                   </For>
-                  <td class="min-w-0 px-0.5 py-0.5 text-center">
+                  <td class="min-w-0 px-1 py-1 text-center">
                     <button
                       type="button"
                       data-testid={`chain-strike-${row.strike}`}
@@ -279,7 +280,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                   </td>
                   <For each={QUOTE_FIELDS}>
                     {(field) => (
-                      <td class="min-w-0 px-0.5 py-0.5 text-right">
+                      <td class="min-w-0 px-1 py-1 text-right">
                         <button
                           type="button"
                           data-testid={`chain-${row.strike}-PE-${field.key}`}
@@ -306,7 +307,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
         aria-label={`${side()} ladder by strike`}
         className="flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-auto md:hidden"
       >
-        <ToolbarRow data-testid="chain-side-toggle" className="shrink-0 px-2" gap={4} clip>
+        <ToolbarRow data-testid="chain-side-toggle" className="shrink-0 px-2" gap={8}>
           <For each={["CE", "PE"] as const}>
             {(option) => (
               <Button
@@ -340,12 +341,12 @@ export function OptionChainGrid(props: OptionChainGridProps) {
           </colgroup>
           <thead>
             <tr>
-              <th class="whitespace-nowrap px-0.5 text-center" style={{ color: OPTIONS_MUTED }}>
+              <th class="whitespace-nowrap px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
                 Strike
               </th>
               <For each={QUOTE_FIELDS}>
                 {(field) => (
-                  <th class={`min-w-0 whitespace-nowrap px-0.5 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
                     {field.label}
                   </th>
                 )}
@@ -356,7 +357,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
             <For each={visible()}>
               {(row) => (
                 <tr data-testid={`chain-narrow-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
-                  <td class="min-w-0 px-0.5 py-0.5 text-center">
+                  <td class="min-w-0 px-1 py-1 text-center">
                     <button
                       type="button"
                       data-testid={`chain-narrow-strike-${row.strike}`}
@@ -370,7 +371,7 @@ export function OptionChainGrid(props: OptionChainGridProps) {
                   </td>
                   <For each={QUOTE_FIELDS}>
                     {(field) => (
-                      <td class="min-w-0 px-0.5 py-0.5 text-right">
+                      <td class="min-w-0 px-1 py-1 text-right">
                         <button
                           type="button"
                           data-testid={`chain-narrow-${row.strike}-${field.key}`}

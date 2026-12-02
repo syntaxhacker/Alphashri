@@ -61,7 +61,7 @@ export function ReplayWorkspace(props: ReplayWorkspaceProps) {
             component="span"
             size="xs"
             c={OPTIONS_MUTED}
-            className="truncate font-mono tabular-nums"
+            className="whitespace-nowrap font-mono tabular-nums"
             data-testid="replay-workspace-expiry"
           >
             {expiry()}

@@ -27,7 +27,7 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
       <Box
         data-testid={`${testId()}-header`}
         bg={OPTIONS_RAISED}
-        className="flex min-w-0 shrink-0 items-center justify-between gap-2 px-2 py-1"
+        className="flex min-h-[30px] min-w-0 shrink-0 items-center justify-between gap-2 px-2 py-1"
       >
         <Box className="flex min-w-0 items-baseline gap-2">
           <WorkspaceKicker>{props.title}</WorkspaceKicker>

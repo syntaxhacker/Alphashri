@@ -378,12 +378,10 @@ function Toggle(props: { active: boolean; label: string; testId: string; onClick
       aria-pressed={props.active}
       data-testid={props.testId}
       onClick={props.onClick}
-      class="rounded-sm px-2 py-0.5 font-mono uppercase"
+      class="rounded-sm px-2 py-1 font-mono uppercase"
       style={{
-        // The accent ink over its own 16% tint measures only 4.23:1 — below
-        // AA. Keep the accent fill/rail as the active affordance but pair it
-        // with the off-white text ink (11.6:1), the palette's low-alpha-tint
-        // rule. The accent-as-text was a real axe color-contrast violation.
+        // The active fill is the amber accent at 16 percent. Pair it with the
+        // off-white text ink so the label stays legible on the tinted surface.
         color: props.active ? OPTIONS_TEXT : OPTIONS_MUTED,
         "background-color": props.active ? alpha(OPTIONS_ACCENT, 0.16) : "transparent",
         "border-bottom": `2px solid ${props.active ? OPTIONS_ACCENT : "transparent"}`,
@@ -474,7 +472,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
     >
       <Flex
         data-testid="payoff-tabs"
-        className="shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
+        className="min-h-[30px] shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1"
         style={{ "border-color": OPTIONS_BORDER }}
       >
         <Toggle
@@ -506,7 +504,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
         </Text>
       </Flex>
 
-      <ToolbarRow className="shrink-0 flex-wrap gap-2 px-2 py-1" gap={8} wrap>
+      <ToolbarRow className="min-h-[30px] shrink-0 flex-wrap gap-2 px-2 py-1" gap={8} wrap>
         <Box className="flex min-w-0 items-center gap-1">
           <Text component="span" size="xs" c={OPTIONS_MUTED}>
             DTE (d)
@@ -608,7 +606,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
               aria-label="P&L heatmap by strike and expiry"
               className="flex h-full min-h-0 w-full min-w-0 flex-col"
             >
-              <Flex className="shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-1 py-0.5" style={{ "border-color": OPTIONS_BORDER }}>
+              <Flex className="shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1" style={{ "border-color": OPTIONS_BORDER }}>
                 <Text size="xs" c={OPTIONS_LOSS} className="font-mono">LOSS −</Text>
                 <Text size="xs" c={OPTIONS_MUTED} className="font-mono">FLAT 0</Text>
                 <Text size="xs" c={OPTIONS_PROFIT} className="font-mono">PROFIT +</Text>
@@ -638,13 +636,13 @@ export function PayoffPanel(props: PayoffPanelProps) {
               <table class="w-full border-collapse text-xs">
                 <thead>
                   <tr>
-                    <th class="border-b px-1 py-0.5 text-left font-mono" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}>
+                    <th class="border-b px-2 py-1 text-left font-mono" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}>
                       Strike
                     </th>
                     <For each={model().matrix.expiries}>
                       {(expiry) => (
                         <th
-                          class="border-b px-1 py-0.5 text-right font-mono"
+                          class="border-b px-2 py-1 text-right font-mono"
                           style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}
                         >
                           {expiryLabel(expiry, props.asOf)}
@@ -657,7 +655,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
                   <For each={[...model().matrix.strikes].sort((a, b) => b - a)}>
                     {(strike) => (
                       <tr>
-                        <td class="border-b px-1 py-0.5 text-left font-mono tabular-nums" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_TEXT }}>
+                        <td class="border-b px-2 py-1 text-left font-mono tabular-nums" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_TEXT }}>
                           {rupees(strike)}
                         </td>
                         <For each={model().matrix.expiries}>
@@ -671,7 +669,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
                             };
                             return (
                               <td
-                                class="border-b px-1 py-0.5 text-right font-mono tabular-nums"
+                                class="border-b px-2 py-1 text-right font-mono tabular-nums"
                                 style={{
                                   "border-color": OPTIONS_BORDER,
                                   color:
@@ -697,7 +695,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
               <Text
                 size="xs"
                 c={OPTIONS_MUTED}
-                className="shrink-0 px-1 py-0.5 font-mono sm:hidden"
+                className="shrink-0 px-2 py-1 font-mono sm:hidden"
                 data-testid="payoff-scroll-hint"
               >
                 Scroll for all strike rows

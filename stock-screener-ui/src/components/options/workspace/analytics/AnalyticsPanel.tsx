@@ -128,7 +128,7 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
             aria-label="Options analytics"
             data-testid="analytics-workspace-tablist"
             onKeyDown={onKeyDown}
-            className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b"
+            className="flex min-h-[30px] min-w-0 shrink-0 gap-2 overflow-x-auto border-b"
             style={{ "border-color": OPTIONS_BORDER }}
           >
             <ForTabs active={active()} select={select} />

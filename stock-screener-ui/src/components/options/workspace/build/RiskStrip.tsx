@@ -168,7 +168,7 @@ export function RiskStrip(props: RiskStripProps) {
         <RiskCell label="ν ₹/pt" value={greek(greeks().vega, 2)} testId="risk-vega" />
       </Flex>
       <Show when={model().missingEntryPrice}>
-        <Text size="xs" c={OPTIONS_WARN} className="px-2 pb-1 font-mono" data-testid="risk-entry-warning">
+        <Text size="xs" c={OPTIONS_WARN} className="px-2 py-1 font-mono" data-testid="risk-entry-warning">
           entry price missing — bounds and breakevens are indicative
         </Text>
       </Show>
@@ -176,7 +176,7 @@ export function RiskStrip(props: RiskStripProps) {
         id="risk-disclosure"
         size="xs"
         c={OPTIONS_MUTED}
-        className="border-t px-2 py-0.5 font-mono"
+        className="border-t px-2 py-1 font-mono"
         style={{ "border-color": OPTIONS_BORDER }}
         data-testid="risk-disclosure"
       >
