@@ -392,9 +392,9 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode-go/hy4` ("Hy4" under **OpenCode Go**) — user instruction, 2026-12-01 |
-| Never use | `opencode/*` (including Nemotron/DeepSeek free), `commandcode/*`, `opencode-go/hy4-flash-free`, or any other provider/model |
-| If Hy4 is unavailable (overload/quota) | stop and report; do not substitute another model |
+| **Default and only model for all subagent work** | `opencode-go/deepseek-v4.1-flash` ("DeepSeek V4.1 Flash", the current session model) — user instruction, 2026-12-02 |
+| Never use | `opencode/*`, `commandcode/*`, or any other provider/model without explicit user approval |
+| If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
 
 - The user's standing instruction is **one model for every agent** — do not mix models
