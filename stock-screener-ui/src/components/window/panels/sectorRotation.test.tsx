@@ -32,6 +32,33 @@ vi.mock("./paperPositions", () => ({ PAPER_POSITIONS_PANEL: ctl.sibling("paper.p
 vi.mock("./sectorHeatmap", () => ({ SECTOR_HEATMAP_PANEL: ctl.sibling("sector.heatmap") }));
 vi.mock("./patternResults", () => ({ PATTERN_RESULTS_PANEL: ctl.sibling("patterns.results") }));
 
+/**
+ * happy-dom cannot paint an ECharts canvas, so the panel test captures the
+ * option and event map the chart receives. That keeps the click-to-dock path
+ * (the panel's only interactive contract) under test without a browser.
+ */
+const chartCtl = vi.hoisted(() => ({
+  option: undefined as any,
+  onEvents: undefined as Record<string, (params: any) => void> | undefined,
+}));
+
+vi.mock("@/components/common/EChart", () => ({
+  EChart: (props: {
+    option: unknown;
+    onEvents?: Record<string, (params: any) => void>;
+    class?: string;
+    "data-testid"?: string;
+  }) => {
+    chartCtl.option = props.option;
+    chartCtl.onEvents = props.onEvents;
+    const element = document.createElement("div");
+    element.setAttribute("data-testid", props["data-testid"] ?? "");
+    element.className = props.class ?? "";
+    element.style.height = "100%";
+    return element;
+  },
+}));
+
 vi.mock("@/api/rotation", () => ({
   fetchRotationOverview: (...args: unknown[]) => ctl.fetchRotationOverview(...args),
 }));
@@ -101,10 +128,9 @@ const RESPONSE = {
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
 
-// A row name appears in the plot label, the compact summary and the legend.
-// The label and dot test ids pin each assertion to the intended surface.
-const IT_LABEL = "rotation-rrg-label-sector-it";
-const IT_DOT = "rotation-rrg-dot-sector-it";
+// A row name appears in the compact summary and the legend; the legend row
+// carries the id, which is also what the ECharts click handler must select.
+const IT_LABEL = "rrg-legend-sector-it";
 
 function MountSpec() {
   const spec = getPanelSpec("sector.rotation");
@@ -191,10 +217,11 @@ describe("sector.rotation window panel", () => {
       expect(screen.getByTestId(IT_LABEL)).toHaveTextContent("Information Technology"),
     );
     expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument();
-    expect(screen.getByTestId(IT_DOT)).toHaveAttribute(
-      "aria-label",
-      expect.stringContaining("Information Technology"),
+    const datum = chartCtl.option.series[0].data.find(
+      (item: { id: string }) => item.id === "sector-it",
     );
+    expect(datum.name).toBe("Information Technology");
+    expect(datum.label.formatter).toBe("Information Technology");
     expect(WINDOW_PANEL_TYPES.has("sector.rotation")).toBe(true);
   });
 
@@ -278,9 +305,9 @@ describe("sector.rotation window panel", () => {
     expect(chart.className).toContain("flex-1");
     expect(chart.className).toContain("min-h-0");
     expect(chart.className).not.toMatch(/h-\[\d+px\]/);
-    expect(chart.style.height).toBe("");
+    expect(chart.style.height).not.toMatch(/px$/);
 
-    const wrapper = chart.parentElement!.parentElement!;
+    const wrapper = chart.parentElement!;
     expect(wrapper.className).toContain("flex-1");
     expect(wrapper.className).toContain("min-h-0");
   });
@@ -291,9 +318,11 @@ describe("sector.rotation window panel", () => {
       expect(screen.getByTestId(IT_LABEL)).toHaveTextContent("Information Technology"),
     );
 
-    const dot = screen.getByTestId(IT_DOT);
-    expect(dot).toHaveAttribute("aria-label", expect.stringContaining("Information Technology"));
-    fireEvent.click(dot);
+    const datum = chartCtl.option.series[0].data.find(
+      (item: { id: string }) => item.id === "sector-it",
+    );
+    expect(datum.name).toBe("Information Technology");
+    chartCtl.onEvents?.click({ data: datum });
 
     expect(ctl.dockOpen).toHaveBeenCalledWith("TCS", "chart", "india");
   });

@@ -192,11 +192,12 @@ export function buildStockTreemapOption(
         ];
         // Parent (sector) nodes don't carry per-stock metrics; show stock count only.
         if (d.sectorParent) {
-          lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${d.stockCount} stocks</div>`);
+          lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${Number(d.stockCount ?? 0)} stocks</div>`);
           return lines.join("\n");
         }
         lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${d.nameFull}</div>`);
-        `<div style="margin-top:8px">`,
+        lines.push(`<div style="margin-top:8px">`);
+        lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
         if (sizeByMetric) {
           lines.push(
             `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
