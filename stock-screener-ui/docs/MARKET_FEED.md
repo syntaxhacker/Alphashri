@@ -92,6 +92,34 @@ Live mode compares:
 3. LevelBook — same production `build_level_book` + projection;
 4. pattern hits — id/status/direction/confidence/geometry fields.
 
+### Live result (2026-12-02)
+
+5 symbols (`RELIANCE`, `TCS`, `HDFCBANK`, `INFY`, `SBIN`) × 6 timeframes
+(`15m`, `1h`, `4h`, `1D`, `1W`, `1M`) plus the chart's `1m` frame:
+
+- **31/31 checks exact** — candles, LevelBook and pattern hits all equal.
+- Row counts: `15m` 100, `1h` 28, `4h` 12, `1D` 247, `1W` 53, `1M` 13.
+- Chart check: 1,500 one-minute bars, payload equal.
+- No failures, no tolerance used.
+
+Raw report: `docs/evidence/market-feed-parity-2026-12-02.json`.
+
+Batch run, same day (500 symbols requested, compute-only):
+
+- **499 ok, 1 no-data skip, 0 failures**, 499 LevelBooks, 0 level-compute failures.
+- 52W ranges: **499/499 identical** between the raw-frame and gateway paths.
+- LevelBooks: **499/499 identical** after the IST-session fix below.
+- Runtime on this box: 38.0s (feed) vs 26.6s (raw frame). Both paths make the
+  same one request per symbol; wall time is API-latency-bound and varied by
+  run. The adapter itself adds ~0.08ms/symbol.
+
+The parity run caught a real date bug: daily bars are stamped 18:30 UTC (next
+IST session), so segment dates built from a UTC frame were one day early.
+`build_level_book` now defaults detector dates to the market session
+(`Asia/Kolkata` for India); the 499/499 match above is after that fix.
+
+Raw report: `docs/evidence/market-feed-batch-parity-2026-12-02.json`.
+
 Policy:
 
 - Same upstream (`upstox` → `upstox`): **exact**, tolerance `1e-12` only for
