@@ -2,7 +2,7 @@
   "feature": "upstox-analytics-token",
   "route": "/settings",
   "routeLabel": "Settings page for configured / missing / checking; alert-token-notice is a Storybook story (design-system-components-feedback-alert--with-action) opened at iframe.html?id=<id>&viewMode=story, not an app route.",
-  "head": "41d3735c4dfb5e6542720b097f7180392d77eab0",
+  "head": "87addddbe0714b47d411d1fdc37ea8d40f0d2f6c",
   "viewports": [
     1600,
     390

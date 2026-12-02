@@ -41,7 +41,7 @@ export function modeSegmentLabel(closed: boolean): string {
 }
 
 export function modeGroupAriaLabel(closed: boolean): string {
-  return `${modeSegmentLabel(closed)} or EOD, chart or depth, desk or research`;
+  return `${modeSegmentLabel(closed)} or EOD, chart or depth, desk`;
 }
 const VIEW_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "chart", label: "Chart" },
@@ -49,7 +49,6 @@ const VIEW_TOGGLE_DATA: { value: string; label: string }[] = [
 ];
 const DESK_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "desk", label: "DESK" },
-  { value: "research", label: "RESEARCH" },
 ];
 /** Top-level workspace: the chart-first monitor is the default landing view. */
 export const REPORT_VIEW_DATA: { value: string; label: string }[] = [

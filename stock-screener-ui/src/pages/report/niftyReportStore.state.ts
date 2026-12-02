@@ -82,7 +82,7 @@ export function createStoreState(options: NiftyReportStoreOptions) {
   const [view, setView] = createSignal<ChartView>("chart");
   const [reportView, setReportView] = createSignal<ReportView>("monitor");
   const [deskMode, setDeskModeValue] = createSignal<DeskMode>(
-    readStoredEnum<DeskMode>(NIFTY_DESK_MODE_KEY, ["desk", "research"], "desk"),
+    readStoredEnum<DeskMode>(NIFTY_DESK_MODE_KEY, ["desk"], "desk"),
   );
   const [sideTab, setSideTabValue] = createSignal<SideTab>(
     readStoredEnum<SideTab>(SIDE_TAB_KEY, ["chain", "heatmap"], "chain"),

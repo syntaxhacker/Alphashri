@@ -9596,7 +9596,7 @@ paths:
       - options
   /api/options/screener:
     get:
-      description: Rank OTM calls on the NSE stock F&O universe by momentum and torque.
+      description: Rank OTM calls or puts on the NSE stock F&O universe by momentum and torque.
       operationId: get_options_screener_api_options_screener_get
       parameters:
       - description: Expiry YYYY-MM-DD (nearest by default)
@@ -9609,15 +9609,25 @@ paths:
           - type: 'null'
           description: Expiry YYYY-MM-DD (nearest by default)
           title: Expiry
-      - description: cheap_momentum|max_torque|balanced|high_pop|breakout
+      - description: call|put
+        in: query
+        name: side
+        required: false
+        schema:
+          default: call
+          description: call|put
+          title: Side
+          type: string
+      - description: cheap_momentum|max_torque|balanced|high_pop|breakout|put_momentum|put_breakdown|put_value|put_high_pop
         in: query
         name: preset
         required: false
         schema:
-          default: cheap_momentum
-          description: cheap_momentum|max_torque|balanced|high_pop|breakout
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: cheap_momentum|max_torque|balanced|high_pop|breakout|put_momentum|put_breakdown|put_value|put_high_pop
           title: Preset
-          type: string
       - in: query
         name: limit
         required: false

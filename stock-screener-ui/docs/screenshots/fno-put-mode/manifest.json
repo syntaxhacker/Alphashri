@@ -1,0 +1,38 @@
+{
+  "feature": "fno-put-mode",
+  "route": "/screener/fno",
+  "head": "87addddbe0714b47d411d1fdc37ea8d40f0d2f6c",
+  "viewports": [1600, 390],
+  "sha256": {
+    "fno-calls-1600.png": "11045892b2348885b69ad65042353130daf33b32d531fa652a09a7bbe69bd2a0",
+    "fno-calls-390.png": "2eb57294f5aa1dadce9fd2b1aa05bdf2d1d4b5b99cc6cfafac666e4aa8b75e8a",
+    "fno-puts-1600.png": "f6f5d188cb9efdb3a0675b62cffaee5bd7484c0b411f849001c5212a4921bc24",
+    "fno-puts-390-metrics.png": "61e37e759c94e61eb88aa1f9d536665d46977854f139a86ee5e4e8d79664a43a",
+    "fno-puts-390.png": "f688ef5b326829801403f18858639399724f57cb02371ef61974771f0d093812"
+  },
+  "states": [
+    {
+      "id": "fno-calls-default",
+      "files": {
+        "1600": "fno-calls-1600.png",
+        "390": "fno-calls-390.png"
+      },
+      "covers": "Calls side default (Cheap Momentum preset), both viewports."
+    },
+    {
+      "id": "fno-puts-default",
+      "files": {
+        "1600": "fno-puts-1600.png",
+        "390": "fno-puts-390.png"
+      },
+      "covers": "Puts side default (Put Momentum preset) with put columns, both viewports."
+    },
+    {
+      "id": "fno-puts-metrics-mobile",
+      "files": {
+        "390": "fno-puts-390-metrics.png"
+      },
+      "covers": "Puts side scrolled to the PCR / PE OI Delta / PUT VOL% columns at 390px."
+    }
+  ]
+}
