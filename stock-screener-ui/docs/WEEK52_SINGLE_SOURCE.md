@@ -41,7 +41,10 @@ module instead; old import paths keep working by re-export.
 2. **One orchestrator.** The admin route `POST /api/admin/52w-range/run`
    (`api/admin_routes.py`) is the only batch orchestrator. The scheduled
    `compute_52w_ranges_task` was **removed** — there is no scheduler duplicate. The
-   release-sync watcher imports published assets; it does not compute ranges.
+   release-sync watcher imports published LevelBooks; it does not compute ranges.
+   The daily workflow (`refresh-levels.yml`) computes 52W as an internal
+   intermediate, bakes it into each LevelBook, and publishes no separate 52W
+   asset — `stock_level_book`'s 1D rows remain the only 52W source.
 3. **One env reader.** No `SCREENER_52W_*` / `SCREENER_TOUCH_*` / `SCREENER_RETEST_*`
    `os.environ` read outside `trading/week52/config.py`.
 4. **One cache key/TTL.** Range reads/writes use the single bulk key `52w_range:all`
