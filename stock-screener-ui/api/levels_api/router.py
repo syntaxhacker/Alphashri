@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from api.utils import _sanitize_for_json
-from .service import build_levels_payload, load_week52_range
+from .service import build_levels_payload, load_week52_bulk, load_week52_range
 
 ROUTER_PREFIX = "/api/levels"
 
@@ -21,12 +21,26 @@ router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
 
 
 @router.get(
+    "/bulk/week52",
+    summary="Synced 52-week high/low for every symbol",
+    description=(
+        "Bulk read of the populated 52W fields on the daily LevelBook rows. "
+        "``as_of`` and ``source_hash`` come from those same rows rather than a "
+        "cache payload, so the response keeps the snapshot metadata."
+    ),
+)
+def week52_bulk():
+    """Return every populated 52W LevelBook row with its snapshot metadata."""
+    return _sanitize_for_json(load_week52_bulk())
+
+
+@router.get(
     "/{symbol}/week52",
     summary="Synced 52-week high/low for a symbol",
     description=(
-        "Small read of the synced 52W range table for chart reference lines. "
-        "Returns 404 when the symbol has no synced 52W row; it never fetches "
-        "candles and never runs the LevelBook detectors."
+        "Small read of the synced LevelBook 52W fields for chart reference "
+        "lines. Returns 404 when the symbol has no populated 52W row; it never "
+        "fetches candles and never runs the LevelBook detectors."
     ),
 )
 def week52_for_symbol(symbol: str):

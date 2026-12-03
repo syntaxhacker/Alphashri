@@ -97,6 +97,82 @@ def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     return _load_week52(symbol)
 
 
+def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
+    """Project populated LevelBook rows into the bulk response shape.
+
+    The Redis bulk key keeps only the range values, while ``as_of`` and
+    ``source_hash`` live on the LevelBook rows, so the metadata is read from
+    the same rows as the ranges instead of a cache shortcut.
+    """
+    from trading.week52.ranges import sanitize_entry
+
+    entries: dict[str, dict[str, Any]] = {}
+    latest_as_of: Optional[str] = None
+    for row in rows:
+        entry = sanitize_entry(
+            {
+                "high": row.high_52w,
+                "low": row.low_52w,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "updated_at": row.computed_at or row.updated_at,
+            }
+        )
+        if entry is None:
+            continue
+        entry = {
+            "high": entry["high"],
+            "low": entry["low"],
+            "close": entry["close"],
+            # The documented bulk row always carries these keys, even when the
+            # stored row has no touch history or timestamp yet.
+            "days_ago": entry.get("days_ago"),
+            "updated_at": entry.get("updated_at"),
+        }
+        symbol = str(row.symbol or "").strip().upper()
+        if not symbol:
+            continue
+        entries[symbol] = entry
+        row_as_of = str(row.as_of or "")[:10]
+        if row_as_of and (latest_as_of is None or row_as_of > latest_as_of):
+            latest_as_of = row_as_of
+
+    source_hash: Optional[str] = None
+    for row in rows:
+        if not row.source_hash:
+            continue
+        if latest_as_of is None or str(row.as_of or "")[:10] == latest_as_of:
+            source_hash = row.source_hash
+            break
+
+    return {"as_of": latest_as_of, "source_hash": source_hash, "rows": entries}
+
+
+def load_week52_bulk() -> dict[str, Any]:
+    """Read every populated 52W LevelBook 1D row plus its snapshot metadata."""
+    try:
+        from db.database import SessionLocal
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+            )
+            return _week52_bulk_from_rows(rows)
+        finally:
+            db.close()
+    except Exception:
+        return {"as_of": None, "source_hash": None, "rows": {}}
+
+
 def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
     if timeframe in _INTRADAY_TIMEFRAMES:
         return {"basis": "session"}

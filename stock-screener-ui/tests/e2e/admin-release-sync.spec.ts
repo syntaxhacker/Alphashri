@@ -46,7 +46,7 @@ async function mockAdmin(page: Page) {
   await page.route(/^https?:\/\/[^/]+\/api\/notifications\/surge/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: '{"total":0,"events":[]}' }),
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/admin\/52w-range-status$/, (route) =>
+  await page.route(/^https?:\/\/[^/]+\/api\/admin\/levels\/status$/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(status) }),
   );
   await page.route(/^https?:\/\/[^/]+\/api\/admin\/release-sync$/, (route) =>

@@ -71,7 +71,7 @@ export default function AdminPage() {
               <Tabs.List data-testid="admin-tabs">
                 <Tabs.Tab value="llm">LLM stats</Tabs.Tab>
                 <Tabs.Tab value="52w" data-testid="admin-tab-52w">
-                  52W range batch
+                  LevelBook refresh
                 </Tabs.Tab>
                 <Tabs.Tab value="news-queue" data-testid="admin-tab-news-queue">
                   News Queue
