@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -32,28 +32,10 @@ pytestmark = pytest.mark.unit
 AS_OF = "2026-11-21"
 SECOND_AS_OF = "2026-11-20"
 
-_52W_VIEW_SQL = """
-CREATE VIEW stock_52w_range AS
-SELECT
-    symbol,
-    high_52w,
-    low_52w,
-    close_52w AS close,
-    days_ago_52w AS days_ago,
-    COALESCE(computed_at, updated_at) AS updated_at
-FROM stock_level_book
-WHERE timeframe = '1D'
-  AND high_52w IS NOT NULL
-  AND low_52w IS NOT NULL
-  AND close_52w IS NOT NULL
-"""
-
 
 def _create_levelbook(engine) -> None:
-    """Create the LevelBook table plus the read-only 52W compatibility view."""
+    """Create the LevelBook table the readers use directly."""
     StockLevelBook.__table__.create(bind=engine)
-    with engine.begin() as conn:
-        conn.execute(text(_52W_VIEW_SQL))
 
 
 def _seed_levelbook(Session, rows) -> None:

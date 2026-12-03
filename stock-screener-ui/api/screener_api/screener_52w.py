@@ -246,7 +246,7 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
     The bulk payload now carries ``updated_at``, so the common case is a dict
     lookup with no DB round-trip. Caches written before that field existed fall
     back to a primary-key-scoped query for just the missing symbols (never a
-    full 52W-view-over-``stock_level_book`` scan per screener call). Output stays
+    full LevelBook 52W scan per screener call). Output stays
     ``{symbol: iso_timestamp}``.
     """
     wanted = set(symbols)
@@ -271,18 +271,26 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
         return out
 
     try:
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             rows = (
-                db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at)
-                .filter(Stock52WeekRange.symbol.in_(list(missing)))
+                db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.computed_at,
+                    StockLevelBook.updated_at,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(list(missing)),
+                    StockLevelBook.timeframe == "1D",
+                )
                 .all()
             )
-            for sym, ts in rows:
-                if ts is not None:
-                    out[sym] = ts.isoformat()
+            for sym, computed_at, ts in rows:
+                stamp = computed_at or ts
+                if stamp is not None:
+                    out[sym] = stamp.isoformat()
         finally:
             db.close()
     except Exception:

@@ -382,8 +382,9 @@ class TestDbFallbackDaysAgo:
             self.symbol = symbol
             self.high_52w = 10.0
             self.low_52w = 4.0
-            self.close = 7.0
-            self.days_ago = days_ago
+            self.close_52w = 7.0
+            self.days_ago_52w = days_ago
+            self.computed_at = None
             self.updated_at = None
 
     @staticmethod

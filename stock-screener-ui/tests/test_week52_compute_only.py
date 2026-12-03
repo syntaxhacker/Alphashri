@@ -225,11 +225,15 @@ class TestComputeOnlyJson:
 
 class _FreshRange:
     symbol = "AAA"
+    computed_at = None
     updated_at = datetime.now(config.IST).replace(tzinfo=None)
 
 
 class _FakeSession:
     def query(self, *args, **kwargs):
+        return self
+
+    def filter(self, *args, **kwargs):
         return self
 
     def all(self):

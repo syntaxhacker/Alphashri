@@ -1,4 +1,10 @@
-"""The 52W compatibility view migration: upgrade creates a view, downgrade a table."""
+"""Final 52W cutover: the last migration removes the compatibility object.
+
+``lvl3a2b3c4d5e`` still creates the read-only ``stock_52w_range`` view; the
+final ``lvl4a2b3c4d5e`` migration drops it (and any leftover physical table).
+After the final upgrade only ``stock_level_book`` remains, and its 52W columns
+read correctly.
+"""
 
 from __future__ import annotations
 
@@ -9,45 +15,40 @@ import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from sqlalchemy.orm import Session
+
+from db.models.level_book import StockLevelBook
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION_PATH = next(
-    (ROOT / "db" / "migrations" / "versions").glob("*lvl3a2b3c4d5e*.py")
-)
+VERSIONS = ROOT / "db" / "migrations" / "versions"
 
-_LEVELBOOK_DDL = """
-CREATE TABLE stock_level_book (
-    symbol VARCHAR(32) NOT NULL,
-    timeframe VARCHAR(8) NOT NULL,
-    as_of VARCHAR(10) NOT NULL,
-    high_52w FLOAT,
-    low_52w FLOAT,
-    close_52w FLOAT,
-    days_ago_52w INTEGER,
-    computed_at DATETIME,
-    updated_at DATETIME,
-    PRIMARY KEY (symbol, timeframe)
-)
+_LEVELBOOK_INSERT = """
+INSERT INTO stock_level_book
+    (symbol, timeframe, as_of, schema_version, sources_json, levels_json,
+     high_52w, low_52w, close_52w, days_ago_52w, computed_at, updated_at)
+VALUES
+    ('RELIANCE', '1D', '2026-12-01', 1, '[]', '[]', 120.0, 80.0, 100.0, 3,
+     '2026-12-01 10:00:00', '2026-12-01 10:00:00'),
+    ('TCS', '1D', '2026-12-01', 1, '[]', '[]', NULL, NULL, 50.0, NULL,
+     '2026-12-01 10:00:00', '2026-12-01 10:00:00'),
+    ('RELIANCE', '15m', '2026-12-01', 1, '[]', '[]', 121.0, 79.0, 101.0, 1,
+     '2026-12-01 10:00:00', '2026-12-01 10:00:00')
 """
 
-_SEED_SQL = """
-INSERT INTO stock_level_book
-    (symbol, timeframe, as_of, high_52w, low_52w, close_52w, days_ago_52w,
-     computed_at, updated_at)
-VALUES
-    ('RELIANCE', '1D', '2026-12-01', 120.0, 80.0, 100.0, 3,
-     '2026-12-01 10:00:00', '2026-12-01 10:00:00'),
-    ('TCS', '1D', '2026-12-01', NULL, NULL, 50.0, NULL,
-     '2026-12-01 10:00:00', '2026-12-01 10:00:00'),
-    ('RELIANCE', '15m', '2026-12-01', 121.0, 79.0, 101.0, 1,
-     '2026-12-01 10:00:00', '2026-12-01 10:00:00'),
-    ('INFY', '1D', '2026-12-01', 200.0, 100.0, 150.0, NULL,
-     NULL, '2026-12-02 09:00:00')
+_LEGACY_TABLE_DDL = """
+CREATE TABLE stock_52w_range (
+    symbol VARCHAR(32) NOT NULL PRIMARY KEY,
+    high_52w FLOAT NOT NULL,
+    low_52w FLOAT NOT NULL,
+    close FLOAT NOT NULL,
+    days_ago INTEGER,
+    updated_at DATETIME
+)
 """
 
 
 class _OperationProxy:
-    """Expose ``get_bind`` on an Alembic Operations object for this migration."""
+    """Expose ``get_bind`` on an Alembic Operations object for these migrations."""
 
     def __init__(self, operations: Operations, bind):
         self._operations = operations
@@ -60,15 +61,15 @@ class _OperationProxy:
         return self._bind
 
 
-def _load_migration():
-    spec = importlib.util.spec_from_file_location("migration_52w_view", MIGRATION_PATH)
+def _load_migration(revision: str):
+    path = next(VERSIONS.glob(f"*{revision}*.py"))
+    spec = importlib.util.spec_from_file_location(f"migration_{revision}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def _run(engine, direction: str) -> None:
-    module = _load_migration()
+def _run(engine, module, direction: str) -> None:
     with engine.begin() as connection:
         operations = Operations(MigrationContext.configure(connection))
         module.op = _OperationProxy(operations, connection)
@@ -80,68 +81,102 @@ def _make_engine(tmp_path):
         f"sqlite:///{tmp_path / 'scratch.db'}",
         connect_args={"check_same_thread": False},
     )
+    StockLevelBook.__table__.create(bind=engine)
     with engine.begin() as connection:
-        connection.execute(sa.text(_LEVELBOOK_DDL))
-        connection.execute(sa.text(_SEED_SQL))
+        connection.execute(sa.text(_LEVELBOOK_INSERT))
     return engine
 
 
-def _object_names(engine):
+def _object_kinds(engine):
     with engine.connect() as connection:
         inspector = sa.inspect(connection)
         return set(inspector.get_view_names()), set(inspector.get_table_names())
 
 
-def _columns(engine, name):
-    with engine.connect() as connection:
-        return {
-            column["name"] for column in sa.inspect(connection).get_columns(name)
-        }
+def _read_reliance(engine):
+    with Session(engine) as session:
+        row = (
+            session.query(StockLevelBook)
+            .filter(
+                StockLevelBook.symbol == "RELIANCE",
+                StockLevelBook.timeframe == "1D",
+            )
+            .one()
+        )
+        return row.high_52w, row.low_52w, row.close_52w, row.days_ago_52w
 
 
-def test_upgrade_creates_a_view_backed_by_levelbook(tmp_path):
+def test_final_upgrade_drops_the_lvl3_view(tmp_path):
     engine = _make_engine(tmp_path)
     try:
-        _run(engine, "upgrade")
-
-        views, tables = _object_names(engine)
+        _run(engine, _load_migration("lvl3a2b3c4d5e"), "upgrade")
+        views, tables = _object_kinds(engine)
         assert "stock_52w_range" in views
         assert "stock_52w_range" not in tables
-        assert _columns(engine, "stock_52w_range") == {
-            "symbol",
-            "high_52w",
-            "low_52w",
-            "close",
-            "days_ago",
-            "updated_at",
-        }
-        with engine.connect() as connection:
-            rows = connection.execute(
+
+        final = _load_migration("lvl4a2b3c4d5e")
+        _run(engine, final, "upgrade")
+
+        views, tables = _object_kinds(engine)
+        assert "stock_52w_range" not in views
+        assert "stock_52w_range" not in tables
+
+        # The LevelBook row (including its 52W columns) is untouched.
+        assert _read_reliance(engine) == (120.0, 80.0, 100.0, 3)
+    finally:
+        engine.dispose()
+
+
+def test_final_upgrade_drops_a_leftover_physical_table(tmp_path):
+    engine = _make_engine(tmp_path)
+    try:
+        with engine.begin() as connection:
+            connection.execute(sa.text(_LEGACY_TABLE_DDL))
+            connection.execute(
                 sa.text(
-                    "SELECT symbol, high_52w, low_52w, close, days_ago, updated_at "
-                    "FROM stock_52w_range ORDER BY symbol"
+                    "INSERT INTO stock_52w_range "
+                    "(symbol, high_52w, low_52w, close, days_ago) VALUES "
+                    "('OLD', 1.0, 0.5, 0.75, 2)"
                 )
-            ).mappings().all()
+            )
 
-        assert [row["symbol"] for row in rows] == ["INFY", "RELIANCE"]
-        reliance = rows[1]
-        assert reliance["high_52w"] == 120.0
-        assert reliance["low_52w"] == 80.0
-        assert reliance["close"] == 100.0
-        assert reliance["days_ago"] == 3
-        assert reliance["updated_at"] == "2026-12-01 10:00:00"
-        assert rows[0]["updated_at"] == "2026-12-02 09:00:00"
+        _run(engine, _load_migration("lvl4a2b3c4d5e"), "upgrade")
 
-        # Re-running the migration is safe whether the object is already the
-        # view or still the old table.
-        _run(engine, "upgrade")
-        with engine.connect() as connection:
-            count = connection.execute(
-                sa.text("SELECT COUNT(*) FROM stock_52w_range")
-            ).scalar_one()
-        assert count == 2
+        views, tables = _object_kinds(engine)
+        assert "stock_52w_range" not in views
+        assert "stock_52w_range" not in tables
+        assert _read_reliance(engine) == (120.0, 80.0, 100.0, 3)
+    finally:
+        engine.dispose()
 
-        # The compatibility view is read-only: no insert should succeed.
+
+def test_final_upgrade_is_idempotent_with_no_compatibility_object(tmp_path):
+    engine = _make_engine(tmp_path)
+    try:
+        final = _load_migration("lvl4a2b3c4d5e")
+        _run(engine, final, "upgrade")
+        _run(engine, final, "upgrade")
+
+        views, tables = _object_kinds(engine)
+        assert "stock_52w_range" not in views
+        assert "stock_52w_range" not in tables
+        assert _read_reliance(engine) == (120.0, 80.0, 100.0, 3)
+    finally:
+        engine.dispose()
+
+
+def test_final_downgrade_restores_only_the_read_only_view(tmp_path):
+    engine = _make_engine(tmp_path)
+    try:
+        final = _load_migration("lvl4a2b3c4d5e")
+        _run(engine, final, "upgrade")
+        _run(engine, final, "downgrade")
+
+        views, tables = _object_kinds(engine)
+        assert "stock_52w_range" in views
+        assert "stock_52w_range" not in tables
+
+        # The restored projection is still read-only.
         with pytest.raises(sa.exc.DatabaseError):
             with engine.begin() as connection:
                 connection.execute(
@@ -151,79 +186,5 @@ def test_upgrade_creates_a_view_backed_by_levelbook(tmp_path):
                         "('NEW', 1.0, 0.5, 0.75)"
                     )
                 )
-    finally:
-        engine.dispose()
-
-
-def test_downgrade_recreates_the_old_table_shape(tmp_path):
-    engine = _make_engine(tmp_path)
-    try:
-        _run(engine, "upgrade")
-        _run(engine, "downgrade")
-
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" not in views
-        assert "stock_52w_range" in tables
-        assert _columns(engine, "stock_52w_range") == {
-            "symbol",
-            "high_52w",
-            "low_52w",
-            "close",
-            "days_ago",
-            "updated_at",
-        }
-
-        # Downgrade is idempotent and upgrade can run again from the table.
-        _run(engine, "downgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" not in views
-        assert "stock_52w_range" in tables
-        _run(engine, "upgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" in views
-        assert "stock_52w_range" not in tables
-    finally:
-        engine.dispose()
-
-
-def test_round_trip_view_table_view_keeps_the_table_on_downgrade(tmp_path):
-    engine = _make_engine(tmp_path)
-    try:
-        _run(engine, "upgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" in views
-        assert "stock_52w_range" not in tables
-
-        _run(engine, "downgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" not in views
-        assert "stock_52w_range" in tables
-        assert _columns(engine, "stock_52w_range") == {
-            "symbol",
-            "high_52w",
-            "low_52w",
-            "close",
-            "days_ago",
-            "updated_at",
-        }
-
-        # A second downgrade must leave the existing old table alone.
-        _run(engine, "downgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" not in views
-        assert "stock_52w_range" in tables
-        assert _columns(engine, "stock_52w_range") == {
-            "symbol",
-            "high_52w",
-            "low_52w",
-            "close",
-            "days_ago",
-            "updated_at",
-        }
-
-        _run(engine, "upgrade")
-        views, tables = _object_names(engine)
-        assert "stock_52w_range" in views
-        assert "stock_52w_range" not in tables
     finally:
         engine.dispose()

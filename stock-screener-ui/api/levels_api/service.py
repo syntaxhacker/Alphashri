@@ -3,7 +3,7 @@
 Read-only and additive by contract: this module only wraps the existing
 ``market_levels.build_level_book`` service. It never re-implements S/R or
 trendline math, never rewrites the 52W screener columns or the original chart
-S/R (``chart_patterns.levels``), and only reads the 52W view over
+S/R (``chart_patterns.levels``), and only reads the 52W columns on
 ``stock_level_book`` for the optional ``week52`` lane.
 
 Candles come through ``chart_patterns.candles.fetch_for_timeframe`` so the
@@ -58,13 +58,19 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
     """Read the existing 52W snapshot; no recomputation and no network."""
     try:
         from db.database import SessionLocal
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             row = (
-                db.query(Stock52WeekRange)
-                .filter(Stock52WeekRange.symbol == symbol.upper())
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.symbol == symbol.upper(),
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
                 .first()
             )
             if row is None:
@@ -72,8 +78,8 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
             return {
                 "high": row.high_52w,
                 "low": row.low_52w,
-                "close": row.close,
-                "days_ago": row.days_ago,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
             }
         finally:
             db.close()
@@ -84,7 +90,7 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
 def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     """Read the synced 52W high/low for the chart overlay.
 
-    A tiny read of the 52W view over ``stock_level_book``; no candles and no detector run. The
+    A tiny read of the LevelBook 52W columns; no candles and no detector run. The
     chart can draw the reference lines even while the LevelBook snapshot is
     empty.
     """

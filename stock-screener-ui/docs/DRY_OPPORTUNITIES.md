@@ -6,7 +6,7 @@
 
 ## Status (2026-11-27)
 
-**Completed — 52W consolidation.** Canonical package `trading/week52/` (config, math, ranges, job, keys, upsert, defaults). One change-only write of the 52W columns on existing `stock_level_book` 1D rows, shared by the compute and release-sync scripts; `stock_52w_range` is a read-only view over those rows, not a second table. `week52_range_lookup.py` / `week52_job_status.py` are re-export shims only; Chaser/Target defaults live once in `defaults.py` with parity across callers. See `docs/WEEK52_SINGLE_SOURCE.md`.
+**Completed — 52W consolidation.** Canonical package `trading/week52/` (config, math, ranges, job, keys, upsert, defaults). One change-only write of the 52W columns on existing `stock_level_book` 1D rows, shared by the compute and release-sync scripts; readers query those rows directly and the `stock_52w_range` compatibility object has been removed. `week52_range_lookup.py` / `week52_job_status.py` are re-export shims only; Chaser/Target defaults live once in `defaults.py` with parity across callers. See `docs/WEEK52_SINGLE_SOURCE.md`.
 
 **Remaining candidates — re-measure with the next run.** No new jscpd numbers are recorded here; all counts below are historical, and the ad-hoc `npx jscpd ...` commands are superseded. Reproduce with `bun run check:duplicates:python` (wrapper: `scripts/check_duplicates_python.sh`):
 - **Market-hours gate** — one canonical `trading.utils.is_market_open()`; reconcile holiday-unaware/holiday-aware helpers and the simple fallback.

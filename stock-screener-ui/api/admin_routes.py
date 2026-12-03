@@ -30,13 +30,21 @@ def _require_admin(current_user):
 
 def _52w_range_db_stats() -> dict:
     from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
     from sqlalchemy import func
 
     db = SessionLocal()
     try:
-        row_count = db.query(Stock52WeekRange).count()
-        latest = db.query(func.max(Stock52WeekRange.updated_at)).scalar()
+        populated = (
+            StockLevelBook.timeframe == "1D",
+            StockLevelBook.high_52w.isnot(None),
+            StockLevelBook.low_52w.isnot(None),
+            StockLevelBook.close_52w.isnot(None),
+        )
+        row_count = db.query(StockLevelBook).filter(*populated).count()
+        latest = db.query(
+            func.max(func.coalesce(StockLevelBook.computed_at, StockLevelBook.updated_at))
+        ).filter(*populated).scalar()
         # The published universe can grow past the old constant; never show
         # >100% coverage when a release contains more symbols than expected.
         expected = max(_EXPECTED_NSE_EQ, row_count)
@@ -104,10 +112,10 @@ def run_release_sync(*, levels_only: bool = False) -> dict:
 def clear_52w_range_data(*, clear_db: bool) -> dict:
     """Clear Redis 52W cache; optionally null the 52W columns on stock_level_book.
 
-    The physical ``stock_52w_range`` table is gone (it is a read-only view now),
-    so a full refresh clears the four ``*_52w`` columns on the LevelBook rows
-    instead of deleting rows. ``db_rows_deleted`` counts the rows cleared for
-    backwards compatibility with the admin response.
+    The physical ``stock_52w_range`` compatibility object is gone, so a full
+    refresh clears the four ``*_52w`` columns on the LevelBook rows instead of
+    deleting rows. ``db_rows_deleted`` counts the rows cleared for backwards
+    compatibility with the admin response.
     """
     from cache.redis_client import invalidate_52w_range_cache, invalidate_screener_cache
     from trading.week52.job import JOB_STATUS_KEY

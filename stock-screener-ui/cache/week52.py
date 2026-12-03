@@ -41,17 +41,28 @@ def load_52w_ranges() -> dict[str, dict]:
 
 
 def _db_updated_at_stamps() -> dict[str, str]:
-    # ``stock_52w_range`` is a read-only view over stock_level_book.
+    # The 52W summary lives on the stock_level_book 1D row.
     try:
         from db.database import SessionLocal
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             return {
-                row.symbol: row.updated_at.isoformat()
-                for row in db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at).all()
-                if row.updated_at is not None
+                row.symbol: stamp.isoformat()
+                for row in db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.computed_at,
+                    StockLevelBook.updated_at,
+                )
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+                if (stamp := (row.computed_at or row.updated_at)) is not None
             }
         finally:
             db.close()
