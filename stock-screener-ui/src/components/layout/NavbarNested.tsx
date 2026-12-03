@@ -43,6 +43,7 @@ const navItems = [
   { label: "Bots", icon: IconRobot, link: "/bots" },
   { label: "Options", icon: IconChartArea, link: "/options" },
   { label: "Index Report", icon: IconChartArea, link: "/report/index" },
+  { label: "Order Flow", icon: IconChartCandle, link: "/orderflow" },
   { label: "Profitability", icon: IconTrendingUp, link: "/report/profit" },
   { label: "Settings", icon: IconSettings, link: "/settings" },
   { label: "Admin", icon: IconShield, link: "/admin" },

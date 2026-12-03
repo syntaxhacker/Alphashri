@@ -126,13 +126,72 @@ def _normalize_greeks(mff: dict) -> Optional[dict]:
 
 @register_adapter
 class UpstoxAdapter(OrderFlowAdapter):
-    """Upstox Market Data Feed V3, ``full`` mode (5-level depth)."""
+    """Upstox Market Data Feed V3, ``full`` mode (5-level depth).
+
+    ``full`` carries LTP, LTQ, cumulative volume and the book in the same
+    message, which makes it the cleaner footprint feed. The standard plan
+    allows two market-data sockets, so the caller must own the budget.
+    """
 
     name = "upstox"
     depth_levels = 5
     max_symbols_per_connection = 2000
-    max_connections = 5
+    max_connections = 2
     has_order_counts = False  # V3 quotes carry quantity only
+
+    def __init__(self, access_token: Optional[str] = None):
+        self.access_token = access_token
+        self._streamer = None
+        self._keys: list[str] = []
+
+    def connect(self, symbols, on_tick, on_error=None) -> None:
+        from upstox_client import ApiClient, Configuration, MarketDataStreamerV3
+
+        from api.upstox_token import get_upstox_token
+
+        token = self.access_token or get_upstox_token()
+        config = Configuration()
+        config.access_token = token
+        self._keys = [str(symbol) for symbol in symbols]
+        streamer = MarketDataStreamerV3(ApiClient(config), [], mode="full")
+        self._streamer = streamer
+
+        def on_open() -> None:
+            try:
+                streamer.subscribe(list(self._keys), "full")
+            except Exception as exc:  # noqa: BLE001
+                if on_error is not None:
+                    on_error(exc)
+
+        def on_message(data) -> None:
+            for symbol, tick in self.normalize(data):
+                on_tick(symbol, tick)
+
+        def on_error_cb(error) -> None:
+            if on_error is not None:
+                on_error(error)
+
+        streamer.on("message", on_message)
+        streamer.on("error", on_error_cb)
+        streamer.on("open", on_open)
+        streamer.connect()
+
+    def disconnect(self) -> None:
+        streamer, self._streamer = self._streamer, None
+        if streamer is None:
+            return
+        try:
+            streamer.disconnect()
+        except Exception:  # noqa: BLE001 - best effort teardown
+            pass
+
+    def subscribe_symbol(self, symbol: str) -> bool:
+        if self._streamer is None:
+            raise RuntimeError("UpstoxAdapter.subscribe_symbol() before connect()")
+        wire = str(symbol)
+        self._keys.append(wire)
+        self._streamer.subscribe([wire], "full")
+        return True
 
     def normalize(self, raw: dict) -> list[tuple[str, dict]]:
         feeds = raw.get("feeds") if isinstance(raw, dict) else None

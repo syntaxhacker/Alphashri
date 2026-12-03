@@ -31,6 +31,7 @@ const NewsPage = lazy(() => import("./pages/NewsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const AgriContainer = lazy(() => import("./pages/agri/AgriContainer").then(m => ({ default: m.AgriContainer })));
 const PatternsContainer = lazy(() => import("./pages/patterns/PatternsContainer").then(m => ({ default: m.PatternsContainer })));
+const OrderFlowPage = lazy(() => import("./pages/orderflow/OrderFlowPage").then(m => ({ default: m.OrderFlowPage })));
 const ProfitabilityPage = lazy(() => import("./pages/report/Profitability").then(m => ({ default: m.ProfitabilityPage })));
 const SmcPoc = lazy(() => import("./pages/poc/SmcPoc"));
 const KitPoc = lazy(() => import("./pages/poc/KitPoc").then((m) => ({ default: m.KitPoc })));
@@ -157,6 +158,7 @@ function AppContent() {
           <Route path="/admin" component={AdminPage} />
           <Route path="/agri" component={AgriContainer} />
           <Route path="/patterns" component={PatternsContainer} />
+          <Route path="/orderflow" component={OrderFlowPage} />
           <Route path="/report" component={() => <Navigate href="/screener" />} />
           <Route path="/report/profit" component={ProfitabilityWithDock} />
           <Route path="/poc/kit" component={KitPoc} />
