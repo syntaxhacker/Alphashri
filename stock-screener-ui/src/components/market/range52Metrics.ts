@@ -378,10 +378,15 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     const days = sideDaysAgo(row, side) ?? 0;
     const cap = finite(row.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : null;
     const isImagePoint = top40Symbols.has(row.symbol) && hasLogo(row.logoid);
+    const logoHref = isImagePoint
+      ? (typeof window !== "undefined"
+          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
+          : logoUrl(row.logoid as string))
+      : "";
     return {
       name: row.symbol,
       sym: row.symbol,
-      symbol: isImagePoint ? "image://" + logoUrl(row.logoid as string) : "circle",
+      symbol: isImagePoint ? "image://" + logoHref : "circle",
       logoid: row.logoid ?? null,
       company: row.name || displaySymbol(row.symbol),
       value: [Math.abs(distance), days],

@@ -113,6 +113,7 @@ NIFTYBEES_ROW = _etf_row("NIFTYBEES", "Nippon India ETF Nifty 50 BeES", 287.89)
 
 EXPECTED_RELIANCE_ROW = {
     "symbol": "RELIANCE", "name": "Reliance Industries", "sector": "Energy", "exchange": "NSE",
+    "logoid": None,
     "close": 2946.0, "change": 0.82,
     "change_1m": 0.11, "change_5m": 0.42,
     "relative_volume": 1.4, "market_cap_cr": 199000.0, "cap_tier": "large",
