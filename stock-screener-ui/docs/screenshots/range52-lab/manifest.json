@@ -1,63 +1,68 @@
 {
-  "feature": "range52-lab",
-  "route": "/screener?view=vis&vis=range52",
-  "head": "910911a6",
-  "viewports": [
-    "1600",
-    "390"
+  "head": "4ac84fa1",
+  "viewport_states": [
+    {
+      "state": "range52-range-high",
+      "files": [
+        "range52-range-high-1600x1000.png",
+        "range52-range-high-390x844.png"
+      ],
+      "description": "Range Lab Range/High capsule with low/high labels and marker"
+    },
+    {
+      "state": "range52-range-low",
+      "files": [
+        "range52-range-low-1600x1000.png",
+        "range52-range-low-390x844.png"
+      ],
+      "description": "Range Lab Range/Low capsule"
+    },
+    {
+      "state": "range52-both-ends",
+      "files": [
+        "range52-both-ends-1600x1000.png",
+        "range52-both-ends-390x844.png"
+      ],
+      "description": "Range Lab Both-ends touch filter"
+    }
   ],
-  "sha256": {
-    "range52-range-high-1600.png": "8ec4a8fecd3d37fc60014f5005822d9f522776251d28250342d96b3d5a9b61a5",
-    "range52-range-high-390.png": "ae7c089fecfb70e432edaa0172f463fddc469746ec939cc973563a179c6d0eb8",
-    "range52-range-low-1600.png": "07b877d5f950e0abca0102fa7aad649a363fc3655d0307d7df85878931d7dd6d",
-    "range52-range-low-390.png": "6e47d3c6d765095680283ca5ee9483080e782fab9fc4e678b4f16dac6b058dd3",
-    "range52-quadrant-high-1600.png": "d6efd7a3cb7eebc99b43e5ecf9b89d9204574532c93955d53b69680eb44035bd",
-    "range52-quadrant-high-390.png": "81f39fa06ba38cb09b42e5ce78e812a71d41d22a25adeb195d63bd070010f3a3",
-    "range52-quadrant-low-1600.png": "1366f7f94452dddcff01879b6f1f08817c59ebcedc9f640e95ce366cdccaa265",
-    "range52-quadrant-low-390.png": "30e10534cd1a6f405312c967947ef8d4521e77384f32ab88efbe8c9882549c84",
-    "range52-range-both10-1600.png": "f827f2ea61212ba549c1e16eb3bd67afee0d77104d10db775bff2d82414d40b6",
-    "range52-range-both10-390.png": "a2235d053656a98b180b73e081fb7ab52b8636c8c82fb73d3cbe030b4d020b9d"
-  },
-  "states": [
+  "image_request_bound": "no logo/image requests; VIZ tokens only",
+  "files": [
     {
-      "id": "range-high",
-      "covers": "Range mode, High side, default Known touch filter (2,792 with touch)",
-      "files": {
-        "1600": "range52-range-high-1600.png",
-        "390": "range52-range-high-390.png"
-      }
+      "name": "range52-both-ends-1600x1000.png",
+      "sha256": "80c6d110c7a9fab473a6014239569799c9c59cef0849ac5b8823ab4767171ca4",
+      "width": 1600,
+      "height": 1000
     },
     {
-      "id": "range-low",
-      "covers": "Range mode, Low side",
-      "files": {
-        "1600": "range52-range-low-1600.png",
-        "390": "range52-range-low-390.png"
-      }
+      "name": "range52-both-ends-390x844.png",
+      "sha256": "1e9d5752dd1d3533269d54934383773cd2b3909e54030ba35b4fdf48edb19f0d",
+      "width": 390,
+      "height": 844
     },
     {
-      "id": "quadrant-high",
-      "covers": "Quadrant mode, High side (plotted/off-axis/>365d/n-a counts)",
-      "files": {
-        "1600": "range52-quadrant-high-1600.png",
-        "390": "range52-quadrant-high-390.png"
-      }
+      "name": "range52-range-high-1600x1000.png",
+      "sha256": "2928a0c8016f1915f11d8a9cc2cbfe4b2aa3d4413b79fabf6af0cf5eb0b6e31d",
+      "width": 1600,
+      "height": 1000
     },
     {
-      "id": "quadrant-low",
-      "covers": "Quadrant mode, Low side",
-      "files": {
-        "1600": "range52-quadrant-low-1600.png",
-        "390": "range52-quadrant-low-390.png"
-      }
+      "name": "range52-range-high-390x844.png",
+      "sha256": "4c9c9bd6fc367a648dfeeb8671c9124c58b69c45fd47916f2481c833b6316338",
+      "width": 390,
+      "height": 844
     },
     {
-      "id": "range-both10",
-      "covers": "Range mode, High side, Both ends >10d touch filter",
-      "files": {
-        "1600": "range52-range-both10-1600.png",
-        "390": "range52-range-both10-390.png"
-      }
+      "name": "range52-range-low-1600x1000.png",
+      "sha256": "c95afee8dc0996a6221a45c835d18655ced434ba92644b32e35bdbf2001d304c",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "name": "range52-range-low-390x844.png",
+      "sha256": "f7955528dfc4bc1720694c357b0053c0ffebbcc356beda69080d481702ecd625",
+      "width": 390,
+      "height": 844
     }
   ]
 }

@@ -173,6 +173,19 @@ export function positionText(row: MarketRow): string {
   return value === null ? "n/a" : formatPct(value, 0);
 }
 
+/** Width of the 52W range: (high - low) / low, as a percent. */
+export function rangeWidthPct(row: MarketRow): number | null {
+  if (!hasRange(row)) return null;
+  const low = row.low52w;
+  if (!finite(low) || low === 0) return null;
+  return ((row.high52w - row.low52w) / low) * 100;
+}
+
+export function rangeWidthText(row: MarketRow): string {
+  const value = rangeWidthPct(row);
+  return value === null ? "n/a" : formatPct(value, 0);
+}
+
 export interface PosHistogram {
   bins: number[];
   median: number | null;

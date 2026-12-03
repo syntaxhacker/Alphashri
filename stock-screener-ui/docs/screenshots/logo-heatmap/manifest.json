@@ -6,13 +6,13 @@
       "name": "heatmap-1600.png",
       "width": 1600,
       "height": 1000,
-      "sha256": "b85376c06bcb18fdf386b93ccbdaf64a6be8eaedef6f37e05095676be2b0a41d"
+      "sha256": "a80562af768556239e7936af93983a682e0e9bf83ceb69b5b2733fabfd99dadf"
     },
     {
       "name": "heatmap-390.png",
       "width": 390,
       "height": 844,
-      "sha256": "40bdacce08fd1d9f85e4ce9b4a457b692f4ee4548ac32dbd2377c94984853b0f"
+      "sha256": "d39f38d098f55f6ab5eae9fced12a640095da54dab87ceb0121201685813335e"
     }
   ]
 }
