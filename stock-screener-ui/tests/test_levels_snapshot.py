@@ -57,6 +57,32 @@ def _book(symbol: str) -> dict:
     }
 
 
+def _write_asset(
+    tmp_path: Path,
+    rows: list[dict],
+    *,
+    status: str = "complete",
+    symbols: int | None = None,
+) -> tuple[Path, Path, str]:
+    payload_path = tmp_path / "levels-2026-12-01.jsonl.gz"
+    with gzip.open(payload_path, "wb") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, separators=(",", ":")).encode() + b"\n")
+    source_hash = hashlib.sha256(payload_path.read_bytes()).hexdigest()
+    manifest = {
+        "kind": "levels",
+        "as_of": "2026-12-01",
+        "date": "2026-12-01",
+        "symbols": len(rows) if symbols is None else symbols,
+        "sha256": source_hash,
+        "schema_version": 1,
+        "status": status,
+    }
+    manifest_path = tmp_path / "levels-2026-12-01.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return payload_path, manifest_path, source_hash
+
+
 @pytest.fixture
 def session_factory(test_engine, monkeypatch):
     factory = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
@@ -124,3 +150,59 @@ def test_apply_levels_file_rejects_bad_hash(tmp_path: Path, session_factory):
     )
     with pytest.raises(Exception, match="checksum"):
         apply_levels_file(payload_path, manifest_path)
+
+
+def test_complete_snapshot_prunes_dropped_symbols(tmp_path: Path, session_factory):
+    from db.models.level_book import StockLevelBook
+
+    payload_path, manifest_path, _ = _write_asset(
+        tmp_path, [_book("RELIANCE"), _book("TCS")]
+    )
+    first = apply_levels_file(payload_path, manifest_path)
+    assert first["applied"] == 2
+    assert first["pruned"] == 0
+
+    payload_path, manifest_path, source_hash = _write_asset(
+        tmp_path, [_book("RELIANCE")]
+    )
+    second = apply_levels_file(payload_path, manifest_path)
+    assert second["symbols"] == 1
+    assert second["pruned"] == 1
+
+    session = session_factory()
+    try:
+        rows = session.query(StockLevelBook).all()
+        assert [row.symbol for row in rows] == ["RELIANCE"]
+        assert rows[0].source_hash == source_hash
+    finally:
+        session.close()
+    assert load_snapshot("TCS", "1D") is None
+
+
+@pytest.mark.parametrize("status", ["partial", "smoke"])
+def test_incomplete_manifest_does_not_prune(
+    tmp_path: Path, session_factory, status: str
+):
+    from db.models.level_book import StockLevelBook
+
+    payload_path, manifest_path, _ = _write_asset(
+        tmp_path, [_book("RELIANCE"), _book("TCS")]
+    )
+    apply_levels_file(payload_path, manifest_path)
+
+    payload_path, manifest_path, _ = _write_asset(
+        tmp_path, [_book("RELIANCE")], status=status
+    )
+    result = apply_levels_file(payload_path, manifest_path)
+    assert result["pruned"] == 0
+
+    session = session_factory()
+    try:
+        assert session.query(StockLevelBook).count() == 2
+        assert (
+            session.query(StockLevelBook).filter_by(symbol="TCS").one_or_none()
+            is not None
+        )
+    finally:
+        session.close()
+
