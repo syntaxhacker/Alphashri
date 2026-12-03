@@ -1,6 +1,7 @@
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
+import { hasLogo, logoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
@@ -319,7 +320,9 @@ export function range52PointSize(cap: number | null | undefined, maxCap: number)
 
 interface Range52Point {
   name: string;
+  sym: string;
   symbol: string;
+  logoid?: string | null;
   company: string;
   value: [number, number];
   distance: number;
@@ -363,14 +366,23 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     return Math.abs(distance) <= QUADRANT_DISTANCE_MAX && days > QUADRANT_DAYS_MAX;
   }).length;
   const maxCap = Math.max(0, ...plottedRows.map((row) => (finite(row.marketCapCr) ? row.marketCapCr : 0)));
+  const top40Symbols = new Set(
+    [...plottedRows]
+      .sort((a, b) => (finite(b.marketCapCr) ? b.marketCapCr : 0) - (finite(a.marketCapCr) ? a.marketCapCr : 0))
+      .slice(0, 40)
+      .map((row) => row.symbol),
+  );
   const color = side === "high" ? VIZ_UP : VIZ_DOWN;
   const points: Range52Point[] = plottedRows.map((row) => {
     const distance = distancePct(row, side) ?? 0;
     const days = sideDaysAgo(row, side) ?? 0;
     const cap = finite(row.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : null;
+    const isImagePoint = top40Symbols.has(row.symbol) && hasLogo(row.logoid);
     return {
       name: row.symbol,
-      symbol: row.symbol,
+      sym: row.symbol,
+      symbol: isImagePoint ? "image://" + logoUrl(row.logoid as string) : "circle",
+      logoid: row.logoid ?? null,
       company: row.name || displaySymbol(row.symbol),
       value: [Math.abs(distance), days],
       distance,
@@ -387,7 +399,7 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
       highTouches: row.highTouches,
       lowTouches: row.lowTouches,
       cap,
-      symbolSize: range52PointSize(cap, maxCap),
+      symbolSize: isImagePoint ? 18 : range52PointSize(cap, maxCap),
       itemStyle: { color },
     };
   });
@@ -450,8 +462,11 @@ export function buildRange52QuadrantOption(
       formatter: (params: { data?: Range52Point }) => {
         const point = params?.data;
         if (!point) return "";
+        const logoImg = hasLogo(point.logoid)
+          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px" />`
+          : "";
         return (
-          `<b>${escapeHtml(displaySymbol(point.symbol))}</b> · ${escapeHtml(point.company)}` +
+          `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
           `<br/>H ${level(point.high)} · L ${level(point.low)} · C ${level(point.close)}` +
           `<br/>To high ${pct(point.highDistance)} · to low ${pct(point.lowDistance)}` +
           `<br/>H ${daysText(point.highDaysAgo)} · ${point.highLastTouch ?? "n/a"} · ${touchCount(point.highTouches)} touches` +

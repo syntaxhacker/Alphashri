@@ -17,6 +17,7 @@ from .holiday import MarketHoliday, HolidayType
 from .taxonomy import Theme, ThemeConstituent
 from .stock_52w_touch import Stock52WeekTouch
 from .level_book import StockLevelBook
+from .stock_logo import StockLogo
 from .screener import Screener
 from .price_surge import PriceSurgeEvent
 from .chat import ChatConversation, ChatMessage
@@ -61,6 +62,7 @@ __all__ = [
     "ThemeConstituent",
     "Stock52WeekTouch",
     "StockLevelBook",
+    "StockLogo",
     "Screener",
     "ChatConversation",
     "ChatMessage",

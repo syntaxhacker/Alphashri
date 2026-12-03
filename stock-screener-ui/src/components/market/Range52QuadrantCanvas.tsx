@@ -6,7 +6,7 @@ import type { buildRange52QuadrantOption } from "./range52Metrics";
 export const RANGE52_NARROW_WIDTH = 480;
 
 type QuadrantOption = ReturnType<typeof buildRange52QuadrantOption>;
-type ClickParams = { data?: { symbol?: unknown } };
+type ClickParams = { data?: { symbol?: unknown; sym?: unknown; name?: unknown } };
 
 /** Owns the ECharts lifecycle; option building stays pure in range52Metrics. */
 export function Range52QuadrantCanvas(props: {
@@ -21,8 +21,10 @@ export function Range52QuadrantCanvas(props: {
   let observer: ResizeObserver | null = null;
 
   const handleClick = (params: ClickParams) => {
-    const symbol = params?.data?.symbol;
-    if (typeof symbol === "string") props.onSymbolClick?.(symbol);
+    const symbol = params?.data?.sym ?? params?.data?.name ?? params?.data?.symbol;
+    if (typeof symbol === "string" && !symbol.startsWith("image://") && symbol !== "circle") {
+      props.onSymbolClick?.(symbol);
+    }
   };
 
   onMount(() => {
