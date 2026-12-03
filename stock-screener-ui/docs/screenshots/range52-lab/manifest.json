@@ -1,8 +1,11 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "d912c595970cda8359065836317e3ed1776c8f15",
-  "viewports": ["1600", "390"],
+  "head": "910911a6",
+  "viewports": [
+    "1600",
+    "390"
+  ],
   "sha256": {
     "range52-range-high-1600.png": "8ec4a8fecd3d37fc60014f5005822d9f522776251d28250342d96b3d5a9b61a5",
     "range52-range-high-390.png": "ae7c089fecfb70e432edaa0172f463fddc469746ec939cc973563a179c6d0eb8",
