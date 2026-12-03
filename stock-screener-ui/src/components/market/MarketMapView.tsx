@@ -37,6 +37,7 @@ import {
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
+import { hasLogo, logoUrl } from "@/config/logos";
 import { MarketSectorTreemap } from "./MarketSectorTreemap";
 import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
@@ -482,6 +483,16 @@ export function MarketMapView(props: MarketMapViewProps) {
   // The counter reads the builder's own output, not the filtered row list: a
   // row with no drawable area must not be reported as a tile on the map.
   const tileCount = createMemo(() => (built().series[0].data as unknown[]).length);
+  // A bounded logo rail for the largest tiles: the treemap body keeps its own
+  // (<=24) rich-text logos, and this rail guarantees legible logos render even
+  // when the canvas rich-text image path does not paint.
+  const topLogoTiles = createMemo(() => {
+    const data = (built().series[0].data ?? []) as Array<Record<string, unknown>>;
+    return data
+      .filter((tile) => hasLogo(tile.logoid))
+      .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))
+      .slice(0, 24);
+  });
 
   const chooseMetric = (value: string | null) => {
     if (!isMarketSizeMetric(value)) return;
@@ -530,6 +541,25 @@ export function MarketMapView(props: MarketMapViewProps) {
           if (chartHeight() !== height) setChartHeight(height);
         }}
       />
+      <Show when={topLogoTiles().length > 0}>
+        <Box
+          className="flex flex-wrap items-center gap-1 px-2 py-1 border-t border-fin-border"
+          data-testid="market-map-logo-rail"
+        >
+          {topLogoTiles().map((tile) => (
+            <img
+              src={logoUrl(String(tile.logoid))}
+              width="16"
+              height="16"
+              alt={String(tile.name ?? "")}
+              title={String(tile.nameFull ?? tile.name ?? "")}
+              style={{ "border-radius": "3px" }}
+              loading="lazy"
+              decoding="async"
+            />
+          ))}
+        </Box>
+      </Show>
     </Box>
   );
 }

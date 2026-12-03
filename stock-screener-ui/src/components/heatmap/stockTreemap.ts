@@ -1,5 +1,6 @@
 import { typeSize } from "@/ui";
 import type { HeatmapStock } from "../../api/heatmap";
+import { hasLogo, logoUrl } from "@/config/logos";
 import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
 import {
   METRICS,
@@ -160,6 +161,7 @@ export function buildStockTreemapOption(
       // The canvas override recolours with this exact value, never by array
       // index: metric mode can drop rows, which would otherwise shift colours.
       metricNumeric: mv,
+      logoid: (stock as { logoid?: string | null }).logoid,
       label: { color: textColor },
       itemStyle: { color },
     }];
@@ -170,6 +172,34 @@ export function buildStockTreemapOption(
   // equal areas keep the caller's order. Scoped to the market map; the other
   // two callers leave the flag off and get byte-identical output.
   if (style.sortTilesByValueDesc) data.sort((a, b) => b.value - a.value);
+
+  // Stored local logos: only the largest 24 tiles by area ever carry a visible
+  // tile logo, so a 3,600-tile map makes at most 24 logo requests for its body.
+  // The logo URL is stored on the datum (not the tooltip) so the chart can
+  // render it through ECharts rich text without touching private APIs.
+  const topLogoIndices = data
+    .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+    .filter((entry) => hasLogo(entry.logoid))
+    .sort((a, b) => b.value - a.value || a.index - b.index)
+    .slice(0, 24)
+    .map((entry) => entry.index);
+  for (const index of topLogoIndices) {
+    const tile = data[index] as Record<string, unknown>;
+    const url = logoUrl(String(tile.logoid));
+    tile.logoUrl = url;
+    const existingLabel = (tile.label ?? {}) as Record<string, unknown>;
+    tile.label = {
+      ...existingLabel,
+      rich: {
+        ...(existingLabel.rich as Record<string, unknown>),
+        logo: {
+          backgroundColor: { image: url },
+          width: 24,
+          height: 24,
+        },
+      },
+    };
+  }
 
   // The canvas stays dark in both app themes; only the tile borders follow `isDark`.
   const tooltipBg = TOOLTIP_BG;
@@ -187,8 +217,16 @@ export function buildStockTreemapOption(
       formatter: (params: { data?: Record<string, unknown> }) => {
         const d = params.data;
         if (!d) return "";
+        const logoHtml = hasLogo(d.logoid)
+          ? `<img src="${logoUrl(String(d.logoid))}" width="24" height="24" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
+          : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${String(
+              (typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name) || "",
+            )
+              .trim()
+              .charAt(0)
+              .toUpperCase()}</span>`;
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${d.name}</div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${logoHtml}${d.name}</div>`,
         ];
         // Parent (sector) nodes don't carry per-stock metrics; show stock count only.
         if (d.sectorParent) {
@@ -245,8 +283,11 @@ export function buildStockTreemapOption(
         squareRatio: 1,
         label: {
           show: true,
-          formatter: (params: { name?: string; data?: { metricValue?: string } }) =>
-            `${params.name}\n${params.data?.metricValue ?? ""}`,
+          formatter: (params: { name?: string; data?: Record<string, unknown> }) => {
+            const datum = params.data ?? {};
+            const firstLine = datum.logoUrl ? `{logo| }${params.name}` : `${params.name}`;
+            return `${firstLine}\n${datum.metricValue ?? ""}`;
+          },
           ...style.label,
         },
         breadcrumb: { show: false },

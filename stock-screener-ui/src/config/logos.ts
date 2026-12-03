@@ -1,0 +1,14 @@
+/** Helpers for the stored-logo endpoint. */
+
+const LOGO_SLUG_RE = /^[A-Za-z0-9-]+$/;
+
+/** Returns true when `logoid` is a usable stored-logo slug. */
+export function hasLogo(logoid: unknown): logoid is string {
+  return typeof logoid === "string" && logoid.trim() !== "" && LOGO_SLUG_RE.test(logoid.trim());
+}
+
+/** Builds the local stored-logo URL for a logoid. */
+export function logoUrl(logoid: string): string {
+  const slug = String(logoid).trim();
+  return `/api/logos/${encodeURIComponent(slug)}.svg`;
+}
