@@ -235,7 +235,7 @@ def _fetch_90d_daily(api, symbol):
 
 
 def _lookup_upstox_52w_high(symbol, ranges=None):
-    """Upstox-computed 52W high for symbol (range cache / stock_52w_range table).
+    """Upstox-computed 52W high for symbol (range cache / 52W view over LevelBook).
 
     ``ranges`` is the bulk payload loaded once per screen. A symbol absent from
     it still goes through ``get_52w_range`` so the per-symbol DB fallback (and

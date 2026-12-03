@@ -62,7 +62,7 @@ def build_52w_range_from_ohlc(
     exclude_current: bool = True,
 ) -> Optional[dict]:
     """
-    Build {high, low, close} for stock_52w_range from daily OHLC lists.
+    Build {high, low, close} for the 52W view over stock_level_book from daily OHLC lists.
 
     close is the latest bar close (included even when high/low exclude current bar).
     """

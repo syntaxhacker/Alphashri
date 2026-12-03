@@ -102,7 +102,13 @@ def run_release_sync(*, levels_only: bool = False) -> dict:
 
 
 def clear_52w_range_data(*, clear_db: bool) -> dict:
-    """Clear Redis 52W cache; optionally wipe stock_52w_range table for full Upstox rerun."""
+    """Clear Redis 52W cache; optionally null the 52W columns on stock_level_book.
+
+    The physical ``stock_52w_range`` table is gone (it is a read-only view now),
+    so a full refresh clears the four ``*_52w`` columns on the LevelBook rows
+    instead of deleting rows. ``db_rows_deleted`` counts the rows cleared for
+    backwards compatibility with the admin response.
+    """
     from cache.redis_client import invalidate_52w_range_cache, invalidate_screener_cache
     from trading.week52.job import JOB_STATUS_KEY
     from cache.redis_client import cache_delete
@@ -112,13 +118,29 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
 
     db_deleted = 0
     if clear_db:
+        from sqlalchemy import or_
+
         from db.database import SessionLocal
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
-            db_deleted = db.query(Stock52WeekRange).count()
-            db.query(Stock52WeekRange).delete()
+            populated = or_(
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+                StockLevelBook.days_ago_52w.isnot(None),
+            )
+            db_deleted = db.query(StockLevelBook).filter(populated).count()
+            db.query(StockLevelBook).filter(populated).update(
+                {
+                    StockLevelBook.high_52w: None,
+                    StockLevelBook.low_52w: None,
+                    StockLevelBook.close_52w: None,
+                    StockLevelBook.days_ago_52w: None,
+                },
+                synchronize_session=False,
+            )
             db.commit()
         finally:
             db.close()
@@ -169,7 +191,10 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
 async def delete_52w_range_cache(
     clear_db: bool = Query(
         False,
-        description="Also delete all stock_52w_range rows so the next batch processes full EQ universe",
+        description=(
+            "Also null the 52W columns on stock_level_book so the next batch "
+            "processes the full EQ universe"
+        ),
     ),
     current_user=Depends(get_current_user),
 ):

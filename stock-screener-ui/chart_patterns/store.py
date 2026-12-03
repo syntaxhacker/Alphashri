@@ -560,7 +560,7 @@ def _needs_dedupe(filters: dict) -> bool:
 def _attach_52w_gaps(session, items: list) -> None:
     """Attach ``to_52w_high`` (percent gap to the 52W high) to each item, in place.
 
-    A single ``stock_52w_range`` query covers the whole page; symbols with no
+    A single 52W-view-over-``stock_level_book`` query covers the whole page; symbols with no
     row get ``None``.
     """
     if not items:

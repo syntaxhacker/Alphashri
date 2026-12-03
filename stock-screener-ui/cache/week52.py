@@ -41,6 +41,7 @@ def load_52w_ranges() -> dict[str, dict]:
 
 
 def _db_updated_at_stamps() -> dict[str, str]:
+    # ``stock_52w_range`` is a read-only view over stock_level_book.
     try:
         from db.database import SessionLocal
         from db.models.stock_52w_touch import Stock52WeekRange

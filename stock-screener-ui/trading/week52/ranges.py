@@ -1,7 +1,8 @@
-"""Canonical 52W range lookups: bulk Redis cache first, then the DB table.
+"""Canonical 52W range lookups: bulk Redis cache first, then the DB view.
 
 The batch writes one bulk key (``keys.BULK``) only, so a single-symbol lookup
-reads that payload rather than a per-symbol key.
+reads that payload rather than a per-symbol key. The DB fallback reads the
+read-only ``stock_52w_range`` view over ``stock_level_book``.
 """
 import math
 
@@ -62,6 +63,7 @@ def _sanitize_db_row(row) -> dict | None:
             "high": row.high_52w,
             "low": row.low_52w,
             "close": row.close,
+            "days_ago": getattr(row, "days_ago", None),
             "updated_at": getattr(row, "updated_at", None),
         }
     )
@@ -88,7 +90,7 @@ def get_52w_range(symbol: str) -> dict | None:
 
 
 def load_all_52w_ranges() -> dict[str, dict]:
-    """Bulk Redis key 52w_range:all, else all Stock52WeekRange rows."""
+    """Bulk Redis key 52w_range:all, else all 52W view rows."""
     from cache.redis_client import cache_get
 
     bulk = cache_get(BULK)

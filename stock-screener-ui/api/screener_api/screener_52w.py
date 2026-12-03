@@ -246,7 +246,7 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
     The bulk payload now carries ``updated_at``, so the common case is a dict
     lookup with no DB round-trip. Caches written before that field existed fall
     back to a primary-key-scoped query for just the missing symbols (never a
-    full ``stock_52w_range`` scan per screener call). Output stays
+    full 52W-view-over-``stock_level_book`` scan per screener call). Output stays
     ``{symbol: iso_timestamp}``.
     """
     wanted = set(symbols)
