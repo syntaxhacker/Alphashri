@@ -62,7 +62,7 @@ def _client():
 
 @pytest.fixture(autouse=True)
 def _patch_candles(monkeypatch):
-    # The live path reads the 52W table too; keep this contract test isolated
+    # The live path reads the 52W view too; keep this contract test isolated
     # from whatever the developer's local database happens to contain.
     monkeypatch.setattr(
         "api.levels_api.service._load_week52", lambda symbol: None

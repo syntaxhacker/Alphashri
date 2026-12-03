@@ -10,10 +10,10 @@ add behaviour. This document is the map for where a change belongs.
 |---|---|
 | `trading/week52/config.py` | The **only** reader for `SCREENER_52W_*` / `SCREENER_TOUCH_*` / `SCREENER_RETEST_*` env vars, plus shared numeric constants (`STALE_52W_BREAKOUT_PCT`, `PRICE_CAP`, `TV_BATCH_SIZE`, `PROFILES_WITH_52W_BUCKETS`). Bad/negative values fall back to the documented default. |
 | `trading/week52/math.py` | Pure 52W math and classifiers: `classify_approach`, `gap_pct_to_52w_high`, `has_live_data`, `is_likely_etf`, `is_within_52w_touch_gap`, `is_plausible_52w_gap`. No env reads, no I/O. |
-| `trading/week52/ranges.py` | Range lookups: the bulk `52w_range:all` Redis payload first, then the `stock_52w_range` DB table. `sanitize_entry` / `sanitize_bulk` keep `updated_at` on the returned entry. |
+| `trading/week52/ranges.py` | Range lookups: the bulk `52w_range:all` Redis payload first, then the read-only `stock_52w_range` view over `stock_level_book` (`1D` rows). `sanitize_entry` / `sanitize_bulk` keep `updated_at` on the returned entry. |
 | `trading/week52/job.py` | Batch job status (`start_job`, `update_job_progress`, `finish_job`/`complete_job`, `fail_job`, `get_job_status`, `set_job_status`) and pure staleness (`job_age_sec`, `is_job_stale`). Uses `config.IST` for timestamps. |
 | `trading/week52/keys.py` | The single Redis key/TTL namespace: `BULK` (`52w_range:all`), `JOB_STATUS` (`52w_range:job_status`), `JOB_TTL`, `RANGE_TTL`, and `PAPER_52W_CACHE_DIR`. |
-| `trading/week52/upsert.py` | The one change-only `stock_52w_range` upsert, `upsert_52w_ranges()`. A row's `updated_at` moves only when high/low/close/days_ago actually changed. |
+| `trading/week52/upsert.py` | The one change-only 52W write, `upsert_52w_ranges()`: it updates `high_52w` / `low_52w` / `close_52w` / `days_ago_52w` on existing 1D `stock_level_book` rows and never inserts. A row's `updated_at` moves only when those values actually changed. |
 | `trading/week52/defaults.py` | Canonical `ChaserDefaults` / `TargetDefaults` dataclasses (plus the legacy `CHASER_*` aliases). Frozen strategy contracts: no env reads, no config/DB imports. |
 
 `trading/week52/__init__.py` re-exports the public config/keys/math/ranges/job API; import
@@ -25,6 +25,10 @@ from the specific module when patching or testing a single concern.
 - `trading/week52_job_status.py` — pure re-export shim for `trading.week52.job`.
 - `api/screener_api/screener_models.py` — re-exports 52W math/config for existing
   `from .screener_models import ...` callers. It does not own a second implementation.
+- `stock_52w_range` (`db/models/stock_52w_touch.py::Stock52WeekRange`) — read-only
+  compatibility VIEW over the `stock_level_book` `1D` rows. Readers keep using it;
+  write the four `*_52w` columns on `StockLevelBook` instead. It is not a table and
+  must never be inserted into, updated or deleted from.
 
 Do not add helpers, constants, env reads or fallbacks to these files. Fix the canonical
 module instead; old import paths keep working by re-export.
@@ -32,8 +36,9 @@ module instead; old import paths keep working by re-export.
 ## Rules / invariants
 
 1. **One upsert.** `scripts/compute_52w_ranges_upstox.py` and
-   `scripts/sync_refresh_assets.py` both call `trading.week52.upsert.upsert_52w_ranges()`.
-   No second insert/update path for `stock_52w_range`.
+   `scripts/sync_refresh_assets.py` both call `trading.week52.upsert.upsert_52w_ranges()`,
+   which updates the existing LevelBook 52W columns and never inserts. There is no second
+   52W table or write path, and the `stock_52w_range` view is read-only.
 2. **One orchestrator.** The admin route `POST /api/admin/52w-range/run`
    (`api/admin_routes.py`) is the only batch orchestrator. The scheduled
    `compute_52w_ranges_task` was **removed** — there is no scheduler duplicate. The

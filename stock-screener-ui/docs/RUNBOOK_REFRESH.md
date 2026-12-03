@@ -311,7 +311,8 @@ The sync must:
 2. Download missing assets.
 3. Verify SHA256 + row count.
 4. Upsert agri rows into SQLite with the corrected key/source rules.
-5. Upsert 52W rows into SQLite.
+5. Update the 52W columns on existing `stock_level_book` 1D rows (no insert;
+   `stock_52w_range` is a read-only view over them).
 6. Refresh local Redis `52w_range:all` (the single bulk key defined in
    `trading/week52/keys.py`) only if local Redis is present.
 7. Invalidate the local screener cache.
@@ -330,6 +331,7 @@ Post-sync verification:
 sqlite3 reports/agri/agri_prices.db \
   "select commodity_key, max(date), count(*) from agri_mandi_prices group by 1 order by 1;"
 
+# stock_52w_range is a read-only view over stock_level_book.
 sqlite3 reports/agri/agri_prices.db \
   "select count(*) from stock_52w_range;" 2>/dev/null || true
 ```
@@ -421,7 +423,7 @@ Semantics — **do not confuse this with `sync_refresh_assets.py`**:
    not acceptable.
 3. Writes **only** `agri_prices.db` + `manifest.json` inside a staging directory,
    then atomically replaces the out directory (manifest last). The main cache,
-   52W tables, Redis and `refresh_runs.json` are untouched. `--force` is required
+   the LevelBook 52W columns, Redis and `refresh_runs.json` are untouched. `--force` is required
    to overwrite an existing directory. The DB uses rollback journal (no
    WAL/SHM sidecars) so readers never write.
 4. Manifest: `{version:1, tag, status:"ready", as_of, rows, dates,
