@@ -104,6 +104,10 @@ jobs:
             --summary-json build/52w.summary.json
             --no-db
             --no-redis
+            # 24 workers × 0.03s is the measured-safe rate for this endpoint
+            # (2,000 symbols in ~80s, 0 failures; docs/LEVELBOOK_PERF_LOG.md).
+            # If Upstox returns 429, lower --workers first and raise --delay to
+            # ~0.2-0.5s; do not raise the rate to force the run through.
             --workers 24
             --delay 0.03
             --max-symbols "$LIMIT"

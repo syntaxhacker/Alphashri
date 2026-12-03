@@ -48,6 +48,8 @@ LOOKBACK_CALENDAR_DAYS = 400
 DEFAULT_WORKERS = 3
 DEFAULT_DELAY_SEC = 0.35
 DB_FLUSH_EVERY = 500
+#: Symbol names travel in logs and release summaries; long tails stay capped.
+DETAIL_CAP = 50
 
 # Cleared when a run is compute-only or Redis-free so the top-level exception
 # handler never reaches for the Redis-backed job status.
@@ -124,6 +126,12 @@ def append_github_summary(
     failed: int,
     elapsed: float,
     path: str | Path | None = None,
+    *,
+    skipped_symbols: list[str] | None = None,
+    failed_symbols: list[str] | None = None,
+    skip_reasons: dict[str, str] | None = None,
+    failure_reasons: dict[str, str] | None = None,
+    truncated: bool = False,
 ) -> Path | None:
     path = path or os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -138,7 +146,40 @@ def append_github_summary(
             f" · fail {format_count(failed)} · total {format_count(total)}\n"
             f"- elapsed: {format_eta(elapsed)} · throughput: {rate:.1f}/s\n"
         )
+        if skipped_symbols:
+            f.write(
+                f"- skipped: {_symbols_with_reasons(skipped_symbols, skip_reasons)}\n"
+            )
+        if failed_symbols:
+            f.write(
+                f"- failed: {_symbols_with_reasons(failed_symbols, failure_reasons)}\n"
+            )
+        if truncated:
+            f.write(f"- names capped at the first {DETAIL_CAP} per outcome\n")
     return Path(path)
+
+
+def _symbols_with_reasons(
+    symbols: list[str], reasons: dict[str, str] | None
+) -> str:
+    return ", ".join(
+        f"{symbol} ({reasons[symbol]})" if reasons and symbol in reasons else symbol
+        for symbol in symbols
+    )
+
+
+def _cap_details(
+    details: list[tuple[str, str]], cap: int = DETAIL_CAP
+) -> tuple[list[str], dict[str, str], bool]:
+    """First ``cap`` symbol/reason pairs plus whether any were dropped.
+
+    Reasons come from the runner's own outcome (``no_data`` or the exception
+    text), so a summary never invents a cause for a skip or failure.
+    """
+    capped = sorted(details)[:cap]
+    symbols = [symbol for symbol, _ in capped]
+    reasons = {symbol: reason for symbol, reason in capped if reason}
+    return symbols, reasons, len(details) > cap
 
 
 class ProgressReporter:
@@ -754,6 +795,8 @@ def main() -> None:
     ok = 0
     failed = 0
     skipped = 0
+    skipped_details: list[tuple[str, str]] = []
+    failed_details: list[tuple[str, str]] = []
     pending: dict = {}
     all_ok: dict = {}
     all_levels: dict[str, dict] = {}
@@ -787,8 +830,10 @@ def main() -> None:
                     )
             elif err == "no_data":
                 skipped += 1
+                skipped_details.append((symbol, err))
             else:
                 failed += 1
+                failed_details.append((symbol, err or ""))
                 reporter.note_failure(done, symbol, err)
             reporter.update(done, ok, skipped, failed)
 
@@ -829,6 +874,18 @@ def main() -> None:
         sym, entry = next(iter(all_ok.items()))
         print(f"Dry-run sample {sym}: {entry}")
 
+    skipped_symbols: list[str] = []
+    failed_symbols: list[str] = []
+    skip_reasons: dict[str, str] = {}
+    failure_reasons: dict[str, str] = {}
+    details_truncated = False
+    if skipped_details:
+        skipped_symbols, skip_reasons, skipped_truncated = _cap_details(skipped_details)
+        details_truncated = details_truncated or skipped_truncated
+    if failed_details:
+        failed_symbols, failure_reasons, failed_truncated = _cap_details(failed_details)
+        details_truncated = details_truncated or failed_truncated
+
     if args.summary_json:
         summary = {
             "as_of": _date_range(args.to_date)[1],
@@ -837,6 +894,16 @@ def main() -> None:
             "skipped": skipped,
             "total": len(symbols),
         }
+        if skipped_details:
+            summary["skipped_symbols"] = skipped_symbols
+        if skip_reasons:
+            summary["skip_reasons"] = skip_reasons
+        if failed_details:
+            summary["failed_symbols"] = failed_symbols
+        if failure_reasons:
+            summary["failure_reasons"] = failure_reasons
+        if details_truncated:
+            summary["truncated"] = True
         if args.levels_output:
             summary["levels_ok"] = len(all_levels)
             summary["levels_failed"] = levels_failed
@@ -844,7 +911,19 @@ def main() -> None:
 
     elapsed = time.monotonic() - t0
     reporter.finish(ok, skipped, failed)
-    append_github_summary(len(symbols), len(symbols), ok, skipped, failed, elapsed)
+    append_github_summary(
+        len(symbols),
+        len(symbols),
+        ok,
+        skipped,
+        failed,
+        elapsed,
+        skipped_symbols=skipped_symbols,
+        failed_symbols=failed_symbols,
+        skip_reasons=skip_reasons,
+        failure_reasons=failure_reasons,
+        truncated=details_truncated,
+    )
     if JOB_STATUS_ENABLED:
         finish_job(
             ok=ok,
