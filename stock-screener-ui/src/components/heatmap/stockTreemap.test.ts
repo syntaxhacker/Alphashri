@@ -171,6 +171,49 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("0.0%");
     expect(html).not.toContain("+0.00%");
   });
+
+  it("shows only the stock count for a sector parent tooltip", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+    };
+    const html = option.tooltip.formatter({
+      data: { name: "Energy", sectorParent: true, stockCount: 7 },
+    });
+
+    expect(html).toContain("Energy");
+    expect(html).toContain("7 stocks");
+    // A sector parent has no stock-level metric, P/E or market cap.
+    expect(html).not.toContain("Tile size");
+    expect(html).not.toContain("P/E");
+    expect(html).not.toContain("MCap");
+    expect(html).not.toContain("undefined");
+  });
+
+  it("keeps metric values on stock child tooltips", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      true,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = option.tooltip.formatter({ data: option.series[0]!.data[0]! });
+
+    expect(html).toContain("Reliance Industries");
+    expect(html).toContain("Day Change %");
+    expect(html).toContain("<b>+1.23%</b>");
+    expect(html).toContain("P/E");
+    expect(html).toContain("MCap");
+  });
 });
 
 const SIZING_METRICS: MetricConfig[] = [

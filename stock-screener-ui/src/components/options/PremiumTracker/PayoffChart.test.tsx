@@ -5,6 +5,8 @@ import "@testing-library/jest-dom/vitest";
 import { PayoffChart } from "./PayoffChart";
 import { curveSpots } from "./payoff";
 import type { PayoffLeg } from "./payoff";
+import * as palette from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -58,6 +60,21 @@ describe("PayoffChart", () => {
     const mpData = (opt.series as { markPoint: { data: unknown[] } }[])[0]
       .markPoint.data;
     expect(mpData.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the tooltip readable on the palette surface", async () => {
+    render(() => <PayoffChart legs={legs} spot={100} />);
+    await waitFor(() => expect(mocks.mockSetChartOption).toHaveBeenCalled());
+    const tip = capturedOption().tooltip as {
+      backgroundColor: string;
+      borderColor: string;
+      textStyle: { color: string; fontSize: number };
+    };
+    expect(tip.backgroundColor).toBe(palette.TOOLTIP_BG);
+    expect(tip.borderColor).toBe(palette.TOOLTIP_BORDER);
+    expect(tip.textStyle.color).toBe(palette.TOOLTIP_TEXT);
+    expect(tip.textStyle.fontSize).toBe(typeSize("micro"));
+    expect(JSON.stringify(capturedOption())).not.toContain('"background-color"');
   });
 
   it("honors rangePct (wider plotted span than default)", async () => {

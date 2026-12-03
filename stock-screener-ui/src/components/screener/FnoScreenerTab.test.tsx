@@ -263,6 +263,23 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-table")).toBeInTheDocument();
   });
 
+  it("keeps the side switch whole and lets the preset strip scroll at 390", async () => {
+    renderTab();
+
+    const side = screen.getByTestId("fno-side");
+    expect(side.className).toContain("shrink-0");
+    expect([...side.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Calls",
+      "Puts",
+    ]);
+
+    const presetScroll = screen.getByTestId("fno-preset-scroll");
+    expect(presetScroll.className).toContain("overflow-x-auto");
+    expect(presetScroll.className).toContain("max-w-full");
+    expect(presetScroll.className).toContain("flex-shrink-0");
+    expect(presetScroll.className).not.toContain("overflow-visible");
+  });
+
   it("clicking the symbol opens the dock once and never navigates to /chart/:symbol", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-cell-symbol-RELIANCE")).toBeInTheDocument());

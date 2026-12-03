@@ -1,4 +1,4 @@
-import { Badge, Box, Stack, Text, useColorScheme, typeSize } from "@/ui";
+import { Badge, Box, Stack, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconActivity, IconChartBar } from "@/ui/icons";
 import { createEffect, createMemo, onCleanup, onMount, For } from "solid-js";
@@ -7,7 +7,6 @@ import { OptionAlerts } from "./OptionAlerts";
 import { IVSkewChart } from "./IVSkewChart";
 import { fontWeights } from "../../../config/theme";
 import { HIGH_TURNOVER_VOL_OI_RATIO, pcrTone } from "@/config/optionsMath";
-import { CHART_DROPDOWN } from "@/ui/palette";
 import { CompactPanel } from "../../common/compact";
 import { loadEcharts } from "@/utils/loadEcharts";
 
@@ -18,9 +17,6 @@ interface OIAnalysisProps {
 }
 
 export function OIAnalysis(props: OIAnalysisProps) {
-  const { colorScheme } = useColorScheme();
-  const isDark = () => colorScheme() === "dark";
-
   let chartEl: HTMLDivElement | undefined;
   let chart: ECharts.ECharts | undefined;
   let disposed = false;
@@ -100,9 +96,10 @@ export function OIAnalysis(props: OIAnalysisProps) {
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
-        backgroundColor: isDark() ? CHART_DROPDOWN : palette.SURFACE,
+        backgroundColor: palette.TOOLTIP_BG,
+        borderColor: palette.TOOLTIP_BORDER,
         textStyle: {
-          color: palette.TEXT,
+          color: palette.OPTION_PAYOFF_TOOLTIP_TEXT,
           fontSize: typeSize("micro"),
         },
       },

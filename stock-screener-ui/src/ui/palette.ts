@@ -493,6 +493,26 @@ export const UNUSUAL_PILL_ACTIVE_TEXT = "#8AE6D4";
 export const UNUSUAL_PILL_BORDER = "#30363D";
 export const UNUSUAL_PILL_TEXT = "#8B949E";
 
+// ----- Unified options workspace -------------------------------------------
+// /options is not a separate theme: it is the app design system. Chrome and
+// surfaces alias the global ramp, accent/selection alias PRIMARY (amber), and
+// the side/P&L inks alias the shared data semantics. Call/put are side codes,
+// not directions, so they reuse INFO/WARNING; profit/loss reuse POSITIVE/
+// NEGATIVE. Text always carries the meaning; colour only reinforces it.
+export const OPTIONS_BG = BG;
+export const OPTIONS_SURFACE = SURFACE;
+export const OPTIONS_RAISED = SURFACE_ALT;
+export const OPTIONS_BORDER = BORDER;
+export const OPTIONS_TEXT = TEXT;
+export const OPTIONS_MUTED = TEXT_MUTED;
+export const OPTIONS_ACCENT = PRIMARY;
+export const OPTIONS_SELECT = PRIMARY;
+export const OPTIONS_CALL = INFO;
+export const OPTIONS_PUT = WARNING;
+export const OPTIONS_PROFIT = POSITIVE;
+export const OPTIONS_LOSS = NEGATIVE;
+export const OPTIONS_WARN = WARNING;
+
 // ----- Patterns applied-filter chip ----------------------------------------
 export const PATTERN_CHIP_BG = "#484F58";
 
