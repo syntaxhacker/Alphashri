@@ -23,7 +23,7 @@ def upsert_52w_ranges(
 
     Returns ``(updated, 0)`` to preserve the old call contract (the second
     element used to be inserts). Symbols without a ``timeframe='1D'`` row are
-    skipped; the read-only ``stock_52w_range`` view is never written.
+    skipped; only the LevelBook columns are written.
     """
     if not symbols:
         return 0, 0

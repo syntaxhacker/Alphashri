@@ -1323,12 +1323,28 @@ async def get_52w_range_bulk():
         return _sanitize_52w_ranges_bulk(cached)
 
     from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     db = SessionLocal()
     try:
-        rows = db.query(Stock52WeekRange).all()
-        return {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close} for r in rows}
+        rows = (
+            db.query(StockLevelBook)
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .all()
+        )
+        return {
+            r.symbol: {
+                "high": r.high_52w,
+                "low": r.low_52w,
+                "close": r.close_52w,
+            }
+            for r in rows
+        }
     finally:
         db.close()
 

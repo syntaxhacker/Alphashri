@@ -312,7 +312,7 @@ The sync must:
 3. Verify SHA256 + row count.
 4. Upsert agri rows into SQLite with the corrected key/source rules.
 5. Update the 52W columns on existing `stock_level_book` 1D rows (no insert;
-   `stock_52w_range` is a read-only view over them).
+   there is no `stock_52w_range` view).
 6. Refresh local Redis `52w_range:all` (the single bulk key defined in
    `trading/week52/keys.py`) only if local Redis is present.
 7. Invalidate the local screener cache.
@@ -331,9 +331,9 @@ Post-sync verification:
 sqlite3 reports/agri/agri_prices.db \
   "select commodity_key, max(date), count(*) from agri_mandi_prices group by 1 order by 1;"
 
-# stock_52w_range is a read-only view over stock_level_book.
+# The 52W summary lives on the stock_level_book 1D rows.
 sqlite3 reports/agri/agri_prices.db \
-  "select count(*) from stock_52w_range;" 2>/dev/null || true
+  "select count(*) from stock_level_book where timeframe='1D' and high_52w is not null;" 2>/dev/null || true
 ```
 
 If local Redis is absent, the SQLite DB is the source of truth. Restart the app

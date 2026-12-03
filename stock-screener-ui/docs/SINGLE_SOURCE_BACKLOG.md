@@ -31,8 +31,8 @@ All verified / parity-proven / merged to develop; status mapping from
   `get_52w_levels()` at `endpoints.py:948-979` re-derives the same way
   (to_date today at `:963-964`, `highs[-252:]` at `:972`).
   **Canonical**: `stock-screener-ui/trading/week52/ranges.py:70-87` reads the
-  release-synced `52w_range:all` Redis entry then the read-only `stock_52w_range`
-  view over `stock_level_book` (no per-request bar recompute). The batch builder
+  release-synced `52w_range:all` Redis entry then the four `*_52w` columns on the
+  `stock_level_book` `1D` row (no per-request bar recompute). The batch builder
   `trading/week52_utils.py:57-78` defaults `exclude_current=True` (`:62`) for
   high/low while keeping the last close (`:73`) — the exact opposite of the
   paper endpoint. Gap math is

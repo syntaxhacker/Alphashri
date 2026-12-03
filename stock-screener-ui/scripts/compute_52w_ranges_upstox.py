@@ -29,7 +29,7 @@ load_dotenv()
 import config
 from db.database import SessionLocal, init_db
 from db.models import Instrument
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 from trading.week52.job import (
     finish_job,
     fail_job,
@@ -634,7 +634,7 @@ def main() -> None:
         help="Exit 0 when no symbols remain (scheduled catch-up no-op)",
     )
     parser.add_argument("--redis", action="store_true", help="Also update Redis 52w_range cache")
-    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already in the 52W view")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already carrying 52W LevelBook columns")
     parser.add_argument(
         "--skip-updated-today",
         action="store_true",
@@ -676,7 +676,17 @@ def main() -> None:
     if args.skip_existing and db_reads:
         db = SessionLocal()
         try:
-            have = {r.symbol for r in db.query(Stock52WeekRange.symbol).all()}
+            have = {
+                r.symbol
+                for r in db.query(StockLevelBook.symbol)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+            }
             before = len(symbols)
             symbols = [s for s in symbols if s not in have]
             print(f"Skip-existing: {before - len(symbols)} already in DB, {len(symbols)} remaining")
@@ -694,8 +704,20 @@ def main() -> None:
                 today = datetime.now(config.IST).date()
                 fresh = {
                     r.symbol
-                    for r in db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at).all()
-                    if r.updated_at and r.updated_at.date() >= today
+                    for r in db.query(
+                        StockLevelBook.symbol,
+                        StockLevelBook.computed_at,
+                        StockLevelBook.updated_at,
+                    )
+                    .filter(
+                        StockLevelBook.timeframe == "1D",
+                        StockLevelBook.high_52w.isnot(None),
+                        StockLevelBook.low_52w.isnot(None),
+                        StockLevelBook.close_52w.isnot(None),
+                    )
+                    .all()
+                    if (r.computed_at or r.updated_at)
+                    and (r.computed_at or r.updated_at).date() >= today
                 }
                 before = len(symbols)
                 symbols = [s for s in symbols if s not in fresh]
@@ -849,8 +871,25 @@ def main() -> None:
         if not merged and db_reads:
             db = SessionLocal()
             try:
-                rows = db.query(Stock52WeekRange).all()
-                merged = {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close, "days_ago": r.days_ago} for r in rows}
+                rows = (
+                    db.query(StockLevelBook)
+                    .filter(
+                        StockLevelBook.timeframe == "1D",
+                        StockLevelBook.high_52w.isnot(None),
+                        StockLevelBook.low_52w.isnot(None),
+                        StockLevelBook.close_52w.isnot(None),
+                    )
+                    .all()
+                )
+                merged = {
+                    r.symbol: {
+                        "high": r.high_52w,
+                        "low": r.low_52w,
+                        "close": r.close_52w,
+                        "days_ago": r.days_ago_52w,
+                    }
+                    for r in rows
+                }
             finally:
                 db.close()
         merged.update(all_ok)

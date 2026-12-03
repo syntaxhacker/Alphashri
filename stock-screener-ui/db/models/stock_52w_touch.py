@@ -6,34 +6,6 @@ from sqlalchemy.sql import func
 from .base import Base
 
 
-class Stock52WeekRange(Base):
-    """Read-only 52-week high/low projection over ``stock_level_book``.
-
-    ``stock_52w_range`` is a compatibility VIEW over the LevelBook 1D rows, not
-    a writable table. Read through this model; write the four ``*_52w`` columns
-    on ``StockLevelBook`` instead and never insert/update/delete here.
-    """
-    __tablename__ = "stock_52w_range"
-    __table_args__ = {"info": {"source_view": "stock_52w_range", "read_only": True}}
-
-    symbol = Column(String(32), primary_key=True, index=True)
-    high_52w = Column(Float, nullable=False)
-    low_52w = Column(Float, nullable=False)
-    close = Column(Float, nullable=False)
-    days_ago = Column(Integer, nullable=True)
-    updated_at = Column(DateTime, server_default=func.now(), nullable=False)
-
-    def to_dict(self) -> dict:
-        return {
-            "symbol": self.symbol,
-            "high_52w": self.high_52w,
-            "low_52w": self.low_52w,
-            "close": self.close,
-            "days_ago": self.days_ago,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
-
-
 class Stock52WeekTouch(Base):
     """Tracks when a stock touches its 52-week high or low.
 
