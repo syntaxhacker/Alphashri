@@ -469,7 +469,7 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} marketOpen />
     ));
 
     expect(screen.getByTestId("patterns-close-label")).toHaveTextContent("13 NOV");
@@ -506,7 +506,7 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={null} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={null} marketOpen />
     ));
     const ltp = screen.getByTestId("patterns-ltp-line");
     expect(ltp).toHaveTextContent("LTP");
@@ -530,13 +530,22 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} marketOpen />
     ));
     const change = screen.getByTestId("patterns-ltp-change");
     expect(change).toHaveTextContent("-12.94%");
     expect(getPnLTextColor(-12.94)).toBe("error");
     expect(screen.getByText("₹3430.00")).toBeInTheDocument();
     expect(screen.getByText("-1.55%")).toBeInTheDocument();
+  });
+
+  test("a closed session labels the last quote Close, not LTP", () => {
+    render(() => (
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={352.25} liveChange={-0.42} marketOpen={false} />
+    ));
+    const quote = screen.getByTestId("patterns-ltp-line");
+    expect(quote).toHaveTextContent("Close");
+    expect(quote).not.toHaveTextContent("LTP");
   });
 
   test("emptyState renders when there is no hit", () => {
@@ -1129,8 +1138,8 @@ describe("PatternChartBody", () => {
       const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
       expect(crossesLegend).toHaveTextContent("Crosses");
       const legendBlock = screen.getByTestId("patterns-chart-legend-block");
-      expect(legendBlock.className).toContain("shrink-0");
-      expect(legendBlock.className).toContain("min-w-[72px]");
+      expect(legendBlock.className).toContain("w-full");
+      expect(legendBlock.className).toContain("min-w-0");
     } finally {
       width.mockRestore();
     }
