@@ -388,7 +388,7 @@ describe("Range52View range lab", () => {
     clickSegment("range52-mode-selector", "quadrant");
     await waitFor(() => expect(captured.option).toBeTruthy());
 
-    expect(captured.option.series[0].data.map((point: any) => point.symbol)).toEqual(["BBB"]);
+    expect(captured.option.series[0].data.map((point: any) => point.sym)).toEqual(["BBB"]);
     expect(captured.option.series[0].data[0].value).toEqual([2, 20]);
     expect(captured.option.series[0].data[0].itemStyle.color).toBe(VIZ_UP);
     expect(captured.option.series[0].markLine.data[0]).toMatchObject({ xAxis: 5 });

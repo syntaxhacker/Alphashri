@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { Box, Text } from "@/ui";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { alpha, VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
@@ -50,6 +51,7 @@ export function Range52ListItem(props: {
       style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
     >
       <Box className="flex w-full min-w-0 items-center gap-2 sm:flex-1">
+        <SymbolAvatar symbol={props.row.symbol} name={props.row.name} logoid={props.row.logoid} size={16} />
         <Text
           span
           size="xs"

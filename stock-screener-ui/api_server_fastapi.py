@@ -1420,6 +1420,8 @@ _include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /ap
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
 
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
+
 _include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
 
 _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty")

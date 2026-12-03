@@ -35,6 +35,7 @@ import {
 } from "../../utils/ui-helpers";
 import { Sparkline } from "./Sparkline";
 import { SymbolAvatar } from "./SymbolAvatar";
+import { hasLogo } from "@/config/logos";
 import { symbolRowCursor, symbolRowProps } from "../common/symbolRowProps";
 import { alpha, PRIMARY } from "@/ui/palette";
 
@@ -487,7 +488,13 @@ function DashboardCard(props: {
                   }}
                   style={rowStyle()}
                 >
-                  <SymbolAvatar symbol={row.symbol} name={row.name} logo={row.logo} size={20} />
+                  <SymbolAvatar
+                    symbol={row.symbol}
+                    name={row.name}
+                    logo={hasLogo((row as { logoid?: string | null }).logoid) ? null : row.logo}
+                    logoid={(row as { logoid?: string | null }).logoid}
+                    size={20}
+                  />
                   <Box className="flex min-w-0 flex-1 flex-col gap-0">
                     <Text size="xs" fw={700} truncate span title={row.symbol} lh={1.1}>
                       {row.symbol}
