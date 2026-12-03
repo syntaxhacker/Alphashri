@@ -1371,6 +1371,8 @@ _include_api("api.bots_api", "router", "bots", msg="✅ Bots API loaded at /api/
 
 _include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers")
 
+_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow")
+
 _include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector")
 
 _include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history")
