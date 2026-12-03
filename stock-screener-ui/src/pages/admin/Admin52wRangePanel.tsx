@@ -121,8 +121,8 @@ export function Admin52wRangePanel() {
 
   const clearAction = async (clearDb: boolean) => {
     const msg = clearDb
-      ? "Delete all stock_52w_range rows + Redis 52W cache + screener cache?"
-      : "Delete Redis 52W cache + screener cache? DB rows stay.";
+      ? "Clear the 52W fields on all LevelBook rows + Redis 52W cache + screener cache?"
+      : "Clear Redis 52W cache + screener cache? LevelBook 52W fields stay.";
     if (!window.confirm(msg)) return;
     setClearing(true);
     setError(null);
