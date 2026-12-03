@@ -394,7 +394,18 @@ class FyersAdapter(OrderFlowAdapter):
             on_close=lambda *a, **k: None,
         )
         self._socket.connect()
-        self._socket.subscribe(symbols=fyers_symbols, data_type="DepthUpdate")
+        # Depth carries no LTP/LTQ (docs/fyers/fyers_websockets.md), so a
+        # depth-only socket cannot feed a footprint. One socket, two
+        # subscriptions: quote for prints, depth for the book.
+        #
+        # Indices have no order book and Fyers rejects a depth subscription for
+        # them with "Index does not have market depth". Because the hub shares
+        # one socket across consumers, asking for depth on NIFTY50-INDEX killed
+        # the whole subscription batch, so the quote-only leg must stay separate.
+        depth_symbols = [s for s in fyers_symbols if not s.upper().endswith("-INDEX")]
+        if depth_symbols:
+            self._socket.subscribe(symbols=depth_symbols, data_type="DepthUpdate")
+        self._socket.subscribe(symbols=fyers_symbols, data_type="SymbolUpdate")
         self._socket.keep_running()
 
     def disconnect(self) -> None:
@@ -409,7 +420,10 @@ class FyersAdapter(OrderFlowAdapter):
         """Add one symbol to the existing socket (no second connection)."""
         if self._socket is None:
             raise RuntimeError("FyersAdapter.subscribe_symbol() before connect()")
-        self._socket.subscribe(symbols=[self.fyers_symbol(symbol)], data_type="DepthUpdate")
+        wire = self.fyers_symbol(symbol)
+        if not wire.upper().endswith("-INDEX"):
+            self._socket.subscribe(symbols=[wire], data_type="DepthUpdate")
+        self._socket.subscribe(symbols=[wire], data_type="SymbolUpdate")
         return True
 
 
