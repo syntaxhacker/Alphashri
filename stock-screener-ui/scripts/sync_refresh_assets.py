@@ -14,7 +14,7 @@ This command downloads the selected assets, verifies each manifest's SHA256 and
 row count, then applies the payload locally:
 
     agri rows  -> local SQLite (api.agri.store.upsert_rows)
-    52W rows   -> local stock_52w_range table (change-only writes)
+    52W rows   -> 52W columns on existing stock_level_book 1D rows
     52W rows   -> optional local Redis 52w_range:all
     any apply  -> local screener cache invalidation
 
@@ -894,7 +894,7 @@ def apply_52w_data(
     session_factory: Callable[[], Any],
     data: dict[str, Any],
 ) -> tuple[int, int]:
-    """Change-only upsert of a validated 52W payload into stock_52w_range."""
+    """Change-only update of a validated 52W payload on stock_level_book 1D rows."""
     symbols = data.get("symbols") or {}
     if not isinstance(symbols, dict) or not symbols:
         return 0, 0

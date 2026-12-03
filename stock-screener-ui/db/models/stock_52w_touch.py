@@ -7,11 +7,14 @@ from .base import Base
 
 
 class Stock52WeekRange(Base):
-    """Current 52-week high and low for each symbol.
+    """Read-only 52-week high/low projection over ``stock_level_book``.
 
-    Updated every 5 minutes during market hours via TradingView broad screener.
+    ``stock_52w_range`` is a compatibility VIEW over the LevelBook 1D rows, not
+    a writable table. Read through this model; write the four ``*_52w`` columns
+    on ``StockLevelBook`` instead and never insert/update/delete here.
     """
     __tablename__ = "stock_52w_range"
+    __table_args__ = {"info": {"source_view": "stock_52w_range", "read_only": True}}
 
     symbol = Column(String(32), primary_key=True, index=True)
     high_52w = Column(Float, nullable=False)

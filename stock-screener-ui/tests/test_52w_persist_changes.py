@@ -1,4 +1,4 @@
-"""52W batch persistence: change-only writes, bounded chunk commits."""
+"""52W batch persistence: change-only updates on LevelBook, bounded commits."""
 
 import sys
 from datetime import datetime
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 from scripts import compute_52w_ranges_upstox as batch
 from trading.week52 import upsert as week52_upsert
 
@@ -24,7 +24,7 @@ def batch_session(tmp_path, monkeypatch):
         f"sqlite:///{tmp_path / 'batch.db'}",
         connect_args={"check_same_thread": False},
     )
-    Stock52WeekRange.__table__.create(bind=engine)
+    StockLevelBook.__table__.create(bind=engine)
     Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     monkeypatch.setattr(batch, "SessionLocal", Session)
     yield Session
@@ -35,7 +35,9 @@ def _seed(Session, rows):
     session = Session()
     try:
         for row in rows:
-            session.add(Stock52WeekRange(**row))
+            data = {"timeframe": "1D", "as_of": "2026-12-01"}
+            data.update(row)
+            session.add(StockLevelBook(**data))
         session.commit()
     finally:
         session.close()
@@ -44,7 +46,7 @@ def _seed(Session, rows):
 def _load(Session, symbol):
     session = Session()
     try:
-        return session.get(Stock52WeekRange, symbol)
+        return session.get(StockLevelBook, (symbol, "1D"))
     finally:
         session.close()
 
@@ -59,16 +61,16 @@ class TestChangeOnlyWrites:
                     "symbol": "AAA",
                     "high_52w": 100.0,
                     "low_52w": 50.0,
-                    "close": 75.0,
-                    "days_ago": 3,
+                    "close_52w": 75.0,
+                    "days_ago_52w": 3,
                     "updated_at": old,
                 },
                 {
                     "symbol": "BBB",
                     "high_52w": 200.0,
                     "low_52w": 100.0,
-                    "close": 150.0,
-                    "days_ago": 5,
+                    "close_52w": 150.0,
+                    "days_ago_52w": 5,
                     "updated_at": old,
                 },
             ],
@@ -83,12 +85,13 @@ class TestChangeOnlyWrites:
             redis=False,
         )
 
-        assert (added, updated) == (1, 1)
+        # The helper reports updated rows in the old "added" slot; no inserts.
+        assert (added, updated) == (1, 0)
         assert _load(batch_session, "AAA").updated_at == old
         bbb = _load(batch_session, "BBB")
-        assert bbb.close == 151.0
+        assert bbb.close_52w == 151.0
         assert bbb.updated_at > old
-        assert _load(batch_session, "CCC") is not None
+        assert _load(batch_session, "CCC") is None
 
     def test_days_ago_change_is_a_change(self, batch_session):
         old = datetime(2026, 1, 2, 9, 15)
@@ -99,8 +102,8 @@ class TestChangeOnlyWrites:
                     "symbol": "AAA",
                     "high_52w": 100.0,
                     "low_52w": 50.0,
-                    "close": 75.0,
-                    "days_ago": 3,
+                    "close_52w": 75.0,
+                    "days_ago_52w": 3,
                     "updated_at": old,
                 }
             ],
@@ -111,8 +114,8 @@ class TestChangeOnlyWrites:
             redis=False,
         )
 
-        assert (added, updated) == (0, 1)
-        assert _load(batch_session, "AAA").days_ago == 4
+        assert (added, updated) == (1, 0)
+        assert _load(batch_session, "AAA").days_ago_52w == 4
 
     def test_identical_recompute_writes_nothing(self, batch_session):
         old = datetime(2026, 1, 2, 9, 15)
@@ -123,8 +126,8 @@ class TestChangeOnlyWrites:
                     "symbol": "AAA",
                     "high_52w": 100.0,
                     "low_52w": 50.0,
-                    "close": 75.0,
-                    "days_ago": None,
+                    "close_52w": 75.0,
+                    "days_ago_52w": None,
                     "updated_at": old,
                 }
             ],
@@ -180,16 +183,16 @@ class TestSharedUpsertHelper:
                     "symbol": "AAA",
                     "high_52w": 100.0,
                     "low_52w": 50.0,
-                    "close": 75.0,
-                    "days_ago": 3,
+                    "close_52w": 75.0,
+                    "days_ago_52w": 3,
                     "updated_at": old,
                 },
                 {
                     "symbol": "BBB",
                     "high_52w": 20.0,
                     "low_52w": 10.0,
-                    "close": 15.0,
-                    "days_ago": 2,
+                    "close_52w": 15.0,
+                    "days_ago_52w": 2,
                     "updated_at": old,
                 },
             ],
@@ -201,11 +204,11 @@ class TestSharedUpsertHelper:
             "DDD": {"high": 40.0, "low": 20.0, "close": 30.0, "days_ago": None},
         }
 
-        assert week52_upsert.upsert_52w_ranges(batch_session, data, chunk_size=2) == (2, 1)
+        assert week52_upsert.upsert_52w_ranges(batch_session, data, chunk_size=2) == (1, 0)
         assert _load(batch_session, "AAA").updated_at == old
-        assert _load(batch_session, "BBB").close == 16.0
-        assert _load(batch_session, "CCC") is not None
-        assert _load(batch_session, "DDD") is not None
+        assert _load(batch_session, "BBB").close_52w == 16.0
+        assert _load(batch_session, "CCC") is None
+        assert _load(batch_session, "DDD") is None
         assert week52_upsert.upsert_52w_ranges(batch_session, data, chunk_size=2) == (0, 0)
 
 

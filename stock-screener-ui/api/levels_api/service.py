@@ -3,8 +3,8 @@
 Read-only and additive by contract: this module only wraps the existing
 ``market_levels.build_level_book`` service. It never re-implements S/R or
 trendline math, never rewrites the 52W screener columns or the original chart
-S/R (``chart_patterns.levels``), and only reads ``stock_52w_range`` as the
-source for the optional ``week52`` lane.
+S/R (``chart_patterns.levels``), and only reads the 52W view over
+``stock_level_book`` for the optional ``week52`` lane.
 
 Candles come through ``chart_patterns.candles.fetch_for_timeframe`` so the
 endpoint shares the same cache/session semantics as the chart instead of
@@ -84,7 +84,7 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
 def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     """Read the synced 52W high/low for the chart overlay.
 
-    A tiny read of ``stock_52w_range``; no candles and no detector run. The
+    A tiny read of the 52W view over ``stock_level_book``; no candles and no detector run. The
     chart can draw the reference lines even while the LevelBook snapshot is
     empty.
     """

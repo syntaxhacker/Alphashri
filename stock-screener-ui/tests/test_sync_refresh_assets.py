@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from api.agri import store
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 from scripts import compute_52w_ranges_upstox as batch
 from scripts import sync_refresh_assets as sync
 from trading.week52.upsert import upsert_52w_ranges
@@ -31,6 +31,41 @@ pytestmark = pytest.mark.unit
 
 AS_OF = "2026-11-21"
 SECOND_AS_OF = "2026-11-20"
+
+_52W_VIEW_SQL = """
+CREATE VIEW stock_52w_range AS
+SELECT
+    symbol,
+    high_52w,
+    low_52w,
+    close_52w AS close,
+    days_ago_52w AS days_ago,
+    COALESCE(computed_at, updated_at) AS updated_at
+FROM stock_level_book
+WHERE timeframe = '1D'
+  AND high_52w IS NOT NULL
+  AND low_52w IS NOT NULL
+  AND close_52w IS NOT NULL
+"""
+
+
+def _create_levelbook(engine) -> None:
+    """Create the LevelBook table plus the read-only 52W compatibility view."""
+    StockLevelBook.__table__.create(bind=engine)
+    with engine.begin() as conn:
+        conn.execute(text(_52W_VIEW_SQL))
+
+
+def _seed_levelbook(Session, rows) -> None:
+    session = Session()
+    try:
+        for row in rows:
+            data = {"timeframe": "1D", "as_of": AS_OF}
+            data.update(row)
+            session.add(StockLevelBook(**data))
+        session.commit()
+    finally:
+        session.close()
 
 
 def _agri_row(index: int = 0, **overrides):
@@ -294,8 +329,15 @@ class TestApplyIsIdempotent:
             f"sqlite:///{tmp_path / 'app.db'}",
             connect_args={"check_same_thread": False},
         )
-        Stock52WeekRange.__table__.create(bind=engine)
+        _create_levelbook(engine)
         Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        _seed_levelbook(
+            Session,
+            [
+                {"symbol": "AAA", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+                {"symbol": "BBB", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+            ],
+        )
         data = {
             "symbols": {
                 "AAA": {"high": 110.0, "low": 80.0, "close": 100.0, "days_ago": 3},
@@ -321,8 +363,15 @@ class TestApplyIsIdempotent:
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
-        Stock52WeekRange.__table__.create(bind=engine)
+        _create_levelbook(engine)
         Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        _seed_levelbook(
+            Session,
+            [
+                {"symbol": "AAA", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+                {"symbol": "BBB", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+            ],
+        )
         kwargs = dict(
             mode="range",
             from_date=AS_OF,
@@ -380,26 +429,30 @@ class TestShared52wUpsert:
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
-        Stock52WeekRange.__table__.create(bind=engine)
+        _create_levelbook(engine)
         Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
         seeded = Session()
         try:
             seeded.add_all(
                 [
-                    Stock52WeekRange(
+                    StockLevelBook(
                         symbol="AAA",
+                        timeframe="1D",
+                        as_of=AS_OF,
                         high_52w=110.0,
                         low_52w=80.0,
-                        close=100.0,
-                        days_ago=3,
+                        close_52w=100.0,
+                        days_ago_52w=3,
                         updated_at=datetime(2026, 1, 2, 9, 15),
                     ),
-                    Stock52WeekRange(
+                    StockLevelBook(
                         symbol="BBB",
+                        timeframe="1D",
+                        as_of=AS_OF,
                         high_52w=210.0,
                         low_52w=180.0,
-                        close=199.0,
-                        days_ago=None,
+                        close_52w=199.0,
+                        days_ago_52w=None,
                         updated_at=datetime(2026, 1, 2, 9, 15),
                     ),
                 ]
@@ -414,8 +467,10 @@ class TestShared52wUpsert:
         session = Session()
         try:
             return {
-                row.symbol: (row.high_52w, row.low_52w, row.close, row.days_ago)
-                for row in session.query(Stock52WeekRange).all()
+                row.symbol: (row.high_52w, row.low_52w, row.close_52w, row.days_ago_52w)
+                for row in session.query(StockLevelBook)
+                .filter(StockLevelBook.timeframe == "1D")
+                .all()
             }
         finally:
             session.close()
@@ -432,7 +487,7 @@ class TestShared52wUpsert:
         try:
             first_batch = batch.persist_ranges(payload, redis=False)
             first_sync = sync.apply_52w_data(sync_session, {"symbols": payload})
-            assert first_batch == first_sync == (1, 1)
+            assert first_batch == first_sync == (1, 0)
             assert self._snapshot(batch_session) == self._snapshot(sync_session)
 
             second_batch = batch.persist_ranges(payload, redis=False)
@@ -677,8 +732,15 @@ class TestAgriFailureIsolation:
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
-        Stock52WeekRange.__table__.create(bind=engine)
+        _create_levelbook(engine)
         Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        _seed_levelbook(
+            Session,
+            [
+                {"symbol": "AAA", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+                {"symbol": "BBB", "high_52w": 1.0, "low_52w": 1.0, "close_52w": 1.0},
+            ],
+        )
         state = tmp_path / "state.json"
         kwargs = dict(
             mode="latest",

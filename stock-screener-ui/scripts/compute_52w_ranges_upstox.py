@@ -18,7 +18,7 @@ import pandas as pd
 
 _project_root = Path(__file__).resolve().parents[1]
 # Parent first so project_root ends up at sys.path[0]: config/db/trading must resolve
-# to stock-screener-ui (its DB has stock_52w_range), not the parent project.
+# to stock-screener-ui (its DB has the 52W view over stock_level_book), not the parent project.
 sys.path.insert(0, str(_project_root.parent))
 sys.path.insert(0, str(_project_root))
 
@@ -621,7 +621,7 @@ def main() -> None:
     parser.add_argument(
         "--no-db",
         action="store_true",
-        help="Skip stock_52w_range writes (reads for skip flags still run unless --dry-run)",
+        help="Skip 52W column writes (reads for skip flags still run unless --dry-run)",
     )
     parser.add_argument(
         "--no-redis",
@@ -634,7 +634,7 @@ def main() -> None:
         help="Exit 0 when no symbols remain (scheduled catch-up no-op)",
     )
     parser.add_argument("--redis", action="store_true", help="Also update Redis 52w_range cache")
-    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already in stock_52w_range")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already in the 52W view")
     parser.add_argument(
         "--skip-updated-today",
         action="store_true",
