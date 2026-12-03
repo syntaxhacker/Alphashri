@@ -6,6 +6,7 @@ import { IconCheck, IconCopy } from "../common/Icons";
 import { IconUsers } from "../screener/icons";
 import { SymbolLink } from "../common/SymbolLink";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { RotationPeriod, RotationRow } from "../../types/rotation";
 import { getPnLTextColor } from "../../utils/ui-helpers";
@@ -219,7 +220,7 @@ export function RotationDetail(props: RotationDetailProps) {
                 >
                   {needsCanonicalLink(mover.symbol) ? (
                     <Box className="flex min-w-0 items-center gap-[2px]">
-                      <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                      <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
                       <Box
                         component="a"
                         href={chartHrefForSymbol(mover.symbol, props.market)}
@@ -252,7 +253,7 @@ export function RotationDetail(props: RotationDetailProps) {
                     </Box>
                   ) : (
                     <Box className="flex min-w-0 items-center gap-[2px]">
-                      <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                      <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
                       <SymbolLink
                         symbol={mover.symbol}
                       inAppText

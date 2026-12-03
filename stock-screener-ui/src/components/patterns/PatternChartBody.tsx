@@ -34,6 +34,7 @@ import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
 import { PatternTradingViewChart } from "./PatternTradingViewChart";
 import { SymbolTvLink } from "./SymbolTvLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { FullscreenPatternList, fullscreenHitKey } from "./FullscreenPatternList";
 import { KeyPointLegend } from "./KeyPointLegend";
 import { PivotList } from "./PatternPivotList";
@@ -361,7 +362,7 @@ function FullscreenPanel(props: {
         <Box className="flex items-start justify-between gap-2">
           <Box className="flex min-w-0 flex-col gap-1">
             <Box className="flex items-baseline gap-2">
-              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={`/api/logos/symbol/${encodeURIComponent(props.hit.symbol)}.svg`} size={16} />
+              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
               <SymbolTvLink
                 symbol={props.hit.symbol}
                 testId="patterns-chart-symbol-link"

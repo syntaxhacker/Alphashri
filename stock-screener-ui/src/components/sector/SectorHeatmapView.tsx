@@ -24,6 +24,7 @@ import {
   BG,
 } from "../../config/colors";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { symbolLogoUrl } from "@/config/logos";
 
 export type ViewMode = "sector" | "stock";
 
@@ -427,7 +428,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         const data = (params as { data?: { name?: unknown } })?.data;
         const name = typeof data?.name === "string" ? data.name : "";
         const logoHtml = name
-          ? `<img src="/api/logos/symbol/${encodeURIComponent(name)}.svg" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px;border-radius:4px" alt="" />`
+          ? `<img src="${symbolLogoUrl(name)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px;border-radius:4px" alt="" />`
           : "";
         const out = original(params);
         return typeof out === "string" ? logoHtml + out : out;

@@ -88,6 +88,7 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import { MarketBreadthStrip } from "./MarketBreadthStrip";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
@@ -903,6 +904,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   // The rail's price/MCAP units and cap-tier labels follow the active universe.
   const currency = createMemo(() => marketUniverseDescriptor(universe()).currency);
+  // Keep the global sidebar status dot aligned with the selected market universe.
+  createEffect(() => setSidebarMarketUniverse(universe()));
 
   // Isolate the one filter that changes the column list. Reading `filters()`
   // directly in the columns memo rebuilt all 16 column defs on every bound
@@ -1087,7 +1090,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       return {
         label: "Closed",
         color: "default" as const,
-        hint: "Market closed · showing last snapshot",
+        hint: universe() === "us" ? "US market closed · showing last snapshot" : "Market closed · showing last snapshot",
       };
     }
     const mode = (updateMode() ?? "").toLowerCase();
