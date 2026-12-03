@@ -378,7 +378,7 @@ describe("buildFnoColumns put side", () => {
     expect(screen.getByTestId("fno-cell-call-RELIANCE")).toHaveTextContent("2900 PE");
   });
 
-  it("renders PCR at 2dp, signed PE OI Δ and PE volume share as a percentage", () => {
+  it("renders PCR at 2dp, sign-prefixed PE OI Δ and PE volume share as a percentage", () => {
     const putColumns = buildFnoColumns("put");
     render(() => (
       <UIProvider>
@@ -404,6 +404,9 @@ describe("buildFnoColumns put side", () => {
       expect(el.className).toContain("tabular-nums");
       expect(el.className).toContain("text-right");
     }
+    // OI is not P&L: the sign stays in the text, but the ink stays neutral.
+    expect(doi.className).not.toContain("text-fin-positive");
+    expect(doi.className).not.toContain("text-fin-negative");
   });
 
   it("prefixes a positive PE OI Δ with + and sorts on the raw share", () => {

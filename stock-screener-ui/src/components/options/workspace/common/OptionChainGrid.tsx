@@ -1,0 +1,396 @@
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { alpha, Box, Button, Text, ToolbarRow } from "@/ui";
+import {
+  OPTIONS_ACCENT,
+  OPTIONS_BORDER,
+  OPTIONS_CALL,
+  OPTIONS_MUTED,
+  OPTIONS_PUT,
+  OPTIONS_RAISED,
+  OPTIONS_SELECT,
+  OPTIONS_SURFACE,
+  OPTIONS_TEXT,
+} from "@/ui/palette";
+import { WorkspaceKicker } from "./WorkspaceKicker";
+import { WorkspaceState } from "./WorkspaceState";
+
+export type ChainRight = "C" | "P";
+type ChainSide = "CE" | "PE";
+
+export interface ChainGridQuote {
+  bid?: number | null;
+  ask?: number | null;
+  last?: number | null;
+  /** Legacy chain feeds quote LTP where `last` is absent. */
+  ltp?: number | null;
+  oi?: number | null;
+  /** Percent, not a decimal fraction. */
+  iv?: number | null;
+}
+
+export interface ChainGridRow {
+  strike: number;
+  ce?: ChainGridQuote | null;
+  pe?: ChainGridQuote | null;
+}
+
+export interface OptionChainGridProps {
+  rows: readonly ChainGridRow[];
+  spot: number;
+  onPick?: (strike: number, right: ChainRight) => void;
+  selectedStrike?: number;
+  "data-testid"?: string;
+  className?: string;
+}
+
+const QUOTE_FIELDS = [
+  { key: "bid", label: "Bid" },
+  { key: "ask", label: "Ask" },
+  { key: "last", label: "Last" },
+  { key: "oi", label: "OI" },
+  { key: "iv", label: "IV" },
+] as const;
+
+const WINDOW = 11;
+// The 12px type floor is explicit: the wide ladder has 11 columns and an
+// inherited 14px body font used to ellipsize every strike and quote at 1600.
+// whitespace-nowrap keeps the full value; colgroups below give it the room.
+const NUM = "font-mono tabular-nums text-ui-micro whitespace-nowrap";
+
+function valueOf(quote: ChainGridQuote | null | undefined, field: (typeof QUOTE_FIELDS)[number]["key"]): string {
+  const cell = quote ?? {};
+  if (field === "iv") {
+    const iv = cell.iv;
+    return typeof iv === "number" && Number.isFinite(iv) ? `${iv.toFixed(1)}%` : "—";
+  }
+  const raw = field === "last" ? (cell.last ?? cell.ltp) : cell[field];
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return "—";
+  return raw.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+/**
+ * WCAG 2.5.3 (label in name): a quote button's accessible name must start with
+ * the exact visible value, then add the strike/side/field context. Leading with
+ * the value keeps axe's label-content-name-mismatch happy while the context
+ * still tells a screen-reader user which contract the number belongs to.
+ */
+function quoteAriaLabel(strikeText: string, side: ChainSide, fieldLabel: string, value: string): string {
+  return `${value}, ${side} ${fieldLabel} at strike ${strikeText}`;
+}
+
+/**
+ * 14% of the table is reserved for the strike column so "24,150 ATM" fits in
+ * full; the ten quote columns share the rest at 8.6% each. Percentages keep it
+ * width-independent. Every header and body cell uses the same 4px padding on
+ * the 8pt rhythm, so numeric-right / text-centre columns line up exactly.
+ */
+const STRIKE_COL = "14%";
+const QUOTE_COL = "8.6%";
+
+export function OptionChainGrid(props: OptionChainGridProps) {
+  const testId = () => props["data-testid"] ?? "option-chain-grid";
+  const [side, setSide] = createSignal<ChainSide>("CE");
+  const [expanded, setExpanded] = createSignal(false);
+
+  const sorted = createMemo(() =>
+    props.rows
+      .filter((row) => row && Number.isFinite(row.strike))
+      .slice()
+      .sort((a, b) => a.strike - b.strike),
+  );
+
+  const atmIndex = createMemo(() => {
+    const rows = sorted();
+    let best = 0;
+    for (let i = 1; i < rows.length; i++) {
+      if (Math.abs(rows[i].strike - props.spot) < Math.abs(rows[best].strike - props.spot)) best = i;
+    }
+    return best;
+  });
+
+  const atmStrike = createMemo(() => sorted()[atmIndex()]?.strike);
+
+  const visible = createMemo(() => {
+    const rows = sorted();
+    if (rows.length === 0 || expanded()) return rows;
+    const start = Math.min(
+      Math.max(0, atmIndex() - Math.floor(WINDOW / 2)),
+      Math.max(0, rows.length - WINDOW),
+    );
+    return rows.slice(start, start + WINDOW);
+  });
+
+  const summary = () => {
+    const rows = sorted();
+    if (rows.length === 0) return "Option chain: no strikes loaded.";
+    const atm = atmStrike();
+    return (
+      `Option chain for spot ${props.spot.toLocaleString("en-IN")}, ${rows.length} strikes, ` +
+      `ATM ${atm != null ? atm.toLocaleString("en-IN") : "—"}. ` +
+      "CE and PE bid, ask, last, open interest and IV per strike. Select a strike to add a leg."
+    );
+  };
+
+  function pick(row: ChainGridRow, right?: ChainRight) {
+    props.onPick?.(row.strike, right ?? (side() === "PE" ? "P" : "C"));
+  }
+
+  function rowStyle(row: ChainGridRow): Record<string, string> {
+    const selected = props.selectedStrike === row.strike;
+    return {
+      "background-color": selected
+        ? alpha(OPTIONS_SELECT, 0.14)
+        : row.strike === atmStrike()
+          ? OPTIONS_RAISED
+          : "transparent",
+      "border-bottom": `1px solid ${OPTIONS_BORDER}`,
+    };
+  }
+
+  function strikeLabel(row: ChainGridRow): string {
+    // Selected/ATM state is carried by the row fill and the ATM badge; a "› "
+    // prefix or an inline suffix used to push the number into an ellipsis.
+    return row.strike.toLocaleString("en-IN");
+  }
+
+  const atmBadge = () => (
+    <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-1 whitespace-nowrap text-ui-micro">
+      {" ATM"}
+    </Text>
+  );
+
+  return (
+    <Box
+      data-testid={testId()}
+      role="group"
+      aria-label="Option chain"
+      aria-describedby="option-chain-grid-summary"
+      tabIndex={0}
+      bg={OPTIONS_SURFACE}
+      c={OPTIONS_TEXT}
+      className="flex h-full min-h-0 w-full max-w-full min-w-0 flex-col overflow-x-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+    >
+      <span id="option-chain-grid-summary" class="sr-only" data-testid="option-chain-grid-summary">
+        {summary()}
+      </span>
+      <ToolbarRow className="min-h-[30px] shrink-0 px-2" gap={8}>
+        <WorkspaceKicker>Chain</WorkspaceKicker>
+        <Text component="span" size="xs" c={OPTIONS_MUTED} className={NUM}>
+          {props.spot.toLocaleString("en-IN")}
+        </Text>
+        <Button
+          size="xs"
+          variant="subtle"
+          data-testid="chain-expand"
+          aria-expanded={expanded()}
+          onClick={() => setExpanded((value) => !value)}
+          className="ml-auto shrink-0"
+        >
+          {expanded() ? "Less" : "All"}
+        </Button>
+      </ToolbarRow>
+
+      <Show when={sorted().length === 0}>
+        <WorkspaceState kind="empty" message="No chain" data-testid="chain-empty" />
+      </Show>
+
+      <Box
+        data-testid="chain-grid-wide"
+        role="group"
+        aria-label="CE and PE ladder by strike"
+        className="hidden min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto md:block"
+      >
+        <table class="w-full max-w-full table-fixed border-collapse text-ui-micro">
+          <colgroup>
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: STRIKE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+            <col style={{ width: QUOTE_COL }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th colSpan={5} class="px-1 py-1 text-center" style={{ color: OPTIONS_CALL }}>
+                CE
+              </th>
+              <th class="px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
+                Strike
+              </th>
+              <th colSpan={5} class="px-1 py-1 text-center" style={{ color: OPTIONS_PUT }}>
+                PE
+              </th>
+            </tr>
+            <tr>
+              <For each={QUOTE_FIELDS}>
+                {(field) => (
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                    {field.label}
+                  </th>
+                )}
+              </For>
+              <th class="whitespace-nowrap px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
+                ₹
+              </th>
+              <For each={QUOTE_FIELDS}>
+                {(field) => (
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                    {field.label}
+                  </th>
+                )}
+              </For>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={visible()}>
+              {(row) => (
+                <tr data-testid={`chain-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
+                  <For each={QUOTE_FIELDS}>
+                    {(field) => (
+                      <td class="min-w-0 px-1 py-1 text-right">
+                        <button
+                          type="button"
+                          data-testid={`chain-${row.strike}-CE-${field.key}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), "CE", field.label, valueOf(row.ce, field.key))}
+                          onClick={() => pick(row, "C")}
+                          class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
+                          style={{ color: OPTIONS_TEXT }}
+                        >
+                          {valueOf(row.ce, field.key)}
+                        </button>
+                      </td>
+                    )}
+                  </For>
+                  <td class="min-w-0 px-1 py-1 text-center">
+                    <button
+                      type="button"
+                      data-testid={`chain-strike-${row.strike}`}
+                      onClick={() => pick(row)}
+                      class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
+                      style={{ color: OPTIONS_ACCENT }}
+                    >
+                      {strikeLabel(row)}
+                      <Show when={row.strike === atmStrike()}>{atmBadge()}</Show>
+                    </button>
+                  </td>
+                  <For each={QUOTE_FIELDS}>
+                    {(field) => (
+                      <td class="min-w-0 px-1 py-1 text-right">
+                        <button
+                          type="button"
+                          data-testid={`chain-${row.strike}-PE-${field.key}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), "PE", field.label, valueOf(row.pe, field.key))}
+                          onClick={() => pick(row, "P")}
+                          class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
+                          style={{ color: OPTIONS_TEXT }}
+                        >
+                          {valueOf(row.pe, field.key)}
+                        </button>
+                      </td>
+                    )}
+                  </For>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Box>
+
+      <Box
+        data-testid="chain-grid-narrow"
+        role="group"
+        aria-label={`${side()} ladder by strike`}
+        className="flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-auto md:hidden"
+      >
+        <ToolbarRow data-testid="chain-side-toggle" className="shrink-0 px-2" gap={8}>
+          <For each={["CE", "PE"] as const}>
+            {(option) => (
+              <Button
+                size="xs"
+                variant={side() === option ? "light" : "subtle"}
+                data-testid={`chain-side-${option}`}
+                aria-pressed={side() === option}
+                onClick={() => setSide(option)}
+                style={{
+                  color:
+                    side() === option
+                      ? option === "CE"
+                        ? OPTIONS_CALL
+                        : OPTIONS_PUT
+                      : OPTIONS_MUTED,
+                }}
+              >
+                {option}
+              </Button>
+            )}
+          </For>
+        </ToolbarRow>
+        <table class="w-full max-w-full table-fixed border-collapse text-ui-micro">
+          <colgroup>
+            <col style={{ width: "22%" }} />
+            <col style={{ width: "15.6%" }} />
+            <col style={{ width: "15.6%" }} />
+            <col style={{ width: "15.6%" }} />
+            <col style={{ width: "15.6%" }} />
+            <col style={{ width: "15.6%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="whitespace-nowrap px-1 py-1 text-center" style={{ color: OPTIONS_MUTED }}>
+                Strike
+              </th>
+              <For each={QUOTE_FIELDS}>
+                {(field) => (
+                  <th class={`min-w-0 whitespace-nowrap px-1 py-1 text-right ${NUM}`} style={{ color: OPTIONS_MUTED }}>
+                    {field.label}
+                  </th>
+                )}
+              </For>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={visible()}>
+              {(row) => (
+                <tr data-testid={`chain-narrow-row-${row.strike}`} data-atm={row.strike === atmStrike()} data-selected={props.selectedStrike === row.strike} style={rowStyle(row)}>
+                  <td class="min-w-0 px-1 py-1 text-center">
+                    <button
+                      type="button"
+                      data-testid={`chain-narrow-strike-${row.strike}`}
+                      onClick={() => pick(row)}
+                      class={`w-full min-w-0 whitespace-nowrap text-center ${NUM}`}
+                      style={{ color: OPTIONS_ACCENT }}
+                    >
+                      {strikeLabel(row)}
+                      <Show when={row.strike === atmStrike()}>{atmBadge()}</Show>
+                    </button>
+                  </td>
+                  <For each={QUOTE_FIELDS}>
+                    {(field) => (
+                      <td class="min-w-0 px-1 py-1 text-right">
+                        <button
+                          type="button"
+                          data-testid={`chain-narrow-${row.strike}-${field.key}`}
+                          aria-label={quoteAriaLabel(strikeLabel(row), side(), field.label, valueOf(side() === "CE" ? row.ce : row.pe, field.key))}
+                          onClick={() => pick(row, side() === "PE" ? "P" : "C")}
+                          class={`w-full min-w-0 whitespace-nowrap text-right ${NUM}`}
+                          style={{ color: OPTIONS_TEXT }}
+                        >
+                          {valueOf(side() === "CE" ? row.ce : row.pe, field.key)}
+                        </button>
+                      </td>
+                    )}
+                  </For>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Box>
+    </Box>
+  );
+}

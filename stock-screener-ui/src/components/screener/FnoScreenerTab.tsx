@@ -213,9 +213,15 @@ export function FnoScreenerTab() {
             value={side()}
             onChange={handleSideChange}
             data={SIDE_OPTIONS}
+            // The track clips when squeezed; at 390 the side switch must keep
+            // both labels whole while the preset strip scrolls on its own line.
+            className="shrink-0"
             data-testid="fno-side"
           />
-          <Box className="max-w-full min-w-0 flex-shrink-0 overflow-x-auto">
+          <Box
+            data-testid="fno-preset-scroll"
+            className="max-w-full min-w-0 flex-shrink-0 overflow-x-auto"
+          >
             <Tabs
               value={preset()}
               onChange={(v) => v && setPreset(v as FnoScreenerPreset)}
@@ -233,7 +239,7 @@ export function FnoScreenerTab() {
             </Tabs>
           </Box>
           <Box
-            className="flex min-h-0 min-w-0 flex-1 items-center justify-end gap-16"
+            className="flex min-h-0 min-w-0 flex-1 items-center justify-end gap-2 md:gap-16"
           >
             <Show when={data()}>
               <>
@@ -241,7 +247,7 @@ export function FnoScreenerTab() {
                   size="xs"
                   c="dimmed"
                   data-testid="fno-as-of"
-                  className="hidden whitespace-nowrap md:block font-mono tabular-nums"
+                  className="whitespace-nowrap font-mono tabular-nums text-ui-micro"
                 >
                   as of {asOfTime()}
                 </Text>
@@ -301,7 +307,7 @@ export function FnoScreenerTab() {
             {/* gap-8 inside the pair: each thumb overhangs its track by ~7px,
                 so a smaller gap makes two ranges look like one 4-thumb slider. */}
             <Box className="flex flex-wrap items-center gap-8">
-              <Box w={200} className="shrink-0">
+              <Box className="w-full shrink-0 sm:w-[240px]">
                 <RangeInput
                   label="Cost / lot"
                   min={costMin() ?? null}
@@ -315,7 +321,7 @@ export function FnoScreenerTab() {
                   testId="fno-max-cost-select"
                 />
               </Box>
-              <Box w={200} className="shrink-0">
+              <Box className="w-full shrink-0 sm:w-[240px]">
                 <RangeInput
                   label="POP"
                   min={popMin() ?? null}
@@ -372,7 +378,7 @@ export function FnoScreenerTab() {
             fillContainer
             dense
             rowWindowSize={100}
-            minTableWidth={1400}
+            minTableWidth={1880}
             getRowTestId={(row) => `fno-row-${row.symbol}`}
             getRowCanExpand={() => true}
             renderSubComponent={(row) => (

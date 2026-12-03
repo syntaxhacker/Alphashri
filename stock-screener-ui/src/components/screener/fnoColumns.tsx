@@ -192,7 +192,9 @@ export function buildFnoColumns(
               <NumCell
                 value={row.original.pe_oi_doi}
                 dash={DASH}
-                signed
+                // OI is a side-coded magnitude, not P&L: green/red would imply a
+                // bullish/bearish direction that OI does not carry. Keep the
+                // signed text and the neutral ink (docs/COLOR_SEMANTICS.md).
                 format={(v) =>
                   `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString("en-IN")}`
                 }

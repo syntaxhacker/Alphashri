@@ -1217,6 +1217,29 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    IndexMembership:
+      properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
+        id:
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+        weight_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Pct
+      required:
+      - id
+      - name
+      title: IndexMembership
+      type: object
     IndexQuote:
       properties:
         change_pct:
@@ -4042,6 +4065,64 @@ components:
       - symbol
       title: SymbolChartResponse
       type: object
+    SymbolTaxonomyResponse:
+      properties:
+        as_of:
+          title: As Of
+          type: string
+        exchange:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exchange
+        indices:
+          items:
+            $ref: '#/components/schemas/IndexMembership'
+          title: Indices
+          type: array
+        industry:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Industry
+        market:
+          title: Market
+          type: string
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        sector:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sector
+        source:
+          title: Source
+          type: string
+        symbol:
+          title: Symbol
+          type: string
+        themes:
+          items:
+            $ref: '#/components/schemas/ThemeMembership'
+          title: Themes
+          type: array
+        tradability:
+          $ref: '#/components/schemas/Tradability'
+        universes:
+          items:
+            type: string
+          title: Universes
+          type: array
+      required:
+      - symbol
+      - market
+      - as_of
+      - source
+      title: SymbolTaxonomyResponse
+      type: object
     ThemeDetailResponse:
       properties:
         constituents:
@@ -4066,6 +4147,24 @@ components:
       required:
       - themes
       title: ThemeListResponse
+      type: object
+    ThemeMembership:
+      properties:
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        name:
+          title: Name
+          type: string
+        slug:
+          title: Slug
+          type: string
+      required:
+      - slug
+      - name
+      title: ThemeMembership
       type: object
     ThemeSummary:
       properties:
@@ -4113,6 +4212,25 @@ components:
       - refresh_token
       - expires_in
       title: TokenResponse
+      type: object
+    Tradability:
+      properties:
+        fno:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Fno
+        index:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Index
+        options:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Options
+      title: Tradability
       type: object
     TradeNotesUpdate:
       properties:
@@ -13737,6 +13855,49 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Search Symbols
+      tags:
+      - symbols
+  /api/symbols/{symbol}/taxonomy:
+    get:
+      description: 'One cached read answering "where does this symbol belong?".
+
+
+        No per-request external calls: all sources are local files/DB and the
+
+        TradingView sector frame is consumed once by an offline build script.'
+      operationId: symbol_taxonomy_api_symbols__symbol__taxonomy_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      - description: 'Market (Phase 1: india only)'
+        in: query
+        name: market
+        required: false
+        schema:
+          default: india
+          description: 'Market (Phase 1: india only)'
+          title: Market
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SymbolTaxonomyResponse'
+          description: Successful Response
+        '404':
+          description: Unknown symbol or unsupported market
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Symbol taxonomy — index/theme/sector/tradability membership
       tags:
       - symbols
   /api/user-configs/{scope}:
