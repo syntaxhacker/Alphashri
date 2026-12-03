@@ -23,9 +23,10 @@ from api.logo_store import (
     fetch_remote_logo,
     is_valid_logoid,
     upsert_logo,
+    upsert_symbol_logo,
 )
 from db.database import Base
-from db.models import StockLogo  # noqa: F401
+from db.models import StockLogo, StockSymbolLogo  # noqa: F401
 
 try:
     from api.tv import scan_frame
@@ -33,11 +34,16 @@ except Exception:  # pragma: no cover
     scan_frame = None
 
 LOGOID_RE = re.compile(r"^[A-Za-z0-9-]+$")
+SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-]+$")
 
 
-def collect_logoids(*, limit: int | None = None, symbols: list[str] | None = None,
-                    scan_limit: int = 4000) -> list[str]:
-    """Collect distinct, valid logoids from the India TV frame."""
+def _normalize_symbol(value: Any) -> str:
+    return str(value or "").strip().upper()
+
+
+def collect_symbol_logo_pairs(*, limit: int | None = None, symbols: list[str] | None = None,
+                             scan_limit: int = 4000) -> list[tuple[str, str]]:
+    """Collect distinct (symbol, logoid) pairs from the India TV frame."""
     if scan_frame is None:
         raise RuntimeError("api.tv.scan_frame is unavailable")
     df = scan_frame(
@@ -48,11 +54,15 @@ def collect_logoids(*, limit: int | None = None, symbols: list[str] | None = Non
         limit=scan_limit,
     )
     wanted = {s.strip().upper() for s in (symbols or []) if s.strip()}
-    seen: set[str] = set()
-    out: list[str] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    out: list[tuple[str, str]] = []
+    unique_logoids: set[str] = set()
+
     for _, row in df.iterrows():
-        sym = str(row.get("name") or "").strip().upper()
-        if wanted and sym not in wanted:
+        symbol = _normalize_symbol(row.get("name"))
+        if not symbol or not SYMBOL_RE.fullmatch(symbol):
+            continue
+        if wanted and symbol not in wanted:
             continue
         raw = row.get("logoid")
         if raw is None:
@@ -62,42 +72,44 @@ def collect_logoids(*, limit: int | None = None, symbols: list[str] | None = Non
             continue
         if not LOGOID_RE.fullmatch(slug):
             continue
-        if slug in seen:
+        pair = (symbol, slug)
+        if pair in seen_pairs:
             continue
-        seen.add(slug)
-        out.append(slug)
-        if limit is not None and len(out) >= limit:
-            break
+        # Honor --limit as a cap on unique logoids processed.
+        if limit is not None and slug not in unique_logoids and len(unique_logoids) >= limit:
+            continue
+        seen_pairs.add(pair)
+        unique_logoids.add(slug)
+        out.append(pair)
 
     # Allow --symbols to name logoids directly when no symbol matched.
     if wanted and not out:
         for token in wanted:
-            if LOGOID_RE.fullmatch(token) and token not in seen:
-                seen.add(token)
-                out.append(token)
-                if limit is not None and len(out) >= limit:
-                    break
+            if LOGOID_RE.fullmatch(token):
+                out.append((token, token))
     return out
 
 
-def _is_cached(db_session_factory, logoid: str, refresh: bool) -> bool:
-    if refresh:
-        return False
-    db = db_session_factory()
-    try:
-        row = db.query(StockLogo).filter(StockLogo.logoid == logoid).first()
-        return bool(row is not None and row.bytes and row.status == "stored")
-    finally:
-        db.close()
+def collect_logoids(*, limit: int | None = None, symbols: list[str] | None = None,
+                    scan_limit: int = 4000) -> list[str]:
+    """Backward-compatible list of unique logoids."""
+    pairs = collect_symbol_logo_pairs(limit=limit, symbols=symbols, scan_limit=scan_limit)
+    seen: set[str] = set()
+    out: list[str] = []
+    for _, slug in pairs:
+        if slug not in seen:
+            seen.add(slug)
+            out.append(slug)
+    return out
 
 
 def process_one(logoid: str, engine, refresh: bool) -> str:
     """Return one of: stored, cached, missing, failed."""
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    # cache check
     db = SessionLocal()
     try:
-        row = db.query(StockLogo).filter(StockLogo.logoid == logoid).first()
+        from db.models import StockLogo as _SL
+        row = db.query(_SL).filter(_SL.logoid == logoid).first()
         if (not refresh) and row is not None and row.bytes and row.status == "stored":
             return "cached"
     finally:
@@ -135,11 +147,29 @@ def run_sync(*, limit: int | None = None, symbols: list[str] | None = None,
     engine = create_engine(database_url)
     Base.metadata.create_all(bind=engine)
 
-    logoids = collect_logoids(limit=limit, symbols=symbols)
-    counts = {"stored": 0, "cached": 0, "missing": 0, "failed": 0, "total": len(logoids)}
+    pairs = collect_symbol_logo_pairs(limit=limit, symbols=symbols)
+    # Upsert every mapping first.
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionLocal()
+    try:
+        for symbol, logoid in pairs:
+            upsert_symbol_logo(db, symbol, logoid)
+        db.commit()
+    finally:
+        db.close()
+
+    unique_logoids: list[str] = []
+    seen: set[str] = set()
+    for _, slug in pairs:
+        if slug not in seen:
+            seen.add(slug)
+            unique_logoids.append(slug)
+
+    counts = {"stored": 0, "cached": 0, "missing": 0, "failed": 0,
+              "total": len(unique_logoids), "mappings": len(pairs)}
 
     with ThreadPoolExecutor(max_workers=concurrency) as ex:
-        futures = {ex.submit(process_one, lg, engine, refresh): lg for lg in logoids}
+        futures = {ex.submit(process_one, lg, engine, refresh): lg for lg in unique_logoids}
         for fut in as_completed(futures):
             status = fut.result()
             counts[status] = counts.get(status, 0) + 1
@@ -161,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     counts = run_sync(limit=args.limit, symbols=symbols, refresh=args.refresh,
                       concurrency=args.concurrency)
     print(f"processed={counts['total']} stored={counts['stored']} "
-          f"cached={counts['cached']} missing={counts['missing']} failed={counts['failed']}")
+          f"cached={counts['cached']} missing={counts['missing']} failed={counts['failed']} "
+          f"mappings={counts['mappings']}")
     return 0
 
 

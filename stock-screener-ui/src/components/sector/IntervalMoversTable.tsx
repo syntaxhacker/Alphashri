@@ -7,6 +7,7 @@ import { getPnLTextColor } from "../../utils/ui-helpers";
 import { MONO } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { chartHrefForSymbol, useSymbolDock } from "../common/symbolDockContext";
 
 // Decorated feed symbols (NSE:RELIANCE, BRK.B) need a canonical chart href;
@@ -74,6 +75,7 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
             <Box className="grid grid-cols-[minmax(0,1fr)_44px_44px_52px] items-center gap-0.5 min-h-5 px-0.5 border-b border-fin-border">
               {needsCanonicalLink(mover.symbol) ? (
                 <Box className="flex min-w-0 items-center gap-[2px]">
+                  <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
                   <Box
                     component="a"
                     href={chartHrefForSymbol(mover.symbol, props.market)}
@@ -105,8 +107,10 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
                   </CopyButton>
                 </Box>
               ) : (
-                <SymbolLink
-                  symbol={mover.symbol}
+                <Box className="flex min-w-0 items-center gap-[2px]">
+                  <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                  <SymbolLink
+                    symbol={mover.symbol}
                   inAppText
                   tvLink={false}
                   showChart={false}
@@ -118,6 +122,7 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
                   onTextClick={(sym) => openSymbol(sym)}
                   className="min-w-0 flex-1"
                 />
+                </Box>
               )}
               <Text c="dimmed" ta="right" className="text-ui-micro font-mono tabular-nums" style={NUM_CELL}>
                 {pct(mover.prev_change)}

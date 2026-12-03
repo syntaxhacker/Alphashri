@@ -12,3 +12,10 @@ export function logoUrl(logoid: string): string {
   const slug = String(logoid).trim();
   return `/api/logos/${encodeURIComponent(slug)}.svg`;
 }
+
+
+/** Builds the local stored-logo URL for a trading symbol. */
+export function symbolLogoUrl(symbol: string): string {
+  const sym = String(symbol).trim().toUpperCase();
+  return `/api/logos/symbol/${encodeURIComponent(sym)}.svg`;
+}

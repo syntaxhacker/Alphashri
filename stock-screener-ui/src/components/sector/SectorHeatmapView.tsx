@@ -409,8 +409,8 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   let appliedOption: ReturnType<typeof option> | undefined;
   let disposed = false;
 
-  const option = createMemo(() =>
-    withReadableTileInk(
+  const option = createMemo(() => {
+    const base = withReadableTileInk(
       props.viewMode === "sector"
         ? buildSectorTreemapOption(props.sectors, isDark(), compact())
         : buildStockTreemapOption(
@@ -420,8 +420,21 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
             isDark(),
             SECTOR_STOCK_TREEMAP_STYLE,
           ),
-    ),
-  );
+    );
+    if (props.viewMode === "stock" && base?.tooltip && typeof base.tooltip.formatter === "function") {
+      const original = base.tooltip.formatter as (params: unknown) => string;
+      base.tooltip.formatter = (params: unknown) => {
+        const data = (params as { data?: { name?: unknown } })?.data;
+        const name = typeof data?.name === "string" ? data.name : "";
+        const logoHtml = name
+          ? `<img src="/api/logos/symbol/${encodeURIComponent(name)}.svg" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px;border-radius:4px" alt="" />`
+          : "";
+        const out = original(params);
+        return typeof out === "string" ? logoHtml + out : out;
+      };
+    }
+    return base;
+  });
 
   // The canvas itself cannot take focus. A compact, keyboard-operable symbol
   // rail exposes the same chart action; keep it bounded so a 500-row snapshot
