@@ -8,6 +8,7 @@ import { MONO } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "../common/SymbolLink";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { chartHrefForSymbol, useSymbolDock } from "../common/symbolDockContext";
 
 // Decorated feed symbols (NSE:RELIANCE, BRK.B) need a canonical chart href;
@@ -75,7 +76,7 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
             <Box className="grid grid-cols-[minmax(0,1fr)_44px_44px_52px] items-center gap-0.5 min-h-5 px-0.5 border-b border-fin-border">
               {needsCanonicalLink(mover.symbol) ? (
                 <Box className="flex min-w-0 items-center gap-[2px]">
-                  <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                  <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
                   <Box
                     component="a"
                     href={chartHrefForSymbol(mover.symbol, props.market)}
@@ -108,7 +109,7 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
                 </Box>
               ) : (
                 <Box className="flex min-w-0 items-center gap-[2px]">
-                  <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                  <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />
                   <SymbolLink
                     symbol={mover.symbol}
                   inAppText

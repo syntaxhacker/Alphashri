@@ -5,6 +5,7 @@ import type { SectorItem } from "../../types/sector";
 import { TanStackTable } from "../common/TanStackTable";
 import { SymbolLink } from "../common/SymbolLink";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import { formatSectorPercentage, normalizePercentText } from "./sectorUtils";
@@ -58,7 +59,7 @@ function TopMoversCell(props: { text: string; onOpen?: (symbol: string) => void 
 
   const link = (symbol: string) => (
     <Box className="inline-flex items-center gap-1">
-      <SymbolAvatar symbol={symbol} logo={`/api/logos/symbol/${encodeURIComponent(symbol)}.svg`} size={16} />
+      <SymbolAvatar symbol={symbol} logo={symbolLogoUrl(symbol)} size={16} />
       <SymbolLink
         symbol={symbol}
         inAppText

@@ -44,6 +44,71 @@ export function themeSlug(group: SectorGroup): string | null {
   return typeof slug === "string" && slug.trim() !== "" ? slug.trim() : null;
 }
 
+
+const PERIOD_FIELD: Record<string, keyof MarketRow> = {
+  "1D": "change",
+  "1W": "perfW",
+  "1M": "perf1m",
+  "3M": "perf3m",
+  "6M": "perf6m",
+  "YTD": "perfYtd",
+  "1Y": "perfY",
+};
+
+function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: string): SectorGroup[] {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const field = PERIOD_FIELD[period] ?? "change";
+  const bySector = new Map<string, { count: number; advances: number; declines: number; vals: number[]; weights: number[] }>();
+  for (const row of rows) {
+    const sector = String(row?.sector ?? "").trim();
+    if (!sector) continue;
+    const raw = row?.[field];
+    const change = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    const weight =
+      typeof row.marketCapUsdB === "number" && Number.isFinite(row.marketCapUsdB)
+        ? row.marketCapUsdB
+        : typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
+          ? row.marketCapCr
+          : 1;
+    let acc = bySector.get(sector);
+    if (!acc) {
+      acc = { count: 0, advances: 0, declines: 0, vals: [], weights: [] };
+      bySector.set(sector, acc);
+    }
+    acc.count += 1;
+    if (change !== null) {
+      if (change > 0) acc.advances += 1;
+      else if (change < 0) acc.declines += 1;
+      acc.vals.push(change);
+      acc.weights.push(weight > 0 ? weight : 1);
+    }
+  }
+  const items: SectorGroup[] = [];
+  for (const [name, acc] of bySector) {
+    let change = 0;
+    if (acc.vals.length > 0) {
+      const totalW = acc.weights.reduce((a, b) => a + b, 0);
+      if (totalW > 0) {
+        change = acc.vals.reduce((sum, v, i) => sum + v * acc.weights[i], 0) / totalW;
+      } else {
+        change = acc.vals.reduce((a, b) => a + b, 0) / acc.vals.length;
+      }
+    }
+    items.push({
+      name,
+      change: Number(change.toFixed(2)),
+      stock_count: acc.count,
+      advances: acc.advances,
+      declines: acc.declines,
+      slug: null,
+      near_high_pct: null,
+      near_low_pct: null,
+      median_pos_52w: null,
+    });
+  }
+  return items.sort((a, b) => (b.change - a.change) || a.name.localeCompare(b.name));
+}
+
 const finite = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
 
@@ -171,9 +236,11 @@ export function ThemeBoard(props: VisRenderProps) {
     setSelected(null);
     setDetail(null);
 
+    const us = props.currency === "USD";
     void fetchSectorGroups({
       classify: "theme",
       period: selectedPeriod,
+      market: us ? "america" : "india",
       signal: controller.signal,
     })
       .then((payload) => {
@@ -239,22 +306,42 @@ export function ThemeBoard(props: VisRenderProps) {
     detailController?.abort();
   });
 
+  /** The panel's snapshot. India themes read the all-equity snapshot (curated
+   * members can sit outside the selected universe); US has no curated themes, so
+   * it must aggregate the selected US rows and never seed from India's
+   * all_equity snapshot. */
+  const isUs = () => props.currency === "USD";
+  const universe = () => {
+    if (isUs()) return props.rows ?? [];
+    return (props.overallRows && props.overallRows.length > 0)
+      ? props.overallRows
+      : (props.rows ?? []);
+  };
+
+  const fallbackGroups = createMemo(() => {
+    if (groups().length > 0) return null;
+    return sectorFallbackGroups(universe() ?? [], period());
+  });
+
+  const displayGroups = createMemo(() => {
+    if (loading()) return groups();
+    if (groups().length > 0) return groups();
+    return fallbackGroups() ?? [];
+  });
+
   const rows = createMemo(() =>
-    [...groups()].sort(
+    [...displayGroups()].sort(
       (a, b) => finite(b.change) - finite(a.change) || a.name.localeCompare(b.name),
     ),
   );
   const extent = createMemo(() =>
-    Math.max(0.5, ...groups().map((group) => Math.abs(finite(group.change)))),
+    Math.max(0.5, ...displayGroups().map((group) => Math.abs(finite(group.change)))),
   );
   const selectedKey = () => {
     const group = selected();
     return group ? themeSlug(group) : null;
   };
   const themeName = () => detail()?.theme.name ?? selected()?.name ?? "";
-
-  /** The panel's all-equity snapshot: rail filters must not create "no quote" rows. */
-  const universe = () => props.overallRows ?? props.rows;
 
   /** Join the theme's constituents to the all-equity snapshot. */
   const members = createMemo(() => {
@@ -457,7 +544,7 @@ export function ThemeBoard(props: VisRenderProps) {
           }
         >
           <Show
-            when={groups().length > 0}
+            when={displayGroups().length > 0}
             fallback={
               <Box
                 className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
@@ -720,7 +807,7 @@ export function ThemeBoard(props: VisRenderProps) {
         />
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-count">
-          {groups().length} themes
+          {displayGroups().length} themes
         </Text>
         <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-asof">
           as of {asOfTime(lastUpdated())}
