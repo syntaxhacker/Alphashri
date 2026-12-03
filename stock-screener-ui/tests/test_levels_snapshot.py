@@ -206,3 +206,71 @@ def test_incomplete_manifest_does_not_prune(
     finally:
         session.close()
 
+
+def _week52_book(symbol: str) -> dict:
+    book = _book(symbol)
+    payload = book["payload"]
+    payload["spot"] = 101.5
+    high = payload["levels"][0]
+    high["price"] = 120.0
+    high["evidence"] = {"role": "52w_high", "days_ago": 3}
+    low = dict(high)
+    low["id"] = "lvl0000000002"
+    low["level_key"] = "key000000002"
+    low["kind"] = "support"
+    low["side"] = "below"
+    low["price"] = 78.5
+    low["evidence"] = {"role": "52w_low", "days_ago": 12}
+    payload["levels"] = [high, low]
+    return book
+
+
+def _book_without_week52(symbol: str) -> dict:
+    book = _book(symbol)
+    book["payload"].pop("spot", None)
+    book["payload"]["sources"] = ["price_action"]
+    level = book["payload"]["levels"][0]
+    level["source"] = "price_action"
+    level["evidence"] = {"role": "swing_high"}
+    return book
+
+
+def test_apply_levels_file_populates_52w_fields(tmp_path: Path, session_factory):
+    from db.models.level_book import StockLevelBook
+
+    payload_path, manifest_path, _ = _write_asset(tmp_path, [_week52_book("RELIANCE")])
+    result = apply_levels_file(payload_path, manifest_path)
+    assert result["applied"] == 1
+
+    session = session_factory()
+    try:
+        row = session.query(StockLevelBook).filter_by(symbol="RELIANCE").one()
+        assert row.high_52w == pytest.approx(120.0)
+        assert row.low_52w == pytest.approx(78.5)
+        assert row.close_52w == pytest.approx(101.5)
+        assert row.days_ago_52w == 3
+    finally:
+        session.close()
+
+
+def test_apply_levels_file_without_52w_leaves_fields_none(
+    tmp_path: Path, session_factory
+):
+    from db.models.level_book import StockLevelBook
+
+    payload_path, manifest_path, _ = _write_asset(
+        tmp_path, [_book_without_week52("TCS")]
+    )
+    result = apply_levels_file(payload_path, manifest_path)
+    assert result["applied"] == 1
+
+    session = session_factory()
+    try:
+        row = session.query(StockLevelBook).filter_by(symbol="TCS").one()
+        assert row.high_52w is None
+        assert row.low_52w is None
+        assert row.close_52w is None
+        assert row.days_ago_52w is None
+    finally:
+        session.close()
+

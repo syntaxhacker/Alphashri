@@ -15,6 +15,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import sys
@@ -253,6 +254,49 @@ def apply_levels_file(
     }
 
 
+def _finite_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _week52_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract the 52W summary; None where the payload has no usable value."""
+    high_level = None
+    low_level = None
+    for level in payload.get("levels") or []:
+        if not isinstance(level, dict):
+            continue
+        if level.get("source") != "week52" or level.get("geometry") != "horizontal":
+            continue
+        evidence = level.get("evidence")
+        role = evidence.get("role") if isinstance(evidence, dict) else None
+        if role == "52w_high" and high_level is None:
+            high_level = level
+        elif role == "52w_low" and low_level is None:
+            low_level = level
+
+    days_ago = None
+    if high_level is not None:
+        evidence = high_level.get("evidence")
+        raw = evidence.get("days_ago") if isinstance(evidence, dict) else None
+        if (
+            not isinstance(raw, bool)
+            and isinstance(raw, (int, float))
+            and math.isfinite(float(raw))
+            and raw >= 0
+        ):
+            days_ago = int(raw)
+
+    return {
+        "high_52w": _finite_float(high_level.get("price")) if high_level else None,
+        "low_52w": _finite_float(low_level.get("price")) if low_level else None,
+        "close_52w": _finite_float(payload.get("spot")),
+        "days_ago_52w": days_ago,
+    }
+
+
 def _upsert_rows(
     rows: list[dict[str, Any]],
     as_of: str,
@@ -296,6 +340,7 @@ def _upsert_rows(
                 "source_hash": source_hash,
                 "computed_at": now,
                 "updated_at": now,
+                **_week52_fields(payload),
             }
             if (symbol, timeframe) in existing:
                 updates.append(mapping)
