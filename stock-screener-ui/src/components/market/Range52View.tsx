@@ -52,6 +52,7 @@ export const Range52View = (props: VisRenderProps) => {
   const [touch, setTouch] = createSignal<Range52TouchFilter>("known");
   const [cap, setCap] = createSignal(INITIAL_ROWS);
   const [bulk, setBulk] = createSignal<Week52BulkResponse | null>(null);
+  const [bulkError, setBulkError] = createSignal(false);
   const [narrow, setNarrow] = createSignal(false);
 
   onMount(() => {
@@ -64,6 +65,7 @@ export const Range52View = (props: VisRenderProps) => {
       .catch(() => {
         // A missing bulk snapshot must not blank the list: MarketRow still has
         // high/low/close, so the view falls back to range-only data.
+        setBulkError(true);
       });
     onCleanup(() => {
       live = false;
@@ -124,7 +126,7 @@ export const Range52View = (props: VisRenderProps) => {
         ? "The 600-row ceiling is reached; narrow the filter to see a different slice."
         : `Use Load more to reveal the next ${LOAD_STEP} matches.`
       : "All matches are shown.");
-  const freshness = createMemo(() => freshnessLabel(bulk()?.as_of));
+  const freshness = createMemo(() => (bulk() === null && !bulkError() ? "Levels · loading…" : freshnessLabel(bulk()?.as_of)));
 
   return (
     <Box
@@ -232,7 +234,7 @@ export const Range52View = (props: VisRenderProps) => {
           title={`${coverage().known} of ${coverage().total} rows have a known ${side()} touch`}
           data-testid="range52-touch-count"
         >
-          {coverage().known.toLocaleString()} with touch · {coverage().missing.toLocaleString()} n/a
+          {bulk() === null && !bulkError() ? "Loading touch data…" : `${coverage().known.toLocaleString()} with touch · ${coverage().missing.toLocaleString()} n/a`}
         </Text>
       </ToolbarRow>
 
@@ -348,9 +350,6 @@ export const Range52View = (props: VisRenderProps) => {
               className="w-20 flex-shrink-0 text-right sm:w-28"
             >
               {side() === "high" ? "To high" : "To low"}
-            </Text>
-            <Text span size="xs" c={VIZ_MUTED} className="w-8 flex-shrink-0 text-right sm:w-12">
-              Pos
             </Text>
             <Text
               span

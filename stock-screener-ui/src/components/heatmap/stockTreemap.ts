@@ -187,18 +187,8 @@ export function buildStockTreemapOption(
     const tile = data[index] as Record<string, unknown>;
     const url = logoUrl(String(tile.logoid));
     tile.logoUrl = url;
-    const existingLabel = (tile.label ?? {}) as Record<string, unknown>;
-    tile.label = {
-      ...existingLabel,
-      rich: {
-        ...(existingLabel.rich as Record<string, unknown>),
-        logo: {
-          backgroundColor: { image: url },
-          width: 24,
-          height: 24,
-        },
-      },
-    };
+    // Keep logo URL on datum only; do not inject rich text into the label so the
+    // name/metric stay centered in the tile. Tooltip still renders the logo.
   }
 
   // The canvas stays dark in both app themes; only the tile borders follow `isDark`.
@@ -283,10 +273,10 @@ export function buildStockTreemapOption(
         squareRatio: 1,
         label: {
           show: true,
+          position: "inside",
           formatter: (params: { name?: string; data?: Record<string, unknown> }) => {
             const datum = params.data ?? {};
-            const firstLine = datum.logoUrl ? `{logo| }${params.name}` : `${params.name}`;
-            return `${firstLine}\n${datum.metricValue ?? ""}`;
+            return `${params.name}\n${datum.metricValue ?? ""}`;
           },
           ...style.label,
         },
