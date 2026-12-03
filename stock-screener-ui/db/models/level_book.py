@@ -26,6 +26,10 @@ class StockLevelBook(Base):
     sources_json = Column(Text, nullable=False, default="[]")
     levels_json = Column(Text, nullable=False, default="[]")
     source_hash = Column(String(64), nullable=True)
+    high_52w = Column(Float, nullable=True)
+    low_52w = Column(Float, nullable=True)
+    close_52w = Column(Float, nullable=True)
+    days_ago_52w = Column(Integer, nullable=True)
     computed_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -40,6 +44,10 @@ class StockLevelBook(Base):
             "sources": self.sources_json,
             "levels": self.levels_json,
             "source_hash": self.source_hash,
+            "high_52w": self.high_52w,
+            "low_52w": self.low_52w,
+            "close_52w": self.close_52w,
+            "days_ago_52w": self.days_ago_52w,
             "computed_at": self.computed_at.isoformat() if self.computed_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
