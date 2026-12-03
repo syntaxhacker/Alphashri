@@ -1,18 +1,12 @@
 {
-  "feature": "logo-heatmap",
-  "maxLogoRequestBound": 24,
-  "files": [
-    {
-      "name": "heatmap-1600.png",
-      "width": 1600,
-      "height": 1000,
-      "sha256": "a80562af768556239e7936af93983a682e0e9bf83ceb69b5b2733fabfd99dadf"
-    },
-    {
-      "name": "heatmap-390.png",
-      "width": 390,
-      "height": 844,
-      "sha256": "d39f38d098f55f6ab5eae9fced12a640095da54dab87ceb0121201685813335e"
-    }
-  ]
+  "heatmap-1600.png": {
+    "sha256": "e7eb0822e873ecc2cb9c3bb19133e7ffc4eb1891f35d9fe53dc11a959035f556",
+    "width": 1600,
+    "height": 1000
+  },
+  "heatmap-390.png": {
+    "sha256": "e23ffdbbd254923ca67dd165619d5d1315a72cfa6afb4484909a76d0005e12a2",
+    "width": 390,
+    "height": 844
+  }
 }

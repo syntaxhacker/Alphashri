@@ -23,7 +23,7 @@ import {
   type MarketSizeMetric,
 } from "./marketTreemap";
 import { buildStockTreemapOption, getStockMetricRange } from "@/components/heatmap/stockTreemap";
-import { SCALE_BLUE } from "@/ui/palette";
+import { SCALE_BLUE, VIRIDIS_STOPS } from "@/ui/palette";
 import { parseColor } from "@/utils/contrast";
 import type { MarketRow } from "../../types/marketScreener";
 
@@ -95,6 +95,9 @@ type Tile = Record<string, any>;
 const tiles = () => (captured.option?.series?.[0]?.data ?? []) as Tile[];
 const order = () => tiles().map((d) => d.name).join(",");
 const metricLabel = () => tiles()[0]?.metricLabel;
+// Area is now value[0] since value = [area, colorValue].
+const areaOf = (tile: Tile) => (Array.isArray(tile.value) ? tile.value[0] : tile.value);
+const areas = () => tiles().map(areaOf);
 const select = () => screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement;
 const selectedMetric = () => select().value;
 const toolbarSelects = () => screen.getByTestId("market-map-toolbar").querySelectorAll("select");
@@ -127,8 +130,8 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     // emitted order. The biggest tile is first; equal areas keep their input
     // order (SMALL before BIG), so this can never be mistaken for cap sorting.
     expect(order()).toBe("MID,SMALL,BIG");
-    expect(tiles()[0]!.value).toBe(5);
-    expect(tiles()[0]!.value).toBe(Math.max(...tiles().map((d) => d.value)));
+    expect(areaOf(tiles()[0]!)).toBe(5);
+    expect(areaOf(tiles()[0]!)).toBe(Math.max(...areas()));
   });
 
   test("an empty universe renders no tiles without throwing", async () => {
@@ -172,14 +175,14 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     const rows = [row("HUGE", 1_805_376, 21), row("SMALL", 12_000, 91)];
     await renderMap(() => <MarketMapView rows={rows} />);
     // Both rows carry change = 1, so the default change_pct sizing is uniform.
-    expect(tiles().map((d) => d.value)).toEqual([1, 1]);
+    expect(areas()).toEqual([1, 1]);
     expect(order()).toBe("HUGE,SMALL");
 
     choose("rsi");
     expect(metricLabel()).toBe("RSI");
     // RSI 91 is the bigger tile and now leads, regardless of its market cap.
     expect(order()).toBe("SMALL,HUGE");
-    expect(tiles().map((d) => d.value)).toEqual([91, 21]);
+    expect(areas()).toEqual([91, 21]);
   });
 
   test.each([
@@ -199,8 +202,8 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
       ({ change_pct: "Day Change", rsi: "RSI", relative_volume: "Rel Volume", pos_52w: "52W Position", market_cap: "Market Cap" } as Record<string, string>)[metric],
     );
     expect(order()).toBe(expectedOrder.join(","));
-    expect(tiles().map((d) => d.value)).toEqual([...expectedValues]);
-    expect(tiles()[0]!.value).toBe(Math.max(...tiles().map((d) => d.value)));
+    expect(areas()).toEqual([...expectedValues]);
+    expect(areaOf(tiles()[0]!)).toBe(Math.max(...areas()));
   });
 
   test.each(["change_pct", "relative_volume", "rsi", "pos_52w", "market_cap"] as const)(
@@ -213,11 +216,25 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
       await renderMap(() => <MarketMapView rows={rows} />);
       choose(metric);
       const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), metric);
+      // Verify level 0 has the viridis color mapping with correct visualDimension/visualMin/visualMax.
+      const level0 = captured.option.series[0].levels[0];
+      expect(level0.color).toEqual(VIRIDIS_STOPS);
+      expect(level0.colorMappingBy).toBe("value");
+      expect(level0.visualDimension).toBe(1);
+      expect(level0.visualMin).toBeCloseTo(min, 5);
+      expect(level0.visualMax).toBeCloseTo(max, 5);
+      // Verify level 1 has no colorSaturation (it would warp the mapped ramp).
+      const level1 = captured.option.series[0].levels[1];
+      expect(level1.colorSaturation).toBeUndefined();
+      // Each tile's value should be [area, colorValue] with colorValue in [min, max].
       for (const datum of tiles()) {
         const value = Number(datum.metricNumeric);
-        expect(datum.itemStyle.color).toBe(marketTileColor(metric, value, min, max));
-        expect(datum.itemStyle.color).toBeTruthy();
-        expect(SCALE_BLUE, `${metric} emitted a blue ramp stop`).not.toContain(datum.itemStyle.color);
+        expect(Array.isArray(datum.value)).toBe(true);
+        expect(datum.value).toHaveLength(2);
+        expect(datum.value[0]).toBeGreaterThan(0); // area
+        // colorValue should be the metric value (clamped to min/max for NaN).
+        const expectedColorValue = Number.isFinite(value) ? value : (min + max) / 2;
+        expect(datum.value[1]).toBeCloseTo(expectedColorValue, 5);
       }
     },
   );
@@ -229,10 +246,12 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     ];
     await renderMap(() => <MarketMapView rows={rows} />);
     const down = tiles().find((d) => d.name === "DOWN")!;
-    expect(down.value).toBe(2.5);
+    expect(areaOf(down)).toBe(2.5);
     expect(down.metricNumeric).toBe(-2.5);
-    expect(down.itemStyle.color).toBe(marketTileColor(-2.5, -2.5, 1.25));
-    expect(down.itemStyle.color).not.toBe(marketTileColor(2.5, -2.5, 1.25));
+    // Color is now via level mapping; verify the level config has correct visualMin/visualMax.
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBeCloseTo(-2.5, 5);
+    expect(level0.visualMax).toBeCloseTo(1.25, 5);
     // The biggest tile (the −2.5% mover) leads the ranking.
     expect(order()).toBe("DOWN,UP");
   });
@@ -245,13 +264,15 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     ];
     await renderMap(() => <MarketMapView rows={rows} />);
     expect(order()).toBe("GOOD,FLAT");
-    expect(tiles()[0]!.value).toBe(3);
-    expect(tiles()[0]!.itemStyle.color).toBe(marketTileColor(3, 0, 3));
+    expect(areaOf(tiles()[0]!)).toBe(3);
     const flat = tiles().find((d) => d.name === "FLAT")!;
-    expect(flat.value).toBeGreaterThan(0);
-    expect(flat.value).toBeLessThan(1);
+    expect(areaOf(flat)).toBeGreaterThan(0);
+    expect(areaOf(flat)).toBeLessThan(1);
     expect(flat.metricNumeric).toBe(0);
-    expect(flat.itemStyle.color).toBe(marketTileColor(0, 0, 3));
+    // Verify level 0 has correct visualMin/visualMax for the color domain.
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBeCloseTo(0, 5);
+    expect(level0.visualMax).toBeCloseTo(3, 5);
   });
 
   test.each([
@@ -277,7 +298,7 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     ];
     await renderMap(() => <MarketMapView rows={rows} />);
     expect(order().split(",")).toHaveLength(2);
-    expect(tiles().find((d) => d.name === "ITC")!.value).toBeGreaterThan(0);
+    expect(areaOf(tiles().find((d) => d.name === "ITC")!)).toBeGreaterThan(0);
     expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 stocks");
   });
 
@@ -401,17 +422,16 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     const month = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "perf_1m");
     expect(gain.metricValue).toBe("+29.3%");
     expect(loss.metricValue).toBe("-12.9%");
-    expect(gain.itemStyle.color).toBe(
-      marketTileColor("perf_1m", 29.3, month.min, month.max),
-    );
-    expect(loss.itemStyle.color).toBe(
-      marketTileColor("perf_1m", -12.9, month.min, month.max),
-    );
-    const day = dayRange(rows);
-    expect(gain.itemStyle.color).not.toBe(marketTileColor("change_pct", -4.8, day.min, day.max));
-    expect(gain.itemStyle.color).not.toBe(loss.itemStyle.color);
-    const greenChannel = (c: string) => Number(c.match(/\d+/g)![1]);
-    expect(greenChannel(gain.itemStyle.color)).toBeGreaterThan(greenChannel(loss.itemStyle.color));
+    // Verify level 0 has correct visualMin/visualMax for perf_1m.
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBeCloseTo(-12.9, 5);
+    expect(level0.visualMax).toBeCloseTo(29.3, 5);
+    // Tiles should have value[1] = colorValue (the perf_1m value).
+    expect(gain.value[1]).toBeCloseTo(29.3, 5);
+    expect(loss.value[1]).toBeCloseTo(-12.9, 5);
+    // Areas should follow perf_1m (abs values).
+    expect(areaOf(gain)).toBe(29.3);
+    expect(areaOf(loss)).toBe(12.9);
   });
 
   test("colourBy decouples the fill from the size metric", async () => {
@@ -421,8 +441,12 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     ];
     await renderMap(() => <MarketMapView rows={rows} sizeBy="market_cap" colorBy="rsi" />);
     const big = tiles().find((d) => d.name === "BIG")!;
-    expect(big.value).toBe(200 * 1e7);
+    expect(areaOf(big)).toBe(200 * 1e7);
     expect(big.metricNumeric).toBe(90);
+    // Level 0 visualMin/visualMax should follow RSI (colorBy), not market_cap (sizeBy).
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBeCloseTo(20, 5);
+    expect(level0.visualMax).toBeCloseTo(90, 5);
     expect(screen.getByTestId("market-map-color-label")).toHaveTextContent("RSI");
     expect(screen.getByTestId("market-map-size-note")).toHaveTextContent("Market Cap");
   });
@@ -505,9 +529,15 @@ describe("flat heatmap label legibility", () => {
       await renderMap(() => <MarketMapView rows={denseRows()} />);
       const suppressed = tiles().filter((d) => d.label.show === false);
       expect(suppressed.length).toBeGreaterThan(1);
-      const fills = new Set(suppressed.map((d) => d.itemStyle.color as string));
-      expect(fills.size).toBeGreaterThan(1); // colour still encodes the value
-      expect([...fills].every((color) => /^rgb\(\d+,\d+,\d+\)$/.test(color))).toBe(true);
+      // Level 0 has viridis color mapping with visualDimension: 1, so different
+      // colorValues map to different colors. Verify the level config.
+      const level0 = captured.option.series[0].levels[0];
+      expect(level0.color).toEqual(VIRIDIS_STOPS);
+      expect(level0.visualDimension).toBe(1);
+      // Tiles have distinct colorValues (value[1]).
+      const colorValues = suppressed.map((d) => (Array.isArray(d.value) ? d.value[1] : d.value));
+      const uniqueColorValues = new Set(colorValues);
+      expect(uniqueColorValues.size).toBeGreaterThan(1);
       const sample = suppressed[0]!;
       const tooltip = (captured.option.tooltip as any).formatter({ data: sample }) as string;
       expect(tooltip).toContain(sample.name); // hover still identifies the stock
@@ -520,12 +550,14 @@ describe("flat heatmap label legibility", () => {
   test("(b) a tile below the label-width threshold paints no label at all", async () => {
     await renderMap(() => <MarketMapView rows={manyRows(2000)} />);
     const small = tiles()[0]!;
-    const total = tiles().reduce((sum: number, d: Tile) => sum + d.value, 0);
-    expect(estimatedTileWidthPx(small.value, total)).toBeLessThan(MIN_LABEL_WIDTH_PX);
+    const total = tiles().reduce((sum: number, d: Tile) => sum + areaOf(d), 0);
+    expect(estimatedTileWidthPx(areaOf(small), total)).toBeLessThan(MIN_LABEL_WIDTH_PX);
     // The whole ECharts label block is off — no "S…" stub can be painted.
     expect(small.label.show).toBe(false);
     // Colour, tooltip datum and click identity survive the suppression.
-    expect(small.itemStyle.color).toBeTruthy();
+    // Level 0 has viridis color mapping; verify it's configured.
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.color).toEqual(VIRIDIS_STOPS);
     expect(small.name).toMatch(/^S\d{4}$/);
     expect(small.metricValue).toBe("+1.0%");
   });
@@ -533,7 +565,7 @@ describe("flat heatmap label legibility", () => {
   test("(c) a tile above the threshold keeps its full symbol", async () => {
     await renderMap(() => <MarketMapView rows={[row("RELIANCE", 100, 55)]} />);
     const big = tiles()[0]!;
-    expect(estimatedTileWidthPx(big.value, big.value)).toBeGreaterThanOrEqual(MIN_LABEL_WIDTH_PX);
+    expect(estimatedTileWidthPx(areaOf(big), areaOf(big))).toBeGreaterThanOrEqual(MIN_LABEL_WIDTH_PX);
     expect(big.label.show).toBe(true);
     const formatter = (captured.option.series[0] as any).label.formatter;
     const text = formatter({ name: big.name, data: big });
@@ -645,27 +677,33 @@ describe("robust colour domain in the flat map", () => {
     { ...row("UP5", 130, 55), change: 5 },
     { ...row("MELSTAR", 140, 55), change: 12026 },
   ];
-  const colorOf = (name: string) => tiles().find((d) => d.name === name)!.itemStyle.color as string;
 
   test("(a) ±5% tiles read red/neutral/green, not the flattened raw ±12026 domain", async () => {
     await renderMap(() => <MarketMapView rows={outlierRows()} />);
-    const flat = colorOf("FLAT");
-    const up = colorOf("UP5");
-    const down = colorOf("DOWN5");
-    const redBias = (c: string) => parseColor(c).r - parseColor(c).g;
-    expect(redBias(down), `down ${down} must read red`).toBeGreaterThan(0);
-    expect(redBias(up), `up ${up} must read green`).toBeLessThan(0);
-    expect(Math.abs(redBias(flat)), `flat ${flat} must be neutral`).toBeLessThan(10);
-    expect(redBias(down) - redBias(up)).toBeGreaterThan(40);
-    expect(flat).toBe(marketLerpRgb(50));
+    // Verify level 0 has clamped visualMin/visualMax (not raw -43..12026).
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMin).toBeGreaterThan(-43);
+    expect(level0.visualMax).toBeLessThan(12026);
+    // The robust window is symmetric around 0 for signed metrics.
+    expect(level0.visualMin).toBeCloseTo(-level0.visualMax, 5);
+    // visualMin should be roughly -30, visualMax ~30 (robust window).
+    expect(level0.visualMin).toBeLessThan(-5);
+    expect(level0.visualMax).toBeGreaterThan(5);
+    // The level's visualMin/visualMax define the render clamp.
+    // The tile data's value[1] is the raw metric value; ECharts clamps at render time.
   });
 
   test("(b) the +12026% tile saturates at the green end but keeps its true value and area", async () => {
     await renderMap(() => <MarketMapView rows={outlierRows()} />);
     const bad = tiles().find((d) => d.name === "MELSTAR")!;
-    expect(bad.itemStyle.color).toBe(marketLerpRgb(100));
+    // The data's value[1] is the raw metric value (12026).
+    // ECharts will clamp it to visualMax at render time via level 0's visualMax.
+    expect(bad.value[1]).toBe(12026);
     expect(bad.metricValue).toBe("+12026.0%");
-    expect(bad.value).toBe(12026);
+    expect(areaOf(bad)).toBe(12026);
+    // Verify the level config has visualMax < 12026 (so it clamps at render).
+    const level0 = captured.option.series[0].levels[0];
+    expect(level0.visualMax).toBeLessThan(12026);
   });
 
   test("(e) the legend states the clamped domain, never the corrupt raw extreme", async () => {
