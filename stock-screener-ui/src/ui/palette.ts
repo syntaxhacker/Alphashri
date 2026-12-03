@@ -520,6 +520,21 @@ export const VIZ_CATEGORICAL = [
   "#EDC949", "#AF7AA1", "#FF9DA7", "#9C755F", "#BAB0AB",
 ];
 
+// ----- Order-flow inks -----------------------------------------------------
+// A dedicated, higher-chroma set for the depth/footprint surface. The
+// Tableau10 ramp above is deliberately muted; order flow needs five roles that
+// separate at a glance without falling back to the app's bull/bear pair.
+export const ORDERFLOW_BID = "#38BDF8";    // resting bid wall / touch
+export const ORDERFLOW_ASK = "#C084FC";    // resting ask wall
+export const ORDERFLOW_BUY = "#34D399";    // buyer-initiated volume
+export const ORDERFLOW_SELL = "#FB7185";   // seller-initiated volume
+export const ORDERFLOW_UNUSUAL = "#FACC15"; // >= p99 / p95 highlight
+export const ORDERFLOW_POC = "#FBBF24";    // point of control
+export const ORDERFLOW_CANDLE_UP = "#F1F5F9";   // neutral reference candle
+export const ORDERFLOW_CANDLE_DOWN = "#94A3B8";
+export const ORDERFLOW_PRINT_BUY = "#A3E635";   // large executed print
+export const ORDERFLOW_PRINT_SELL = "#FB923C";
+
 // P&L visualisations use VIZ_SCALE_PNL; never invert gain/loss.
 // RdBu puts positive in blue, which contradicts the green P&L text everywhere
 // else in the app. This ramp keeps loss red → neutral → gain green, derived from
