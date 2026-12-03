@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Flex, Text } from "@/ui";
 
@@ -22,6 +22,12 @@ export interface PatternChartLegendProps {
    * `legendEntryBudget()` maps widths to 3 / 5 / 7.
    */
   maxEntries?: number;
+  /**
+   * Wrap entries onto multiple lines instead of folding them into `+N`.
+   * Used by the compact chart, where the legend owns a full row and a
+   * one-line rail would clip every price.
+   */
+  wrap?: boolean;
 }
 
 /** Container-driven legend density (not a viewport breakpoint). */
@@ -40,6 +46,72 @@ interface LegendEntry {
 
 const ENTRY_CLASS =
   "m-0 inline-flex shrink-0 items-center gap-1 rounded-fin border-0 bg-transparent p-[2px] font-[inherit] transition-opacity duration-[120ms]";
+
+/** Gap between entries (`gap="xs"`), plus the swatch and the 2px padding. */
+const ENTRY_GAP_PX = 4;
+const ENTRY_CHROME_PX = 26;
+const OVERFLOW_CHIP_PX = 24;
+const LEGEND_FONT = "12px ui-sans-serif, system-ui, -apple-system, sans-serif";
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Text width for the fit check. `null` means the environment cannot measure
+ * (happy-dom, SSR); callers then fall back to the explicit `maxEntries` budget
+ * instead of guessing and clipping a value.
+ */
+function textWidth(text: string): number | null {
+  if (measureCtx === undefined) {
+    const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+    measureCtx = canvas?.getContext("2d") ?? null;
+    if (measureCtx) measureCtx.font = LEGEND_FONT;
+  }
+  if (!measureCtx) return null;
+  try {
+    return measureCtx.measureText(text).width;
+  } catch {
+    return null;
+  }
+}
+
+function entryWidth(entry: LegendEntry): number | null {
+  const width = textWidth(`${entry.name}${entry.value ? ` ${entry.value}` : ""}`);
+  return width == null ? null : width + ENTRY_CHROME_PX;
+}
+
+/**
+ * How many entries fit in `available` px without truncating the next one.
+ * The overflow chip eats its own slot whenever the list has to be cut.
+ */
+export function legendFitCount(
+  entries: readonly LegendEntry[],
+  available: number,
+  maxEntries?: number,
+): number {
+  const cap =
+    maxEntries == null || !Number.isFinite(maxEntries)
+      ? Number.POSITIVE_INFINITY
+      : Math.max(1, Math.floor(maxEntries));
+  if (!Number.isFinite(available) || available <= 0) return cap;
+  const widths: number[] = [];
+  for (const entry of entries) {
+    const width = entryWidth(entry);
+    if (width == null) return cap;
+    widths.push(width);
+  }
+  const total = widths.reduce((sum, width, index) => sum + width + (index > 0 ? ENTRY_GAP_PX : 0), 0);
+  if (total <= available) return Math.min(entries.length, cap);
+  const room = available - OVERFLOW_CHIP_PX;
+  let used = 0;
+  let count = 0;
+  for (let index = 0; index < widths.length; index++) {
+    const next = used + (index > 0 ? ENTRY_GAP_PX : 0) + widths[index]!;
+    if (next > room) break;
+    used = next;
+    count += 1;
+  }
+  return Math.max(1, Math.min(count, cap, entries.length - 1));
+}
 
 function EntryButton(props: {
   entry: LegendEntry;
@@ -114,6 +186,20 @@ function EntryButton(props: {
  * Renders nothing when there are no lines.
  */
 export function PatternChartLegend(props: PatternChartLegendProps) {
+  let rootEl: HTMLDivElement | undefined;
+  const [available, setAvailable] = createSignal(0);
+
+  onMount(() => {
+    const measure = () => {
+      if (rootEl) setAvailable(rootEl.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined" || !rootEl) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(rootEl);
+    onCleanup(() => observer.disconnect());
+  });
+
   const entries = createMemo(() => {
     const seen = new Map<string, LegendEntry>();
     for (const line of [
@@ -134,9 +220,8 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
   });
 
   const budget = createMemo(() => {
-    const raw = props.maxEntries;
-    if (raw == null || !Number.isFinite(raw)) return Number.POSITIVE_INFINITY;
-    return Math.max(1, Math.floor(raw));
+    if (props.wrap) return Number.POSITIVE_INFINITY;
+    return legendFitCount(entries(), available(), props.maxEntries);
   });
   const visible = createMemo(() => entries().slice(0, budget()));
   const overflow = createMemo(() => Math.max(0, entries().length - visible().length));
@@ -149,35 +234,41 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
 
   return (
     <Show when={entries().length > 0}>
-      <Flex
-        gap="xs"
-        justify="flex-start"
-        align="center"
-        wrap="nowrap"
-        data-testid="patterns-chart-legend"
-        className="min-w-0 overflow-hidden"
+      <div
+        ref={(el) => {
+          rootEl = el;
+        }}
+        class={`min-w-0 ${props.wrap ? "" : "overflow-hidden"}`}
       >
-        <For each={visible()}>
-          {(entry) => (
-            <EntryButton
-              entry={entry}
-              isHidden={props.hidden?.has(entry.name) ?? false}
-              interactive={Boolean(props.onToggle)}
-              onToggle={props.onToggle}
-            />
-          )}
-        </For>
-        <Show when={overflow() > 0}>
-          <span
-            class="m-0 inline-flex shrink-0 items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none text-fin-text-muted"
-            data-testid="patterns-chart-legend-overflow"
-            title={overflowNames()}
-            aria-label={`${overflow()} more legend entries: ${overflowNames()}`}
-          >
-            +{overflow()}
-          </span>
-        </Show>
-      </Flex>
+        <Flex
+          gap="xs"
+          justify="flex-start"
+          align="center"
+          data-testid="patterns-chart-legend"
+          className={`min-w-0 ${props.wrap ? "flex-wrap" : "flex-nowrap"}`}
+        >
+          <For each={visible()}>
+            {(entry) => (
+              <EntryButton
+                entry={entry}
+                isHidden={props.hidden?.has(entry.name) ?? false}
+                interactive={Boolean(props.onToggle)}
+                onToggle={props.onToggle}
+              />
+            )}
+          </For>
+          <Show when={overflow() > 0}>
+            <span
+              class="m-0 inline-flex shrink-0 items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none text-fin-text-muted"
+              data-testid="patterns-chart-legend-overflow"
+              title={overflowNames()}
+              aria-label={`${overflow()} more legend entries: ${overflowNames()}`}
+            >
+              +{overflow()}
+            </span>
+          </Show>
+        </Flex>
+      </div>
     </Show>
   );
 }

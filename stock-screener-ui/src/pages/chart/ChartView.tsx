@@ -23,8 +23,35 @@ import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
-import { MARKET_TIME_ZONE, toEpochMs, type ChartMarket } from "@/utils/chart/time";
+import {
+  MARKET_TIME_ZONE,
+  sessionDateKey,
+  toEpochMs,
+  type ChartMarket,
+} from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Session key from a LevelBook snapshot and whether it predates the current
+ * IST session. Calendar keys compare lexically as `YYYY-MM-DD`; no clock or
+ * timezone conversion happens in the chip itself.
+ */
+export function levelBookFreshness(
+  asOf: string | null | undefined,
+  today: string | null,
+): { key: string; label: string; today: string | null; stale: boolean } | null {
+  const key = typeof asOf === "string" ? asOf.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
+  const [, month, day] = key.split("-");
+  return {
+    key,
+    label: `${day} ${MONTHS[Number(month) - 1]}`,
+    today,
+    stale: today != null && key < today,
+  };
+}
 
 /** Patterns read best on the daily frame; the URL can override it (`?tf=1W`). */
 const DEFAULT_TIMEFRAME = "1D";
@@ -661,6 +688,14 @@ const ChartView = () => {
     () => !!symbol().trim() && !isUS() && !asOf(),
   );
 
+  // Live NSE reads only: a US chart or a historical replay has no current
+  // LevelBook session, so the chip would be misleading.
+  const levelsChip = createMemo(() => {
+    if (isUS() || asOf()) return null;
+    const today = sessionDateKey(new Date().toISOString(), MARKET_TIME_ZONE.india);
+    return levelBookFreshness(levelBook()?.as_of, today);
+  });
+
   /** Patch one search param while keeping the rest (notably `market=usa`). */
   const patchSearchParams = (patch: Record<string, string | string[] | null | undefined>) => {
     setSearchParams({ ...searchParams, ...patch }, { replace: true });
@@ -842,7 +877,7 @@ const ChartView = () => {
           data-appended={chart.state().appended}
           data-updated={chart.state().updated}
           data-refreshing={chart.state().refreshing ? "1" : "0"}
-          class="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-fin-bg"
+          class="flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto bg-fin-bg lg:overflow-hidden"
         >
         <div
           data-testid="chart-header"
@@ -874,6 +909,22 @@ const ChartView = () => {
               {(source) => (
                 <Badge size="xs" color="dimmed" data-testid="chart-pattern-source">
                   {source() === "scan" ? "SCAN" : "LIVE"}
+                </Badge>
+              )}
+            </Show>
+            <Show when={levelsChip()}>
+              {(chip) => (
+                <Badge
+                  size="xs"
+                  color={chip().stale ? "warning" : "dimmed"}
+                  data-testid="chart-levels-freshness"
+                  title={
+                    chip().stale
+                      ? `LevelBook snapshot is from ${chip().key}, older than the current${chip().today ? ` ${chip().today}` : ""} IST session`
+                      : `LevelBook snapshot for ${chip().key}`
+                  }
+                >
+                  Levels · {chip().label}
                 </Badge>
               )}
             </Show>
@@ -1013,6 +1064,7 @@ const ChartView = () => {
               levelBook={levelBook() ?? null}
               livePrice={livePrice()}
               liveChange={liveChange()}
+              marketOpen={chart.state().marketOpen}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (

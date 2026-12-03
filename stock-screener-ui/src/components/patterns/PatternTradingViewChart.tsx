@@ -175,6 +175,12 @@ function priceFormatsFor(locale: string) {
 export const ZONE_LABEL_MIN_BAND_HEIGHT = 12;
 /** A zone pill may never cover more than this share of the plot width. */
 export const ZONE_LABEL_MAX_WIDTH_RATIO = 0.45;
+/**
+ * Keep zone pills clear of the price-line tags lightweight-charts pins to the
+ * right edge (`PDH 2037.40`, `52W High 2079.00`). Without this the label's last
+ * characters sit under the tag and become unreadable.
+ */
+export const ZONE_LABEL_RIGHT_GUTTER = 88;
 /** Height of the zone pill, including its border. */
 export const ZONE_LABEL_HEIGHT = 14;
 /** Charts narrower than this use every compact-mode reduction (labels, fit). */
@@ -208,6 +214,25 @@ export function isCompactChartWidth(width: number | null | undefined): boolean {
 /** Compact charts need extra headroom so the top price tick clears the header. */
 export function priceScaleTopMargin(width: number | null | undefined): number {
   return isCompactChartWidth(width) ? PRICE_SCALE_TOP_MARGIN_COMPACT : PRICE_SCALE_TOP_MARGIN;
+}
+
+/**
+ * Expand a price range so every reference level is inside it, with a small
+ * pad. A missing/invalid current range falls back to the levels themselves.
+ */
+export function priceRangeIncludingLevels(
+  current: { from: number; to: number } | null,
+  prices: readonly number[],
+): { from: number; to: number } | null {
+  const valid = prices.filter((price) => Number.isFinite(price) && price > 0);
+  if (valid.length === 0) return current;
+  const levelMin = Math.min(...valid);
+  const levelMax = Math.max(...valid);
+  const from = current && Number.isFinite(current.from) ? Math.min(current.from, levelMin) : levelMin;
+  const to = current && Number.isFinite(current.to) ? Math.max(current.to, levelMax) : levelMax;
+  if (!(to > from)) return { from: levelMin, to: levelMax };
+  const pad = Math.max((to - from) * 0.04, 0.01);
+  return { from: from - pad, to: to + pad };
 }
 
 /** Lowest tick centre lightweight-charts may draw without clipping its label. */
@@ -282,7 +307,13 @@ export function layoutZoneLabel(
     variants.find((value) => geometry.measure(value) <= maxWidth) ?? variants[variants.length - 1]!;
   const h = ZONE_LABEL_HEIGHT;
   const w = geometry.measure(text);
-  const x = Math.max(0, Math.min(candidate.xStart + 4, Math.max(0, geometry.paneWidth - w - 2)));
+  const x = Math.max(
+    0,
+    Math.min(
+      candidate.xStart + 4,
+      Math.max(0, geometry.paneWidth - w - ZONE_LABEL_RIGHT_GUTTER),
+    ),
+  );
   const y = Math.max(
     0,
     Math.min(
@@ -696,6 +727,28 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   const levelsAbove = createMemo(() => offscreenLevels().filter((l) => l.side === "above"));
   const levelsBelow = createMemo(() => offscreenLevels().filter((l) => l.side === "below"));
+
+  /** Expand the price scale until every visible reference level is in range. */
+  const fitLevelsToRange = () => {
+    const candle = candleSeries;
+    if (!candle || typeof candle.priceScale !== "function") return;
+    const scale = candle.priceScale();
+    let current: { from: number; to: number } | null = null;
+    try {
+      const range = scale.getVisibleRange();
+      current = range ? { from: range.from, to: range.to } : null;
+    } catch {
+      current = null;
+    }
+    const prices = data()
+      .levels.filter((level) => !hiddenRef.has(level.title))
+      .map((level) => level.price);
+    const next = priceRangeIncludingLevels(current, prices);
+    if (!next) return;
+    scale.setVisibleRange(next);
+    if (typeof scale.setAutoScale === "function") scale.setAutoScale(false);
+    syncOffscreenLevels();
+  };
 
   onMount(() => {
     if (!containerEl) return;
@@ -1118,6 +1171,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (nextKey !== fittedKey) {
       fittedKey = nextKey;
       fitContentWithTimePadding();
+      // A fitted price range is scoped to one symbol/timeframe window; a new
+      // window returns to automatic price scaling.
+      const scale = candleSeries?.priceScale();
+      if (scale && typeof scale.setAutoScale === "function") scale.setAutoScale(true);
     }
     syncOffscreenLevels();
   });
@@ -1317,9 +1374,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       if (x == null || y == null) continue;
       const { text, color, width: w, height: h } = label;
       const padX = 4;
-      // Sit the label just left of the line's last point so it never collides
-      // with the library's right-axis price-line titles (Breakout/Stop/Target).
-      let bx = Math.max(0, Math.min(x - w - 6, Math.max(0, width - w)));
+      // Sit the label left of the line's last point and outside the right-edge
+      // price-tag gutter (Breakout/Stop/Target/52W/PDH). Without the gutter a
+      // label near the newest bar paints over the tag's price value.
+      let bx = Math.max(
+        0,
+        Math.min(x - w - 6, Math.max(0, paneWidth - w - ZONE_LABEL_RIGHT_GUTTER)),
+      );
       let by = Math.min(Math.max(y - h / 2, 0), Math.max(0, height - h));
       for (let guard = 0; guard < 12; guard++) {
         const clash = placed.some(
@@ -1525,22 +1586,24 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       <Show when={levelsAbove().length > 0}>
         <div
           data-testid="patterns-tv-offscreen-above"
-          class="pointer-events-none absolute left-2 top-1 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+          class="pointer-events-none absolute left-2 top-1 z-[4] flex max-w-[calc(100%-96px)] flex-wrap gap-1"
         >
           <For each={levelsAbove().slice(0, 3)}>
             {(level) => (
-              <span
+              <button
+                type="button"
                 data-testid={`patterns-tv-offscreen-above-${level.title}`}
-                class="rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                onClick={fitLevelsToRange}
+                class="pointer-events-auto cursor-pointer rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
                 style={{
                   color: level.color,
                   "border-color": withAlpha(level.color, 0.5),
                   "background-color": withAlpha(palette.BG, 0.85),
                 }}
-                title={`${level.title} ${formatChartPrice(level.price, props.market)} is above the visible range`}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is above the visible range; click to fit all levels`}
               >
                 ↑ {level.title} {formatChartPrice(level.price, props.market)}
-              </span>
+              </button>
             )}
           </For>
         </div>
@@ -1548,22 +1611,25 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       <Show when={levelsBelow().length > 0}>
         <div
           data-testid="patterns-tv-offscreen-below"
-          class="pointer-events-none absolute bottom-1 left-2 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+          class="pointer-events-none absolute left-2 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+          style={{ bottom: "56px" }}
         >
           <For each={levelsBelow().slice(0, 3)}>
             {(level) => (
-              <span
+              <button
+                type="button"
                 data-testid={`patterns-tv-offscreen-below-${level.title}`}
-                class="rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                onClick={fitLevelsToRange}
+                class="pointer-events-auto cursor-pointer rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
                 style={{
                   color: level.color,
                   "border-color": withAlpha(level.color, 0.5),
                   "background-color": withAlpha(palette.BG, 0.85),
                 }}
-                title={`${level.title} ${formatChartPrice(level.price, props.market)} is below the visible range`}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is below the visible range; click to fit all levels`}
               >
                 ↓ {level.title} {formatChartPrice(level.price, props.market)}
-              </span>
+              </button>
             )}
           </For>
         </div>

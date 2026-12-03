@@ -197,4 +197,18 @@ describe("PatternChartLegend", () => {
     ));
     expect(screen.queryByTestId("patterns-chart-legend-overflow")).toBeNull();
   });
+
+  test("wrap renders every priced entry instead of folding them into +N", () => {
+    const lines = [
+      { name: "Alpha", value: "₹10.00", color: palette.POSITIVE },
+      { name: "Bravo", value: "₹20.00", color: palette.NEGATIVE },
+      { name: "Charlie", value: "₹30.00", color: palette.WARNING },
+    ];
+    render(() => <PatternChartLegend lines={lines} maxEntries={1} wrap />);
+
+    expect(screen.getByTestId("patterns-chart-legend-item-Alpha")).toHaveTextContent("₹10.00");
+    expect(screen.getByTestId("patterns-chart-legend-item-Bravo")).toHaveTextContent("₹20.00");
+    expect(screen.getByTestId("patterns-chart-legend-item-Charlie")).toHaveTextContent("₹30.00");
+    expect(screen.queryByTestId("patterns-chart-legend-overflow")).toBeNull();
+  });
 });
