@@ -176,6 +176,21 @@ export function chooseRowSize(range: number, targetRows = 48): number {
   return ROW_SIZES[ROW_SIZES.length - 1];
 }
 
+/**
+ * Parse a session timestamp; bare `YYYY-MM-DDTHH:mm[:ss]` values are IST.
+ *
+ * `Date.parse` on a bare timestamp treats it as UTC, so `2026-12-03T09:15`
+ * lands at 09:15 UTC (14:45 IST) on UTC hosts. An offset or `Z` suffix is
+ * authoritative and passes through; everything else is stamped `+05:30`.
+ */
+export function parseIstTime(value: string): number {
+  const text = String(value ?? "").trim();
+  if (!text) return NaN;
+  if (/[zZ]$/.test(text) || /[+-]\d{2}:?\d{2}$/.test(text)) return Date.parse(text);
+  const withTime = text.length <= 10 ? `${text}T00:00:00` : text;
+  return Date.parse(`${withTime}+05:30`);
+}
+
 export function buildFootprint(
   payload: OrderFlowPayload,
   rowSize?: number,
@@ -307,8 +322,8 @@ export function buildFootprint(
 
   const heat = buildHeat(payload.book_series, size);
   const bigOrders = buildBigOrders(payload, size);
-  const barStart = columns.length ? Date.parse(columns[0].t) : 0;
-  const barEnd = columns.length ? Date.parse(columns[columns.length - 1].t) + 60_000 : 0;
+  const barStart = columns.length ? parseIstTime(columns[0].t) : 0;
+  const barEnd = columns.length ? parseIstTime(columns[columns.length - 1].t) + 60_000 : 0;
   const heatStart = heat?.snapshots[0]?.t ?? 0;
   const heatEnd = heat?.snapshots[heat.snapshots.length - 1]?.t ?? 0;
   const times = [barStart, barEnd, heatStart, heatEnd].filter((t) => Number.isFinite(t) && t > 0);
@@ -385,7 +400,7 @@ export function computeAbsorption(
     const range = bar.high - bar.low;
     if (!(range > 0)) continue;
     const tol = Math.max(tick * 2, range * 0.12);
-    const bucket = Math.floor(Date.parse(bar.t) / (minutes * 60_000)) * minutes * 60_000;
+    const bucket = Math.floor(parseIstTime(bar.t) / (minutes * 60_000)) * minutes * 60_000;
     const floor = Math.max(tick * 2, bar.volume * 0.1);
 
     // Aggregated cells, not just singleton prints: the sell volume sitting at
@@ -433,7 +448,7 @@ export function computeAbsorption(
     const range = bar.high - bar.low;
     if (!(range > 0)) continue;
     const tol = Math.max(tick * 2, range * 0.12);
-    const bucket = Math.floor(Date.parse(bar.t) / (minutes * 60_000)) * minutes * 60_000;
+    const bucket = Math.floor(parseIstTime(bar.t) / (minutes * 60_000)) * minutes * 60_000;
     if (print.side < 0 && print.price <= bar.low + tol && bar.close > print.price + tol * 0.5) {
       consider({
         t: bucket,
@@ -459,7 +474,7 @@ export function computeAbsorption(
   const allBars = payload.bars ?? [];
   const readFor = (event: AbsorptionEvent): string => {
     const follow = allBars.filter((bar) => {
-      const t = Date.parse(bar.t);
+      const t = parseIstTime(bar.t);
       return t > event.t && t <= event.t + 15 * 60_000;
     });
     if (follow.length === 0) return "Absorption";
@@ -500,8 +515,8 @@ export interface FlowRead {
 export function flowRead(payload: OrderFlowPayload, minutes = 5): FlowRead | null {
   const bars = payload.bars ?? [];
   if (bars.length < 3) return null;
-  const end = Date.parse(bars[bars.length - 1].t);
-  const recent = bars.filter((bar) => Date.parse(bar.t) >= end - 15 * 60_000);
+  const end = parseIstTime(bars[bars.length - 1].t);
+  const recent = bars.filter((bar) => parseIstTime(bar.t) >= end - 15 * 60_000);
   if (recent.length < 2) return null;
   const first = recent[0];
   const last = recent[recent.length - 1];
@@ -578,7 +593,7 @@ export function aggregateBars(
   const size = minutes * 60_000;
   const groups = new Map<number, OrderFlowPayload["bars"]>();
   for (const bar of bars ?? []) {
-    const ms = Date.parse(bar.t);
+    const ms = parseIstTime(bar.t);
     if (!Number.isFinite(ms)) continue;
     const bucket = Math.floor(ms / size) * size;
     const list = groups.get(bucket) ?? [];
@@ -715,7 +730,7 @@ function buildBigOrders(
 ): BigOrdersModel {
   const printsAll: BigPrint[] = (payload.big_prints ?? [])
     .map((row) => ({
-      t: Date.parse(row.t),
+      t: parseIstTime(row.t),
       price: bucketPrice(row.price, size),
       qty: row.qty,
       side: row.side,
@@ -743,7 +758,7 @@ function buildBigOrders(
   const grouped = new Map<string, BigWall>();
   if (wallCut > 0) {
     for (const snapshot of payload.book_series ?? []) {
-      const t = Date.parse(snapshot.t);
+      const t = parseIstTime(snapshot.t);
       if (!Number.isFinite(t)) continue;
       for (const [side, rows] of [
         [-1, snapshot.b ?? []] as const,
@@ -791,7 +806,7 @@ function buildHeat(
   let maxQty = 0;
   for (let i = 0; i < series.length; i += stride) {
     const row = series[i];
-    const t = Date.parse(row.t);
+    const t = parseIstTime(row.t);
     if (!Number.isFinite(t)) continue;
     const levels: HeatLevel[] = [];
     for (const [price, qty] of row.b ?? []) {
@@ -897,7 +912,7 @@ export function columnSpanMs(model: FootprintModel): number {
   if (model.columns.length < 2) return 60_000;
   const diffs: number[] = [];
   for (let i = 1; i < model.columns.length; i++) {
-    const diff = Date.parse(model.columns[i].t) - Date.parse(model.columns[i - 1].t);
+    const diff = parseIstTime(model.columns[i].t) - parseIstTime(model.columns[i - 1].t);
     if (diff > 0) diffs.push(diff);
   }
   diffs.sort((a, b) => a - b);
@@ -915,7 +930,7 @@ export function columnAt(
   const t = model.timeStart + ((x - layout.plotX) / layout.plotW) * span;
   const width = columnSpanMs(model);
   for (let i = 0; i < model.columns.length; i++) {
-    const start = Date.parse(model.columns[i].t);
+    const start = parseIstTime(model.columns[i].t);
     if (t >= start && t < start + width) return i;
   }
   return null;
@@ -943,7 +958,7 @@ export function hitTest(
     column,
     price,
     cell: column.cells.get(price) ?? null,
-    t: Date.parse(column.t),
+    t: parseIstTime(column.t),
   };
 }
 

@@ -23,6 +23,7 @@ import {
   aggregateBars,
   buildFootprint,
   formatPrice,
+  parseIstTime,
   formatQty,
   formatSignedQty,
   ROW_SIZES,
@@ -224,15 +225,15 @@ export function OrderFlowPage() {
     const tf = Number(candleMinutes());
     const windowMin = Number(minutes());
     const bars = aggregateBars(data.bars ?? [], tf);
-    const end = bars.length ? Date.parse(bars[bars.length - 1].t) + tf * 60_000 : 0;
+    const end = bars.length ? parseIstTime(bars[bars.length - 1].t) + tf * 60_000 : 0;
     const start = end - windowMin * 60_000;
     // Enforce the selected window on the client too. A late response from the
     // previous window must not stretch the candle axis back half an hour, and
     // a stale book series must not do the same to the footprint.
-    const windowed = end ? bars.filter((bar) => Date.parse(bar.t) >= start) : bars;
+    const windowed = end ? bars.filter((bar) => parseIstTime(bar.t) >= start) : bars;
     const source = data.book_series?.length ? data.book_series : series();
     const windowedSeries = end
-      ? source.filter((row) => Date.parse(row.t) >= start)
+      ? source.filter((row) => parseIstTime(row.t) >= start)
       : source;
     return {
       ...data,
@@ -247,7 +248,7 @@ export function OrderFlowPage() {
   const tickAge = () => {
     const ts = payload()?.session?.last_ts;
     if (!ts) return "—";
-    const age = Math.max(0, (nowTick() - Date.parse(ts)) / 1000);
+    const age = Math.max(0, (nowTick() - parseIstTime(ts)) / 1000);
     return age < 1 ? "<1s" : `${age.toFixed(0)}s`;
   };
 
