@@ -11,6 +11,40 @@ import type { LevelBookPayload } from "../types/levels";
 import { apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "./config";
 
+/** One symbol's populated 52-week range plus its touch history. */
+export interface Week52BulkRow {
+  high: number;
+  low: number;
+  close: number;
+  days_ago?: number | null;
+  low_days_ago?: number | null;
+  high_touches?: number | null;
+  low_touches?: number | null;
+  high_last_touch?: string | null;
+  low_last_touch?: string | null;
+  updated_at?: string | null;
+}
+
+/** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */
+export interface Week52BulkResponse {
+  as_of: string | null;
+  source_hash: string | null;
+  rows: Record<string, Week52BulkRow>;
+}
+
+/**
+ * Every populated 52-week LevelBook row. The Market Vis merges this by symbol
+ * onto the screener snapshot; a rejection is non-fatal there because MarketRow
+ * still carries high52w/low52w/close.
+ */
+export async function fetchWeek52Bulk(options?: RequestInit): Promise<Week52BulkResponse> {
+  const response = await fetchWithAuth(`${API_BASE}/api/levels/bulk/week52`, options);
+  if (!response.ok) {
+    throw await apiErrorFromResponse(response, "Failed to load 52-week range data");
+  }
+  return (await response.json()) as Week52BulkResponse;
+}
+
 export async function fetchLevelBook(
   symbol: string,
   timeframe = "1D",

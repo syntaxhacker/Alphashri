@@ -1,0 +1,514 @@
+import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
+import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
+import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
+import type { MarketRow } from "@/types/marketScreener";
+import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
+
+/**
+ * Pure data/metric layer for the 52-week range lab. The view owns layout and
+ * ECharts lifecycle; everything that decides a number, a filter or a sort lives
+ * here so it can be asserted without a DOM.
+ */
+
+export type Range52Side = "high" | "low";
+
+export const RANGE52_SIDES = [
+  { value: "high", label: "High" },
+  { value: "low", label: "Low" },
+] as const;
+
+export const RANGE52_MODES = [
+  { value: "range", label: "Range" },
+  { value: "quadrant", label: "Quadrant" },
+] as const;
+
+export type Range52Mode = (typeof RANGE52_MODES)[number]["value"];
+
+export const RANGE52_FILTERS = [
+  { id: "all", label: "All", threshold: null },
+  { id: "0.5", label: "≤0.5%", threshold: 0.5 },
+  { id: "1", label: "≤1%", threshold: 1 },
+  { id: "2", label: "≤2%", threshold: 2 },
+  { id: "5", label: "≤5%", threshold: 5 },
+  { id: "10", label: "≤10%", threshold: 10 },
+] as const;
+export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
+
+export const RANGE52_TOUCH_FILTERS = [
+  { id: "known", label: "Known", threshold: null, both: false, known: true },
+  { id: "any", label: "Any", threshold: null, both: false, known: false },
+  { id: "10", label: "Untouched 10d", threshold: 10, both: false, known: false },
+  { id: "30", label: "Untouched 30d", threshold: 30, both: false, known: false },
+  { id: "both10", label: "Both ends >10d", threshold: 10, both: true, known: false },
+] as const;
+export type Range52TouchFilter = (typeof RANGE52_TOUCH_FILTERS)[number]["id"];
+
+/** MarketRow plus the bulk endpoint's touch metadata, merged by symbol. */
+export interface Range52Row extends MarketRow {
+  highDaysAgo: number | null;
+  lowDaysAgo: number | null;
+  highTouches: number | null;
+  lowTouches: number | null;
+  highLastTouch: string | null;
+  lowLastTouch: string | null;
+}
+
+type RangedRow = MarketRow & { close: number; high52w: number; low52w: number };
+
+const toNonNegativeInt = (value: unknown): number | null => {
+  if (!finite(value)) return null;
+  return Math.max(0, Math.trunc(value));
+};
+
+const toDate = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : null;
+};
+
+const pickLevel = (bulk: Week52BulkRow | undefined, key: "high" | "low" | "close", fallback: number | null) => {
+  const value = bulk?.[key];
+  return finite(value) ? value : fallback;
+};
+
+/**
+ * Merge the bulk LevelBook rows into the screener rows by bare symbol. The bulk
+ * values win when present; a symbol missing from the bulk endpoint keeps the
+ * MarketRow high/low/close so the list never blanks out.
+ */
+export function mergeRange52Rows(
+  rows: MarketRow[],
+  bulk?: Week52BulkResponse | null,
+): Range52Row[] {
+  const bySymbol = new Map<string, Week52BulkRow>();
+  for (const [symbol, entry] of Object.entries(bulk?.rows ?? {})) {
+    bySymbol.set(normalizeSymbol(symbol), entry);
+  }
+  return (rows ?? EMPTY_ROWS).map((row) => {
+    const entry = bySymbol.get(normalizeSymbol(row.symbol));
+    return {
+      ...row,
+      high52w: pickLevel(entry, "high", row.high52w),
+      low52w: pickLevel(entry, "low", row.low52w),
+      close: pickLevel(entry, "close", row.close),
+      highDaysAgo: toNonNegativeInt(entry?.days_ago),
+      lowDaysAgo: toNonNegativeInt(entry?.low_days_ago),
+      highTouches: toNonNegativeInt(entry?.high_touches),
+      lowTouches: toNonNegativeInt(entry?.low_touches),
+      highLastTouch: toDate(entry?.high_last_touch),
+      lowLastTouch: toDate(entry?.low_last_touch),
+    };
+  });
+}
+
+const EMPTY_ROWS: MarketRow[] = [];
+
+/** A null range is data we do not have, never a zero-width track. */
+export function hasRange(row: MarketRow): row is RangedRow {
+  return (
+    !!row &&
+    finite(row.close) &&
+    finite(row.high52w) &&
+    finite(row.low52w) &&
+    row.high52w > row.low52w
+  );
+}
+
+/**
+ * Signed: at the high is 0, below it is negative, above it is positive. The
+ * distance is always recomputed from the merged range; the percent fields on
+ * MarketRow can outlive a missing close, and an unknown level must stay unknown.
+ */
+export function toHighPct(row: MarketRow): number | null {
+  return hasRange(row) ? ((row.close - row.high52w) / row.high52w) * 100 : null;
+}
+
+/** Signed distance above the low: at the low is 0, above it is positive. */
+export function toLowPct(row: MarketRow): number | null {
+  return hasRange(row) ? ((row.close - row.low52w) / row.low52w) * 100 : null;
+}
+
+/** Selected-side distance as a percentage, signed against the level. */
+export function distancePct(row: MarketRow, side: Range52Side = "high"): number | null {
+  return side === "high" ? toHighPct(row) : toLowPct(row);
+}
+
+/** Selected-side distance used by filters/sorting: never negative. */
+export function distanceAbsPct(row: MarketRow, side: Range52Side = "high"): number | null {
+  const value = distancePct(row, side);
+  return value === null ? null : Math.abs(value);
+}
+
+/** Raw percentage along the track; the renderer clamps it to the rail. */
+export function dotOffsetPct(row: MarketRow): number | null {
+  if (!hasRange(row)) return null;
+  return ((row.close - row.low52w) / (row.high52w - row.low52w)) * 100;
+}
+
+export function positionPct(row: MarketRow): number | null {
+  if (finite(row.pos52w)) return Math.min(100, Math.max(0, row.pos52w));
+  if (!hasRange(row)) return null;
+  return Math.min(100, Math.max(0, dotOffsetPct(row) ?? 0));
+}
+
+/**
+ * Fixed-point percentage with negative zero suppressed. A value that rounds to
+ * zero must read 0.0% — "-0.0%" is rejected by the evidence rules — while a
+ * genuine small negative (e.g. -0.44 → -0.4%) keeps its sign.
+ */
+export function formatPct(value: number, digits = 1): string {
+  const rounded = Number(value.toFixed(digits));
+  return `${(rounded === 0 ? 0 : rounded).toFixed(digits)}%`;
+}
+
+export function distanceText(row: MarketRow, side: Range52Side = "high"): string {
+  const value = distanceAbsPct(row, side);
+  return value === null ? "n/a" : `${formatPct(value)} to ${side}`;
+}
+
+export function positionText(row: MarketRow): string {
+  const value = positionPct(row);
+  return value === null ? "n/a" : formatPct(value, 0);
+}
+
+export interface PosHistogram {
+  bins: number[];
+  median: number | null;
+  total: number;
+}
+
+const BIN_COUNT = 10;
+export function posHistogram(rows: MarketRow[]): PosHistogram {
+  const values = rows
+    .map(positionPct)
+    .filter((value): value is number => value !== null)
+    .sort((a, b) => a - b);
+  const bins = Array.from({ length: BIN_COUNT }, () => 0);
+  for (const value of values) {
+    bins[Math.min(BIN_COUNT - 1, Math.floor(value / (100 / BIN_COUNT)))] += 1;
+  }
+  const middle = Math.floor(values.length / 2);
+  const median =
+    values.length === 0
+      ? null
+      : values.length % 2 === 1
+        ? values[middle]
+        : (values[middle - 1] + values[middle]) / 2;
+  return { bins, median, total: values.length };
+}
+
+/** Known touch history outranks distance; then nearest-to-side, then symbol. */
+export function sortRangeRows<T extends MarketRow>(rows: T[], side: Range52Side = "high"): T[] {
+  return [...rows].sort((a, b) => {
+    const aKnown = hasTouchData(a, side);
+    const bKnown = hasTouchData(b, side);
+    if (aKnown !== bKnown) return aKnown ? -1 : 1;
+
+    const av = distanceAbsPct(a, side);
+    const bv = distanceAbsPct(b, side);
+    if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    return av - bv || a.symbol.localeCompare(b.symbol);
+  });
+}
+
+/** Distance presets are inclusive; unknown distances never pass except All. */
+export function filterDistanceRows<T extends MarketRow>(
+  rows: T[],
+  filter: Range52Filter,
+  side: Range52Side = "high",
+): T[] {
+  const threshold = RANGE52_FILTERS.find((option) => option.id === filter)?.threshold ?? null;
+  if (threshold === null) return rows;
+  return rows.filter((row) => {
+    const value = distanceAbsPct(row, side);
+    return value !== null && value <= threshold;
+  });
+}
+
+export function sideDaysAgo(row: Range52Row, side: Range52Side): number | null {
+  return side === "high" ? row.highDaysAgo : row.lowDaysAgo;
+}
+
+/** True when the selected side has a dated touch in the merged bulk data. */
+export function hasTouchData(row: MarketRow, side: Range52Side = "high"): boolean {
+  const value = (row as Partial<Range52Row>)[side === "high" ? "highDaysAgo" : "lowDaysAgo"];
+  return finite(value);
+}
+
+/** Selected-side coverage, used by the toolbar count and the default filter. */
+export function touchCoverage(rows: MarketRow[], side: Range52Side = "high") {
+  const known = rows.filter((row) => hasTouchData(row, side)).length;
+  return { known, missing: rows.length - known, total: rows.length };
+}
+
+/** Untouched means strictly older than the threshold; unknown never passes. */
+export function filterTouchRows(
+  rows: Range52Row[],
+  filter: Range52TouchFilter,
+  side: Range52Side = "high",
+): Range52Row[] {
+  const option = RANGE52_TOUCH_FILTERS.find((item) => item.id === filter);
+  if (!option) return rows;
+  if (option.known) return rows.filter((row) => hasTouchData(row, side));
+  if (option.threshold === null) return rows;
+  const threshold = option.threshold;
+  return rows.filter((row) => {
+    if (option.both) {
+      return (
+        row.highDaysAgo !== null &&
+        row.lowDaysAgo !== null &&
+        row.highDaysAgo > threshold &&
+        row.lowDaysAgo > threshold
+      );
+    }
+    const days = sideDaysAgo(row, side);
+    return days !== null && days > threshold;
+  });
+}
+
+export function applyRange52Filters(
+  rows: Range52Row[],
+  options: { distance: Range52Filter; touch: Range52TouchFilter; side: Range52Side },
+): Range52Row[] {
+  return filterDistanceRows(filterTouchRows(rows, options.touch, options.side), options.distance, options.side);
+}
+
+/** `2026-12-02` → `Levels · 02 Dec`; an absent/invalid stamp reads n/a. */
+export function freshnessLabel(asOf: string | null | undefined): string {
+  const day = typeof asOf === "string" ? asOf.slice(0, 10) : "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return "Levels · n/a";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(match[2]) - 1] ?? "n/a";
+  return `Levels · ${match[3]} ${month}`;
+}
+
+const touchDate = (date: string | null): string => date ?? "n/a";
+const touchDays = (days: number | null): string => (days === null ? "n/a" : `${days}d`);
+
+/** `H 5d · 2026-11-25 / L 171d · 2026-03-23`, with n/a for missing sides. */
+export function touchLine(row: Range52Row): string {
+  return (
+    `H ${touchDays(row.highDaysAgo)} · ${touchDate(row.highLastTouch)} / ` +
+    `L ${touchDays(row.lowDaysAgo)} · ${touchDate(row.lowLastTouch)}`
+  );
+}
+
+export function touchTooltip(row: Range52Row): string {
+  const count = (value: number | null) => (value === null ? "n/a" : `${value}`);
+  return (
+    `H ${touchDays(row.highDaysAgo)} · ${touchDate(row.highLastTouch)} · ${count(row.highTouches)} touches` +
+    ` · L ${touchDays(row.lowDaysAgo)} · ${touchDate(row.lowLastTouch)} · ${count(row.lowTouches)} touches`
+  );
+}
+
+const MIN_POINT_SIZE = 7;
+const MAX_POINT_SIZE = 26;
+const QUADRANT_DISTANCE_MAX = 20;
+const QUADRANT_DAYS_MAX = 365;
+
+/** Area ∝ √market cap; a null/unusable cap gets a fixed marker instead of NaN. */
+export function range52PointSize(cap: number | null | undefined, maxCap: number): number {
+  if (!finite(cap) || cap <= 0) return MIN_POINT_SIZE;
+  const peak = finite(maxCap) && maxCap > 0 ? maxCap : cap;
+  return MIN_POINT_SIZE + (MAX_POINT_SIZE - MIN_POINT_SIZE) * Math.sqrt(Math.max(0, Math.min(1, cap / peak)));
+}
+
+interface Range52Point {
+  name: string;
+  symbol: string;
+  company: string;
+  value: [number, number];
+  distance: number;
+  days: number;
+  high: number;
+  low: number;
+  close: number;
+  highDistance: number | null;
+  lowDistance: number | null;
+  highLastTouch: string | null;
+  lowLastTouch: string | null;
+  highDaysAgo: number | null;
+  lowDaysAgo: number | null;
+  highTouches: number | null;
+  lowTouches: number | null;
+  cap: number | null;
+  symbolSize: number;
+  itemStyle: { color: string };
+}
+
+const hasQuadrantData = (row: Range52Row, side: Range52Side): boolean =>
+  distancePct(row, side) !== null && sideDaysAgo(row, side) !== null;
+
+/** Rows with both a finite selected-side distance and a finite touch age. */
+export function selectRange52Points(rows: Range52Row[], side: Range52Side = "high") {
+  const eligible = rows.filter((row) => hasQuadrantData(row, side));
+  // A point is only plotted inside the fixed 0-20 / 0-365 axes. Rows beyond
+  // those limits are counted separately instead of being stacked on an edge.
+  const plottedRows = eligible.filter((row) => {
+    const distance = distancePct(row, side) ?? 0;
+    const days = sideDaysAgo(row, side) ?? 0;
+    return Math.abs(distance) <= QUADRANT_DISTANCE_MAX && days <= QUADRANT_DAYS_MAX;
+  });
+  const beyondDistance = eligible.filter((row) => {
+    const distance = distancePct(row, side) ?? 0;
+    return Math.abs(distance) > QUADRANT_DISTANCE_MAX;
+  }).length;
+  const beyondDays = eligible.filter((row) => {
+    const distance = distancePct(row, side) ?? 0;
+    const days = sideDaysAgo(row, side) ?? 0;
+    return Math.abs(distance) <= QUADRANT_DISTANCE_MAX && days > QUADRANT_DAYS_MAX;
+  }).length;
+  const maxCap = Math.max(0, ...plottedRows.map((row) => (finite(row.marketCapCr) ? row.marketCapCr : 0)));
+  const color = side === "high" ? VIZ_UP : VIZ_DOWN;
+  const points: Range52Point[] = plottedRows.map((row) => {
+    const distance = distancePct(row, side) ?? 0;
+    const days = sideDaysAgo(row, side) ?? 0;
+    const cap = finite(row.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : null;
+    return {
+      name: row.symbol,
+      symbol: row.symbol,
+      company: row.name || displaySymbol(row.symbol),
+      value: [Math.abs(distance), days],
+      distance,
+      days,
+      high: finite(row.high52w) ? row.high52w : 0,
+      low: finite(row.low52w) ? row.low52w : 0,
+      close: finite(row.close) ? row.close : 0,
+      highDistance: toHighPct(row),
+      lowDistance: toLowPct(row),
+      highLastTouch: row.highLastTouch,
+      lowLastTouch: row.lowLastTouch,
+      highDaysAgo: row.highDaysAgo,
+      lowDaysAgo: row.lowDaysAgo,
+      highTouches: row.highTouches,
+      lowTouches: row.lowTouches,
+      cap,
+      symbolSize: range52PointSize(cap, maxCap),
+      itemStyle: { color },
+    };
+  });
+  return {
+    points,
+    eligible,
+    plotted: points.length,
+    missing: rows.length - eligible.length,
+    beyondDistance,
+    beyondDays,
+  };
+}
+
+const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (ch) => {
+    const escaped: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return escaped[ch] ?? ch;
+  });
+
+const level = (value: number): string => (finite(value) && value !== 0 ? value.toFixed(2) : "n/a");
+const pct = (value: number | null): string => (value === null ? "n/a" : formatSignedPct(value));
+const daysText = (days: number | null): string => (days === null ? "n/a" : `${days}d`);
+const touchCount = (count: number | null): string => (count === null ? "n/a" : `${count}`);
+
+/**
+ * Pure option builder: x = selected-side distance (0–20%), y = bars since that
+ * side's last touch (0–365). Hue names the selected side and area is √market cap.
+ */
+export function buildRange52QuadrantOption(
+  rows: Range52Row[],
+  side: Range52Side = "high",
+  narrow = false,
+) {
+  const { points } = selectRange52Points(rows, side);
+  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
+  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const markLabel = {
+    show: !narrow,
+    color: VIZ_MUTED,
+    fontSize: typeSize("micro"),
+    backgroundColor: VIZ_PANEL,
+    padding: [2, 4],
+    borderRadius: 4,
+  };
+  return {
+    backgroundColor: VIZ_BG,
+    animation: false,
+    grid: { left: 16, right: 28, top: 24, bottom: 24, containLabel: true },
+    tooltip: {
+      trigger: "item",
+      backgroundColor: VIZ_PANEL,
+      borderColor: VIZ_GRID,
+      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      formatter: (params: { data?: Range52Point }) => {
+        const point = params?.data;
+        if (!point) return "";
+        return (
+          `<b>${escapeHtml(displaySymbol(point.symbol))}</b> · ${escapeHtml(point.company)}` +
+          `<br/>H ${level(point.high)} · L ${level(point.low)} · C ${level(point.close)}` +
+          `<br/>To high ${pct(point.highDistance)} · to low ${pct(point.lowDistance)}` +
+          `<br/>H ${daysText(point.highDaysAgo)} · ${point.highLastTouch ?? "n/a"} · ${touchCount(point.highTouches)} touches` +
+          `<br/>L ${daysText(point.lowDaysAgo)} · ${point.lowLastTouch ?? "n/a"} · ${touchCount(point.lowTouches)} touches`
+        );
+      },
+    },
+    xAxis: {
+      type: "value",
+      min: 0,
+      max: QUADRANT_DISTANCE_MAX,
+      name: side === "high" ? "To high %" : "To low %",
+      nameLocation: "middle",
+      nameGap: 22,
+      nameTextStyle: axisLabel,
+      axisLabel: { ...axisLabel, formatter: "{value}%" },
+      axisLine: { lineStyle: { color: VIZ_GRID } },
+      splitLine,
+    },
+    yAxis: {
+      type: "value",
+      min: 0,
+      max: QUADRANT_DAYS_MAX,
+      name: "Bars since touch",
+      nameLocation: "middle",
+      nameGap: 24,
+      nameTextStyle: axisLabel,
+      axisLabel,
+      axisLine: { lineStyle: { color: VIZ_GRID } },
+      splitLine,
+    },
+    series: [
+      {
+        type: "scatter",
+        data: points,
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: VIZ_GRID, type: "dashed" as const, width: 1 },
+          label: markLabel,
+          data: [
+            {
+              xAxis: 5,
+              label: {
+                formatter: "5%",
+                position: "insideEndTop" as const,
+                rotate: 0,
+                align: "right" as const,
+              },
+            },
+            {
+              yAxis: 10,
+              label: { formatter: "10 bars", position: "insideEndTop" as const },
+            },
+          ],
+        },
+      },
+    ],
+  };
+}
