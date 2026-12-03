@@ -1,7 +1,7 @@
 {
   "feature": "levelbook-chart",
   "route": "/chart/LALPATHLAB",
-  "head": "c480270fb1645bae25f6bfd3352ef8682ddf4588",
+  "head": "3ad16c9e",
   "viewports": [1600, 390],
   "sha256": {
     "levelbook-chart-1600.png": "cb4e56e350454ecd713d06dcbfed5110327c82dba0412b6dd72988285b400f91",
