@@ -1,0 +1,91 @@
+{
+  "feature": "orderflow",
+  "route": "/orderflow",
+  "head": "730c8906fcd1eec6e693b41715bb6e503c7e3e1e",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "orderflow-footprint-1600.png": "927d7fe46e1ca63a4a487dcf4fdcbb34f4d5ea0f3930107b4cfd96f5598a2c73",
+    "orderflow-footprint-390.png": "50e054b7dc392424c01cc7e2bd9f44133a21a0c570cde8f57192dc745c007fdf",
+    "orderflow-delta-1600.png": "63edc00e420539d56477ff2141505aadc9854c3a24ccba4a5d9c4c0d77edaaf3",
+    "orderflow-delta-390.png": "a24ed175872ae3ea83a6232a38c7544dd0a20866ca49ba10efd17901953eee27",
+    "orderflow-volume-1600.png": "20072f260ea7c66b54431f5c0d0c9de3ba1945959117f60d162408fee2590b40",
+    "orderflow-volume-390.png": "18fa875d41a711ad4c6b8f90cc88dd81fc3058939684e71ea67980d735b48423",
+    "orderflow-candles-1600.png": "6fa47ca38aedec33cb4f47262fc413af9acb6a5bdbe857791da3c97d072bc2cc",
+    "orderflow-candles-390.png": "7a3811129bf8d53a0a6c3d22d14c90f5f3330253e9e0aa99963fcda85c505673",
+    "orderflow-loading-1600.png": "0853fe038c86e332296bee028a2a8e57ef7ec19b44ec7aff473d2f81bb7ad402",
+    "orderflow-loading-390.png": "a5b13df6a9943e6c223eb307739cb19e9bcd03f17aeb0284707341b524833cfc",
+    "orderflow-error-1600.png": "1dacb915b0af269c44a07252ce9494828ecc81a6ef762f0e74f11b22438812b6",
+    "orderflow-error-390.png": "7fa96229abaa3365f2c1740315400e8634a092407929b03c28cb5b336e156b29",
+    "orderflow-empty-1600.png": "f9c4f8d66c0b47312a812380f7d992cfd11dac0361d832fc15756d6b53b0ae63",
+    "orderflow-empty-390.png": "ab27bc4ef0c6b6d7cd68e2b8bf0153a167e47cd44784339774614ab06f91b466"
+  },
+  "states": [
+    {
+      "id": "orderflow-footprint",
+      "files": {
+        "390": "orderflow-footprint-390.png",
+        "1600": "orderflow-footprint-1600.png"
+      },
+      "covers": "Loaded NIFTY26DECFUT footprint, 5m Bid x Ask cells, POC/VA, imbalance rails and BAR STATS.",
+      "mock": false
+    },
+    {
+      "id": "orderflow-delta",
+      "files": {
+        "390": "orderflow-delta-390.png",
+        "1600": "orderflow-delta-1600.png"
+      },
+      "covers": "Delta cell mode on the loaded session; signed per-price delta replaces the split halves.",
+      "mock": false
+    },
+    {
+      "id": "orderflow-volume",
+      "files": {
+        "390": "orderflow-volume-390.png",
+        "1600": "orderflow-volume-1600.png"
+      },
+      "covers": "Volume cell mode on the loaded session; neutral cells with a volume rail.",
+      "mock": false
+    },
+    {
+      "id": "orderflow-candles",
+      "files": {
+        "390": "orderflow-candles-390.png",
+        "1600": "orderflow-candles-1600.png"
+      },
+      "covers": "Candles view, 1m bars in a 15m window, POC/VAH/VAL, volume, big-print markers and an absorption box.",
+      "mock": false
+    },
+    {
+      "id": "orderflow-loading",
+      "files": {
+        "390": "orderflow-loading-390.png",
+        "1600": "orderflow-loading-1600.png"
+      },
+      "covers": "Loading state while status/session are in flight; the start button says Checking and is disabled.",
+      "mock": true
+    },
+    {
+      "id": "orderflow-error",
+      "files": {
+        "390": "orderflow-error-390.png",
+        "1600": "orderflow-error-1600.png"
+      },
+      "covers": "Error state for a 503 order-flow backend response.",
+      "mock": true
+    },
+    {
+      "id": "orderflow-empty",
+      "files": {
+        "390": "orderflow-empty-390.png",
+        "1600": "orderflow-empty-1600.png"
+      },
+      "covers": "Empty/closed state with no recorded session and the recorder start disabled.",
+      "mock": true
+    }
+  ],
+  "source": "real-api"
+}
