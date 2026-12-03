@@ -4485,13 +4485,13 @@ paths:
       description: Clear 52W Redis cache; optionally wipe DB for a full refresh.
       operationId: delete_52w_range_cache_api_admin_52w_range_cache_delete
       parameters:
-      - description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
+      - description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
         in: query
         name: clear_db
         required: false
         schema:
           default: false
-          description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
+          description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
           title: Clear Db
           type: boolean
       responses:
@@ -8277,6 +8277,15 @@ paths:
           pattern: ^(auto|snapshot|live)$
           title: Source
           type: string
+      - description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+        in: query
+        name: include_patterns
+        required: false
+        schema:
+          default: true
+          description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+          title: Include Patterns
+          type: boolean
       responses:
         '200':
           content:
@@ -8290,6 +8299,32 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Fused LevelBook levels for a symbol
+      tags:
+      - levels
+  /api/levels/{symbol}/week52:
+    get:
+      description: Small read of the synced 52W range table for chart reference lines. Returns 404 when the symbol has no synced 52W row; it never fetches candles and never runs the LevelBook detectors.
+      operationId: week52_for_symbol_api_levels__symbol__week52_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Synced 52-week high/low for a symbol
       tags:
       - levels
   /api/market-ticker:
