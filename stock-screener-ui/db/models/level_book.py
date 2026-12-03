@@ -30,6 +30,11 @@ class StockLevelBook(Base):
     low_52w = Column(Float, nullable=True)
     close_52w = Column(Float, nullable=True)
     days_ago_52w = Column(Integer, nullable=True)
+    low_days_ago_52w = Column(Integer, nullable=True)
+    high_touches_52w = Column(Integer, nullable=True)
+    low_touches_52w = Column(Integer, nullable=True)
+    high_last_touch_52w = Column(String(10), nullable=True)
+    low_last_touch_52w = Column(String(10), nullable=True)
     computed_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -48,6 +53,11 @@ class StockLevelBook(Base):
             "low_52w": self.low_52w,
             "close_52w": self.close_52w,
             "days_ago_52w": self.days_ago_52w,
+            "low_days_ago_52w": self.low_days_ago_52w,
+            "high_touches_52w": self.high_touches_52w,
+            "low_touches_52w": self.low_touches_52w,
+            "high_last_touch_52w": self.high_last_touch_52w,
+            "low_last_touch_52w": self.low_last_touch_52w,
             "computed_at": self.computed_at.isoformat() if self.computed_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

@@ -171,7 +171,10 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
     db.add(StockLevelBook(
         symbol="RELIANCE", timeframe="1D", as_of="2026-12-02",
         high_52w=1611.8, low_52w=1290.0, close_52w=1580.0,
-        days_ago_52w=3, source_hash="abc123",
+        days_ago_52w=3, low_days_ago_52w=9,
+        high_touches_52w=4, low_touches_52w=2,
+        high_last_touch_52w="2026-11-28", low_last_touch_52w="2026-11-15",
+        source_hash="abc123",
         computed_at=datetime(2026, 12, 2, 16, 0, 0),
     ))
     db.add(StockLevelBook(
@@ -196,11 +199,63 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
         "low": 1290.0,
         "close": 1580.0,
         "days_ago": 3,
+        "low_days_ago": 9,
+        "high_touches": 4,
+        "low_touches": 2,
+        "high_last_touch": "2026-11-28",
+        "low_last_touch": "2026-11-15",
         "updated_at": "2026-12-02T16:00:00",
     }
     assert payload["rows"]["TCS"]["days_ago"] is None
+    assert payload["rows"]["TCS"]["low_days_ago"] is None
+    assert payload["rows"]["TCS"]["high_touches"] is None
+    assert payload["rows"]["TCS"]["low_touches"] is None
+    assert payload["rows"]["TCS"]["high_last_touch"] is None
+    assert payload["rows"]["TCS"]["low_last_touch"] is None
     assert set(payload["rows"]["TCS"]) == {
-        "high", "low", "close", "days_ago", "updated_at",
+        "high", "low", "close", "days_ago", "low_days_ago",
+        "high_touches", "low_touches", "high_last_touch", "low_last_touch",
+        "updated_at",
+    }
+
+
+def test_week52_overlay_includes_touch_columns(db, monkeypatch):
+    from datetime import datetime
+
+    from sqlalchemy.orm import sessionmaker
+
+    from db.models import StockLevelBook
+
+    # Undo the module-wide ``_load_week52`` stub so the real DB read runs.
+    monkeypatch.undo()
+    TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
+    monkeypatch.setattr("db.database.SessionLocal", TestSessionLocal)
+
+    db.add(StockLevelBook(
+        symbol="RELIANCE", timeframe="1D", as_of="2026-12-02",
+        high_52w=1611.8, low_52w=1290.0, close_52w=1580.0,
+        days_ago_52w=3, low_days_ago_52w=9,
+        high_touches_52w=4, low_touches_52w=2,
+        high_last_touch_52w="2026-11-28", low_last_touch_52w="2026-11-15",
+        source_hash="abc123",
+        computed_at=datetime(2026, 12, 2, 16, 0, 0),
+    ))
+    db.commit()
+
+    response = _client().get(f"{ROUTER_PREFIX}/RELIANCE/week52")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "symbol": "RELIANCE",
+        "high": 1611.8,
+        "low": 1290.0,
+        "close": 1580.0,
+        "days_ago": 3,
+        "low_days_ago": 9,
+        "high_touches": 4,
+        "low_touches": 2,
+        "high_last_touch": "2026-11-28",
+        "low_last_touch": "2026-11-15",
     }
 
 

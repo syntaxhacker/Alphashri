@@ -213,15 +213,31 @@ def _week52_book(symbol: str) -> dict:
     payload["spot"] = 101.5
     high = payload["levels"][0]
     high["price"] = 120.0
-    high["evidence"] = {"role": "52w_high", "days_ago": 3}
+    high["evidence"] = {
+        "role": "52w_high",
+        "bars_since_touch": 3,
+        "touch_count": 4,
+        "last_touch_as_of": "2026-11-28T00:00:00Z",
+    }
     low = dict(high)
     low["id"] = "lvl0000000002"
     low["level_key"] = "key000000002"
     low["kind"] = "support"
     low["side"] = "below"
     low["price"] = 78.5
-    low["evidence"] = {"role": "52w_low", "days_ago": 12}
+    low["touches"] = 2
+    low["evidence"] = {
+        "role": "52w_low",
+        "bars_since_touch": 12,
+        "last_touch_as_of": "2026-11-15",
+    }
     payload["levels"] = [high, low]
+    return book
+
+
+def _week52_book_high_only(symbol: str) -> dict:
+    book = _week52_book(symbol)
+    book["payload"]["levels"] = book["payload"]["levels"][:1]
     return book
 
 
@@ -249,6 +265,37 @@ def test_apply_levels_file_populates_52w_fields(tmp_path: Path, session_factory)
         assert row.low_52w == pytest.approx(78.5)
         assert row.close_52w == pytest.approx(101.5)
         assert row.days_ago_52w == 3
+        assert row.low_days_ago_52w == 12
+        assert row.high_touches_52w == 4
+        assert row.low_touches_52w == 2
+        assert row.high_last_touch_52w == "2026-11-28"
+        assert row.low_last_touch_52w == "2026-11-15"
+    finally:
+        session.close()
+
+
+def test_apply_levels_file_missing_low_evidence_leaves_low_fields_none(
+    tmp_path: Path, session_factory
+):
+    from db.models.level_book import StockLevelBook
+
+    payload_path, manifest_path, _ = _write_asset(
+        tmp_path, [_week52_book_high_only("RELIANCE")]
+    )
+    result = apply_levels_file(payload_path, manifest_path)
+    assert result["applied"] == 1
+
+    session = session_factory()
+    try:
+        row = session.query(StockLevelBook).filter_by(symbol="RELIANCE").one()
+        assert row.high_52w == pytest.approx(120.0)
+        assert row.days_ago_52w == 3
+        assert row.high_touches_52w == 4
+        assert row.high_last_touch_52w == "2026-11-28"
+        assert row.low_52w is None
+        assert row.low_days_ago_52w is None
+        assert row.low_touches_52w is None
+        assert row.low_last_touch_52w is None
     finally:
         session.close()
 
