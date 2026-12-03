@@ -139,10 +139,15 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     const change = finite(row.change);
     const cap = capOf(row) > 0 ? row.marketCapCr : null;
     const isImagePoint = index < 40 && hasLogo(row.logoid);
+    const logoHref = isImagePoint
+      ? (typeof window !== "undefined"
+          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
+          : logoUrl(row.logoid as string))
+      : "";
     return {
       name: row.symbol,
       sym: row.symbol,
-      symbol: isImagePoint ? "image://" + logoUrl(row.logoid as string) : "circle",
+      symbol: isImagePoint ? "image://" + logoHref : "circle",
       logoid: row.logoid ?? null,
       company: row.name || displaySymbol(row.symbol),
       value: [clamp(row.rsi!, 0, 100), clamp(row.adx!, 0, 100)],

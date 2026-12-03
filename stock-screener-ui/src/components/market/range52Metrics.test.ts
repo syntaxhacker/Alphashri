@@ -336,7 +336,7 @@ describe("range52 freshness and quadrant option", () => {
       ranged("NUL", { close: null, high52w: null, low52w: null }),
     ];
     const selection = selectRange52Points(rows, "high");
-    expect(selection.points.map((point) => point.symbol)).toEqual(["BBB"]);
+    expect(selection.points.map((point) => point.sym)).toEqual(["BBB"]);
     expect(selection.plotted).toBe(1);
     expect(selection.missing).toBe(1);
     expect(selection.beyondDistance).toBe(1);
@@ -344,7 +344,8 @@ describe("range52 freshness and quadrant option", () => {
 
     const option = buildRange52QuadrantOption(rows, "high");
     expect(option.series[0]?.data?.[0]).toMatchObject({
-      symbol: "BBB",
+      sym: "BBB",
+      symbol: "circle",
       value: [2, 40],
       distance: -2,
       days: 40,
