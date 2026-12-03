@@ -27,6 +27,48 @@ _cache_order: list[str] = []
 _fetch_locks: dict[str, threading.Lock] = {}
 _fetch_locks_guard = threading.Lock()
 
+# Bounded symbol -> logoid LRU (negative mappings cached as None).
+SYMBOL_LOGO_CACHE_MAX = 2048
+_symbol_logo_cache: dict[str, Optional[str]] = {}
+_symbol_logo_order: list[str] = []
+_symbol_logo_lock = threading.RLock()
+
+
+def _touch_symbol_lru(key: str) -> None:
+    try:
+        _symbol_logo_order.remove(key)
+    except ValueError:
+        pass
+    _symbol_logo_order.append(key)
+
+
+def _evict_symbol_lru() -> None:
+    while len(_symbol_logo_cache) > SYMBOL_LOGO_CACHE_MAX and _symbol_logo_order:
+        old_key = _symbol_logo_order.pop(0)
+        _symbol_logo_cache.pop(old_key, None)
+
+
+def get_symbol_logoid_cached(symbol: str) -> tuple[bool, Optional[str]]:
+    """Return (found_in_cache, logoid_or_None)."""
+    with _symbol_logo_lock:
+        if symbol in _symbol_logo_cache:
+            _touch_symbol_lru(symbol)
+            return True, _symbol_logo_cache[symbol]
+        return False, None
+
+
+def put_symbol_logoid_cached(symbol: str, logoid: Optional[str]) -> None:
+    with _symbol_logo_lock:
+        _symbol_logo_cache[symbol] = logoid
+        _touch_symbol_lru(symbol)
+        _evict_symbol_lru()
+
+
+def clear_symbol_logo_cache() -> None:
+    with _symbol_logo_lock:
+        _symbol_logo_cache.clear()
+        _symbol_logo_order.clear()
+
 
 def is_valid_logoid(logoid: Any) -> bool:
     return isinstance(logoid, str) and bool(LOGO_SLUG_RE.fullmatch(logoid))
@@ -78,6 +120,8 @@ def get_cached(logoid: str) -> Optional[Tuple[str, bytes]]:
 
 
 def put_cached(logoid: str, content_type: str, data: bytes) -> None:
+    if not isinstance(content_type, str) or not content_type.lower().startswith("image/"):
+        return
     with _cache_lock:
         _logo_cache[logoid] = (content_type, data)
         _touch_lru(logoid)
@@ -88,6 +132,7 @@ def clear_logo_cache() -> None:
     with _cache_lock:
         _logo_cache.clear()
         _cache_order.clear()
+    clear_symbol_logo_cache()
 
 
 def _get_fetch_lock(logoid: str) -> threading.Lock:
@@ -196,6 +241,8 @@ def get_or_fetch_logo(
     row = get_db_logo(db, logoid)
     if row is not None and row.bytes:
         content_type = row.content_type or "image/svg+xml"
+        if not content_type.lower().startswith("image/"):
+            content_type = "image/svg+xml"
         result = (content_type, row.bytes)
         put_cached(logoid, content_type, row.bytes)
         return result
@@ -209,6 +256,8 @@ def get_or_fetch_logo(
         row = get_db_logo(db, logoid)
         if row is not None and row.bytes:
             content_type = row.content_type or "image/svg+xml"
+            if not content_type.lower().startswith("image/"):
+                content_type = "image/svg+xml"
             result = (content_type, row.bytes)
             put_cached(logoid, content_type, row.bytes)
             return result
@@ -220,6 +269,10 @@ def get_or_fetch_logo(
             fetched = None
         if fetched:
             content_type, data = fetched
+            if not isinstance(content_type, str) or not content_type.lower().startswith("image/"):
+                content_type = "image/svg+xml"
+                # Non-image response: do not cache or store.
+                return None
             upsert_logo(
                 db,
                 logoid,
@@ -273,6 +326,26 @@ def upsert_symbol_logo(db: Session, symbol: str, logoid: Optional[str] = None) -
 # Aliases for alternate naming used by callers/tests.
 store_symbol_logo = upsert_symbol_logo
 save_symbol_logo = upsert_symbol_logo
+
+def get_symbol_logoid(db: Session, symbol: str, *, refresh: bool = False) -> Optional[str]:
+    """Return cached/DB logoid for symbol (None for negative mapping)."""
+    if not refresh:
+        found, cached = get_symbol_logoid_cached(symbol)
+        if found:
+            return cached
+    try:
+        row = db.query(StockSymbolLogo).filter(StockSymbolLogo.symbol == symbol).first()
+    except Exception:
+        row = None
+    logoid = getattr(row, "logoid", None) if row is not None else None
+    if not isinstance(logoid, str) or not logoid.strip():
+        logoid = None
+    put_symbol_logoid_cached(symbol, logoid)
+    return logoid
+
+
+def put_symbol_logoid(db: Session, symbol: str, logoid: Optional[str] = None) -> StockSymbolLogo:
+    return upsert_symbol_logo(db, symbol, logoid)
 
 def etag_for(data: bytes) -> str:
     return '"' + hashlib.sha256(data).hexdigest()[:16] + '"'
