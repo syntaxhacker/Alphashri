@@ -261,6 +261,59 @@ def _finite_float(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
+def _non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return int(number)
+
+
+def _date_only(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()[:10]
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return candidate
+
+
+def _level_evidence(level: Optional[dict[str, Any]]) -> dict[str, Any]:
+    if level is None:
+        return {}
+    evidence = level.get("evidence")
+    return evidence if isinstance(evidence, dict) else {}
+
+
+def _level_days_ago(
+    level: Optional[dict[str, Any]], *, allow_days_ago: bool = False
+) -> Optional[int]:
+    evidence = _level_evidence(level)
+    keys = ("bars_since_touch", "days_ago") if allow_days_ago else ("bars_since_touch",)
+    for key in keys:
+        value = _non_negative_int(evidence.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _level_touches(level: Optional[dict[str, Any]]) -> Optional[int]:
+    if level is None:
+        return None
+    evidence = _level_evidence(level)
+    value = _non_negative_int(evidence.get("touch_count"))
+    if value is None:
+        value = _non_negative_int(level.get("touches"))
+    return value
+
+
+def _level_last_touch(level: Optional[dict[str, Any]]) -> Optional[str]:
+    return _date_only(_level_evidence(level).get("last_touch_as_of"))
+
+
 def _week52_fields(payload: dict[str, Any]) -> dict[str, Any]:
     """Extract the 52W summary; None where the payload has no usable value."""
     high_level = None
@@ -277,23 +330,18 @@ def _week52_fields(payload: dict[str, Any]) -> dict[str, Any]:
         elif role == "52w_low" and low_level is None:
             low_level = level
 
-    days_ago = None
-    if high_level is not None:
-        evidence = high_level.get("evidence")
-        raw = evidence.get("days_ago") if isinstance(evidence, dict) else None
-        if (
-            not isinstance(raw, bool)
-            and isinstance(raw, (int, float))
-            and math.isfinite(float(raw))
-            and raw >= 0
-        ):
-            days_ago = int(raw)
-
+    high_days = _level_days_ago(high_level, allow_days_ago=True)
     return {
         "high_52w": _finite_float(high_level.get("price")) if high_level else None,
         "low_52w": _finite_float(low_level.get("price")) if low_level else None,
         "close_52w": _finite_float(payload.get("spot")),
-        "days_ago_52w": days_ago,
+        # ``days_ago_52w`` stays the high-side alias for older readers.
+        "days_ago_52w": high_days,
+        "low_days_ago_52w": _level_days_ago(low_level),
+        "high_touches_52w": _level_touches(high_level),
+        "low_touches_52w": _level_touches(low_level),
+        "high_last_touch_52w": _level_last_touch(high_level),
+        "low_last_touch_52w": _level_last_touch(low_level),
     }
 
 

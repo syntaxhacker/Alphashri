@@ -13,6 +13,8 @@ recomputing anything.
 
 from __future__ import annotations
 
+import math
+from datetime import datetime
 from typing import Any, Optional
 
 from sqlalchemy import and_, func
@@ -39,6 +41,26 @@ def _as_float(value: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
+
+
+def _as_non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return int(number)
+
+
+def _as_date(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()[:10]
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return candidate
 
 
 def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
@@ -80,6 +102,11 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
                 "low": row.low_52w,
                 "close": row.close_52w,
                 "days_ago": row.days_ago_52w,
+                "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+                "high_touches": _as_non_negative_int(row.high_touches_52w),
+                "low_touches": _as_non_negative_int(row.low_touches_52w),
+                "high_last_touch": _as_date(row.high_last_touch_52w),
+                "low_last_touch": _as_date(row.low_last_touch_52w),
             }
         finally:
             db.close()
@@ -127,6 +154,11 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
             # The documented bulk row always carries these keys, even when the
             # stored row has no touch history or timestamp yet.
             "days_ago": entry.get("days_ago"),
+            "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+            "high_touches": _as_non_negative_int(row.high_touches_52w),
+            "low_touches": _as_non_negative_int(row.low_touches_52w),
+            "high_last_touch": _as_date(row.high_last_touch_52w),
+            "low_last_touch": _as_date(row.low_last_touch_52w),
             "updated_at": entry.get("updated_at"),
         }
         symbol = str(row.symbol or "").strip().upper()
