@@ -26,6 +26,7 @@ export interface MarketTreemapRow extends HeatmapStock {
   pos_52w: number | null;
   perf_w: number | null;
   perf_1m: number | null;
+  logoid?: string | null;
 }
 
 function num(value: number | null | undefined): number | null {
@@ -62,6 +63,7 @@ export function toTreemapRow(row: MarketRow, currency?: CurrencyCode): MarketTre
     pos_52w: num(row.pos52w),
     perf_w: num(row.perfW),
     perf_1m: num(row.perf1m),
+    logoid: row.logoid,
   };
 }
 
@@ -829,7 +831,10 @@ export function buildSectorTreemapOption(
               // A short single-line symbol fits a narrow tile; the "name" datum
               // still carries the full symbol to the tooltip. The canvas spread
               // preserves both this formatter and `show` when it recolours.
-              formatter: () => shortTreemapSymbol(child.name),
+              formatter: () =>
+                child.logoUrl
+                  ? `{logo| }${shortTreemapSymbol(child.name)}`
+                  : shortTreemapSymbol(child.name),
             }
           : {}),
       },

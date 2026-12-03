@@ -140,6 +140,7 @@ export function buildMarketSnapshotUrl(params: MarketSnapshotParams = {}): strin
 interface RawMarketRow {
   [key: string]: unknown;
   symbol?: unknown;
+  logoid?: unknown;
   name?: unknown;
   sector?: unknown;
   exchange?: unknown;
@@ -271,6 +272,7 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
   return {
     symbol: finiteText(r.symbol) ?? "",
     name: finiteText(r.name) ?? "",
+    ...(finiteText(r.logoid) ? { logoid: finiteText(r.logoid) } : {}),
     sector: finiteText(r.sector),
     exchange: finiteText(r.exchange),
     close: finiteNumber(r.close),
