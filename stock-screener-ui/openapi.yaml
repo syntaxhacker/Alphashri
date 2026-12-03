@@ -8294,6 +8294,31 @@ paths:
       summary: Synced 52-week high/low for a symbol
       tags:
       - levels
+  /api/logos/symbol/{symbol}.svg:
+    get:
+      operationId: get_symbol_logo_api_logos_symbol__symbol__svg_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Symbol Logo
+      tags:
+      - logos
   /api/logos/{logoid}.svg:
     get:
       operationId: get_logo_api_logos__logoid__svg_get
