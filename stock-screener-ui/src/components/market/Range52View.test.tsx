@@ -248,7 +248,7 @@ describe("Range52View range lab", () => {
 
     expect(rowKeys()).toEqual(["AAA", "CCC", "BBB"]);
     expect(screen.getByTestId("range52-header")).toHaveTextContent("To low");
-    expect(screen.getByTestId("range52-row-AAA")).toHaveTextContent("50.0% to low");
+    expect(screen.getByTestId("range52-row-AAA")).toHaveTextContent("50.0%");
     expect(screen.getByTestId("range52-touch-count")).toHaveTextContent("3 with touch · 1 n/a");
   });
 
@@ -359,14 +359,14 @@ describe("Range52View range lab", () => {
     clickSegment("range52-touch-selector", "any");
 
     await waitFor(() =>
-      expect(screen.getByTestId("range52-row-AAA")).toHaveTextContent("10.0% to high"),
+      expect(screen.getByTestId("range52-row-AAA")).toHaveTextContent("10.0%"),
     );
     expect(screen.getByTestId("range52-dot-AAA")).toHaveAttribute("data-dot-pct", "82.500");
     expect(screen.getByTestId("range52-touch-AAA")).toHaveTextContent(
       "H 7d · 2026-11-23 / L 90d · 2026-08-29",
     );
     // ZZZ is absent from bulk: MarketRow range still renders and touch reads n/a.
-    expect(screen.getByTestId("range52-row-ZZZ")).toHaveTextContent("10.0% to high");
+    expect(screen.getByTestId("range52-row-ZZZ")).toHaveTextContent("10.0%");
     expect(screen.getByTestId("range52-touch-ZZZ")).toHaveTextContent("H n/a · n/a / L n/a · n/a");
   });
 
