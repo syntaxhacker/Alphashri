@@ -97,7 +97,7 @@ describe("AdminPage", () => {
     render(() => <AdminPage />);
     expect(screen.getByText("Admin")).toBeInTheDocument();
     expect(screen.getByText("LLM stats")).toBeInTheDocument();
-    expect(screen.getByText("52W range batch")).toBeInTheDocument();
+    expect(screen.getByText("LevelBook refresh")).toBeInTheDocument();
     expect(screen.getByText("Pattern timeframes")).toBeInTheDocument();
     expect(screen.getByText("News Queue")).toBeInTheDocument();
   });
@@ -156,7 +156,7 @@ describe("AdminPage", () => {
     );
     expect(screen.queryByTestId("admin-tabs")).not.toBeInTheDocument();
     expect(screen.queryByTestId("llm-stats-panel")).not.toBeInTheDocument();
-    expect(screen.queryByText("52W range batch")).not.toBeInTheDocument();
+    expect(screen.queryByText("LevelBook refresh")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /refresh/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /clear logs/i })).not.toBeInTheDocument();
   });

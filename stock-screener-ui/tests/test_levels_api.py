@@ -158,6 +158,52 @@ def test_week52_overlay_is_404_without_a_synced_row():
     assert "no synced 52W range" in response.json()["detail"]
 
 
+def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
+    from datetime import datetime
+
+    from sqlalchemy.orm import sessionmaker
+
+    from db.models import StockLevelBook
+
+    TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
+    monkeypatch.setattr("db.database.SessionLocal", TestSessionLocal)
+
+    db.add(StockLevelBook(
+        symbol="RELIANCE", timeframe="1D", as_of="2026-12-02",
+        high_52w=1611.8, low_52w=1290.0, close_52w=1580.0,
+        days_ago_52w=3, source_hash="abc123",
+        computed_at=datetime(2026, 12, 2, 16, 0, 0),
+    ))
+    db.add(StockLevelBook(
+        symbol="TCS", timeframe="1D", as_of="2026-12-02",
+        high_52w=4000.0, low_52w=3000.0, close_52w=3999.0,
+        days_ago_52w=None, source_hash="abc123",
+        computed_at=datetime(2026, 12, 2, 16, 5, 0),
+    ))
+    # A LevelBook row without the 52W fields must not leak into the bulk read.
+    db.add(StockLevelBook(symbol="NODATA", timeframe="1D", as_of="2026-12-02"))
+    db.commit()
+
+    response = _client().get(f"{ROUTER_PREFIX}/bulk/week52")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["as_of"] == "2026-12-02"
+    assert payload["source_hash"] == "abc123"
+    assert set(payload["rows"]) == {"RELIANCE", "TCS"}
+    assert payload["rows"]["RELIANCE"] == {
+        "high": 1611.8,
+        "low": 1290.0,
+        "close": 1580.0,
+        "days_ago": 3,
+        "updated_at": "2026-12-02T16:00:00",
+    }
+    assert payload["rows"]["TCS"]["days_ago"] is None
+    assert set(payload["rows"]["TCS"]) == {
+        "high", "low", "close", "days_ago", "updated_at",
+    }
+
+
 def _build_52w_stock_data():
     """One canonical screener row with every 52W column populated."""
     return screener_scan._build_stock_data(

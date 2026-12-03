@@ -1,5 +1,5 @@
 """
-Admin API — LLM stats, cache stats, 52W range batch status, and cache invalidation.
+Admin API — LLM stats, cache stats, LevelBook refresh status, and cache invalidation.
 """
 
 import asyncio
@@ -162,9 +162,9 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
     }
 
 
-@router.get("/api/admin/52w-range-status")
+@router.get("/api/admin/levels/status")
 async def get_52w_range_status(current_user=Depends(get_current_user)):
-    """52W Upstox batch job progress + DB coverage (admin only)."""
+    """LevelBook refresh progress + DB coverage (admin only)."""
     _require_admin(current_user)
     from trading.week52 import config
     from trading.week52.job import get_job_status, is_job_stale, job_age_sec
@@ -186,16 +186,16 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
             "interval_sec": interval,
             "mode": "manual",
             "description": (
-                "No in-process scheduler runs. Start the Upstox 52W batch on demand "
-                "via POST /api/admin/52w-range/run; published release assets are "
-                "applied by the release-sync watcher."
+                "No in-process scheduler runs. Start the LevelBook refresh on "
+                "demand via POST /api/admin/levels/run; published release assets "
+                "are applied by the release-sync watcher."
             ),
         },
         "run_hint": "python scripts/compute_52w_ranges_upstox.py --redis",
     }
 
 
-@router.delete("/api/admin/52w-range/cache")
+@router.delete("/api/admin/levels/cache")
 async def delete_52w_range_cache(
     clear_db: bool = Query(
         False,
@@ -206,20 +206,20 @@ async def delete_52w_range_cache(
     ),
     current_user=Depends(get_current_user),
 ):
-    """Clear 52W Redis cache; optionally wipe DB for a full refresh."""
+    """Clear LevelBook 52W cache; optionally wipe DB for a full refresh."""
     _require_admin(current_user)
     blocking = _blocking_52w_job()
     if blocking is not None:
-        raise HTTPException(status_code=409, detail="Stop or wait for the running batch first")
+        raise HTTPException(status_code=409, detail="Stop or wait for the running LevelBook refresh first")
 
     result = await asyncio.to_thread(clear_52w_range_data, clear_db=clear_db)
     return {
         "status": "ok",
         **result,
         "message": (
-            "52W DB + Redis cleared; use Run batch with Full refresh for all ~2466 EQ."
+            "LevelBook 52W fields + Redis cleared; use LevelBook refresh with Full refresh for all ~2466 EQ."
             if clear_db
-            else "52W Redis cache cleared; DB rows kept (skip-existing still applies)."
+            else "LevelBook Redis cache cleared; DB rows kept (skip-existing still applies)."
         ),
     }
 
@@ -347,16 +347,16 @@ def _run_52w_batch_subprocess(skip_existing: bool, redis: bool, limit: int, skip
         pass
 
 
-@router.post("/api/admin/52w-range/run")
+@router.post("/api/admin/levels/run")
 async def run_52w_range_batch(
     body: Run52wRangeRequest = Run52wRangeRequest(),
     current_user=Depends(get_current_user),
 ):
-    """Start Upstox 52W range batch in background (admin only)."""
+    """Start the LevelBook refresh batch in background (admin only)."""
     _require_admin(current_user)
     blocking = _blocking_52w_job()
     if blocking is not None:
-        raise HTTPException(status_code=409, detail="52W batch job is already running")
+        raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
 
     skip_existing = body.skip_existing and not body.full_refresh
     await asyncio.to_thread(
@@ -367,7 +367,7 @@ async def run_52w_range_batch(
     )
     return {
         "status": "started",
-        "message": "Batch started in background. Poll GET /api/admin/52w-range-status for progress.",
+        "message": "LevelBook refresh started in background. Poll GET /api/admin/levels/status for progress.",
         "options": body.model_dump(),
     }
 

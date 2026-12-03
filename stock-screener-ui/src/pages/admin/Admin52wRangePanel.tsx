@@ -42,7 +42,7 @@ export function Admin52wRangePanel() {
     if (!loaded) setLoading(true);
     setError(null);
     try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/52w-range-status`);
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/levels/status`);
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || `HTTP ${res.status}`);
@@ -60,7 +60,7 @@ export function Admin52wRangePanel() {
     setStarting(true);
     setError(null);
     try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/52w-range/run`, {
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/levels/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -121,13 +121,13 @@ export function Admin52wRangePanel() {
 
   const clearAction = async (clearDb: boolean) => {
     const msg = clearDb
-      ? "Clear the 52W fields on all LevelBook rows + Redis 52W cache + screener cache?"
-      : "Clear Redis 52W cache + screener cache? LevelBook 52W fields stay.";
+      ? "Clear the LevelBook 52W fields on all rows + Redis cache + screener cache?"
+      : "Clear the Redis LevelBook 52W cache + screener cache? LevelBook 52W fields stay.";
     if (!window.confirm(msg)) return;
     setClearing(true);
     setError(null);
     try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/52w-range/cache?clear_db=${clearDb}`, { method: "DELETE" });
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/levels/cache?clear_db=${clearDb}`, { method: "DELETE" });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || `HTTP ${res.status}`);
@@ -160,7 +160,7 @@ export function Admin52wRangePanel() {
       fallback={
         <Box data-testid="admin-52w-loading" className="flex items-center gap-1 p-1">
           <Loader size="xs" />
-          <Text size="xs" c="dimmed">Loading 52W range status…</Text>
+          <Text size="xs" c="dimmed">Loading LevelBook refresh status…</Text>
         </Box>
       }
     >
@@ -176,7 +176,7 @@ export function Admin52wRangePanel() {
           <CompactStat dense label="Expected EQ" value={vm().db?.expected_universe ?? "—"} />
         </CompactStatGrid>
 
-        <CompactPanel title="Batch status" flush>
+        <CompactPanel title="LevelBook refresh status" flush>
           <ToolbarRow gap={4} className="px-1 py-[2px]">
             <Text size="xs" c="dimmed">Job:</Text>
             <Badge
@@ -235,29 +235,29 @@ export function Admin52wRangePanel() {
           <ToolbarRow gap={4} wrap>
             <Show when={vm().running} fallback={
               <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={startBatch} loading={starting()} data-testid="admin-52w-run">
-                Run batch
+                LevelBook refresh
               </Button>
             }>
               <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={startBatch} loading={starting()} disabled data-testid="admin-52w-run">
-                Run batch
+                LevelBook refresh
               </Button>
             </Show>
             <Show when={vm().running} fallback={
               <Button size="xs" variant="filled" color="warning" leftSection={<Icon name="trash" size={12} />} onClick={() => clearAction(false)} loading={clearing()}>
-                Clear cache
+                Clear LevelBook cache
               </Button>
             }>
               <Button size="xs" variant="filled" color="warning" leftSection={<Icon name="trash" size={12} />} onClick={() => clearAction(false)} loading={clearing()} disabled>
-                Clear cache
+                Clear LevelBook cache
               </Button>
             </Show>
             <Show when={vm().running} fallback={
               <Button size="xs" variant="filled" color="error" leftSection={<Icon name="trash" size={12} />} onClick={() => clearAction(true)} loading={clearing()}>
-                Clear cache + DB
+                Clear LevelBook cache + DB
               </Button>
             }>
               <Button size="xs" variant="filled" color="error" leftSection={<Icon name="trash" size={12} />} onClick={() => clearAction(true)} loading={clearing()} disabled>
-                Clear cache + DB
+                Clear LevelBook cache + DB
               </Button>
             </Show>
           </ToolbarRow>
@@ -280,10 +280,10 @@ export function Admin52wRangePanel() {
         </Show>
 
         <Show when={vm().running}>
-          <CompactPanel title="Batch progress" flush>
+          <CompactPanel title="Refresh progress" flush>
             <Stack gap={2} className="px-1 py-[2px]">
               <ToolbarRow gap={4} justify="space-between" wrap={false}>
-                <Text size="xs" fw={500}>Batch Progress</Text>
+                <Text size="xs" fw={500}>LevelBook refresh progress</Text>
                 <Text size="xs" c="dimmed" class={MONO}>
                   {vm().job?.processed ?? 0} / {vm().job?.total ?? "?"} · ok {vm().job?.ok ?? 0} · fail {vm().job?.failed ?? 0} · skip {vm().job?.skipped ?? 0}
                 </Text>
@@ -301,7 +301,10 @@ export function Admin52wRangePanel() {
 
         <Show when={!vm().running && vm().job?.status === "completed"}>
           <Alert color="success" data-testid="admin-52w-completed">
-            <Text size="xs">Batch completed{vm().job?.elapsed_sec != null ? ` in ${vm().job!.elapsed_sec}s` : ""}</Text>
+            <Text size="xs">LevelBook updated</Text>
+            <Show when={vm().job?.elapsed_sec != null}>
+              <Text size="xs" c="dimmed">in {vm().job!.elapsed_sec}s</Text>
+            </Show>
             <Show when={vm().job?.message}>
               <Text size="xs" c="dimmed">{vm().job?.message}</Text>
             </Show>
@@ -310,7 +313,7 @@ export function Admin52wRangePanel() {
 
         <Show when={!vm().running && vm().job?.status === "failed"}>
           <Alert color="error" data-testid="admin-52w-failed">
-            <Text size="xs">Batch failed</Text>
+            <Text size="xs">LevelBook refresh failed</Text>
             <Text size="xs">{String(vm().job?.error || vm().job?.message || "").slice(0, 300)}</Text>
           </Alert>
         </Show>
