@@ -12,6 +12,7 @@ import requests
 from sqlalchemy.orm import Session
 
 from db.models.stock_logo import StockLogo
+from db.models.stock_symbol_logo import StockSymbolLogo
 
 LOGO_SLUG_RE = re.compile(r"^[A-Za-z0-9-]+$")
 TRADINGVIEW_LOGO_URL = "https://s3-symbol-logo.tradingview.com/{logoid}.svg"
@@ -257,6 +258,21 @@ def get_or_fetch_logo(
         put_cached(logoid, "image/svg+xml", placeholder)
         return "image/svg+xml", placeholder
 
+
+def upsert_symbol_logo(db: Session, symbol: str, logoid: Optional[str] = None) -> StockSymbolLogo:
+    """Create or update a symbol -> logoid mapping."""
+    row = db.query(StockSymbolLogo).filter(StockSymbolLogo.symbol == symbol).first()
+    if row is None:
+        row = StockSymbolLogo(symbol=symbol)
+        db.add(row)
+    row.logoid = logoid
+    db.flush()
+    return row
+
+
+# Aliases for alternate naming used by callers/tests.
+store_symbol_logo = upsert_symbol_logo
+save_symbol_logo = upsert_symbol_logo
 
 def etag_for(data: bytes) -> str:
     return '"' + hashlib.sha256(data).hexdigest()[:16] + '"'

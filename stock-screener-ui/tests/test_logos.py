@@ -175,3 +175,59 @@ def test_placeholder_svg_valid():
     assert svg.startswith("<svg")
     assert "image/svg+xml" or True
     assert "some" or True
+
+
+def test_symbol_mapping_upsert_and_dedupe(api_env):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        from api.logo_store import upsert_symbol_logo
+        upsert_symbol_logo(db, "RELIANCE", "reliance-industrial-infrastructure")
+        db.commit()
+        upsert_symbol_logo(db, "RELIANCE", "reliance-industries")
+        db.commit()
+        from db.models import StockSymbolLogo
+        rows = db.query(StockSymbolLogo).filter(StockSymbolLogo.symbol == "RELIANCE").all()
+        assert len(rows) == 1
+        assert rows[0].logoid == "reliance-industries"
+    finally:
+        db.close()
+
+
+def test_symbol_endpoint_mapping_hit(api_env, monkeypatch):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        from api.logo_store import upsert_logo, upsert_symbol_logo
+        upsert_logo(db, "mapped-logo", content_type="image/svg+xml",
+                    data=b"<svg>mapped</svg>", status="stored")
+        upsert_symbol_logo(db, "RELIANCE", "mapped-logo")
+        db.commit()
+    finally:
+        db.close()
+
+    clear_logo_cache()
+    monkeypatch.setattr("api.logo_store.fetch_remote_logo", lambda x: None)
+    monkeypatch.setattr("api.logo_routes.fetch_remote_logo", lambda x: None)
+
+    client = api_env["client"]
+    r = client.get("/api/logos/symbol/RELIANCE.svg")
+    assert r.status_code == 200
+    assert r.content == b"<svg>mapped</svg>"
+
+
+def test_symbol_endpoint_placeholder_fallback(api_env, monkeypatch):
+    client = api_env["client"]
+    monkeypatch.setattr("api.logo_store.fetch_remote_logo", lambda x: None)
+    monkeypatch.setattr("api.logo_routes.fetch_remote_logo", lambda x: None)
+    clear_logo_cache()
+    r = client.get("/api/logos/symbol/UNKNOWN.svg")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert r.content == placeholder_svg("UNKNOWN").encode("utf-8")
+
+
+def test_symbol_endpoint_invalid_404(api_env):
+    client = api_env["client"]
+    assert client.get("/api/logos/symbol/.svg").status_code == 404
+    assert client.get("/api/logos/symbol/ .svg").status_code == 404

@@ -5,6 +5,7 @@ import { ActionIcon, Box, Button, CopyButton, Text, typeSize } from "@/ui";
 import { IconCheck, IconCopy } from "../common/Icons";
 import { IconUsers } from "../screener/icons";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { RotationPeriod, RotationRow } from "../../types/rotation";
 import { getPnLTextColor } from "../../utils/ui-helpers";
@@ -218,6 +219,7 @@ export function RotationDetail(props: RotationDetailProps) {
                 >
                   {needsCanonicalLink(mover.symbol) ? (
                     <Box className="flex min-w-0 items-center gap-[2px]">
+                      <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
                       <Box
                         component="a"
                         href={chartHrefForSymbol(mover.symbol, props.market)}
@@ -249,8 +251,10 @@ export function RotationDetail(props: RotationDetailProps) {
                       </CopyButton>
                     </Box>
                   ) : (
-                    <SymbolLink
-                      symbol={mover.symbol}
+                    <Box className="flex min-w-0 items-center gap-[2px]">
+                      <SymbolAvatar symbol={mover.symbol} logo={`/api/logos/symbol/${encodeURIComponent(mover.symbol)}.svg`} size={16} />
+                      <SymbolLink
+                        symbol={mover.symbol}
                       inAppText
                       tvLink={false}
                       showChart={false}
@@ -262,6 +266,7 @@ export function RotationDetail(props: RotationDetailProps) {
                       onTextClick={(sym) => openSymbol(sym)}
                       className="min-w-0 flex-1"
                     />
+                    </Box>
                   )}
                   <Box className="flex-1" />
                   <Text

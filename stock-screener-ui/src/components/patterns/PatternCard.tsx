@@ -5,6 +5,8 @@ import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { QUALITY_INFO } from "@/config/patternCatalog";
 import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { PATTERN_CONFIRMED, PATTERN_FAILED } from "@/ui/palette";
 import { formatChartPrice } from "./chartFormat";
@@ -129,7 +131,9 @@ export function PatternCard(props: PatternCardProps) {
       >
         <Box className="flex min-w-0 items-start gap-2 px-1.5 pb-0.5 pt-1">
           <Box className="min-w-0 flex-1">
-            <SymbolLink
+            <Box className="flex min-w-0 items-center gap-1.5">
+              <SymbolAvatar symbol={hit().symbol} name={hit().name ?? undefined} logo={symbolLogoUrl(hit().symbol)} size={20} />
+              <SymbolLink
               symbol={hit().symbol}
               testId={`patterns-card-tv-${hit().symbol}-${hit().pattern_id}`}
               chartTestId={`patterns-card-chart-${hit().symbol}-${hit().pattern_id}`}
@@ -140,6 +144,7 @@ export function PatternCard(props: PatternCardProps) {
               weight={700}
               className="max-w-full"
             />
+            </Box>
             <Box className="flex min-w-0 items-center justify-between gap-1">
               <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
                 {hit().pattern_name}
