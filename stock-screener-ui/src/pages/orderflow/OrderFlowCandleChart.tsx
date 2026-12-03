@@ -20,6 +20,7 @@ import { formatISTCrosshair, formatISTTick } from "@/utils/istChartTime";
 import {
   aggregateBars,
   computeAbsorption,
+  parseIstTime,
   sessionValueArea,
   type AbsorptionEvent,
 } from "./footprintModel";
@@ -49,9 +50,9 @@ export function OrderFlowCandleChart(props: Props) {
   let lastFirstMs = 0;
 
   const toTime = (iso: string): Time =>
-    Math.floor(Date.parse(iso) / 1000) as unknown as Time;
+    Math.floor(parseIstTime(iso) / 1000) as unknown as Time;
   const bucketTime = (iso: string, minutes: number): Time =>
-    (Math.floor(Date.parse(iso) / (minutes * 60_000)) * minutes * 60) as unknown as Time;
+    (Math.floor(parseIstTime(iso) / (minutes * 60_000)) * minutes * 60) as unknown as Time;
 
   onMount(() => {
     const el = hostEl();
@@ -147,7 +148,7 @@ export function OrderFlowCandleChart(props: Props) {
     }
 
     const bars = aggregateBars(payload.bars ?? [], minutes);
-    const firstMs = bars.length ? Date.parse(bars[0].t) : 0;
+    const firstMs = bars.length ? parseIstTime(bars[0].t) : 0;
     // A window change shifts the first bar by hours; a live minute shifts it
     // by one, which must not jump the user's zoom.
     if (firstMs && lastFirstMs && Math.abs(firstMs - lastFirstMs) > 5 * 60_000) {
@@ -178,16 +179,16 @@ export function OrderFlowCandleChart(props: Props) {
       })),
     );
 
-    const windowStart = bars.length ? Date.parse(bars[0].t) : 0;
+    const windowStart = bars.length ? parseIstTime(bars[0].t) : 0;
     const windowEnd = bars.length
-      ? Date.parse(bars[bars.length - 1].t) + minutes * 60_000
+      ? parseIstTime(bars[bars.length - 1].t) + minutes * 60_000
       : 0;
     // The payload's big prints are session-wide; markers outside the loaded
     // window were clamped to the left edge and stacked, stretching the time
     // axis back hours while the Window said 15 minutes.
     const printMarkers: SeriesMarker<Time>[] = (payload.big_prints ?? [])
       .filter((print) => {
-        const t = Date.parse(print.t);
+        const t = parseIstTime(print.t);
         return t >= windowStart && t < windowEnd;
       })
       .slice(0, 24)

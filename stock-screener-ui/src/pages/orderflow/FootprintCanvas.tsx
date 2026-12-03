@@ -17,6 +17,7 @@ import {
   formatQty,
   formatSignedQty,
   hitTest,
+  parseIstTime,
   priceToY,
   timeToX,
   type FootprintHit,
@@ -225,7 +226,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
     const last = m.columns[m.columns.length - 1];
     const x = Math.min(
       l.plotX + l.plotW - 1,
-      Math.max(l.plotX, timeToX(l, m, Date.parse(last.t)) + l.colW / 2),
+      Math.max(l.plotX, timeToX(l, m, parseIstTime(last.t)) + l.colW / 2),
     );
     const price =
       m.poc != null
@@ -712,7 +713,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, model: FootprintModel, layout: 
   }
   const step = Math.max(1, Math.ceil(model.columns.length / 24));
   for (let i = 0; i < model.columns.length; i += step) {
-    const t = Date.parse(model.columns[i].t);
+    const t = parseIstTime(model.columns[i].t);
     if (t < model.timeStart || t > model.timeEnd) continue;
     const x = Math.round(timeToX(layout, model, t)) + 0.5;
     ctx.beginPath();
@@ -737,7 +738,7 @@ function drawCells(
   if (h < 1) return;
   for (let c = 0; c < model.columns.length; c++) {
     const column = model.columns[c];
-    const slotX = timeToX(layout, model, Date.parse(column.t));
+    const slotX = timeToX(layout, model, parseIstTime(column.t));
     if (slotX + w < layout.plotX || slotX > layout.plotX + layout.plotW) continue;
     // A thin candle at the left of the slot and the cells beside it, as a
     // footprint bar is meant to read. Below 36px there is no room for both.
@@ -974,7 +975,7 @@ function drawDelta(ctx: CanvasRenderingContext2D, model: FootprintModel, layout:
   for (let i = 0; i < model.columns.length; i++) {
     const column = model.columns[i];
     const height = (Math.abs(column.delta) / model.maxAbsDelta) * (layout.deltaH / 2 - 6);
-    const x = timeToX(layout, model, Date.parse(column.t));
+    const x = timeToX(layout, model, parseIstTime(column.t));
     if (x + w < layout.plotX || x > layout.plotX + layout.plotW) continue;
     ctx.fillStyle = column.delta >= 0
       ? palette.alpha(BUY, 0.95)
@@ -1017,7 +1018,7 @@ function drawAxis(ctx: CanvasRenderingContext2D, model: FootprintModel, layout: 
   const w = span > 0 ? Math.max(1, (layout.plotW * columnSpanMs(model)) / span) : layout.colW;
   let lastX = -Infinity;
   for (let i = 0; i < model.columns.length; i++) {
-    const x = timeToX(layout, model, Date.parse(model.columns[i].t)) + w / 2;
+    const x = timeToX(layout, model, parseIstTime(model.columns[i].t)) + w / 2;
     if (x < layout.plotX || x > layout.plotX + layout.plotW) continue;
     if (x - lastX < 44) continue;
     ctx.fillText(model.columns[i].label, x, labelY);

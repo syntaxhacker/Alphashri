@@ -11,6 +11,7 @@ import {
   formatQty,
   hitTest,
   priceToY,
+  parseIstTime,
   quantile,
   robustPriceRange,
   timeToX,
@@ -151,6 +152,11 @@ describe("buildFootprint", () => {
     expect(model.priceMin).toBeLessThan(model.priceMax);
   });
 
+  test("labels the first column with the bare bar time in IST", () => {
+    const model = buildFootprint(samplePayload());
+    expect(model.columns[0].label).toBe("09:15");
+  });
+
   test("marks diagonal imbalances, POC and value area", () => {
     const model = buildFootprint(samplePayload(), 0.5);
     const column = model.columns[0];
@@ -249,6 +255,25 @@ describe("absorption + session levels", () => {
   });
 });
 
+describe("parseIstTime", () => {
+  test("parses a bare timestamp as IST, not UTC", () => {
+    expect(parseIstTime("2026-12-03T09:15")).toBe(
+      Date.parse("2026-12-03T09:15:00+05:30"),
+    );
+  });
+
+  test("leaves an offset timestamp unchanged", () => {
+    expect(parseIstTime("2026-12-03T09:15:00+05:30")).toBe(
+      Date.parse("2026-12-03T09:15:00+05:30"),
+    );
+  });
+
+  test("returns NaN for empty input", () => {
+    expect(Number.isNaN(parseIstTime(""))).toBe(true);
+    expect(Number.isNaN(parseIstTime("   "))).toBe(true);
+  });
+});
+
 describe("quantile", () => {
   test("returns nearest-rank percentile", () => {
     expect(quantile([1, 2, 3, 4, 5], 0.5)).toBe(3);
@@ -336,8 +361,8 @@ describe("pan/zoom math", () => {
   test("columnAt finds the first and last in-range columns", () => {
     const model = buildFootprint(samplePayload(), 0.5);
     const layout = buildLayout(model, 900, 500);
-    const firstX = timeToX(layout, model, Date.parse(model.columns[0].t)) + 1;
-    const lastX = timeToX(layout, model, Date.parse(model.columns[model.columns.length - 1].t)) + 1;
+    const firstX = timeToX(layout, model, parseIstTime(model.columns[0].t)) + 1;
+    const lastX = timeToX(layout, model, parseIstTime(model.columns[model.columns.length - 1].t)) + 1;
     expect(columnAt(layout, model, firstX)).toBe(0);
     expect(columnAt(layout, model, lastX)).toBe(model.columns.length - 1);
   });
@@ -386,7 +411,7 @@ describe("pan/zoom math", () => {
     const base = samplePayload();
     const bars = [];
     for (let i = 0; i < 240; i++) {
-      const ms = Date.parse(base.bars[0].t) + i * 60_000;
+      const ms = parseIstTime(base.bars[0].t) + i * 60_000;
       const stamp = new Date(ms).toISOString().slice(0, 16);
       bars.push({ ...base.bars[0], t: stamp });
     }
