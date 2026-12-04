@@ -3318,6 +3318,26 @@ components:
       - sources
       title: SourcesResponse
       type: object
+    StartRequest:
+      properties:
+        contract:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Explicit contract (e.g. NSE:NIFTY26DECFUT); defaults to the near month
+          title: Contract
+        feed:
+          default: fyers
+          description: Only fyers is wired for order flow
+          title: Feed
+          type: string
+        underlying:
+          default: NIFTY
+          description: NIFTY, BANKNIFTY or FINNIFTY
+          title: Underlying
+          type: string
+      title: StartRequest
+      type: object
     StockMover:
       properties:
         change:
@@ -9915,6 +9935,144 @@ paths:
       summary: Get Underlyings
       tags:
       - options
+  /api/orderflow/contracts:
+    get:
+      operationId: orderflow_contracts_api_orderflow_contracts_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Contracts Api Orderflow Contracts Get
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Near-month contract for each underlying
+      tags:
+      - Order Flow
+  /api/orderflow/session:
+    get:
+      operationId: orderflow_session_api_orderflow_session_get
+      parameters:
+      - in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - pattern: ^\d{4}-\d{2}-\d{2}$
+            type: string
+          - type: 'null'
+          title: Date
+      - in: query
+        name: symbol
+        required: false
+        schema:
+          default: NIFTY-FUT
+          title: Symbol
+          type: string
+      - description: Include per-second book snapshots
+        in: query
+        name: include_series
+        required: false
+        schema:
+          default: false
+          description: Include per-second book snapshots
+          title: Include Series
+          type: boolean
+      - in: query
+        name: minutes
+        required: false
+        schema:
+          default: 240
+          maximum: 600
+          minimum: 5
+          title: Minutes
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Session Api Orderflow Session Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Live buffer or a recorded session
+      tags:
+      - Order Flow
+  /api/orderflow/start:
+    post:
+      operationId: orderflow_start_api_orderflow_start_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Start Api Orderflow Start Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Start recording a futures contract
+      tags:
+      - Order Flow
+  /api/orderflow/status:
+    get:
+      operationId: orderflow_status_api_orderflow_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Status Api Orderflow Status Get
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Order-flow recorder status
+      tags:
+      - Order Flow
+  /api/orderflow/stop:
+    post:
+      operationId: orderflow_stop_api_orderflow_stop_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Orderflow Stop Api Orderflow Stop Post
+                type: object
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Stop the order-flow recorder
+      tags:
+      - Order Flow
   /api/paper/52w/{symbol}:
     get:
       description: Get 52-week high/low for a symbol (cached with 5min TTL for today, infinite for past).

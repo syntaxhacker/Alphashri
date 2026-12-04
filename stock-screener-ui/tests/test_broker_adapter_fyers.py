@@ -173,6 +173,7 @@ class _FakeSocket:
         self.on_message = kwargs.get("on_message")
         self.on_error = kwargs.get("on_error")
         self.subscribed = None
+        self.subscriptions = []
         self.kept_running = False
         self.connected = False
         self.closed = False
@@ -182,6 +183,7 @@ class _FakeSocket:
 
     def subscribe(self, symbols=None, data_type=None):
         self.subscribed = (symbols, data_type)
+        self.subscriptions.append((symbols, data_type))
 
     def keep_running(self):
         self.kept_running = True
@@ -220,15 +222,28 @@ class TestConnect:
             socket_factory=lambda **kwargs: _with_kwargs(socket, kwargs),
         )
 
-        symbols, data_type = socket.subscribed
-        assert symbols == ["NSE:SBIN-EQ", "NSE:NIFTY50-INDEX"]
-        assert data_type == "DepthUpdate"
+        assert socket.subscriptions == [
+            (["NSE:SBIN-EQ"], "DepthUpdate"),
+            (["NSE:SBIN-EQ", "NSE:NIFTY50-INDEX"], "SymbolUpdate"),
+        ]
         assert socket.kept_running is True
 
         socket.on_message(_dp_payload())
         assert len(ticks) == 1
         assert ticks[0][0] == "NSE:SBIN-EQ"
         assert ticks[0][1]["ltp"] == 800.5
+
+    def test_index_gets_quotes_but_never_depth(self):
+        socket = _FakeSocket()
+        adapter = FyersAdapter(access_token="APP:TOKEN")
+        adapter.connect(
+            ["NSE:NIFTY50-INDEX"],
+            on_tick=lambda symbol, tick: None,
+            socket_factory=lambda **kwargs: _with_kwargs(socket, kwargs),
+        )
+        assert socket.subscriptions == [
+            (["NSE:NIFTY50-INDEX"], "SymbolUpdate"),
+        ]
 
     def test_requires_access_token(self):
         adapter = FyersAdapter()
@@ -426,10 +441,16 @@ class TestInPlaceSubscribe:
             on_tick=lambda s, t: None,
             socket_factory=lambda **kw: _with_kwargs(sock, kw),
         )
-        assert sock.subscribed == (["NSE:SBIN-EQ"], "DepthUpdate")
+        assert sock.subscriptions == [
+            (["NSE:SBIN-EQ"], "DepthUpdate"),
+            (["NSE:SBIN-EQ"], "SymbolUpdate"),
+        ]
 
         assert adapter.subscribe_symbol("itc") is True
-        assert sock.subscribed == (["NSE:ITC-EQ"], "DepthUpdate")
+        assert sock.subscriptions[2:] == [
+            (["NSE:ITC-EQ"], "DepthUpdate"),
+            (["NSE:ITC-EQ"], "SymbolUpdate"),
+        ]
 
     def test_data_socket_adapter_rejects_subscribe_before_connect(self):
         adapter = get_adapter("fyers")(access_token="APP:TOK")
