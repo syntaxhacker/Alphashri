@@ -7,7 +7,7 @@ import {
   IconRefresh,
   IconX,
 } from "@/ui/icons";
-import { IconCheck, IconCopy, IconExternalLink } from "../common/Icons";
+import { IconCheck, IconCopy, IconExternalLink, IconChartArea } from "../common/Icons";
 import { displaySymbol, tradingViewChartUrl } from "@/config/tvSymbols";
 import type {
   ChartCandle,
@@ -19,7 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import { PatternChartBody } from "./PatternChartBody";
 import { PatternChartToolbar } from "./PatternChartToolbar";
-import { chartHrefForSymbol } from "@/components/common/symbolDockContext";
+import { chartHrefForSymbol, useSymbolDock } from "@/components/common/symbolDockContext";
 import { useLevelBook } from "@/hooks/useLevelBook";
 import type { LevelBookPayload } from "@/types/levels";
 import type { ChartMarket } from "@/utils/chart/time";
@@ -90,6 +90,28 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
 
   const [impliedMoveRefreshKey, setImpliedMoveRefreshKey] = createSignal(0);
 
+  const dock = useSymbolDock();
+  const dockMode = dock.mode;
+  const inDock = dockMode != null;
+  const showOptionChain = inDock && dockMode() === "chart" && props.symbol != null;
+
+  const openOptionChain = () => {
+    if (props.symbol) dock.open(props.symbol, "options");
+  };
+
+  const optionChainButton = showOptionChain ? (
+    <ActionIcon
+      variant="transparent"
+      size="xs"
+      aria-label="Open option chain"
+      data-testid="dock-option-chain"
+      onClick={openOptionChain}
+      className="text-fin-text-muted hover:text-fin-primary"
+    >
+      <IconChartArea size={12} />
+    </ActionIcon>
+  ) : null;
+
   const title = () => {
     const symbol = props.hit?.symbol ?? props.symbol;
     // The fullscreen header identifies the instrument *and* frame so the
@@ -104,6 +126,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   const renderToolbar = () => (
     <PatternChartToolbar
       title={title()}
+      leading={optionChainButton}
       timeframe={props.timeframe}
       timeframes={props.timeframes}
       onTimeframeChange={props.onTimeframeChange}

@@ -19,9 +19,21 @@ import {
   TEXT_MUTED,
   VIZ_BG,
   VIZ_DOWN,
+  VIZ_MUTED,
+  VIZ_PANEL,
   VIZ_TEXT,
   VIZ_UP,
   WARNING,
+  ORDERFLOW_ASK,
+  ORDERFLOW_BID,
+  ORDERFLOW_BUY,
+  ORDERFLOW_CANDLE_DOWN,
+  ORDERFLOW_CANDLE_UP,
+  ORDERFLOW_POC,
+  ORDERFLOW_PRINT_BUY,
+  ORDERFLOW_PRINT_SELL,
+  ORDERFLOW_SELL,
+  ORDERFLOW_UNUSUAL,
 } from "@/ui/palette";
 import { compositeOver, contrastRatio, parseColor, pickTextColor } from "@/utils/contrast";
 import * as palette from "@/ui/palette";
@@ -70,6 +82,47 @@ for (const [name, token] of SEMANTIC_TOKENS) {
   });
 }
 
+const ORDERFLOW_TOKENS = [
+  ["ORDERFLOW_BID", ORDERFLOW_BID],
+  ["ORDERFLOW_ASK", ORDERFLOW_ASK],
+  ["ORDERFLOW_BUY", ORDERFLOW_BUY],
+  ["ORDERFLOW_SELL", ORDERFLOW_SELL],
+  ["ORDERFLOW_UNUSUAL", ORDERFLOW_UNUSUAL],
+  ["ORDERFLOW_POC", ORDERFLOW_POC],
+  ["ORDERFLOW_CANDLE_UP", ORDERFLOW_CANDLE_UP],
+  ["ORDERFLOW_CANDLE_DOWN", ORDERFLOW_CANDLE_DOWN],
+  ["ORDERFLOW_PRINT_BUY", ORDERFLOW_PRINT_BUY],
+  ["ORDERFLOW_PRINT_SELL", ORDERFLOW_PRINT_SELL],
+] as const;
+
+for (const [name, token] of ORDERFLOW_TOKENS) {
+  matrix.push({ label: `${name} as ink on SURFACE`, fg: token, bg: SURFACE, min: AA_TEXT });
+  matrix.push({ label: `${name} as 2px rail on SURFACE`, fg: token, bg: SURFACE, min: AA_GRAPHIC });
+  matrix.push({
+    label: `pickTextColor on ${name} fill`,
+    fg: pickTextColor(token),
+    bg: token,
+    min: AA_TEXT,
+  });
+}
+
+// Footprint numbers sit on the composite cell fill, not on the panel. The
+// renderer picks the better ink per half; every band must still clear 4.5:1.
+for (const [name, token] of [
+  ["ORDERFLOW_BUY", ORDERFLOW_BUY],
+  ["ORDERFLOW_SELL", ORDERFLOW_SELL],
+] as const) {
+  for (const alpha of [0.34, 0.4, 0.45, 0.47, 0.82, 0.85, 0.92]) {
+    const fill = compositeOver(token, VIZ_PANEL, alpha);
+    matrix.push({
+      label: `footprint ${name}@${alpha} ink on cell`,
+      fg: pickTextColor(fill),
+      bg: fill,
+      min: AA_TEXT,
+    });
+  }
+}
+
 describe("contrast — WCAG maths", () => {
   it("white on black is 21:1 and identical colours are 1:1", () => {
     expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 1);
@@ -108,6 +161,23 @@ describe("contrast — WCAG maths", () => {
     const putTint = compositeOver(OI_PUT, SURFACE, 0.14);
     expect(contrastRatio(TEXT, callTint)).toBeGreaterThanOrEqual(AA_TEXT);
     expect(contrastRatio(TEXT, putTint)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe("contrast — orderflow footprint new composites", () => {
+  it("POC dot clears AA as a graphic", () => {
+    // POC_INK solid on the plot panel.
+    expect(contrastRatio(ORDERFLOW_POC, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("value-area bracket clears AA as a graphic", () => {
+    expect(contrastRatio(VIZ_MUTED, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("single imbalance rail clears AA as a graphic", () => {
+    expect(contrastRatio(ORDERFLOW_UNUSUAL, VIZ_PANEL)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+  it("stacked imbalance rail clears AA as a graphic", () => {
+    const fill = compositeOver(ORDERFLOW_UNUSUAL, VIZ_PANEL, 0.95);
+    expect(contrastRatio(pickTextColor(fill), fill)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });
 

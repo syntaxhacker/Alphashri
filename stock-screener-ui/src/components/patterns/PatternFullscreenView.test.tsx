@@ -28,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
+import { SymbolDockContext } from "@/components/common/symbolDockContext";
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
 vi.mock("@/api/levels", () => ({
@@ -849,3 +850,90 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(header.className).not.toContain("flex-wrap");
   });
 });
+
+describe("PatternFullscreenView docked option chain", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function renderDockWithMode(
+    symbol: string,
+    mode: "chart" | "options",
+    onOpen = vi.fn(),
+  ) {
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{
+          preview: vi.fn(),
+          endPreview: vi.fn(),
+          open: onOpen,
+          close: vi.fn(),
+          pinned: false,
+          mode: () => mode,
+          symbol: () => symbol,
+          setOutlet: vi.fn(),
+        }}
+      >
+        <PatternFullscreenView
+          opened
+          docked
+          onClose={vi.fn()}
+          hit={null}
+          symbol={symbol}
+          candles={[]}
+        />
+      </SymbolDockContext.Provider>
+    ));
+  }
+
+  test("renders an Option Chain button when the dock shows a chart", () => {
+    renderDockWithMode("RELIANCE", "chart");
+    const button = screen.getByTestId("dock-option-chain");
+    expect(button).toHaveAttribute("aria-label", "Open option chain");
+    expect(button).not.toBeDisabled();
+  });
+
+  test("does not render the Option Chain button when already in options mode", () => {
+    renderDockWithMode("RELIANCE", "options");
+    expect(screen.queryByTestId("dock-option-chain")).not.toBeInTheDocument();
+  });
+
+  test("does not render the Option Chain button without a symbol", () => {
+    renderDockWithNoSymbol("chart");
+  });
+
+  test("calls dock.open(symbol, 'options') when clicked", () => {
+    const onOpen = vi.fn();
+    renderDockWithMode("RELIANCE", "chart", onOpen);
+    const button = screen.getByTestId("dock-option-chain");
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledWith("RELIANCE", "options");
+  });
+});
+
+function renderDockWithNoSymbol(mode: "chart" | "options") {
+  render(() => (
+    <SymbolDockContext.Provider
+      value={{
+        preview: vi.fn(),
+        endPreview: vi.fn(),
+        open: vi.fn(),
+        close: vi.fn(),
+        pinned: false,
+        mode: () => mode,
+        symbol: () => null,
+        setOutlet: vi.fn(),
+      }}
+    >
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        hit={null}
+        symbol={null}
+        candles={[]}
+      />
+    </SymbolDockContext.Provider>
+  ));
+}
