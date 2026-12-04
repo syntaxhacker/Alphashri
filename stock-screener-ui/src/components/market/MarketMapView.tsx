@@ -321,7 +321,7 @@ function MarketTreemapCanvas(props: {
       const { itemStyle: _itemStyle, label: _label, ...base } = datum as Record<string, unknown>;
       // Use the exact same 2-element value array as main series for layout alignment.
       const value = base.value as [number, number];
-      if (!url) return { ...base, value, label: { show: false } };
+      if (!logosReady() || !url) return { ...base, value, label: { show: false } };
       return {
         ...base,
         value,
@@ -367,7 +367,7 @@ function MarketTreemapCanvas(props: {
       data: logoData,
     };
 
-    const series = logosReady() ? [mainSeries, logoSeries] : [mainSeries];
+    const series = [mainSeries, logoSeries];
     return { ...props.built, series };
   });
 
