@@ -1,6 +1,6 @@
 """Tests for stored logo endpoint + helpers."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -168,6 +168,29 @@ def test_get_or_fetch_logo_failed_row_no_network(api_env, monkeypatch):
     assert result is not None
     assert result[0] == "image/svg+xml"
     assert calls["n"] == 0
+
+
+def test_get_or_fetch_logo_releases_request_session_before_fetch(monkeypatch):
+    """A slow remote logo fetch must not hold the request's DB connection."""
+    clear_logo_cache()
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    order: list[str] = []
+    db.close.side_effect = lambda: order.append("close")
+
+    def fetcher(logoid):
+        order.append("fetch")
+        return ("image/svg+xml", b"<svg>fetched</svg>")
+
+    write_db = MagicMock()
+    monkeypatch.setattr("api.logo_store.SessionLocal", lambda: write_db)
+
+    result = get_or_fetch_logo("release-session", db, fetcher=fetcher)
+
+    assert result == ("image/svg+xml", b"<svg>fetched</svg>")
+    assert order == ["close", "fetch"]
+    write_db.commit.assert_called_once()
+    write_db.close.assert_called_once()
 
 
 def test_placeholder_svg_valid():
