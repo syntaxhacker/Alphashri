@@ -1596,3 +1596,151 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _iso_from_timestamp(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(value), tz=IST).isoformat(timespec="seconds")
+        except (ValueError, OSError, OverflowError):
+            return None
+    text = str(value).strip()
+    return text or None
+
+
+def read_release_sync_status(
+    state_file: Path | str = DEFAULT_STATE_FILE,
+    next_poll_sec: int | None = None,
+) -> dict[str, Any]:
+    """Read the last release-sync ledger entry into a UI-friendly status.
+
+    Missing or corrupt ledgers yield a "never" status instead of raising; the
+    file mtime is reported alongside the recorded timestamp so callers can
+    detect stale ledgers.
+    """
+    path = Path(state_file)
+    if next_poll_sec is None:
+        raw_poll = os.getenv("RELEASE_SYNC_POLL_SEC")
+        try:
+            next_poll_sec = int(float(raw_poll)) if raw_poll is not None else 900
+        except (TypeError, ValueError):
+            next_poll_sec = 900
+    if next_poll_sec < 0:
+        next_poll_sec = 900
+
+    file_mtime: Optional[str] = None
+    mtime_epoch: Optional[float] = None
+    try:
+        mtime_epoch = path.stat().st_mtime
+        file_mtime = datetime.fromtimestamp(mtime_epoch, tz=IST).isoformat(timespec="seconds")
+    except OSError:
+        mtime_epoch = None
+        file_mtime = None
+
+    last_record: Optional[dict[str, Any]] = None
+    records: list[Any] = []
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            records = loaded
+        elif isinstance(loaded, dict):
+            records = [loaded]
+    except (OSError, ValueError, json.JSONDecodeError):
+        records = []
+
+    for record in reversed(records):
+        if isinstance(record, dict):
+            last_record = record
+            break
+
+    if last_record is None:
+        return {
+            "last_synced_at": None,
+            "status": "never",
+            "file_mtime": file_mtime,
+            "mtime": file_mtime,
+            "ledger_mtime": file_mtime,
+            "levels_as_of": None,
+            "levels_symbols": None,
+            "symbols": None,
+            "levels": None,
+            "levels_status": None,
+            "week52_dates": [],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": next_poll_sec,
+            "record": None,
+        }
+
+    levels = last_record.get("levels")
+    if not isinstance(levels, dict):
+        levels = {}
+    levels_as_of = (
+        last_record.get("levels_as_of")
+        or last_record.get("levelbook_as_of")
+        or levels.get("as_of")
+    )
+    levels_symbols = (
+        last_record.get("levels_symbols")
+        if last_record.get("levels_symbols") is not None
+        else last_record.get("symbols")
+        if last_record.get("symbols") is not None
+        else levels.get("symbols")
+    )
+    week52_dates = [
+        value for value in (last_record.get("week52_dates") or []) if isinstance(value, str)
+    ]
+    agri_dates = [
+        value for value in (last_record.get("agri_dates") or []) if isinstance(value, str)
+    ]
+    errors: list[str] = []
+    raw_errors = last_record.get("errors")
+    if isinstance(raw_errors, list):
+        errors.extend(str(item) for item in raw_errors if item is not None)
+    agri_error = last_record.get("agri_error")
+    if isinstance(agri_error, str) and agri_error:
+        errors.append(agri_error)
+    # levels errors may be embedded in the levels dict
+    if isinstance(levels.get("error"), str) and levels.get("error"):
+        errors.append(levels["error"])
+
+    last_synced_at = _iso_from_timestamp(last_record.get("timestamp"))
+    if last_synced_at is None:
+        last_synced_at = file_mtime
+
+    return {
+        "last_synced_at": last_synced_at,
+        "status": last_record.get("status"),
+        "file_mtime": file_mtime,
+        "mtime": file_mtime,
+        "ledger_mtime": file_mtime,
+        "levels_as_of": levels_as_of,
+        "levels_symbols": levels_symbols,
+        "symbols": levels_symbols,
+        "levels": levels if levels else last_record.get("levels"),
+        "levels_status": last_record.get("levels_status") or levels.get("status"),
+        "week52_dates": week52_dates,
+        "agri_dates": agri_dates,
+        "errors": errors,
+        "next_poll_sec": next_poll_sec,
+        "record": last_record,
+    }
+
+
+# Backwards/alias-friendly names for tests and callers.
+def get_release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def parse_release_sync_ledger(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def last_release_sync(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)

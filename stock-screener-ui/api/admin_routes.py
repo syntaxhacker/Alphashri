@@ -86,9 +86,12 @@ def run_release_sync(*, levels_only: bool = False) -> dict:
         "levels": None,
         "errors": [],
     }
+    summary = None
     if not levels_only:
         try:
-            summary = run_sync(mode="latest", allow_empty=True, token=token)
+            from scripts.sync_refresh_assets import run_sync as _run_sync
+
+            summary = _run_sync(mode="latest", allow_empty=True, token=token, state_file=None)
             result["release"] = summary.as_dict()
         except SyncBusy as exc:
             result["status"] = "busy"
@@ -104,8 +107,32 @@ def run_release_sync(*, levels_only: bool = False) -> dict:
         release_ok = isinstance(result["release"], dict)
         levels_ok = isinstance(result["levels"], dict) and result["levels"].get(
             "status"
-        ) in {"applied", "current"}
+        ) in {"applied", "current", "none"}
         result["status"] = "partial" if (release_ok or levels_ok) else "failed"
+
+    # Persist a combined ledger entry so the admin status can show what was
+    # applied (LevelBook as_of + symbols, 52W/agri dates) after a reload.
+    try:
+        from scripts.sync_refresh_assets import append_state
+        from pathlib import Path
+
+        state_file = Path(__file__).resolve().parents[1] / "reports" / "refresh_runs.json"
+        record = {
+            "timestamp": datetime.now(_IST).isoformat(timespec="seconds"),
+            "status": result["status"],
+            "errors": list(result["errors"]),
+            "levels_status": (result["levels"] or {}).get("status") if isinstance(result["levels"], dict) else None,
+            "levels_as_of": (result["levels"] or {}).get("as_of") if isinstance(result["levels"], dict) else None,
+            "levels_symbols": (result["levels"] or {}).get("symbols") if isinstance(result["levels"], dict) else None,
+            "levels": result["levels"],
+        }
+        if summary is not None:
+            record.update(summary.as_dict())
+        # If levels_only, still record a levels-only entry.
+        append_state(state_file, record)
+    except Exception:
+        pass
+
     return result
 
 
@@ -178,6 +205,27 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
     except Exception:
         job["stale"] = False
     interval = config.batch_interval_sec()
+    try:
+        from scripts.sync_refresh_assets import read_release_sync_status
+
+        next_poll = 900
+        try:
+            next_poll = int(float(os.getenv("RELEASE_SYNC_POLL_SEC", "900")))
+        except (TypeError, ValueError):
+            next_poll = 900
+        release_sync = read_release_sync_status(next_poll_sec=next_poll)
+    except Exception:
+        release_sync = {
+            "last_synced_at": None,
+            "status": "never",
+            "levels_as_of": None,
+            "levels_symbols": None,
+            "symbols": None,
+            "week52_dates": [],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": 900,
+        }
     return {
         "job": job,
         "database": _52w_range_db_stats(),
@@ -192,6 +240,7 @@ async def get_52w_range_status(current_user=Depends(get_current_user)):
             ),
         },
         "run_hint": "python scripts/compute_52w_ranges_upstox.py --redis",
+        "release_sync": release_sync,
     }
 
 
@@ -382,6 +431,7 @@ async def sync_release_assets(
     result = await asyncio.to_thread(run_release_sync, levels_only=body.levels_only)
     if result["status"] == "busy":
         raise HTTPException(status_code=409, detail=result["errors"][0])
+    result["synced_at"] = datetime.now(_IST).isoformat(timespec="seconds")
     return result
 
 
@@ -903,3 +953,20 @@ async def update_pattern_timeframe(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"timeframe": row}
+
+
+def read_release_sync_status(*args, **kwargs):
+    from scripts.sync_refresh_assets import read_release_sync_status as _fn
+
+    return _fn(*args, **kwargs)
+
+
+def get_release_sync_status(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+def parse_release_sync_ledger(*args, **kwargs):
+    return read_release_sync_status(*args, **kwargs)
+
+
+_release_sync_status = read_release_sync_status
