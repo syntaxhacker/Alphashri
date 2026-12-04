@@ -90,6 +90,13 @@ export interface BlastState {
 
 export interface BlastOptions {
   lookbackMin?: number;
+  /** Called once per blast that actually fires (after the opening gate and
+   *  cooldown), so the drawer keeps the full session trail even when the
+   *  transient toast has expired. */
+  onBlast?: (blast: NiftyBlast) => void;
+  /** History primed on the first successful poll. Visually seeded into the
+   *  drawer only — no sound, no transient toast, no title flash. */
+  onSeed?: (blast: NiftyBlast) => void;
 }
 
 export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}): BlastState {
@@ -98,7 +105,7 @@ export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}):
   let primed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastAlert = 0;
-  const { lookbackMin = 5 } = opts;
+  const { lookbackMin = 5, onBlast, onSeed } = opts;
 
   const dismiss = () => {
     if (timer) clearTimeout(timer);
@@ -131,6 +138,9 @@ export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}):
         if (!primed) {
           remember(rows.map(key));
           primed = true;
+          // Prime the session trail without replaying the morning as if it
+          // just fired: no sound, no transient toast, no title flash.
+          for (const b of rows.slice(0, 40)) onSeed?.(b);
           return;
         }
         if (rows.length === 0) return;
@@ -150,6 +160,7 @@ export function useNiftyBlasts(enabled: () => boolean, opts: BlastOptions = {}):
         lastAlert = now;
 
         setBlast(latest);
+        onBlast?.(latest);
         if (!alertsMuted()) {
           playAlertSound(latest.severity === "warning" ? "alert" : "critical");
           flashAlertTitle(latest.label);

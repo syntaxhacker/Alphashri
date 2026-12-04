@@ -1,0 +1,766 @@
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+
+import { Badge, Box, Button, CloseButton, Portal, Text } from "@/ui";
+import { formatAlertHm, formatAlertTime, type MarketAlert } from "@/components/notifications/MarketAlertCard";
+import { displaySymbol } from "@/config/tvSymbols";
+import { fetchNiftyArmingHistory, fetchNiftyBlasts } from "@/api/reportNifty";
+import type { NiftyArmingEvent, NiftyBlast } from "@/api/reportNifty";
+import { useNiftyReport } from "./ReportContext";
+import { Nifty10sStrip } from "./Nifty10sStrip";
+import { NiftyFlowChart } from "./NiftyFlowChart";
+import { buildFlowSeries } from "./niftyFlowSeries";
+import { PREMOVE_ARMED } from "./niftyPreMove";
+import * as palette from "@/ui/palette";
+
+export interface ReportAlertPanelProps {
+  onClose: () => void;
+}
+
+/** Fixed right-side drawer. Non-modal: no backdrop, the body behind keeps
+ * scrolling; Escape closes and focus returns to the trigger. */
+const PANEL_WIDTH = "min(380px, 100vw)";
+
+/** Severity → badge tone + uppercase label used in the compact log rows. */
+const SEV_BADGE: Record<MarketAlert["severity"], { color: "primary" | "secondary" | "success" | "error" | "warning" | "info"; label: string }> = {
+  info: { color: "info", label: "Info" },
+  watch: { color: "warning", label: "Watch" },
+  alert: { color: "warning", label: "Alert" },
+  critical: { color: "error", label: "Critical" },
+};
+
+/** Fast-move severities are a narrower set than `MarketAlert` (warning, not watch). */
+const BLAST_SEV_BADGE: Record<NiftyBlast["severity"], { color: "error" | "warning"; label: string }> = {
+  warning: { color: "warning", label: "Warning" },
+  alert: { color: "warning", label: "Alert" },
+  critical: { color: "error", label: "Critical" },
+};
+
+export function ReportAlertPanel(props: ReportAlertPanelProps) {
+  const store = useNiftyReport();
+  const arming = () => store.alerts.armingTrail();
+  const displayed = () => store.alerts.displayedTrail();
+  const blasts = () => store.alerts.blastTrail();
+
+  const oiPoints = () => store.data.oiPoints();
+  const flowSeries = createMemo(() => buildFlowSeries(store.data.tapeRows()));
+
+  const SPARK_W = 100;
+  const SPARK_H = 34;
+
+  const spotSpark = createMemo(() => {
+    const points = (store.data.oiPoints() ?? [])
+      .slice(-60)
+      .filter(
+        (p) =>
+          typeof p.spot === "number" && Number.isFinite(p.spot) && (p.spot as number) > 0,
+      );
+    if (points.length < 2) return null;
+    const values = points.map((p) => p.spot as number);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    const polyline = values
+      .map((value, i) => {
+        const x = (i / (values.length - 1)) * SPARK_W;
+        const y = SPARK_H - ((value - min) / span) * (SPARK_H - 2) - 1;
+        return `${x.toFixed(2)},${y.toFixed(2)}`;
+      })
+      .join(" ");
+    return {
+      polyline,
+      last: values[values.length - 1],
+      change: values[values.length - 1] - values[0],
+      count: values.length,
+      from: points[0].t,
+      to: points[points.length - 1].t,
+    };
+  });
+
+  const spotText = (value: number) =>
+    value.toLocaleString("en-IN", { maximumFractionDigits: 1 });
+  const changeText = (value: number) =>
+    `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(1)}`;
+  const istClock = (iso: string) => {
+    const time = iso.slice(11, 19);
+    return /^\d{2}:\d{2}:\d{2}$/.test(time) ? time : iso;
+  };
+
+  const preMove = () => store.data.preMove();
+  const preTooltip = () => {
+    const score = preMove();
+    return score.components.length
+      ? score.components
+          .map((c) => `${c.points > 0 ? "+" : ""}${c.points} ${c.label} — ${c.detail}`)
+          .join("\n")
+      : "No qualifying components";
+  };
+  const preLine = () => {
+    const score = preMove();
+    const components = score.components
+      .filter((c) => c.points > 0)
+      .map((c) => `${c.label} +${c.points}`)
+      .join(", ") || "no qualifying components";
+    const needed = PREMOVE_ARMED - score.score;
+    if (score.state === "armed") {
+      return `PRE ${score.score}/${score.max} ARMED · ${components}`;
+    }
+    return `PRE ${score.score}/${score.max} ${score.state.toUpperCase()} · needs ${needed} · ${components}`;
+  };
+
+  const mode = () => store.selection.mode();
+  const selectedDate = () => store.selection.date();
+  const [historyArming, setHistoryArming] = createSignal<NiftyArmingEvent[]>([]);
+  const [historyLoading, setHistoryLoading] = createSignal(false);
+  const [historyBlasts, setHistoryBlasts] = createSignal<NiftyBlast[]>([]);
+  /** `all` renders every log source; `arming`/`oi`/`fast` hide the rest. */
+  const [filter, setFilter] = createSignal<"all" | "arming" | "oi" | "fast">("all");
+
+  // Live arming is computed in the browser; only an EOD session has a recorded
+  // log to read back. Switching date aborts the previous request so a slow
+  // response cannot repaint another session's events.
+  createEffect(() => {
+    const activeMode = mode();
+    const activeDate = selectedDate();
+    if (activeMode !== "eod" || !activeDate) {
+      setHistoryArming([]);
+      setHistoryLoading(false);
+      return;
+    }
+    let alive = true;
+    const controller = new AbortController();
+    setHistoryArming([]);
+    setHistoryLoading(true);
+    void fetchNiftyArmingHistory(activeDate, 200, controller.signal).then((history) => {
+      if (!alive) return;
+      setHistoryArming(history.events);
+      setHistoryLoading(false);
+    });
+    onCleanup(() => {
+      alive = false;
+      controller.abort();
+    });
+  });
+
+  // EOD mode also loads the selected date's full-day blast history
+  // (lookback_min=1440) and merges it with the live blast trail by
+  // `kind:side:t` so nothing recorded for the day is lost. Live mode keeps
+  // the 30-minute seed/live trail and never calls the date endpoint.
+  createEffect(() => {
+    const activeMode = mode();
+    const activeDate = selectedDate();
+    if (activeMode !== "eod" || !activeDate) {
+      setHistoryBlasts([]);
+      return;
+    }
+    let alive = true;
+    const controller = new AbortController();
+    setHistoryBlasts([]);
+    void fetchNiftyBlasts(1440, 200, controller.signal, activeDate).then((rows) => {
+      if (!alive) return;
+      setHistoryBlasts(rows);
+    });
+    onCleanup(() => {
+      alive = false;
+      controller.abort();
+    });
+  });
+
+  const armingRows = () => {
+    if (mode() !== "eod") {
+      return arming().map((alert) => ({ ...alert, phase: "" as string }));
+    }
+    return [...historyArming()]
+      .sort((a, b) => Date.parse(b.t) - Date.parse(a.t))
+      .map((event) => ({
+        id: event.id,
+        t: Date.parse(event.t),
+        score: event.score,
+        max: event.max,
+        reasons: event.reasons,
+        phase: event.phase,
+      }));
+  };
+  /** `Live session` for the live trail, `Recorded <date>` for an EOD date's
+   *  full-day history. Used by both the arming and the fast-move sections. */
+  const sourceLabel = () =>
+    mode() === "eod" && selectedDate() ? `Recorded ${selectedDate()}` : "Live session";
+  const armingSource = sourceLabel;
+
+  /** Fast moves shown in the drawer: the live 30-min trail in live mode, and
+   *  the full-day recorded blasts merged with (deduped against) the local
+   *  trail in EOD mode. Dedupe key matches the store's appendBlast key. */
+  const fastRows = createMemo(() => {
+    const local = blasts();
+    if (mode() !== "eod") return local;
+    const recorded = historyBlasts();
+    const seen = new Set<string>();
+    const out: NiftyBlast[] = [];
+    const add = (b: NiftyBlast) => {
+      const key = `${b.kind}:${b.side ?? ""}:${b.t}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(b);
+    };
+    for (const b of [...local, ...recorded]) add(b);
+    return out.sort((a, c) => Date.parse(c.t) - Date.parse(a.t));
+  });
+
+  const showArming = () => filter() === "all" || filter() === "arming";
+  const showOi = () => filter() === "all" || filter() === "oi";
+  const showFast = () => filter() === "all" || filter() === "fast";
+
+  const filteredCount = createMemo(() => {
+    const armingCount = arming().length;
+    const oiCount = displayed().length;
+    const fastCount = fastRows().length;
+    if (filter() === "arming") return armingCount;
+    if (filter() === "oi") return oiCount;
+    if (filter() === "fast") return fastCount;
+    return armingCount + oiCount + fastCount;
+  });
+
+  const blastHm = (t: string) => {
+    const ms = Date.parse(t);
+    return Number.isFinite(ms) ? formatAlertHm(ms) : t;
+  };
+
+  let panel: HTMLDivElement | undefined;
+  const setPanel = (el: HTMLDivElement | undefined) => {
+    panel = el;
+  };
+
+  // Focus the panel on open so keyboard users land inside the dialog.
+  onMount(() => {
+    panel?.focus();
+  });
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    props.onClose();
+  };
+
+  const onOpen = (alert: MarketAlert) => {
+    if (alert.href) {
+      window.open(alert.href, "_blank", "noopener");
+      return;
+    }
+  };
+
+  const sev = (alert: MarketAlert) => SEV_BADGE[alert.severity];
+
+  return (
+    <Portal>
+      <Box
+        ref={setPanel}
+        data-testid="report-alert-panel"
+        role="dialog"
+        aria-label="Index Report alert log"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className="flex flex-col bg-fin-surface border-l border-fin-border outline-none overflow-y-auto text-xs font-mono"
+        style={{
+          position: "fixed",
+          right: 0,
+          top: 0,
+          height: "100dvh",
+          width: PANEL_WIDTH,
+          "max-width": "380px",
+          // Sit above the sticky mobile nav bar (z-[1299]) so the header is
+          // visible at 390, and push the header below it on mobile.
+          "z-index": 1500,
+          "padding-top": "4px",
+          ...(typeof window !== "undefined" && window.innerWidth <= 899
+            ? { "padding-top": "56px" }
+            : {}),
+        }}
+      >
+        <Box
+          data-testid="report-alert-header"
+          className="flex items-center gap-2 px-3 py-2 flex-shrink-0 min-w-0"
+          style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
+        >
+          <Text id="report-alert-title" size="sm" fw={700} span className="shrink-0">
+            Alert log
+          </Text>
+          <Box className="flex-1 min-w-0">
+            <Text
+              data-testid="report-alert-count"
+              size="xs"
+              c="dimmed"
+              span
+              className="overflow-hidden whitespace-nowrap"
+              title={`Arming events: ${arming().length} · Fast moves: ${blasts().length} · OI bursts: ${displayed().length}`}
+            >
+              {filteredCount()} total
+            </Text>
+          </Box>
+          <CloseButton data-testid="report-alert-close" onClick={props.onClose} />
+        </Box>
+
+        <Box
+          data-testid="report-alert-controls"
+          className="flex items-center gap-2 flex-wrap px-3 py-2 flex-shrink-0 min-w-0"
+          style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
+        >
+          <Box data-testid="report-alert-filter-row" className="flex flex-wrap gap-1 min-w-0">
+            <Button
+              data-testid="report-alert-filter-all"
+              size="xs"
+              variant="subtle"
+              onClick={() => setFilter("all")}
+              {...{ "aria-pressed": filter() === "all", "aria-label": "Show all alert sources" }}
+            >
+              All
+            </Button>
+            <Button
+              data-testid="report-alert-filter-arming"
+              size="xs"
+              variant="subtle"
+              onClick={() => setFilter("arming")}
+              {...{ "aria-pressed": filter() === "arming", "aria-label": "Show arming events only" }}
+            >
+              Arming
+            </Button>
+            <Button
+              data-testid="report-alert-filter-oi"
+              size="xs"
+              variant="subtle"
+              onClick={() => setFilter("oi")}
+              {...{ "aria-pressed": filter() === "oi", "aria-label": "Show OI bursts only" }}
+            >
+              OI
+            </Button>
+            <Button
+              data-testid="report-alert-filter-fast"
+              size="xs"
+              variant="subtle"
+              onClick={() => setFilter("fast")}
+              {...{ "aria-pressed": filter() === "fast", "aria-label": "Show fast moves only" }}
+            >
+              Fast
+            </Button>
+          </Box>
+          <Text
+            data-testid="report-alert-source"
+            size="xs"
+            c="dimmed"
+            span
+            truncate
+            className="min-w-0"
+            title={mode() === "eod" ? `Recorded from the ${selectedDate()} log` : "Computed live in this session"}
+          >
+            {sourceLabel()}
+          </Text>
+          <Box className="flex-1 min-w-0" />
+          <Button
+            data-testid="report-alert-sound"
+            size="xs"
+            variant="subtle"
+            onClick={store.alerts.toggleSound}
+            {...{
+              "aria-pressed": !store.alerts.soundMuted(),
+              "aria-label": store.alerts.soundMuted()
+                ? "Unmute alert sound"
+                : "Mute alert sound",
+            }}
+          >
+            {store.alerts.soundMuted() ? "🔕" : "🔔"}
+          </Button>
+          <Button
+            data-testid="report-alert-critical"
+            size="xs"
+            variant="subtle"
+            onClick={store.alerts.toggleCriticalOnly}
+            {...{ "aria-pressed": store.alerts.criticalOnly() }}
+            title="Show only critical OI bursts"
+          >
+            Critical
+          </Button>
+          <Button
+            data-testid="report-alert-clear"
+            size="xs"
+            variant="subtle"
+            onClick={() => {
+              store.alerts.clearTrail();
+              store.alerts.clearArmingTrail();
+              store.alerts.clearBlastTrail();
+              setHistoryArming([]);
+              setHistoryBlasts([]);
+            }}
+            title="Clear the session alert log"
+          >
+            Clear all
+          </Button>
+          <Box className="flex-1 min-w-0" />
+          <Text data-testid="report-alert-note" size="xs" c="dimmed" span className="whitespace-normal">
+            Session log — arming, fast moves and OI bursts for this report session.
+          </Text>
+        </Box>
+
+        <Box
+          data-testid="report-alert-flow"
+          className="flex flex-col gap-2 px-3 py-2 flex-shrink-0 min-w-0"
+          style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
+        >
+          <Box className="flex items-center justify-between gap-2 min-w-0">
+            <Text
+              data-testid="report-alert-flow-label"
+              size="xs"
+              fw={700}
+              c="dimmed"
+              span
+              className="tracking-[0.04em] whitespace-nowrap"
+            >
+              Live flow
+            </Text>
+            <Text data-testid="report-alert-flow-note" size="xs" c="dimmed" span truncate className="min-w-0">
+              spot · 1m OI · cumulative flow
+            </Text>
+          </Box>
+
+          <Show
+            when={spotSpark()}
+            fallback={
+              <Text data-testid="report-alert-flow-empty" size="xs" c="dimmed">
+                Waiting for 10s spot flow…
+              </Text>
+            }
+          >
+            {(spark) => (
+              <Box className="flex items-center gap-2 min-w-0">
+                <svg
+                  data-testid="report-alert-sparkline"
+                  class="flex-1 min-w-0"
+                  style={{ width: "100%" }}
+                  viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+                  height={SPARK_H}
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label={`Spot ${spotText(spark().last)} ${changeText(spark().change)} over ${spark().count} snapshots`}
+                >
+                  <title>{`${istClock(spark().from)} → ${istClock(spark().to)} IST`}</title>
+                  <polyline
+                    points={spark().polyline}
+                    fill="none"
+                    stroke={spark().change >= 0 ? palette.POSITIVE : palette.NEGATIVE}
+                    stroke-width="1.5"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+                <Text
+                  data-testid="report-alert-spot-last"
+                  size="xs"
+                  fw={700}
+                  span
+                  className="shrink-0 whitespace-nowrap tabular-nums font-mono"
+                >
+                  {spotText(spark().last)}
+                </Text>
+                <Text
+                  data-testid="report-alert-spot-change"
+                  size="xs"
+                  fw={700}
+                  span
+                  className="shrink-0 whitespace-nowrap tabular-nums font-mono"
+                  style={{
+                    color: spark().change >= 0 ? palette.POSITIVE : palette.NEGATIVE,
+                  }}
+                >
+                  {changeText(spark().change)}
+                </Text>
+              </Box>
+            )}
+          </Show>
+
+          <Nifty10sStrip points={oiPoints()} />
+          <NiftyFlowChart series={flowSeries()} height={52} />
+
+          <Text
+            data-testid="report-alert-premove"
+            data-state={preMove().state}
+            size="xs"
+            span
+            className="min-w-0 whitespace-normal break-words"
+            title={preTooltip()}
+            style={{
+              color:
+                preMove().state === "armed"
+                  ? palette.POSITIVE
+                  : preMove().state === "watch"
+                    ? palette.WARNING
+                    : palette.TEXT_MUTED,
+            }}
+          >
+            {preLine()}
+          </Text>
+        </Box>
+
+        <Show when={showArming()}>
+          <Box data-testid="report-alert-section-arming" className="px-3 py-2 flex-shrink-0 min-w-0">
+          <Box className="flex items-baseline gap-2 min-w-0">
+            <Text
+              data-testid="report-alert-section-arming-label"
+              size="xs"
+              fw={700}
+              c="dimmed"
+              span
+              className="tracking-[0.04em] whitespace-nowrap"
+            >
+              Setup arming
+            </Text>
+            <Text
+              data-testid="report-alert-arming-source"
+              size="xs"
+              c="dimmed"
+              span
+              truncate
+              className="min-w-0"
+              title={mode() === "eod" ? "Recorded from the backend arming log" : "Computed live in this session"}
+            >
+              {armingSource()}
+            </Text>
+          </Box>
+          <Box data-testid="report-alert-arming-list" className="flex flex-col gap-1 min-w-0">
+            <Show
+              when={!(mode() === "eod" && historyLoading())}
+              fallback={
+                <Text data-testid="report-alert-arming-loading" size="xs" c="dimmed">
+                  Loading recorded arming…
+                </Text>
+              }
+            >
+              <Show
+                when={armingRows().length > 0}
+                fallback={
+                  <Text data-testid="report-alert-arming-empty" size="xs" c="dimmed">
+                    {mode() === "eod" ? "No arming events recorded" : "No arming events yet"}
+                  </Text>
+                }
+              >
+                <For each={armingRows()}>{(alert) => (
+                  <Box
+                    key={alert.id}
+                    data-testid="report-alert-arming-row"
+                    className="flex items-start gap-2 px-2 py-1 min-w-0"
+                    style={{ "border-bottom": `1px solid ${palette.BORDER_SUBTLE}` }}
+                  >
+                    <Text
+                      data-testid="report-alert-arming-time"
+                      size="xs"
+                      c="dimmed"
+                      span
+                      className="shrink-0 whitespace-nowrap"
+                    >
+                      {formatAlertTime(alert.t)}
+                    </Text>
+                    <Box className="flex-1 min-w-0">
+                      <Text data-testid="report-alert-arming-score" size="xs" className="block">
+                        {alert.score} / {alert.max}
+                      </Text>
+                      <Text
+                        data-testid="report-alert-arming-reasons"
+                        size="xs"
+                        c="dimmed"
+                        truncate
+                        className="block mt-[0.5px]"
+                        title={alert.reasons.join(" · ")}
+                      >
+                        {alert.reasons.join(" · ")}
+                      </Text>
+                    </Box>
+                  </Box>
+                )}</For>
+              </Show>
+            </Show>
+          </Box>
+        </Box>
+        </Show>
+
+        <Show when={showOi()}>
+          <Box data-testid="report-alert-section-oi" className="px-3 pb-3 flex-shrink-0 min-w-0">
+          <Text
+            data-testid="report-alert-section-oi-label"
+            size="xs"
+            fw={700}
+            c="dimmed"
+            span
+            className="tracking-[0.04em] whitespace-nowrap"
+          >
+            OI bursts
+          </Text>
+          <Box
+            data-testid="report-alert-log-wrap"
+            className="flex flex-col min-w-0 max-h-[40vh] overflow-y-auto"
+          >
+            <Show
+              when={displayed().length > 0}
+              fallback={
+                <Text data-testid="report-alert-oi-empty" size="xs" c="dimmed">
+                  No OI bursts yet
+                </Text>
+              }
+            >
+              <Box data-testid="report-alert-list" className="flex flex-col min-w-0">
+                <For each={displayed()}>{(alert) => (
+                  <Box
+                    key={alert.id}
+                    data-testid="report-alert-list-row"
+                    className="flex items-start gap-2 px-2 py-1.5 min-w-0 cursor-pointer hover:bg-fin-surface-alt"
+                    style={{ "border-bottom": `1px solid ${palette.BORDER_SUBTLE}` }}
+                    onClick={() => onOpen(alert)}
+                  >
+                    <Badge
+                      data-testid="report-alert-list-severity"
+                      size="xs"
+                      variant="filled"
+                      color={sev(alert).color}
+                      title={`${sev(alert).label} — ${alert.title}`}
+                    >
+                      {sev(alert).label}
+                    </Badge>
+                    <Box className="flex-1 min-w-0">
+                      <Box
+                        className="flex items-center gap-1 min-w-0 overflow-hidden"
+                      >
+                        <Text
+                          size="xs"
+                          span
+                          fw={700}
+                          truncate
+                          title={displaySymbol(alert.symbol)}
+                        >
+                          {displaySymbol(alert.symbol)}
+                        </Text>
+                        <Text
+                          size="xs"
+                          c="dimmed"
+                          span
+                          className="shrink-0 whitespace-nowrap"
+                          title={formatAlertTime(alert.ts)}
+                        >
+                          {formatAlertHm(alert.ts)}
+                        </Text>
+                      </Box>
+                      <Text
+                        size="xs"
+                        truncate
+                        className="block"
+                        title={alert.title}
+                      >
+                        {alert.title}
+                      </Text>
+                      <Show when={alert.detail}>
+                        <Text
+                          size="xs"
+                          c="dimmed"
+                          truncate
+                          className="block"
+                          title={alert.detail}
+                        >
+                          {alert.detail}
+                        </Text>
+                      </Show>
+                    </Box>
+                  </Box>
+                )}</For>
+              </Box>
+            </Show>
+          </Box>
+        </Box>
+        </Show>
+
+        <Show when={showFast()}>
+          <Box data-testid="report-alert-section-fast" className="px-3 pb-3 flex-shrink-0 min-w-0">
+          <Text
+            data-testid="report-alert-section-fast-label"
+            size="xs"
+            fw={700}
+            c="dimmed"
+            span
+            className="tracking-[0.04em] whitespace-nowrap"
+          >
+            Fast moves
+          </Text>
+          <Box
+            data-testid="report-alert-fast-wrap"
+            className="flex flex-col min-w-0 max-h-[40vh] overflow-y-auto"
+          >
+            <Show
+              when={fastRows().length > 0}
+              fallback={
+                <Text data-testid="report-alert-fast-empty" size="xs" c="dimmed">
+                  No fast-move blasts yet
+                </Text>
+              }
+            >
+              <Box data-testid="report-alert-fast-list" className="flex flex-col min-w-0">
+                <For each={fastRows()}>{(blast) => (
+                  <Box
+                    key={`${blast.kind}:${blast.side ?? ""}:${blast.t}`}
+                    data-testid="report-alert-fast-row"
+                    className="flex items-start gap-2 px-2 py-1.5 min-w-0"
+                    style={{ "border-bottom": `1px solid ${palette.BORDER_SUBTLE}` }}
+                  >
+                    <Badge
+                      data-testid="report-alert-fast-severity"
+                      size="xs"
+                      variant="filled"
+                      color={BLAST_SEV_BADGE[blast.severity].color}
+                      title={`${BLAST_SEV_BADGE[blast.severity].label} — ${blast.label}`}
+                    >
+                      {BLAST_SEV_BADGE[blast.severity].label}
+                    </Badge>
+                    <Box className="flex-1 min-w-0">
+                      <Box className="flex items-center gap-1 min-w-0 overflow-hidden">
+                        <Text
+                          data-testid="report-alert-fast-kind"
+                          size="xs"
+                          span
+                          c="dimmed"
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {blast.kind.toUpperCase()}
+                          {blast.side ? ` · ${blast.side}` : ""}
+                        </Text>
+                        <Text
+                          data-testid="report-alert-fast-time"
+                          size="xs"
+                          c="dimmed"
+                          span
+                          className="shrink-0 whitespace-nowrap"
+                        >
+                          {blastHm(blast.t)}
+                        </Text>
+                      </Box>
+                      <Text
+                        data-testid="report-alert-fast-label"
+                        size="xs"
+                        fw={700}
+                        truncate
+                        className="block"
+                        title={blast.label}
+                      >
+                        {blast.label}
+                      </Text>
+                      <Text
+                        data-testid="report-alert-fast-detail"
+                        size="xs"
+                        c="dimmed"
+                        truncate
+                        className="block"
+                        title={blast.detail}
+                      >
+                        {blast.detail}
+                      </Text>
+                    </Box>
+                  </Box>
+                )}</For>
+              </Box>
+            </Show>
+          </Box>
+        </Box>
+        </Show>
+      </Box>
+    </Portal>
+  );
+}

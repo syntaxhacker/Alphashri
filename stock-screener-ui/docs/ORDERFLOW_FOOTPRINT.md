@@ -19,8 +19,47 @@ not publish those, so this page does not pretend to. It labels every limit in
 
 ## Feeds
 
-Both standard plans are enough. The recorder starts on demand from the page
-(`Start recorder`), not at API boot.
+Both standard plans are enough.
+
+### Automatic startup (market hours)
+
+A background task started from the API lifespan (skipped in `CI_MODE`,
+disabled with `ORDERFLOW_AUTOSTART_ENABLED=0`) polls every 60 seconds:
+
+* market open + recorder idle + a valid broker token → it starts the
+  recorder for the default underlying `NIFTY` on the fyers feed within a few
+  seconds of boot (`ORDERFLOW_AUTOSTART_UNDERLYING` and
+  `ORDERFLOW_AUTOSTART_FEED` override the defaults);
+* market closed + the task auto-started the recorder today → it stops the
+  recorder so the day file is finalized;
+* a recorder left running overnight (`status.date` is not today) → stopped and
+  restarted for today's session;
+* `RecorderUnavailable` (token expired or missing, contract unavailable) is
+  logged once per 5 minutes and retried; the task never crashes;
+* after the cash close, the task runs a one-time EOD backfill of today's
+  historical arming events (``api/reports_api/nifty_arming``) into
+  ``experiments/data/nifty_arming/{date}.jsonl``, so the manual
+  ``scripts/backfill_nifty_arming.py`` is no longer needed for today; it
+  remains available for historical repair/backfill. The backfill only runs
+  when today's chain10s/tape/report data exists, runs off the event loop,
+  and is attempted once per day (retrying on the next poll after an error);
+* a recorder that reports `running: true` but has not delivered a tick for
+  `ORDERFLOW_STALE_TICK_SEC` seconds (default **90**) during market hours is
+  stopped and restarted with a fresh socket. This fixes Fyers
+  "Connection to remote host was lost" without a manual stop/start: the SDK
+  socket can stay "up" with `last_tick` frozen and its own `reconnect=True`
+  does not always recover. The check falls back to `started_at` when
+  `last_tick` is null, restarts regardless of who started the recorder, and
+  skips the restart outside market hours. If the start itself fails the task
+  logs it and retries on the next poll rather than looping.
+
+A manual `Stop` from the page marks today as manually stopped, so the auto
+task does not restart the recorder that day. Reconnecting the broker in
+Settings → Brokers and an explicit `Start` clears the marker; the next poll
+(or the next market day) restarts the session. The marker resets on date
+change and on API restart. A recorder that is still `running: true` but has
+gone stale is restarted even after a manual stop: it is not delivering data,
+and the stale watchdog treats it as dead rather than deliberately idle.
 
 ### Upstox (preferred)
 

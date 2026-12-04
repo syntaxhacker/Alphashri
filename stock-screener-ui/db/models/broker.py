@@ -20,6 +20,8 @@ class BrokerConnection(Base):
     broker_name = Column(String(50), nullable=False, index=True)
     access_token = Column(Text, nullable=False)
     token_timestamp = Column(DateTime, nullable=False)
+    refresh_token = Column(Text, nullable=True)
+    refresh_token_timestamp = Column(DateTime, nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -39,6 +41,8 @@ class BrokerConnection(Base):
             "broker_name": self.broker_name,
             "access_token": self.access_token,
             "token_timestamp": self.token_timestamp.isoformat() if self.token_timestamp else None,
+            "refresh_token": self.refresh_token,
+            "refresh_token_timestamp": self.refresh_token_timestamp.isoformat() if self.refresh_token_timestamp else None,
             "user_id": self.user_id,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
@@ -106,8 +110,14 @@ def get_shared_broker_token(broker_name: str) -> Optional[dict]:
         db.close()
 
 
-def save_broker_token(broker_name: str, access_token: str, user_id: Optional[int] = None) -> BrokerConnection:
-    """Save or update a broker token. Returns the BrokerConnection instance."""
+def save_broker_token(broker_name: str, access_token: str, user_id: Optional[int] = None,
+                      refresh_token: Optional[str] = None) -> BrokerConnection:
+    """Save or update a broker token. Returns the BrokerConnection instance.
+
+    ``access_token`` and its timestamp are always updated. When ``refresh_token``
+    is provided (not None) it is stored together with its own timestamp; when it
+    is None any previously stored refresh token is preserved.
+    """
     from ..database import SessionLocal
     db = SessionLocal()
     try:
@@ -115,15 +125,21 @@ def save_broker_token(broker_name: str, access_token: str, user_id: Optional[int
             BrokerConnection.broker_name == broker_name,
             BrokerConnection.user_id == user_id
         ).first()
+        now = datetime.now(timezone.utc)
         if connection:
             connection.access_token = access_token
-            connection.token_timestamp = datetime.now(timezone.utc)
+            connection.token_timestamp = now
+            if refresh_token is not None:
+                connection.refresh_token = refresh_token
+                connection.refresh_token_timestamp = now
         else:
             connection = BrokerConnection(
                 broker_name=broker_name,
                 access_token=access_token,
-                token_timestamp=datetime.now(timezone.utc),
-                user_id=user_id
+                token_timestamp=now,
+                user_id=user_id,
+                refresh_token=refresh_token,
+                refresh_token_timestamp=now if refresh_token is not None else None,
             )
             db.add(connection)
         db.commit()

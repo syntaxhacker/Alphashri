@@ -16,6 +16,7 @@ import {
   latestTouchText,
   positionText,
   rangeWidthText,
+  sideDaysAgo,
   touchLine,
   touchTooltip,
   type Range52Row,
@@ -153,6 +154,36 @@ export function Range52ListItem(props: {
         >
           {latestText}
         </Box>
+
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          data-testid={`range52-touched-${props.row.symbol}`}
+        >
+          {(() => {
+            const days = sideDaysAgo(props.row, props.side);
+            return days === null ? "n/a" : `${days}d`;
+          })()}
+        </Text>
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          data-testid={`range52-high-set-${props.row.symbol}`}
+        >
+          {(() => {
+            const date = props.side === "high" ? props.row.highLastTouch : props.row.lowLastTouch;
+            const sideName = props.side === "high" ? "High" : "Low";
+            if (!date) return `${sideName} set n/a`;
+            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date).slice(0, 10));
+            if (!match) return `${sideName} set n/a`;
+            const label = `${match[3]} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(match[2]) - 1]}`;
+            return `${sideName} set ${label}`;
+          })()}
+        </Text>
 
         {/* Full touch line — visible at sm+ (hidden on narrow) */}
         <Text

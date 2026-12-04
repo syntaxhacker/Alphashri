@@ -147,7 +147,7 @@ describe("burstTimeLabel", () => {
   });
 });
 
-describe("two-sided writer pin", () => {
+describe("two-sided bursts and same-leg dedupe", () => {
   const burst = (over: Partial<OiBurst>): OiBurst => ({
     id: "b",
     t: "2026-10-29T09:19:00+05:30",
@@ -164,9 +164,23 @@ describe("two-sided writer pin", () => {
     ...over,
   });
 
-  test("drops both sides when call and put writers add in the same minute", () => {
-    const call = burst({ id: "call", side: "call", delta: 3_600_000 });
-    const put = burst({ id: "put", side: "put", delta: 2_200_000 });
+  test("keeps two-sided same-minute unwinds (both legs de-risking)", () => {
+    // 2026-12-04 13:42:34: call −1.59M + put −1.93M. Same OI sign, so both
+    // legs are a real de-risking wave — never a conflict.
+    const call = burst({ id: "call", side: "call", delta: -1_590_000, flow: "covering" });
+    const put = burst({ id: "put", side: "put", delta: -1_930_000, flow: "liquidation" });
+    expect(dropConflictingSides([call, put]).map((x) => x.id)).toEqual(["call", "put"]);
+  });
+
+  test("keeps two-sided same-minute builds (both legs adding risk)", () => {
+    const call = burst({ id: "call", side: "call", delta: 3_600_000, flow: "buyers" });
+    const put = burst({ id: "put", side: "put", delta: 2_200_000, flow: "buyers" });
+    expect(dropConflictingSides([call, put]).map((x) => x.id)).toEqual(["call", "put"]);
+  });
+
+  test("drops both sides when one leg builds and the other unwinds", () => {
+    const call = burst({ id: "call", side: "call", delta: 3_600_000, flow: "buyers" });
+    const put = burst({ id: "put", side: "put", delta: -1_930_000, flow: "liquidation" });
     expect(dropConflictingSides([call, put])).toEqual([]);
   });
 

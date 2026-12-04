@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-import type { BreadthPayload } from "@/api/reportNifty";
+import type { BreadthPayload, NiftyBlast } from "@/api/reportNifty";
 import type { PaperPosition } from "@/types/paperTrading";
 import type {
   NiftyBurst,
@@ -18,6 +18,7 @@ import type { FlipWatchState, FlowLastFlip, OiPoint } from "./niftyFlowRead";
 import type { OiBurst } from "./niftyOiBursts";
 import type { PreMovePoint } from "./niftyPreMoveHistory";
 import type { PreMoveScore } from "./niftyPreMove";
+import type { ArmedAlert } from "./niftyReportStore.types";
 import { createWallMoveState } from "./niftyWallMoves";
 import type { useReplayWalls } from "./useReplayWalls";
 import type { useNiftyOiAlerts } from "./useNiftyOiAlerts";
@@ -78,6 +79,9 @@ export function createStoreState(options: NiftyReportStoreOptions) {
   const [wallHistory, setWallHistory] = createSignal<WallSnapshot[]>([]);
   const [lastFlip, setLastFlip] = createSignal<FlowLastFlip | null>(null);
   const [trailCursor, setTrailCursor] = createSignal<number | null>(null);
+  const [armingTrail, setArmingTrail] = createSignal<ArmedAlert[]>([]);
+  const [blastTrail, setBlastTrail] = createSignal<NiftyBlast[]>([]);
+  const [alertsPanelOpen, setAlertsPanelOpen] = createSignal(false);
 
   const [view, setView] = createSignal<ChartView>("chart");
   const [reportView, setReportView] = createSignal<ReportView>("monitor");
@@ -150,6 +154,7 @@ export function createStoreState(options: NiftyReportStoreOptions) {
     flipWatch: null as FlipWatchState | null,
     armedStreak: 0,
     lastPreMoveAlertAt: 0,
+    armingSeq: 0,
     started: false,
   };
 
@@ -256,6 +261,12 @@ export function createStoreState(options: NiftyReportStoreOptions) {
     setLastFlip,
     trailCursor,
     setTrailCursor,
+    armingTrail,
+    setArmingTrail,
+    blastTrail,
+    setBlastTrail,
+    alertsPanelOpen,
+    setAlertsPanelOpen,
     view,
     setView,
     reportView,

@@ -213,7 +213,13 @@ def _chain_blasts(date_str: str, lookback_min: int) -> list[dict]:
     """
     from api.reports_api import chain10s
 
+    full_day = lookback_min > 30
+
     def _get_snaps(d: str) -> list[dict]:
+        # Full-day requests read the whole recorded chain file (no provider
+        # calls); short requests keep using the in-memory tail for speed.
+        if full_day:
+            return list(chain10s._read_day(d))
         if chain10s._today_ist() == d:
             return list(chain10s.RECENT)
         return chain10s._read_day(d)[-240:]
@@ -226,7 +232,9 @@ def _chain_blasts(date_str: str, lookback_min: int) -> list[dict]:
         vol_floor_m=BLAST_VOL_M,
         vol_mult=BLAST_VOL_MULT,
         get_snaps=_get_snaps,
-        is_today=(chain10s._today_ist() == date_str),
+        # is_today=True disables the shared 240-snapshot truncation so a full
+        # day of chain snapshots survives for large lookback windows.
+        is_today=full_day or (chain10s._today_ist() == date_str),
         strike_step=50.0,
     )
 
@@ -234,7 +242,7 @@ def _chain_blasts(date_str: str, lookback_min: int) -> list[dict]:
 @router.get("/nifty/blasts")
 def get_nifty_blasts(
     date: Optional[str] = Query(default=None, description="YYYY-MM-DD (default: today IST)"),
-    lookback_min: int = Query(default=5, ge=1, le=30),
+    lookback_min: int = Query(default=5, ge=1, le=1440),
     limit: int = Query(default=40, ge=1, le=200),
 ) -> dict[str, Any]:
     """One feed for every fast move: spot velocity, OI blast, volume blast.
@@ -246,7 +254,11 @@ def get_nifty_blasts(
     lookback_min = lookback_min if isinstance(lookback_min, int) else 5
     limit = limit if isinstance(limit, int) else 40
 
-    raw = _spot_blasts(_read_recent(date_str), lookback_min) + _chain_blasts(date_str, lookback_min)
+    # Use the incremental tail with a window sized to the lookback so a
+    # short poll does not re-parse the whole day, while a full-day request
+    # still reads every recorded tick.
+    tick_rows = _read_recent(date_str, lookback_min=lookback_min)
+    raw = _spot_blasts(tick_rows, lookback_min) + _chain_blasts(date_str, lookback_min)
     best: dict[tuple[str, str, int], dict] = {}
     for b in raw:
         key = (b["kind"], str(b.get("side") or ""), int(_epoch(str(b["t"])) // 30))
@@ -264,20 +276,31 @@ def get_nifty_blasts(
 _TAIL: dict[str, dict] = {}
 
 
-def _read_recent(date_str: str, max_rows: int = 4000) -> list[dict]:
+def _read_recent(date_str: str, max_rows: int = 4000, lookback_min=None,
+                window=None, window_min=None) -> list[dict]:
     """Incremental tail of the tick file — parse only the new lines.
 
     The blast poller runs every 3 s; re-parsing the whole day (1.5 MB by the
     close) each time is pure waste. The offset/ring state is per file, so a
     restart simply re-reads the tail once.
+
+    ``lookback_min``/``window``/``window_min`` (minutes) size the ring so a
+    short request does not retain a whole day of 1 s ticks, while a full-day
+    request keeps them all.
     """
+    for _v in (lookback_min, window, window_min):
+        if _v is not None:
+            try:
+                max_rows = max(max_rows, int(_v) * 60 + 60)
+            except (TypeError, ValueError):
+                pass
     path = _dir() / f"{date_str}.jsonl"
     if not path.exists():
         return []
     key = str(path)
     state = _TAIL.get(key)
-    if state is None:
-        state = {"offset": 0, "rows": deque(maxlen=max_rows)}
+    if state is None or state.get("max_rows", 0) < max_rows:
+        state = {"offset": 0, "rows": deque(maxlen=max_rows), "max_rows": max_rows}
         _TAIL[key] = state
     try:
         with open(path) as fh:

@@ -122,6 +122,44 @@ describe("scorePreMove", () => {
   });
 });
 
+describe("scorePreMove — put unwind (bullish de-risking)", () => {
+  test("adds 2 when PE OI falls while the put premium falls", () => {
+    const pts = points().map((p, i) =>
+      i < 24
+        ? p
+        : { ...p, pe: p.pe - (i - 23) * 100_000, pePrem: (p.pePrem ?? 0) - (i - 23) * 0.5 },
+    );
+    const s = scorePreMove({
+      points: pts,
+      rows: [],
+      pressure: null,
+      regime: { iv: 15, rv: 15 },
+    });
+    expect(s.components.some((c) => c.key === "put-unwind")).toBe(true);
+    expect(s.reasons).toContain("puts unwound");
+    expect(s.score).toBeGreaterThanOrEqual(2);
+  });
+
+  test("does not award put-unwind when the put premium rises", () => {
+    const pts = points().map((p, i) =>
+      i < 24
+        ? p
+        : { ...p, pe: p.pe - (i - 23) * 100_000, pePrem: (p.pePrem ?? 0) + (i - 23) * 0.5 },
+    );
+    const s = scorePreMove({
+      points: pts,
+      rows: [],
+      pressure: null,
+      regime: { iv: 15, rv: 15 },
+    });
+    expect(s.components.some((c) => c.key === "put-unwind")).toBe(false);
+  });
+
+  test("max is 13", () => {
+    expect(scorePreMove(input()).max).toBe(13);
+  });
+});
+
 describe("scorePreMove — call short-covering (2026-10-28 signature)", () => {
   test("arms when CE OI falls while the premium is bid", () => {
     const s = scoreCallCover(0.2);

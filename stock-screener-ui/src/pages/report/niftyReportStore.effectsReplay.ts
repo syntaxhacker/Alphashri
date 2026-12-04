@@ -60,6 +60,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     setTrailCursor,
     setReplayPlaying,
     setReplayIndex,
+    setArmingTrail,
     withBaseCandles,
     mut,
   } = s;
@@ -253,8 +254,14 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     mut.armedStreak += 1;
     if (mut.armedStreak !== 2) return;
     if (Date.now() - mut.lastPreMoveAlertAt < PREMOVE_ALERT_COOLDOWN_MS) return;
-    mut.lastPreMoveAlertAt = Date.now();
+    const now = Date.now();
+    mut.lastPreMoveAlertAt = now;
     setPreMoveAlert(score);
+    // One ArmedAlert at the moment the arming fires — never on every armed poll.
+    setArmingTrail((previous) => [
+      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons },
+      ...previous,
+    ].slice(0, 50));
     if (!alertsMuted()) {
       playAlertSound("alert");
       flashAlertTitle(

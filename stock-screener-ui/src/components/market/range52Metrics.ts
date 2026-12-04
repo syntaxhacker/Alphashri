@@ -250,6 +250,199 @@ export function sideDaysAgo(row: Range52Row, side: Range52Side): number | null {
   return side === "high" ? row.highDaysAgo : row.lowDaysAgo;
 }
 
+export type Range52TouchWindow =
+  | "today"
+  | "yesterday"
+  | "last7"
+  | "last30"
+  | "30d+"
+  | "untouched"
+  | "all";
+
+export interface Range52TouchBucket {
+  date: string;
+  count: number;
+}
+
+const RANGE52_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidCivilDate(key: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+const normalizeRange52DateCache = new Map<string, string | null>();
+
+/** Normalize a LevelBook touch/as-of value (date-only or ISO instant) to a civil YYYY-MM-DD key in IST. */
+function normalizeRange52Date(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (normalizeRange52DateCache.has(trimmed)) {
+    return normalizeRange52DateCache.get(trimmed) ?? null;
+  }
+  if (RANGE52_DATE_ONLY_RE.test(trimmed)) {
+    const result = isValidCivilDate(trimmed) ? trimmed : null;
+    normalizeRange52DateCache.set(trimmed, result);
+    return result;
+  }
+  let ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) {
+    const naive = trimmed.replace(" ", "T");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(naive)) {
+      ms = Date.parse(naive + "+05:30");
+    }
+  }
+  if (!Number.isFinite(ms)) {
+    const prefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+    if (prefix && isValidCivilDate(prefix[1])) {
+      normalizeRange52DateCache.set(trimmed, prefix[1]);
+      return prefix[1];
+    }
+    normalizeRange52DateCache.set(trimmed, null);
+    return null;
+  }
+  const ist = new Date(ms + 5.5 * 60 * 60 * 1000);
+  const key = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+  const result = isValidCivilDate(key) ? key : null;
+  normalizeRange52DateCache.set(trimmed, result);
+  return result;
+}
+
+const civilDateMsCache = new Map<string, number>();
+
+function civilDateMs(key: string): number {
+  const cached = civilDateMsCache.get(key);
+  if (cached !== undefined) return cached;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return Number.NaN;
+  const value = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  civilDateMsCache.set(key, value);
+  return value;
+}
+
+export function sideLastTouchDate(row: Range52Row, side: Range52Side): string | null {
+  const record = row as Partial<Range52Row>;
+  const value = side === "high" ? record.highLastTouch : record.lowLastTouch;
+  return normalizeRange52Date(value);
+}
+
+export function touchDateBuckets(
+  rows: readonly Range52Row[],
+  side: Range52Side,
+  asOf?: string | null,
+): Range52TouchBucket[] {
+  const ref = normalizeRange52Date(asOf);
+  const refMs = ref ? civilDateMs(ref) : null;
+  const counts = new Map<string, number>();
+  for (const row of rows ?? []) {
+    const date = sideLastTouchDate(row, side);
+    if (!date) continue;
+    if (refMs !== null && civilDateMs(date) > refMs) continue;
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  const dates = [...counts.keys()].sort((a, b) => civilDateMs(b) - civilDateMs(a));
+  return dates.map((date) => ({ date, count: counts.get(date) as number }));
+}
+
+export function filterByTouchDate<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  date: string | null | undefined,
+): T[] {
+  const target = normalizeRange52Date(date);
+  if (!target) return [];
+  return [...(rows ?? [])].filter(
+    (row) => sideLastTouchDate(row as Range52Row, side) === target,
+  );
+}
+
+export function filterByTouchWindow<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  window: Range52TouchWindow,
+  asOf: string | null | undefined,
+): T[] {
+  const ref = normalizeRange52Date(asOf);
+  return [...(rows ?? [])].filter((row) => {
+    const touchDate = sideLastTouchDate(row as Range52Row, side);
+    if (window === "untouched") return touchDate === null;
+    if (!touchDate) return false;
+    if (window === "all") return true;
+    if (!ref) return false;
+    const diffDays = Math.round((civilDateMs(ref) - civilDateMs(touchDate)) / 86_400_000);
+    if (diffDays < 0) return false;
+    switch (window) {
+      case "today":
+        return diffDays === 0;
+      case "yesterday":
+        return diffDays === 1;
+      case "last7":
+        return diffDays < 7;
+      case "last30":
+        return diffDays < 30;
+      case "30d+":
+        return diffDays >= 30;
+      default:
+        return true;
+    }
+  });
+}
+
+export function sortByTouchThenDistance<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+): T[] {
+  // Decorate once: parsing touch dates inside the comparator is O(n log n) work
+  // and dominates the 2,792-row case. Civil-date ms and distance are precomputed
+  // so the sort itself only compares numbers.
+  const decorated = [...(rows ?? [])].map((row, index) => {
+    const touch = sideLastTouchDate(row as Range52Row, side);
+    return {
+      row,
+      index,
+      touch,
+      touchMs: touch ? civilDateMs(touch) : null,
+      distance: distanceAbsPct(row as unknown as MarketRow, side),
+    };
+  });
+  decorated.sort((a, b) => {
+    const aHas = a.touchMs !== null;
+    const bHas = b.touchMs !== null;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas) {
+      const dateDiff = (b.touchMs as number) - (a.touchMs as number);
+      if (dateDiff !== 0) return dateDiff;
+    }
+    const av = a.distance;
+    const bv = b.distance;
+    if (av === null && bv === null) {
+      const as = String((a.row as { symbol?: unknown }).symbol ?? "");
+      const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
+      if (as !== bs) return as.localeCompare(bs);
+      return a.index - b.index;
+    }
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    if (av !== bv) return av - bv;
+    const as = String((a.row as { symbol?: unknown }).symbol ?? "");
+    const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
+    if (as !== bs) return as.localeCompare(bs);
+    return a.index - b.index;
+  });
+  return decorated.map((entry) => entry.row);
+}
+
 /** True when the selected side has a dated touch in the merged bulk data. */
 export function hasTouchData(row: MarketRow, side: Range52Side = "high"): boolean {
   const value = (row as Partial<Range52Row>)[side === "high" ? "highDaysAgo" : "lowDaysAgo"];
@@ -369,7 +562,7 @@ export function latestTouch(row: Range52Row): { side: "high" | "low"; days: numb
 /** Compact text: `Latest H 5d` / `Latest L 22d` / `Latest n/a`. */
 export function latestTouchText(row: Range52Row): string {
   const lt = latestTouch(row);
-  if (!lt) return "Latest n/a";
+  if (!lt) return "No dated touch";
   return `Latest ${lt.side === "high" ? "H" : "L"} ${lt.days}d`;
 }
 
@@ -543,7 +736,7 @@ export function buildRange52QuadrantOption(
         const point = params?.data;
         if (!point) return "";
         const logoImg = hasLogo(point.logoid)
-          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px" />`
+          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
           : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
