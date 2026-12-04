@@ -241,7 +241,9 @@ def clone(ts):
 
 
 def test_config_is_the_canonical_ist_source():
-    tree = _parse(REPO / "config.py")
+    # The canonical settings module is the repo-root config.py; the UI-level
+    # config.py re-exports it for ``import config`` compatibility.
+    tree = _parse(REPO.parent / "config.py")
     assert any(
         isinstance(node, ast.Assign)
         and any(isinstance(t, ast.Name) and t.id == "IST" for t in node.targets)
