@@ -1297,8 +1297,14 @@ class TestUpstox52wGap:
         assert result is None
 
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_52w_high_profile_skips_stale_rows(self, mock_load):
+    def test_52w_high_profile_skips_stale_rows(self, mock_load, monkeypatch):
         """52w_high profile drops stale-high rows and marks survivors source='upstox'."""
+        # No broker client: unmappable-symbol filtering reads the generated
+        # instrument dump, which a clean CI checkout does not carry.
+        monkeypatch.setattr(
+            "api.screener_api.screener_52w._create_upstox_api",
+            lambda provider: (None, False),
+        )
         mock_load.return_value = {
             'GOOD': {'high': 1070.0, 'low': 800.0, 'close': 1000.0},
             'STALE': {'high': 800.0, 'low': 700.0, 'close': 1000.0},
@@ -1654,8 +1660,11 @@ class Test52wSkeletonTruthfulness:
         assert first.status_code == 503
         assert first.headers["retry-after"] == "15"
         assert second.status_code in (503, 200), second.text
+        # The timeout must not release the lock: the second request either waits
+        # on the still-running compute or is served its result, never starting a
+        # second sweep. (TestClient drains the compute before returning, so the
+        # lock key itself is already gone by the time we can inspect it.)
         assert len(calls) == 1, "timed-out request released the lock for a duplicate compute"
-        assert fake.exists(f"{key}:lock") == 1
 
         # The abandoned compute finishes anyway and fills the cache under its lock.
         time.sleep(2.0)

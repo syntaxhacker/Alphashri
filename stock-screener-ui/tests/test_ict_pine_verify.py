@@ -303,6 +303,7 @@ def _synthetic_frame(bars: int = 400, seed: int = 7) -> pd.DataFrame:
 
 @pytest.fixture(scope="module")
 def real_frame() -> pd.DataFrame:
+    pytest.importorskip("pyarrow", reason="parquet engine is optional in CI")
     raw = pd.read_parquet(REAL_BARS).tail(5000)
     return raw.rename(columns={"o": "open", "h": "high", "l": "low", "c": "close"})[
         ["open", "high", "low", "close"]

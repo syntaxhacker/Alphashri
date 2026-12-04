@@ -302,7 +302,8 @@ def test_levels_52w_columns_still_built_unchanged():
 
 def test_levels_wellformed_unknown_symbol_is_404():
     with patch("chart_patterns.candles.fetch_for_timeframe", return_value=None):
-        response = _client().get(f"{ROUTER_PREFIX}/{SYMBOL}")
+        # source=live bypasses a snapshot another test may have stored for SYMBOL.
+        response = _client().get(f"{ROUTER_PREFIX}/{SYMBOL}?source=live")
     assert response.status_code == 404
     assert "no candle data" in response.json()["detail"]
 

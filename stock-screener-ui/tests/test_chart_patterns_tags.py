@@ -22,6 +22,13 @@ import chart_patterns.tags as tags_mod
 _REAL_ETF = ("NIFTYBEES", "SILVERBEES", "LIQUIDCASE")
 _REAL_COMPANY = ("JETFREIGHT", "SHANTIGOLD")  # INE ISINs, not ETFs
 _REAL_FNO = ("RELIANCE", "TCS", "INFY", "ICICIBANK")
+# The instruments dump is generated and gitignored; clean CI checkouts do not
+# carry it. Tests pinned to real memberships skip rather than assert on {}.
+_HAS_REAL_INSTRUMENTS = universes.instruments_path().exists()
+_NEEDS_REAL_FILE = pytest.mark.skipif(
+    not _HAS_REAL_INSTRUMENTS,
+    reason="nse_instruments.json is generated and absent in a clean checkout",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -50,6 +57,7 @@ def _use_tmp_instruments(monkeypatch, tmp_path: Path, records: list[dict]) -> Pa
 
 
 
+@_NEEDS_REAL_FILE
 def test_real_file_counts_match_verified_rules():
     """The real file's membership follows the documented INF-ISIN rule.
 
@@ -88,6 +96,7 @@ def test_real_file_counts_match_verified_rules():
     assert not (fno & etf)  # no symbol is both on the real file
 
 
+@_NEEDS_REAL_FILE
 def test_etf_detected_by_inf_isin_never_by_name():
     for sym in _REAL_ETF:
         assert tags_mod.is_etf(sym) is True
@@ -99,6 +108,7 @@ def test_etf_detected_by_inf_isin_never_by_name():
     assert "LIQUIDCASE" in tags_mod.etf_symbols()
 
 
+@_NEEDS_REAL_FILE
 def test_genuine_company_with_ine_isin_is_not_etf():
     for sym in _REAL_COMPANY:
         assert tags_mod.is_etf(sym) is False
@@ -108,6 +118,7 @@ def test_genuine_company_with_ine_isin_is_not_etf():
     assert "SHANTIGOLD" not in tags_mod.etf_symbols()
 
 
+@_NEEDS_REAL_FILE
 def test_fno_membership_is_case_insensitive():
     for sym in _REAL_FNO:
         assert tags_mod.is_fno(sym) is True

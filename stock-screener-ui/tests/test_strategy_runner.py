@@ -200,18 +200,19 @@ class TestSignalGeneratorInitialization:
         assert runner.signal_generator.sl_pct == 1.0
         assert runner.signal_generator.tp_pct == 1.5
 
-    def test_unknown_type_fallback_to_orb(self):
-        """Test unknown strategy type falls back to ORBSignalGenerator."""
-        runner = StrategyRunner(
-            strategy_id=6,
-            strategy_name="Unknown",
-            strategy_type="UNKNOWN_TYPE",
-            config={},
-            max_positions=5,
-            capital_allocation_pct=0.5,
-        )
-        from trading.orb_signals import ORBSignalGenerator
-        assert isinstance(runner.signal_generator, ORBSignalGenerator)
+    def test_unknown_type_raises(self):
+        """Unknown strategy types fail loudly instead of silently using ORB."""
+        import pytest
+
+        with pytest.raises(ValueError, match="not in SIGNAL_GENERATOR_REGISTRY"):
+            StrategyRunner(
+                strategy_id=6,
+                strategy_name="Unknown",
+                strategy_type="UNKNOWN_TYPE",
+                config={},
+                max_positions=5,
+                capital_allocation_pct=0.5,
+            )
 
     def test_ema_cross_defaults(self):
         """Test EMA_CROSS uses defaults when config not provided."""
@@ -296,5 +297,12 @@ class TestIntradayAndSwingTypes:
         assert INTRADAY_STRATEGY_TYPES == {"ORB", "SR_BREAKOUT", "EMA_CROSS"}
 
     def test_swing_strategy_types(self):
-        """Test SWING_STRATEGY_TYPES contains expected types."""
-        assert SWING_STRATEGY_TYPES == {"52W_CHASER", "52W_TARGET", "BLIND_52W"}
+        """Test SWING_STRATEGY_TYPES contains every registered swing strategy."""
+        assert SWING_STRATEGY_TYPES == {
+            "52W_CHASER",
+            "52W_TARGET",
+            "BLIND_52W",
+            "ADX_TREND",
+            "SHORT_52W_FAILED",
+            "VOLUME_SURGE",
+        }
