@@ -211,8 +211,11 @@ def test_second_wave_uses_the_cached_frame(fake_redis, monkeypatch):
     monkeypatch.setattr(cache_module, "is_cache_available", lambda: True)
     monkeypatch.setattr(cache_module, "get_redis_client", lambda: fake_redis)
 
-    rows, meta = cache_module.get_scored_frame("india")
+    # A unique market keeps a background refresh from another test (still
+    # holding the shared rc globals) from touching this key.
+    market = "second-wave-test"
+    rows, meta = cache_module.get_scored_frame(market)
     assert meta["cached"] is False
-    rows, meta = cache_module.get_scored_frame("india")
+    rows, meta = cache_module.get_scored_frame(market)
     assert meta["cached"] is True
-    assert calls == ["india"]
+    assert calls == [market]
