@@ -95,8 +95,7 @@ class RunnerSignalsMixin:
 
     @staticmethod
     def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
-        """Calculate total trading costs."""
-        from backtest.costs import calculate_trading_costs
+        """Calculate total trading costs (module-level import stays patchable)."""
         return calculate_trading_costs(entry_price, exit_price, quantity, side)['total_costs']
 
     @staticmethod
