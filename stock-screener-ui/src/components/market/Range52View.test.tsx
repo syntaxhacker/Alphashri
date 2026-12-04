@@ -240,6 +240,19 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4");
   });
 
+  test("an empty bulk snapshot keeps the default Known view populated", async () => {
+    bulkMock.response = { as_of: null, source_hash: null, rows: {} };
+    await renderView(ROWS);
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4"));
+
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
+    expect(screen.getByTestId("range52-touch-count")).toHaveTextContent("0 with touch · 4 n/a");
+    const selected = screen
+      .getByTestId("range52-touch-selector")
+      .querySelector('button[aria-pressed="true"]');
+    expect(selected).toHaveTextContent("Known");
+  });
+
   test("the High/Low side switch re-sorts by distance and re-measures known touch", async () => {
     await renderWithTouch();
     expect(rowKeys()).toEqual(["BBB", "CCC", "AAA"]);

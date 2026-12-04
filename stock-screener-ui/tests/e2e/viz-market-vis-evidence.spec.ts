@@ -61,7 +61,7 @@ const MODES: readonly ModeSpec[] = [
     label: "Money flow",
     slug: "money-flow",
     rootTestId: "market-flow-view",
-    primaryTestId: "market-flow-svg",
+    primaryTestId: "market-flow-bars",
     emptyTestId: "market-flow-empty",
     emptyMessage: "No sector data in the current filter.",
     fixture: "no-flow",
@@ -143,9 +143,8 @@ const NSE_ROWS = [
 /** Every chart series the five Vis modes can render — none may survive an empty/pending/failed frame. */
 const SERIES_SELECTOR = [
   "canvas",
-  '[data-testid="market-flow-svg"]',
-  '[data-testid^="market-flow-arc-"]',
-  '[data-testid^="market-flow-tile-"]',
+  '[data-testid="market-flow-bars"]',
+  '[data-testid="market-flow-lists"]',
   '[data-testid^="range52-row-"]',
   '[data-testid^="range52-histogram-bar-"]',
   '[data-testid^="relvol-row-"]',
@@ -295,11 +294,12 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
   const rowCount = expectedRows ?? (mode.value === "sector52" ? 8 : 15);
   switch (mode.value) {
     case "flow": {
-      const arcs = await page.locator('[data-testid^="market-flow-arc-"]').count();
-      const tiles = await page.locator('[data-testid^="market-flow-tile-"]').count();
-      expect(arcs, `money flow rendered ${arcs} arcs`).toBeGreaterThan(0);
-      expect(tiles, `money flow rendered ${tiles} tiles`).toBeGreaterThan(0);
-      await expect(page.getByTestId("market-flow-legend")).toBeVisible();
+      const bars = await page.locator('[data-testid="market-flow-bars"] [data-sector]').count();
+      expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
+      await expect(page.getByTestId("market-flow-summary")).toBeVisible();
+      await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
+      await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
+      await expect(page.getByTestId("market-flow-count")).toHaveText(/\d+ sectors · \d+ stocks/);
       break;
     }
     case "range52": {
@@ -571,82 +571,30 @@ async function settleScroll(page: Page): Promise<void> {
 async function assertDefectGeometry(page: Page, capture: Capture, width: number): Promise<void> {
   if (width !== 390) return;
   if (capture.id === "money-flow") {
-    const box = await page.evaluate(() => {
-      const rect = (id: string) => {
-        const el = document.querySelector(`[data-testid="${id}"]`);
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom };
-      };
-      const layout = document.querySelector<HTMLElement>('[data-testid="market-flow-layout"]')!;
+    // The redesign replaced the ring/tile SVG with sector bars and top-flow
+    // lists. Gate the new layout: bars must exist, the scrollport must not
+    // overflow sideways, and the panel must stay inside the viewport.
+    const layout = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="market-flow-layout"]');
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
       return {
-        ramp: rect("market-flow-legend-ramp"),
-        note: rect("market-flow-note"),
-        legend: rect("market-flow-legend"),
-        layoutBottom: layout.getBoundingClientRect().bottom,
+        bars: el.querySelectorAll('[data-testid="market-flow-bars"] [data-sector]').length,
+        horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+        bottom: rect.bottom,
+        viewport: window.innerHeight,
       };
     });
-    expect(box.ramp, `${capture.id} @${width}: legend ramp missing`).not.toBeNull();
-    expect(box.note, `${capture.id} @${width}: signed-turnover note missing`).not.toBeNull();
-    expect(box.ramp!.bottom, `${capture.id} @${width}: legend ramp below the fold`).toBeLessThanOrEqual(844);
-    expect(box.note!.bottom, `${capture.id} @${width}: disclaimer below the fold`).toBeLessThanOrEqual(844);
-    expect(box.legend!.top, `${capture.id} @${width}: legend overlaps the scrollport`).toBeGreaterThanOrEqual(
-      box.layoutBottom - 1,
-    );
-
-    // D3: the narrow caption owns a band between the ring and the tiles. Its
-    // box must clear the ring plot (including rotated labels), and stay inside
-    // the panel — a getBoundingClientRect intersection is the exact defect.
-    // Empty/pending/failed captures replace the chart and have no caption.
-    if (await page.getByTestId("market-flow-heat-sub").count() === 0) return;
-    const geometry = await page.evaluate(() => {
-      const rect = (el: Element) => {
-        const r = el.getBoundingClientRect();
-        return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
-      };
-      const find = (id: string) => document.querySelector(`[data-testid="${id}"]`);
-      const caption = find("market-flow-heat-sub")!;
-      const svg = find("market-flow-svg")!;
-      const panel = find("market-flow-view")!;
-      const tiles = find("market-flow-heat")!;
-      const layout = find("market-flow-layout")!;
-      return {
-        caption: rect(caption),
-        svg: rect(svg),
-        panel: rect(panel),
-        tiles: rect(tiles),
-        scrollOverflow: layout.scrollHeight > layout.clientHeight + 1,
-        tileCount: [...tiles.children].filter((el) =>
-          /^market-flow-tile-\d+$/.test(el.getAttribute("data-testid") ?? ""),
-        ).length,
-        scrollCue: (find("market-flow-count")?.textContent ?? "").includes("↓ scroll"),
-        labels: [...document.querySelectorAll<SVGTextElement>(".mf-lbl")].map((el) => ({
-          text: el.textContent ?? "",
-          rect: rect(el),
-        })),
-      };
-    });
-    const overlaps = (a: typeof geometry.caption, b: typeof geometry.caption) =>
-      a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
-    const describe = (g: typeof geometry) =>
-      `caption=${JSON.stringify(g.caption)} svg=${JSON.stringify(g.svg)} tiles=${JSON.stringify(g.tiles)} panel=${JSON.stringify(g.panel)} labels=${JSON.stringify(g.labels)}`;
+    expect(layout, `${capture.id} @${width}: money flow layout missing`).not.toBeNull();
+    expect(layout!.bars, `${capture.id} @${width}: sector bars missing`).toBeGreaterThan(0);
     expect(
-      overlaps(geometry.caption, geometry.svg),
-      `${capture.id} @${width}: caption intersects the ring plot — ${describe(geometry)}`,
+      layout!.horizontalOverflow,
+      `${capture.id} @${width}: money flow overflows horizontally`,
     ).toBe(false);
-    const collidingLabel = geometry.labels.find((label) => overlaps(geometry.caption, label.rect));
     expect(
-      collidingLabel,
-      `${capture.id} @${width}: caption crosses rotated ring label — ${describe(geometry)}`,
-    ).toBeUndefined();
-    expect(overlaps(geometry.caption, geometry.tiles), `${capture.id} @${width}: caption sits under the tile grid`).toBe(false);
-    expect(
-      geometry.caption.top >= geometry.panel.top && geometry.caption.bottom <= geometry.panel.bottom,
-      `${capture.id} @${width}: caption outside the panel — ${describe(geometry)}`,
-    ).toBe(true);
-    expect(geometry.tileCount, `${capture.id} @${width}: missing tiles`).toBe(8);
-    expect(geometry.scrollOverflow, `${capture.id} @${width}: scrollport no longer overflows`).toBe(true);
-    expect(geometry.scrollCue, `${capture.id} @${width}: scroll cue not shown while content overflows`).toBe(true);
+      layout!.bottom,
+      `${capture.id} @${width}: money flow layout below the fold`,
+    ).toBeLessThanOrEqual(layout!.viewport + 1);
   }
   if (capture.id === "rsi-adx") {
     const rail = await page.evaluate(() => {
