@@ -1,5 +1,5 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { Box, Button, SegmentedControl, Text, ToolbarRow } from "@/ui";
+import { Box, Button, SegmentedControl, Select, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { fetchWeek52Bulk, type Week52BulkResponse } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
@@ -8,7 +8,6 @@ import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import { isFiniteNumber as finite } from "./vis/visScale";
 import {
   RANGE52_FILTERS,
-  RANGE52_MODES,
   RANGE52_SIDES,
   buildRange52QuadrantOption,
   distanceAbsPct,
@@ -293,29 +292,6 @@ export const Range52View = (props: VisRenderProps) => {
             data-testid="range52-side-selector"
           />
         </Box>
-        <Box className="flex-shrink-0 min-w-0" title="Distance to the 52-week level">
-          <SegmentedControl
-            value={distance()}
-            onChange={changeDistance}
-            data={RANGE52_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
-            size="xs"
-            scrollable
-            scrollLabel="Scroll distance filters"
-            scrollTestId="range52-filter-scroll"
-            aria-label="Nearness"
-            data-testid="range52-filter-selector"
-          />
-        </Box>
-        <Box className="flex-shrink-0" title="List or quadrant map">
-          <SegmentedControl
-            value={mode()}
-            onChange={(value) => setMode(value as Range52Mode)}
-            data={RANGE52_MODES.map((option) => ({ value: option.value, label: option.label }))}
-            size="xs"
-            aria-label="52-week range mode"
-            data-testid="range52-mode-selector"
-          />
-        </Box>
         <Box className="flex-1 min-w-0" />
         <Text
           size="xs"
@@ -369,6 +345,36 @@ export const Range52View = (props: VisRenderProps) => {
         </Text>
       </ToolbarRow>
 
+      <ToolbarRow
+        gap={8}
+        wrap
+        className="px-2 py-1 flex-shrink-0"
+        style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
+        data-testid="range52-secondary-row"
+      >
+        <Box className="min-w-0 flex-1" title="Distance to the 52-week level">
+          <Select
+            size="xs"
+            value={distance()}
+            onChange={(value) => changeDistance((value ?? "all") as string)}
+            data={RANGE52_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
+            aria-label="Nearness"
+            data-testid="range52-nearness-select"
+          />
+        </Box>
+        <Box className="flex-shrink-0">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => setMode((current) => (current === "range" ? "quadrant" : "range"))}
+            data-testid="range52-map-toggle"
+            title="Toggle list / quadrant map"
+          >
+            {mode() === "range" ? "Map" : "List"}
+          </Button>
+        </Box>
+      </ToolbarRow>
+
       <Show when={freshnessIssue()}>
         <ToolbarRow
           gap={8}
@@ -405,11 +411,11 @@ export const Range52View = (props: VisRenderProps) => {
                   else setTouchWindow("all");
                   resetCap();
                 }}
-                className="text-sm underline"
+                className="text-sm underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
                 style={{ color: VIZ_TEXT }}
                 data-testid="range52-empty-suggestion"
               >
-                No {sideLabel()} touched today — {nearestCount()} {nearestAge() === 1 ? "yesterday" : `${nearestAge()} sessions ago`}
+                No {sideLabel()} touched today — {nearestCount()} {nearestCount() === 1 ? "stock" : "stocks"} touched {nearestAge() === 1 ? "yesterday" : `${nearestAge()} sessions ago`}
               </button>
             </Show>
           </Box>

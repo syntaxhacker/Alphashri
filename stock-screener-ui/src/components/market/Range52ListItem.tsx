@@ -176,11 +176,12 @@ export function Range52ListItem(props: {
         >
           {(() => {
             const date = props.side === "high" ? props.row.highLastTouch : props.row.lowLastTouch;
-            if (!date) return "High set n/a";
+            const sideName = props.side === "high" ? "High" : "Low";
+            if (!date) return `${sideName} set n/a`;
             const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date).slice(0, 10));
-            if (!match) return "High set n/a";
+            if (!match) return `${sideName} set n/a`;
             const label = `${match[3]} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(match[2]) - 1]}`;
-            return `High set ${label}`;
+            return `${sideName} set ${label}`;
           })()}
         </Text>
 
