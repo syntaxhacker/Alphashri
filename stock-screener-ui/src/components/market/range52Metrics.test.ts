@@ -147,9 +147,9 @@ describe("latestTouch", () => {
 });
 
 describe("latestTouchText", () => {
-  test("returns 'Latest n/a' when neither side has data", () => {
+  test("returns 'No dated touch' when neither side has data", () => {
     const row = makeRow({ highDaysAgo: null, lowDaysAgo: null });
-    expect(latestTouchText(row)).toBe("Latest n/a");
+    expect(latestTouchText(row)).toBe("No dated touch");
   });
 
   test("returns 'Latest H 5d' when high is latest", () => {
