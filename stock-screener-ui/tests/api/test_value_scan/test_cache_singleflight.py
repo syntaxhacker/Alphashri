@@ -53,6 +53,11 @@ def fake_redis():
 
     rc._redis_client = fake
     rc._redis_available = True
+    # A previous test may have tripped the reconnect cooldown; clear it or the
+    # imported cache_get/cache_set helpers bypass the fake client.
+    rc._redis_unavailable_until = 0.0
+    rc._CONSECUTIVE_FAILURES = 0
+    rc._last_health_check_time = 0.0
     yield fake
     rc._redis_client = None
     rc._redis_available = False
