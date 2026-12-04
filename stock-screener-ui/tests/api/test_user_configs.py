@@ -80,6 +80,7 @@ DEFAULTS = {
     "sort": "mcap_desc",
     "view": "table",
     "colorBy": "change_pct",
+    "sizeBy": "change_pct",
 }
 
 SAMPLE = {
@@ -125,6 +126,7 @@ SAMPLE = {
     "sort": "relvol_desc",
     "view": "map",
     "colorBy": "rsi",
+    "sizeBy": "rsi",
 }
 
 
@@ -438,6 +440,17 @@ class TestMarketViewValues:
         assert user_client.get(URL).json()["config"] == payload
         db.expire_all()
         assert db.query(UserSavedConfig).one().config["view"] == "vis"
+
+    def test_size_by_round_trips(self, user_client, db):
+        # The Vis panel writes `sizeBy` in addition to the legacy `colorBy`.
+        # A missing model field made every such save 422 `unknown_key`.
+        payload = SAMPLE | {"view": "vis", "sizeBy": "perf_1m"}
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"]["sizeBy"] == "perf_1m"
+        assert user_client.get(URL).json()["config"] == payload
+        db.expire_all()
+        assert db.query(UserSavedConfig).one().config["sizeBy"] == "perf_1m"
 
     def test_legacy_map_view_still_saves(self, user_client):
         # A saved row / legacy ``?view=map`` link still carries the old id; the
@@ -753,6 +766,7 @@ class TestUniverseRegistryDerivation:
         assert len(backend) == len(set(backend)), "duplicate in MarketColorBy"
         assert len(frontend) == len(set(frontend)), "duplicate in MARKET_SIZE_METRIC_VALUES"
         assert "colorBy" in uc.MarketFiltersV1.model_fields
+        assert "sizeBy" in uc.MarketFiltersV1.model_fields
 
     def test_market_filters_accept_every_key_the_frontend_serializes(self):
         """Every key `serializeMarketConfig` writes must be storable.
