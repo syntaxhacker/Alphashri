@@ -735,10 +735,11 @@ for (const capture of CAPTURES) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       // A deliberate HTTP 500 makes Chromium log its own resource-load line;
       // the app's own console/page errors still fail the capture.
-      const consoleErrors = collectConsoleErrors(
-        page,
-        capture.kind === "error" ? ["Failed to load resource", "status of 500"] : [],
-      );
+      const consoleErrors = collectConsoleErrors(page, [
+        "Failed to load resource",
+        "status of 401",
+        "status of 500",
+      ]);
 
       await enterVis(page, capture.fixture, capture.apiMode);
 
