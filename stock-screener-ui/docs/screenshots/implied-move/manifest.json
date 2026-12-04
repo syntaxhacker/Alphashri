@@ -1,20 +1,23 @@
 {
-  "files": [
-    {
-      "name": "reliance-1600.png",
-      "path": "docs/screenshots/implied-move/reliance-1600.png",
-      "width": 1600,
-      "height": 1000,
-      "sha256": "d192c584d25f6e4f3855c61fe0c139438e5c089133a40feb7e15d9d1289d5e56"
-    },
-    {
-      "name": "reliance-390.png",
-      "path": "docs/screenshots/implied-move/reliance-390.png",
-      "width": 390,
-      "height": 844,
-      "sha256": "215e805c08cb37c9b7452114337b410f8af1c6d3fddca41500c4d5ae452372bf"
-    }
+  "feature": "implied-move",
+  "route": "/chart/RELIANCE",
+  "head": "a7a03240",
+  "viewports": [
+    1600,
+    390
   ],
-  "note": "Live RELIANCE chart: ATM-straddle implied move band/cone, OI support/resistance/max-pain lines and IM/OI readouts.",
-  "capturedAt": "2026-12-04T05:44:00.000Z"
+  "sha256": {
+    "reliance-1600.png": "d192c584d25f6e4f3855c61fe0c139438e5c089133a40feb7e15d9d1289d5e56",
+    "reliance-390.png": "215e805c08cb37c9b7452114337b410f8af1c6d3fddca41500c4d5ae452372bf"
+  },
+  "states": [
+    {
+      "id": "reliance",
+      "covers": "reliance",
+      "files": {
+        "1600": "reliance-1600.png",
+        "390": "reliance-390.png"
+      }
+    }
+  ]
 }

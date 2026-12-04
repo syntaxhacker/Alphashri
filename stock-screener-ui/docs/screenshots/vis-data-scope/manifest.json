@@ -1,7 +1,7 @@
 {
   "feature": "vis-data-scope",
   "route": "/screener?view=vis",
-  "head": "2c3d21593cf9bd0e8fc190d382f29807224643f0",
+  "head": "a7a03240",
   "viewports": [
     1600,
     390

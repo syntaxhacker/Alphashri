@@ -1,7 +1,7 @@
 {
   "feature": "admin-release-sync",
   "route": "/admin#52w",
-  "head": "6c0995725512bf92dcb45a3e65b844d61f401b2d",
+  "head": "a7a03240",
   "viewports": [
     1600,
     390

@@ -1,88 +1,53 @@
 {
-  "head": "4ac84fa1",
-  "viewport_states": [
-    {
-      "state": "patterns-grid",
-      "files": [
-        "patterns-grid-1600x1000.png",
-        "patterns-grid-390x844.png"
-      ],
-      "description": "Pattern grid cards with 20px avatars"
-    },
-    {
-      "state": "patterns-list",
-      "files": [
-        "patterns-list-1600x1000.png",
-        "patterns-list-390x844.png"
-      ],
-      "description": "Pattern list rows with 18px avatars"
-    },
-    {
-      "state": "patterns-matrix",
-      "files": [
-        "patterns-matrix-1600x1000.png",
-        "patterns-matrix-390x844.png"
-      ],
-      "description": "Pattern symbol matrix with 16px avatars"
-    },
-    {
-      "state": "patterns-chart-header",
-      "files": [
-        "patterns-chart-header-1600x1000.png",
-        "patterns-chart-header-390x844.png"
-      ],
-      "description": "Docked/fullscreen chart header with 16px avatar"
-    }
+  "feature": "logo-patterns",
+  "route": "/patterns",
+  "head": "a7a03240",
+  "viewports": [
+    1600,
+    390
   ],
-  "image_request_bound": "lazy avatars per visible card/row; no fixed max beyond visible results",
-  "files": [
+  "sha256": {
+    "patterns-chart-header-1600x1000.png": "49215000d601370011337e49018c567aaab5b18990655125313b14d09855c77c",
+    "patterns-chart-header-390x844.png": "db5c4de7e6af2eb27e4f9a675413bbbbf89f0458a89e8f96f7d696c42587481e",
+    "patterns-grid-1600x1000.png": "fa664113f23d1fc8a72854f510684197aa29221b062731c8d9f69032704e6dc2",
+    "patterns-grid-390x844.png": "4abb2cd5dbe9b5022e31c6360767a60cadd4aa57d6371dcd186c0647fcea343d",
+    "patterns-list-1600x1000.png": "447859b66ec380df7239d0c1f8936aec6f0303aea7c89bd0eb6cb2df9c502042",
+    "patterns-list-390x844.png": "de79c3325dd1206a16b893cbe67bbe7b8b75937ce0f0f661f43f8b1ac323487f",
+    "patterns-matrix-1600x1000.png": "9687f7fbfe00e993f93f0872e56bd8c92a3efe6362c7ecbeb417caaaacf624e7",
+    "patterns-matrix-390x844.png": "92369a9a5d5b1d8cc2759de558952417fa513127efe7bd97aba16dc06a4e2799"
+  },
+  "states": [
     {
-      "name": "patterns-chart-header-1600x1000.png",
-      "sha256": "49215000d601370011337e49018c567aaab5b18990655125313b14d09855c77c",
-      "width": 1600,
-      "height": 1000
+      "id": "patterns-grid",
+      "covers": "Pattern grid cards with 20px avatars",
+      "files": {
+        "1600": "patterns-grid-1600x1000.png",
+        "390": "patterns-grid-390x844.png"
+      }
     },
     {
-      "name": "patterns-chart-header-390x844.png",
-      "sha256": "db5c4de7e6af2eb27e4f9a675413bbbbf89f0458a89e8f96f7d696c42587481e",
-      "width": 390,
-      "height": 844
+      "id": "patterns-list",
+      "covers": "Pattern list rows with 18px avatars",
+      "files": {
+        "1600": "patterns-list-1600x1000.png",
+        "390": "patterns-list-390x844.png"
+      }
     },
     {
-      "name": "patterns-grid-1600x1000.png",
-      "sha256": "fa664113f23d1fc8a72854f510684197aa29221b062731c8d9f69032704e6dc2",
-      "width": 1600,
-      "height": 1000
+      "id": "patterns-matrix",
+      "covers": "Pattern symbol matrix with 16px avatars",
+      "files": {
+        "1600": "patterns-matrix-1600x1000.png",
+        "390": "patterns-matrix-390x844.png"
+      }
     },
     {
-      "name": "patterns-grid-390x844.png",
-      "sha256": "4abb2cd5dbe9b5022e31c6360767a60cadd4aa57d6371dcd186c0647fcea343d",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "name": "patterns-list-1600x1000.png",
-      "sha256": "447859b66ec380df7239d0c1f8936aec6f0303aea7c89bd0eb6cb2df9c502042",
-      "width": 1600,
-      "height": 1000
-    },
-    {
-      "name": "patterns-list-390x844.png",
-      "sha256": "de79c3325dd1206a16b893cbe67bbe7b8b75937ce0f0f661f43f8b1ac323487f",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "name": "patterns-matrix-1600x1000.png",
-      "sha256": "9687f7fbfe00e993f93f0872e56bd8c92a3efe6362c7ecbeb417caaaacf624e7",
-      "width": 1600,
-      "height": 1000
-    },
-    {
-      "name": "patterns-matrix-390x844.png",
-      "sha256": "92369a9a5d5b1d8cc2759de558952417fa513127efe7bd97aba16dc06a4e2799",
-      "width": 390,
-      "height": 844
+      "id": "patterns-chart-header",
+      "covers": "Docked/fullscreen chart header with 16px avatar",
+      "files": {
+        "1600": "patterns-chart-header-1600x1000.png",
+        "390": "patterns-chart-header-390x844.png"
+      }
     }
   ]
 }
