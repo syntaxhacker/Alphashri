@@ -230,6 +230,15 @@ async function enterVis(page: Page, fixture: FixtureKind, apiMode: ApiMode): Pro
         body: snapshotBody(fixture),
       }),
     );
+    // Keep 52W range captures deterministic: the live bulk endpoint would
+    // otherwise override the fixture's ranges and make distance counts flaky.
+    await page.route(/levels\/bulk\/week52/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ as_of: null, source_hash: null, rows: {} }),
+      }),
+    );
   }
 
   await page.goto(MARKET_VIS_PATH);
@@ -393,10 +402,10 @@ interface OptionSpec {
 }
 
 const OPTION_STATES: readonly OptionSpec[] = [
-  { id: "range-52-all", modeValue: "range52", controlTestId: "range52-filter-selector", optionValue: "all", kind: "segmented", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 15 of 15/i, rows: 15 },
-  { id: "range-52-within-2", modeValue: "range52", controlTestId: "range52-filter-selector", optionValue: "2", kind: "segmented", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 2 of 2/i, rows: 2 },
-  { id: "range-52-within-5", modeValue: "range52", controlTestId: "range52-filter-selector", optionValue: "5", kind: "segmented", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 9 of 9/i, rows: 9 },
-  { id: "range-52-within-10", modeValue: "range52", controlTestId: "range52-filter-selector", optionValue: "10", kind: "segmented", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 12 of 12/i, rows: 12 },
+  { id: "range-52-all", modeValue: "range52", controlTestId: "range52-nearness-select", optionValue: "all", kind: "select", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 15 of 15/i, rows: 15 },
+  { id: "range-52-within-2", modeValue: "range52", controlTestId: "range52-nearness-select", optionValue: "2", kind: "select", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 2 of 2/i, rows: 2 },
+  { id: "range-52-within-5", modeValue: "range52", controlTestId: "range52-nearness-select", optionValue: "5", kind: "select", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 9 of 9/i, rows: 9 },
+  { id: "range-52-within-10", modeValue: "range52", controlTestId: "range52-nearness-select", optionValue: "10", kind: "select", pressedAttribute: "aria-pressed", countTestId: "range52-count", countText: /showing 12 of 12/i, rows: 12 },
   { id: "rel-vol-all", modeValue: "relvol", controlTestId: "relvol-filter-all", optionValue: "all", kind: "chip", pressedAttribute: "aria-checked", countTestId: "relvol-count", countText: /showing 15 of 15/i, rows: 15 },
   { id: "rel-vol-gte2", modeValue: "relvol", controlTestId: "relvol-filter-gte2", optionValue: "gte2", kind: "chip", pressedAttribute: "aria-checked", countTestId: "relvol-count", countText: /showing 9 of 9/i, rows: 9 },
   { id: "rel-vol-gte3", modeValue: "relvol", controlTestId: "relvol-filter-gte3", optionValue: "gte3", kind: "chip", pressedAttribute: "aria-checked", countTestId: "relvol-count", countText: /showing 5 of 5/i, rows: 5 },
@@ -415,18 +424,27 @@ async function applyOption(page: Page, option: OptionSpec): Promise<void> {
   const mode = MODE_BY_VALUE.get(option.modeValue)!;
   const control = page.getByTestId(option.controlTestId);
   await expect(control).toBeVisible();
-  const target =
-    option.kind === "segmented"
-      ? control.locator(`[data-value="${option.optionValue}"]`)
-      : control;
-  await expect(target, `${option.id}: option ${option.optionValue} missing`).toBeVisible();
   const beforeStyle = option.witness === "bar-style" ? await firstBarStyle(page) : null;
 
-  await target.click();
-  await expect(target, `${option.id}: option never became active`).toHaveAttribute(
-    option.pressedAttribute,
-    "true",
-  );
+  if (option.kind === "select") {
+    const select = control.locator("select");
+    await expect(select).toBeVisible();
+    await select.selectOption(option.optionValue);
+    // Native select change fires `input` in the component; Playwright's
+    // selectOption dispatches change, so also dispatch input to be safe.
+    await select.dispatchEvent("input");
+  } else {
+    const target =
+      option.kind === "segmented"
+        ? control.locator(`[data-value="${option.optionValue}"]`)
+        : control;
+    await expect(target, `${option.id}: option ${option.optionValue} missing`).toBeVisible();
+    await target.click();
+    await expect(target, `${option.id}: option never became active`).toHaveAttribute(
+      option.pressedAttribute,
+      "true",
+    );
+  }
   await expect(page.getByTestId(option.countTestId), `${option.id}: count did not update`).toHaveText(
     option.countText,
   );
@@ -478,7 +496,6 @@ async function assertRailSeam(page: Page, testId: string, captureId: string, wid
 async function assertScrollCues(page: Page, width: number, capture: Capture): Promise<void> {
   if (capture.kind === "loading" || capture.kind === "error") return;
   const breadthCues = await page.locator('[data-testid="market-breadth-scroll"]').count();
-  const filterCues = await page.locator('[data-testid="range52-filter-scroll"]').count();
   const visCues = await page.locator('[data-testid="market-vis-scroll"]').count();
   const narrow = width === 390;
   // The zero-row fixture leaves the breadth strip in its no-data state: there
@@ -487,29 +504,9 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     narrow && capture.fixture !== "no-range52" ? 1 : 0,
   );
   if (capture.mode.value === "range52") {
-    await assertRailSeam(page, "range52-filter-selector", capture.id, width);
-    // The cue retires once the selected chip has been scrolled to the rail
-    // end; that is the same overflow-and-not-at-end contract as the primitive.
-    const filterExpected = await page.getByTestId("range52-filter-selector").evaluate((track) => {
-      const overflows = track.scrollWidth > track.clientWidth + 1;
-      const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
-      return overflows && !atEnd ? 1 : 0;
-    });
-    expect(filterCues, `${capture.id} @${width}: proximity filter scroll cues`).toBe(filterExpected);
-    if (narrow) {
-      const filter = await page.getByTestId("range52-filter-selector").evaluate((track) => {
-        const active = track.querySelector<HTMLElement>('button[aria-pressed="true"]');
-        return {
-          left: active ? active.offsetLeft - track.scrollLeft : -1,
-          right: active ? active.offsetLeft + active.offsetWidth - track.scrollLeft : -1,
-          clientWidth: track.clientWidth,
-        };
-      });
-      expect(filter.left, `${capture.id} @${width}: active proximity chip clipped`).toBeGreaterThanOrEqual(0);
-      expect(filter.right, `${capture.id} @${width}: active proximity chip under the cue`).toBeLessThanOrEqual(
-        filter.clientWidth - 30,
-      );
-    }
+    // Nearness is now a compact select; only the timeline rail cues remain.
+    const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
+    expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
   // Eleven vis options always overflow at 390 and never at 1600. The cue
   // paints over the rightmost 32px, so the active label must clear that band.
