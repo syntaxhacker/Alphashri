@@ -11,6 +11,7 @@ from typing import Any, Callable, Optional, Tuple
 import requests
 from sqlalchemy.orm import Session
 
+from db.database import SessionLocal
 from db.models.stock_logo import StockLogo
 from db.models.stock_symbol_logo import StockSymbolLogo
 
@@ -221,6 +222,35 @@ fetch_remote = fetch_remote_logo
 fetch_from_tradingview = fetch_remote_logo
 
 
+def _persist_logo(
+    logoid: str,
+    *,
+    symbol: Optional[str],
+    content_type: str,
+    data: bytes,
+    status: str,
+) -> bool:
+    """Store a fetched/placeholder logo on a short-lived write session."""
+    write_db = SessionLocal()
+    try:
+        upsert_logo(
+            write_db,
+            logoid,
+            symbol=symbol,
+            content_type=content_type,
+            data=data,
+            source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
+            status=status,
+        )
+        write_db.commit()
+        return True
+    except Exception:
+        write_db.rollback()
+        return False
+    finally:
+        write_db.close()
+
+
 def get_or_fetch_logo(
     logoid: str,
     db: Session,
@@ -262,6 +292,14 @@ def get_or_fetch_logo(
             put_cached(logoid, content_type, row.bytes)
             return result
 
+        # Release the request's pooled connection before the slow remote fetch.
+        # Logo HTML pages issue many of these at once; holding a session for
+        # 5–25 s each exhausted the QueuePool and stalled every other endpoint.
+        try:
+            db.close()
+        except Exception:
+            pass
+
         fetch = fetcher if fetcher is not None else fetch_remote_logo
         try:
             fetched = fetch(logoid)
@@ -273,41 +311,27 @@ def get_or_fetch_logo(
                 content_type = "image/svg+xml"
                 # Non-image response: do not cache or store.
                 return None
-            upsert_logo(
-                db,
+            if not _persist_logo(
                 logoid,
                 symbol=symbol,
                 content_type=content_type,
                 data=data,
-                source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
                 status="stored",
-            )
-            try:
-                db.commit()
-            except Exception:
-                db.rollback()
+            ):
                 return None
             put_cached(logoid, content_type, data)
             return content_type, data
 
         # Failed/unknown (404 or None): cache a placeholder so we never retry.
         placeholder = placeholder_svg(logoid).encode("utf-8")
-        upsert_logo(
-            db,
+        _persist_logo(
             logoid,
             symbol=symbol,
             content_type="image/svg+xml",
             data=placeholder,
-            source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
             status="failed",
         )
-        try:
-            db.commit()
-        except Exception:
-            db.rollback()
-            # Still return placeholder in-memory even if DB write failed.
-            put_cached(logoid, "image/svg+xml", placeholder)
-            return "image/svg+xml", placeholder
+        # Still return the placeholder in-memory even if the DB write failed.
         put_cached(logoid, "image/svg+xml", placeholder)
         return "image/svg+xml", placeholder
 
