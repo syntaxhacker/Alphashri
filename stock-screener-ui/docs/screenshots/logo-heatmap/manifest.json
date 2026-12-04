@@ -1,12 +1,4 @@
 {
-  "heatmap-1600.png": {
-    "sha256": "e7eb0822e873ecc2cb9c3bb19133e7ffc4eb1891f35d9fe53dc11a959035f556",
-    "width": 1600,
-    "height": 1000
-  },
-  "heatmap-390.png": {
-    "sha256": "e23ffdbbd254923ca67dd165619d5d1315a72cfa6afb4484909a76d0005e12a2",
-    "width": 390,
-    "height": 844
-  }
+  "heatmap-1600.png": "624c3a187d08802306940bc4adfb7517b775dae7c3aefc610e02fdc7013a4a7b",
+  "heatmap-390.png": "24f2e34b1fee88bc5cc9e3346b41fb4c7fba604c19a622d38aa4d21c16f3a7fb"
 }

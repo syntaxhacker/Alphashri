@@ -39,6 +39,10 @@ export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
 export const RANGE52_TOUCH_FILTERS = [
   { id: "known", label: "Known", threshold: null, both: false, known: true },
   { id: "any", label: "Any", threshold: null, both: false, known: false },
+  { id: "latestHigh", label: "Latest high", threshold: null, both: false, known: false },
+  { id: "latestLow", label: "Latest low", threshold: null, both: false, known: false },
+  { id: "recent10", label: "Touched 10d", threshold: 10, both: false, known: false },
+  { id: "recent30", label: "Touched 30d", threshold: 30, both: false, known: false },
   { id: "10", label: "Untouched 10d", threshold: 10, both: false, known: false },
   { id: "30", label: "Untouched 30d", threshold: 30, both: false, known: false },
   { id: "both10", label: "Both ends >10d", threshold: 10, both: true, known: false },
@@ -266,21 +270,52 @@ export function filterTouchRows(
 ): Range52Row[] {
   const option = RANGE52_TOUCH_FILTERS.find((item) => item.id === filter);
   if (!option) return rows;
+
+  // Known/any pass-through (no threshold logic)
   if (option.known) return rows.filter((row) => hasTouchData(row, side));
-  if (option.threshold === null) return rows;
-  const threshold = option.threshold;
-  return rows.filter((row) => {
-    if (option.both) {
-      return (
-        row.highDaysAgo !== null &&
-        row.lowDaysAgo !== null &&
-        row.highDaysAgo > threshold &&
-        row.lowDaysAgo > threshold
-      );
-    }
-    const days = sideDaysAgo(row, side);
-    return days !== null && days > threshold;
-  });
+  if (option.id === "any") return rows;
+
+  // Latest-side filters: use latestTouch() to determine which side was touched most recently
+  if (option.id === "latestHigh") {
+    return rows.filter((row) => {
+      const lt = latestTouch(row);
+      return lt !== null && lt.side === "high";
+    });
+  }
+  if (option.id === "latestLow") {
+    return rows.filter((row) => {
+      const lt = latestTouch(row);
+      return lt !== null && lt.side === "low";
+    });
+  }
+
+  // Recent filters: latest touch on either side within threshold days
+  if (option.id === "recent10" || option.id === "recent30") {
+    const threshold = option.threshold ?? 0;
+    return rows.filter((row) => {
+      const lt = latestTouch(row);
+      return lt !== null && lt.days <= threshold;
+    });
+  }
+
+  // Untouched thresholds (existing behavior)
+  if (option.threshold !== null) {
+    const threshold = option.threshold;
+    return rows.filter((row) => {
+      if (option.both) {
+        return (
+          row.highDaysAgo !== null &&
+          row.lowDaysAgo !== null &&
+          row.highDaysAgo > threshold &&
+          row.lowDaysAgo > threshold
+        );
+      }
+      const days = sideDaysAgo(row, side);
+      return days !== null && days > threshold;
+    });
+  }
+
+  return rows;
 }
 
 export function applyRange52Filters(
@@ -309,6 +344,33 @@ export function touchLine(row: Range52Row): string {
     `H ${touchDays(row.highDaysAgo)} · ${touchDate(row.highLastTouch)} / ` +
     `L ${touchDays(row.lowDaysAgo)} · ${touchDate(row.lowLastTouch)}`
   );
+}
+
+/**
+ * Returns the side ("high" | "low") with the smallest non-null days-ago,
+ * plus its days and date. Tie → high. Null when neither side has data.
+ */
+export function latestTouch(row: Range52Row): { side: "high" | "low"; days: number; date: string } | null {
+  const high = row.highDaysAgo;
+  const low = row.lowDaysAgo;
+
+  if (high === null && low === null) return null;
+  if (high !== null && low === null) return { side: "high", days: high, date: row.highLastTouch ?? "n/a" };
+  if (low !== null && high === null) return { side: "low", days: low, date: row.lowLastTouch ?? "n/a" };
+
+  // Both present (non-null after checks above): pick smaller days; tie → high
+  const h = high as number;
+  const l = low as number;
+  return h <= l
+    ? { side: "high", days: h, date: row.highLastTouch ?? "n/a" }
+    : { side: "low", days: l, date: row.lowLastTouch ?? "n/a" };
+}
+
+/** Compact text: `Latest H 5d` / `Latest L 22d` / `Latest n/a`. */
+export function latestTouchText(row: Range52Row): string {
+  const lt = latestTouch(row);
+  if (!lt) return "Latest n/a";
+  return `Latest ${lt.side === "high" ? "H" : "L"} ${lt.days}d`;
 }
 
 export function touchTooltip(row: Range52Row): string {

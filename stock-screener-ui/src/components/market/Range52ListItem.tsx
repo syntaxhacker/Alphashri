@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { typeSize } from "@/ui/typography";
 import { alpha, SCALE_CYAN, VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, VIZ_UP, WARNING } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { descriptorForCurrency } from "@/config/marketUniverses";
@@ -11,6 +12,8 @@ import {
   dotOffsetPct,
   formatPct,
   hasRange,
+  latestTouch,
+  latestTouchText,
   positionText,
   rangeWidthText,
   touchLine,
@@ -40,6 +43,12 @@ export function Range52ListItem(props: {
       `${distanceText(props.row, props.side)} · position ${positionText(props.row)} · ${touchTooltip(props.row)}`
     );
   };
+
+  // Compact latest touch chip data
+  const latest = latestTouch(props.row);
+  const latestText = latestTouchText(props.row);
+  const latestColor = latest ? (latest.side === "high" ? WARNING : SCALE_CYAN[5]) : VIZ_MUTED;
+  const latestTitle = touchTooltip(props.row);
 
   return (
     <button
@@ -108,10 +117,10 @@ export function Range52ListItem(props: {
               aria-hidden="true"
             />
             <Box className="absolute inset-0 flex items-center justify-between px-1 pointer-events-none">
-              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": "9px", "line-height": 1 }} data-testid={`range52-low-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }} data-testid={`range52-low-${props.row.symbol}`}>
                 L{descriptorForCurrency(props.row.currency).currencySymbol}{Number(props.row.low52w).toLocaleString(descriptorForCurrency(props.row.currency).priceLocale, { maximumFractionDigits: 0 })}
               </Text>
-              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": "9px", "line-height": 1 }} data-testid={`range52-high-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }} data-testid={`range52-high-${props.row.symbol}`}>
                 H{descriptorForCurrency(props.row.currency).currencySymbol}{Number(props.row.high52w).toLocaleString(descriptorForCurrency(props.row.currency).priceLocale, { maximumFractionDigits: 0 })}
               </Text>
             </Box>
@@ -128,6 +137,24 @@ export function Range52ListItem(props: {
             return value === null ? "n/a" : formatPct(value);
           })()}
         </Text>
+
+        {/* Compact latest touch chip — visible at all widths */}
+        <Box
+          data-testid={`range52-latest-${props.row.symbol}`}
+          className="flex-shrink-0 px-1.5 py-0.5 rounded-fin font-mono tabular-nums"
+          style={{
+            "font-size": `${typeSize("micro")}px`,
+            "line-height": 1,
+            "background-color": alpha(latestColor, 0.15),
+            "border": `1px solid ${alpha(latestColor, 0.35)}`,
+            color: latestColor,
+          }}
+          title={latestTitle}
+        >
+          {latestText}
+        </Box>
+
+        {/* Full touch line — visible at sm+ (hidden on narrow) */}
         <Text
           span
           size="xs"

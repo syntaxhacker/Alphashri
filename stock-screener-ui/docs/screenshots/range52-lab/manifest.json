@@ -1,5 +1,5 @@
 {
-  "head": "4ac84fa1",
+  "head": "26135b6e",
   "viewport_states": [
     {
       "state": "range52-range-high",
@@ -7,7 +7,7 @@
         "range52-range-high-1600x1000.png",
         "range52-range-high-390x844.png"
       ],
-      "description": "Range Lab Range/High capsule with low/high labels and marker"
+      "description": "Range Lab Range/High with latest-touch chip and Latest high/low filter row"
     },
     {
       "state": "range52-range-low",
@@ -15,7 +15,7 @@
         "range52-range-low-1600x1000.png",
         "range52-range-low-390x844.png"
       ],
-      "description": "Range Lab Range/Low capsule"
+      "description": "Range Lab Range/Low capsule with latest-touch chip"
     },
     {
       "state": "range52-both-ends",
@@ -23,44 +23,64 @@
         "range52-both-ends-1600x1000.png",
         "range52-both-ends-390x844.png"
       ],
-      "description": "Range Lab Both-ends touch filter"
+      "description": "Range Lab Both-ends touch filter with latest-touch chip"
+    },
+    {
+      "state": "range52-quadrant-high",
+      "files": [
+        "range52-quadrant-high-1600x1000.png",
+        "range52-quadrant-high-390x844.png"
+      ],
+      "description": "Range Lab Quadrant/High with top-40 logo cap note"
     }
   ],
-  "image_request_bound": "no logo/image requests; VIZ tokens only",
+  "image_request_bound": "top 40 logo images max; tooltip loads the hovered logo on demand",
   "files": [
     {
       "name": "range52-both-ends-1600x1000.png",
-      "sha256": "230b7dc6eb0474e0a1179566e04ff018afd8dc0c0474992c8e65c7f1272e3fe4",
+      "sha256": "38c93dabb55776f0b81c712e127073a834fb79903618809c0700bcb681400d70",
       "width": 1600,
       "height": 1000
     },
     {
       "name": "range52-both-ends-390x844.png",
-      "sha256": "8db14ee4d244a907c20705d480665bd27df79f2c1eca64f4f8968d139d2d7927",
+      "sha256": "27d84da26c465800e3e0ccf5a67c5da8ca37264a3f49f42502b4bd637c1b19c4",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "range52-quadrant-high-1600x1000.png",
+      "sha256": "b910f2aa2ce05c4bcaf602b9e88e89545fe35a239d015a6032423551d1bd3045",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "name": "range52-quadrant-high-390x844.png",
+      "sha256": "b540acfb2ebcfdbe7a043c469525e43d060d946d63502f9076a28ca36ba27b32",
       "width": 390,
       "height": 844
     },
     {
       "name": "range52-range-high-1600x1000.png",
-      "sha256": "62b632203e5a34048102cf2f2ba0f47bf1da88e2c76778d51a0f4652b70694ee",
+      "sha256": "4a8dc9551a4f95f72bc20f87d5350ea1ef37427e10e061b70d1f614d8b9d9118",
       "width": 1600,
       "height": 1000
     },
     {
       "name": "range52-range-high-390x844.png",
-      "sha256": "06d60f4565a41c1260f117701d17f4ff28fe5dd71bb2c1a12e50ac3441ef4407",
+      "sha256": "e7e79d125acd6ee480fac0576f629c0ba3a5fb0c04158470a3896b60aa43714a",
       "width": 390,
       "height": 844
     },
     {
       "name": "range52-range-low-1600x1000.png",
-      "sha256": "cde4095ad2ff63f062c887ac66f25b56618dfee2ae3b87b2df50307e69936d4a",
+      "sha256": "cec2e37e3dbb376ae0718c727729bb5d8ff0cf761d06687262c9a321330bbcde",
       "width": 1600,
       "height": 1000
     },
     {
       "name": "range52-range-low-390x844.png",
-      "sha256": "eefae31d5d8d48e965377c68d975fe6543c22b61fb5d8bd919ab7b3d22b8673e",
+      "sha256": "5c080d357ca095f8d2ee45e6dfb3d8fbe5dce18f44f90f5071aba4a370c64ffd",
       "width": 390,
       "height": 844
     }
