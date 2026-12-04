@@ -34,6 +34,26 @@ vi.mock("./footprintModel", async (importOriginal) => {
   };
 });
 
+const {
+  mockFetchBrokerHealth,
+  mockAddNotification,
+} = vi.hoisted(() => ({
+  mockFetchBrokerHealth: vi.fn(),
+  mockAddNotification: vi.fn(),
+}));
+
+vi.mock("./brokerHealth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./brokerHealth")>();
+  return {
+    ...actual,
+    fetchBrokerHealth: (broker: string) => mockFetchBrokerHealth(broker),
+  };
+});
+
+vi.mock("@/state/store/notificationsSlice", () => ({
+  addNotification: (...args: any[]) => mockAddNotification(...args),
+}));
+
 import {
   getOrderFlowSession,
   getOrderFlowStatus,
@@ -60,6 +80,13 @@ beforeEach(() => {
   });
   mockedStart.mockResolvedValue({ started: true });
   mockedStop.mockResolvedValue({ stopped: true });
+  mockFetchBrokerHealth.mockResolvedValue({
+    connected: true,
+    broker: "fyers",
+    expires_at: null,
+    expires_in_hours: null,
+    source: null,
+  });
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
@@ -69,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("OrderFlowPage", () => {
@@ -280,5 +308,78 @@ describe("OrderFlowPage", () => {
     fireEvent.pointerUp(canvas, { pointerId: 9, clientX: 20, clientY: 20 });
 
     expect(readout).toHaveTextContent("");
+  });
+
+  test("disconnected Fyers health produces one friendly toast, stale hint and alert", async () => {
+    mockFetchBrokerHealth.mockResolvedValue({
+      connected: false,
+      broker: "fyers",
+      expires_at: "2026-12-04T06:00:00+05:30",
+      expires_in_hours: 0,
+      source: "upstream",
+    });
+    render(() => <OrderFlowPage />);
+
+    await waitFor(() => expect(mockAddNotification).toHaveBeenCalledTimes(1));
+    expect(mockAddNotification).toHaveBeenCalledWith({
+      type: "error",
+      message:
+        "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
+      duration: 15000,
+    });
+
+    expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent(
+      "token expired/missing · reconnect",
+    );
+    expect(screen.getByTestId("orderflow-broker-alert")).toHaveTextContent(
+      "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
+    );
+  });
+
+  test("repeated broker-health polls do not duplicate the disconnect toast", async () => {
+    vi.useFakeTimers();
+    mockFetchBrokerHealth.mockResolvedValue({
+      connected: false,
+      broker: "fyers",
+      expires_at: "2026-12-04T06:00:00+05:30",
+      expires_in_hours: 0,
+      source: "upstream",
+    });
+    render(() => <OrderFlowPage />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+    expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(3);
+    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  test("start failure with a token message produces the friendly toast once", async () => {
+    mockedStart.mockRejectedValue(new Error("token expired"));
+    render(() => <OrderFlowPage />);
+    await waitFor(() => expect(screen.getByTestId("orderflow-start")).toBeEnabled());
+
+    fireEvent.click(screen.getByTestId("orderflow-start"));
+    await waitFor(() => expect(mockAddNotification).toHaveBeenCalledTimes(1));
+    expect(mockAddNotification).toHaveBeenCalledWith({
+      type: "error",
+      message:
+        "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
+      duration: 15000,
+    });
+
+    // The same failing start is deduped; a second click does not re-toast.
+    fireEvent.click(screen.getByTestId("orderflow-start"));
+    await Promise.resolve();
+    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test("healthy broker health does not toast and shows the token-valid hint", async () => {
+    render(() => <OrderFlowPage />);
+    await waitFor(() => expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent("token valid · 5-level book"));
+    expect(mockAddNotification).toHaveBeenCalledTimes(0);
   });
 });

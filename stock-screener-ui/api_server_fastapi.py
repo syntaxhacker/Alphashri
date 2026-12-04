@@ -60,6 +60,7 @@ from api.news_routes import (
 )
 from api.news.news_poller import _init_news_modules
 from api.bots_api.bot_operations import bot_auto_recovery_task
+from api.orderflow.auto_start import orderflow_auto_start_task
 from trading import release_sync_watcher
 
 _news_available = False
@@ -555,6 +556,7 @@ async def lifespan(app: FastAPI):
     _options_recorder_task = None
     _tick_tape_task = None
     _event_radar_task = None
+    _orderflow_auto_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -718,6 +720,14 @@ async def lifespan(app: FastAPI):
             # --- Event Radar ---
             from api.event_radar.poller import event_radar_poller
             _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
+
+            # --- Order flow auto-start (market hours) ---
+            _orderflow_auto_task = _spawn_task(
+                "Order flow auto-start",
+                orderflow_auto_start_task,
+                started="⏰ Order flow auto-start task started",
+                failed="⚠️ Order flow auto-start task failed: {e}",
+            )
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -760,6 +770,12 @@ async def lifespan(app: FastAPI):
         _options_recorder_task,
         _tick_tape_task,
     )
+    if _orderflow_auto_task:
+        _orderflow_auto_task.cancel()
+        try:
+            await _orderflow_auto_task
+        except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
+            pass
     if _touch_task:
         _touch_task.cancel()
     if _nifty_tape_task:

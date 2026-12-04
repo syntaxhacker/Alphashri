@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
@@ -35,6 +36,9 @@ const harness = vi.hoisted(() => ({ store: {} as Record<string, unknown> }));
 vi.mock("./ReportContext", () => ({ useNiftyReport: () => harness.store }));
 vi.mock("./NiftyPositionsDrawer", () => ({ NiftyPositionsDrawer: () => null }));
 vi.mock("./NiftyDeskGuide", () => ({ NiftyDeskGuide: () => null }));
+vi.mock("./ReportAlertPanel", () => ({
+  ReportAlertPanel: () => <div data-testid="report-alert-panel-stub" />,
+}));
 vi.mock("./NiftyReplayBar", () => ({
   NiftyReplayBar: () => <div data-testid="nifty-replay-bar" />,
 }));
@@ -99,6 +103,19 @@ describe("ReportToolbar freshness indicators", () => {
         effectiveBursts: () => [],
         refresh: () => {},
         snapshot: () => Promise.resolve(),
+      },
+      alerts: {
+        armingTrail: () => [],
+        trail: () => [],
+        displayedTrail: () => [],
+        soundMuted: () => false,
+        toggleSound: () => {},
+        criticalOnly: () => false,
+        toggleCriticalOnly: () => {},
+        clearTrail: () => {},
+        clearArmingTrail: () => {},
+        alertsPanelOpen: () => false,
+        setAlertsPanelOpen: () => {},
       },
       replay: { replay: () => null, index: () => 0 },
     };
@@ -576,6 +593,45 @@ describe("ReportToolbar freshness indicators", () => {
     // badge appears exactly once, in the secondary band.
     expect(screen.queryByTestId("nifty-symbol-select")).toBeNull();
     expect(screen.getAllByTestId("nifty-data-freshness")).toHaveLength(1);
+  });
+
+  test("the alerts button toggles the side panel and badges the combined count", () => {
+    const open = createSignal(false);
+    const left = createSignal(2);
+    const setAlertsPanelOpen = vi.fn((next: boolean) => open[1](next));
+    const alerts = harness.store.alerts as Record<string, unknown>;
+    alerts.alertsPanelOpen = () => open[0]();
+    alerts.setAlertsPanelOpen = setAlertsPanelOpen;
+    alerts.armingTrail = () => (left[0]() > 0 ? [{ id: "a", t: 1, score: 3, max: 11, reasons: ["puts sold"] }] : []);
+    alerts.trail = () => (left[0]() > 1 ? [{ id: "b" }] : []);
+
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    const button = screen.getByTestId("nifty-alerts-button");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button.textContent).toContain("ALERTS");
+    expect(screen.queryByTestId("report-alert-panel-stub")).toBeNull();
+
+    fireEvent.click(button);
+    expect(setAlertsPanelOpen).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId("report-alert-panel-stub")).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("nifty-alerts-badge")).toHaveTextContent("2");
+    expect(button.getAttribute("aria-label")).toContain("2 alerts");
+
+    fireEvent.click(button);
+    expect(setAlertsPanelOpen).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByTestId("report-alert-panel-stub")).toBeNull();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    // The badge reflects the alert count, not the open state: with no alerts
+    // it disappears even while the button still toggles the panel.
+    left[1](0);
+    fireEvent.click(button);
+    expect(screen.queryByTestId("nifty-alerts-badge")).toBeNull();
   });
 
   test("exactly one control chooses the underlying, and it drives the symbol", () => {

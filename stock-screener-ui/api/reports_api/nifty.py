@@ -45,6 +45,7 @@ from api.reports_api import _journal, _jsonl
 from api.reports_api._numeric import safe_float as _safe_float, safe_int as _safe_int
 from api.reports_api._tape_row import build_tape_row
 from api.reports_api._time import today_str as _today_str
+from api.reports_api import nifty_arming
 from api.reports_api.desk_trades import router as desk_trades_router
 from api.reports_api.nifty_intel import router as nifty_intel_router
 from api.reports_api.nifty_fuel import (
@@ -4158,6 +4159,26 @@ def get_nifty_replay_dates(limit: int = Query(15, ge=1, le=120)):
         if len(dates) >= limit:
             break
     return {"dates": dates, "latest": dates[0] if dates else None}
+
+
+@router.get("/nifty/arming", dependencies=[Depends(get_current_user)])
+def get_nifty_arming(
+    date: Optional[str] = Query(default=None, description="YYYY-MM-DD (default: today IST)"),
+    limit: int = Query(default=200, ge=1, le=2000, description="Newest N events"),
+) -> dict[str, Any]:
+    """Recorded historical arming events for a session (read-only).
+
+    Missing file or corrupt lines yield ``count: 0`` / the valid subset — this
+    endpoint never 500s and is not part of any live/stream path. Events are
+    written by ``scripts/backfill_nifty_arming.py`` only.
+    """
+    date_str = validate_date(date if isinstance(date, str) and date else _today_str())
+    limit = limit if isinstance(limit, int) else 200
+    try:
+        events = nifty_arming.read_events(date_str)
+    except Exception:
+        events = []
+    return {"date": date_str, "count": len(events), "events": events[-limit:]}
 
 
 def _slim_replay_report(report: Optional[dict], window: float = 750.0) -> Optional[dict]:

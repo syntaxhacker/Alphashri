@@ -2,6 +2,8 @@
 import { describe, expect, test, vi } from "vitest";
 
 import {
+  fetchNiftyArmingHistory,
+  fetchNiftyBlasts,
   fetchNiftyBursts,
   fetchNiftyReplay,
   fetchNiftyTape,
@@ -933,6 +935,201 @@ describe("fetchNiftyBursts (additive feed, never throws)", () => {
   test("returns [] on network/abort failure", async () => {
     vi.mocked(fetchWithAuth).mockRejectedValueOnce(new Error("aborted"));
     await expect(fetchNiftyBursts()).resolves.toEqual([]);
+  });
+});
+
+describe("fetchNiftyArmingHistory (recorded EOD arming, never throws)", () => {
+  test("requests date+limit and normalizes the event list", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        date: "2026-11-18",
+        count: 1,
+        events: [
+          {
+            id: "arm:2026-11-18:11:30",
+            date: "2026-11-18",
+            t: "2026-11-18T11:30:00+05:30",
+            score: 8,
+            max: 11,
+            reasons: ["pressure up", "puts sold"],
+            spot: 24512.4,
+            phase: "historical",
+          },
+        ],
+      }),
+    } as unknown as Response);
+
+    const history = await fetchNiftyArmingHistory("2026-11-18");
+
+    expect(history.count).toBe(1);
+    expect(history.events).toHaveLength(1);
+    expect(history.events[0]).toEqual({
+      id: "arm:2026-11-18:11:30",
+      date: "2026-11-18",
+      t: "2026-11-18T11:30:00+05:30",
+      score: 8,
+      max: 11,
+      reasons: ["pressure up", "puts sold"],
+      spot: 24512.4,
+      phase: "historical",
+    });
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /\/api\/reports\/nifty\/arming\?date=2026-11-18&limit=200$/,
+      ),
+    );
+  });
+
+  test("honours an explicit limit and abort signal", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ date: "2026-11-18", count: 0, events: [] }),
+    } as unknown as Response);
+    const controller = new AbortController();
+
+    await fetchNiftyArmingHistory("2026-11-18", 25, controller.signal);
+
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith(
+      expect.stringContaining("limit=25"),
+      { signal: controller.signal },
+    );
+  });
+
+  test("returns an empty history on a failed response", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "boom" }),
+    } as unknown as Response);
+
+    await expect(fetchNiftyArmingHistory("2026-11-18")).resolves.toEqual({
+      date: "2026-11-18",
+      count: 0,
+      events: [],
+    });
+  });
+
+  test("returns an empty history on malformed JSON / network failure", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => {
+        throw new Error("bad json");
+      },
+    } as unknown as Response);
+    await expect(fetchNiftyArmingHistory("2026-11-18")).resolves.toEqual({
+      date: "2026-11-18",
+      count: 0,
+      events: [],
+    });
+
+    vi.mocked(fetchWithAuth).mockRejectedValueOnce(new Error("offline"));
+    await expect(fetchNiftyArmingHistory("2026-11-18")).resolves.toEqual({
+      date: "2026-11-18",
+      count: 0,
+      events: [],
+    });
+  });
+
+  test("drops events without a timestamp", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        date: "2026-11-18",
+        count: 2,
+        events: [
+          { id: "ok", date: "2026-11-18", t: "2026-11-18T11:30:00+05:30", score: 6, max: 11, reasons: ["a"] },
+          { id: "bad", date: "2026-11-18", t: "", score: 4, max: 11, reasons: [] },
+        ],
+      }),
+    } as unknown as Response);
+
+    const history = await fetchNiftyArmingHistory("2026-11-18");
+    expect(history.events.map((event) => event.id)).toEqual(["ok"]);
+  });
+});
+
+describe("fetchNiftyBlasts (unified spot/OI/volume feed, never throws)", () => {
+  const okResponse = (payload: unknown) =>
+    ({ ok: true, json: async () => payload }) as unknown as Response;
+  const errorResponse = (status = 500, payload: unknown = { detail: "boom" }) =>
+    ({ ok: false, status, json: async () => payload }) as unknown as Response;
+
+  test("sends lookback_min, limit and an optional date", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(okResponse({ blasts: [] }));
+    await fetchNiftyBlasts(1440, 200, undefined, "2026-12-03");
+    const url = String(vi.mocked(fetchWithAuth).mock.calls[0][0]);
+    expect(url).toContain("/api/reports/nifty/blasts");
+    expect(url).toContain("lookback_min=1440");
+    expect(url).toContain("limit=200");
+    expect(url).toContain("date=2026-12-03");
+  });
+
+  test("existing positional calls still work without a date", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(okResponse({ blasts: [] }));
+    await fetchNiftyBlasts(5, 40);
+    const url = String(vi.mocked(fetchWithAuth).mock.calls[0][0]);
+    expect(url).toContain("lookback_min=5");
+    expect(url).toContain("limit=40");
+    expect(url).not.toContain("date=");
+  });
+
+  test("passes the abort signal through", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(okResponse({ blasts: [] }));
+    const controller = new AbortController();
+    await fetchNiftyBlasts(5, 40, controller.signal);
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith(
+      expect.stringContaining("/api/reports/nifty/blasts"),
+      { signal: controller.signal },
+    );
+  });
+
+  test("parses the blasts list on 200", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      okResponse({
+        blasts: [
+          {
+            kind: "oi",
+            t: "2026-12-03T10:15:00+05:30",
+            side: "CE",
+            delta: 5,
+            label: "CE OI +5M / 10s",
+            detail: "build",
+            severity: "alert",
+            bias: "bull",
+          },
+        ],
+      }),
+    );
+    const blasts = await fetchNiftyBlasts(1440, 200, undefined, "2026-12-03");
+    expect(blasts).toHaveLength(1);
+    expect(blasts[0].kind).toBe("oi");
+    expect(blasts[0].side).toBe("CE");
+  });
+
+  test("returns [] on a failed response", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(errorResponse());
+    await expect(fetchNiftyBlasts(1440, 200, undefined, "2026-12-03")).resolves.toEqual([]);
+  });
+
+  test("returns [] on malformed JSON and on a missing blasts array", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => {
+        throw new Error("bad json");
+      },
+    } as unknown as Response);
+    await expect(fetchNiftyBlasts()).resolves.toEqual([]);
+
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(okResponse({ nope: true }));
+    await expect(fetchNiftyBlasts()).resolves.toEqual([]);
+  });
+
+  test("returns [] on network/abort failure", async () => {
+    vi.mocked(fetchWithAuth).mockRejectedValueOnce(new Error("aborted"));
+    await expect(fetchNiftyBlasts()).resolves.toEqual([]);
   });
 });
 

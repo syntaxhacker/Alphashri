@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { NiftyReplayMeta } from "@/api/reportNifty";
 import type { NiftyReport } from "@/types/niftyReport";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
+import { scorePreMove } from "./niftyPreMove";
+import { PREMOVE_ALERT_COOLDOWN_MS, BLAST_TRAIL_MAX } from "./niftyReportStore.types";
 
 const { showErrorMock } = vi.hoisted(() => ({ showErrorMock: vi.fn() }));
 vi.mock("@/ui/notifications", () => ({ showError: showErrorMock }));
@@ -34,6 +36,23 @@ vi.mock("./niftyStreamSolid", () => ({
   useNiftyBurstStream: () => undefined,
   useNiftySpotTick: () => () => null,
 }));
+
+// Every pre-move evaluation reads armed so the 2-consecutive-read path can be
+// driven purely by flipping the session mode.
+const armedScore = {
+  score: 7,
+  max: 11,
+  state: "armed" as const,
+  components: [],
+  reasons: ["puts sold", "pressure up"],
+};
+vi.mock("./niftyPreMove", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./niftyPreMove")>();
+  return {
+    ...actual,
+    scorePreMove: vi.fn(() => armedScore),
+  };
+});
 
 vi.mock("@/api/reportNifty", () => ({
   fetchLiveNifty: vi.fn(),
@@ -393,6 +412,119 @@ describe("createNiftyReportStore", () => {
 
       expect(api.fetchOptionsLive).toHaveBeenCalledTimes(2);
       expect(api.fetchOptionsTape).toHaveBeenCalledTimes(2);
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("arming trail appends one ArmedAlert when pre-move arms and clears on reset", () => {
+    const { store, dispose } = build();
+
+    expect(store.alerts.armingTrail()).toEqual([]);
+    expect(store.alerts.alertsPanelOpen()).toBe(false);
+
+    // First armed evaluation opens the streak: no alert yet.
+    store.selection.setMode("eod");
+    store.selection.setMode("live");
+    expect(store.alerts.armingTrail()).toHaveLength(1);
+
+    const entry = store.alerts.armingTrail()[0];
+    expect(entry.id).toMatch(/^report-arm-\d+-1$/);
+    expect(typeof entry.t).toBe("number");
+    expect(entry.score).toBe(7);
+    expect(entry.max).toBe(11);
+    expect(entry.reasons).toEqual(["puts sold", "pressure up"]);
+
+    store.alerts.clearArmingTrail();
+    expect(store.alerts.armingTrail()).toEqual([]);
+
+    // Re-arming while the streak/cooldown holds appends nothing more:
+    // one alert per arming, not one per armed poll.
+    store.selection.setMode("eod");
+    store.selection.setMode("live");
+    expect(store.alerts.armingTrail()).toEqual([]);
+
+    dispose();
+  });
+
+  test("arming trail caps at 50 and keeps newest first", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = build();
+      // Fresh report objects per refresh so `setReport` always marks the
+      // pre-move memo stale; the context (`live:nearest`) never changes, so
+      // `resetContext` never clears the trail and entries accumulate up to the cap.
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      const quietScore = { ...armedScore, state: "quiet" as const, reasons: [] };
+      const pulse = async (state: "armed" | "quiet") => {
+        vi.mocked(scorePreMove).mockImplementation(
+          () => (state === "armed" ? { ...armedScore } : { ...quietScore }),
+        );
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      // Streak math: quiet resets to 0, two armed evaluations append once.
+      const appendOnce = async () => {
+        await pulse("quiet");
+        await vi.advanceTimersByTimeAsync(PREMOVE_ALERT_COOLDOWN_MS + 1_000);
+        await pulse("armed");
+        await pulse("armed");
+      };
+
+      for (let i = 1; i <= 55; i++) {
+        await appendOnce();
+      }
+
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(50);
+      // Newest first: the last append is the head, ids keep increasing.
+      expect(trail[0].id).toMatch(/^report-arm-\d+-55$/);
+      expect(trail[0].t).toBe(trail.reduce((max, a) => Math.max(max, a.t), Number.NEGATIVE_INFINITY));
+      expect([...trail].map((a) => a.t).sort((a, b) => b - a)).toEqual(
+        trail.map((a) => a.t),
+      );
+
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("blast trail keeps the newest 100 and resets with the report context", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = build();
+      // Boot + first blast poll primes the hook against an empty tape.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.alerts.blastTrail()).toEqual([]);
+
+      const fired = (i: number) => ({
+        kind: "spot" as const,
+        t: `2026-10-26T${String(6 + Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00+05:30`,
+        side: null,
+        delta: 20 + i,
+        label: `SPOT ↑ +${20 + i} pts / 10s`,
+        detail: `blast ${i}`,
+        severity: "alert" as const,
+        bias: "bull" as const,
+      });
+
+      // One fresh blast per 15 s window: the alert gap is exactly satisfied.
+      for (let i = 1; i <= BLAST_TRAIL_MAX + 5; i++) {
+        vi.mocked(api.fetchNiftyBlasts).mockResolvedValue([fired(i)]);
+        await vi.advanceTimersByTimeAsync(15_000);
+      }
+
+      const trail = store.alerts.blastTrail();
+      expect(trail).toHaveLength(BLAST_TRAIL_MAX);
+      expect(trail[0].detail).toBe(`blast ${BLAST_TRAIL_MAX + 5}`);
+      expect(trail[trail.length - 1].detail).toBe("blast 6");
+
+      store.selection.setMode("eod");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.alerts.blastTrail()).toEqual([]);
 
       dispose();
     } finally {

@@ -57,7 +57,7 @@ describe("SetupRadarStrip", () => {
     expect(strip.innerHTML).not.toContain("truncate");
   });
 
-  test("shows the pre-move score only when it is armed or watching", () => {
+  test("shows the pre-move score when armed", () => {
     const armed: PreMoveScore = {
       score: 5,
       max: 9,
@@ -75,7 +75,38 @@ describe("SetupRadarStrip", () => {
     expect(screen.getByTestId("nifty-premove")).toHaveTextContent("PRE 5/9 ARMED");
     expect(screen.getByTestId("nifty-premove").getAttribute("title")).toContain("CE OI +0.96M");
 
-    setPreMove({ ...armed, score: 0, state: "quiet", components: [] });
-    expect(screen.queryByTestId("nifty-premove")).not.toBeInTheDocument();
+    setPreMove({ ...armed, score: 3, state: "watch" });
+    expect(screen.getByTestId("nifty-premove")).toHaveAttribute("data-state", "watch");
+    expect(screen.getByTestId("nifty-premove")).toHaveTextContent("PRE 3/9 WATCH");
+  });
+
+  test("always explains a quiet pre-move score, even with no components", () => {
+    const quiet: PreMoveScore = {
+      score: 1,
+      max: 13,
+      state: "quiet",
+      reasons: [],
+      components: [],
+    };
+    render(() => <SetupRadarStrip read={read} preMove={quiet} />);
+    const chip = screen.getByTestId("nifty-premove");
+    expect(chip).toHaveAttribute("data-state", "quiet");
+    expect(chip).toHaveTextContent("PRE 1/13 QUIET");
+    expect(chip.getAttribute("title")).toBe("No qualifying components");
+  });
+
+  test("quiet pre-move components keep their numbers in the tooltip", () => {
+    const quiet: PreMoveScore = {
+      score: 2,
+      max: 13,
+      state: "quiet",
+      reasons: ["puts sold"],
+      components: [
+        { key: "put-writing", label: "puts sold", points: 2, detail: "18/30 of the last 5 min" },
+      ],
+    };
+    render(() => <SetupRadarStrip read={read} preMove={quiet} />);
+    const title = screen.getByTestId("nifty-premove").getAttribute("title") ?? "";
+    expect(title).toContain("+2 puts sold — 18/30");
   });
 });

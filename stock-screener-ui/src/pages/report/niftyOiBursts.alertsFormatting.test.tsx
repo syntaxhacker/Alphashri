@@ -504,27 +504,29 @@ describe("strike-wall events", () => {
       side: "put",
       strike: 23500,
     });
-    // A regular call + put writer build in the SAME minute still cancels,
-    // but the wall rows beside them survive.
+    // A call build + a put unwind in the SAME minute is a contradictory pin
+    // and both bursts still cancel, but the wall rows beside them are never
+    // grouped with the bursts and survive.
     const callBurst = wall({
       id: "burst-call",
       t: "2026-11-03T11:54:00+05:30",
       delta: 3_600_000,
-      flow: "writers",
+      flow: "buyers",
       strike: 23_700,
       type: undefined,
     });
     const putBurst = wall({
       id: "burst-put",
       t: "2026-11-03T11:54:00+05:30",
-      delta: 2_200_000,
-      flow: "writers",
+      delta: -1_930_000,
+      flow: "liquidation",
       strike: 23_500,
       side: "put",
       type: undefined,
     });
     const kept = dropConflictingSides([callWall, putWall, callBurst, putBurst]);
     expect(kept.map((b) => b.id).sort()).toEqual(["wall-call", "wall-put"]);
+    expect(kept).toEqual(expect.arrayContaining([callWall, putWall]));
   });
 
   test("renders through MarketAlertRow with the right severity rail", () => {
