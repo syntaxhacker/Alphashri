@@ -274,13 +274,20 @@ function isValidCivilDate(key: string): boolean {
   );
 }
 
+const normalizeRange52DateCache = new Map<string, string | null>();
+
 /** Normalize a LevelBook touch/as-of value (date-only or ISO instant) to a civil YYYY-MM-DD key in IST. */
 function normalizeRange52Date(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
+  if (normalizeRange52DateCache.has(trimmed)) {
+    return normalizeRange52DateCache.get(trimmed) ?? null;
+  }
   if (RANGE52_DATE_ONLY_RE.test(trimmed)) {
-    return isValidCivilDate(trimmed) ? trimmed : null;
+    const result = isValidCivilDate(trimmed) ? trimmed : null;
+    normalizeRange52DateCache.set(trimmed, result);
+    return result;
   }
   let ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) {
@@ -291,18 +298,30 @@ function normalizeRange52Date(value: unknown): string | null {
   }
   if (!Number.isFinite(ms)) {
     const prefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
-    if (prefix && isValidCivilDate(prefix[1])) return prefix[1];
+    if (prefix && isValidCivilDate(prefix[1])) {
+      normalizeRange52DateCache.set(trimmed, prefix[1]);
+      return prefix[1];
+    }
+    normalizeRange52DateCache.set(trimmed, null);
     return null;
   }
   const ist = new Date(ms + 5.5 * 60 * 60 * 1000);
   const key = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
-  return isValidCivilDate(key) ? key : null;
+  const result = isValidCivilDate(key) ? key : null;
+  normalizeRange52DateCache.set(trimmed, result);
+  return result;
 }
 
+const civilDateMsCache = new Map<string, number>();
+
 function civilDateMs(key: string): number {
+  const cached = civilDateMsCache.get(key);
+  if (cached !== undefined) return cached;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   if (!match) return Number.NaN;
-  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const value = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  civilDateMsCache.set(key, value);
+  return value;
 }
 
 export function sideLastTouchDate(row: Range52Row, side: Range52Side): string | null {
@@ -316,11 +335,13 @@ export function touchDateBuckets(
   side: Range52Side,
   asOf?: string | null,
 ): Range52TouchBucket[] {
-  void asOf;
+  const ref = normalizeRange52Date(asOf);
+  const refMs = ref ? civilDateMs(ref) : null;
   const counts = new Map<string, number>();
   for (const row of rows ?? []) {
     const date = sideLastTouchDate(row, side);
     if (!date) continue;
+    if (refMs !== null && civilDateMs(date) > refMs) continue;
     counts.set(date, (counts.get(date) ?? 0) + 1);
   }
   const dates = [...counts.keys()].sort((a, b) => civilDateMs(b) - civilDateMs(a));
@@ -359,9 +380,9 @@ export function filterByTouchWindow<T extends Range52Row>(
       case "yesterday":
         return diffDays === 1;
       case "last7":
-        return diffDays <= 7;
+        return diffDays < 7;
       case "last30":
-        return diffDays <= 30;
+        return diffDays < 30;
       default:
         return true;
     }
@@ -372,35 +393,44 @@ export function sortByTouchThenDistance<T extends Range52Row>(
   rows: readonly T[],
   side: Range52Side,
 ): T[] {
-  return [...(rows ?? [])]
-    .map((row, index) => ({ row, index }))
-    .sort((a, b) => {
-      const aTouch = sideLastTouchDate(a.row as Range52Row, side);
-      const bTouch = sideLastTouchDate(b.row as Range52Row, side);
-      const aHas = aTouch !== null;
-      const bHas = bTouch !== null;
-      if (aHas !== bHas) return aHas ? -1 : 1;
-      if (aHas && bHas) {
-        const dateDiff = civilDateMs(bTouch as string) - civilDateMs(aTouch as string);
-        if (dateDiff !== 0) return dateDiff;
-      }
-      const av = distanceAbsPct(a.row as unknown as MarketRow, side);
-      const bv = distanceAbsPct(b.row as unknown as MarketRow, side);
-      if (av === null && bv === null) {
-        const as = String((a.row as { symbol?: unknown }).symbol ?? "");
-        const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
-        if (as !== bs) return as.localeCompare(bs);
-        return a.index - b.index;
-      }
-      if (av === null) return 1;
-      if (bv === null) return -1;
-      if (av !== bv) return av - bv;
+  // Decorate once: parsing touch dates inside the comparator is O(n log n) work
+  // and dominates the 2,792-row case. Civil-date ms and distance are precomputed
+  // so the sort itself only compares numbers.
+  const decorated = [...(rows ?? [])].map((row, index) => {
+    const touch = sideLastTouchDate(row as Range52Row, side);
+    return {
+      row,
+      index,
+      touch,
+      touchMs: touch ? civilDateMs(touch) : null,
+      distance: distanceAbsPct(row as unknown as MarketRow, side),
+    };
+  });
+  decorated.sort((a, b) => {
+    const aHas = a.touchMs !== null;
+    const bHas = b.touchMs !== null;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas) {
+      const dateDiff = (b.touchMs as number) - (a.touchMs as number);
+      if (dateDiff !== 0) return dateDiff;
+    }
+    const av = a.distance;
+    const bv = b.distance;
+    if (av === null && bv === null) {
       const as = String((a.row as { symbol?: unknown }).symbol ?? "");
       const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
       if (as !== bs) return as.localeCompare(bs);
       return a.index - b.index;
-    })
-    .map((entry) => entry.row);
+    }
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    if (av !== bv) return av - bv;
+    const as = String((a.row as { symbol?: unknown }).symbol ?? "");
+    const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
+    if (as !== bs) return as.localeCompare(bs);
+    return a.index - b.index;
+  });
+  return decorated.map((entry) => entry.row);
 }
 
 /** True when the selected side has a dated touch in the merged bulk data. */
