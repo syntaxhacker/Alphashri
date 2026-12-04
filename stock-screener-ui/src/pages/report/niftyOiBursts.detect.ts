@@ -119,14 +119,22 @@ function preferredBurst(group: OiBurst[]): OiBurst {
 }
 
 /**
- * Two-sided writer builds are a pin, not a trade — drop every burst in a
- * minute whose resolved legs disagree (2026-10-29 09:19: call +3.6M and
- * put +2.2M at 22,700 gave opposite plans).
+ * A two-legged minute is only contradictory when one leg is BUILDING OI while
+ * the other is UNWINDING it: one side adds risk, the other de-risks, and the
+ * feed carries no single trade behind the pair. Those groups are dropped so
+ * the UI never prints two opposite plans from one print.
  *
- * When the legs AGREE the feed can still carry near-identical rows: a call
- * and a put burst both resolve to the same backend leg (SENSEX 2026-11-26
- * 12:05 printed the same BUY PE 84,400 plan twice). Emitting both is a
- * duplicate, so collapse each minute+leg group to one representative.
+ * Same-sign two-sided moves are real and must survive. Both legs unwinding at
+ * once is a de-risking wave / short squeeze — on 2026-12-04 13:42:34 a call
+ * burst (−1.59M) and a put burst (−1.93M) landed in the same minute, and
+ * treating that as a conflict erased the only alert of the session. Both legs
+ * building is likewise a two-sided risk add, not a cancellation. So the
+ * conflict gate keys on the OI sign, not on the mere presence of two legs.
+ *
+ * When a group survives the gate the feed can still carry near-identical rows:
+ * a call and a put burst both resolve to the same backend leg (SENSEX
+ * 2026-11-26 12:05 printed the same BUY PE 84,400 plan twice). Emitting both
+ * is a duplicate, so collapse each minute+leg group to one representative.
  */
 export function dropConflictingSides(bursts: OiBurst[]): OiBurst[] {
   const byMinute = new Map<string, OiBurst[]>();
@@ -151,7 +159,7 @@ export function dropConflictingSides(bursts: OiBurst[]): OiBurst[] {
       if (legGroup) legGroup.push(b);
       else byLeg.set(leg, [b]);
     }
-    if (byLeg.size > 1) {
+    if (byLeg.size > 1 && hasOpposingOiSigns(group)) {
       for (const b of group) drop.add(b.id);
       continue;
     }
@@ -164,4 +172,21 @@ export function dropConflictingSides(bursts: OiBurst[]): OiBurst[] {
     }
   }
   return drop.size === 0 ? bursts : bursts.filter((b) => !drop.has(b.id));
+}
+
+/**
+ * True only when the group carries both an OI build and an OI unwind. A
+ * missing, non-finite or zero reading is unknown — never a sign — so it can
+ * never manufacture a contradiction on its own.
+ */
+function hasOpposingOiSigns(group: OiBurst[]): boolean {
+  let builds = false;
+  let unwinds = false;
+  for (const b of group) {
+    const delta = b.delta;
+    if (typeof delta !== "number" || !Number.isFinite(delta) || delta === 0) continue;
+    if (delta > 0) builds = true;
+    else unwinds = true;
+  }
+  return builds && unwinds;
 }

@@ -1,0 +1,336 @@
+"""Unit tests for the order-flow auto-start decision loop.
+
+The decision function is synchronous and takes a fake recorder plus an
+explicit market-open flag and date, so every branch is deterministic: no
+broker socket, no real clock, no market dependency. The background task
+itself is only exercised for the disabled-env path (an infinite loop is not
+suitable for a unit test).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+
+import config
+import pytest
+from unittest import mock
+
+from api.orderflow.recorder import RecorderUnavailable
+
+import api.orderflow.auto_start as autostart
+
+
+TODAY = "2026-12-04"
+NOW = datetime(2026, 12, 4, 12, 40, 0, tzinfo=config.IST)
+
+
+def _iso(seconds_ago: int) -> str:
+    return (NOW - timedelta(seconds=seconds_ago)).isoformat(timespec="seconds")
+
+
+class FakeRecorder:
+    def __init__(self) -> None:
+        self.running = False
+        self.date: str | None = None
+        self.started_at: str | None = None
+        self.last_tick: str | None = None
+        self.started = 0
+        self.stopped = 0
+        self.start_raises: BaseException | None = None
+        self.start_calls: list[dict] = []
+
+    def status(self) -> dict:
+        return {
+            "running": self.running,
+            "date": self.date,
+            "started_at": self.started_at,
+            "last_tick": self.last_tick,
+        }
+
+    def start(self, *, underlying: str | None = None, feed: str | None = None):
+        self.started += 1  # count attempts, even when the start fails
+        self.start_calls.append({"underlying": underlying, "feed": feed})
+        if self.start_raises is not None:
+            raise self.start_raises
+        self.running = True
+        self.date = TODAY
+        self.started_at = _iso(0)
+        self.last_tick = _iso(0)
+        return {
+            "running": True,
+            "date": TODAY,
+            "underlying": underlying or "NIFTY",
+            "feed": feed or "fyers",
+        }
+
+    def stop(self) -> dict:
+        self.running = False
+        self.date = None
+        self.last_tick = None
+        self.stopped += 1
+        return {"running": False}
+
+
+@pytest.fixture(autouse=True)
+def _reset_state():
+    autostart.manual_stop_date = None
+    autostart.auto_started_date = None
+    autostart._last_unavailable_log = None
+    autostart.backfilled_date = None
+    autostart._last_backfill_log = None
+    for name in ("_backfill_today", "backfill_today", "_eod_backfill", "eod_backfill",
+                 "backfill_fn", "BACKFILL_FN"):
+        setattr(autostart, name, None)
+    yield
+    autostart.manual_stop_date = None
+    autostart.auto_started_date = None
+    autostart._last_unavailable_log = None
+    autostart.backfilled_date = None
+    autostart._last_backfill_log = None
+    for name in ("_backfill_today", "backfill_today", "_eod_backfill", "eod_backfill",
+                 "backfill_fn", "BACKFILL_FN"):
+        setattr(autostart, name, None)
+
+
+class TestDecide:
+    def test_market_open_idle_starts_recorder(self):
+        rec = FakeRecorder()
+        actions = autostart.decide(rec, is_open=True, today=TODAY)
+        assert actions == ["start"]
+        assert rec.started == 1 and rec.stopped == 0 and rec.running is True
+        assert rec.start_calls[0] == {"underlying": "NIFTY", "feed": "fyers"}
+        assert autostart.auto_started_date == TODAY
+
+    def test_closed_market_stops_auto_recorder_and_never_starts(self):
+        rec = FakeRecorder()
+        rec.running = True
+        rec.date = TODAY
+        autostart.auto_started_date = TODAY
+        actions = autostart.decide(rec, is_open=False, today=TODAY)
+        assert actions == ["stop"]
+        assert rec.stopped == 1 and rec.started == 0 and rec.running is False
+
+    def test_closed_market_leaves_manual_recorder_alone(self):
+        rec = FakeRecorder()
+        rec.running = True
+        rec.date = TODAY
+        # Started by the user, not by this task: close must not stop it.
+        assert autostart.decide(rec, is_open=False, today=TODAY) == []
+        assert rec.stopped == 0 and rec.started == 0
+
+    def test_manual_stop_today_blocks_start(self):
+        autostart.mark_manual_stop(TODAY)
+        rec = FakeRecorder()
+        assert autostart.decide(rec, is_open=True, today=TODAY) == []
+        assert rec.started == 0 and rec.stopped == 0
+
+    def test_explicit_start_clears_manual_stop(self):
+        autostart.mark_manual_stop(TODAY)
+        rec = FakeRecorder()
+        # Stopped today: the auto task does not restart.
+        assert autostart.decide(rec, is_open=True, today=TODAY) == []
+        assert rec.started == 0
+        # Explicit start clears the marker; the next poll starts.
+        autostart.clear_manual_stop()
+        actions = autostart.decide(rec, is_open=True, today=TODAY)
+        assert actions == ["start"]
+        assert rec.started == 1
+        assert autostart.manual_stop_date is None
+
+    def test_wrong_date_while_running_stops_then_starts_today(self):
+        rec = FakeRecorder()
+        rec.running = True
+        rec.date = "2026-12-03"  # a session left running overnight
+        autostart.auto_started_date = "2026-12-03"
+        actions = autostart.decide(rec, is_open=True, today=TODAY)
+        assert actions == ["stop", "start"]
+        assert rec.stopped == 1 and rec.started == 1
+        assert rec.running is True and rec.date == TODAY
+        assert autostart.auto_started_date == TODAY
+
+    def test_token_failure_does_not_crash_and_retries(self, caplog):
+        rec = FakeRecorder()
+        rec.start_raises = RecorderUnavailable("no token", code="orderflow_no_token")
+        with caplog.at_level(logging.WARNING, logger="orderflow.autostart"):
+            actions = autostart.decide(rec, is_open=True, today=TODAY)
+        assert actions == ["retry"]
+        assert rec.started == 1 and rec.running is False
+        warnings = [r for r in caplog.records if "unavailable" in r.getMessage()]
+        assert len(warnings) == 1
+        # Immediate retry still attempts the start but does not log again
+        # within the 5-minute window.
+        assert autostart.decide(rec, is_open=True, today=TODAY) == ["retry"]
+        assert rec.started == 2
+        assert len([r for r in caplog.records if "unavailable" in r.getMessage()]) == 1
+
+    def test_env_override_flows_to_start(self, monkeypatch):
+        rec = FakeRecorder()
+        monkeypatch.setattr(autostart, "UNDERLYING", "BANKNIFTY")
+        monkeypatch.setattr(autostart, "FEED", "upstox")
+        actions = autostart.decide(rec, is_open=True, today=TODAY)
+        assert actions == ["start"]
+        assert rec.start_calls == [{"underlying": "BANKNIFTY", "feed": "upstox"}]
+
+
+class TestStaleTickWatchdog:
+    def _running(self, *, last_tick: str | None, started_at: str | None) -> FakeRecorder:
+        rec = FakeRecorder()
+        rec.running = True
+        rec.date = TODAY
+        rec.last_tick = last_tick
+        rec.started_at = started_at
+        return rec
+
+    def test_fresh_last_tick_takes_no_action(self):
+        rec = self._running(last_tick=_iso(10), started_at=_iso(600))
+        assert autostart.decide(rec, is_open=True, today=TODAY, now=NOW) == []
+        assert rec.started == 0 and rec.stopped == 0 and rec.running is True
+
+    def test_stale_last_tick_stops_and_starts(self):
+        rec = self._running(last_tick=_iso(120), started_at=_iso(600))
+        actions = autostart.decide(rec, is_open=True, today=TODAY, now=NOW)
+        assert actions == ["stop", "start"]
+        assert rec.stopped == 1 and rec.started == 1 and rec.running is True
+        assert autostart.auto_started_date == TODAY
+
+    def test_null_last_tick_with_recent_start_is_fresh(self):
+        rec = self._running(last_tick=None, started_at=_iso(15))
+        assert autostart.decide(rec, is_open=True, today=TODAY, now=NOW) == []
+        assert rec.started == 0 and rec.stopped == 0
+
+    def test_null_last_tick_with_old_start_stops_and_starts(self):
+        rec = self._running(last_tick=None, started_at=_iso(300))
+        actions = autostart.decide(rec, is_open=True, today=TODAY, now=NOW)
+        assert actions == ["stop", "start"]
+        assert rec.stopped == 1 and rec.started == 1
+
+    def test_stale_restart_survives_start_failure_and_retries_next_poll(self, caplog):
+        rec = self._running(last_tick=_iso(120), started_at=_iso(600))
+        rec.start_raises = RecorderUnavailable("no token", code="orderflow_no_token")
+        with caplog.at_level(logging.WARNING, logger="orderflow.autostart"):
+            actions = autostart.decide(rec, is_open=True, today=TODAY, now=NOW)
+        assert actions == ["stop", "retry"]
+        assert rec.stopped == 1 and rec.started == 1 and rec.running is False
+        assert any("no tick" in r.getMessage() for r in caplog.records)
+
+        # Next poll: idle recorder, token back — the normal branch starts it.
+        rec.start_raises = None
+        actions = autostart.decide(rec, is_open=True, today=TODAY, now=NOW)
+        assert actions == ["start"]
+        assert rec.started == 2 and rec.running is True
+
+    def test_stale_running_recorder_restarts_even_after_manual_stop(self):
+        autostart.mark_manual_stop(TODAY)
+        rec = self._running(last_tick=_iso(120), started_at=_iso(600))
+        actions = autostart.decide(rec, is_open=True, today=TODAY, now=NOW)
+        assert actions == ["stop", "start"]
+        assert rec.stopped == 1 and rec.started == 1
+
+    def test_market_closed_never_stale_restarts(self):
+        rec = self._running(last_tick=_iso(3600), started_at=_iso(7200))
+        assert autostart.decide(rec, is_open=False, today=TODAY, now=NOW) == []
+        assert rec.started == 0 and rec.stopped == 0
+
+
+class TestTask:
+    async def test_disabled_env_never_starts_recorder(self, monkeypatch):
+        rec = FakeRecorder()
+        monkeypatch.setattr(autostart, "ENABLED", False)
+        await autostart.orderflow_auto_start_task()
+        assert rec.started == 0
+
+    async def test_first_poll_starts_when_market_open(self, monkeypatch):
+        from api.orderflow.recorder import reset_recorder
+
+        rec = FakeRecorder()
+        reset_recorder(rec)  # the task pulls the process singleton; inject ours
+        try:
+            monkeypatch.setattr(autostart, "_is_market_open", lambda: True)
+            calls = {"n": 0}
+
+            class _FakeAsyncio:
+                def __getattr__(self, name):
+                    return getattr(asyncio, name)
+
+                async def sleep(self, _delay):
+                    calls["n"] += 1
+                    if calls["n"] >= 1:
+                        raise asyncio.CancelledError("stop after first poll")
+
+            monkeypatch.setattr(autostart, "asyncio", _FakeAsyncio())
+            with pytest.raises(asyncio.CancelledError):
+                await autostart.orderflow_auto_start_task()
+            assert rec.started == 1 and rec.stopped == 0
+            assert rec.start_calls[0] == {"underlying": "NIFTY", "feed": "fyers"}
+            assert autostart.auto_started_date == datetime.now(config.IST).date().isoformat()
+        finally:
+            reset_recorder(None)
+
+
+class TestEodBackfill:
+    def test_market_closed_calls_backfill_once(self):
+        rec = FakeRecorder()
+        rec.running = True
+        rec.date = TODAY
+        autostart.auto_started_date = TODAY
+        fake = mock.Mock(return_value=True)
+        actions = autostart.decide(rec, is_open=False, today=TODAY, backfill=fake)
+        assert fake.call_count == 1
+        assert fake.call_args.args[0] == TODAY
+        assert autostart.backfilled_date == TODAY
+        assert "backfill" in actions
+
+    def test_repeated_poll_same_date_does_not_call_again(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=True)
+        autostart.decide(rec, is_open=False, today=TODAY, backfill=fake)
+        assert fake.call_count == 1
+        # second poll same date: not called again
+        autostart.decide(rec, is_open=False, today=TODAY, backfill=fake)
+        assert fake.call_count == 1
+
+    def test_backfill_raises_task_continues_and_retries(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(side_effect=RuntimeError("boom"))
+        # first attempt raises
+        actions = autostart.decide(rec, is_open=False, today=TODAY, backfill=fake)
+        assert fake.call_count == 1
+        assert autostart.backfilled_date is None
+        # retry on next poll
+        fake.side_effect = None
+        fake.return_value = True
+        actions = autostart.decide(rec, is_open=False, today=TODAY, backfill=fake)
+        assert fake.call_count == 2
+        assert autostart.backfilled_date == TODAY
+
+    def test_market_open_does_not_call_backfill(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=True)
+        actions = autostart.decide(rec, is_open=True, today=TODAY, backfill=fake)
+        assert fake.call_count == 0
+        assert autostart.backfilled_date is None
+
+
+class TestApiStartStop:
+    def test_start_success_clears_manual_stop_then_stop_marks_it(self, auth_client):
+        fake = mock.Mock()
+        fake.start.return_value = {"running": True, "date": TODAY}
+        fake.stop.return_value = {"running": False, "date": None}
+        autostart.mark_manual_stop(TODAY)
+        assert autostart.manual_stop_date == TODAY
+
+        with mock.patch("api.orderflow.router.get_recorder", return_value=fake):
+            response = auth_client.post("/api/orderflow/start", json={"underlying": "NIFTY"})
+        assert response.status_code == 200, response.text
+        assert response.json()["started"] is True
+        # Explicit start cleared today's manual-stop marker.
+        assert autostart.manual_stop_date is None
+
+        with mock.patch("api.orderflow.router.get_recorder", return_value=fake):
+            response = auth_client.post("/api/orderflow/stop")
+        assert response.status_code == 200, response.text
+        # Manual stop re-marks today so the auto task will not restart.
+        assert autostart.manual_stop_date == TODAY
+        autostart.clear_manual_stop()

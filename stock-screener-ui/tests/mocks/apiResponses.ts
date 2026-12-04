@@ -565,6 +565,40 @@ export const testUser = {
   created_at: "2026-01-01T00:00:00",
 };
 
+// Idle order-flow feed status served by the shared E2E mocks. The global
+// `useOrderFlowFeedHealth` hook polls /api/orderflow/status on every
+// authenticated page, so an idle shape (running:false, last_error:null)
+// keeps it silent instead of surfacing a 401 console error on pages that
+// don't register a specific orderflow mock.
+// Test-specific /api/orderflow/status handlers registered after setupApiMocks
+// take priority in Playwright (later registration wins).
+export const mockIdleOrderFlowStatus = {
+  running: false,
+  symbol: "",
+  underlying: "",
+  contract: null,
+  broker_symbol: null,
+  expiry: null,
+  feed: "fyers",
+  date: null,
+  started_at: null,
+  last_tick: null,
+  ticks: 0,
+  records: 0,
+  last_error: null,
+  file: null,
+  market_open: false,
+  capabilities: {
+    depth_levels: 5,
+    has_order_counts: true,
+    prints: true,
+    side_inferred: true,
+  },
+  sessions: [],
+  underlyings: [],
+  data_root: "experiments/data/orderflow",
+};
+
 // Helper to setup API mocks in Playwright tests
 // IMPORTANT: This must be called BEFORE page.goto()
 export async function setupApiMocks(page: import("@playwright/test").Page) {
@@ -685,6 +719,18 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
   // call logs a console error and fails the evidence honesty guards.
   await page.route(apiRoute("news/sources"), async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sources: [] }) });
+  });
+
+  // Idle fallback for the global order-flow feed health poller so an
+  // unmocked /api/orderflow/status does not log a 401 console error on every
+  // authenticated page. Test-specific orderflow/status routes registered
+  // after setupApiMocks still win (later registration wins in Playwright).
+  await page.route(apiRoute("orderflow/status"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockIdleOrderFlowStatus),
+    });
   });
 }
 

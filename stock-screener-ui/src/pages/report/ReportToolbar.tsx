@@ -1,9 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
-import { alpha, Box, Button, SegmentedControl, Select, Text, TextInput } from "@/ui";
+import { alpha, Badge, Box, Button, Portal, SegmentedControl, Select, Text, TextInput } from "@/ui";
 import * as palette from "@/ui/palette";
-import { IconChevronRight } from "@/ui/icons";
+import { IconBellRinging, IconChevronRight } from "@/ui/icons";
 import { CompactPanel } from "@/components/common/compact";
+import { ReportAlertPanel } from "./ReportAlertPanel";
 import { NiftyDataFreshness } from "./NiftyDataFreshness";
 import { NiftyDeskGuide } from "./NiftyDeskGuide";
 import { NiftyPositionsDrawer } from "./NiftyPositionsDrawer";
@@ -306,6 +307,8 @@ export function ReportToolbar(props: ReportToolbarProps) {
   const expiry = () => store.selection.expiry();
   const date = () => store.selection.date();
   const view = () => store.ui.view();
+  const alertsOpen = () => store.alerts.alertsPanelOpen();
+  const alertCount = () => store.alerts.armingTrail().length + store.alerts.trail().length;
   const reportView = () => store.ui.reportView();
   const isWindowDesk = () => store.ui.isWindowDesk();
   const deskMode = () => store.ui.deskMode();
@@ -661,6 +664,39 @@ export function ReportToolbar(props: ReportToolbarProps) {
               Snapshot
             </Button>
             <NiftyDeskGuide />
+            <Box
+              data-testid="toolbar-group-alerts"
+              className={TOOLBAR_GROUP_CLASS}
+              role="group"
+              aria-label="Alert log"
+            >
+              <Button
+                data-testid="nifty-alerts-button"
+                size="xs"
+                variant="subtle"
+                onClick={() => store.alerts.setAlertsPanelOpen(!alertsOpen())}
+                {...{
+                  "aria-expanded": alertsOpen(),
+                  "aria-label": `Alert log — ${alertCount()} ${
+                    alertCount() === 1 ? "alert" : "alerts"
+                  }`,
+                  title: "Open the session alert log (arming events and OI bursts)",
+                }}
+              >
+                <IconBellRinging size={13} />
+                <span className="shrink-0 whitespace-nowrap">ALERTS</span>
+                {alertCount() > 0 && (
+                  <Badge data-testid="nifty-alerts-badge" size="xs" variant="filled" color="primary">
+                    {alertCount()}
+                  </Badge>
+                )}
+              </Button>
+              <Show when={alertsOpen()}>
+                <Portal target={document.body}>
+                  <ReportAlertPanel onClose={() => store.alerts.setAlertsPanelOpen(false)} />
+                </Portal>
+              </Show>
+            </Box>
           </Box>
         </Box>
 

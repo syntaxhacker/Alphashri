@@ -61,6 +61,9 @@ def _get_fyers_status() -> dict:
             "expires_in_hours": None,
             "expires_at": None,
             "source": None,
+            "refresh_available": False,
+            "refresh_expires_at": None,
+            "reauth_required": True,
         }
 
     expires_in_hours = None
@@ -85,6 +88,24 @@ def _get_fyers_status() -> dict:
         except Exception:
             pass
 
+    # Refresh-token (15-day) bookkeeping. Never expose the token itself.
+    refresh_token = token_data.get("refresh_token")
+    refresh_token_ts = token_data.get("refresh_token_timestamp")
+    refresh_expires_at = None
+    refresh_available = bool(refresh_token)
+    if refresh_token and refresh_token_ts:
+        try:
+            rtime = datetime.fromisoformat(refresh_token_ts.replace("Z", "+00:00")) if isinstance(refresh_token_ts, str) else refresh_token_ts
+            if rtime.tzinfo is None:
+                rtime = rtime.replace(tzinfo=config.IST)
+            refresh_expiry = rtime.astimezone(config.IST) + timedelta(days=15)
+            refresh_expires_at = refresh_expiry.isoformat()
+            if refresh_expiry <= datetime.now(config.IST):
+                refresh_available = False
+        except Exception:
+            pass
+    reauth_required = not refresh_available
+
     if expires_in_hours is not None and expires_in_hours <= 0:
         return {
             "connected": False,
@@ -92,6 +113,9 @@ def _get_fyers_status() -> dict:
             "expires_in_hours": 0,
             "expires_at": expires_at,
             "source": "database",
+            "refresh_available": refresh_available,
+            "refresh_expires_at": refresh_expires_at,
+            "reauth_required": reauth_required,
         }
 
     return {
@@ -100,6 +124,9 @@ def _get_fyers_status() -> dict:
         "expires_in_hours": expires_in_hours,
         "expires_at": expires_at,
         "source": "database",
+        "refresh_available": refresh_available,
+        "refresh_expires_at": refresh_expires_at,
+        "reauth_required": reauth_required,
     }
 
 
@@ -166,8 +193,29 @@ async def fyers_callback(
             status_code=400, detail=f"No access_token in response: {data}"
         )
 
-    save_broker_token("fyers", access_token, user_id=None)
+    save_broker_token("fyers", access_token, user_id=None, refresh_token=data.get("refresh_token"))
     return RedirectResponse(url=f"{config.FRONTEND_URL}/settings?fyers=connected")
+
+
+@router.post("/fyers/refresh")
+async def fyers_refresh(user: User = Depends(get_current_user)):
+    """Refresh the stored Fyers access token using the stored refresh token."""
+    try:
+        from api.fyers_refresh import ensure_fyers_access_token
+
+        ensure_fyers_access_token()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    status = _get_fyers_status()
+    return {
+        "success": True,
+        "connected": status.get("connected"),
+        "expires_in_hours": status.get("expires_in_hours"),
+        "expires_at": status.get("expires_at"),
+        "refresh_available": status.get("refresh_available"),
+        "refresh_expires_at": status.get("refresh_expires_at"),
+    }
 
 
 @router.post("/fyers/disconnect")
