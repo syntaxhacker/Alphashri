@@ -205,6 +205,40 @@ function MarketTreemapCanvas(props: {
   let resizeFrame = 0;
   let observer: ResizeObserver | null = null;
 
+  const [logosReady, setLogosReady] = createSignal(false);
+  let idleHandle: number | undefined;
+  let idleTimer: number | undefined;
+  const cancelIdle = () => {
+    const w = window as Window & {
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (idleHandle !== undefined && typeof w.cancelIdleCallback === "function") {
+      w.cancelIdleCallback(idleHandle);
+    }
+    idleHandle = undefined;
+    if (idleTimer !== undefined) {
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  };
+  const scheduleLogos = () => {
+    cancelIdle();
+    setLogosReady(false);
+    const run = () => {
+      idleHandle = undefined;
+      idleTimer = undefined;
+      setLogosReady(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      idleHandle = w.requestIdleCallback(run, { timeout: 400 });
+    } else {
+      idleTimer = window.setTimeout(run, 400);
+    }
+  };
+
   const input = () => props.stocks as HeatmapStock[];
   const colorDomain = createMemo(() => marketColorDomain(input(), props.colorMetric));
   const colorValues = createMemo(() => {
@@ -216,6 +250,8 @@ function MarketTreemapCanvas(props: {
   });
   const colorConfig = createMemo(() => resolveStockMetric(props.metrics, props.colorMetric));
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
+
   const option = createMemo(() => {
     const { min, max } = colorDomain();
     const mainData = props.built.series[0].data.map((datum) => {
@@ -331,7 +367,8 @@ function MarketTreemapCanvas(props: {
       data: logoData,
     };
 
-    return { ...props.built, series: [mainSeries, logoSeries] };
+    const series = logosReady() ? [mainSeries, logoSeries] : [mainSeries];
+    return { ...props.built, series };
   });
 
   const handleClick = (params: { name?: string }) => {
@@ -368,6 +405,7 @@ function MarketTreemapCanvas(props: {
   });
 
   onCleanup(() => {
+    cancelIdle();
     disposed = true;
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
