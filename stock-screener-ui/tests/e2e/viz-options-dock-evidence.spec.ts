@@ -613,7 +613,7 @@ for (const viewport of VIEWPORTS) {
       await setupApiMocks(page);
       await loginAsTestUser(page);
       await setupOptionsMocks(page);
-      await page.goto(`${BASE_URL}/options`);
+      await page.goto(`${BASE_URL}/options?legacy=1`);
 
       currentState = "iv-skew";
       await expect(page.getByTestId("options-chain-panel")).toBeVisible({ timeout: 15_000 });

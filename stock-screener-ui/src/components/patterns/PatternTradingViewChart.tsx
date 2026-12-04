@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import {
   CandlestickSeries,
   ColorType,
@@ -28,6 +28,7 @@ import {
   buildPatternTVData,
   srZoneLabel,
   type BuildPatternTVDataResult,
+  type TVLevel,
   type TVLine,
   type TVMarker,
   type TVRect,
@@ -35,10 +36,11 @@ import {
 } from "./patternTVData";
 import { ZONE_BORDER_ALPHA, ZoneBandPrimitive } from "./ZoneBandPrimitive";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
-import { chartPriceLocale } from "./chartFormat";
+import { chartPriceLocale, formatChartPrice } from "./chartFormat";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import { MARKET_TIME_ZONE, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
+import type { ImpliedMove } from "@/hooks/useImpliedMove";
 
 export interface PatternTradingViewChartProps {
   hit: PatternHitDTO | null;
@@ -61,6 +63,8 @@ export interface PatternTradingViewChartProps {
   height?: number | string;
   timeZone?: string;
   market?: ChartMarket;
+  /** Implied move data for ATM straddle band and cone. */
+  impliedMove?: ImpliedMove | null;
 }
 
 function clampWidth(w?: number): LineWidth {
@@ -126,6 +130,11 @@ interface CachedZoneLabel {
   fallbackTexts: string[];
 }
 
+interface OffscreenLevel extends TVLevel {
+  side: "above" | "below";
+  distance: number;
+}
+
 interface CachedIndicatorLabel {
   id: string;
   label: string;
@@ -169,6 +178,12 @@ function priceFormatsFor(locale: string) {
 export const ZONE_LABEL_MIN_BAND_HEIGHT = 12;
 /** A zone pill may never cover more than this share of the plot width. */
 export const ZONE_LABEL_MAX_WIDTH_RATIO = 0.45;
+/**
+ * Keep zone pills clear of the price-line tags lightweight-charts pins to the
+ * right edge (`PDH 2037.40`, `52W High 2079.00`). Without this the label's last
+ * characters sit under the tag and become unreadable.
+ */
+export const ZONE_LABEL_RIGHT_GUTTER = 88;
 /** Height of the zone pill, including its border. */
 export const ZONE_LABEL_HEIGHT = 14;
 /** Charts narrower than this use every compact-mode reduction (labels, fit). */
@@ -202,6 +217,25 @@ export function isCompactChartWidth(width: number | null | undefined): boolean {
 /** Compact charts need extra headroom so the top price tick clears the header. */
 export function priceScaleTopMargin(width: number | null | undefined): number {
   return isCompactChartWidth(width) ? PRICE_SCALE_TOP_MARGIN_COMPACT : PRICE_SCALE_TOP_MARGIN;
+}
+
+/**
+ * Expand a price range so every reference level is inside it, with a small
+ * pad. A missing/invalid current range falls back to the levels themselves.
+ */
+export function priceRangeIncludingLevels(
+  current: { from: number; to: number } | null,
+  prices: readonly number[],
+): { from: number; to: number } | null {
+  const valid = prices.filter((price) => Number.isFinite(price) && price > 0);
+  if (valid.length === 0) return current;
+  const levelMin = Math.min(...valid);
+  const levelMax = Math.max(...valid);
+  const from = current && Number.isFinite(current.from) ? Math.min(current.from, levelMin) : levelMin;
+  const to = current && Number.isFinite(current.to) ? Math.max(current.to, levelMax) : levelMax;
+  if (!(to > from)) return { from: levelMin, to: levelMax };
+  const pad = Math.max((to - from) * 0.04, 0.01);
+  return { from: from - pad, to: to + pad };
 }
 
 /** Lowest tick centre lightweight-charts may draw without clipping its label. */
@@ -276,7 +310,13 @@ export function layoutZoneLabel(
     variants.find((value) => geometry.measure(value) <= maxWidth) ?? variants[variants.length - 1]!;
   const h = ZONE_LABEL_HEIGHT;
   const w = geometry.measure(text);
-  const x = Math.max(0, Math.min(candidate.xStart + 4, Math.max(0, geometry.paneWidth - w - 2)));
+  const x = Math.max(
+    0,
+    Math.min(
+      candidate.xStart + 4,
+      Math.max(0, geometry.paneWidth - w - ZONE_LABEL_RIGHT_GUTTER),
+    ),
+  );
   const y = Math.max(
     0,
     Math.min(
@@ -552,9 +592,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let zonesPrimitive: ZoneBandPrimitive | null = null;
   let markers: ISeriesMarkersPluginApi<Time> | null = null;
   let priceLines: Array<{ name: string; line: IPriceLine }> = [];
+  let impliedMovePriceLines: Array<{ name: string; line: IPriceLine }> = [];
+  let impliedMoveConeSeries: ISeriesApi<"Line">[] = [];
+  let oiLevelPriceLines: Array<{ name: string; line: IPriceLine }> = [];
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
+  const [offscreenLevels, setOffscreenLevels] = createSignal<OffscreenLevel[]>([]);
 
   // Pan/zoom fires the visible-range callback on every frame. Marker selection
   // and overlay label metadata are data/hidden dependent, so cache them and
@@ -646,6 +690,70 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const symbol = props.symbol ?? props.hit?.symbol ?? "";
     const timeframe = props.timeframe ?? props.hit?.timeframe ?? "";
     return `${symbol}|${timeframe}|${first}|${last}`;
+  };
+
+  /**
+   * Price lines outside the current autoscale window are clipped by the
+   * library. Surface them as compact edge badges so a 52W extreme or a wide
+   * S/R level never silently disappears when the candles occupy a narrower
+   * range.
+   */
+  const syncOffscreenLevels = () => {
+    const candle = candleSeries;
+    if (!candle || typeof candle.priceScale !== "function") {
+      setOffscreenLevels([]);
+      return;
+    }
+    let range: { from: number; to: number } | null = null;
+    try {
+      range = candle.priceScale().getVisibleRange();
+    } catch {
+      range = null;
+    }
+    if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to)) {
+      setOffscreenLevels([]);
+      return;
+    }
+    const seen = new Set<string>();
+    const next: OffscreenLevel[] = [];
+    for (const level of data().levels) {
+      if (hiddenRef.has(level.title)) continue;
+      const id = `${level.title}|${level.price}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (level.price > range.to) {
+        next.push({ ...level, side: "above", distance: level.price - range.to });
+      } else if (level.price < range.from) {
+        next.push({ ...level, side: "below", distance: range.from - level.price });
+      }
+    }
+    next.sort((a, b) => a.distance - b.distance);
+    setOffscreenLevels(next);
+  };
+
+  const levelsAbove = createMemo(() => offscreenLevels().filter((l) => l.side === "above"));
+  const levelsBelow = createMemo(() => offscreenLevels().filter((l) => l.side === "below"));
+
+  /** Expand the price scale until every visible reference level is in range. */
+  const fitLevelsToRange = () => {
+    const candle = candleSeries;
+    if (!candle || typeof candle.priceScale !== "function") return;
+    const scale = candle.priceScale();
+    let current: { from: number; to: number } | null = null;
+    try {
+      const range = scale.getVisibleRange();
+      current = range ? { from: range.from, to: range.to } : null;
+    } catch {
+      current = null;
+    }
+    const prices = data()
+      .levels.filter((level) => !hiddenRef.has(level.title))
+      .map((level) => level.price);
+    const next = priceRangeIncludingLevels(current, prices);
+    if (!next) return;
+    scale.setVisibleRange(next);
+    if (typeof scale.setAutoScale === "function") scale.setAutoScale(false);
+    syncOffscreenLevels();
   };
 
   onMount(() => {
@@ -744,11 +852,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       // both are cheap once the per-data caches are warm.
       const onRangeChange = () => {
         updateMarkers();
+        syncOffscreenLevels();
         scheduleOverlayDraw();
       };
       const onResize = () => {
         overlayGeometryDirty = true;
         updateMarkers();
+        syncOffscreenLevels();
         scheduleOverlayDraw();
       };
       ts.subscribeVisibleLogicalRangeChange(onRangeChange);
@@ -767,6 +877,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     }
 
     onCleanup(() => {
+      // Clear implied overlays before disposing chart
+      clearImpliedOverlays();
       ro.disconnect();
       if (zonesPrimitive && typeof candles.detachPrimitive === "function") {
         try {
@@ -784,6 +896,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       indicatorLineSeries.clear();
       markers = null;
       priceLines = [];
+      impliedMovePriceLines = [];
+      impliedMoveConeSeries = [];
+      oiLevelPriceLines = [];
       markerCache = null;
       overlayCache = null;
       overlaySize = null;
@@ -1067,7 +1182,241 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (nextKey !== fittedKey) {
       fittedKey = nextKey;
       fitContentWithTimePadding();
+      // A fitted price range is scoped to one symbol/timeframe window; a new
+      // window returns to automatic price scaling.
+      const scale = candleSeries?.priceScale();
+      if (scale && typeof scale.setAutoScale === "function") scale.setAutoScale(true);
     }
+    syncOffscreenLevels();
+  });
+
+  // Helper to clear all implied-move overlays
+  function clearImpliedOverlays() {
+    impliedMovePriceLines.forEach(({ line }) => {
+      try {
+        candleSeries?.removePriceLine(line);
+      } catch {
+        /* noop */
+      }
+    });
+    impliedMovePriceLines = [];
+
+    impliedMoveConeSeries.forEach((series) => {
+      try {
+        chart?.removeSeries(series);
+      } catch {
+        /* noop */
+      }
+    });
+    impliedMoveConeSeries = [];
+
+    oiLevelPriceLines.forEach(({ line }) => {
+      try {
+        candleSeries?.removePriceLine(line);
+      } catch {
+        /* noop */
+      }
+    });
+    oiLevelPriceLines = [];
+  }
+
+  // Implied move band (price lines) and cone (projected curves)
+  createEffect(() => {
+    const im = props.impliedMove;
+    const candle = candleSeries;
+    const chartInstance = chart;
+
+    // Always clear previous overlays first (defensive against refresh races)
+    clearImpliedOverlays();
+
+    if (!im || !candle || !chartInstance) {
+      return;
+    }
+
+    const { upper, lower, spot, pts, dte, oiLevels } = im;
+    const candles = data().candles;
+
+    // Band: upper/lower dashed price lines
+    const upperLine = candle.createPriceLine({
+      price: upper,
+      color: palette.WARNING,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+      title: "IM +",
+    });
+    const lowerLine = candle.createPriceLine({
+      price: lower,
+      color: palette.WARNING,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+      title: "IM -",
+    });
+    impliedMovePriceLines = [
+      { name: "IM +", line: upperLine },
+      { name: "IM -", line: lowerLine },
+    ];
+
+    // OI Levels: support, resistance, max pain, flip — deduplicate by price
+    // If multiple levels share the same price, keep one line with a combined title.
+    const oiLevelCandidates: Array<{
+      price: number;
+      color: string;
+      lineStyle: LineStyle;
+      title: string;
+    }> = [];
+
+    if (oiLevels.support != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.support,
+        color: palette.POSITIVE,
+        lineStyle: LineStyle.Dotted,
+        title: "OI SUP",
+      });
+    }
+
+    if (oiLevels.resistance != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.resistance,
+        color: palette.NEGATIVE,
+        lineStyle: LineStyle.Dotted,
+        title: "OI RES",
+      });
+    }
+
+    if (oiLevels.maxPain != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.maxPain,
+        color: palette.WARNING,
+        lineStyle: LineStyle.Dashed,
+        title: "MAX PAIN",
+      });
+    }
+
+    if (oiLevels.flip != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.flip,
+        color: palette.TEXT_MUTED,
+        lineStyle: LineStyle.Dotted,
+        title: "GEX FLIP",
+      });
+    }
+
+    // Deduplicate by price: group candidates with the same price (rounded to 2 decimals), merge titles
+    function priceKey(price: number): string {
+      return price.toFixed(2);
+    }
+    const priceToCandidate = new Map<string, typeof oiLevelCandidates[0]>();
+    for (const candidate of oiLevelCandidates) {
+      const key = priceKey(candidate.price);
+      const existing = priceToCandidate.get(key);
+      if (existing) {
+        // Merge titles: prefer MAX PAIN in title, then OI SUP/OI RES, then GEX FLIP
+        const priorityOrder = { "MAX PAIN": 0, "OI SUP": 1, "OI RES": 1, "GEX FLIP": 2 } as const;
+        const existingPriority = priorityOrder[existing.title.split("/")[0] as keyof typeof priorityOrder] ?? 99;
+        const candidatePriority = priorityOrder[candidate.title as keyof typeof priorityOrder] ?? 99;
+        const combinedTitle = [existing.title, candidate.title]
+          .sort((a, b) => {
+            const order = { "MAX PAIN": 0, "OI SUP": 1, "OI RES": 1, "GEX FLIP": 2 };
+            return (order[a as keyof typeof order] ?? 99) - (order[b as keyof typeof order] ?? 99);
+          })
+          .join("/");
+        existing.title = combinedTitle;
+        // Use the color/style of the highest-priority title
+        if (candidatePriority < existingPriority) {
+          existing.color = candidate.color;
+          existing.lineStyle = candidate.lineStyle;
+        }
+      } else {
+        priceToCandidate.set(key, { ...candidate });
+      }
+    }
+
+    const oiLines: Array<{ name: string; line: IPriceLine }> = [];
+    for (const [, candidate] of priceToCandidate) {
+      const line = candle.createPriceLine({
+        price: candidate.price,
+        color: candidate.color,
+        lineWidth: 1,
+        lineStyle: candidate.lineStyle,
+        axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+        title: candidate.title,
+      });
+      oiLines.push({ name: candidate.title, line });
+    }
+
+    oiLevelPriceLines = oiLines;
+
+    // Cone: two LineSeries from last candle to expiry
+    if (dte > 0 && candles.length > 0) {
+      const lastCandle = candles[candles.length - 1];
+      const lastTime = lastCandle.time;
+
+      // Expiry timestamp at IST 15:30
+      const [year, month, day] = im.expiry.split("-").map(Number);
+      const expiryDate = new Date(Date.UTC(year, month - 1, day, 10, 0, 0)); // 15:30 IST = 10:00 UTC
+
+      // Generate points for each remaining calendar day to expiry
+      const upperPoints: { time: Time; value: number }[] = [];
+      const lowerPoints: { time: Time; value: number }[] = [];
+
+      // Start at last candle with spot value
+      upperPoints.push({ time: lastTime as Time, value: spot });
+      lowerPoints.push({ time: lastTime as Time, value: spot });
+
+      // Add points for each day to expiry
+      for (let i = 1; i <= dte; i++) {
+        const progress = i / dte;
+        const coneWidth = pts * Math.sqrt(progress);
+        const time = lastTime + i * 24 * 60 * 60; // Add one day in seconds
+        upperPoints.push({ time: time as Time, value: spot + coneWidth });
+        lowerPoints.push({ time: time as Time, value: spot - coneWidth });
+      }
+
+      // Add final expiry point at 15:30 IST
+      const finalProgress = 1;
+      const finalConeWidth = pts * Math.sqrt(finalProgress);
+      upperPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot + finalConeWidth });
+      lowerPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot - finalConeWidth });
+
+      const upperSeries = chartInstance.addSeries(LineSeries, {
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      upperSeries.setData(upperPoints as never);
+
+      const lowerSeries = chartInstance.addSeries(LineSeries, {
+        color: palette.INFO,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      lowerSeries.setData(lowerPoints as never);
+
+      impliedMoveConeSeries = [upperSeries, lowerSeries];
+
+      // Extend visible logical range to include future points
+      const ts = chartInstance.timeScale();
+      if (typeof ts.getVisibleLogicalRange === "function" && typeof ts.setVisibleLogicalRange === "function") {
+        const range = ts.getVisibleLogicalRange();
+        if (range) {
+          const futureBars = Math.min(dte, 40) + 2;
+          ts.setVisibleLogicalRange({ from: range.from, to: Math.max(range.to, candles.length + futureBars) });
+        }
+      }
+    }
+
+    // Cleanup function
+    return () => {
+      clearImpliedOverlays();
+    };
   });
 
   /** Build the data/hidden/locale-scoped label metadata once, then reuse it. */
@@ -1265,9 +1614,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       if (x == null || y == null) continue;
       const { text, color, width: w, height: h } = label;
       const padX = 4;
-      // Sit the label just left of the line's last point so it never collides
-      // with the library's right-axis price-line titles (Breakout/Stop/Target).
-      let bx = Math.max(0, Math.min(x - w - 6, Math.max(0, width - w)));
+      // Sit the label left of the line's last point and outside the right-edge
+      // price-tag gutter (Breakout/Stop/Target/52W/PDH). Without the gutter a
+      // label near the newest bar paints over the tag's price value.
+      let bx = Math.max(
+        0,
+        Math.min(x - w - 6, Math.max(0, paneWidth - w - ZONE_LABEL_RIGHT_GUTTER)),
+      );
       let by = Math.min(Math.max(y - h / 2, 0), Math.max(0, height - h));
       for (let guard = 0; guard < 12; guard++) {
         const clash = placed.some(
@@ -1433,6 +1786,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     });
     updateMarkers();
     syncZones();
+    syncOffscreenLevels();
     drawEndLabels();
   });
 
@@ -1469,6 +1823,57 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         data-testid="patterns-tv-overlay"
         style={{ position: "absolute", inset: "0", "pointer-events": "none", "z-index": 3 }}
       />
+      <Show when={levelsAbove().length > 0}>
+        <div
+          data-testid="patterns-tv-offscreen-above"
+          class="pointer-events-none absolute left-2 top-1 z-[4] flex max-w-[calc(100%-96px)] flex-wrap gap-1"
+        >
+          <For each={levelsAbove().slice(0, 3)}>
+            {(level) => (
+              <button
+                type="button"
+                data-testid={`patterns-tv-offscreen-above-${level.title}`}
+                onClick={fitLevelsToRange}
+                class="pointer-events-auto cursor-pointer rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                style={{
+                  color: level.color,
+                  "border-color": withAlpha(level.color, 0.5),
+                  "background-color": withAlpha(palette.BG, 0.85),
+                }}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is above the visible range; click to fit all levels`}
+              >
+                ↑ {level.title} {formatChartPrice(level.price, props.market)}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={levelsBelow().length > 0}>
+        <div
+          data-testid="patterns-tv-offscreen-below"
+          class="pointer-events-none absolute left-2 z-[4] flex max-w-[calc(100%-80px)] flex-wrap gap-1"
+          style={{ bottom: "56px" }}
+        >
+          <For each={levelsBelow().slice(0, 3)}>
+            {(level) => (
+              <button
+                type="button"
+                data-testid={`patterns-tv-offscreen-below-${level.title}`}
+                onClick={fitLevelsToRange}
+                class="pointer-events-auto cursor-pointer rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold"
+                style={{
+                  color: level.color,
+                  "border-color": withAlpha(level.color, 0.5),
+                  "background-color": withAlpha(palette.BG, 0.85),
+                }}
+                title={`${level.title} ${formatChartPrice(level.price, props.market)} is below the visible range; click to fit all levels`}
+              >
+                ↓ {level.title} {formatChartPrice(level.price, props.market)}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }

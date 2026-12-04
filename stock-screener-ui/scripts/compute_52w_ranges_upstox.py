@@ -14,9 +14,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
+import pandas as pd
+
 _project_root = Path(__file__).resolve().parents[1]
 # Parent first so project_root ends up at sys.path[0]: config/db/trading must resolve
-# to stock-screener-ui (its DB has stock_52w_range), not the parent project.
+# to stock-screener-ui (its DB has the 52W view over stock_level_book), not the parent project.
 sys.path.insert(0, str(_project_root.parent))
 sys.path.insert(0, str(_project_root))
 
@@ -27,7 +29,7 @@ load_dotenv()
 import config
 from db.database import SessionLocal, init_db
 from db.models import Instrument
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 from trading.week52.job import (
     finish_job,
     fail_job,
@@ -46,6 +48,8 @@ LOOKBACK_CALENDAR_DAYS = 400
 DEFAULT_WORKERS = 3
 DEFAULT_DELAY_SEC = 0.35
 DB_FLUSH_EVERY = 500
+#: Symbol names travel in logs and release summaries; long tails stay capped.
+DETAIL_CAP = 50
 
 # Cleared when a run is compute-only or Redis-free so the top-level exception
 # handler never reaches for the Redis-backed job status.
@@ -122,6 +126,12 @@ def append_github_summary(
     failed: int,
     elapsed: float,
     path: str | Path | None = None,
+    *,
+    skipped_symbols: list[str] | None = None,
+    failed_symbols: list[str] | None = None,
+    skip_reasons: dict[str, str] | None = None,
+    failure_reasons: dict[str, str] | None = None,
+    truncated: bool = False,
 ) -> Path | None:
     path = path or os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -136,7 +146,40 @@ def append_github_summary(
             f" · fail {format_count(failed)} · total {format_count(total)}\n"
             f"- elapsed: {format_eta(elapsed)} · throughput: {rate:.1f}/s\n"
         )
+        if skipped_symbols:
+            f.write(
+                f"- skipped: {_symbols_with_reasons(skipped_symbols, skip_reasons)}\n"
+            )
+        if failed_symbols:
+            f.write(
+                f"- failed: {_symbols_with_reasons(failed_symbols, failure_reasons)}\n"
+            )
+        if truncated:
+            f.write(f"- names capped at the first {DETAIL_CAP} per outcome\n")
     return Path(path)
+
+
+def _symbols_with_reasons(
+    symbols: list[str], reasons: dict[str, str] | None
+) -> str:
+    return ", ".join(
+        f"{symbol} ({reasons[symbol]})" if reasons and symbol in reasons else symbol
+        for symbol in symbols
+    )
+
+
+def _cap_details(
+    details: list[tuple[str, str]], cap: int = DETAIL_CAP
+) -> tuple[list[str], dict[str, str], bool]:
+    """First ``cap`` symbol/reason pairs plus whether any were dropped.
+
+    Reasons come from the runner's own outcome (``no_data`` or the exception
+    text), so a summary never invents a cause for a skip or failure.
+    """
+    capped = sorted(details)[:cap]
+    symbols = [symbol for symbol, _ in capped]
+    reasons = {symbol: reason for symbol, reason in capped if reason}
+    return symbols, reasons, len(details) > cap
 
 
 class ProgressReporter:
@@ -328,18 +371,34 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
     return target
 
 
-def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None:
-    from_date, to_str = _date_range(to_date)
-    df = api.fetch_historical_data_v3(
-        symbol=symbol,
-        unit="days",
-        interval=1,
-        to_date=to_str,
+def fetch_daily_frame(
+    api, symbol: str, to_date: str | None, window: tuple[str, str] | None = None
+):
+    """The single daily-bar fetch used by both the 52W range and LevelBook.
+
+    Reads through the market-data gateway with ``daily_only`` so the batch
+    keeps exactly one historical call per symbol (no live-edge tape splice).
+    ``window`` pins the run's from/to dates so a run crossing IST midnight
+    cannot mix two as-of dates.
+    """
+    from market_feed import frame as feed_frame
+
+    from_date, to_str = window or _date_range(to_date)
+    df = feed_frame(
+        symbol,
+        "1D",
         from_date=from_date,
+        to_date=to_str,
+        daily_only=True,
+        api_client=api,
     )
     if df is None or df.empty or len(df) < 2:
         return None
+    return df
 
+
+def range_from_frame(df) -> dict | None:
+    """Compute the existing 52W range from an already-fetched frame."""
     highs = df["high"].astype(float).tolist()
     lows = df["low"].astype(float).tolist()
     closes = df["close"].astype(float).tolist()
@@ -349,6 +408,131 @@ def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None
         if days is not None:
             entry["days_ago"] = days
     return entry
+
+
+def fetch_range_for_symbol(api, symbol: str, to_date: str | None) -> dict | None:
+    df = fetch_daily_frame(api, symbol, to_date)
+    return range_from_frame(df) if df is not None else None
+
+
+def levels_from_frame(
+    symbol: str, df, entry: dict, as_of_text: str | None = None
+) -> dict | None:
+    """Build the LevelBook from the same bars the 52W range just used.
+
+    No second fetch and no second 52W/S-R formula: the detectors wrap the
+    existing chart functions, and ``week52`` consumes the range entry above.
+
+    ``as_of_text`` is the asset publication date. All books in one run must
+    share it or the release manifest cannot import them. When omitted, the
+    frame's last session is used (direct callers/tests).
+    """
+    try:
+        from market_levels import build_level_book
+        from market_levels.projection import project_book
+
+        last = df.iloc[-1]
+        last_as_of = pd.Timestamp(df.index[-1])
+        if last_as_of.tzinfo is None:
+            last_as_of = last_as_of.tz_localize("UTC")
+        last_as_of_text = last_as_of.tz_convert(config.IST).date().isoformat()
+        book_as_of = as_of_text or last_as_of_text
+        spot = float(df["close"].iloc[-1])
+        pivot_hlc = {
+            "high": float(last["high"]),
+            "low": float(last["low"]),
+            "close": float(last["close"]),
+        }
+        ctx = {
+            "session_hlc": {**pivot_hlc, "as_of": last_as_of_text},
+            "vwap_config": {"basis": "daily", "window": 20},
+            "week52": entry,
+        }
+        book = build_level_book(
+            symbol=symbol,
+            timeframe="1D",
+            as_of=book_as_of,
+            candles=df,
+            pivot_hlc=pivot_hlc,
+            spot=spot,
+            ctx=ctx,
+        )
+        return {
+            "symbol": symbol,
+            "as_of": book_as_of,
+            "payload": project_book(book, candle_count=len(df)),
+        }
+    except Exception as exc:
+        # A level-book failure must not invalidate the 52W range.
+        logger = __import__("logging").getLogger(__name__)
+        logger.warning("levels failed symbol=%s error=%s", symbol, exc)
+        return None
+
+
+def preflight_levels() -> None:
+    """Fail before the full fetch when the detector stack cannot import.
+
+    The LevelBook lanes pull the chart indicators/ATR stack (pandas-ta/numba
+    in production). Discovering a missing dependency after a 20+ minute NSE
+    fetch wastes the whole run, so build one tiny synthetic book first.
+    """
+    import numpy as np
+
+    from market_levels import build_level_book
+
+    x = np.arange(120, dtype=float)
+    close = 100.0 + 0.05 * x + 1.0 * np.sin(x / 4.0)
+    frame = pd.DataFrame(
+        {
+            "open": close - 0.2,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": 1000.0 + x * 10.0,
+        },
+        index=pd.date_range("2026-01-01", periods=120, freq="D", tz="UTC"),
+    )
+    hlc = {
+        "high": float(frame["high"].iloc[-1]),
+        "low": float(frame["low"].iloc[-1]),
+        "close": float(frame["close"].iloc[-1]),
+    }
+    build_level_book(
+        symbol="PREFLIGHT",
+        timeframe="1D",
+        as_of="2026-04-30",
+        candles=frame,
+        pivot_hlc=hlc,
+        spot=float(close[-1]),
+        ctx={
+            "session_hlc": {**hlc, "as_of": "2026-04-30"},
+            "vwap_config": {"basis": "daily", "window": 20},
+            "week52": {"high": float(frame["high"].max()), "low": float(frame["low"].min()), "close": float(close[-1])},
+        },
+    )
+
+
+def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
+    """Write one JSON object per symbol, deterministically, atomically."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    blob = "".join(
+        json.dumps(rows[symbol], separators=(",", ":"), sort_keys=True) + "\n"
+        for symbol in sorted(rows)
+    ).encode("utf-8")
+    if target.suffix == ".gz":
+        blob = gzip.compress(blob, mtime=0)
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(blob)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return target
 
 
 def persist_ranges(data: dict, redis: bool) -> tuple[int, int]:
@@ -422,6 +606,14 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--levels-output",
+        metavar="PATH",
+        help=(
+            "Also build one LevelBook per symbol from the same fetched bars "
+            "and write JSONL to PATH ('.gz' compresses). No second fetch."
+        ),
+    )
+    parser.add_argument(
         "--summary-json",
         metavar="PATH",
         help="Write {as_of, ok, failed, skipped, total} run counts to PATH",
@@ -429,7 +621,7 @@ def main() -> None:
     parser.add_argument(
         "--no-db",
         action="store_true",
-        help="Skip stock_52w_range writes (reads for skip flags still run unless --dry-run)",
+        help="Skip 52W column writes (reads for skip flags still run unless --dry-run)",
     )
     parser.add_argument(
         "--no-redis",
@@ -442,7 +634,7 @@ def main() -> None:
         help="Exit 0 when no symbols remain (scheduled catch-up no-op)",
     )
     parser.add_argument("--redis", action="store_true", help="Also update Redis 52w_range cache")
-    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already in stock_52w_range")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip symbols already carrying 52W LevelBook columns")
     parser.add_argument(
         "--skip-updated-today",
         action="store_true",
@@ -456,7 +648,7 @@ def main() -> None:
     args = parser.parse_args()
 
     global JOB_STATUS_ENABLED
-    compute_only = bool(args.output_json)
+    compute_only = bool(args.output_json or args.levels_output)
     db_writes = not (args.dry_run or args.no_db or compute_only)
     db_reads = not (args.dry_run or args.no_db)
     redis_enabled = not (args.dry_run or args.no_redis or compute_only) and args.redis
@@ -484,7 +676,17 @@ def main() -> None:
     if args.skip_existing and db_reads:
         db = SessionLocal()
         try:
-            have = {r.symbol for r in db.query(Stock52WeekRange.symbol).all()}
+            have = {
+                r.symbol
+                for r in db.query(StockLevelBook.symbol)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+            }
             before = len(symbols)
             symbols = [s for s in symbols if s not in have]
             print(f"Skip-existing: {before - len(symbols)} already in DB, {len(symbols)} remaining")
@@ -502,8 +704,20 @@ def main() -> None:
                 today = datetime.now(config.IST).date()
                 fresh = {
                     r.symbol
-                    for r in db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at).all()
-                    if r.updated_at and r.updated_at.date() >= today
+                    for r in db.query(
+                        StockLevelBook.symbol,
+                        StockLevelBook.computed_at,
+                        StockLevelBook.updated_at,
+                    )
+                    .filter(
+                        StockLevelBook.timeframe == "1D",
+                        StockLevelBook.high_52w.isnot(None),
+                        StockLevelBook.low_52w.isnot(None),
+                        StockLevelBook.close_52w.isnot(None),
+                    )
+                    .all()
+                    if (r.computed_at or r.updated_at)
+                    and (r.computed_at or r.updated_at).date() >= today
                 }
                 before = len(symbols)
                 symbols = [s for s in symbols if s not in fresh]
@@ -538,6 +752,14 @@ def main() -> None:
         print("UPSTOX_ANALYTICS_TOKEN (env / config) must be set")
         sys.exit(1)
 
+    if args.levels_output:
+        try:
+            preflight_levels()
+            print("LevelBook preflight passed")
+        except Exception as exc:
+            print(f"LevelBook preflight failed: {type(exc).__name__}: {exc}")
+            sys.exit(1)
+
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
 
     # UpstoxAPI loads a token of its own at construction; a token-only run must
@@ -557,6 +779,12 @@ def main() -> None:
             sys.exit(1)
         start_job(len(symbols), skip_existing=args.skip_existing, skip_updated_today=args.skip_updated_today)
 
+    # Resolve the window once: every LevelBook in this run carries the
+    # publication date, and all symbols use the same candle bounds even if the
+    # run crosses IST midnight.
+    window = _date_range(args.to_date)
+    run_as_of = window[1]
+
     rate_lock = Lock()
     last_call = [0.0]
 
@@ -567,21 +795,34 @@ def main() -> None:
                 time.sleep(args.delay - elapsed)
             last_call[0] = time.monotonic()
 
-    def _work(symbol: str) -> tuple[str, dict | None, str | None]:
+    def _work(symbol: str) -> tuple[str, dict | None, dict | None, str | None]:
         try:
             _throttle()
-            entry = fetch_range_for_symbol(api, symbol, args.to_date)
+            if not args.levels_output:
+                entry = fetch_range_for_symbol(api, symbol, args.to_date)
+                if entry is None:
+                    return symbol, None, None, "no_data"
+                return symbol, entry, None, None
+            frame = fetch_daily_frame(api, symbol, args.to_date, window)
+            if frame is None:
+                return symbol, None, None, "no_data"
+            entry = range_from_frame(frame)
             if entry is None:
-                return symbol, None, "no_data"
-            return symbol, entry, None
+                return symbol, None, None, "no_data"
+            levels = levels_from_frame(symbol, frame, entry, run_as_of)
+            return symbol, entry, levels, None
         except Exception as exc:
-            return symbol, None, str(exc)
+            return symbol, None, None, str(exc)
 
     ok = 0
     failed = 0
     skipped = 0
+    skipped_details: list[tuple[str, str]] = []
+    failed_details: list[tuple[str, str]] = []
     pending: dict = {}
     all_ok: dict = {}
+    all_levels: dict[str, dict] = {}
+    levels_failed = 0
     total_added = 0
     total_updated = 0
     t0 = time.monotonic()
@@ -592,10 +833,15 @@ def main() -> None:
         done = 0
         for fut in as_completed(futures):
             done += 1
-            symbol, entry, err = fut.result()
+            symbol, entry, levels, err = fut.result()
             if entry:
                 ok += 1
                 all_ok[symbol] = entry
+                if args.levels_output:
+                    if levels is not None:
+                        all_levels[symbol] = levels
+                    else:
+                        levels_failed += 1
                 if db_writes:
                     a, u = queue_range(pending, symbol, entry)
                     total_added += a
@@ -606,8 +852,10 @@ def main() -> None:
                     )
             elif err == "no_data":
                 skipped += 1
+                skipped_details.append((symbol, err))
             else:
                 failed += 1
+                failed_details.append((symbol, err or ""))
                 reporter.note_failure(done, symbol, err)
             reporter.update(done, ok, skipped, failed)
 
@@ -623,39 +871,98 @@ def main() -> None:
         if not merged and db_reads:
             db = SessionLocal()
             try:
-                rows = db.query(Stock52WeekRange).all()
-                merged = {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close, "days_ago": r.days_ago} for r in rows}
+                rows = (
+                    db.query(StockLevelBook)
+                    .filter(
+                        StockLevelBook.timeframe == "1D",
+                        StockLevelBook.high_52w.isnot(None),
+                        StockLevelBook.low_52w.isnot(None),
+                        StockLevelBook.close_52w.isnot(None),
+                    )
+                    .all()
+                )
+                merged = {
+                    r.symbol: {
+                        "high": r.high_52w,
+                        "low": r.low_52w,
+                        "close": r.close_52w,
+                        "days_ago": r.days_ago_52w,
+                    }
+                    for r in rows
+                }
             finally:
                 db.close()
         merged.update(all_ok)
         store_52w_ranges(merged)
         print(f"Redis cache updated ({len(merged)} symbols).")
 
-    if compute_only:
+    if args.output_json:
         as_of = _date_range(args.to_date)[1]
         payload = build_ranges_payload(as_of, all_ok)
         written = write_ranges_json(args.output_json, payload)
         print(f"Wrote {payload['count']} ranges ({as_of}) to {written}")
 
+    if args.levels_output:
+        written = write_levels_jsonl(args.levels_output, all_levels)
+        print(
+            f"Wrote {len(all_levels)} LevelBooks to {written} "
+            f"({levels_failed} level-compute failures)"
+        )
+
     if args.dry_run and all_ok:
         sym, entry = next(iter(all_ok.items()))
         print(f"Dry-run sample {sym}: {entry}")
 
+    skipped_symbols: list[str] = []
+    failed_symbols: list[str] = []
+    skip_reasons: dict[str, str] = {}
+    failure_reasons: dict[str, str] = {}
+    details_truncated = False
+    if skipped_details:
+        skipped_symbols, skip_reasons, skipped_truncated = _cap_details(skipped_details)
+        details_truncated = details_truncated or skipped_truncated
+    if failed_details:
+        failed_symbols, failure_reasons, failed_truncated = _cap_details(failed_details)
+        details_truncated = details_truncated or failed_truncated
+
     if args.summary_json:
-        write_run_summary(
-            args.summary_json,
-            {
-                "as_of": _date_range(args.to_date)[1],
-                "ok": ok,
-                "failed": failed,
-                "skipped": skipped,
-                "total": len(symbols),
-            },
-        )
+        summary = {
+            "as_of": _date_range(args.to_date)[1],
+            "ok": ok,
+            "failed": failed,
+            "skipped": skipped,
+            "total": len(symbols),
+        }
+        if skipped_details:
+            summary["skipped_symbols"] = skipped_symbols
+        if skip_reasons:
+            summary["skip_reasons"] = skip_reasons
+        if failed_details:
+            summary["failed_symbols"] = failed_symbols
+        if failure_reasons:
+            summary["failure_reasons"] = failure_reasons
+        if details_truncated:
+            summary["truncated"] = True
+        if args.levels_output:
+            summary["levels_ok"] = len(all_levels)
+            summary["levels_failed"] = levels_failed
+        write_run_summary(args.summary_json, summary)
 
     elapsed = time.monotonic() - t0
     reporter.finish(ok, skipped, failed)
-    append_github_summary(len(symbols), len(symbols), ok, skipped, failed, elapsed)
+    append_github_summary(
+        len(symbols),
+        len(symbols),
+        ok,
+        skipped,
+        failed,
+        elapsed,
+        skipped_symbols=skipped_symbols,
+        failed_symbols=failed_symbols,
+        skip_reasons=skip_reasons,
+        failure_reasons=failure_reasons,
+        truncated=details_truncated,
+    )
     if JOB_STATUS_ENABLED:
         finish_job(
             ok=ok,

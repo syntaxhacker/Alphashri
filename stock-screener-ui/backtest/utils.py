@@ -31,20 +31,20 @@ def _get_api_credentials() -> Tuple[Optional[str], Optional[str]]:
 
 
 def get_upstox_client_from_db(quiet: bool = True):
-    """Deprecated name: client built with the single analytics token attached."""
+    """Build a read-only client with the single analytics token attached.
+
+    The analytics token is the only credential. API key/secret are optional
+    constructor values and may legitimately be empty.
+    """
     from api.upstox_token import get_upstox_token
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
 
-    _api_key, _error = _get_api_credentials()
-    if not _api_key:
-        return None, _error
-
-    _api_secret = _resolve_api_secret()
-    if not _api_secret:
-        return None, "UPSTOX_API_SECRET environment variable is not set"
-
     try:
-        client = UpstoxAPI(api_key=_api_key, api_secret=_api_secret, quiet=quiet)
+        client = UpstoxAPI(
+            api_key=_resolve_api_key() or "",
+            api_secret=_resolve_api_secret() or "",
+            quiet=quiet,
+        )
         auth = getattr(client, 'auth_handler', None)
         if auth is not None:
             auth.access_token = get_upstox_token()
@@ -55,21 +55,21 @@ def get_upstox_client_from_db(quiet: bool = True):
 
 
 def get_upstox_client_with_token(access_token: str, quiet: bool = True):
+    """Build a read-only client from an explicit access token.
+
+    No order/write credential is involved: the backtest only reads candles.
+    """
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-
-    _api_key, _error = _get_api_credentials()
-    if not _api_key:
-        return None, _error
-
-    _api_secret = _resolve_api_secret()
-    if not _api_secret:
-        return None, "UPSTOX_API_SECRET environment variable is not set"
 
     if not access_token:
         return None, "No access token provided and no broker connection found"
 
     try:
-        client = UpstoxAPI(api_key=_api_key, api_secret=_api_secret, quiet=quiet)
+        client = UpstoxAPI(
+            api_key=_resolve_api_key() or "",
+            api_secret=_resolve_api_secret() or "",
+            quiet=quiet,
+        )
         auth = getattr(client, 'auth_handler', None)
         if auth is not None:
             auth.access_token = access_token

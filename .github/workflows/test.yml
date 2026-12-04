@@ -17,6 +17,9 @@ on:
       # Tested core Python packages that previously bypassed this gate: a PR
       # touching only these ran no Python tests (just the screenshot gate).
       - 'stock-screener-ui/chart_patterns/**'
+      - 'stock-screener-ui/market_feed/**'
+      - 'stock-screener-ui/market_levels/**'
+      - 'stock-screener-ui/market_data/**'
       - 'stock-screener-ui/backtest/**'
       - 'stock-screener-ui/trading/**'
       - 'stock-screener-ui/cache/**'
@@ -214,6 +217,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'

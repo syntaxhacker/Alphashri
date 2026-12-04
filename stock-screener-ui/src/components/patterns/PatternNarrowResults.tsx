@@ -1,5 +1,7 @@
 import { For } from "solid-js";
 import { Badge, Box, Text } from "@/ui";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { formatChartPrice } from "./chartFormat";
 import { formatMatrixPct, formatRangePos, formatScore, hitChangePct } from "./patternFormat";
@@ -44,6 +46,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
               class="mb-1 cursor-pointer rounded-fin border border-fin-border bg-fin-surface px-2 py-1 transition-colors hover:border-fin-primary focus-visible:outline-2 focus-visible:outline-fin-primary"
             >
               <Box class="flex min-w-0 items-center gap-1.5">
+                <SymbolAvatar symbol={hit.symbol} logo={symbolLogoUrl(hit.symbol)} size={16} />
                 <Text size="xs" fw={700} class="shrink-0 font-mono tabular-nums">
                   {hit.symbol}
                 </Text>

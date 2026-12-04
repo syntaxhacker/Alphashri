@@ -1321,20 +1321,20 @@ class Test52wHighColdStartFallback:
     @pytest.fixture
     def cold_ranges(self, db, monkeypatch):
         from sqlalchemy.orm import sessionmaker
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
 
         TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
         monkeypatch.setattr("trading.week52.ranges.SessionLocal", TestSessionLocal)
         # An empty screener cache without requiring a live Redis.
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
 
-        db.add(Stock52WeekRange(
-            symbol="RELIANCE", high_52w=1611.8, low_52w=1290.0,
-            close=1580.0, days_ago=None,
+        db.add(StockLevelBook(
+            symbol="RELIANCE", timeframe="1D", as_of="2026-12-01",
+            high_52w=1611.8, low_52w=1290.0, close_52w=1580.0, days_ago_52w=None,
         ))
-        db.add(Stock52WeekRange(
-            symbol="TCS", high_52w=4000.0, low_52w=3000.0,
-            close=3999.0, days_ago=0,
+        db.add(StockLevelBook(
+            symbol="TCS", timeframe="1D", as_of="2026-12-01",
+            high_52w=4000.0, low_52w=3000.0, close_52w=3999.0, days_ago_52w=0,
         ))
         db.commit()
 
@@ -1450,13 +1450,14 @@ class Test52wSkeletonTruthfulness:
     def test_old_stored_close_is_not_labelled_ltp_or_today(self, sessions, monkeypatch):
         from datetime import timedelta
 
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
         old_session = datetime.now() - timedelta(days=40)
-        sessions.add(Stock52WeekRange(
-            symbol='STALEISH', high_52w=1000.0, low_52w=800.0,
-            close=995.0, days_ago=45, updated_at=old_session,
+        sessions.add(StockLevelBook(
+            symbol='STALEISH', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0,
+            close_52w=995.0, days_ago_52w=45, updated_at=old_session,
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1476,12 +1477,13 @@ class Test52wSkeletonTruthfulness:
         The close inside a verified-today row may be an older bar, so the skeleton
         must leave days_ago to touch history rather than asserting "today".
         """
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
-        sessions.add(Stock52WeekRange(
-            symbol='TODAYVERIFIED', high_52w=1000.0, low_52w=800.0, close=995.0,
-            days_ago=None, updated_at=datetime.now(),
+        sessions.add(StockLevelBook(
+            symbol='TODAYVERIFIED', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0, close_52w=995.0,
+            days_ago_52w=None, updated_at=datetime.now(),
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1498,12 +1500,13 @@ class Test52wSkeletonTruthfulness:
         """A fresh snapshot with no stored days_ago may claim 0 only if captured today."""
         from datetime import timedelta
 
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
         from api.screener_api.screener_52w import build_52w_skeleton_data
 
-        sessions.add(Stock52WeekRange(
-            symbol='OLDSNAP', high_52w=1000.0, low_52w=800.0, close=995.0,
-            days_ago=None, updated_at=datetime.now() - timedelta(days=12),
+        sessions.add(StockLevelBook(
+            symbol='OLDSNAP', timeframe='1D', as_of='2026-12-01',
+            high_52w=1000.0, low_52w=800.0, close_52w=995.0,
+            days_ago_52w=None, updated_at=datetime.now() - timedelta(days=12),
         ))
         sessions.commit()
         self._ranges(monkeypatch, {
@@ -1591,15 +1594,16 @@ class Test52wSkeletonTruthfulness:
     @pytest.fixture
     def ranges(self, db, monkeypatch):
         from sqlalchemy.orm import sessionmaker
-        from db.models import Stock52WeekRange
+        from db.models import StockLevelBook
 
         TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
         monkeypatch.setattr("trading.week52.ranges.SessionLocal", TestSessionLocal)
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
 
-        db.add(Stock52WeekRange(
-            symbol="RELIANCE", high_52w=1611.8, low_52w=1290.0,
-            close=1580.0, days_ago=None,
+        db.add(StockLevelBook(
+            symbol="RELIANCE", timeframe="1D", as_of="2026-12-01",
+            high_52w=1611.8, low_52w=1290.0,
+            close_52w=1580.0, days_ago_52w=None,
         ))
         db.commit()
 

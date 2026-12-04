@@ -1,4 +1,4 @@
-# Refresh runbook — 52W ranges and agri mandi prices
+# Refresh runbook — daily LevelBooks and agri mandi prices
 
 Operational guide for the scheduled data refresh. **No Railway and no hosted
 backend.** Compute runs on GitHub-hosted Actions; compact daily outputs live in
@@ -6,7 +6,7 @@ GitHub Releases; a local sync applies them to SQLite and, when present, Redis.
 
 Paths:
 
-- Workflows: `.github/workflows/refresh-52w.yml`, `.github/workflows/refresh-agri.yml`
+- Workflows: `.github/workflows/refresh-levels.yml`, `.github/workflows/refresh-agri.yml`
 - Release tag: `data-YYYY-MM`
 - Local agri cache: `reports/agri/agri_prices.db`
 - Local sync: `scripts/sync_refresh_assets.py`
@@ -39,8 +39,8 @@ Schedules (UTC → IST):
 
 | Job | Cron | IST | Purpose |
 |---|---|---|---|
-| 52W | `30 13 * * 1-5` | 19:00 | After NSE close, daily candles available |
-| 52W catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
+| LevelBooks | `30 13 * * 1-5` | 19:00 | After NSE close, daily candles available |
+| LevelBooks catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
 | Agri morning | `30 2 * * *` | 08:00 | Collect yesterday's published data |
 | Agri evening | `30 14 * * *` | 20:00 | Catch late publication |
 
@@ -50,16 +50,16 @@ activity. Keep assets under ~10 MB/day compressed.
 
 ---
 
-## 2. Dispatch 52W ranges
+## 2. Dispatch daily LevelBooks
 
 ```bash
-gh workflow run refresh-52w.yml \
+gh workflow run refresh-levels.yml \
   --ref main \
   -f to_date=2026-11-21 \
   -f limit=0 \
   -f dry_run=false
 
-gh run list --workflow=refresh-52w.yml --limit 3
+gh run list --workflow=refresh-levels.yml --limit 3
 gh run watch <run-id>
 ```
 
@@ -70,19 +70,22 @@ gh run watch <run-id>
 Smoke first when changing the script or throttling:
 
 ```bash
-gh workflow run refresh-52w.yml --ref main -f limit=25 -f dry_run=true
+gh workflow run refresh-levels.yml --ref main -f limit=25 -f dry_run=true
 ```
 
-The job writes one dated gzipped JSON payload (`YYYY-MM-DD.json.gz`) and its
-manifest (`52w-YYYY-MM-DD.json`) only (`--output-json --no-db --no-redis`); it
-must not import the FastAPI app or touch a DB/Redis. A catch-up run with no
-missing symbols exits 0 and uploads nothing.
+The job writes one dated gzipped JSONL payload (`levels-YYYY-MM-DD.jsonl.gz`)
+and its manifest (`levels-YYYY-MM-DD.json`) only (`--no-db --no-redis`). The
+52W ranges (`build/52w.json`) are an internal intermediate used to build and
+validate the LevelBooks; no separate 52W asset is published. The job must not
+import the FastAPI app or touch a DB/Redis. A catch-up run with no missing
+symbols exits 0 and uploads nothing.
 
 Local equivalent (compute-only, still allowed):
 
 ```bash
 .venv/bin/python scripts/compute_52w_ranges_upstox.py \
   --output-json reports/52w/2026-11-21.json.gz \
+  --levels-output reports/levels/2026-11-21.jsonl \
   --no-db --no-redis --max-symbols 25
 ```
 
@@ -269,18 +272,20 @@ Release layout:
 tag: data-2026-11
   agri/2026-11-21.jsonl.gz
   agri/2026-11-22.jsonl.gz
-  52w/2026-11-22.json.gz
+  levels-2026-11-22.jsonl.gz
   manifests/agri-2026-11-21.json
-  manifests/52w-2026-11-22.json
+  manifests/levels-2026-11-22.json
 ```
 
-The 52W pair is rolling: each successful 52W run publishes ONE dated payload
-(`YYYY-MM-DD.json.gz`) + its manifest (`52w-YYYY-MM-DD.json`) to the monthly
-`data-YYYY-MM` release and deletes earlier 52W pairs from **that** release after
-the upload is verified. Agri assets and older monthly releases are untouched.
-The workflow rejects an older 52W date before upload when the tag already holds
-a newer payload, and never prunes on a smoke run, so a delayed or re-dispatched
-run cannot roll published data back.
+The LevelBook pair is rolling: each successful LevelBook run publishes ONE dated
+payload (`levels-YYYY-MM-DD.jsonl.gz`) + its manifest (`levels-YYYY-MM-DD.json`)
+to the monthly `data-YYYY-MM` release and deletes earlier LevelBook pairs from
+**that** release after the upload is verified. Any leftover legacy 52W assets
+(`YYYY-MM-DD.json.gz` / `52w-YYYY-MM-DD.json`) are treated as stale and removed;
+agri assets and older monthly releases are untouched. The workflow rejects an
+older LevelBook date before upload when the tag already holds a newer payload,
+and never prunes on a smoke run, so a delayed or re-dispatched run cannot roll
+published data back.
 
 Monthly releases are retained; there is no automatic release-tag pruning job. Delete old `data-YYYY-MM` tags by hand if retention matters.
 
@@ -301,9 +306,11 @@ Latest assets only:
 ```
 
 `--latest` is the local apply path. The `--from` / `--to` flags still exist and
-range mode still works for agri backfills. 52W in-month replay is not available
-because only one rolling 52W date is kept per monthly release; apply 52W via
-`--latest` from that single asset.
+range mode still works for agri backfills. 52W updates normally arrive through
+the imported LevelBook snapshot (the `stock_level_book` 1D rows). The active
+workflow no longer publishes a separate 52W asset; `sync_refresh_assets.py`
+still understands legacy `YYYY-MM-DD.json.gz` / `52w-YYYY-MM-DD.json` pairs for
+historical replay if one is present.
 
 The sync must:
 
@@ -311,7 +318,8 @@ The sync must:
 2. Download missing assets.
 3. Verify SHA256 + row count.
 4. Upsert agri rows into SQLite with the corrected key/source rules.
-5. Upsert 52W rows into SQLite.
+5. Update the 52W columns on existing `stock_level_book` 1D rows (no insert;
+   there is no `stock_52w_range` view).
 6. Refresh local Redis `52w_range:all` (the single bulk key defined in
    `trading/week52/keys.py`) only if local Redis is present.
 7. Invalidate the local screener cache.
@@ -330,8 +338,9 @@ Post-sync verification:
 sqlite3 reports/agri/agri_prices.db \
   "select commodity_key, max(date), count(*) from agri_mandi_prices group by 1 order by 1;"
 
+# The 52W summary lives on the stock_level_book 1D rows.
 sqlite3 reports/agri/agri_prices.db \
-  "select count(*) from stock_52w_range;" 2>/dev/null || true
+  "select count(*) from stock_level_book where timeframe='1D' and high_52w is not null;" 2>/dev/null || true
 ```
 
 If local Redis is absent, the SQLite DB is the source of truth. Restart the app
@@ -347,8 +356,9 @@ the `GITHUB_TOKEN` / `GH_TOKEN` environment token when set, and falls back to
 anonymous public access when no token is present.
 
 The watcher dedupes by asset fingerprint against the last applied record in
-`reports/refresh_runs.json`, not by date alone. It checks both the agri and 52W
-pointers, so an agri-only update triggers a sync too. A same-date 21:00
+`reports/refresh_runs.json`, not by date alone. It checks the agri, legacy 52W
+and LevelBook pointers, so an agri- or LevelBook-only update triggers a sync
+too. A same-date 21:00
 re-upload is applied because its fingerprint changes when the asset content
 changes; an unchanged re-poll is a no-op. A new fingerprint calls
 `run_sync(mode="latest", allow_empty=True)`, which applies the newest agri and
@@ -421,7 +431,7 @@ Semantics — **do not confuse this with `sync_refresh_assets.py`**:
    not acceptable.
 3. Writes **only** `agri_prices.db` + `manifest.json` inside a staging directory,
    then atomically replaces the out directory (manifest last). The main cache,
-   52W tables, Redis and `refresh_runs.json` are untouched. `--force` is required
+   the LevelBook 52W columns, Redis and `refresh_runs.json` are untouched. `--force` is required
    to overwrite an existing directory. The DB uses rollback journal (no
    WAL/SHM sidecars) so readers never write.
 4. Manifest: `{version:1, tag, status:"ready", as_of, rows, dates,

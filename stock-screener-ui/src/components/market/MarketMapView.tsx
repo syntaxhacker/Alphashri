@@ -17,6 +17,7 @@ import {
   type MetricConfig,
   type StockTreemapStyle,
 } from "@/components/heatmap/stockTreemap";
+import { hasLogo, logoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
@@ -217,19 +218,120 @@ function MarketTreemapCanvas(props: {
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   const option = createMemo(() => {
     const { min, max } = colorDomain();
-    const data = props.built.series[0].data.map((datum) => {
+    const mainData = props.built.series[0].data.map((datum) => {
       const raw = colorValues().get(String(datum.name));
       const value = raw != null && Number.isFinite(raw) ? raw : Number.NaN;
-      return {
-        ...datum,
+      // Use a 2-element value array: [area, colorValue] so ECharts maps color via visualDimension: 1.
+      // The area (datum.value) drives tile size; colorValue drives the red→green ramp.
+      const area = Array.isArray(datum.value) ? datum.value[0] : datum.value;
+      const colorValue = Number.isFinite(value) ? value : (min + max) / 2;
+      // Drop the per-item color — color is now driven by level 0's visual mapping.
+      // Explicitly exclude itemStyle from the spread to remove any per-item color.
+      const { itemStyle: _itemStyle, ...datumWithoutItemStyle } = datum;
+      const { color: _color, ...itemStyle } = datum.itemStyle ?? {};
+      const result: Record<string, unknown> = {
+        ...datumWithoutItemStyle,
+        value: [area, colorValue],
         metricNumeric: value,
         metricLabel: colorConfig().label,
         metricValue: safeFmt(colorConfig(), raw ?? Number.NaN),
-        itemStyle: { ...datum.itemStyle, color: marketTileColor(props.colorMetric, value, min, max) },
         label: { ...datum.label, color: marketTileTextColor(props.colorMetric, value, min, max) },
       };
+      if (Object.keys(itemStyle).length > 0) {
+        result.itemStyle = itemStyle;
+      }
+      return result;
     });
-    return { ...props.built, series: [{ ...props.built.series[0], data }] };
+
+    // Build levels with color mapping on level 0 (root). The built series has two levels:
+    // level 0 = root (border only), level 1 = leaves (colorSaturation + border).
+    // We clone them and replace level 0 with the viridis color mapping; level 1 keeps borders only.
+    const builtLevels = props.built.series[0].levels as unknown[];
+    const level0 = (builtLevels[0] ?? {}) as Record<string, unknown>;
+    const level1 = (builtLevels[1] ?? {}) as Record<string, unknown>;
+    const mainLevels = [
+      {
+        ...level0,
+        color: palette.VIRIDIS_STOPS,
+        colorMappingBy: "value",
+        visualDimension: 1,
+        visualMin: min,
+        visualMax: max,
+      },
+      {
+        // Drop colorSaturation — it would warp the mapped ramp. Keep border styling.
+        itemStyle: level1.itemStyle,
+      },
+    ];
+
+    // Second series: transparent tiles with logo badges via ECharts rich text.
+    // Matches the main series layout exactly so logos sit in the same tile positions.
+    // Recompute logo URLs from the sorted data (top 24 by area with logoids).
+    const builtData = props.built.series[0].data;
+    const topLogoIndices = builtData
+      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+      .filter((entry) => hasLogo(entry.logoid))
+      .sort((a, b) => b.value - a.value || a.index - b.index)
+      .slice(0, 24)
+      .map((entry) => entry.index);
+    const logoUrlMap = new Map<number, string>();
+    for (const index of topLogoIndices) {
+      const tile = builtData[index] as Record<string, unknown>;
+      if (tile.logoid) logoUrlMap.set(index, logoUrl(String(tile.logoid)));
+    }
+
+    const logoData = mainData.map((datum, index) => {
+      const url = logoUrlMap.get(index);
+      const { itemStyle: _itemStyle, label: _label, ...base } = datum as Record<string, unknown>;
+      // Use the exact same 2-element value array as main series for layout alignment.
+      const value = base.value as [number, number];
+      if (!url) return { ...base, value, label: { show: false } };
+      return {
+        ...base,
+        value,
+        label: {
+          show: true,
+          position: "insideTopLeft",
+          padding: 4,
+          formatter: "{logo|}",
+          rich: {
+            logo: {
+              backgroundColor: { image: url },
+              width: 16,
+              height: 16,
+            },
+          },
+        },
+      };
+    });
+
+    const mainSeries = { ...props.built.series[0], levels: mainLevels, data: mainData };
+    const logoSeries = {
+      type: "treemap",
+      sort: false,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      roam: false,
+      nodeClick: false,
+      squareRatio: 1,
+      silent: true,
+      tooltip: { show: false },
+      emphasis: { disabled: true },
+      animation: false,
+      breadcrumb: { show: false },
+      color: ["transparent"],
+      itemStyle: { color: "transparent", borderWidth: 0, gapWidth: 0 },
+      levels: [
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 }, color: ["transparent"], colorMappingBy: "index" },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+      ],
+      // Per-item label config in logoData controls visibility; no series-level default.
+      data: logoData,
+    };
+
+    return { ...props.built, series: [mainSeries, logoSeries] };
   });
 
   const handleClick = (params: { name?: string }) => {
@@ -499,9 +601,6 @@ export function MarketMapView(props: MarketMapViewProps) {
         data-testid="market-map-toolbar"
       >
         <Show when={props.showSizeControl !== false}>
-          <Text size="xs" c="dimmed">
-            Size by
-          </Text>
           <Select
             size="xs"
             w={128}

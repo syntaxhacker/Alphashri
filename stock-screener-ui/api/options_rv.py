@@ -251,26 +251,24 @@ def _empty_bucket(days: int) -> dict:
 def _fetch_daily_closes(symbol: str, lookback_days: int) -> tuple[pd.Series, Optional[str]]:
     """One provider call for daily closes: ``(series, as_of)``.
 
-    Uses the historical daily endpoint directly (``days/1``) so the request is
-    exactly one call — the general 1D candle path can also fetch a backfill tape
-    on its live edge. Never called by tests (they inject ``closes``/``fetcher``).
+    ``daily_only`` keeps the request on the historical daily endpoint so it is
+    exactly one call — the general 1D candle path can also fetch a backfill
+    tape on its live edge. Never called by tests (they inject
+    ``closes``/``fetcher``).
     """
     from datetime import datetime, timedelta
 
     import config
-    from market_data.market_data import get_api_client
+    from market_feed import frame as feed_frame
 
-    api = get_api_client()
-    if api is None:
-        return pd.Series(dtype=float), None
     today = datetime.now(config.IST).date()
     start = today - timedelta(days=int(lookback_days))
-    df = api.fetch_historical_data_v3(
-        symbol=str(symbol or "").strip().upper(),
-        unit="days",
-        interval=1,
+    df = feed_frame(
+        str(symbol or "").strip().upper(),
+        "1D",
         from_date=start.isoformat(),
         to_date=today.isoformat(),
+        daily_only=True,
     )
     if df is None or getattr(df, "empty", True) or "close" not in df.columns:
         return pd.Series(dtype=float), None

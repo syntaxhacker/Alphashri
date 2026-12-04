@@ -168,6 +168,8 @@ class TestComputeOnlyJson:
         def fetch(api, symbol, to_date):
             if symbol == "BAD":
                 raise RuntimeError("boom")
+            if symbol == "SKIP":
+                return None
             return {"high": 2.0, "low": 1.0, "close": 1.5}
 
         monkeypatch.setattr(batch, "fetch_range_for_symbol", fetch)
@@ -180,6 +182,7 @@ class TestComputeOnlyJson:
                 "--source", "json",
                 "--symbol", "GOOD",
                 "--symbol", "BAD",
+                "--symbol", "SKIP",
                 "--to-date", "2026-11-21",
                 "--output-json", str(out),
                 "--summary-json", str(summary),
@@ -190,18 +193,47 @@ class TestComputeOnlyJson:
             "as_of": "2026-11-21",
             "ok": 1,
             "failed": 1,
-            "skipped": 0,
-            "total": 2,
+            "skipped": 1,
+            "total": 3,
+            "failed_symbols": ["BAD"],
+            "failure_reasons": {"BAD": "boom"},
+            "skipped_symbols": ["SKIP"],
+            "skip_reasons": {"SKIP": "no_data"},
         }
+
+    def test_summary_caps_long_outcome_lists(self, monkeypatch, compute_only_env):
+        monkeypatch.setattr(
+            batch, "fetch_range_for_symbol", lambda api, symbol, to_date: None
+        )
+        symbols = [f"SKIP{i:02d}" for i in range(batch.DETAIL_CAP + 5)]
+        argv = ["--source", "json"]
+        for symbol in symbols:
+            argv += ["--symbol", symbol]
+        out = compute_only_env / "52w" / "capped.json"
+        summary = compute_only_env / "52w" / "capped.summary.json"
+        argv += ["--to-date", "2026-11-21", "--output-json", str(out)]
+        argv += ["--summary-json", str(summary), "--delay", "0"]
+
+        _run(monkeypatch, argv)
+
+        payload = json.loads(summary.read_text(encoding="utf-8"))
+        assert payload["skipped"] == len(symbols)
+        assert payload["skipped_symbols"] == symbols[: batch.DETAIL_CAP]
+        assert payload["truncated"] is True
+        assert set(payload["skip_reasons"]) == set(payload["skipped_symbols"])
 
 
 class _FreshRange:
     symbol = "AAA"
+    computed_at = None
     updated_at = datetime.now(config.IST).replace(tzinfo=None)
 
 
 class _FakeSession:
     def query(self, *args, **kwargs):
+        return self
+
+    def filter(self, *args, **kwargs):
         return self
 
     def all(self):

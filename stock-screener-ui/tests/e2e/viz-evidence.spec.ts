@@ -349,7 +349,7 @@ type ChartSpec = {
 const CHART_SPECS: readonly ChartSpec[] = [
   {
     id: "iv-skew",
-    route: "/options",
+    route: "/options?legacy=1",
     setup: (page, mode) => optionsSetup(page, POSITIONING_ROWS, mode),
     variants: [
       {
@@ -386,7 +386,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
   },
   {
     id: "payoff",
-    route: "/options",
+    route: "/options?legacy=1",
     setup: (page, mode) => premiumSetup(page, mode),
     variants: [
       {
@@ -430,7 +430,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
   },
   {
     id: "payoff-empty",
-    route: "/options",
+    route: "/options?legacy=1",
     setup: (page) => optionsSetup(page, POSITIONING_ROWS),
     variants: [
       {
@@ -450,7 +450,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
   },
   {
     id: "positioning",
-    route: "/options",
+    route: "/options?legacy=1",
     setup: (page, mode) => {
       const rows = mode === "loaded" ? POSITIONING_ROWS : [];
       return optionsSetup(page, rows).then(async () => {
@@ -498,7 +498,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
   },
   {
     id: "positioning-empty",
-    route: "/options",
+    route: "/options?legacy=1",
     setup: (page) => optionsSetup(page, []),
     variants: [
       {

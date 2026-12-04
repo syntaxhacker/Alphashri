@@ -210,6 +210,41 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
+  test("synced 52W high/low from the LevelBook appear in the chart legend", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        levelBook={{
+          schema_version: 1,
+          symbol: "TEST",
+          timeframe: "1D",
+          as_of: "2026-04-05",
+          spot: 104,
+          sources: ["week52"],
+          levels: [
+            {
+              id: "w52h", symbol: "TEST", timeframe: "1D", as_of: "2026-04-05",
+              kind: "resistance", source: "week52", geometry: "horizontal",
+              price: 120, evidence: { role: "52w_high" },
+            },
+            {
+              id: "w52l", symbol: "TEST", timeframe: "1D", as_of: "2026-04-05",
+              kind: "support", source: "week52", geometry: "horizontal",
+              price: 80, evidence: { role: "52w_low" },
+            },
+          ],
+        }}
+      />
+    ));
+    expect(screen.getByTestId("patterns-chart-legend-item-52W High")).toHaveTextContent(
+      /52W High\s*₹120\.00/,
+    );
+    expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
+      /52W Low\s*₹80\.00/,
+    );
+  });
+
   test("with a hit: chart keeps the 80/20 split and the side column renders", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const column = screen.getByTestId("patterns-chart-column");
@@ -434,7 +469,7 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} marketOpen />
     ));
 
     expect(screen.getByTestId("patterns-close-label")).toHaveTextContent("13 NOV");
@@ -471,7 +506,7 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={null} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={null} marketOpen />
     ));
     const ltp = screen.getByTestId("patterns-ltp-line");
     expect(ltp).toHaveTextContent("LTP");
@@ -495,13 +530,22 @@ describe("PatternChartBody", () => {
       close_bar_date: "2026-11-13",
     };
     render(() => (
-      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} />
+      <PatternChartBody hit={hit} candles={candles} livePrice={2986} liveChange={-12.94} marketOpen />
     ));
     const change = screen.getByTestId("patterns-ltp-change");
     expect(change).toHaveTextContent("-12.94%");
     expect(getPnLTextColor(-12.94)).toBe("error");
     expect(screen.getByText("₹3430.00")).toBeInTheDocument();
     expect(screen.getByText("-1.55%")).toBeInTheDocument();
+  });
+
+  test("a closed session labels the last quote Close, not LTP", () => {
+    render(() => (
+      <PatternChartBody hit={HIT} candles={CANDLES} livePrice={352.25} liveChange={-0.42} marketOpen={false} />
+    ));
+    const quote = screen.getByTestId("patterns-ltp-line");
+    expect(quote).toHaveTextContent("Close");
+    expect(quote).not.toHaveTextContent("LTP");
   });
 
   test("emptyState renders when there is no hit", () => {
@@ -834,7 +878,7 @@ describe("PatternChartBody", () => {
 
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
     expect(screen.queryByTestId("chart-indicator-zones-count")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
   });
 
   test("indicator prefs persist across pattern navigation while the pattern legend hidden set resets", () => {    const illustrated: PatternHitDTO = {
@@ -996,7 +1040,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
   });
 
-  test("default state shows one active-indicator chip: SMA20", () => {
+  test("default state shows active-indicator chips: SMA20, PDH, PDL", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1006,9 +1050,11 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(1);
+    expect(row).toHaveAttribute("data-active-count", "3");
+    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(3);
     expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
+    expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
+    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
     expect(row.querySelector('[data-indicator="sma50"]')).toBeNull();
   });
 
@@ -1034,17 +1080,20 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    // VWAP is disabled on 1D; the other six rows are drawable.
-    expect(row).toHaveAttribute("data-active-count", "6");
+    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
+    expect(row).toHaveAttribute("data-active-count", "8");
     const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
       chip.getAttribute("data-indicator"),
     );
-    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones"]);
+    // Non-Crosses chips: SMA20, SMA50, SMA200, BB, S/R, PDH, PDL = 7
+    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones", "pdh", "pdl"]);
     expect(row).toHaveTextContent("SMA20");
     expect(row).toHaveTextContent("SMA50");
     expect(row).toHaveTextContent("SMA200");
     expect(row).toHaveTextContent("BB");
     expect(row).toHaveTextContent("S/R");
+    expect(row).toHaveTextContent("PDH");
+    expect(row).toHaveTextContent("PDL");
     expect(row).not.toHaveTextContent("Crosses");
     expect(row).not.toHaveTextContent("VWAP");
   });
@@ -1075,27 +1124,29 @@ describe("PatternChartBody", () => {
         />
       ));
       const row = screen.getByTestId("chart-active-indicators");
-      expect(row).toHaveAttribute("data-active-count", "6");
+      // VWAP disabled on 1D; PDH/PDL default-enabled. Total 8 active (7 non-Crosses).
+      expect(row).toHaveAttribute("data-active-count", "8");
       const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
         chip.getAttribute("data-indicator"),
       );
+      // Compact shows SMA20, BB, S/R (3 prioritized by COMPACT_CHIP_ORDER) + overflow +4 (7 non-Crosses - 3)
       expect(ids).toEqual(["sma20", "bb", "srZones", "overflow"]);
       expect(row).toHaveTextContent("SMA20");
       expect(row).toHaveTextContent("BB");
       expect(row).toHaveTextContent("S/R");
-      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+2");
+      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+4");
       expect(row).not.toHaveTextContent("Crosses");
-      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
       expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
         "aria-label",
-        "Indicators (6 active)",
+        "Indicators (8 active)",
       );
 
       const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
       expect(crossesLegend).toHaveTextContent("Crosses");
       const legendBlock = screen.getByTestId("patterns-chart-legend-block");
-      expect(legendBlock.className).toContain("shrink-0");
-      expect(legendBlock.className).toContain("min-w-[72px]");
+      expect(legendBlock.className).toContain("w-full");
+      expect(legendBlock.className).toContain("min-w-0");
     } finally {
       width.mockRestore();
     }
@@ -1110,6 +1161,8 @@ describe("PatternChartBody", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ] as const) {
       setChartIndicator(id, false);
     }

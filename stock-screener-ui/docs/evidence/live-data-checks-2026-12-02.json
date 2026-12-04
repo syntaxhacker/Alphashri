@@ -1,0 +1,102 @@
+{
+  "backtest": {
+    "client": "UpstoxAPI",
+    "daily_rows": 21,
+    "keys_empty": true,
+    "symbol": "RELIANCE"
+  },
+  "chart_preview": {
+    "error": null,
+    "first": "2026-12-02T09:15",
+    "last": "2026-12-02T15:15",
+    "orb": {
+      "date": "2026-12-02",
+      "end": "10:00",
+      "high": 1368.0,
+      "low": 1341.0
+    },
+    "symbol": "RELIANCE",
+    "timeframe": 15,
+    "total_candles": 25
+  },
+  "chart_route": {
+    "cause": "old history+intraday concat used row-wise drop_duplicates; new dedupe is timestamp-only",
+    "new_bars": [
+      1125,
+      4125
+    ],
+    "old_bars": [
+      1088,
+      3989
+    ],
+    "overlapping_ohlcv_max_diff": 0.0,
+    "recovered_bars": [
+      37,
+      136
+    ],
+    "symbol": "RELIANCE",
+    "symbols_checked": [
+      "RELIANCE",
+      "TCS",
+      "HDFCBANK"
+    ],
+    "window_days": [
+      1,
+      5
+    ]
+  },
+  "correlation": {
+    "matrix_rows": 2,
+    "symbols": [
+      "RELIANCE",
+      "TCS"
+    ],
+    "timestamps": "IST (+05:30)",
+    "warning": null
+  },
+  "credential_model": "UPSTOX_ANALYTICS_TOKEN only; API key/secret empty",
+  "date": "2026-12-02",
+  "options_rv": {
+    "as_of": "2026-12-01",
+    "symbol": "RELIANCE",
+    "warnings": []
+  },
+  "paper_52w": {
+    "high_52w": 1611.8,
+    "low_52w": 1152.2,
+    "symbol": "RELIANCE"
+  },
+  "paper_price": {
+    "price": 1349.1,
+    "symbol": "RELIANCE"
+  },
+  "quotes": {
+    "as_of": "2026-12-02",
+    "batch_rows_each": 1,
+    "prices": {
+      "RELIANCE": 1349.1,
+      "TCS": 2522.3
+    },
+    "source": "upstox",
+    "symbols": [
+      "RELIANCE",
+      "TCS"
+    ]
+  },
+  "sector_history": {
+    "bars_each": 247,
+    "requested": 11,
+    "returned": 11,
+    "sources": [
+      "upstox"
+    ]
+  },
+  "sector_indices": {
+    "bars_each": 27,
+    "requested": 11,
+    "returned": 11,
+    "sources": [
+      "upstox"
+    ]
+  }
+}

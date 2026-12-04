@@ -168,7 +168,7 @@ def test_contract_shape():
             assert set(p) == {"id", "title", "metric_label", "qualify", "rows"}
             for row in p["rows"]:
                 assert set(row) == {
-                    "symbol", "name", "close", "change", "logo",
+                    "symbol", "name", "close", "change", "logo", "logoid",
                     "sub_label", "sub_value", "spark",
                     "rsi", "vwap", "atr", "price_52_week_high", "market_cap",
                 }

@@ -29,6 +29,8 @@ PRICE_ACTION = "price_action"
 GEX = "gex"
 OI = "oi"
 SESSION = "session"
+WEEK52 = "week52"
+VWAP = "vwap"
 
 _GEOMETRIES = ("horizontal", "zone", "segment")
 _SIDES = ("below", "above", "inside")
@@ -204,6 +206,42 @@ def level_id(
         default=str,
     )
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def stable_level_key(level: Level) -> str:
+    """Identity for cross-snapshot touch history.
+
+    ``level_id`` includes the snapshot date, so it changes every day even when
+    the level is the same. Touch history needs the opposite: the same key for
+    the same price/zone/segment across snapshots. Prices are rounded to six
+    decimals so float noise from a refetch cannot fork the history.
+    """
+    parts = [
+        level.symbol,
+        level.timeframe,
+        level.source,
+        level.kind,
+        level.geometry,
+        _round_key(level.price),
+        _round_key(level.bottom),
+        _round_key(level.top),
+        _round_key(level.start_price),
+        _round_key(level.end_price),
+        level.start_as_of,
+        level.end_as_of,
+    ]
+    canonical = json.dumps(parts, separators=(",", ":"), ensure_ascii=True, default=str)
+    return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _round_key(value: Optional[float]) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(number, 6) if math.isfinite(number) else None
 
 
 @dataclass(frozen=True)

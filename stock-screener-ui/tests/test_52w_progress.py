@@ -161,6 +161,43 @@ class TestGithubSummary:
         assert "ok 1 · skip 0 · fail 1 · total 2" in text
         assert "elapsed: 0m05s · throughput: 0.4/s" in text
 
+    def test_lists_skipped_and_failed_symbols_with_reasons(self, monkeypatch, tmp_path):
+        summary = tmp_path / "summary.md"
+        append_github_summary(
+            3,
+            3,
+            1,
+            1,
+            1,
+            5.0,
+            path=summary,
+            skipped_symbols=["SKIP1"],
+            failed_symbols=["BAD"],
+            skip_reasons={"SKIP1": "no_data"},
+            failure_reasons={"BAD": "boom"},
+            truncated=True,
+        )
+        text = summary.read_text(encoding="utf-8")
+        assert "- skipped: SKIP1 (no_data)" in text
+        assert "- failed: BAD (boom)" in text
+        assert f"first {batch.DETAIL_CAP} per outcome" in text
+
+    def test_symbols_without_a_reason_are_still_named(self, tmp_path):
+        summary = tmp_path / "summary.md"
+        append_github_summary(
+            2,
+            2,
+            0,
+            0,
+            2,
+            1.0,
+            path=summary,
+            failed_symbols=["BAD", "WORSE"],
+            failure_reasons={"WORSE": "timeout"},
+        )
+        text = summary.read_text(encoding="utf-8")
+        assert "- failed: BAD, WORSE (timeout)" in text
+
     def test_no_env_is_a_no_op(self, monkeypatch, tmp_path):
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
         assert append_github_summary(0, 0, 0, 0, 0, 0.0) is None
@@ -170,13 +207,14 @@ class TestGithubSummary:
 def test_redis_disabled_before_worker_pool(monkeypatch, tmp_path, flag):
     class FakeUpstoxAPI:
         def __init__(self, *args, **kwargs):
-            pass
+            self.auth_handler = SimpleNamespace(access_token=None)
 
     stub = ModuleType("upstox_trader.config_and_utils.upstox_api")
     stub.UpstoxAPI = FakeUpstoxAPI
     monkeypatch.setitem(sys.modules, "upstox_trader.config_and_utils.upstox_api", stub)
     monkeypatch.setattr(batch.config, "UPSTOX_API_KEY", "test-key")
     monkeypatch.setattr(batch.config, "UPSTOX_API_SECRET", "test-secret")
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-token")
     monkeypatch.setattr(batch, "load_symbols", lambda *a, **k: ["AAA"])
     monkeypatch.setenv("REDIS_DISABLED", "")
     seen = {}

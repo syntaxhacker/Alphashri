@@ -19,6 +19,7 @@ from .fields import EXTRA_COLUMNS
 COLUMNS = [
     "name",
     "description",
+    "logoid",
     "sector",
     "exchange",
     "close",

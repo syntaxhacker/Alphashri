@@ -17,6 +17,7 @@ import type {
   PatternOverlay,
   SRZone,
 } from "@/types/chartPatterns";
+import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
@@ -28,9 +29,13 @@ import {
   type ChartIndicatorId,
 } from "@/config/chartIndicators";
 import { chartIndicatorPrefs, setChartIndicator } from "@/state/chartIndicators";
+import { isMarketOpenNow } from "@/state/holidays";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
 import { PatternTradingViewChart } from "./PatternTradingViewChart";
+import { useImpliedMove, type ImpliedMove } from "@/hooks/useImpliedMove";
 import { SymbolTvLink } from "./SymbolTvLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { FullscreenPatternList, fullscreenHitKey } from "./FullscreenPatternList";
 import { KeyPointLegend } from "./KeyPointLegend";
 import { PivotList } from "./PatternPivotList";
@@ -173,6 +178,8 @@ export interface PatternChartBodyProps {
   indicators?: ChartIndicators | null;
   /** Historical reaction zones from the symbol-chart payload. */
   srZones?: SRZone[];
+  /** Precomputed LevelBook; authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   asOf?: string | null;
   loading?: boolean;
   /** Chart endpoint failure code, shown under the empty state. */
@@ -181,6 +188,11 @@ export interface PatternChartBodyProps {
   /** Live quote from the market snapshot. The LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
+  /**
+   * Session gate for the quote label. `undefined` falls back to the canonical
+   * market clock so hosts that do not forward the chart state stay honest.
+   */
+  marketOpen?: boolean;
   emptyState?: JSX.Element;
   /**
    * Fill the flex parent (page layout) instead of sizing to the modal viewport.
@@ -200,6 +212,10 @@ export interface PatternChartBodyProps {
   feedLabel?: string;
   /** Delay badge text from the chart payload (`delay_label`), e.g. "~1 min". */
   delayLabel?: string;
+  /** Symbol for implied move calculation (F&O only). */
+  symbol?: string;
+  /** Refresh key to force implied move re-fetch when live. */
+  impliedMoveRefreshKey?: number;
 }
 
 function SectionLabel(props: { children?: JSX.Element; action?: JSX.Element }) {
@@ -318,9 +334,12 @@ function FullscreenPanel(props: {
   docked?: boolean;
   livePrice?: number | null;
   liveChange?: number | null;
+  marketOpen?: boolean;
   market?: ChartMarket;
   timeZone: string;
   timeframe?: string | null;
+  impliedMoveReadout?: string | null;
+  oiLevelsReadout?: string | null;
 }) {
   // Enrichment is only as fresh as the frame it was captured on; the drawn
   // candles are the authority whenever the hit cannot be dated or is older.
@@ -338,6 +357,8 @@ function FullscreenPanel(props: {
     return `${isPrev ? "PREV CLOSE" : "CLOSE"} · ${barDateLabel(barDate, props.timeZone)}`;
   };
   const activeKey = () => fullscreenHitKey(props.hit);
+  // A closed session has a last traded price, not a live one; label it Close.
+  const quoteLabel = () => ((props.marketOpen ?? isMarketOpenNow()) ? "LTP" : "Close");
 
   return (
     <Box
@@ -348,6 +369,7 @@ function FullscreenPanel(props: {
         <Box className="flex items-start justify-between gap-2">
           <Box className="flex min-w-0 flex-col gap-1">
             <Box className="flex items-baseline gap-2">
+              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
               <SymbolTvLink
                 symbol={props.hit.symbol}
                 testId="patterns-chart-symbol-link"
@@ -407,7 +429,7 @@ function FullscreenPanel(props: {
             <Show when={props.livePrice != null}>
               <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
                 <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  LTP
+                  {quoteLabel()}
                 </Text>
                 <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
                   {formatChartPrice(props.livePrice!, props.market)}
@@ -443,6 +465,20 @@ function FullscreenPanel(props: {
           </Show>
         </Box>
       </Box>
+      <Show when={props.impliedMoveReadout}>
+        <Box data-testid="patterns-implied-move" className="px-3 py-1">
+          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+            {props.impliedMoveReadout}
+          </Text>
+        </Box>
+      </Show>
+      <Show when={props.oiLevelsReadout}>
+        <Box data-testid="patterns-oi-levels" className="px-3 py-1">
+          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+            {props.oiLevelsReadout}
+          </Text>
+        </Box>
+      </Show>
 
       <Show when={!props.docked && props.hits && props.onSelectHit}>
         <Box className="border-t border-fin-border px-3 py-2">
@@ -487,6 +523,10 @@ function FullscreenTV(props: {
   timeframe?: string | null;
   indicators?: ChartIndicators | null;
   srZones?: SRZone[];
+  week52?: { high?: number | null; low?: number | null } | null;
+  levelBook?: LevelBookPayload | null;
+  marketOpen?: boolean;
+  impliedMove?: ImpliedMove | null;
 }) {
   // Built exactly once per (candles, hit, overlays, indicators) change; the
   // legend and the chart receive the same object so timezone/session parsing
@@ -499,13 +539,35 @@ function FullscreenTV(props: {
       historyHits: props.historyHits,
       indicators: props.indicators,
       srZones: props.srZones,
+      levelBook: props.levelBook,
       timeframe: props.timeframe ?? undefined,
       timeZone: props.timeZone,
     }),
   );
   const levelEntries = createMemo(() =>
-    data().levels.map((level) => ({ name: level.title, color: level.color })),
+    data()
+      .levels.filter((level) => level.title !== "PDH" && level.title !== "PDL")
+      .map((level) => ({
+        name: level.title,
+        color: level.color,
+        value: formatChartPrice(level.price, props.market),
+      })),
   );
+  // The S/R layer only appears in the legend while its indicator row is on;
+  // entries stay mounted when an individual band is hidden from the legend so
+  // it can be toggled back.
+  const zoneEntries = createMemo(() => {
+    if (!chartIndicatorPrefs().srZones) return [];
+    return data().zones.map((zone) => ({
+      name: zone.legendName,
+      color: zone.color,
+      // Whole-rupee zone edges keep both S/R entries inside the one-line
+      // legend next to the 52W/PDH/PDL prices; the band itself still labels
+      // the exact edge on canvas.
+      value: formatChartPrice(zone.top, props.market).replace(/\.\d+$/, ""),
+    }));
+  });
+  const guideLegendEntries = createMemo(() => [...levelEntries(), ...zoneEntries()]);
   const markerEntries = createMemo(() =>
     markerLegendEntries(data().markers, {
       crossesEnabled: chartIndicatorPrefs().crosses,
@@ -563,7 +625,8 @@ function FullscreenTV(props: {
   const legendBudget = createMemo(() =>
     measured() ? legendEntryBudget(chartWidth()) : undefined,
   );
-  const compactMenu = () => measured() && chartWidth() < 640;
+  const isCompact = () => measured() && chartWidth() < 640;
+  const compactMenu = isCompact;
 
   const indicatorCtx = createMemo(() => ({
     timeframe: props.timeframe ?? null,
@@ -643,23 +706,28 @@ function FullscreenTV(props: {
     >
       <Box
         data-testid="patterns-chart-indicator-strip"
-        className="flex h-7 shrink-0 items-center gap-2 border-b border-fin-border px-2"
-        style={{ height: "28px" }}
+        className={`flex shrink-0 items-center gap-2 border-b border-fin-border px-2 ${
+          isCompact() ? "min-h-7 py-1" : "h-7"
+        }`}
+        style={isCompact() ? undefined : { height: "28px" }}
       >
-        <Box className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        <Box
+          className={`flex min-w-0 flex-1 overflow-hidden ${
+            isCompact() ? "flex-col items-stretch gap-1" : "items-center gap-2"
+          }`}
+        >
           <Box
             data-testid="patterns-chart-legend-block"
-            className={`max-w-[45%] shrink-0 ${
-              markerEntries().length > 0 ? "min-w-[72px]" : "min-w-0"
-            }`}
+            className={`min-w-0 ${isCompact() ? "w-full" : "flex-1"}`}
           >
             <PatternChartLegend
               lines={data().lines}
-              levels={levelEntries()}
+              levels={guideLegendEntries()}
               markers={markerEntries()}
               hidden={legendHidden()}
               onToggle={toggle}
-              maxEntries={legendBudget()}
+              maxEntries={isCompact() ? undefined : legendBudget()}
+              wrap={isCompact()}
             />
           </Box>
           <Show when={chipSpecs().length > 0}>
@@ -667,7 +735,11 @@ function FullscreenTV(props: {
               data-testid="chart-active-indicators"
               data-active-count={activeSpecs().length}
               aria-hidden="true"
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+              className={`flex min-w-0 items-center gap-1 ${
+                isCompact()
+                  ? "w-full flex-wrap"
+                  : "shrink-0 overflow-hidden max-w-[42%]"
+              }`}
             >
               <For each={chipWindow().visible}>
                 {(spec) => (
@@ -717,6 +789,7 @@ function FullscreenTV(props: {
           hiddenNames={canvasHidden()}
           market={props.market}
           timeZone={props.timeZone}
+          impliedMove={props.impliedMove}
         />
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
@@ -766,10 +839,44 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
 
+  // Implied move (ATM straddle) for F&O symbols
+  const impliedMove = useImpliedMove(
+    () => props.symbol ?? props.hit?.symbol ?? "",
+    {
+      enabled: () => (props.market ?? "india") !== "usa" && !props.asOf,
+      refreshKey: () => props.impliedMoveRefreshKey ?? 0,
+    },
+  );
+
+  const impliedMoveReadout = () => {
+    const im = impliedMove.data();
+    if (!im) return null;
+    const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    const [, month, day] = im.expiry.split("-");
+    const monthName = MONTHS[Number(month) - 1] ?? month;
+    const expiryLabel = `${day} ${monthName}`;
+    const staleLabel = im.stale ? " · STALE" : "";
+    return `IM ±${im.pct.toFixed(1)}% · ±₹${im.pts.toFixed(1)} · ${expiryLabel}${staleLabel}`;
+  };
+
+  const oiLevelsReadout = () => {
+    const im = impliedMove.data();
+    if (!im) return null;
+    const { support, resistance, maxPain } = im.oiLevels;
+    const parts: string[] = [];
+    if (support != null) parts.push(`S ${support}`);
+    if (resistance != null) parts.push(`R ${resistance}`);
+    if (maxPain != null) parts.push(`MP ${maxPain}`);
+    if (parts.length === 0) return null;
+    return `OI · ${parts.join(" · ")}`;
+  };
+
   return (
     <Box
       data-testid="patterns-chart-body"
-      className={`flex min-h-0 min-w-0 flex-col ${fill() ? "flex-1" : ""}`}
+      className={`flex min-h-0 min-w-0 flex-col ${
+        fill() ? (docked() ? "flex-1" : "flex-none lg:flex-1") : ""
+      }`}
     >
       <Show when={asOfLabel()}>
         <Box className="px-4 pt-4">
@@ -783,7 +890,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           docked()
             ? "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2"
             : fill()
-              ? "flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row"
+              ? "flex min-h-0 flex-none flex-col gap-4 p-4 lg:flex-1 lg:flex-row"
               : "flex min-h-0 flex-col gap-4 p-4 h-auto lg:h-[calc(100vh-72px)] lg:flex-row"
         }
       >
@@ -836,6 +943,9 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             timeframe={props.timeframe}
             indicators={props.indicators}
             srZones={props.srZones}
+            levelBook={props.levelBook}
+            marketOpen={props.marketOpen}
+            impliedMove={impliedMove.data()}
           />
         </Box>
 
@@ -856,9 +966,12 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                   docked={docked()}
                   livePrice={props.livePrice}
                   liveChange={props.liveChange}
+                  marketOpen={props.marketOpen}
                   market={props.market}
                   timeZone={timeZone()}
                   timeframe={props.timeframe}
+                  impliedMoveReadout={impliedMoveReadout()}
+                  oiLevelsReadout={oiLevelsReadout()}
                 />
               )}
             </Show>

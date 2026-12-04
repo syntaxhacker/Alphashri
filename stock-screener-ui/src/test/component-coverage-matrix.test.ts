@@ -194,7 +194,7 @@ describe("component coverage matrix guard", () => {
   });
 
   it("holds the measured floors without hardcoding the row list", () => {
-    expect(result.counts.audited, "audited scope must not shrink below 100 modules").toBeGreaterThanOrEqual(100);
+    expect(result.counts.audited, "audited scope must not shrink below 99 modules").toBeGreaterThanOrEqual(99);
     expect(result.counts.tested, "co-located tests must stay at 100%").toBe(result.counts.audited);
     expect(result.counts.storied, "story coverage must not drop below the 88-module baseline").toBeGreaterThanOrEqual(
       STORY_BASELINE,

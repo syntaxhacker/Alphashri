@@ -4,6 +4,8 @@ import type { TableColumnDef } from "@/components/common/TanStackTable";
 import type { SectorItem } from "../../types/sector";
 import { TanStackTable } from "../common/TanStackTable";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import { formatSectorPercentage, normalizePercentText } from "./sectorUtils";
@@ -56,18 +58,21 @@ function TopMoversCell(props: { text: string; onOpen?: (symbol: string) => void 
     props.text.split(",").map((value) => value.trim()).filter(Boolean);
 
   const link = (symbol: string) => (
-    <SymbolLink
-      symbol={symbol}
-      inAppText
-      tvLink={false}
-      showChart={false}
-      showOptions={false}
-      showCopy
-      size="xs"
-      weight={600}
-      testId={`sector-top-mover-${symbol}`}
-      onTextClick={(sym) => props.onOpen?.(sym)}
-    />
+    <Box className="inline-flex items-center gap-1">
+      <SymbolAvatar symbol={symbol} logo={symbolLogoUrl(symbol)} size={16} />
+      <SymbolLink
+        symbol={symbol}
+        inAppText
+        tvLink={false}
+        showChart={false}
+        showOptions={false}
+        showCopy
+        size="xs"
+        weight={600}
+        testId={`sector-top-mover-${symbol}`}
+        onTextClick={(sym) => props.onOpen?.(sym)}
+      />
+    </Box>
   );
 
   return (

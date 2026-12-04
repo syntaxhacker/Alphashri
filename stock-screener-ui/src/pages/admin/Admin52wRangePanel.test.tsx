@@ -50,8 +50,8 @@ describe("Admin52wRangePanel", () => {
   it("shows loading initially then stats", async () => {
     mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => makeStatus() });
     renderPanel();
-    expect(screen.getByText(/Loading 52W/i)).toBeInTheDocument();
-    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
+    expect(screen.getByText(/Loading LevelBook/i)).toBeInTheDocument();
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledWith(expect.stringContaining("/api/admin/levels/status")));
     await waitFor(() => expect(screen.getByTestId("admin-52w-range-panel")).toBeInTheDocument());
     expect(screen.getAllByText("2466").length).toBeGreaterThan(0);
   });
@@ -59,7 +59,7 @@ describe("Admin52wRangePanel", () => {
   it("shows progress bar only when status running", async () => {
     mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => makeStatus({ job: { status: "running", total: 100, processed: 40, ok: 30, failed: 2, skipped: 8, last_symbol: "INFY" } }) });
     renderPanel();
-    await waitFor(() => expect(screen.getByText("Batch Progress")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("LevelBook refresh progress")).toBeInTheDocument());
     expect(document.body.textContent).toContain("40 / 100");
   });
 
@@ -67,7 +67,8 @@ describe("Admin52wRangePanel", () => {
     mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => makeStatus({ job: { status: "completed" } }) });
     renderPanel();
     await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
-    expect(screen.queryByText("Batch Progress")).toBeNull();
+    expect(screen.queryByText("LevelBook refresh progress")).toBeNull();
+    expect(await screen.findByText("LevelBook updated")).toBeInTheDocument();
   });
 
   it("max(updated_at) only moves on insert — second poll with same timestamp does not change display", async () => {
@@ -110,11 +111,78 @@ describe("Admin52wRangePanel", () => {
     await waitFor(() => expect(checkbox.checked).toBe(true));
     const runBtn = screen.getByTestId("admin-52w-run");
     fireEvent.click(runBtn);
-    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledWith(expect.stringContaining("/api/admin/52w-range/run"), expect.objectContaining({ method: "POST" })));
-    const postCall = mockFetchWithAuth.mock.calls.find((c) => String(c[0]).includes("/52w-range/run"));
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledWith(expect.stringContaining("/api/admin/levels/run"), expect.objectContaining({ method: "POST" })));
+    const postCall = mockFetchWithAuth.mock.calls.find((c) => String(c[0]).includes("/levels/run"));
     const body = JSON.parse((postCall![1] as any).body);
     expect(body.full_refresh).toBe(true);
     expect(body.skip_existing).toBe(false);
+  });
+
+  it("clears the LevelBook cache through the levels admin route", async () => {
+    mockFetchWithAuth
+      .mockResolvedValueOnce({ ok: true, json: async () => makeStatus({ job: { status: "idle" } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: "ok" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => makeStatus({ job: { status: "idle" } }) });
+    renderPanel();
+    const button = await screen.findByRole("button", { name: "Clear LevelBook cache" });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/levels/cache?clear_db=false"),
+        expect.objectContaining({ method: "DELETE" }),
+      ),
+    );
+  });
+
+  it("syncs release assets and shows the applied result", async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes("/api/admin/release-sync")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            status: "ok",
+            release: { week52_dates: ["2026-12-02"], agri_dates: [] },
+            levels: { status: "applied", symbols: 2466 },
+            errors: [],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => makeStatus() });
+    });
+    renderPanel();
+    const button = await screen.findByTestId("admin-release-sync");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-release-sync-result")).toHaveTextContent(
+        "levels: 2466 symbols",
+      ),
+    );
+    expect(mockFetchWithAuth).toHaveBeenCalledWith(
+      expect.stringContaining("/api/admin/release-sync"),
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("shows a release-sync error without breaking the 52W panel", async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes("/api/admin/release-sync")) {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: "release sync busy" }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => makeStatus() });
+    });
+    renderPanel();
+    const button = await screen.findByTestId("admin-release-sync");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-release-sync-error")).toHaveTextContent(
+        "release sync busy",
+      ),
+    );
+    expect(screen.getByTestId("admin-52w-range-panel")).toBeInTheDocument();
   });
 
   it("sets 5s polling interval and cleans up on unmount", async () => {

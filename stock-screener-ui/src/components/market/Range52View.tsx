@@ -1,170 +1,119 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, SegmentedControl, Text, ToolbarRow } from "@/ui";
-import {
-  alpha,
-  VIZ_BG,
-  VIZ_CATEGORICAL,
-  VIZ_GRID,
-  VIZ_MUTED,
-  VIZ_PANEL,
-  VIZ_TEXT,
-  VIZ_UP,
-  VIZ_DOWN,
-} from "@/ui/palette";
-import { displaySymbol } from "@/config/tvSymbols";
+import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
+import { fetchWeek52Bulk, type Week52BulkResponse } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
+import { isFiniteNumber as finite } from "./vis/visScale";
+import {
+  RANGE52_FILTERS,
+  RANGE52_MODES,
+  RANGE52_SIDES,
+  RANGE52_TOUCH_FILTERS,
+  applyRange52Filters,
+  buildRange52QuadrantOption,
+  freshnessLabel,
+  hasTouchData,
+  mergeRange52Rows,
+  selectRange52Points,
+  sortRangeRows,
+  touchCoverage,
+  type Range52Filter,
+  type Range52Mode,
+  type Range52Side,
+  type Range52TouchFilter,
+} from "./range52Metrics";
+import { Range52QuadrantCanvas } from "./Range52QuadrantCanvas";
+import { Range52Histogram } from "./Range52Histogram";
+import { Range52ListItem } from "./Range52ListItem";
 
-export { pnlScaleColor };
+export { dotOffsetPct, formatPct, sortRangeRows } from "./range52Metrics";
+export { vizPnlColor as pnlScaleColor } from "./vis/visScale";
 
 /**
- * Market → Vis "52-week range": the D3 gallery's Range plot / Dot plot form —
- * one horizontal low→high rail per stock with the close marked as a dot, plus a
- * compact 10-bin position histogram. Implemented with local `@/ui` DOM
- * primitives (CSS-percent geometry, native scroll and keyboard focus), not the
- * ECharts custom-series alternative; the list is a scrollable table-like view,
- * so a canvas would only duplicate layout the browser already does.
- * Reference: https://observablehq.com/@d3/gallery (Range plot / Dot plot).
+ * Market → Vis "52-week range lab". Two modes over one merged dataset:
+ *  · Range     — the D3 Range/Dot-plot rail list, now sorted by distance to the
+ *                selected high or low and annotated with last-touch age.
+ *  · Quadrant  — an ECharts scatter of distance-to-level × bars-since-touch,
+ *                area ∝ √market cap, hue naming the selected side.
+ * Bulk LevelBook touch data is merged by symbol; a failed/empty bulk response
+ * leaves the MarketRow range intact and simply reads "touch n/a".
  */
 
 const EMPTY: MarketRow[] = [];
 const INITIAL_ROWS = 150;
 const LOAD_STEP = 150;
 const MAX_CEILING = 600;
-const BIN_COUNT = 10;
 
-export const RANGE52_FILTERS = [
-  { id: "all", label: "All", threshold: null },
-  { id: "2", label: "within 2% of high", threshold: 2 },
-  { id: "5", label: "within 5% of high", threshold: 5 },
-  { id: "10", label: "within 10% of high", threshold: 10 },
-] as const;
-export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
-
-type RangedRow = MarketRow & { close: number; high52w: number; low52w: number };
-
-/** A null range is data we do not have, never a zero-width track. */
-export function hasRange(row: MarketRow): row is RangedRow {
-  return (
-    !!row &&
-    finite(row.close) &&
-    finite(row.high52w) &&
-    finite(row.low52w) &&
-    row.high52w > row.low52w
-  );
-}
-
-/** Signed: at the high is 0, below it is negative, above it is positive. */
-export function toHighPct(row: MarketRow): number | null {
-  if (finite(row.to52wHighPct)) return row.to52wHighPct;
-  if (hasRange(row)) return ((row.close - row.high52w) / row.high52w) * 100;
-  return null;
-}
-
-/** Raw percentage along the track; the renderer clamps it to the rail. */
-export function dotOffsetPct(row: MarketRow): number | null {
-  if (!hasRange(row)) return null;
-  return ((row.close - row.low52w) / (row.high52w - row.low52w)) * 100;
-}
-
-export function positionPct(row: MarketRow): number | null {
-  if (finite(row.pos52w)) return Math.min(100, Math.max(0, row.pos52w));
-  if (!hasRange(row)) return null;
-  return Math.min(100, Math.max(0, dotOffsetPct(row) ?? 0));
-}
-
-/**
- * Fixed-point percentage with negative zero suppressed. A value that rounds to
- * zero must read 0.0% — "-0.0%" is rejected by the evidence rules — while a
- * genuine small negative (e.g. -0.44 → -0.4%) keeps its sign. Every displayed
- * percentage in this view goes through here.
- */
-export function formatPct(value: number, digits = 1): string {
-  const rounded = Number(value.toFixed(digits));
-  return `${(rounded === 0 ? 0 : rounded).toFixed(digits)}%`;
-}
-
-export function toHighText(row: MarketRow): string {
-  const value = toHighPct(row);
-  if (value === null) return "n/a";
-  const text = formatPct(value);
-  return Number(value.toFixed(1)) > 0 ? `+${text} above high` : `${text} to high`;
-}
-
-export function positionText(row: MarketRow): string {
-  const value = positionPct(row);
-  return value === null ? "n/a" : formatPct(value, 0);
-}
-
-export interface PosHistogram {
-  bins: number[];
-  median: number | null;
-  total: number;
-}
-
-export function posHistogram(rows: MarketRow[]): PosHistogram {
-  const values = rows
-    .map(positionPct)
-    .filter((value): value is number => value !== null)
-    .sort((a, b) => a - b);
-  const bins = Array.from({ length: BIN_COUNT }, () => 0);
-  for (const value of values) {
-    bins[Math.min(BIN_COUNT - 1, Math.floor(value / (100 / BIN_COUNT)))] += 1;
-  }
-  const middle = Math.floor(values.length / 2);
-  const median =
-    values.length === 0
-      ? null
-      : values.length % 2 === 1
-        ? values[middle]
-        : (values[middle - 1] + values[middle]) / 2;
-  return { bins, median, total: values.length };
-}
-
-export function sortRangeRows(rows: MarketRow[]): MarketRow[] {
-  return [...rows].sort((a, b) => {
-    const av = toHighPct(a);
-    const bv = toHighPct(b);
-    const aSort = av === null ? Number.NEGATIVE_INFINITY : av;
-    const bSort = bv === null ? Number.NEGATIVE_INFINITY : bv;
-    return bSort - aSort || a.symbol.localeCompare(b.symbol);
-  });
-}
-
-/** "Within" is symmetric distance from the high, so new highs still qualify. */
-export function filterRangeRows(rows: MarketRow[], filter: string): MarketRow[] {
-  const threshold = RANGE52_FILTERS.find((f) => f.id === filter)?.threshold ?? null;
-  if (threshold === null) return rows;
-  return rows.filter((row) => {
-    const value = toHighPct(row);
-    return value !== null && Math.abs(value) <= threshold;
-  });
-}
-
-export function Range52View(props: VisRenderProps) {
-  const [filter, setFilter] = createSignal<string>("all");
+export const Range52View = (props: VisRenderProps) => {
+  const [mode, setMode] = createSignal<Range52Mode>("range");
+  const [side, setSide] = createSignal<Range52Side>("high");
+  const [distance, setDistance] = createSignal<Range52Filter>("all");
+  const [touch, setTouch] = createSignal<Range52TouchFilter>("known");
   const [cap, setCap] = createSignal(INITIAL_ROWS);
-  const rows = createMemo(() => props.rows ?? EMPTY);
-  const sorted = createMemo(() => sortRangeRows(rows()));
-  const filtered = createMemo(() => filterRangeRows(sorted(), filter()));
-  const visible = createMemo(() => filtered().slice(0, cap()));
-  const moreAvailable = createMemo(() => filtered().length > visible().length);
+  const [bulk, setBulk] = createSignal<Week52BulkResponse | null>(null);
+  const [bulkError, setBulkError] = createSignal(false);
+  const [narrow, setNarrow] = createSignal(false);
+
+  onMount(() => {
+    let live = true;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    fetchWeek52Bulk(controller ? { signal: controller.signal } : undefined)
+      .then((response) => {
+        if (live) setBulk(response);
+      })
+      .catch(() => {
+        // A missing bulk snapshot must not blank the list: MarketRow still has
+        // high/low/close, so the view falls back to range-only data.
+        setBulkError(true);
+      });
+    onCleanup(() => {
+      live = false;
+      controller?.abort();
+    });
+  });
+
+  const merged = createMemo(() => mergeRange52Rows(props.rows ?? EMPTY, bulk()));
+  /**
+   * Before a bulk response lands, when it fails, or when it carries no touch
+   * rows for this snapshot, every row reads touch n/a. Enforcing the default
+   * Has-touch filter then blanks a view the snapshot can still populate, so
+   * fall back to Any until at least one row has dated touch data. Once touch
+   * data exists the selected filter is authoritative again.
+   */
+  const effectiveTouch = createMemo<Range52TouchFilter>(() => {
+    if (touch() !== "known") return touch();
+    return merged().some((row) => hasTouchData(row, side())) ? "known" : "any";
+  });
+  const filtered = createMemo(() =>
+    applyRange52Filters(merged(), {
+      distance: distance(),
+      touch: effectiveTouch(),
+      side: side(),
+    }),
+  );
+  const coverage = createMemo(() => touchCoverage(merged(), side()));
+  const sorted = createMemo(() => sortRangeRows(filtered(), side()));
+  const visible = createMemo(() => sorted().slice(0, cap()));
+  const moreAvailable = createMemo(() => sorted().length > visible().length);
   const atCeiling = createMemo(() => cap() >= MAX_CEILING);
-  const changeFilter = (value: string) => {
-    setFilter(value);
-    setCap(INITIAL_ROWS);
+
+  const resetCap = () => setCap(INITIAL_ROWS);
+  const changeDistance = (value: string) => {
+    setDistance(value as Range52Filter);
+    resetCap();
+  };
+  const changeTouch = (value: string) => {
+    setTouch(value as Range52TouchFilter);
+    resetCap();
+  };
+  const changeSide = (value: string) => {
+    setSide(value as Range52Side);
+    resetCap();
   };
   const loadMore = () => setCap((current) => Math.min(MAX_CEILING, current + LOAD_STEP));
-  const countTitle = () =>
-    `Showing ${visible().length} of ${filtered().length} matches · visible cap ${cap()} (max ${MAX_CEILING}). ` +
-    (moreAvailable()
-      ? atCeiling()
-        ? "The 600-row ceiling is reached; narrow the filter to see a different slice."
-        : `Use Load more to reveal the next ${LOAD_STEP} matches.`
-      : "All matches are shown.");
-  const hist = createMemo(() => posHistogram(filtered()));
+
   const extent = createMemo(() => {
     let max = 1;
     for (const row of filtered()) {
@@ -172,24 +121,16 @@ export function Range52View(props: VisRenderProps) {
     }
     return max;
   });
-  const maxBin = createMemo(() => Math.max(1, ...hist().bins));
-  const medianLeft = createMemo(() =>
-    formatPct(Math.min(100, Math.max(0, hist().median ?? 0)), 2),
-  );
-  const barHeight = (count: number) =>
-    count === 0 ? "2px" : `${((count / maxBin()) * 100).toFixed(1)}%`;
-  const dotLeft = (row: MarketRow) =>
-    `${Math.min(100, Math.max(0, dotOffsetPct(row) ?? 0)).toFixed(3)}%`;
-  const rowColor = (row: MarketRow) => {
-    const change = finite(row.change) ? row.change : 0;
-    return change > 0 ? VIZ_UP : change < 0 ? VIZ_DOWN : VIZ_MUTED;
-  };
-  const changeTooltip = (row: MarketRow) => {
-    const change = finite(row.change)
-      ? `${Number(row.change.toFixed(2)) > 0 ? "+" : ""}${formatPct(row.change, 2)}`
-      : "n/a";
-    return `${displaySymbol(row.symbol)} · ${row.name} · change ${change} · ${toHighText(row)} · position ${positionText(row)}`;
-  };
+  const quadrantOption = createMemo(() => buildRange52QuadrantOption(sorted(), side(), narrow()));
+  const quadrantStats = createMemo(() => selectRange52Points(sorted(), side()));
+  const countTitle = () =>
+    `Showing ${visible().length} of ${sorted().length} matches · visible cap ${cap()} (max ${MAX_CEILING}). ` +
+    (moreAvailable()
+      ? atCeiling()
+        ? "The 600-row ceiling is reached; narrow the filter to see a different slice."
+        : `Use Load more to reveal the next ${LOAD_STEP} matches.`
+      : "All matches are shown.");
+  const freshness = createMemo(() => (bulk() === null && !bulkError() ? "Levels · loading…" : freshnessLabel(bulk()?.as_of)));
 
   return (
     <Box
@@ -205,221 +146,283 @@ export function Range52View(props: VisRenderProps) {
         data-testid="range52-toolbar"
       >
         <VisTitle>52-week range</VisTitle>
-        {/* Four unshrinkable chips clipped the count at 390px; one bounded,
-            scrollable rail keeps every proximity option reachable. The unit is
-            part of each chip label, so no standalone fragment can be orphaned. */}
+        <Box
+          className="inline-flex items-center rounded-fin border px-1.5 py-0.5 flex-shrink-0"
+          style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
+          data-testid="range52-freshness-chip"
+        >
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap font-mono tabular-nums"
+            data-testid="range52-freshness"
+          >
+            {freshness()}
+          </Text>
+        </Box>
+        <Box className="flex-shrink-0" title="Range list or distance × touch quadrant">
+          <SegmentedControl
+            value={mode()}
+            onChange={(value) => setMode(value as Range52Mode)}
+            data={RANGE52_MODES.map((option) => ({ value: option.value, label: option.label }))}
+            size="xs"
+            aria-label="52-week range mode"
+            data-testid="range52-mode-selector"
+          />
+        </Box>
+        <Box className="flex-shrink-0" title="Measure distance and touch age from this side">
+          <SegmentedControl
+            value={side()}
+            onChange={changeSide}
+            data={RANGE52_SIDES.map((option) => ({ value: option.value, label: option.label }))}
+            size="xs"
+            aria-label="Level side"
+            data-testid="range52-side-selector"
+          />
+        </Box>
+        <Box className="flex-1 min-w-0" />
+        <Text
+          size="xs"
+          c={VIZ_MUTED}
+          className="whitespace-nowrap font-mono tabular-nums"
+          data-testid="range52-total"
+        >
+          {merged().length} stocks
+        </Text>
+      </ToolbarRow>
+
+      <ToolbarRow
+        gap={8}
+        wrap
+        className="px-2 py-1 flex-shrink-0"
+        style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
+        data-testid="range52-filters"
+      >
         <Box
           className="flex-1 min-w-0"
-          title="Proximity to 52-week high — within % of high"
+          title={`Distance to the 52-week ${side()} — within % of that level`}
         >
           <SegmentedControl
-            value={filter()}
-            onChange={changeFilter}
+            value={distance()}
+            onChange={changeDistance}
             data={RANGE52_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
             size="xs"
             scrollable
-            scrollLabel="Scroll proximity filters"
+            scrollLabel="Scroll distance filters"
             scrollTestId="range52-filter-scroll"
-            aria-label="Proximity filters — within % of 52-week high"
+            aria-label="Distance filters"
             data-testid="range52-filter-selector"
           />
         </Box>
         <Box
-          className="flex items-center gap-2 w-full sm:w-auto min-w-0"
-          data-testid="range52-footer"
+          className="flex-1 min-w-0"
+          title={`Touch age on the selected ${side()} side · Known = rows with dated touch data`}
         >
-          <Text
+          <SegmentedControl
+            value={touch()}
+            onChange={changeTouch}
+            data={RANGE52_TOUCH_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
             size="xs"
-            c={VIZ_MUTED}
-            className="whitespace-nowrap font-mono tabular-nums"
-            title={countTitle()}
-            data-testid="range52-count"
-          >
-            showing {visible().length} of {filtered().length}
-          </Text>
-          <Show when={moreAvailable()}>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={atCeiling()}
-              onClick={loadMore}
-              data-testid="range52-load-more"
-            >
-              Load more
-            </Button>
-          </Show>
+            scrollable
+            scrollLabel="Scroll touch filters"
+            scrollTestId="range52-touch-scroll"
+            aria-label="Touch filters"
+            data-testid="range52-touch-selector"
+          />
         </Box>
+        <Text
+          size="xs"
+          c={VIZ_MUTED}
+          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          title={`${coverage().known} of ${coverage().total} rows have a known ${side()} touch`}
+          data-testid="range52-touch-count"
+        >
+          {bulk() === null && !bulkError() ? "Loading touch data…" : `${coverage().known.toLocaleString()} with touch · ${coverage().missing.toLocaleString()} n/a`}
+        </Text>
       </ToolbarRow>
 
       <Show
         when={filtered().length > 0}
         fallback={
-          <Box
-            className={VIS_EMPTY_CLASS}
-            data-testid="range52-empty"
-          >
+          <Box className={VIS_EMPTY_CLASS} data-testid="range52-empty">
             <Text size="sm" c={VIZ_MUTED}>
               No 52-week data in the current filter.
             </Text>
           </Box>
         }
       >
-        <Box
-          className="flex-shrink-0 flex flex-col gap-1 px-2 py-2"
-          style={{
-            "background-color": VIZ_PANEL,
-            "border-bottom": `1px solid ${VIZ_GRID}`,
-          }}
-          data-testid="range52-histogram-panel"
+        <Show
+          when={mode() === "range"}
+          fallback={
+            <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="range52-quadrant">
+              <ToolbarRow gap={8} wrap className="px-2 py-1 flex-shrink-0">
+                <Text
+                  size="xs"
+                  c={VIZ_TEXT}
+                  className="min-w-0 flex-1 whitespace-normal break-words font-mono tabular-nums"
+                  data-testid="range52-quadrant-count"
+                >
+                  <span class="sm:hidden">
+                    plotted {quadrantStats().plotted.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} off-axis · {quadrantStats().beyondDays.toLocaleString()} &gt;365d · {quadrantStats().missing.toLocaleString()} n/a
+                  </span>
+                  <span class="hidden sm:inline">
+                    plotted {quadrantStats().plotted.toLocaleString()} of {sorted().length.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} beyond 20% · {quadrantStats().beyondDays.toLocaleString()} beyond 365d · {quadrantStats().missing.toLocaleString()} n/a
+                  </span>                </Text>
+                <Show when={quadrantStats().missing > 0}>
+                  <Text
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="whitespace-normal break-words"
+                    data-testid="range52-missing-note"
+                  >
+                    {quadrantStats().missing} missing touch data
+                  </Text>
+                </Show>
+                <Box className="flex-1 min-w-0" />
+                <Text size="xs" c={VIZ_MUTED} className="hidden whitespace-nowrap sm:inline">
+                  distance × bars since {side()} touch
+                </Text>
+              </ToolbarRow>
+              <Box className="flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-row">
+                <Range52QuadrantCanvas
+                  option={quadrantOption()}
+                  onSymbolClick={props.onSymbolClick}
+                  onWidthChange={(width) => setNarrow(width <= 480)}
+                />
+                <Box
+                  className="flex-none overflow-y-auto border-t px-2 py-1 min-[900px]:w-44 min-[900px]:border-t-0 min-[900px]:border-l"
+                  style={{ "border-color": VIZ_GRID }}
+                  data-testid="range52-quadrant-legend"
+                >
+                  <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
+                    Points
+                  </Text>
+                  <ToolbarRow gap={6} className="h-5">
+                    <Box
+                      className="size-2 rounded-full flex-shrink-0"
+                      style={{
+                        "background-color": side() === "high" ? VIZ_UP : VIZ_DOWN,
+                      }}
+                    />
+                    <Text span size="xs" c={VIZ_TEXT} className="whitespace-nowrap">
+                      {side() === "high" ? "near high" : "near low"}
+                    </Text>
+                  </ToolbarRow>
+                  <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
+                    area ∝ √market cap
+                  </Text>
+                  <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
+                    lines: 5% · 10 bars
+                  </Text>
+                  <Text
+                    span
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="block leading-5 whitespace-normal break-words"
+                    data-testid="range52-quadrant-logo-note"
+                  >
+                    Logos: top 40 by mkt cap · hover any point for its logo
+                  </Text>
+                </Box>
+              </Box>
+              <Box
+                className="px-2 py-1 border-t flex-shrink-0"
+                style={{ "border-color": VIZ_GRID }}
+              >
+                <Text
+                  size="xs"
+                  c={VIZ_MUTED}
+                  className="font-mono tabular-nums"
+                  data-testid="range52-quadrant-caption"
+                >
+                  x: distance to {side()} (0–20%) · y: bars since touch (0–365)
+                </Text>
+              </Box>
+            </Box>
+          }
         >
-          <ToolbarRow gap={8} className="h-5">
-            <Text size="xs" fw={600} c={VIZ_TEXT}>
-              52-week position
+          <Range52Histogram rows={filtered()} />
+
+          <ToolbarRow
+            gap={8}
+            className="px-2 h-7 flex-shrink-0"
+            style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
+            data-testid="range52-header"
+          >
+            <Text span size="xs" c={VIZ_MUTED} className="w-20 flex-shrink-0 sm:w-24">
+              Symbol
             </Text>
+            <Text span size="xs" c={VIZ_MUTED} className="flex-1 min-w-0">
+              Low → high
+            </Text>
+            <Text
+              span
+              size="xs"
+              c={VIZ_MUTED}
+              className="w-20 flex-shrink-0 text-right sm:w-28"
+            >
+              {side() === "high" ? "To high" : "To low"}
+            </Text>
+            <Text
+              span
+              size="xs"
+              c={VIZ_MUTED}
+              className="hidden flex-shrink-0 text-right sm:block sm:w-[34rem]"
+            >
+              H / L last touch
+            </Text>
+          </ToolbarRow>
+
+          <Box
+            className="flex-1 min-w-0 min-h-0 flex flex-col gap-1 overflow-auto p-2"
+            data-testid="range52-list"
+          >
+            <For each={visible()}>
+              {(row, index) => (
+                <Range52ListItem
+                  row={row}
+                  rowKey={`${index()}-${row.symbol}`}
+                  side={side()}
+                  extent={extent()}
+                  onSymbolClick={props.onSymbolClick}
+                />
+              )}
+            </For>
+          </Box>
+
+          <ToolbarRow
+            gap={8}
+            wrap
+            className="px-2 py-1 flex-shrink-0 w-full sm:w-auto"
+            style={{ "border-top": `1px solid ${VIZ_GRID}` }}
+            data-testid="range52-footer"
+          >
             <Text
               size="xs"
               c={VIZ_MUTED}
-              className="font-mono tabular-nums"
-              data-testid="range52-histogram-count"
+              className="whitespace-nowrap font-mono tabular-nums"
+              title={countTitle()}
+              data-testid="range52-count"
             >
-              {hist().total} stocks · median {hist().median === null ? "n/a" : `${Math.round(hist().median ?? 0)}%`}
+              showing {visible().length} of {sorted().length}
             </Text>
-          </ToolbarRow>
-          <Box
-            className="relative h-12 flex-shrink-0 flex items-end gap-px"
-            data-testid="range52-histogram"
-          >
-            <For each={hist().bins}>
-              {(count, index) => (
-                <Box className="flex-1 h-full flex items-end">
-                  <Box
-                    className="w-full"
-                    data-testid={`range52-histogram-bar-${index()}`}
-                    data-count={count}
-                    style={{
-                      height: barHeight(count),
-                      "background-color": alpha(VIZ_CATEGORICAL[0], 0.7),
-                    }}
-                  />
-                </Box>
-              )}
-            </For>
-            <Show when={hist().median !== null}>
-              <Box
-                className="absolute inset-y-0 w-px"
-                data-testid="range52-histogram-median"
-                data-median={hist().median?.toFixed(2)}
-                style={{ left: medianLeft(), "background-color": VIZ_TEXT }}
-              />
-            </Show>
-          </Box>
-          <ToolbarRow gap={8} className="h-4">
-            <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">
-              0
-            </Text>
-            <Box className="flex-1 min-w-0" />
-            <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">
-              100
-            </Text>
-          </ToolbarRow>
-        </Box>
-
-        <ToolbarRow
-          gap={8}
-          className="px-2 h-7 flex-shrink-0"
-          style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
-          data-testid="range52-header"
-        >
-          <Text span size="xs" c={VIZ_MUTED} className="w-24 flex-shrink-0">
-            Symbol
-          </Text>
-          <Text span size="xs" c={VIZ_MUTED} className="flex-1 min-w-0">
-            Low → high
-          </Text>
-          <Text span size="xs" c={VIZ_MUTED} className="w-32 flex-shrink-0 text-right">
-            To high
-          </Text>
-          <Text span size="xs" c={VIZ_MUTED} className="w-12 flex-shrink-0 text-right">
-            Pos
-          </Text>
-        </ToolbarRow>
-
-        <Box
-          className="flex-1 min-w-0 min-h-0 flex flex-col gap-1 overflow-auto p-2"
-          data-testid="range52-list"
-        >
-          <For each={visible()}>
-            {(row, index) => (
-              <button
-                type="button"
-                data-testid={`range52-row-${row.symbol}`}
-                data-row-key={`${index()}-${row.symbol}`}
-                title={changeTooltip(row)}
-                onClick={() => props.onSymbolClick?.(row.symbol)}
-                className="flex w-full items-center gap-2 rounded-fin border px-2 py-1 text-left cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1"
-                style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
+            <Show when={moreAvailable()}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={atCeiling()}
+                onClick={loadMore}
+                data-testid="range52-load-more"
               >
-                <Text
-                  span
-                  size="xs"
-                  fw={600}
-                  c={VIZ_TEXT}
-                  class="w-24 flex-shrink-0 truncate"
-                  title={`${displaySymbol(row.symbol)} · ${row.name}`}
-                >
-                  {displaySymbol(row.symbol)}
-                </Text>
-                <Box
-                  className="relative flex-1 min-w-0 h-4"
-                  style={{ "background-color": alpha(VIZ_GRID, 0.55) }}
-                >
-                  <Show
-                    when={hasRange(row)}
-                    fallback={
-                      <Text
-                        span
-                        size="xs"
-                        c={VIZ_MUTED}
-                        class="absolute inset-0 flex items-center justify-center"
-                        data-testid={`range52-na-${row.symbol}`}
-                      >
-                        n/a
-                      </Text>
-                    }
-                  >
-                    <Box
-                      className="absolute top-1/2 size-2 -translate-y-1/2 rounded-full"
-                      data-testid={`range52-dot-${row.symbol}`}
-                      data-dot-pct={dotOffsetPct(row)?.toFixed(3) ?? "n/a"}
-                      data-dot-color={pnlScaleColor(row.change, extent())}
-                      style={{
-                        left: dotLeft(row),
-                        "background-color": pnlScaleColor(row.change, extent()),
-                      }}
-                    />
-                  </Show>
-                </Box>
-                <Text
-                  span
-                  size="xs"
-                  class="w-32 flex-shrink-0 text-right font-mono tabular-nums"
-                  c={rowColor(row)}
-                >
-                  {toHighText(row)}
-                </Text>
-                <Text
-                  span
-                  size="xs"
-                  c={VIZ_MUTED}
-                  class="w-12 flex-shrink-0 text-right font-mono tabular-nums"
-                >
-                  {positionText(row)}
-                </Text>
-              </button>
-            )}
-          </For>
-        </Box>
+                Load more
+              </Button>
+            </Show>
+          </ToolbarRow>
+        </Show>
       </Show>
     </Box>
   );
-}
+};
+
+

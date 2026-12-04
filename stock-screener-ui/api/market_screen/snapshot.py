@@ -464,6 +464,7 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
         )
         row = {
             "symbol": symbol,
+            "logoid": raw.get("logoid"),
             "name": _text(raw.get("description")),
             "sector": _text(raw.get("sector")),
             "exchange": _text(raw.get("exchange")),

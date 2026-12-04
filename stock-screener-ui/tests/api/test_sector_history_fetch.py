@@ -186,6 +186,43 @@ class TestMarketHistoryFetch:
         assert "/days/1/" in captured["url"]
         assert "/day/1/" not in captured["url"]
 
+    def test_fin_service_descriptor_uses_the_available_index_key(self):
+        assert dict(sector.NIFTY_SECTOR_INDICES)["NIFTY FIN_SERVICE"] == (
+            "NSE_INDEX|Nifty Fin Service"
+        )
+
+    @pytest.mark.unit
+    async def test_sector_upstox_daily_ignores_open_interest_column(self, monkeypatch):
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                rows = [
+                    ["2024-01-01T00:00:00+05:30", 100, 101, 99, 100.5, 10, 0],
+                    ["2024-01-02T00:00:00+05:30", 101, 102, 100, 101.5, 11, 0],
+                ]
+                return {"status": "success", "data": {"candles": rows}}
+
+        class FakeApi:
+            def _get_headers(self):
+                return {"Authorization": "Bearer test"}
+
+        monkeypatch.setattr(
+            sector.requests, "get", lambda url, headers, timeout: FakeResponse()
+        )
+
+        frame = await sector._fetch_upstox_index_data(
+            FakeApi(), "NSE_INDEX|Nifty 50", 10
+        )
+
+        assert frame is not None
+        assert list(frame.columns) == ["open", "high", "low", "close", "volume"]
+        assert len(frame) == 2
+        assert float(frame["close"].iloc[-1]) == 101.5
+        assert frame.index.tz is None
+        assert frame.index[-1].date().isoformat() == "2024-01-02"
+
     @pytest.mark.unit
     async def test_sector_upstox_daily_url_uses_to_from_date_order(self, monkeypatch):
         captured = {}

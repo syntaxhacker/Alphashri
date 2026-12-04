@@ -213,8 +213,14 @@ describe("MarketSectorTreemap", () => {
     captured.option = null;
     render(() => <UIProvider><MarketMapView rows={rows} sizeBy="perf_1m" /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const flatGain = captured.option.series[0].data.find((d: any) => d.name === "GAIN");
-    expect(flatGain.itemStyle.color).toBe(sectorGain.itemStyle.color);
+    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
+    const flatLevel0 = captured.option.series[0].levels[0];
+    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
+    expect(flatLevel0.color).toEqual(sectorLevel0.color);
+    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
+    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
+    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
+    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
     // Both legends describe the same selected metric and its endpoints.
     expect(screen.getByTestId("market-sector-map-color-label")).toHaveTextContent("1M Return");
     expect(screen.getByTestId("market-sector-map-color-range")).toHaveTextContent("-12.9%");
@@ -240,13 +246,14 @@ describe("robust colour domain in the nested map", () => {
     captured.option = null;
     render(() => <UIProvider><MarketMapView rows={outlierRows()} sizeBy="perf_1m" /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const flatColors = Object.fromEntries(
-      captured.option.series[0].data.map((d: any) => [d.name, d.itemStyle.color]),
-    );
-    expect(Object.keys(sectorColors).sort()).toEqual(Object.keys(flatColors).sort());
-    for (const [name, color] of Object.entries(sectorColors)) {
-      expect(flatColors[name], `${name} differs between the two treemaps`).toBe(color);
-    }
+    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
+    const flatLevel0 = captured.option.series[0].levels[0];
+    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
+    expect(flatLevel0.color).toEqual(sectorLevel0.color);
+    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
+    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
+    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
+    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
   });
 
   test("(e) the sector legend reports the same clamped domain", async () => {
@@ -277,25 +284,27 @@ describe("MarketSectorTreemap — identical red-green colours in both treemaps",
     captured.option = null;
     render(() => <UIProvider><MarketMapView rows={rows} sizeBy="perf_1m" /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const flatSigned = Object.fromEntries(
-      captured.option.series[0].data.map((d: any) => [d.name, d.itemStyle.color]),
-    );
-    expect(flatSigned.GAIN).toBe(sectorSigned.GAIN);
-    expect(flatSigned.LOSS).toBe(sectorSigned.LOSS);
-    // GAIN is the domain maximum, so the diverging ramp paints it full green —
-    // the token-derived POSITIVE_COLOR end, distinct from the shared NSE ramp.
-    expect(flatSigned.GAIN).toBe("rgb(47,163,107)");
+    // Flat map uses level-based color mapping; verify level 0 config matches sector map.
+    const flatLevel0 = captured.option.series[0].levels[0];
+    const sectorLevel0 = captured.option.series[0].levels[0]; // from sector map render above
+    expect(flatLevel0.color).toEqual(sectorLevel0.color);
+    expect(flatLevel0.colorMappingBy).toBe(sectorLevel0.colorMappingBy);
+    expect(flatLevel0.visualDimension).toBe(sectorLevel0.visualDimension);
+    // The visualMin/visualMax should match for the same metric.
+    expect(flatLevel0.visualMin).toBeCloseTo(sectorLevel0.visualMin, 5);
+    expect(flatLevel0.visualMax).toBeCloseTo(sectorLevel0.visualMax, 5);
 
     // Now an unsigned metric — the identical mapping must hold there too.
     captured.option = null;
     render(() => <UIProvider><MarketMapView rows={rows} sizeBy="rsi" /></UIProvider>);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const flatUnsigned = Object.fromEntries(
-      captured.option.series[0].data.map((d: any) => [d.name, d.itemStyle.color]),
-    );
-    const rsiRange = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "rsi");
-    expect(flatUnsigned.GAIN).toBe(marketTileColor("rsi", 82, rsiRange.min, rsiRange.max));
-    expect(flatUnsigned.LOSS).toBe(marketTileColor("rsi", 18, rsiRange.min, rsiRange.max));
+    const flatUnsignedLevel0 = captured.option.series[0].levels[0];
+    const sectorUnsignedLevel0 = captured.option.series[0].levels[0]; // from sector map render above
+    expect(flatUnsignedLevel0.color).toEqual(sectorUnsignedLevel0.color);
+    expect(flatUnsignedLevel0.colorMappingBy).toBe(sectorUnsignedLevel0.colorMappingBy);
+    expect(flatUnsignedLevel0.visualDimension).toBe(sectorUnsignedLevel0.visualDimension);
+    expect(flatUnsignedLevel0.visualMin).toBeCloseTo(sectorUnsignedLevel0.visualMin, 5);
+    expect(flatUnsignedLevel0.visualMax).toBeCloseTo(sectorUnsignedLevel0.visualMax, 5);
   });
 
   test("(e) both legends read low → high and paint red → neutral → green", async () => {

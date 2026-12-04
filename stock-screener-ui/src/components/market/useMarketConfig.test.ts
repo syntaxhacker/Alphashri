@@ -29,6 +29,7 @@ describe("market.filters registry entry", () => {
       universe: "all_equity",
       filters: defaultMarketFilters(),
       view: "table",
+      sizeBy: "change_pct",
       colorBy: "change_pct",
     });
   });
@@ -106,19 +107,23 @@ describe("parse — tolerance and rejection", () => {
   });
 });
 
-describe("map sizing metric (stored on the colorBy wire field)", () => {
+describe("map sizing metric (stored on the sizeBy/colorBy wire fields)", () => {
   test("defaults to day change", () => {
+    expect(defaultMarketConfig().sizeBy).toBe("change_pct");
     expect(defaultMarketConfig().colorBy).toBe("change_pct");
+    expect(serializeMarketConfig(defaultMarketConfig()).sizeBy).toBe("change_pct");
     expect(serializeMarketConfig(defaultMarketConfig()).colorBy).toBe("change_pct");
   });
 
   test.each(["change_pct", "relative_volume", "rsi", "pos_52w", "market_cap"] as const)(
     "%s persists through serialize -> parse",
     (metric) => {
-      const value = defaultMarketConfig({ view: "vis", colorBy: metric });
+      const value = defaultMarketConfig({ view: "vis", sizeBy: metric });
       const wire = JSON.parse(JSON.stringify(serializeMarketConfig(value)));
+      expect(wire.sizeBy).toBe(metric);
       expect(wire.colorBy).toBe(metric);
       const parsed = parseMarketConfig(wire)!;
+      expect(parsed.sizeBy).toBe(metric);
       expect(parsed.colorBy).toBe(metric);
       expect(parsed.view).toBe("vis");
     },
@@ -131,21 +136,24 @@ describe("map sizing metric (stored on the colorBy wire field)", () => {
   test.each(["adx", "perf_w", "perf_1m", "pe_ratio", "pb_ratio", "roe", "dividend_yield"] as const)(
     "%s is a valid sizing metric and restores through parse",
     (metric) => {
-      const parsed = parseMarketConfig(payload({ colorBy: metric, rsiMin: 55 }))!;
-      expect(parsed.colorBy, `${metric} was rejected`).toBe(metric);
+      const parsed = parseMarketConfig(payload({ sizeBy: metric, rsiMin: 55 }))!;
+      expect(parsed.sizeBy, `${metric} was rejected`).toBe(metric);
+      expect(parsed.colorBy).toBe(metric);
       expect(parsed.filters.rsiMin).toBe(55);
     },
   );
 
   test("a genuinely unknown sizing metric falls back to day change without losing filters", () => {
-    const parsed = parseMarketConfig(payload({ colorBy: "not_a_metric", rsiMin: 55 }))!;
+    const parsed = parseMarketConfig(payload({ sizeBy: "not_a_metric", rsiMin: 55 }))!;
+    expect(parsed.sizeBy).toBe("change_pct");
     expect(parsed.colorBy).toBe("change_pct");
     expect(parsed.filters.rsiMin).toBe(55);
   });
 
   test("a sizing metric inside the nested sketch restores too", () => {
-    const nested = payload({ colorBy: "pos_52w" });
+    const nested = payload({ sizeBy: "pos_52w" });
     const parsed = parseMarketConfig({ universe: "nifty500", filters: nested })!;
+    expect(parsed.sizeBy).toBe("pos_52w");
     expect(parsed.colorBy).toBe("pos_52w");
   });
 });
@@ -297,6 +305,7 @@ describe("serialize", () => {
       "sectors",
       "sort",
       "view",
+      "sizeBy",
       "colorBy",
     ]) {
       expect(wire).toHaveProperty(key);

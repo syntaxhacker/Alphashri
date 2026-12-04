@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { Badge, Box, Text, Tooltip } from "@/ui";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { hasIndianOptionsChain } from "../common/symbolDockContext";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import {
@@ -254,6 +255,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         const r = row.original;
         return (
           <Box className={SYMBOL_CELL_CLASS}>
+            <SymbolAvatar symbol={r.symbol} name={r.name} logoid={r.logoid} size={16} />
             <SymbolLink
               symbol={r.symbol}
               market={r.exchange ?? "NSE"}

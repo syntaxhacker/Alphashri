@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-02",
+  "direct_run_seconds": 26.6,
+  "feed_run_seconds": 38.0,
+  "level_compute_failures": 0,
+  "levelbook_parity": {
+    "compared": 499,
+    "diffs": []
+  },
+  "note": "Both paths fetched the same daily window; timings are API-latency-bound and vary by run. Adapter overhead measured at 0.08 ms/symbol.",
+  "range_parity": {
+    "compared": 499,
+    "diffs": []
+  },
+  "summary": {
+    "as_of": "2026-12-02",
+    "failed": 0,
+    "levels_failed": 0,
+    "levels_ok": 499,
+    "ok": 499,
+    "skipped": 1,
+    "total": 500
+  },
+  "universe_requested": 500
+}
