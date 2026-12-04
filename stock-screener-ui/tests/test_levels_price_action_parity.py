@@ -73,7 +73,7 @@ def _assert_parity(zones, levels, ctx):
         assert level.bottom == zone["bottom"]
         assert level.top == zone["top"]
         assert level.touches == zone["touches"]
-        assert level.as_of == zone["end_date"]
+        assert level.as_of == ctx["as_of"]
         # Intraday clock detail stays in evidence; as_of edges are date-only
         # for both daily and intraday zones.
         assert level.start_as_of == zone["start_date"]

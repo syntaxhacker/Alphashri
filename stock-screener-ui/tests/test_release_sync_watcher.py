@@ -55,6 +55,7 @@ def _applied(
 def _stub_freshness(monkeypatch, pointers: dict[str, sync.RefreshPointer], applied):
     monkeypatch.setattr(watcher, "latest_refresh_pointers", lambda **_: pointers)
     monkeypatch.setattr(watcher, "last_applied_pointers", lambda **_: applied)
+    monkeypatch.setattr(watcher, "sync_latest_levels", lambda **_: {"status": "none"})
     run_sync = MagicMock()
     monkeypatch.setattr(watcher, "run_sync", run_sync)
     return run_sync
@@ -262,6 +263,18 @@ class TestSyncOnce:
         run_sync = _stub_freshness(monkeypatch, {}, _applied())
 
         assert watcher.sync_once() == "current"
+        run_sync.assert_not_called()
+
+    def test_levels_only_application_returns_applied(self, monkeypatch):
+        _stub_env(monkeypatch, {})
+        run_sync = _stub_freshness(monkeypatch, {}, _applied())
+        monkeypatch.setattr(
+            watcher,
+            "sync_latest_levels",
+            lambda **_: {"status": "applied", "as_of": "2026-12-01", "symbols": 5},
+        )
+
+        assert watcher.sync_once() == "applied"
         run_sync.assert_not_called()
 
     @pytest.mark.parametrize(

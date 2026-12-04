@@ -31,6 +31,9 @@ export function Admin52wRangePanel() {
   const [loading, setLoading] = createSignal(true);
   const [starting, setStarting] = createSignal(false);
   const [clearing, setClearing] = createSignal(false);
+  const [syncing, setSyncing] = createSignal(false);
+  const [syncResult, setSyncResult] = createSignal<string | null>(null);
+  const [syncError, setSyncError] = createSignal<string | null>(null);
   const [fullRefresh, setFullRefresh] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let loaded = false;
@@ -76,6 +79,43 @@ export function Admin52wRangePanel() {
       setError(err instanceof Error ? err.message : "Failed to start");
     } finally {
       setStarting(false);
+    }
+  };
+
+  const syncReleaseAssets = async () => {
+    setSyncing(true);
+    setSyncResult(null);
+    setSyncError(null);
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/release-sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+      const parts: string[] = [];
+      if (body.release) {
+        const week52 = body.release.week52_dates?.length ?? 0;
+        const agri = body.release.agri_dates?.length ?? 0;
+        parts.push(week52 ? `52W: ${week52} day(s)` : "52W: current");
+        if (agri) parts.push(`agri: ${agri} day(s)`);
+      }
+      if (body.levels) {
+        const levels = body.levels;
+        parts.push(
+          levels.status === "applied"
+            ? `levels: ${levels.symbols ?? "?"} symbols`
+            : `levels: ${levels.status}`,
+        );
+      }
+      if (body.errors?.length) parts.push(`${body.errors.length} error(s)`);
+      setSyncResult(parts.join(" · ") || "Release assets are current");
+      await fetchStatus();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Failed to sync release assets");
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -155,8 +195,44 @@ export function Admin52wRangePanel() {
           </ToolbarRow>
         </CompactPanel>
 
-        <ToolbarRow gap={4} justify="space-between" wrap={false} data-testid="admin-52w-toolbar">
-          <ToolbarRow gap={4} wrap={false}>
+        <CompactPanel title="Release sync" flush>
+          <Stack gap={2} className="px-1 py-[2px]">
+            <Text size="xs" c="dimmed">
+              Pull the newest published agri/52W assets and the daily LevelBook snapshot.
+              The release-sync watcher does this automatically every 15 minutes.
+            </Text>
+            <ToolbarRow gap={4} wrap={false} data-testid="admin-release-sync-toolbar">
+              <Button
+                size="xs"
+                variant="light"
+                leftSection={<Icon name="refresh" size={12} />}
+                onClick={syncReleaseAssets}
+                loading={syncing()}
+                data-testid="admin-release-sync"
+              >
+                Sync release assets
+              </Button>
+              <Show when={syncResult()}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  class={MONO}
+                  data-testid="admin-release-sync-result"
+                >
+                  {syncResult()}
+                </Text>
+              </Show>
+            </ToolbarRow>
+            <Show when={syncError()}>
+              <Alert color="error" data-testid="admin-release-sync-error">
+                {syncError()}
+              </Alert>
+            </Show>
+          </Stack>
+        </CompactPanel>
+
+        <ToolbarRow gap={4} justify="space-between" wrap data-testid="admin-52w-toolbar">
+          <ToolbarRow gap={4} wrap>
             <Show when={vm().running} fallback={
               <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={startBatch} loading={starting()} data-testid="admin-52w-run">
                 Run batch
@@ -185,7 +261,7 @@ export function Admin52wRangePanel() {
               </Button>
             </Show>
           </ToolbarRow>
-          <ToolbarRow gap={4} wrap={false}>
+          <ToolbarRow gap={4} wrap>
             <Checkbox
               label="Full refresh (~2466 EQ symbols, no skip-existing)"
               checked={fullRefresh()}

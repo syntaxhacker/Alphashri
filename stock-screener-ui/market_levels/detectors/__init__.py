@@ -5,4 +5,13 @@
 foundation remains usable before every lane exists.
 """
 
-ADAPTER_MODULES = ("price_action", "pivot", "gex", "walls", "trendline")
+ADAPTER_MODULES = (
+    "price_action",
+    "pivot",
+    "gex",
+    "walls",
+    "trendline",
+    "week52",
+    "session",
+    "vwap",
+)

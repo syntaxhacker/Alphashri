@@ -35,7 +35,9 @@ from market_levels import (
     SOURCE_PRECEDENCE,
     SUPPORT,
     TRENDLINE,
+    VWAP,
     WALL,
+    WEEK52,
     DetectorSpec,
     Level,
     LevelBook,
@@ -259,7 +261,8 @@ def test_public_all_is_unique_resolvable_and_matches_public_surface():
     # Variable by design: further submodules can appear as lanes are imported;
     # only these load-dependent names are allowed outside __all__.
     assert surface - set(names) <= {
-        "models", "registry", "fusion", "service", "detectors"
+        "models", "registry", "fusion", "service", "detectors", "touches",
+        "projection",
     }
 
 
@@ -681,7 +684,7 @@ def test_exact_duplicates_dedupe_stronger_and_are_order_independent():
 
 
 def test_same_price_different_source_never_merges():
-    sources = (PRICE_ACTION, PIVOT, GEX, OI, SESSION, TRENDLINE)
+    sources = (PRICE_ACTION, PIVOT, WEEK52, SESSION, VWAP, GEX, OI, TRENDLINE)
     levels = [
         _fused_level(source=source, price=100.0, strength=0.5, ident=source)
         for source in sources
@@ -943,7 +946,8 @@ def test_service_all_four_real_adapters_produce_one_levelbook(four_adapters):
     assert len({lv.id for lv in book.levels}) == len(book.levels)
     assert all(lv.side in {"below", "above", "inside"} for lv in book.levels)
     assert {spec.id for spec in [s for s, _ in iter_detectors()]} == {
-        "price_action", "pivot", "gex", "walls", "trendline"
+        "price_action", "pivot", "gex", "walls", "trendline",
+        "week52", "session", "vwap",
     }
     assert {lv.kind for lv in book.levels if lv.source == PRICE_ACTION} == {
         SUPPORT, RESISTANCE
@@ -968,7 +972,8 @@ def test_cold_registry_build_book_registers_all_four_adapters(clean_registry):
     )
 
     assert {spec.id for spec in list_specs()} == {
-        "price_action", "pivot", "gex", "walls", "trendline"
+        "price_action", "pivot", "gex", "walls", "trendline",
+        "week52", "session", "vwap",
     }
     assert {lv.source for lv in book.levels} == {
         PRICE_ACTION, PIVOT, GEX, OI

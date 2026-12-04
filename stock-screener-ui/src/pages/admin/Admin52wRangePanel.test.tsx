@@ -117,6 +117,57 @@ describe("Admin52wRangePanel", () => {
     expect(body.skip_existing).toBe(false);
   });
 
+  it("syncs release assets and shows the applied result", async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes("/api/admin/release-sync")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            status: "ok",
+            release: { week52_dates: ["2026-12-02"], agri_dates: [] },
+            levels: { status: "applied", symbols: 2466 },
+            errors: [],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => makeStatus() });
+    });
+    renderPanel();
+    const button = await screen.findByTestId("admin-release-sync");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-release-sync-result")).toHaveTextContent(
+        "levels: 2466 symbols",
+      ),
+    );
+    expect(mockFetchWithAuth).toHaveBeenCalledWith(
+      expect.stringContaining("/api/admin/release-sync"),
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("shows a release-sync error without breaking the 52W panel", async () => {
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes("/api/admin/release-sync")) {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: "release sync busy" }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => makeStatus() });
+    });
+    renderPanel();
+    const button = await screen.findByTestId("admin-release-sync");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-release-sync-error")).toHaveTextContent(
+        "release sync busy",
+      ),
+    );
+    expect(screen.getByTestId("admin-52w-range-panel")).toBeInTheDocument();
+  });
+
   it("sets 5s polling interval and cleans up on unmount", async () => {
     mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => makeStatus({ job: { status: "idle" } }) });
     const { unmount } = renderPanel();
