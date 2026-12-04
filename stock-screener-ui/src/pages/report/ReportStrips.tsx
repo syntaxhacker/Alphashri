@@ -158,7 +158,9 @@ export function ReportStrips() {
   const setupNotices = createMemo((): MarketAlert[] => {
     const out: MarketAlert[] = [];
     const ids = new Set<string>();
-    const pre = store.alerts.preMoveAlert();
+    const alerts = store.alerts;
+    if (!alerts || typeof alerts.preMoveAlert !== "function") return out;
+    const pre = alerts.preMoveAlert();
     if (pre) {
       const id = `premove-${pre.score}-${pre.max}-${pre.state}`;
       if (!ids.has(id)) {
@@ -175,7 +177,7 @@ export function ReportStrips() {
         });
       }
     }
-    const blast = store.alerts.blast();
+    const blast = typeof alerts.blast === "function" ? alerts.blast() : null;
     if (blast) {
       const id = `blast-${blast.kind}:${blast.side ?? ""}:${blast.t}`;
       if (!ids.has(id)) {
