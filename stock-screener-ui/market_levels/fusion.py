@@ -6,9 +6,19 @@ import math
 from dataclasses import replace
 from typing import Any, Iterable, Optional
 
-from .models import GEX, OI, PIVOT, PRICE_ACTION, SESSION, TRENDLINE, Level
+from .models import (
+    GEX,
+    OI,
+    PIVOT,
+    PRICE_ACTION,
+    SESSION,
+    TRENDLINE,
+    VWAP,
+    WEEK52,
+    Level,
+)
 
-SOURCE_PRECEDENCE = (PRICE_ACTION, PIVOT, GEX, OI, SESSION, TRENDLINE)
+SOURCE_PRECEDENCE = (PRICE_ACTION, PIVOT, WEEK52, SESSION, VWAP, GEX, OI, TRENDLINE)
 _SOURCE_RANK = {source: rank for rank, source in enumerate(SOURCE_PRECEDENCE)}
 _UNKNOWN_SOURCE_RANK = len(SOURCE_PRECEDENCE)
 

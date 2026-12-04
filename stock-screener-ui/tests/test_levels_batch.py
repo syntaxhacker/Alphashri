@@ -1,0 +1,50 @@
+"""The daily batch builds both 52W ranges and a LevelBook from one frame."""
+
+from __future__ import annotations
+
+import gzip
+import json
+
+import numpy as np
+import pandas as pd
+
+from scripts import compute_52w_ranges_upstox as batch
+
+
+def _frame(n: int = 140) -> pd.DataFrame:
+    x = np.arange(n, dtype=float)
+    close = 200.0 + 0.05 * x + 1.5 * np.sin(x / 4.0)
+    return pd.DataFrame(
+        {
+            "open": close - 0.3,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": 1000.0 + x * 10.0,
+        },
+        index=pd.date_range("2026-06-01", periods=n, freq="D", tz="UTC"),
+    )
+
+
+def test_one_frame_feeds_range_and_levelbook(tmp_path):
+    frame = _frame()
+    entry = batch.range_from_frame(frame)
+    assert entry is not None
+    assert entry["high"] >= entry["close"] >= entry["low"]
+
+    recorded = batch.levels_from_frame("RELIANCE", frame, entry)
+    assert recorded is not None
+    payload = recorded["payload"]
+    assert payload["symbol"] == "RELIANCE"
+    assert payload["as_of"] == "2026-10-18"
+    assert payload["levels"]
+    assert {"pivot", "week52", "session", "vwap", "trendline"}.issubset(
+        set(payload["sources"])
+    )
+
+    path = tmp_path / "levels.jsonl.gz"
+    batch.write_levels_jsonl(path, {"RELIANCE": recorded})
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        row = json.loads(handle.readline())
+    assert row["symbol"] == "RELIANCE"
+    assert row["payload"]["levels"] == payload["levels"]

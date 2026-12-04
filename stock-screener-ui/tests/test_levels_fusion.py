@@ -434,6 +434,9 @@ def test_cold_registry_rebuilds_all_four_real_adapters():
         "gex",
         "walls",
         "trendline",
+        "week52",
+        "session",
+        "vwap",
     }
     assert {level.source for level in book.levels} == {
         PRICE_ACTION,

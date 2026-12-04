@@ -16,6 +16,7 @@ from .broker import BrokerConnection, Instrument, get_shared_broker_token, save_
 from .holiday import MarketHoliday, HolidayType
 from .taxonomy import Theme, ThemeConstituent
 from .stock_52w_touch import Stock52WeekTouch, Stock52WeekRange
+from .level_book import StockLevelBook
 from .screener import Screener
 from .price_surge import PriceSurgeEvent
 from .chat import ChatConversation, ChatMessage
@@ -60,6 +61,7 @@ __all__ = [
     "ThemeConstituent",
     "Stock52WeekTouch",
     "Stock52WeekRange",
+    "StockLevelBook",
     "Screener",
     "ChatConversation",
     "ChatMessage",
