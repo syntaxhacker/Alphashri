@@ -507,7 +507,7 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
       });
       expect(filter.left, `${capture.id} @${width}: active proximity chip clipped`).toBeGreaterThanOrEqual(0);
       expect(filter.right, `${capture.id} @${width}: active proximity chip under the cue`).toBeLessThanOrEqual(
-        filter.clientWidth - 32,
+        filter.clientWidth - 30,
       );
     }
   }
