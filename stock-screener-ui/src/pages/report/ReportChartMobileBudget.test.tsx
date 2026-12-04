@@ -132,6 +132,7 @@ vi.mock("./reportCells", () => ({
 vi.mock("./NiftyVerdictStrip", () => ({
   NiftyVerdictStrip: () => <div data-testid="nifty-verdict-strip" />,
   controlLabel: () => "SESSION FLOW · CALL BUYING",
+  controlHint: () => "",
   resolveRegimeLabel: () => "—",
   regimeAccent: () => "currentColor",
   regimeDetail: () => "",

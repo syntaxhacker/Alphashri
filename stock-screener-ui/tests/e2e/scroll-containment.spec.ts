@@ -535,7 +535,7 @@ for (const viewport of VIEWPORTS) {
       await setupOptionsMocks(page);
       await setupHeavyOptionsData(page);
 
-      await page.goto("/options");
+      await page.goto("/options?legacy=1");
       await expect(page.locator('[data-testid="options-view"]')).toBeVisible({
         timeout: 20_000,
       });

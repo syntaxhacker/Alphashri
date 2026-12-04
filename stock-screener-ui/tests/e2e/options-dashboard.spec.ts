@@ -495,7 +495,7 @@ test.describe("Options Analytics dashboard", () => {
     // action is labelled "Open Settings" since the notice consolidated.
     const band = page.getByTestId("analytics-error");
     await expect(band).toBeVisible();
-    await expect(band).toContainText(/reconnect in Settings/i);
+    await expect(band).toContainText(/open settings/i);
     const reconnect = page.getByTestId("analytics-reconnect");
     await expect(reconnect).toBeVisible();
     await expect(reconnect).toHaveText(/open settings/i);
