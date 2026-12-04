@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import {
@@ -15,16 +15,13 @@ import {
 import {
   buildSectorTreemapOption,
   estimatedTileWidthPx,
-  marketLerpRgb,
-  marketTileColor,
   MARKET_SIZE_METRICS,
   MIN_LABEL_WIDTH_PX,
   toTreemapRow,
   type MarketSizeMetric,
 } from "./marketTreemap";
 import { buildStockTreemapOption, getStockMetricRange } from "@/components/heatmap/stockTreemap";
-import { SCALE_BLUE, VIRIDIS_STOPS } from "@/ui/palette";
-import { parseColor } from "@/utils/contrast";
+import { VIRIDIS_STOPS } from "@/ui/palette";
 import type { MarketRow } from "../../types/marketScreener";
 
 // ECharts cannot be inspected in happy-dom. Capture the option the primitive
@@ -102,10 +99,6 @@ const select = () => screen.getByTestId("market-map-metric").querySelector("sele
 const selectedMetric = () => select().value;
 const toolbarSelects = () => screen.getByTestId("market-map-toolbar").querySelectorAll("select");
 const choose = (metric: string) => fireEvent.input(select(), { target: { value: metric } });
-const dayRange = (rows: MarketRow[]) => {
-  const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
-  return { min, max };
-};
 
 async function renderMap(jsx: () => unknown) {
   render(() => <UIProvider>{jsx() as never}</UIProvider>);
@@ -306,7 +299,7 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
     expect(toolbarSelects()).toHaveLength(1);
     expect(screen.queryByTestId("market-map-sort")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-map-toolbar")).toHaveTextContent("Size by");
+    expect(within(screen.getByTestId("market-map-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     expect(select()).toHaveAccessibleName("Size the map by");
   });
 
@@ -419,7 +412,6 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     await renderMap(() => <MarketMapView rows={rows} sizeBy="perf_1m" />);
     const gain = tiles().find((d) => d.name === "GAIN")!;
     const loss = tiles().find((d) => d.name === "LOSS")!;
-    const month = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "perf_1m");
     expect(gain.metricValue).toBe("+29.3%");
     expect(loss.metricValue).toBe("-12.9%");
     // Verify level 0 has correct visualMin/visualMax for perf_1m.

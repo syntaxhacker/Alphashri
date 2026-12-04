@@ -601,9 +601,6 @@ export function MarketMapView(props: MarketMapViewProps) {
         data-testid="market-map-toolbar"
       >
         <Show when={props.showSizeControl !== false}>
-          <Text size="xs" c="dimmed">
-            Size by
-          </Text>
           <Select
             size="xs"
             w={128}

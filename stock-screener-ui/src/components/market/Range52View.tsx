@@ -311,6 +311,15 @@ export const Range52View = (props: VisRenderProps) => {
                   <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
                     lines: 5% · 10 bars
                   </Text>
+                  <Text
+                    span
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="block leading-5 whitespace-normal break-words"
+                    data-testid="range52-quadrant-logo-note"
+                  >
+                    Logos: top 40 by mkt cap · hover any point for its logo
+                  </Text>
                 </Box>
               </Box>
               <Box
@@ -357,7 +366,7 @@ export const Range52View = (props: VisRenderProps) => {
               c={VIZ_MUTED}
               className="hidden flex-shrink-0 text-right sm:block sm:w-[34rem]"
             >
-              Last touch
+              H / L last touch
             </Text>
           </ToolbarRow>
 

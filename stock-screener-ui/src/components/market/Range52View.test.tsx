@@ -464,7 +464,7 @@ describe("Range52View range lab", () => {
 
     const touch = screen.getByTestId("range52-touch-selector");
     expect(touch.className).toContain("overflow-x-auto");
-    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(5);
+    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(9);
 
     setScrollMetrics(distance, 400, 160);
     setScrollMetrics(touch, 300, 160);
