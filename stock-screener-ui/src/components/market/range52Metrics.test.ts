@@ -313,6 +313,24 @@ describe("touchDateBuckets", () => {
     expect(buckets.map((b) => b.date)).toEqual(["2026-12-02", "2026-12-01"]);
   });
 
+  test("excludes touch dates after the reference session", () => {
+    const futureRows = [
+      makeRow({ symbol: "FUTURE", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "TODAY", highLastTouch: "2026-12-02" }),
+    ];
+    const buckets = touchDateBuckets(futureRows, "high", asOf);
+    expect(buckets.map((b) => b.date)).toEqual(["2026-12-02"]);
+  });
+
+  test("missing/invalid asOf keeps all dated buckets", () => {
+    const mixedRows = [
+      makeRow({ symbol: "FUTURE", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "TODAY", highLastTouch: "2026-12-02" }),
+    ];
+    const buckets = touchDateBuckets(mixedRows, "high", null);
+    expect(buckets.map((b) => b.date)).toEqual(["2026-12-05", "2026-12-02"]);
+  });
+
   test("side independence", () => {
     const sideRows = [
       makeRow({ symbol: "A", highLastTouch: "2026-12-02", lowLastTouch: null }),
@@ -381,6 +399,24 @@ describe("filterByTouchWindow", () => {
 
   test("all excludes null touches", () => {
     expect(filterByTouchWindow(rows, "high", "all", asOf).map((r) => r.symbol)).toEqual(["TODAY", "YEST", "WEEK", "MONTH", "OLD"]);
+  });
+
+  test("last7 boundary: 6 days included, 7/8 excluded", () => {
+    const boundaryRows = [
+      makeRow({ symbol: "SIX", highLastTouch: "2026-11-26" }),
+      makeRow({ symbol: "SEVEN", highLastTouch: "2026-11-25" }),
+      makeRow({ symbol: "EIGHT", highLastTouch: "2026-11-24" }),
+    ];
+    expect(filterByTouchWindow(boundaryRows, "high", "last7", asOf).map((r) => r.symbol)).toEqual(["SIX"]);
+  });
+
+  test("last30 boundary: 29 days included, 30/31 excluded", () => {
+    const boundaryRows = [
+      makeRow({ symbol: "TWENTYNINE", highLastTouch: "2026-11-03" }),
+      makeRow({ symbol: "THIRTY", highLastTouch: "2026-11-02" }),
+      makeRow({ symbol: "THIRTYONE", highLastTouch: "2026-11-01" }),
+    ];
+    expect(filterByTouchWindow(boundaryRows, "high", "last30", asOf).map((r) => r.symbol)).toEqual(["TWENTYNINE"]);
   });
 
   test("null touches excluded from every window", () => {
