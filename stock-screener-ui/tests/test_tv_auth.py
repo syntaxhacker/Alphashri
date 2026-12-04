@@ -11,7 +11,7 @@ from api.tv import client as tv_client
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     tv_auth.clear_tv_cookie_cache()
-    for key in ("TRADINGVIEW_COOKIES", "TV_COOKIES"):
+    for key in ("TRADINGVIEW_COOKIES", "TV_COOKIES", "CI"):
         monkeypatch.delenv(key, raising=False)
     yield
     tv_auth.clear_tv_cookie_cache()
