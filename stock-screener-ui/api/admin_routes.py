@@ -8,19 +8,19 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from typing import Optional, List
 
 from fastapi import APIRouter, Query, HTTPException, Depends
 from pydantic import BaseModel
 
 from api.auth import get_current_user
+from config import IST
 
 router = APIRouter(tags=["admin"])
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_NSE_EQ = 2466
-_IST = ZoneInfo("Asia/Kolkata")
+_IST = IST
 
 
 def _require_admin(current_user):

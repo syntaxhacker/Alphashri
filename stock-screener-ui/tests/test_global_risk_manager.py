@@ -673,8 +673,8 @@ class TestValidateTrade:
         assert result['valid'] is True
         assert result['shares'] > 0
 
-    def test_low_risk_reward_ratio(self, manager):
-        """Test: Trade rejected for low risk/reward ratio."""
+    def test_low_risk_reward_ratio_is_reported_not_gated(self, manager):
+        """R:R is reported for strategy-level gating; the portfolio risk check does not reject it."""
         result = manager.validate_trade(
             strategy_id=1,
             strategy_name="ORB",
@@ -694,9 +694,8 @@ class TestValidateTrade:
             current_symbol_exposure=0,
             daily_pnl=0,
         )
-        assert result['valid'] is False
-        assert "Risk/reward ratio" in result['reason']
-        assert "too low" in result['reason']
+        assert result['valid'] is True
+        assert result['rr_ratio'] == 0.5
 
     def test_invalid_entry_price(self, manager):
         """Test: Trade rejected for invalid entry price."""

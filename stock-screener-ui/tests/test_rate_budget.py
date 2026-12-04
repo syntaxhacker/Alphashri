@@ -191,17 +191,17 @@ def test_remaining_budget_reflects_reserved_slice(fake_redis, frozen_clock, monk
     _drain(bot, 300, frozen_clock)  # bot saturates its default 300/min slice
     assert bot.acquire(timeout=3) is False
     assert bot.remaining_minute_budget() == 0
-    # api slice untouched: 150 reserved even though bots maxed out.
-    assert bot.remaining_minute_budget("api") == 150
+    # api slice untouched: 120 reserved even though bots maxed out.
+    assert bot.remaining_minute_budget("api") == 120
     api = UpstoxRateLimiter(redis_client=fake_redis, consumer="api")
-    assert api.remaining_minute_budget() == 150
+    assert api.remaining_minute_budget() == 120
     assert api.acquire(timeout=5) is True
 
 
 def test_default_caps_sum_to_global_budget(monkeypatch, neutral_argv):
     for var in ("UPSTOX_RL_CAP_API", "UPSTOX_RL_CAP_BOT", "UPSTOX_RL_CAP_ORDERFLOW"):
         monkeypatch.delenv(var, raising=False)
-    total = sum(resolve_consumer_cap(c) for c in ("api", "bot", "orderflow"))
+    total = sum(resolve_consumer_cap(c) for c in ("api", "options", "bot", "orderflow"))
     assert total == GLOBAL_PER_MINUTE
 
 
