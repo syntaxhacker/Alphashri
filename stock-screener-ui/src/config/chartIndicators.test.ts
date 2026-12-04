@@ -9,6 +9,7 @@ import {
   hasIndicatorSeries,
   isVwapDisabledTimeframe,
 } from "./chartIndicators";
+import type { ChartIndicatorId } from "./chartIndicators";
 
 function indicators(overrides: Partial<ChartIndicators> = {}): ChartIndicators {
   return {
