@@ -1076,6 +1076,7 @@ const ChartView = () => {
                   />
                 )
               }
+              symbol={symbol().toUpperCase()}
             />
           </Match>
         </Switch>

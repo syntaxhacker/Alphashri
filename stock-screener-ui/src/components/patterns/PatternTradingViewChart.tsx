@@ -40,6 +40,7 @@ import { chartPriceLocale, formatChartPrice } from "./chartFormat";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import { MARKET_TIME_ZONE, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
+import type { ImpliedMove } from "@/hooks/useImpliedMove";
 
 export interface PatternTradingViewChartProps {
   hit: PatternHitDTO | null;
@@ -62,6 +63,8 @@ export interface PatternTradingViewChartProps {
   height?: number | string;
   timeZone?: string;
   market?: ChartMarket;
+  /** Implied move data for ATM straddle band and cone. */
+  impliedMove?: ImpliedMove | null;
 }
 
 function clampWidth(w?: number): LineWidth {
@@ -589,6 +592,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let zonesPrimitive: ZoneBandPrimitive | null = null;
   let markers: ISeriesMarkersPluginApi<Time> | null = null;
   let priceLines: Array<{ name: string; line: IPriceLine }> = [];
+  let impliedMovePriceLines: Array<{ name: string; line: IPriceLine }> = [];
+  let impliedMoveConeSeries: ISeriesApi<"Line">[] = [];
+  let oiLevelPriceLines: Array<{ name: string; line: IPriceLine }> = [];
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
@@ -871,6 +877,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     }
 
     onCleanup(() => {
+      // Clear implied overlays before disposing chart
+      clearImpliedOverlays();
       ro.disconnect();
       if (zonesPrimitive && typeof candles.detachPrimitive === "function") {
         try {
@@ -888,6 +896,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       indicatorLineSeries.clear();
       markers = null;
       priceLines = [];
+      impliedMovePriceLines = [];
+      impliedMoveConeSeries = [];
+      oiLevelPriceLines = [];
       markerCache = null;
       overlayCache = null;
       overlaySize = null;
@@ -1177,6 +1188,235 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       if (scale && typeof scale.setAutoScale === "function") scale.setAutoScale(true);
     }
     syncOffscreenLevels();
+  });
+
+  // Helper to clear all implied-move overlays
+  function clearImpliedOverlays() {
+    impliedMovePriceLines.forEach(({ line }) => {
+      try {
+        candleSeries?.removePriceLine(line);
+      } catch {
+        /* noop */
+      }
+    });
+    impliedMovePriceLines = [];
+
+    impliedMoveConeSeries.forEach((series) => {
+      try {
+        chart?.removeSeries(series);
+      } catch {
+        /* noop */
+      }
+    });
+    impliedMoveConeSeries = [];
+
+    oiLevelPriceLines.forEach(({ line }) => {
+      try {
+        candleSeries?.removePriceLine(line);
+      } catch {
+        /* noop */
+      }
+    });
+    oiLevelPriceLines = [];
+  }
+
+  // Implied move band (price lines) and cone (projected curves)
+  createEffect(() => {
+    const im = props.impliedMove;
+    const candle = candleSeries;
+    const chartInstance = chart;
+
+    // Always clear previous overlays first (defensive against refresh races)
+    clearImpliedOverlays();
+
+    if (!im || !candle || !chartInstance) {
+      return;
+    }
+
+    const { upper, lower, spot, pts, dte, oiLevels } = im;
+    const candles = data().candles;
+
+    // Band: upper/lower dashed price lines
+    const upperLine = candle.createPriceLine({
+      price: upper,
+      color: palette.WARNING,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+      title: "IM +",
+    });
+    const lowerLine = candle.createPriceLine({
+      price: lower,
+      color: palette.WARNING,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+      title: "IM -",
+    });
+    impliedMovePriceLines = [
+      { name: "IM +", line: upperLine },
+      { name: "IM -", line: lowerLine },
+    ];
+
+    // OI Levels: support, resistance, max pain, flip — deduplicate by price
+    // If multiple levels share the same price, keep one line with a combined title.
+    const oiLevelCandidates: Array<{
+      price: number;
+      color: string;
+      lineStyle: LineStyle;
+      title: string;
+    }> = [];
+
+    if (oiLevels.support != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.support,
+        color: palette.POSITIVE,
+        lineStyle: LineStyle.Dotted,
+        title: "OI SUP",
+      });
+    }
+
+    if (oiLevels.resistance != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.resistance,
+        color: palette.NEGATIVE,
+        lineStyle: LineStyle.Dotted,
+        title: "OI RES",
+      });
+    }
+
+    if (oiLevels.maxPain != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.maxPain,
+        color: palette.WARNING,
+        lineStyle: LineStyle.Dashed,
+        title: "MAX PAIN",
+      });
+    }
+
+    if (oiLevels.flip != null) {
+      oiLevelCandidates.push({
+        price: oiLevels.flip,
+        color: palette.TEXT_MUTED,
+        lineStyle: LineStyle.Dotted,
+        title: "GEX FLIP",
+      });
+    }
+
+    // Deduplicate by price: group candidates with the same price (rounded to 2 decimals), merge titles
+    function priceKey(price: number): string {
+      return price.toFixed(2);
+    }
+    const priceToCandidate = new Map<string, typeof oiLevelCandidates[0]>();
+    for (const candidate of oiLevelCandidates) {
+      const key = priceKey(candidate.price);
+      const existing = priceToCandidate.get(key);
+      if (existing) {
+        // Merge titles: prefer MAX PAIN in title, then OI SUP/OI RES, then GEX FLIP
+        const priorityOrder = { "MAX PAIN": 0, "OI SUP": 1, "OI RES": 1, "GEX FLIP": 2 } as const;
+        const existingPriority = priorityOrder[existing.title.split("/")[0] as keyof typeof priorityOrder] ?? 99;
+        const candidatePriority = priorityOrder[candidate.title as keyof typeof priorityOrder] ?? 99;
+        const combinedTitle = [existing.title, candidate.title]
+          .sort((a, b) => {
+            const order = { "MAX PAIN": 0, "OI SUP": 1, "OI RES": 1, "GEX FLIP": 2 };
+            return (order[a as keyof typeof order] ?? 99) - (order[b as keyof typeof order] ?? 99);
+          })
+          .join("/");
+        existing.title = combinedTitle;
+        // Use the color/style of the highest-priority title
+        if (candidatePriority < existingPriority) {
+          existing.color = candidate.color;
+          existing.lineStyle = candidate.lineStyle;
+        }
+      } else {
+        priceToCandidate.set(key, { ...candidate });
+      }
+    }
+
+    const oiLines: Array<{ name: string; line: IPriceLine }> = [];
+    for (const [, candidate] of priceToCandidate) {
+      const line = candle.createPriceLine({
+        price: candidate.price,
+        color: candidate.color,
+        lineWidth: 1,
+        lineStyle: candidate.lineStyle,
+        axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
+        title: candidate.title,
+      });
+      oiLines.push({ name: candidate.title, line });
+    }
+
+    oiLevelPriceLines = oiLines;
+
+    // Cone: two LineSeries from last candle to expiry
+    if (dte > 0 && candles.length > 0) {
+      const lastCandle = candles[candles.length - 1];
+      const lastTime = lastCandle.time;
+
+      // Expiry timestamp at IST 15:30
+      const [year, month, day] = im.expiry.split("-").map(Number);
+      const expiryDate = new Date(Date.UTC(year, month - 1, day, 10, 0, 0)); // 15:30 IST = 10:00 UTC
+
+      // Generate points for each remaining calendar day to expiry
+      const upperPoints: { time: Time; value: number }[] = [];
+      const lowerPoints: { time: Time; value: number }[] = [];
+
+      // Start at last candle with spot value
+      upperPoints.push({ time: lastTime as Time, value: spot });
+      lowerPoints.push({ time: lastTime as Time, value: spot });
+
+      // Add points for each day to expiry
+      for (let i = 1; i <= dte; i++) {
+        const progress = i / dte;
+        const coneWidth = pts * Math.sqrt(progress);
+        const time = lastTime + i * 24 * 60 * 60; // Add one day in seconds
+        upperPoints.push({ time: time as Time, value: spot + coneWidth });
+        lowerPoints.push({ time: time as Time, value: spot - coneWidth });
+      }
+
+      // Add final expiry point at 15:30 IST
+      const finalProgress = 1;
+      const finalConeWidth = pts * Math.sqrt(finalProgress);
+      upperPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot + finalConeWidth });
+      lowerPoints.push({ time: (expiryDate.getTime() / 1000) as Time, value: spot - finalConeWidth });
+
+      const upperSeries = chartInstance.addSeries(LineSeries, {
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      upperSeries.setData(upperPoints as never);
+
+      const lowerSeries = chartInstance.addSeries(LineSeries, {
+        color: palette.INFO,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      lowerSeries.setData(lowerPoints as never);
+
+      impliedMoveConeSeries = [upperSeries, lowerSeries];
+
+      // Extend visible logical range to include future points
+      const ts = chartInstance.timeScale();
+      if (typeof ts.getVisibleLogicalRange === "function" && typeof ts.setVisibleLogicalRange === "function") {
+        const range = ts.getVisibleLogicalRange();
+        if (range) {
+          const futureBars = Math.min(dte, 40) + 2;
+          ts.setVisibleLogicalRange({ from: range.from, to: Math.max(range.to, candles.length + futureBars) });
+        }
+      }
+    }
+
+    // Cleanup function
+    return () => {
+      clearImpliedOverlays();
+    };
   });
 
   /** Build the data/hidden/locale-scoped label metadata once, then reuse it. */

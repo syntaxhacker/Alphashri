@@ -44,7 +44,7 @@ function zone(overrides: Partial<SRZone> = {}): SRZone {
 }
 
 describe("chart indicator specs", () => {
-  test("registers the seven canonical indicators in menu order", () => {
+  test("registers the nine canonical indicators in menu order", () => {
     expect(CHART_INDICATOR_SPECS.map((spec) => spec.id)).toEqual([
       "sma20",
       "sma50",
@@ -53,10 +53,12 @@ describe("chart indicator specs", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ]);
-    expect(CHART_INDICATOR_GROUPS).toEqual(["MAs", "Studies", "Signals", "Zones"]);
+    expect(CHART_INDICATOR_GROUPS).toEqual(["MAs", "Studies", "Signals", "Zones", "Levels"]);
     expect(CHART_INDICATOR_SPECS.every((spec) => spec.color.startsWith("#"))).toBe(true);
-    expect(new Set(CHART_INDICATOR_SPECS.map((spec) => spec.tagPriority)).size).toBe(7);
+    expect(new Set(CHART_INDICATOR_SPECS.map((spec) => spec.tagPriority)).size).toBe(9);
   });
 
   test("defaults match the session contract", () => {
@@ -68,6 +70,8 @@ describe("chart indicator specs", () => {
       bb: false,
       crosses: false,
       srZones: false,
+      pdh: true,
+      pdl: true,
     });
   });
 
@@ -147,13 +151,53 @@ describe("chart indicator specs", () => {
       indicators: indicators(),
       srZoneCount: 1,
     });
-    expect(active.map((spec) => spec.id)).toEqual(["sma20"]);
+    // Default enabled: sma20, pdh, pdl
+    expect(active.map((spec) => spec.id)).toEqual(["sma20", "pdh", "pdl"]);
     expect(
       activeChartIndicatorSpecs(
-        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true, sma20: false },
+        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true, sma20: false, pdh: false, pdl: false },
         { srZoneCount: 1 },
       ).map((spec) => spec.id),
     ).toEqual(["srZones"]);
+  });
+
+  test("PDH and PDL are available when candles exist and disabled without candles", () => {
+    expect(chartIndicatorAvailability("pdh", { candleCount: 100 })).toEqual({
+      enabled: true,
+      reason: null,
+    });
+    expect(chartIndicatorAvailability("pdl", { candleCount: 100 })).toEqual({
+      enabled: true,
+      reason: null,
+    });
+    expect(chartIndicatorAvailability("pdh", { candleCount: 0 })).toEqual({
+      enabled: false,
+      reason: "No candles",
+    });
+    expect(chartIndicatorAvailability("pdl", { candleCount: 0 })).toEqual({
+      enabled: false,
+      reason: "No candles",
+    });
+    // presentIndicatorIds overrides
+    expect(
+      chartIndicatorAvailability("pdh", {
+        candleCount: 0,
+        presentIndicatorIds: new Set(["pdh"]),
+      }).enabled,
+    ).toBe(true);
+    // false present + candles = enabled (server doesn't know about pdh/pdl)
+    expect(
+      chartIndicatorAvailability("pdh", {
+        candleCount: 100,
+        presentIndicatorIds: new Set<ChartIndicatorId>(), // empty set → present === false
+      }).enabled,
+    ).toBe(true);
+    expect(
+      chartIndicatorAvailability("pdl", {
+        candleCount: 100,
+        presentIndicatorIds: new Set<ChartIndicatorId>(),
+      }).enabled,
+    ).toBe(true);
   });
 
   test("SR zone fixture stays typed against the transport contract", () => {
