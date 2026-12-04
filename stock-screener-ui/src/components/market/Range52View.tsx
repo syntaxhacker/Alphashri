@@ -14,6 +14,7 @@ import {
   applyRange52Filters,
   buildRange52QuadrantOption,
   freshnessLabel,
+  hasTouchData,
   mergeRange52Rows,
   selectRange52Points,
   sortRangeRows,
@@ -75,13 +76,16 @@ export const Range52View = (props: VisRenderProps) => {
 
   const merged = createMemo(() => mergeRange52Rows(props.rows ?? EMPTY, bulk()));
   /**
-   * Before a bulk response lands (or after one fails) every row reads touch n/a,
-   * so enforcing the default Has-touch filter would blank the view during that
-   * window. Once bulk answers, the selected filter is authoritative again.
+   * Before a bulk response lands, when it fails, or when it carries no touch
+   * rows for this snapshot, every row reads touch n/a. Enforcing the default
+   * Has-touch filter then blanks a view the snapshot can still populate, so
+   * fall back to Any until at least one row has dated touch data. Once touch
+   * data exists the selected filter is authoritative again.
    */
-  const effectiveTouch = createMemo<Range52TouchFilter>(() =>
-    touch() === "known" && bulk() === null ? "any" : touch(),
-  );
+  const effectiveTouch = createMemo<Range52TouchFilter>(() => {
+    if (touch() !== "known") return touch();
+    return merged().some((row) => hasTouchData(row, side())) ? "known" : "any";
+  });
   const filtered = createMemo(() =>
     applyRange52Filters(merged(), {
       distance: distance(),
