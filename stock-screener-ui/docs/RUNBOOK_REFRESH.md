@@ -39,10 +39,15 @@ Schedules (UTC → IST):
 
 | Job | Cron | IST | Purpose |
 |---|---|---|---|
-| LevelBooks | `30 13 * * 1-5` | 19:00 | After NSE close, daily candles available |
-| LevelBooks catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
+| LevelBooks | `0 11 * * 1-5` | 16:30 | Primary; EOD candles usually ready after the 16:15 cutoff |
+| LevelBooks catch-up | `30 13 * * 1-5` | 19:00 | Covers a delayed primary |
+| LevelBooks final catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
 | Agri morning | `30 2 * * *` | 08:00 | Collect yesterday's published data |
 | Agri evening | `30 14 * * *` | 20:00 | Catch late publication |
+
+LevelBooks compute compares the payload `as_of` with the requested session
+before upload. If today's daily candle is not final yet, the attempt skips
+without publishing and the later catch-ups retry.
 
 GitHub caveats: schedules run only on `main`, are UTC, can be delayed under
 load, and public-repo schedules disable after 60 days without repository
@@ -358,7 +363,7 @@ anonymous public access when no token is present.
 The watcher dedupes by asset fingerprint against the last applied record in
 `reports/refresh_runs.json`, not by date alone. It checks the agri, legacy 52W
 and LevelBook pointers, so an agri- or LevelBook-only update triggers a sync
-too. A same-date 21:00
+too. A same-date catch-up
 re-upload is applied because its fingerprint changes when the asset content
 changes; an unchanged re-poll is a no-op. A new fingerprint calls
 `run_sync(mode="latest", allow_empty=True)`, which applies the newest agri and
