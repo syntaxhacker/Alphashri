@@ -9,7 +9,7 @@ import time
 from typing import Any, Callable, Optional, Tuple
 
 import requests
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from db.models.stock_logo import StockLogo
 from db.models.stock_symbol_logo import StockSymbolLogo
@@ -68,27 +68,6 @@ def clear_symbol_logo_cache() -> None:
     with _symbol_logo_lock:
         _symbol_logo_cache.clear()
         _symbol_logo_order.clear()
-
-
-_pending_logoids: set[str] = set()
-_pending_guard = threading.Lock()
-
-
-def _mark_pending(logoid: str) -> None:
-    with _pending_guard:
-        _pending_logoids.add(logoid)
-
-
-def _unmark_pending(logoid: str) -> None:
-    with _pending_guard:
-        _pending_logoids.discard(logoid)
-
-
-def is_pending(logoid: Any) -> bool:
-    if not isinstance(logoid, str):
-        return False
-    with _pending_guard:
-        return logoid in _pending_logoids
 
 
 def is_valid_logoid(logoid: Any) -> bool:
@@ -153,8 +132,6 @@ def clear_logo_cache() -> None:
     with _cache_lock:
         _logo_cache.clear()
         _cache_order.clear()
-    with _pending_guard:
-        _pending_logoids.clear()
     clear_symbol_logo_cache()
 
 
@@ -285,100 +262,53 @@ def get_or_fetch_logo(
             put_cached(logoid, content_type, row.bytes)
             return result
 
-        # Failed rows never hit the network again.
-        if row is not None and getattr(row, "status", None) == "failed":
-            placeholder = row.bytes if row.bytes else placeholder_svg(logoid).encode("utf-8")
-            put_cached(logoid, "image/svg+xml", placeholder)
-            return "image/svg+xml", placeholder
-
-        # Pending rows: a fetch is already in flight; return placeholder now.
-        if row is not None and getattr(row, "status", None) == "pending":
-            placeholder = row.bytes if row.bytes else placeholder_svg(logoid).encode("utf-8")
-            put_cached(logoid, "image/svg+xml", placeholder)
-            _mark_pending(logoid)
-            return "image/svg+xml", placeholder
-
         fetch = fetcher if fetcher is not None else fetch_remote_logo
-
-        # Cold miss: store a placeholder immediately and fetch in the background
-        # so the request thread (and the API threadpool) is not blocked on the
-        # remote fetch.
-        placeholder = placeholder_svg(logoid).encode("utf-8")
         try:
+            fetched = fetch(logoid)
+        except Exception:
+            fetched = None
+        if fetched:
+            content_type, data = fetched
+            if not isinstance(content_type, str) or not content_type.lower().startswith("image/"):
+                content_type = "image/svg+xml"
+                # Non-image response: do not cache or store.
+                return None
             upsert_logo(
                 db,
                 logoid,
                 symbol=symbol,
-                content_type="image/svg+xml",
-                data=placeholder,
+                content_type=content_type,
+                data=data,
                 source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
-                status="pending",
+                status="stored",
             )
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                return None
+            put_cached(logoid, content_type, data)
+            return content_type, data
+
+        # Failed/unknown (404 or None): cache a placeholder so we never retry.
+        placeholder = placeholder_svg(logoid).encode("utf-8")
+        upsert_logo(
+            db,
+            logoid,
+            symbol=symbol,
+            content_type="image/svg+xml",
+            data=placeholder,
+            source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
+            status="failed",
+        )
+        try:
             db.commit()
         except Exception:
             db.rollback()
+            # Still return placeholder in-memory even if DB write failed.
+            put_cached(logoid, "image/svg+xml", placeholder)
+            return "image/svg+xml", placeholder
         put_cached(logoid, "image/svg+xml", placeholder)
-        _mark_pending(logoid)
-
-        engine = db.get_bind()
-        session_factory = sessionmaker(bind=engine)
-
-        def _worker():
-            session = session_factory()
-            try:
-                try:
-                    fetched = fetch(logoid)
-                except Exception:
-                    fetched = None
-                if fetched:
-                    content_type, data = fetched
-                    if not isinstance(content_type, str) or not content_type.lower().startswith("image/"):
-                        fetched = None
-                    else:
-                        try:
-                            upsert_logo(
-                                session,
-                                logoid,
-                                symbol=symbol,
-                                content_type=content_type,
-                                data=data,
-                                source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
-                                status="stored",
-                            )
-                            session.commit()
-                        except Exception:
-                            session.rollback()
-                            fetched = None
-                        if fetched:
-                            put_cached(logoid, content_type, data)
-                            _unmark_pending(logoid)
-                            return
-                # Failed/unknown: cache a placeholder so we never retry.
-                failed_placeholder = placeholder_svg(logoid).encode("utf-8")
-                try:
-                    upsert_logo(
-                        session,
-                        logoid,
-                        symbol=symbol,
-                        content_type="image/svg+xml",
-                        data=failed_placeholder,
-                        source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
-                        status="failed",
-                    )
-                    session.commit()
-                except Exception:
-                    session.rollback()
-                put_cached(logoid, "image/svg+xml", failed_placeholder)
-            except Exception:
-                try:
-                    session.rollback()
-                except Exception:
-                    pass
-            finally:
-                _unmark_pending(logoid)
-                session.close()
-
-        threading.Thread(target=_worker, daemon=True, name="logo-fetch-" + str(logoid)).start()
         return "image/svg+xml", placeholder
 
 

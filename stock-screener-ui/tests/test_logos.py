@@ -1,8 +1,6 @@
 """Tests for stored logo endpoint + helpers."""
 
 from unittest.mock import patch
-import threading
-import time
 
 import pytest
 from fastapi import FastAPI
@@ -67,16 +65,12 @@ def test_invalid_slug_404(api_env):
     assert is_valid_logoid("bad slug") is False
 
 
-def test_miss_returns_placeholder_then_real_after_background(api_env, monkeypatch):
+def test_miss_then_cache_no_refetch(api_env, monkeypatch):
     client = api_env["client"]
     calls = {"n": 0}
-    started = threading.Event()
-    release = threading.Event()
 
     def fake(logoid):
         calls["n"] += 1
-        started.set()
-        release.wait(timeout=5)
         return ("image/svg+xml", b"<svg>real</svg>")
 
     monkeypatch.setattr("api.logo_store.fetch_remote_logo", fake)
@@ -84,20 +78,12 @@ def test_miss_returns_placeholder_then_real_after_background(api_env, monkeypatc
 
     r1 = client.get("/api/logos/abc-corp.svg")
     assert r1.status_code == 200
-    assert r1.content == placeholder_svg("abc-corp").encode("utf-8")
-    assert r1.headers["cache-control"] == "no-cache"
-    assert started.wait(timeout=2)
+    assert r1.content == b"<svg>real</svg>"
+    assert r1.headers["cache-control"] == "public, max-age=2592000, immutable"
 
-    release.set()
-    # Wait for the background fetch to land.
-    for _ in range(100):
-        r2 = client.get("/api/logos/abc-corp.svg")
-        if r2.content == b"<svg>real</svg>":
-            break
-        time.sleep(0.05)
+    r2 = client.get("/api/logos/abc-corp.svg")
     assert r2.status_code == 200
     assert r2.content == b"<svg>real</svg>"
-    assert r2.headers["cache-control"] == "public, max-age=2592000, immutable"
     assert calls["n"] == 1
 
 
