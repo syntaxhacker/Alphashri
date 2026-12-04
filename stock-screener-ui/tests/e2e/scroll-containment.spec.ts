@@ -42,7 +42,7 @@ const ROUTES: RouteCase[] = [
   { name: "strategy runner", path: "/strategy-runner" },
   { name: "strategies", path: "/strategies", ready: '[data-testid="strategies-view"]' },
   { name: "bots", path: "/bots", ready: '[data-testid="bots-view"]' },
-  { name: "options", path: "/options", ready: '[data-testid="options-view"]' },
+  { name: "options", path: "/options?legacy=1", ready: '[data-testid="options-view"]' },
   {
     name: "report index",
     path: "/report/index",
