@@ -108,12 +108,18 @@ describe("PatternListView", () => {
     expect(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).toBeInTheDocument();
   });
 
-  test("exposes a narrow horizontal scroll region with a cue and sticky symbol column", () => {
+  test("exposes a vertical and horizontal scroll region with a cue and sticky symbol column", () => {
     render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
     const region = screen.getByTestId("patterns-list-scroll-region");
     expect(region).toHaveAttribute("role", "region");
-    expect(region).toHaveAttribute("aria-label", "Pattern list, scroll sideways for more columns");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveAttribute(
+      "aria-label",
+      "Pattern list, scroll vertically for more rows and sideways for more columns",
+    );
+    expect(region).toHaveAttribute("data-scroll", "vertical");
     expect(region.className).toContain("overflow-x-auto");
+    expect(region.className).toContain("overflow-y-auto");
     expect(region.className).toContain("[&_td:first-of-type]:sticky");
     expect(region).toContainElement(screen.getByTestId("patterns-list"));
     const cue = screen.getByTestId("patterns-list-scroll-cue");

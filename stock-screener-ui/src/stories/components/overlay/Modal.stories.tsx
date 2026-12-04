@@ -16,7 +16,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Modal mounts a fixed, focusable dialog only while `opened` is true. With an `onClose` handler a titled dialog shows a × and closes on Escape or a backdrop click; `closeOnEscape={false}` / `closeOnClickOutside={false}` opt out for destructive flows. Focus moves to the dialog on open and returns to the previously active element on close. There is no focus trap, so Tab can leave the dialog. `centered` is accepted for Mantine compatibility but is forwarded to the root element — the panel is always centred by its flex container.",
+          "Modal mounts a fixed, focusable dialog only while `opened` is true. With an `onClose` handler a titled dialog shows a × and closes on Escape or a backdrop click; `closeOnEscape={false}` / `closeOnClickOutside={false}` opt out for destructive flows. Focus moves to the dialog on open, Tab stays inside it, and focus returns to the opener on close. `centered` is accepted for Mantine compatibility but is forwarded to the root element — the panel is always centred by its flex container.",
       },
     },
   },
@@ -58,7 +58,7 @@ function DialogContent() {
       <SampleRow label="Order type" value="market · paper" />
       <SampleRow label="Risk" value="1.0% of capital" tone="var(--color-fin-primary)" />
       <Text size="xs" c="dimmed">
-        Try Escape, a backdrop click and the × button. Focus returns to the opener on close.
+        Dismiss with Escape, a click outside or the × button. Focus returns to the button that opened it.
       </Text>
     </Stack>
   );
@@ -75,7 +75,6 @@ function DialogShell(props: { title: string; children: JSX.Element; footer?: JSX
         width: "100%",
         "max-width": "440px",
         "box-sizing": "border-box",
-        overflow: "hidden",
       }}
     >
       <Group
@@ -87,7 +86,10 @@ function DialogShell(props: { title: string; children: JSX.Element; footer?: JSX
         <Text size="sm" fw={600}>{props.title}</Text>
         <Text size="xs" c="dimmed" className="font-mono" aria-label="close">×</Text>
       </Group>
-      <Stack gap="sm" style={{ padding: "12px" }}>{props.children}</Stack>
+      <Stack gap="sm" style={{ padding: "12px" }}>
+        <Text size="xs" c="dimmed">Frozen panel preview — its × is not a live control.</Text>
+        {props.children}
+      </Stack>
       {props.footer ? (
         <Group
           gap="sm"
@@ -104,24 +106,45 @@ function DialogShell(props: { title: string; children: JSX.Element; footer?: JSX
 
 export const OpenDialog: Story = {
   render: () =>
-    solidStory(() => (
-      <Modal
-        opened
-        onClose={() => undefined}
-        title="Confirm paper order"
-        size="sm"
-        padding="md"
-        overlayProps={{ color: alpha(palette.BG, 0.78) }}
-      >
-        <Stack gap="sm">
-          <DialogContent />
-          <Group gap="xs" justify="flex-end">
-            <Button size="xs" variant="outline">Cancel</Button>
-            <Button size="xs">Confirm order</Button>
-          </Group>
-        </Stack>
-      </Modal>
-    )),
+    solidStory(() => {
+      const [opened, setOpened] = createSignal(true);
+      const [outcome, setOutcome] = createSignal("No decision yet");
+      const decide = (result: string) => {
+        setOutcome(result);
+        setOpened(false);
+      };
+      return (
+        <Page>
+          <Specimen
+            title="Confirm paper order"
+            note="The dialog opens on load. Cancel or confirm records a decision; Escape and a click outside dismiss it without placing an order."
+          >
+            <Stack gap="sm">
+              <Group gap="sm" align="center" wrap="wrap">
+                <Button size="xs" onClick={() => setOpened(true)}>Reopen confirmation</Button>
+                <Readout>Decision: {outcome()}</Readout>
+              </Group>
+            </Stack>
+          </Specimen>
+          <Modal
+            opened={opened()}
+            onClose={() => decide("Dialog dismissed — no order placed")}
+            title="Confirm paper order"
+            size="sm"
+            padding="md"
+            overlayProps={{ color: alpha(palette.BG, 0.78) }}
+          >
+            <Stack gap="sm">
+              <DialogContent />
+              <Group gap="xs" justify="flex-end">
+                <Button size="xs" variant="outline" onClick={() => decide("Order cancelled")}>Cancel</Button>
+                <Button size="xs" onClick={() => decide("Order confirmed")}>Confirm order</Button>
+              </Group>
+            </Stack>
+          </Modal>
+        </Page>
+      );
+    }),
 };
 
 export const Sizes: Story = {
@@ -131,7 +154,7 @@ export const Sizes: Story = {
       const [active, setActive] = createSignal<(typeof sizes)[number] | null>(null);
       return (
         <Page>
-          <Specimen title="Sizes" note="size maps to the panel max-width; the dialog itself is centred by flex.">
+          <Specimen title="Sizes" note="Pick a width preset, then open the live dialog to see it at that size.">
             <Stack gap="sm">
               <Group gap="xs" wrap="wrap">
                 {sizes.map((s) => (
@@ -168,8 +191,7 @@ export const CenteredAndFullScreen: Story = {
         <Page>
           <Specimen
             title="Centred / fullscreen"
-            code="centered · fullScreen={false}"
-            note="centered is passed through, but this primitive centres every dialog with flex. fullScreen pins the panel to the viewport edges."
+            note="Dialogs are always centred on the canvas. Full screen pins the panel to the viewport edges."
           >
             <Stack gap="sm">
               <Group gap="sm" wrap="wrap">
@@ -221,7 +243,7 @@ export const CloseBehavior: Story = {
                 <Text size="sm">
                   {guarded()
                     ? "Escape and backdrop are disabled for this irreversible action."
-                    : "Escape and a backdrop click both call onClose."}
+                    : "Escape and a click outside both dismiss this dialog."}
                 </Text>
               </DialogShell>
             </Stack>
@@ -239,7 +261,7 @@ export const CloseBehavior: Story = {
               <Text size="sm">
                 {guarded()
                   ? "Escape and backdrop are disabled for this irreversible action."
-                  : "Escape and a backdrop click both call onClose."}
+                  : "Escape and a click outside both dismiss this dialog."}
               </Text>
               <Button size="xs" onClick={() => setOpened(false)}>Close via button</Button>
             </Stack>
@@ -259,7 +281,7 @@ export const EscapeOwnedByPopup: Story = {
           <SpecimenGrid>
             <Specimen
               title="Open combobox in a dialog"
-              note="The dialog ignores Escape while a combobox with aria-expanded=true is present: the popup owns the key first."
+              note="While the symbol picker is expanded, Escape closes the picker first and leaves the dialog open."
             >
               <Stack gap="sm">
                 <Button size="xs" onClick={() => setOpened(true)}>Open dialog with a nested popup</Button>
@@ -289,7 +311,7 @@ export const EscapeOwnedByPopup: Story = {
           >
             <Stack gap="sm">
               <Button size="xs" variant="outline" onClick={() => setPopupOpen((v) => !v)}>
-                combobox: {popupOpen() ? "expanded" : "collapsed"}
+                Symbol picker: {popupOpen() ? "expanded" : "collapsed"}
               </Button>
               <Box
                 role="combobox"

@@ -1,5 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { buildSmileSeries } from "./IVSkewChart";
+import {
+  CHART_CROSSHAIR,
+  MONO,
+  TOOLTIP_BG,
+  TOOLTIP_BORDER,
+  TOOLTIP_LIGHT_BG,
+  TOOLTIP_TEXT,
+} from "@/ui/palette";
+import { typeSize } from "@/ui/typography";
+import {
+  IV_SKEW_GRID_BOTTOM_NARROW,
+  IV_SKEW_GRID_BOTTOM_WIDE,
+  buildIvSkewOption,
+  buildSmileSeries,
+} from "./IVSkewChart";
 
 function row(strike: number, ceIv: number | null, peIv: number | null) {
   return {
@@ -55,5 +69,77 @@ describe("buildSmileSeries", () => {
     expect(series.strikes).toEqual([26000]);
     expect(series.ce).toEqual([18]);
     expect(series.pe).toEqual([null]);
+  });
+});
+
+describe("IV skew legend band", () => {
+  const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
+
+  type Band = {
+    legend: { bottom: number };
+    grid: { bottom: number };
+    xAxis: { axisLabel: { fontSize: number } };
+  };
+
+  test("the named insets pin the evidence-captured geometry", () => {
+    expect(IV_SKEW_GRID_BOTTOM_NARROW).toBe(48);
+    expect(IV_SKEW_GRID_BOTTOM_WIDE).toBe(40);
+  });
+
+  for (const [label, narrow, pixels] of [
+    ["narrow", true, 48],
+    ["wide", false, 40],
+  ] as const) {
+    test(`${label} keeps a legend band that strike ticks cannot overprint`, () => {
+      const option = buildIvSkewOption(smile, true, narrow) as Band;
+
+      expect(option.legend.bottom).toBe(0);
+      // 25px put the micro-size strikes on the same rows as the legend text at
+      // 390px; the band must clear the tick height plus a real gap at both widths.
+      // micro = 12px, so 40/48 leave 28/36px — the geometry the evidence used.
+      expect(option.grid.bottom).toBe(pixels);
+      expect(option.grid.bottom - option.xAxis.axisLabel.fontSize).toBeGreaterThanOrEqual(28);
+    });
+  }
+});
+
+describe("IV skew tooltip", () => {
+  const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
+
+  test("uses the shared always-dark tooltip in both theme branches", () => {
+    for (const isDark of [false, true]) {
+      const tooltip = (buildIvSkewOption(smile, isDark, false) as { tooltip: Record<string, any> })
+        .tooltip;
+
+      expect(tooltip.trigger).toBe("axis");
+      expect(tooltip.backgroundColor).toBe(TOOLTIP_BG);
+      expect(tooltip.borderColor).toBe(TOOLTIP_BORDER);
+      expect(tooltip.borderWidth).toBe(1);
+      expect(tooltip.confine).toBe(true);
+      expect(tooltip.textStyle).toEqual({
+        color: TOOLTIP_TEXT,
+        fontFamily: MONO,
+        fontSize: typeSize("micro"),
+      });
+      expect(tooltip.axisPointer.lineStyle.color).toBe(CHART_CROSSHAIR);
+      expect(JSON.stringify(tooltip).toLowerCase()).not.toContain(
+        TOOLTIP_LIGHT_BG.toLowerCase(),
+      );
+    }
+  });
+
+  test("keeps the two-series hover payload in the shared formatter", () => {
+    const tooltip = (buildIvSkewOption(smile, false, false) as { tooltip: Record<string, any> })
+      .tooltip;
+
+    expect(
+      tooltip.formatter([
+        { seriesName: "Call OTM IV", value: 18.24, axisValue: 24000 },
+        { seriesName: "Put OTM IV", value: null, axisValue: 24000 },
+      ]),
+    ).toBe("Strike: 24000<br/>Call OTM IV: 18.2%");
+    expect(tooltip.formatter({ seriesName: "Put OTM IV", value: 16, name: 23900 })).toBe(
+      "Strike: 23900<br/>Put OTM IV: 16.0%",
+    );
   });
 });

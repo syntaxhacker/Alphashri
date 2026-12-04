@@ -12,10 +12,11 @@ Output:
   experiments/data/nifty_spot_daily.csv   — Daily OHLC (always saved)
   experiments/data/nifty_spot_1min.csv     — 1-min OHLC (only if Upstox token available)
 """
-import sys, os, json, csv, requests, urllib.parse
+import sys, os, csv, requests, urllib.parse
 from datetime import datetime, timedelta
 
 SCRIPT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, SCRIPT_DIR)
 DATA_DIR = os.path.join(SCRIPT_DIR, 'experiments', 'data')
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -34,27 +35,14 @@ if nifty is not None and not nifty.empty:
 else:
     print("❌ yfinance daily failed", file=sys.stderr)
 
-# Try to fetch 1-min from Upstox (requires valid access token)
+# Try to fetch 1-min from Upstox (requires the single analytics token)
 NIFTY_KEY = 'NSE_INDEX|Nifty 50'
 
-# Try loading token from config or file
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..'))
 try:
-    import config
-    token = config.UPSTOX_ACCESS_TOKEN if hasattr(config, 'UPSTOX_ACCESS_TOKEN') else None
+    from api.upstox_token import get_upstox_token
+    token = get_upstox_token()
 except Exception:
     token = None
-
-if not token:
-    for p in [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.upstox_token.json'),
-              os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '..', '.upstox_token.json')]:
-        if os.path.exists(p):
-            with open(p) as f:
-                token = json.load(f).get('access_token')
-            break
-
-if not token:
-    token = os.environ.get('UPSTOX_ACCESS_TOKEN')
 
 if token:
     print("Fetching Nifty 50 1-min from Upstox...", file=sys.stderr)
@@ -94,8 +82,7 @@ if token:
     else:
         print("❌ No 1-min data fetched", file=sys.stderr)
 else:
-    print("⚠️  No Upstox token — 1-min data skipped.", file=sys.stderr)
-    print("   To get 1-min data, connect your Upstox broker in Settings > Brokers", file=sys.stderr)
-    print("   Or set UPSTOX_ACCESS_TOKEN env var / .upstox_token.json file", file=sys.stderr)
+    print("⚠️  No Upstox analytics token — 1-min data skipped.", file=sys.stderr)
+    print("   Set UPSTOX_ANALYTICS_TOKEN in the environment.", file=sys.stderr)
 
 print("\nDone.", file=sys.stderr)

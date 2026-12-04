@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box } from "@/ui";
-import { Badge, Button, ScrollArea, Select, Text, ToolbarRow } from "@/ui";
+import { Badge, Button, ScrollArea, Select, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { FIELD_W, ROW_BUTTON_SX } from "./widths";
 import { SetupCard } from "./SetupCard";
 import {
@@ -32,7 +32,10 @@ interface StrategyRowProps {
   onPaperFill: (setup: PaperSetup, info: { conviction: Conviction; plan: string }) => void;
 }
 
+const NARROW_QUERY = "(max-width: 640px)";
+
 export function StrategyRow(props: StrategyRowProps) {
+  const narrow = useMediaQuery(NARROW_QUERY);
   const templates: StrategyTemplate[] = props.side === "BUY" ? BUY_STRATEGIES : SELL_STRATEGIES;
   const [templateId, setTemplateId] = createSignal(templates[0]?.id ?? "");
 
@@ -54,16 +57,22 @@ export function StrategyRow(props: StrategyRowProps) {
 
   return (
     <Box data-testid={`strategy-row-${props.side}`} w="100%">
-      <ToolbarRow gap={8} justify="space-between" data-testid={`strategy-row-header-${props.side}`}>
-        <ToolbarRow gap={8}>
-          <Text size="sm" fw={700}>
+      <ToolbarRow
+        gap={8}
+        justify="space-between"
+        wrap
+        style={{ "flex-wrap": "wrap", "row-gap": "8px" }}
+        data-testid={`strategy-row-header-${props.side}`}
+      >
+        <ToolbarRow gap={8} wrap style={{ "flex-wrap": "wrap", "min-width": 0 }}>
+          <Text size="sm" fw={700} className="min-w-0 break-words">
             {props.glow ? "● " : "○ "}{props.title}
           </Text>
           <Text size="xs" c="dimmed">{props.hint}</Text>
         </ToolbarRow>
-        <ToolbarRow gap={8}>
+        <ToolbarRow gap={8} wrap style={{ "flex-wrap": "wrap", "min-width": 0 }}>
           <Select
-            w={FIELD_W.underlying}
+            w={narrow() ? "100%" : FIELD_W.underlying}
             size="sm"
             value={props.underlying}
             onChange={(v) => props.onUnderlyingChange(String(v) as "NIFTY" | "BANKNIFTY")}
@@ -71,7 +80,7 @@ export function StrategyRow(props: StrategyRowProps) {
             data-testid={`strategy-row-underlying-${props.side}`}
           />
           <Select
-            w={FIELD_W.template}
+            w={narrow() ? "100%" : FIELD_W.template}
             size="sm"
             value={templateId()}
             onChange={(v) => setTemplateId(String(v))}

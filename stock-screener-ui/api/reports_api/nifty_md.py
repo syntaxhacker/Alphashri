@@ -47,6 +47,8 @@ import time
 from datetime import datetime
 from typing import Any, Optional
 
+from fastapi import HTTPException
+
 logger = logging.getLogger(__name__)
 
 #: Freshness bar for :func:`is_live` (seconds since the last tick).
@@ -491,11 +493,12 @@ def _run_ws_session(ltpc_keys: list, greeks_keys: list,
         import upstox_client
         from upstox_client import MarketDataStreamerV3
 
-        from api.paper.live_stream import _get_upstox_token
+        from api.upstox_token import get_upstox_token
 
-        token = _get_upstox_token()
-        if not token:
-            logger.warning("nifty md: no Upstox token; session skipped")
+        try:
+            token = get_upstox_token()
+        except HTTPException as exc:
+            logger.warning("nifty md: token unavailable (%s); session skipped", exc.status_code)
             if not stop.is_set():
                 err.set()
             return

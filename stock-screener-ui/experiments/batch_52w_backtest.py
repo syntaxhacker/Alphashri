@@ -19,6 +19,7 @@ PROJ_DIR = os.path.dirname(SCRIPT_DIR)
 sys.path.insert(0, SCRIPT_DIR); sys.path.insert(0, PROJ_DIR)
 sys.path.insert(0, os.path.join(PROJ_DIR, 'upstox_trader'))
 
+from api.upstox_token import get_upstox_token
 from experiments.ema_benchmark import calc_costs
 
 CAPITAL = 100000
@@ -284,21 +285,9 @@ def main():
     with open(os.path.join(outdir, 'config.json'), 'w') as f:
         json.dump(config, f, indent=2, default=str)
 
-    # Get token from SQLite directly
-    import sqlite3
-    db_path = os.path.join(SCRIPT_DIR, 'db', 'alphashri.db')
-    conn = sqlite3.connect(db_path)
-    row = conn.execute("SELECT access_token FROM broker_connections WHERE broker_name='upstox' LIMIT 1").fetchone()
-    conn.close()
-    if not row: print("❌ No Upstox token in DB"); sys.exit(1)
-    token = row[0]
-    print(f"🔑 Token OK ({len(token)} chars)", file=sys.stderr)
-    # Save token globally for threads
+    # Single analytics token, resolved once for the worker threads.
     global _TOKEN
-    _TOKEN = token
-    token_path = os.path.join(PROJ_DIR, '.upstox_token.json')
-    with open(token_path, 'w') as f:
-        json.dump({'access_token': token}, f)
+    _TOKEN = get_upstox_token()
 
     # Run backtest
     all_trades = {s: [] for s in STRATEGIES}

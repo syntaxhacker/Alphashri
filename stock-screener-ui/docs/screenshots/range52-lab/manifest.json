@@ -1,0 +1,53 @@
+{
+  "feature": "range52-lab",
+  "route": "/screener?view=vis&vis=range52",
+  "head": "e8bba2f1",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "range52-both-ends-1600x1000.png": "38c93dabb55776f0b81c712e127073a834fb79903618809c0700bcb681400d70",
+    "range52-both-ends-390x844.png": "27d84da26c465800e3e0ccf5a67c5da8ca37264a3f49f42502b4bd637c1b19c4",
+    "range52-quadrant-high-1600x1000.png": "b910f2aa2ce05c4bcaf602b9e88e89545fe35a239d015a6032423551d1bd3045",
+    "range52-quadrant-high-390x844.png": "b540acfb2ebcfdbe7a043c469525e43d060d946d63502f9076a28ca36ba27b32",
+    "range52-range-high-1600x1000.png": "4a8dc9551a4f95f72bc20f87d5350ea1ef37427e10e061b70d1f614d8b9d9118",
+    "range52-range-high-390x844.png": "e7e79d125acd6ee480fac0576f629c0ba3a5fb0c04158470a3896b60aa43714a",
+    "range52-range-low-1600x1000.png": "cec2e37e3dbb376ae0718c727729bb5d8ff0cf761d06687262c9a321330bbcde",
+    "range52-range-low-390x844.png": "5c080d357ca095f8d2ee45e6dfb3d8fbe5dce18f44f90f5071aba4a370c64ffd"
+  },
+  "states": [
+    {
+      "id": "range52-range-high",
+      "covers": "Range Lab Range/High with latest-touch chip and Latest high/low filter row",
+      "files": {
+        "1600": "range52-range-high-1600x1000.png",
+        "390": "range52-range-high-390x844.png"
+      }
+    },
+    {
+      "id": "range52-range-low",
+      "covers": "Range Lab Range/Low capsule with latest-touch chip",
+      "files": {
+        "1600": "range52-range-low-1600x1000.png",
+        "390": "range52-range-low-390x844.png"
+      }
+    },
+    {
+      "id": "range52-both-ends",
+      "covers": "Range Lab Both-ends touch filter with latest-touch chip",
+      "files": {
+        "1600": "range52-both-ends-1600x1000.png",
+        "390": "range52-both-ends-390x844.png"
+      }
+    },
+    {
+      "id": "range52-quadrant-high",
+      "covers": "Range Lab Quadrant/High with top-40 logo cap note",
+      "files": {
+        "1600": "range52-quadrant-high-1600x1000.png",
+        "390": "range52-quadrant-high-390x844.png"
+      }
+    }
+  ]
+}

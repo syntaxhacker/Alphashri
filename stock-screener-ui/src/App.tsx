@@ -21,7 +21,7 @@ const PaperTradingView = lazy(() => import("./pages/paper").then(m => ({ default
 const ReplayPage = lazy(() => import("./pages/replay").then(m => ({ default: m.ReplayPage })));
 const StrategyRunnerPage = lazy(() => import("./pages/strategy-runner").then(m => ({ default: m.StrategyRunnerPage })));
 const BotsPage = lazy(() => import("./pages/bots").then(m => ({ default: m.BotsPage })));
-const OptionsContainer = lazy(() => import("./pages/options/OptionsContainer").then(m => ({ default: m.OptionsContainer })));
+const OptionsWorkspacePage = lazy(() => import("./pages/options/OptionsWorkspacePage"));
 const OptionsAnalyticsPage = lazy(() => import("./pages/options/OptionsAnalyticsPage"));
 const OptionsReplayPage = lazy(() => import("./pages/options-replay/OptionsReplayPage").then(m => ({ default: m.OptionsReplayPage })));
 const NiftyReportPage = lazy(() => import("./pages/report/NiftyReportShell").then(m => ({ default: m.NiftyReportShell })));
@@ -31,6 +31,7 @@ const NewsPage = lazy(() => import("./pages/NewsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const AgriContainer = lazy(() => import("./pages/agri/AgriContainer").then(m => ({ default: m.AgriContainer })));
 const PatternsContainer = lazy(() => import("./pages/patterns/PatternsContainer").then(m => ({ default: m.PatternsContainer })));
+const OrderFlowPage = lazy(() => import("./pages/orderflow/OrderFlowPage").then(m => ({ default: m.OrderFlowPage })));
 const ProfitabilityPage = lazy(() => import("./pages/report/Profitability").then(m => ({ default: m.ProfitabilityPage })));
 const SmcPoc = lazy(() => import("./pages/poc/SmcPoc"));
 const KitPoc = lazy(() => import("./pages/poc/KitPoc").then((m) => ({ default: m.KitPoc })));
@@ -149,7 +150,7 @@ function AppContent() {
           <Route path="/options/analytics/:symbol" component={OptionsAnalyticsPage} />
           <Route path="/options/replay/:positionId" component={OptionsReplayPage} />
           <Route path="/options/replay" component={OptionsReplayPage} />
-          <Route path="/options" component={OptionsContainer} />
+          <Route path="/options" component={OptionsWorkspacePage} />
           <Route path="/report/nifty" component={() => <Navigate href="/report/index" />} />
           <Route path="/report/index" component={NiftyReportPage} />
           <Route path="/settings" component={SettingsPage} />
@@ -157,6 +158,7 @@ function AppContent() {
           <Route path="/admin" component={AdminPage} />
           <Route path="/agri" component={AgriContainer} />
           <Route path="/patterns" component={PatternsContainer} />
+          <Route path="/orderflow" component={OrderFlowPage} />
           <Route path="/report" component={() => <Navigate href="/screener" />} />
           <Route path="/report/profit" component={ProfitabilityWithDock} />
           <Route path="/poc/kit" component={KitPoc} />

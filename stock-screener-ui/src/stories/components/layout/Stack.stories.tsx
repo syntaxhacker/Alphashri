@@ -134,14 +134,21 @@ export const DividedStack: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Section title="Divided content" caption="A vertical Stack is the natural place for a labelled horizontal Divider between sections.">
-          <Stack gap="sm" p="md" bg={C.surface} style={{ border: `1px solid ${C.border}`, "border-radius": "6px" }}>
-            <Text size="sm" fw={700} fs={MONO}>Session summary</Text>
-            <Text size="xs" c={C.muted} fs={MONO}>NIFTY · 15m · 24,810.40</Text>
+        <Section title="Divided content" caption="A vertical Stack separates related rows with one hairline Divider and surface steps — no nested bordered panels.">
+          <Stack gap="xs">
+            <Box p="sm" bg={C.surface}>
+              <Text size="sm" fw={700} fs={MONO}>Session summary</Text>
+              <Text size="xs" c={C.muted} fs={MONO}>NIFTY · 15m · 24,810.40</Text>
+            </Box>
             <Divider label="positions" labelPosition="center" />
-            <Tile label="RELIANCE" sub="15m · ascending triangle" h={48} tone={C.primary} />
-            <Divider />
-            <Tile label="HDFCBANK" sub="1h · flag retest" h={48} tone={C.info} />
+            <Box p="sm" bg={C.alt}>
+              <Text size="sm" fw={600} fs={MONO}>RELIANCE</Text>
+              <Text size="xs" c={C.muted} fs={MONO}>15m · ascending triangle</Text>
+            </Box>
+            <Box p="sm" bg={C.surface}>
+              <Text size="sm" fw={600} fs={MONO}>HDFCBANK</Text>
+              <Text size="xs" c={C.muted} fs={MONO}>1h · flag retest</Text>
+            </Box>
           </Stack>
         </Section>
       </Page>

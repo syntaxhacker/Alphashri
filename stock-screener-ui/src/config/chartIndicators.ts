@@ -7,7 +7,7 @@
  * instead of silently drawing nothing.
  */
 
-import { NEGATIVE, POSITIVE } from "@/ui/palette";
+import { INFO, NEGATIVE, POSITIVE, WARNING } from "@/ui/palette";
 import type { ChartIndicators } from "@/types/chartPatterns";
 import {
   CROSSES_LEGEND_NAME,
@@ -16,9 +16,18 @@ import {
   SR_ZONE_LEGEND_NAMES,
 } from "@/components/patterns/patternIndicatorData";
 
-export type ChartIndicatorId = "sma20" | "sma50" | "sma200" | "vwap" | "bb" | "crosses" | "srZones";
+export type ChartIndicatorId =
+  | "sma20"
+  | "sma50"
+  | "sma200"
+  | "vwap"
+  | "bb"
+  | "crosses"
+  | "srZones"
+  | "pdh"
+  | "pdl";
 
-export type ChartIndicatorGroup = "MAs" | "Studies" | "Signals" | "Zones";
+export type ChartIndicatorGroup = "MAs" | "Studies" | "Signals" | "Zones" | "Levels";
 export type ChartIndicatorDash = "solid" | "dashed" | "dotted";
 
 export type ChartIndicatorPrefs = Record<ChartIndicatorId, boolean>;
@@ -57,10 +66,10 @@ export interface ChartIndicatorSpec {
   description?: string;
 }
 
-const GROUP_ORDER: readonly ChartIndicatorGroup[] = ["MAs", "Studies", "Signals", "Zones"];
+const GROUP_ORDER: readonly ChartIndicatorGroup[] = ["MAs", "Studies", "Signals", "Zones", "Levels"];
 
 /**
- * The seven canonical indicators. Colors come from palette tokens only; the
+ * The nine canonical indicators. Colors come from palette tokens only; the
  * menu renders the same token as its line sample so the row and canvas agree.
  */
 export const CHART_INDICATOR_SPECS: readonly ChartIndicatorSpec[] = [
@@ -179,6 +188,34 @@ export const CHART_INDICATOR_SPECS: readonly ChartIndicatorSpec[] = [
     payloadKeys: [],
     description: "Historical reaction zones, not forecasts",
   },
+  {
+    id: "pdh",
+    label: "PDH",
+    chipLabel: "PDH",
+    tag: "PDH",
+    visibilityNames: ["PDH"],
+    group: "Levels",
+    color: WARNING,
+    dash: "dashed",
+    defaultEnabled: true,
+    availability: { kind: "always" },
+    tagPriority: 80,
+    payloadKeys: [],
+  },
+  {
+    id: "pdl",
+    label: "PDL",
+    chipLabel: "PDL",
+    tag: "PDL",
+    visibilityNames: ["PDL"],
+    group: "Levels",
+    color: INFO,
+    dash: "dashed",
+    defaultEnabled: true,
+    availability: { kind: "always" },
+    tagPriority: 90,
+    payloadKeys: [],
+  },
 ];
 
 export const CHART_INDICATOR_GROUPS: readonly ChartIndicatorGroup[] = GROUP_ORDER;
@@ -192,6 +229,8 @@ export const DEFAULT_CHART_INDICATOR_PREFS: ChartIndicatorPrefs = {
   bb: false,
   crosses: false,
   srZones: false,
+  pdh: true,
+  pdl: true,
 };
 
 const SPEC_BY_ID = new Map<ChartIndicatorId, ChartIndicatorSpec>(
@@ -319,6 +358,17 @@ export function chartIndicatorAvailability(
     return zoneDrawable
       ? { enabled: true, reason: null }
       : { enabled: false, reason: "No zones" };
+  }
+
+  if (id === "pdh" || id === "pdl") {
+    const hasCandles = (ctx.candleCount ?? 0) > 0;
+    // PDH/PDL are client-side levels computed from candles.
+    // presentIndicatorIds is server drawable series; it never includes pdh/pdl.
+    // Enable when candles exist; explicit present=true still works as override.
+    const levelDrawable = hasCandles || present === true;
+    return levelDrawable
+      ? { enabled: true, reason: null }
+      : { enabled: false, reason: "No candles" };
   }
 
   const drawable = present === true || (present !== false && hasIndicatorSeries(ctx.indicators, id));

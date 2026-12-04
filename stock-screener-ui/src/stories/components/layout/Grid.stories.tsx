@@ -135,7 +135,7 @@ export const GapAndNesting: Story = {
                 <GridCol span={6}><Tile label="gutter lg" h={40} tone={C.info} /></GridCol>
               </Grid>
             </Demo>
-            <Demo label="A nested 2-track Grid inside the outer span-8 cell.">
+            <Demo label="A nested 2-track Grid inside the outer span-8 cell, beside an outer span-4 cell.">
               <Grid cols={12} gap={8}>
                 <GridCol span={8}>
                   <Box p="xs" style={{ border: `1px solid ${C.primary}`, "border-radius": "4px", background: C.surface }}>
@@ -146,7 +146,7 @@ export const GapAndNesting: Story = {
                     </Grid>
                   </Box>
                 </GridCol>
-                <GridCol span={4}><Tile label="outer span 4" h={104} tone={C.info} /></GridCol>
+                <GridCol span={4}><Tile label="span 4" h={104} tone={C.info} /></GridCol>
               </Grid>
             </Demo>
           </Stack>

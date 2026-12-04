@@ -73,7 +73,8 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(trigger).toHaveTextContent("Indicators");
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // Default: sma20=true, pdh=true, pdl=true = 3 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
     expect(trigger).toHaveStyle({ height: "28px" });
     wide.unmount();
 
@@ -82,11 +83,11 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const compact = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(compact).not.toHaveTextContent("Indicators");
-    expect(compact).toHaveAttribute("aria-label", "Indicators (1 active)");
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(compact).toHaveAttribute("aria-label", "Indicators (3 active)");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
   });
 
-  test("compact trigger exposes visible 1 / 6 / 0 active states", () => {
+  test("compact trigger exposes visible 1 / 8 / 0 active states", () => {
     render(() => (
       <ChartIndicatorsMenu
         compact
@@ -98,15 +99,26 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const count = () => screen.getByTestId("patterns-chart-indicators-count");
 
-    expect(count()).toHaveTextContent("1");
+    // Default: sma20=true, pdh=true, pdl=true = 3 active (VWAP disabled on 1D)
+    expect(count()).toHaveTextContent("3");
 
     for (const id of ["sma50", "sma200", "vwap", "bb", "crosses", "srZones"] as const) {
       setChartIndicator(id, true);
     }
-    // VWAP is unavailable on 1D, so all-on tops out at six drawable rows.
-    expect(count()).toHaveTextContent("6");
+    // VWAP is unavailable on 1D, so all-on tops out at eight drawable rows (9 total - VWAP).
+    expect(count()).toHaveTextContent("8");
 
-    for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones"] as const) {
+    for (const id of [
+      "sma20",
+      "sma50",
+      "sma200",
+      "vwap",
+      "bb",
+      "crosses",
+      "srZones",
+      "pdh",
+      "pdl",
+    ] as const) {
       setChartIndicator(id, false);
     }
     expect(count()).toHaveTextContent("0");
@@ -121,6 +133,8 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ] as const) {
       setChartIndicator(id, true);
     }
@@ -131,6 +145,8 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ]);
     render(() => (
       <ChartIndicatorsMenu
@@ -141,14 +157,15 @@ describe("ChartIndicatorsMenu", () => {
         presentIndicatorIds={present}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    // VWAP disabled on 1D, so 8 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (6 active)",
+      "Indicators (8 active)",
     );
   });
 
-  test("popover groups MAs, Studies, Signals and Zones with native checkbox rows", () => {
+  test("popover groups MAs, Studies, Signals, Zones and Levels with native checkbox rows", () => {
     render(() => (
       <ChartIndicatorsMenu
         timeframe="5m"
@@ -166,8 +183,9 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.getByTestId("chart-indicators-group-studies")).toHaveTextContent("Studies");
     expect(screen.getByTestId("chart-indicators-group-signals")).toHaveTextContent("Signals");
     expect(screen.getByTestId("chart-indicators-group-zones")).toHaveTextContent("Zones");
+    expect(screen.getByTestId("chart-indicators-group-levels")).toHaveTextContent("Levels");
 
-    for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones"]) {
+    for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones", "pdh", "pdl"]) {
       expect(screen.getByTestId(`chart-indicator-${id}`)).toHaveAttribute("type", "checkbox");
     }
     expect(screen.getByText("BB 20,2")).toBeInTheDocument();
@@ -203,6 +221,8 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ] as const) {
       setChartIndicator(id, true);
     }
@@ -219,22 +239,26 @@ describe("ChartIndicatorsMenu", () => {
     const vwap = () => screen.getByTestId("chart-indicator-vwap");
 
     expect(vwap()).toBeChecked();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("7");
+    // 9 total - all enabled on 1m
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("9");
 
     setTimeframe("1D");
     expect(vwap()).not.toBeChecked();
     expect(vwap()).toBeDisabled();
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
     expect(chartIndicatorPrefs().vwap).toBe(true);
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    // VWAP disabled on 1D, so 8 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
 
     setTimeframe("1m");
     expect(vwap()).toBeChecked();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("7");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("9");
   });
 
   test("a lone stored VWAP preference shows no active count on a daily frame", () => {
     setChartIndicator("sma20", false);
+    setChartIndicator("pdh", false);
+    setChartIndicator("pdl", false);
     setChartIndicator("vwap", true);
     const [timeframe, setTimeframe] = createSignal<"1m" | "1D">("1m");
     render(() => (
@@ -244,9 +268,11 @@ describe("ChartIndicatorsMenu", () => {
         indicators={indicators({ timeframe: "1m" })}
       />
     ));
+    // Only VWAP enabled on 1m
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     setTimeframe("1D");
+    // VWAP disabled on 1D, pdh/pdl are false
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.getByTestId("chart-indicator-vwap")).not.toBeChecked();
@@ -265,7 +291,8 @@ describe("ChartIndicatorsMenu", () => {
         drawableZoneCount={0}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // sma20 (from presentIndicatorIds) + pdh + pdl (candles exist) = 3 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
@@ -296,14 +323,16 @@ describe("ChartIndicatorsMenu", () => {
 
     fireEvent.click(screen.getByTestId("chart-indicator-sma50"));
     expect(chartIndicatorPrefs().sma50).toBe(true);
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("2");
+    // Default 3 (sma20, pdh, pdl) + sma50 = 4
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("4");
 
     fireEvent.click(screen.getByTestId("chart-indicators-reset"));
     expect(chartIndicatorPrefs()).toEqual(
-      expect.objectContaining({ sma20: true, sma50: false, sma200: false, vwap: false }),
+      expect.objectContaining({ sma20: true, sma50: false, sma200: false, vwap: false, pdh: true, pdl: true }),
     );
     expect(screen.queryByTestId("chart-indicators-reset")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // Reset restores defaults: sma20, pdh, pdl = 3
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
   });
 
   test("disabled rows cannot be toggled", () => {

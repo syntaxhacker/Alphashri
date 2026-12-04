@@ -20,6 +20,7 @@ Usage:
 import logging
 import math
 import sys
+import threading
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(_BASE).parent))  # for upstox_trader
 sys.path.insert(0, _BASE)
 
 import config
+from api.upstox_token import get_upstox_token
 
 _TF_TO_UPSTOX: Dict[int, tuple] = {
     1: ("minutes", 1),
@@ -112,31 +114,35 @@ _client_cache = None
 
 
 def _reload_token_if_missing(client):
-    """Refresh a cached client whose auth handler was built before OAuth.
+    """Attach the analytics token to a cached client that has none yet.
 
-    The API process can start before the user connects Upstox. The cached
-    client then keeps ``access_token=None`` forever, so chain endpoints that
-    build a fresh token keep working while candle fetches silently return
-    empty. A DB token arriving later must be picked up without a restart.
+    A process can start before the analytics token is configured; a cached
+    client then keeps ``access_token=None`` forever and candle fetches silently
+    return empty. The token is resolved on use so a late configuration is
+    picked up without a restart.
     """
     auth = getattr(client, "auth_handler", None)
     if auth is None or getattr(auth, "access_token", None):
         return client
     try:
-        auth.load_token()
+        auth.access_token = get_upstox_token()
     except Exception:
         logger.debug("cached Upstox client token reload failed", exc_info=True)
     return client
 
 
 def get_api_client():
-    """Get an UpstoxAPI client. Tries env credentials first, falls back to DB token."""
+    """Get the cached read-only Upstox client with the analytics token attached."""
     global _client_cache
     if _client_cache is not None:
         return _reload_token_if_missing(_client_cache)
 
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-    from backtest.utils import get_upstox_client_from_db
+
+    try:
+        token = get_upstox_token()
+    except Exception:
+        return None
 
     try:
         _client_cache = UpstoxAPI(
@@ -144,16 +150,14 @@ def get_api_client():
             api_secret=config.UPSTOX_API_SECRET,
             quiet=True,
         )
-        return _reload_token_if_missing(_client_cache)
+        auth = getattr(_client_cache, "auth_handler", None)
+        if auth is None:
+            _client_cache = None
+            return None
+        auth.access_token = token
+        return _client_cache
     except Exception:
-        pass
-
-    client = get_upstox_client_from_db()
-    if isinstance(client, tuple):
-        _client_cache = client[0] if client[0] else None
-    else:
-        _client_cache = client
-    return _reload_token_if_missing(_client_cache) if _client_cache is not None else None
+        return None
 
 
 def _lookback_days(spec_minutes: int, lookback_bars: int) -> int:
@@ -175,7 +179,7 @@ def _lookback_days(spec_minutes: int, lookback_bars: int) -> int:
     return max(1, min(3650, days))
 
 
-_DELEGATING_TIMEFRAMES: set[tuple[str, str]] = set()
+_DELEGATING_LOCAL = threading.local()
 
 
 def _delegate_to_pattern_candles(
@@ -190,9 +194,12 @@ def _delegate_to_pattern_candles(
 ) -> Optional[pd.DataFrame]:
     """Fetch a custom timeframe via ``chart_patterns.candles`` (source + resample)."""
     key = (str(symbol or "").upper(), str(timeframe))
-    if key in _DELEGATING_TIMEFRAMES:
+    seen = getattr(_DELEGATING_LOCAL, "keys", None)
+    if seen is None:
+        seen = _DELEGATING_LOCAL.keys = set()
+    if key in seen:
         return None
-    _DELEGATING_TIMEFRAMES.add(key)
+    seen.add(key)
     try:
         from chart_patterns.candles import fetch_for_timeframe
 
@@ -207,7 +214,7 @@ def _delegate_to_pattern_candles(
     except Exception:
         return None
     finally:
-        _DELEGATING_TIMEFRAMES.discard(key)
+        seen.discard(key)
 
 
 def fetch_candles_for_timeframe(
@@ -219,6 +226,7 @@ def fetch_candles_for_timeframe(
     to_date: str | None = None,
     as_of_date: str | None = None,
     include_partial_today: bool = False,
+    daily_backfill: bool = True,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Fetch OHLCV candles for every registered timeframe from one method.
@@ -266,6 +274,10 @@ def fetch_candles_for_timeframe(
         as_of_date: Historical pin for ``to_date`` when ``to_date`` is None.
         include_partial_today: Append the synthetic current-session bar on
             "1D" (opt-in; off by default).
+        daily_backfill: On a live-edge "1D" window, splice completed sessions
+            that the daily endpoint lags from the 1-minute tape (default).
+            Set ``False`` for exactly one historical call per symbol; batch
+            producers that already handle their own edge use this.
         api_client: Optional UpstoxAPI instance. If None, uses
             get_api_client().
 
@@ -335,6 +347,7 @@ def fetch_candles_for_timeframe(
                 and not df.empty
                 and timeframe == "1D"
                 and eff_to == today_str
+                and daily_backfill
             ):
                 # Live edge: the official daily frame lags the minute tape by
                 # >= 1 session, so top up missing *completed* sessions first.
@@ -794,21 +807,29 @@ def _ohlc_instrument_keys(symbols: list[str]) -> dict[str, str]:
     Single source for OHLC and watch live-price lookups; returns ``{}`` when
     the instruments table is unavailable. Never raises.
     """
-    try:
-        from api.symbols import _load_instruments
-        from chart_patterns._symbols import norm_symbol
+    from chart_patterns._symbols import norm_symbol
+    from db.database import SessionLocal
+    from db.models import Instrument
 
-        want = {norm_symbol(s) for s in symbols}
-        want.discard("")
-        out: dict[str, str] = {}
-        for inst in _load_instruments() or []:
-            sym = norm_symbol(inst.get("trading_symbol"))
-            key = inst.get("instrument_key")
-            if sym and sym in want and key:
-                out[sym] = str(key)
-        return out
-    except Exception:
+    want = {norm_symbol(s) for s in symbols}
+    want.discard("")
+    if not want:
         return {}
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(Instrument.trading_symbol, Instrument.instrument_key)
+            .filter(Instrument.segment == "NSE_EQ")
+            .all()
+        )
+    finally:
+        db.close()
+    out: dict[str, str] = {}
+    for trading_symbol, instrument_key in rows:
+        sym = norm_symbol(trading_symbol)
+        if sym in want and instrument_key:
+            out[sym] = str(instrument_key)
+    return out
 
 
 def _ohlc_bar_frame(open_, high, low, close, volume, day=None) -> pd.DataFrame:
@@ -834,12 +855,10 @@ def _ohlc_bar_frame(open_, high, low, close, volume, day=None) -> pd.DataFrame:
         "low": float(low),
         "close": float(close),
     }
-    if volume is not None:
-        try:
-            row["volume"] = float(volume)
-        except (TypeError, ValueError):
-            row["volume"] = 0.0
-    ts = pd.Timestamp(day).tz_localize(_IST).tz_convert("UTC")
+    try:
+        row["volume"] = float(volume) if volume is not None else 0.0
+    except (TypeError, ValueError):
+        row["volume"] = 0.0
     return pd.DataFrame([row], index=pd.DatetimeIndex([ts]))
 
 
@@ -1069,7 +1088,9 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
             get = ohlc.get
             volume = ohlc.get("volume")
             if volume is None:
-                volume = quote.get("volume") or quote.get("last_price")
+                volume = quote.get("volume")
+            if volume is None:
+                volume = quote.get("last_price")
         else:
             ohlc = (
                 getattr(quote, "live_ohlc", None)
@@ -1079,9 +1100,9 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
             get = lambda k: getattr(ohlc, k, None)
             volume = getattr(ohlc, "volume", None)
             if volume is None:
-                volume = getattr(quote, "volume", None) or getattr(
-                    quote, "last_price", None
-                )
+                volume = getattr(quote, "volume", None)
+            if volume is None:
+                volume = getattr(quote, "last_price", None)
         o = float(get("open"))
         h = float(get("high"))
         l = float(get("low"))
@@ -1116,7 +1137,7 @@ def fetch_ohlc_batch(
     session's close) are rejected so the scan falls back to the per-symbol
     tape path.
 
-    Never raises: returns ``{}`` on any failure (missing OAuth token, unresolved
+    Never raises: returns ``{}`` on any failure (missing analytics token, unresolved
     keys, HTTP error, bad payload) and ``{}`` for an empty symbol list.
     """
     syms = [str(s).upper() for s in (symbols or []) if str(s or "").strip()]
@@ -1130,9 +1151,9 @@ def fetch_ohlc_batch(
     keys = _ohlc_instrument_keys(syms)
     if not keys:
         return {}
-    api = get_api_client()
-    token = getattr(getattr(api, "auth_handler", None), "access_token", None)
-    if not token:
+    try:
+        token = get_upstox_token()
+    except Exception:
         return {}
     try:
         configuration = Configuration()
@@ -1163,8 +1184,19 @@ def fetch_ohlc_batch(
                 data = getattr(resp, "data", None)
             if not isinstance(data, dict):
                 continue
-            for key, quote in data.items():
+            for wire_key, quote in data.items():
+                # V3 keys the payload by "NSE_EQ:SYMBOL"; the instrument key in
+                # the body is the reliable join. Older payloads used the pipe
+                # key directly, so accept both.
+                key = (
+                    quote.get("instrument_token")
+                    if isinstance(quote, dict)
+                    else getattr(quote, "instrument_token", None)
+                )
+                key = str(key or wire_key)
                 syms_for_key = syms_by_key.get(key)
+                if not syms_for_key and ":" in key:
+                    syms_for_key = syms_by_key.get(key.replace(":", "|", 1))
                 if not syms_for_key:
                     continue
                 vals = _quote_ohlcv(quote)
@@ -1240,11 +1272,11 @@ def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     if df.empty:
         return df
     rule = _resample_rule(tf_minutes)
-    agg = {c: "first" if c == "open" else "sum" if c == "volume" else "last" if c == "close" else "max" if c == "high" else "min" if c == "low" else "last" for c in df.columns}
-    agg["high"] = "max"
-    agg["low"] = "min"
-    agg["close"] = "last"
-    agg["volume"] = "sum"
+    agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
+    if "volume" in df.columns:
+        agg["volume"] = "sum"
+    for column in df.columns:
+        agg.setdefault(column, "last")
     result = (
         df.resample(rule, label="left", closed="left")
         .agg(agg)

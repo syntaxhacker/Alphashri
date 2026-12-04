@@ -16,8 +16,8 @@ Shared by the app (``api/chart_patterns.py`` ``/watch`` endpoints) and the
    TradingView's ``relative_volume_10d_calc`` (which divides today's
    cumulative volume by the *full-day* 10d average, so it reads ~0.0x all
    morning even for names trading at multiples of their normal intraday
-   pace). Prices come from the OAuth LTP batch; when that fails (e.g. an
-   expired token) each missing symbol falls back to the 1m tape via a
+   pace). Prices come from the Analytics-Token LTP batch; when that fails each
+   missing symbol falls back to the 1m tape via a
    bounded thread pool, memoised for a short TTL so repeated polls stay
    cheap.
 
@@ -47,8 +47,6 @@ Setups come in two kinds (``setup["kind"]``):
 from __future__ import annotations
 
 import functools
-import importlib
-import json
 import logging
 import pandas as pd
 import pickle
@@ -57,6 +55,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+from fastapi import HTTPException
 
 from chart_patterns._ist_date import ist_session_date, today_ist_iso
 from chart_patterns._symbols import norm_symbol, norm_symbols
@@ -118,11 +118,6 @@ _FRESH_RANGE_POS_MAX = 110.0
 #: carries no usable ``range_pos`` (via the stored ``end_price``). Stale
 #: breakouts (e.g. +18% above the box) stay excluded.
 _FRESH_GAP_PCT_MAX = 5.0
-
-#: Upstox OAuth access tokens live ~a day; a DB token older than this is
-#: treated as expired and the doomed LTP call is skipped (straight to the
-#: tape fallback).
-_UPSTOX_TOKEN_TTL_SECONDS = 24 * 3600
 
 _TAPE_WORKERS = 5
 
@@ -483,7 +478,6 @@ def _near52w_row(symbol: str, df) -> Optional[dict]:
         for col in ("high", "low", "close", "volume"):
             if col not in df.columns:
                 return None
-        highs = df["high"].astype(float)
         lows = df["low"].astype(float)
         closes = df["close"].astype(float)
         vols = df["volume"].astype(float).fillna(0.0)
@@ -679,13 +673,6 @@ def _arm_computed(
     )
 
 
-def _fetch_1d(candles, symbol: str):
-    try:
-        return candles.fetch_for_timeframe(symbol, "1D")
-    except Exception:
-        return None
-
-
 def arm(
     setup_id: str,
     *,
@@ -804,104 +791,11 @@ def arm(
     return sorted(best.values(), key=lambda r: -(r["confidence"] or 0.0))
 
 
-def _broker_token_data() -> Optional[dict]:
-    """Shared Upstox broker token row (DB), else ``None``. Never raises."""
-    try:
-        from db.models import get_shared_broker_token
+def _token() -> str:
+    """Read-only LTP credential: the single Analytics Token resolver."""
+    from api.upstox_token import get_upstox_token
 
-        return get_shared_broker_token("upstox")
-    except Exception:
-        return None
-
-
-def _token() -> Optional[str]:
-    """Upstox OAuth token: DB → ``.upstox_token.json`` → env. Never raises."""
-    from api.upstox_token import resolve_upstox_token
-
-    return resolve_upstox_token(use_env=True)
-
-
-def _upstox_token_expired() -> bool:
-    """True when the DB OAuth token is older than its TTL (expired).
-
-    Only the DB row carries a ``token_timestamp``; file/env tokens have no
-    age signal and are treated as usable (``False``). Unknown/unparseable
-    timestamps also yield ``False`` — the LTP call itself is the fallback
-    detector via HTTP 401. Never raises.
-    """
-    try:
-        data = _broker_token_data()
-        ts = (data or {}).get("token_timestamp")
-        if not ts:
-            return False
-        if isinstance(ts, datetime):
-            when = ts
-        else:
-            text = str(ts).strip()
-            if text.endswith("Z"):
-                text = text[:-1] + "+00:00"
-            when = datetime.fromisoformat(text)
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=timezone.utc)
-        age = (datetime.now(timezone.utc) - when).total_seconds()
-        return age > _UPSTOX_TOKEN_TTL_SECONDS
-    except Exception:
-        return False
-
-
-#: Optional OAuth refresh helpers, ``(module, fn names)``. Neither module
-#: ships in this repo today (there is no ``upstox_auth.py`` /
-#: ``upstox_auth_refresh.py`` and the broker row stores no refresh token),
-#: so the lookup below is a seam: when such a helper exists it is reused,
-#: otherwise the 401 path degrades to the tape fallback.
-_REFRESH_HELPERS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("upstox_auth_refresh", ("refresh_access_token", "refresh_token", "refresh")),
-    ("upstox_auth", ("refresh_access_token", "refresh_token", "refresh")),
-)
-
-
-def _try_refresh_upstox_token() -> Optional[str]:
-    """Best-effort Upstox OAuth refresh; new access token or ``None``.
-
-    Reuses the first importable helper in ``_REFRESH_HELPERS``, passing the
-    broker row's ``refresh_token`` when one is stored (else calling it
-    bare). Accepts a plain token string or a ``{"access_token": ...}`` dict
-    back. There is currently no refresh path in this repo, so this usually
-    returns ``None`` and callers fall back to the tape. Never raises.
-    """
-    try:
-        data = _broker_token_data() or {}
-    except Exception:
-        data = {}
-    refresh_token = data.get("refresh_token")
-    for mod_name, fn_names in _REFRESH_HELPERS:
-        try:
-            mod = importlib.import_module(mod_name)
-        except Exception:
-            continue
-        for fn_name in fn_names:
-            helper = getattr(mod, fn_name, None)
-            if not callable(helper):
-                continue
-            try:
-                if refresh_token:
-                    try:
-                        result = helper(refresh_token)
-                    except TypeError:
-                        result = helper()
-                else:
-                    result = helper()
-            except Exception as exc:
-                log.warning("breakout watch: token refresh helper failed (%s)", exc)
-                continue
-            try:
-                if isinstance(result, dict):
-                    result = result.get("access_token")
-                if result:
-                    return str(result)
-            except Exception:
-                continue
-    return None
+    return get_upstox_token()
 
 
 def _instrument_keys(symbols: list[str]) -> dict[str, str]:
@@ -936,17 +830,16 @@ def _ltp_batch(instrument_keys: list[str], token: str):
 
 
 def _ltp_prices(symbols: list[str]) -> dict[str, float]:
-    """Batch LTP via Upstox V3 (OAuth). Returns ``{}`` on any failure.
+    """Batch LTP via Upstox V3. Returns ``{}`` on any failure.
 
-    An expired DB token skips the doomed call outright; on HTTP 401 the
-    access token is refreshed once (when a refresh path exists) and the
-    failed batch is retried before giving up. Never raises.
+    Uses the single Analytics Token resolver once. A missing token or an HTTP
+    401 leaves the symbols to the tape fallback; there is no OAuth refresh and
+    no second credential source. Never raises.
     """
-    if _upstox_token_expired():
-        log.warning("breakout watch: OAuth token expired, skipping LTP (tape fallback)")
-        return {}
-    token = _token()
-    if not token:
+    try:
+        token = _token()
+    except HTTPException as exc:
+        log.warning("breakout watch: Upstox token unavailable (%s)", exc.status_code)
         return {}
     keys = _instrument_keys(norm_symbols(symbols))
     if not keys:
@@ -954,7 +847,6 @@ def _ltp_prices(symbols: list[str]) -> dict[str, float]:
     reverse = {v: k for k, v in keys.items()}
     out: dict[str, float] = {}
     key_list = list(keys.values())
-    refreshed = False
     try:
         i = 0
         while i < len(key_list):
@@ -963,16 +855,8 @@ def _ltp_prices(symbols: list[str]) -> dict[str, float]:
             if resp is None:
                 i += len(part)
                 continue
-            if resp.status_code == 401 and not refreshed:
-                refreshed = True
-                log.warning("breakout watch: LTP token expired (401), attempting refresh")
-                new_token = _try_refresh_upstox_token()
-                if new_token:
-                    token = new_token
-                    continue
-                return out
             if resp.status_code == 401:
-                log.warning("breakout watch: LTP token expired (401)")
+                log.warning("breakout watch: LTP token rejected (401)")
                 return out
             i += len(part)
             if resp.status_code != 200:
@@ -1112,12 +996,14 @@ def _vol_adj_one(symbol: str, now=None) -> Optional[float]:
         if "volume" not in df_1m.columns or "volume" not in df_1d.columns:
             return None
         try:
+            import config
+
             idx = df_1m.index
             try:
                 if idx.tz is None:
-                    idx_ist = idx.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                    idx_ist = idx.tz_localize("UTC").tz_convert(config.IST)
                 else:
-                    idx_ist = idx.tz_convert("Asia/Kolkata")
+                    idx_ist = idx.tz_convert(config.IST)
             except Exception:
                 idx_ist = idx
             today = _vol_adj_today(now)

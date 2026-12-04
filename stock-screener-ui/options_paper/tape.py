@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date as _date, datetime
 from pathlib import Path
 
+from common.numbers import to_float
 from scripts import desk_common
 from scripts import upstox_common
 
@@ -216,15 +217,7 @@ def load_tape(d: str | _date) -> list[Tick]:
     return ticks
 
 
-def _f(value, default: float = 0.0) -> float:
-    """Finite float or the default — never raises."""
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return default
-    if out != out or out in (float("inf"), float("-inf")):
-        return default
-    return out
+_f = to_float
 
 
 def parse_daily_candles(payload) -> list[dict]:
@@ -421,17 +414,3 @@ def upstox_token() -> str | None:
         return upstox_common.token() or None
     except Exception:
         return None
-
-
-def live_option_quote(instrument_key: str, token: str | None = None) -> float | None:
-    """Real-time LTP for one option instrument key (Upstox v3 market quote).
-
-    Returns None (never raises) when there is no token or the call fails — the
-    caller treats that as "live data unavailable today".
-    """
-    return upstox_common.rest_spot(
-        instrument_key,
-        token or upstox_token(),
-        timeout=15,
-        base=upstox_common.BASE_V3,
-    )

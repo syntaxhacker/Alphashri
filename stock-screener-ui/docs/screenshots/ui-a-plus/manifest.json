@@ -1,7 +1,7 @@
 {
   "feature": "ui-a-plus",
   "route": "/",
-  "head": "b5a5fb9d04319f74d37cb68c971d30c5c4fab0ee",
+  "head": "e8bba2f1",
   "viewports": [
     1600,
     390
@@ -592,5 +592,6 @@
       },
       "states": []
     }
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

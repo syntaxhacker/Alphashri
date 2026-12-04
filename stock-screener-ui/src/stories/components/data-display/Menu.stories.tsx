@@ -47,7 +47,7 @@ export const OpenMenu: Story = {
         <Specimen
           title="Open menu"
           code="opened · closeOnClickOutside={false}"
-          note="Frozen controlled state with realistic items: the dropdown is on screen without a click."
+          note="The menu is already open, so every action is visible without a click."
         >
           <Box
             style={{
@@ -124,7 +124,7 @@ export const ItemsAndIcons: Story = {
         <Page>
           <Specimen
             title="Items, icons and sections"
-            note="leftSection holds a real icon; rightSection holds the shortcut hint. Menu.Label and Menu.Divider group items."
+            note="Icons mark the actions, shortcut hints sit on the right, and headings group related commands."
           >
             <Group gap="md" align="center" wrap="wrap">
               <Menu position="bottom-start" offset={4}>
@@ -157,7 +157,7 @@ export const DisabledAndDanger: Story = {
         <Page>
           <Specimen
             title="Disabled and danger items"
-            note="disabled blocks onClick and renders a muted label. color='danger' is an alias of color='error'."
+            note="Unavailable actions are dimmed and cannot be chosen. Destructive actions use the negative tone so they stand apart."
           >
             <Stack gap="sm">
               <Menu position="bottom-start" offset={4} withArrow>
@@ -223,7 +223,7 @@ export const Composition: Story = {
       const [last, setLast] = createSignal("none");
       return (
         <Page>
-          <Specimen title="Composition" note="A bulk-action menu inside the same ToolbarRow used by the app.">
+          <Specimen title="Composition" note="A bulk-action menu in the same toolbar layout used by the app.">
             <Stack gap="sm">
               <ToolbarRow>
                 <Text size="sm" fw={600} style={{ flex: 1 }}>Paper positions · 3 selected</Text>

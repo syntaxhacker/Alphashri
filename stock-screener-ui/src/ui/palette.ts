@@ -493,5 +493,82 @@ export const UNUSUAL_PILL_ACTIVE_TEXT = "#8AE6D4";
 export const UNUSUAL_PILL_BORDER = "#30363D";
 export const UNUSUAL_PILL_TEXT = "#8B949E";
 
+// ----- Unified options workspace -------------------------------------------
+// /options is not a separate theme: it is the app design system. Chrome and
+// surfaces alias the global ramp, accent/selection alias PRIMARY (amber), and
+// the side/P&L inks alias the shared data semantics. Call/put are side codes,
+// not directions, so they reuse INFO/WARNING; profit/loss reuse POSITIVE/
+// NEGATIVE. Text always carries the meaning; colour only reinforces it.
+export const OPTIONS_BG = BG;
+export const OPTIONS_SURFACE = SURFACE;
+export const OPTIONS_RAISED = SURFACE_ALT;
+export const OPTIONS_BORDER = BORDER;
+export const OPTIONS_TEXT = TEXT;
+export const OPTIONS_MUTED = TEXT_MUTED;
+export const OPTIONS_ACCENT = PRIMARY;
+export const OPTIONS_SELECT = PRIMARY;
+export const OPTIONS_CALL = INFO;
+export const OPTIONS_PUT = WARNING;
+export const OPTIONS_PROFIT = POSITIVE;
+export const OPTIONS_LOSS = NEGATIVE;
+export const OPTIONS_WARN = WARNING;
+
 // ----- Patterns applied-filter chip ----------------------------------------
 export const PATTERN_CHIP_BG = "#484F58";
+
+// ----- Visualisation palette (charts / data inks) --------------------------
+// Visualisations may use this palette instead of the app's semantic theme
+// colours: data inks must stay legible and distinct across every chart form,
+// which the amber chrome and bull/bear pairs cannot guarantee. Scales follow
+// D3 (schemeRdBu / schemeTableau10) and ECharts example defaults. Never inline
+// a hex in a component — add it here so the single-source guards stay green.
+export const VIZ_BG = "#0B0E14";
+export const VIZ_PANEL = "#151A22";
+export const VIZ_TEXT = "#EAECEF";
+export const VIZ_MUTED = "#9AA4B2";
+export const VIZ_GRID = "#2A303B";
+export const VIZ_UP = "#26A269";
+export const VIZ_DOWN = "#D9485F";
+/** 9-stop diverging scale, negative (red) → positive (blue); D3 schemeRdBu[9]. */
+export const VIZ_SCALE = [
+  "#67001F", "#B2182B", "#D6604D", "#F4A582", "#FDDBC7",
+  "#D1E5F0", "#92C5DE", "#4393C3", "#2166AC",
+];
+/** 10 categorical series colours; D3 schemeTableau10. */
+export const VIZ_CATEGORICAL = [
+  "#4E79A7", "#F28E2C", "#E15759", "#76B7B2", "#59A14F",
+  "#EDC949", "#AF7AA1", "#FF9DA7", "#9C755F", "#BAB0AB",
+];
+
+// ----- Order-flow inks -----------------------------------------------------
+// A dedicated, higher-chroma set for the depth/footprint surface. The
+// Tableau10 ramp above is deliberately muted; order flow needs five roles that
+// separate at a glance without falling back to the app's bull/bear pair.
+export const ORDERFLOW_BID = "#38BDF8";    // resting bid wall / touch
+export const ORDERFLOW_ASK = "#C084FC";    // resting ask wall
+export const ORDERFLOW_BUY = "#34D399";    // buyer-initiated volume
+export const ORDERFLOW_SELL = "#FB7185";   // seller-initiated volume
+export const ORDERFLOW_UNUSUAL = "#FACC15"; // >= p99 / p95 highlight
+export const ORDERFLOW_POC = "#FBBF24";    // point of control
+export const ORDERFLOW_CANDLE_UP = "#F1F5F9";   // neutral reference candle
+export const ORDERFLOW_CANDLE_DOWN = "#94A3B8";
+export const ORDERFLOW_PRINT_BUY = "#A3E635";   // large executed print
+export const ORDERFLOW_PRINT_SELL = "#FB923C";
+
+// P&L visualisations use VIZ_SCALE_PNL; never invert gain/loss.
+// RdBu puts positive in blue, which contradicts the green P&L text everywhere
+// else in the app. This ramp keeps loss red → neutral → gain green, derived from
+// the VIZ_DOWN/VIZ_UP anchors over a dark neutral that still clears 3:1 on VIZ_BG.
+const VIZ_PNL_NEUTRAL = "#646C78";
+const vizPnlStop = (color: string, a: number) => compositeOver(color, VIZ_PNL_NEUTRAL, a);
+export const VIZ_SCALE_PNL = [
+  vizPnlStop(VIZ_DOWN, 1.0),
+  vizPnlStop(VIZ_DOWN, 0.75),
+  vizPnlStop(VIZ_DOWN, 0.5),
+  vizPnlStop(VIZ_DOWN, 0.25),
+  VIZ_PNL_NEUTRAL,
+  vizPnlStop(VIZ_UP, 0.25),
+  vizPnlStop(VIZ_UP, 0.5),
+  vizPnlStop(VIZ_UP, 0.75),
+  vizPnlStop(VIZ_UP, 1.0),
+];

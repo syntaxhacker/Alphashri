@@ -29,6 +29,8 @@ PRICE_ACTION = "price_action"
 GEX = "gex"
 OI = "oi"
 SESSION = "session"
+WEEK52 = "week52"
+VWAP = "vwap"
 
 _GEOMETRIES = ("horizontal", "zone", "segment")
 _SIDES = ("below", "above", "inside")
@@ -119,6 +121,27 @@ class Level:
             raise ValueError(
                 f"schema_version must be a positive integer, got {self.schema_version!r}"
             )
+        if self.geometry == "horizontal":
+            if has_zone or has_segment:
+                raise ValueError(
+                    "horizontal geometry requires price only, got "
+                    f"bottom={self.bottom!r}, top={self.top!r}, "
+                    f"start_price={self.start_price!r}, end_price={self.end_price!r}"
+                )
+        elif self.geometry == "zone":
+            if has_price or has_segment:
+                raise ValueError(
+                    "zone geometry requires bottom+top only, got "
+                    f"price={self.price!r}, start_price={self.start_price!r}, "
+                    f"end_price={self.end_price!r}"
+                )
+
+        for name in (
+            "price", "bottom", "top", "start_price", "end_price", "strength"
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                object.__setattr__(self, name, float(value))
         if self.evidence is None:
             object.__setattr__(self, "evidence", {})
 
@@ -140,6 +163,7 @@ class LevelBook:
     def __post_init__(self) -> None:
         if self.spot is not None:
             _checked_finite("spot", self.spot)
+            object.__setattr__(self, "spot", float(self.spot))
         if not isinstance(self.levels, tuple):
             raise ValueError(
                 f"levels must be a tuple, got {type(self.levels).__name__}"
@@ -182,6 +206,42 @@ def level_id(
         default=str,
     )
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def stable_level_key(level: Level) -> str:
+    """Identity for cross-snapshot touch history.
+
+    ``level_id`` includes the snapshot date, so it changes every day even when
+    the level is the same. Touch history needs the opposite: the same key for
+    the same price/zone/segment across snapshots. Prices are rounded to six
+    decimals so float noise from a refetch cannot fork the history.
+    """
+    parts = [
+        level.symbol,
+        level.timeframe,
+        level.source,
+        level.kind,
+        level.geometry,
+        _round_key(level.price),
+        _round_key(level.bottom),
+        _round_key(level.top),
+        _round_key(level.start_price),
+        _round_key(level.end_price),
+        level.start_as_of,
+        level.end_as_of,
+    ]
+    canonical = json.dumps(parts, separators=(",", ":"), ensure_ascii=True, default=str)
+    return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _round_key(value: Optional[float]) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(number, 6) if math.isfinite(number) else None
 
 
 @dataclass(frozen=True)

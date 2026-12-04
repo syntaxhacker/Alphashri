@@ -20,6 +20,8 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.sector_universe import NIFTY_SECTOR_INDICES, US_SECTOR_ETFS
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from db.models.taxonomy import Theme, ThemeConstituent
 from api.utils import (
@@ -248,34 +250,9 @@ async def get_sector_performance(
 
 # ===== Sector Correlation & Rotation =====
 
-# Sector index definitions
-NIFTY_SECTOR_INDICES = [
-    ("NIFTY 50", "NSE_INDEX|Nifty 50"),  # benchmark
-    ("NIFTY BANK", "NSE_INDEX|Nifty Bank"),
-    ("NIFTY IT", "NSE_INDEX|Nifty IT"),
-    ("NIFTY FMCG", "NSE_INDEX|Nifty FMCG"),
-    ("NIFTY PHARMA", "NSE_INDEX|Nifty Pharma"),
-    ("NIFTY AUTO", "NSE_INDEX|Nifty Auto"),
-    ("NIFTY ENERGY", "NSE_INDEX|Nifty Energy"),
-    ("NIFTY REALTY", "NSE_INDEX|Nifty Realty"),
-    ("NIFTY METAL", "NSE_INDEX|Nifty Metal"),
-    ("NIFTY CONSUMPTION", "NSE_INDEX|Nifty Consumption"),
-    ("NIFTY FIN_SERVICE", "NSE_INDEX|Nifty Financial Services"),
-]
-
-US_SECTOR_ETFS = [
-    ("SPY", "SPY"),
-    ("XLK", "XLK"),
-    ("XLF", "XLF"),
-    ("XLE", "XLE"),
-    ("XLV", "XLV"),
-    ("XLY", "XLY"),
-    ("XLC", "XLC"),
-    ("XLI", "XLI"),
-    ("XLB", "XLB"),
-    ("XLU", "XLU"),
-    ("XLP", "XLP"),
-]
+# Sector index/ETF definitions are the canonical descriptors in
+# api.sector_universe; keeping a second copy here is how the FIN_SERVICE key
+# drifted from the exchange's "Nifty Fin Service" name.
 
 # Cache setup
 CACHE_DIR = Path(__file__).parent.parent / "experiments" / "data" / "sector_corr_cache"
@@ -322,7 +299,7 @@ async def _fetch_upstox_index_data(
         to_date = now.strftime("%Y-%m-%d")
         from_date = (now - timedelta(days=lookback_days + 10)).strftime("%Y-%m-%d")
 
-        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/day/1/{from_date}/{to_date}"
+        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/days/1/{to_date}/{from_date}"
         headers = api._get_headers()
 
         response = await asyncio.to_thread(
@@ -338,15 +315,19 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        df = pd.DataFrame(
-            candles,
-            columns=["timestamp", "open", "high", "low", "close", "volume"]
-        )
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        df.set_index("timestamp", inplace=True)
-        df = df.sort_index()
-        df = df.tail(lookback_days)
-        return df
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
+            return None
+        # Correlation aligns frames by index; normalize to IST date-only so a
+        # mixed Upstox/yfinance fallback cannot compare tz-aware to tz-naive.
+        index = pd.DatetimeIndex(frame.index)
+        if index.tz is not None:
+            index = index.tz_convert(IST).tz_localize(None)
+        frame.index = index.normalize()
+        frame = frame[~frame.index.duplicated(keep="last")].sort_index()
+        return frame.tail(lookback_days)
 
     except Exception:
         return None
@@ -383,59 +364,58 @@ async def _fetch_sector_data_for_market(
     if market == "india":
         # Build instrument key map
         key_map = _get_instrument_key_map()
+        api = None
         try:
             from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
             from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-            if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-                raise ImportError("Upstox credentials not configured")
-
+            # The analytics token is the only credential; API key/secret may
+            # legitimately be empty in token-only deployments.
             api = UpstoxAPI(
-                api_key=UPSTOX_API_KEY,
-                api_secret=UPSTOX_API_SECRET,
+                api_key=UPSTOX_API_KEY or "",
+                api_secret=UPSTOX_API_SECRET or "",
                 quiet=True
             )
+            api.auth_handler.access_token = get_upstox_token()
             if not api.instruments:
                 api._download_and_cache_instruments()
-
-
-            fallback_map = {
-                "NIFTY 50": "^NSEI",
-                "NIFTY BANK": "^NSEBANK",
-                "NIFTY IT": "^CNXIT",
-                "NIFTY FMCG": "^CNXFMCG",
-                "NIFTY PHARMA": "^CNXPHARMA",
-                "NIFTY AUTO": "^CNXAUTO",
-                "NIFTY ENERGY": "^CNXENERGY",
-                "NIFTY METAL": "^CNXMETAL",
-                "NIFTY REALTY": "^CNXREALTY",
-                "NIFTY CONSUMPTION": "^CNXCONSUM",
-                "NIFTY FIN_SERVICE": "^CNXFIN",
-            }
-            for display_name, _ in NIFTY_SECTOR_INDICES:
-                # Find matching instrument key
-                instrument_key = None
-                for k, v in key_map.items():
-                    if k.upper() == display_name:
-                        instrument_key = v
-                        break
-
-                df = None
-                if instrument_key:
-                    df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
-
-                if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
-                    results[display_name] = df
-                else:
-                    # Upstox failed or no instrument key — fallback to yfinance
-                    yf_symbol = fallback_map.get(display_name)
-                    if yf_symbol:
-                        df = await _fetch_yfinance_data(yf_symbol, lookback_days)
-                        if df is not None and not df.empty and len(df) >= 5:
-                            results[display_name] = df
-
         except Exception:
-            pass
+            api = None
+
+        fallback_map = {
+            "NIFTY 50": "^NSEI",
+            "NIFTY BANK": "^NSEBANK",
+            "NIFTY IT": "^CNXIT",
+            "NIFTY FMCG": "^CNXFMCG",
+            "NIFTY PHARMA": "^CNXPHARMA",
+            "NIFTY AUTO": "^CNXAUTO",
+            "NIFTY ENERGY": "^CNXENERGY",
+            "NIFTY METAL": "^CNXMETAL",
+            "NIFTY REALTY": "^CNXREALTY",
+            "NIFTY CONSUMPTION": "^CNXCONSUM",
+            "NIFTY FIN_SERVICE": "^CNXFIN",
+        }
+        for display_name, fallback_key in NIFTY_SECTOR_INDICES:
+            # Prefer the instrument map, but the descriptor's canonical key
+            # is the fallback when display names differ (e.g. FIN_SERVICE).
+            instrument_key = next(
+                (v for k, v in key_map.items() if k.upper() == display_name),
+                None,
+            ) or fallback_key
+
+            df = None
+            if api is not None and instrument_key:
+                df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
+
+            if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
+                results[display_name] = df
+            else:
+                # Upstox failed or no client/key — fallback to yfinance
+                yf_symbol = fallback_map.get(display_name)
+                if yf_symbol:
+                    df = await _fetch_yfinance_data(yf_symbol, lookback_days)
+                    if df is not None and not df.empty and len(df) >= 5:
+                        results[display_name] = df
 
     elif market == "america":
         for display_name, yf_symbol in US_SECTOR_ETFS:
@@ -650,6 +630,7 @@ GROUP_COLUMNS = (
     'name', 'sector', 'industry', 'change',
     'Perf.W', 'Perf.1M', 'Perf.3M', 'Perf.6M', 'Perf.YTD', 'Perf.Y',
     'market_cap_basic',
+    'close', 'price_52_week_high', 'price_52_week_low',
 )
 
 GROUP_CACHE_TTL_SECONDS = 60
@@ -684,6 +665,9 @@ class GroupPerformanceItem(BaseModel):
     declines: int
     # Stable key for themes (/themes/{slug}); null for sector/industry groups.
     slug: Optional[str] = None
+    near_high_pct: Optional[float] = None
+    near_low_pct: Optional[float] = None
+    median_pos_52w: Optional[float] = None
 
 
 class GroupPerformanceResponse(BaseModel):
@@ -710,6 +694,41 @@ def _fetch_group_data(market: str, limit: int) -> pd.DataFrame:
         SHARED_FRAMES[market], ttl_seconds=GROUP_CACHE_TTL_SECONDS
     )
     return frame.head(limit) if 0 < limit < SHARED_FRAME_LIMIT else frame
+
+
+def _range52_stats(
+    group: pd.DataFrame,
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """52-week breadth for one group; (None, None, None) without usable rows."""
+    required = ('close', 'price_52_week_high', 'price_52_week_low')
+    if group is None or not set(required).issubset(group.columns):
+        return None, None, None
+
+    close = pd.to_numeric(group['close'], errors='coerce')
+    high = pd.to_numeric(group['price_52_week_high'], errors='coerce')
+    low = pd.to_numeric(group['price_52_week_low'], errors='coerce')
+    frame = pd.DataFrame({
+        'close': close.to_numpy(),
+        'high': high.to_numpy(),
+        'low': low.to_numpy(),
+    }).astype(float)
+    valid = (
+        np.isfinite(frame).all(axis=1)
+        & (frame['close'] > 0)
+        & (frame['high'] > frame['low'])
+    )
+    frame = frame[valid]
+    if frame.empty:
+        return None, None, None
+
+    near_high_pct = (frame['close'] >= 0.95 * frame['high']).mean() * 100
+    near_low_pct = (frame['close'] <= 1.10 * frame['low']).mean() * 100
+    position = (frame['close'] - frame['low']) / (frame['high'] - frame['low']) * 100
+    return (
+        round(float(near_high_pct), 1),
+        round(float(near_low_pct), 1),
+        round(float(position.median()), 1),
+    )
 
 
 def _aggregate_groups(
@@ -739,12 +758,16 @@ def _aggregate_groups(
             change = float((vals[valid] * weights[valid]).sum() / total_w)
         else:
             change = 0.0
+        near_high_pct, near_low_pct, median_pos_52w = _range52_stats(group)
         items.append(GroupPerformanceItem(
             name=str(group_name),
             change=round(change, 2),
             stock_count=int(len(group)),
             advances=int((vals > 0).sum()),
             declines=int((vals < 0).sum()),
+            near_high_pct=near_high_pct,
+            near_low_pct=near_low_pct,
+            median_pos_52w=median_pos_52w,
         ))
 
     items.sort(key=lambda g: g.change, reverse=True)
@@ -840,7 +863,7 @@ def _aggregate_theme_groups(
             if not wanted:
                 continue
             ordered_slugs.append(slug)
-            stats[slug] = [0, 0, 0, [], []]
+            stats[slug] = [0, 0, 0, [], [], [], [], []]
             for symbol in wanted:
                 symbol_slugs.setdefault(symbol, []).append(slug)
 
@@ -851,8 +874,13 @@ def _aggregate_theme_groups(
         # Series.sum() does on the comparison mask.
         positive = (vals > 0).fillna(False).to_numpy(dtype=bool)
         negative = (vals < 0).fillna(False).to_numpy(dtype=bool)
-        for name, val, weight, valid, up, down in zip(
-            norm_names, vals, weights, valid_mask, positive, negative
+        range_cols = ('close', 'price_52_week_high', 'price_52_week_low')
+        if set(range_cols).issubset(df_unique.columns):
+            range_values = tuple(df_unique[col] for col in range_cols)
+        else:
+            range_values = (pd.Series([None] * len(df_unique)),) * 3
+        for name, val, weight, valid, up, down, close, high, low in zip(
+            norm_names, vals, weights, valid_mask, positive, negative, *range_values
         ):
             slugs = symbol_slugs.get(name)
             if not slugs:
@@ -867,11 +895,14 @@ def _aggregate_theme_groups(
                 if valid:
                     acc[3].append(val)
                     acc[4].append(weight)
+                acc[5].append(close)
+                acc[6].append(high)
+                acc[7].append(low)
 
         info = slug_to_info or {}
         items: List[GroupPerformanceItem] = []
         for slug in ordered_slugs:
-            count, advances, declines, valid_vals, valid_weights = stats[slug]
+            count, advances, declines, valid_vals, valid_weights, closes, highs, lows = stats[slug]
             if not count:
                 continue
             if valid_vals:
@@ -884,6 +915,12 @@ def _aggregate_theme_groups(
                 )
             else:
                 change = 0.0
+            range52_frame = pd.DataFrame({
+                'close': closes,
+                'price_52_week_high': highs,
+                'price_52_week_low': lows,
+            })
+            near_high_pct, near_low_pct, median_pos_52w = _range52_stats(range52_frame)
             items.append(GroupPerformanceItem(
                 name=str(info.get(slug, {}).get("name") or slug),
                 slug=str(slug),
@@ -891,6 +928,9 @@ def _aggregate_theme_groups(
                 stock_count=int(count),
                 advances=int(advances),
                 declines=int(declines),
+                near_high_pct=near_high_pct,
+                near_low_pct=near_low_pct,
+                median_pos_52w=median_pos_52w,
             ))
 
         items.sort(key=lambda g: g.change, reverse=True)

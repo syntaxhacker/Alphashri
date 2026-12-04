@@ -11,6 +11,7 @@ from rich.console import Console
 from trading.orb_signals import SignalType
 from trading.shared_portfolio import OrderSide
 from trading.strategy_runner import INTRADAY_STRATEGY_TYPES, SWING_STRATEGY_TYPES
+from trading.week52.math import gap_pct_from_price_to_52w_high
 from backtest.costs import calculate_trading_costs
 
 console = Console()
@@ -93,13 +94,6 @@ class RunnerSignalsMixin:
         return f"{strategy_name}_{symbol}"[:40]
 
     @staticmethod
-    def _calc_pnl(side: str, entry_price: float, exit_price: float, quantity: int) -> float:
-        """Calculate PnL for a trade."""
-        if side.upper() in ("BUY", "LONG"):
-            return (exit_price - entry_price) * quantity
-        return (entry_price - exit_price) * quantity
-
-    @staticmethod
     def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
         """Calculate total trading costs."""
         from backtest.costs import calculate_trading_costs
@@ -120,10 +114,6 @@ class RunnerSignalsMixin:
     @staticmethod
     def _safe_low_price(pos, entry_price: float) -> float:
         return getattr(pos, 'low_price', None) or entry_price
-
-    @staticmethod
-    def _safe_net_pnl(pnl: float, costs: float) -> float:
-        return (pnl or 0) - (costs or 0)
 
     def _check_cooldown(self, symbol: str, runner) -> bool:
         sid = getattr(runner, 'strategy_id', None)
@@ -518,7 +508,7 @@ class RunnerSignalsMixin:
                     min_ratio = getattr(runner.signal_generator, 'min_volume_ratio', 2.0)
                     self._mark_skipped(scan_item, f'Volume {vol_ratio:.1f}x < {min_ratio:.1f}x avg')
                 else:
-                    distance_pct = ((daily_data['high_52w'] - daily_data['current_price']) / daily_data['current_price']) * 100 if daily_data['current_price'] > 0 else 0
+                    distance_pct = gap_pct_from_price_to_52w_high(daily_data['high_52w'], daily_data['current_price']) if daily_data['current_price'] > 0 else 0
                     self._mark_skipped(scan_item, f'52W high distance: {distance_pct:.1f}%')
 
             scan_items.append(scan_item)

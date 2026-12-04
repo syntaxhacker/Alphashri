@@ -16,7 +16,16 @@ vi.mock("../../utils/loadEcharts", () => ({
   loadEcharts: vi.fn(async () => ({ init: vi.fn(() => chartStub) })),
 }));
 
-import { PayoffChartCore, buildPayoff, type PayoffSnapshot } from "./PayoffChartCore";
+import {
+  PAYOFF_GRID_BOTTOM,
+  PAYOFF_GRID_TOP,
+  PAYOFF_Y_NARROW_SPLIT_NUMBER,
+  PAYOFF_Y_SPLIT_NUMBER,
+  SIGMA_LABEL_OFFSET_Y,
+  PayoffChartCore,
+  buildPayoff,
+  type PayoffSnapshot,
+} from "./PayoffChartCore";
 import type { DockLeg } from "@/state/optionsDock";
 import * as palette from "@/ui/palette";
 
@@ -48,17 +57,22 @@ type MarkLineDatum = {
   yAxis?: number;
   xAxis?: string;
   lineStyle?: { color?: string; type?: string };
-  label?: { formatter?: string; fontSize?: number };
+  label?: { formatter?: string; fontSize?: number; position?: string; offset?: [number, number] };
 };
 type MarkAreaDatum = {
   itemStyle?: { color?: string };
-  label?: { formatter?: string; fontSize?: number };
+  label?: { show?: boolean; formatter?: string; fontSize?: number; position?: string; offset?: [number, number] };
   xAxis?: string;
 };
+type AxisLabel = {
+  fontSize?: number;
+  formatter?: (value: number) => string;
+  hideOverlap?: boolean;
+};
 type ChartOption = {
-  grid?: { containLabel?: boolean };
-  xAxis?: { axisLabel?: { fontSize?: number } };
-  yAxis?: { axisLabel?: { fontSize?: number } };
+  grid?: { containLabel?: boolean; top?: number; bottom?: number };
+  xAxis?: { axisLabel?: AxisLabel };
+  yAxis?: { axisLabel?: AxisLabel; splitNumber?: number };
   series?: Series[];
   graphic?: { style?: { text?: string; fontSize?: number } }[];
 };
@@ -82,15 +96,18 @@ describe("PayoffChartCore series", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
   }
 
-  test("profit nulls every losing index and loss nulls every winning one", async () => {
+  test("profit and loss keep one side each and meet at every breakeven", async () => {
     await renderCondor();
     const snapshot = buildPayoff(condor(), 24031.5, 0.138, 2 / 365)!;
     const series = lastOption().series ?? [];
     const profit = series.find((s) => s.lineStyle?.color === palette.POSITIVE)!;
     const loss = series.find((s) => s.lineStyle?.color === palette.NEGATIVE)!;
+    const categories = ((lastOption().xAxis as { data?: string[] } | undefined)?.data ?? []) as string[];
 
-    expect(profit.data).toHaveLength(241);
-    expect(loss.data).toHaveLength(241);
+    // The sampled grid plus one exact crossing column per breakeven.
+    expect(categories).toHaveLength(241 + snapshot.breakevens.length);
+    expect(profit.data).toHaveLength(categories.length);
+    expect(loss.data).toHaveLength(categories.length);
     expect(profit.connectNulls).toBe(false);
     expect(loss.connectNulls).toBe(false);
     expect(profit.areaStyle?.origin).toBe(0);
@@ -98,17 +115,26 @@ describe("PayoffChartCore series", () => {
 
     let winners = 0;
     let losers = 0;
-    snapshot.points.forEach((point, i) => {
-      if (point.pnl >= 0) {
+    snapshot.points.forEach((point) => {
+      const i = categories.indexOf(String(Math.round(point.spot)));
+      expect(i).toBeGreaterThanOrEqual(0);
+      if (point.pnl >= 0.5) {
         winners += 1;
         expect(profit.data![i]).not.toBeNull();
         expect(loss.data![i]).toBeNull();
-      } else {
+      } else if (point.pnl <= -0.5) {
         losers += 1;
         expect(loss.data![i]).not.toBeNull();
         expect(profit.data![i]).toBeNull();
       }
     });
+    // The two colours must actually meet: a zero at the crossing in both.
+    for (const be of snapshot.breakevens) {
+      const i = categories.indexOf(String(Math.round(be)));
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(profit.data![i]).toBe(0);
+      expect(loss.data![i]).toBe(0);
+    }
     expect(winners).toBeGreaterThan(0);
     expect(losers).toBeGreaterThan(0);
   });
@@ -141,6 +167,226 @@ describe("PayoffChartCore series", () => {
     expect(option.graphic?.[0]?.style?.fontSize).toBeGreaterThanOrEqual(10);
   });
 
+  test("the payoff y axis budget stays at four intervals and prints rupees", async () => {
+    await renderCondor();
+    const option = lastOption();
+
+    // The default six ticks stacked 10k labels 9px apart in the 1000px band.
+    expect(option.yAxis?.splitNumber).toBe(PAYOFF_Y_SPLIT_NUMBER);
+    expect(PAYOFF_Y_SPLIT_NUMBER).toBeLessThanOrEqual(3);
+    expect(option.yAxis?.axisLabel?.formatter?.(60000)).toBe("₹60.0K");
+  });
+
+  test("guide captions reserve top room and stay inside the plot", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore
+          legs={condor()}
+          spot={24031.5}
+          iv={0.138}
+          dteYears={2 / 365}
+          guides={[{ x: 24200, color: palette.INFO, dash: "dotted", label: "CE 1420" }]}
+          breakevens={[24250]}
+          sigmaBand={[23800, 24300]}
+        />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const option = lastOption();
+    expect(option.grid?.top).toBe(PAYOFF_GRID_TOP);
+    expect(option.grid!.top!).toBeGreaterThanOrEqual(24);
+
+    const guides = option.series!.find((s) => s.name === "guides")!.markLine!.data!;
+    const captions = guides.filter((item) => item.label?.show);
+    // The breakeven is the only chart caption; guides keep their lines.
+    expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250"]);
+    for (const caption of captions) expect(caption.label!.position).toBe("insideEndTop");
+
+    const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
+    const sigma = bands.find((entry) => entry[0].label?.formatter === "±1σ")![0];
+    expect(sigma.label!.position).toBe("insideTopLeft");
+  });
+
+  test("the 390 option places no two guide captions in the same column", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(() => (
+        <UIProvider>
+          <PayoffChartCore
+            legs={condor()}
+            spot={24031.5}
+            iv={0.138}
+            dteYears={2 / 365}
+            guides={[{ x: 24200, color: palette.INFO, dash: "dotted", label: "CE 24,200" }]}
+            breakevens={[24250]}
+          />
+        </UIProvider>
+      ));
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const option = lastOption();
+      expect(option.grid?.bottom).toBe(PAYOFF_GRID_BOTTOM);
+
+      const data = option.series!.find((s) => s.name === "guides")!.markLine!.data!;
+      // Strike guides emit no caption at 390; only the horizontal breakeven
+      // remains, so there is no rotated column to share.
+      const captions = data.filter((item) => item.label?.formatter);
+      expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250"]);
+      expect(captions[0].label!.rotate).toBe(0);
+
+      // The vertical guides themselves survive so the strikes stay locatable.
+      expect(data.find((item) => item.xAxis === "24200")).toMatchObject({
+        lineStyle: { color: palette.INFO, type: "dotted" },
+      });
+      expect(data.find((item) => item.xAxis === "24250")).toMatchObject({
+        lineStyle: { color: palette.WARNING, type: "dotted" },
+      });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  test("the 390 option hides the ±1σ plot caption but keeps the band", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(() => (
+        <UIProvider>
+          <PayoffChartCore
+            legs={condor()}
+            spot={24031.5}
+            iv={0.138}
+            dteYears={2 / 365}
+            sigmaBand={[23800, 24300]}
+            shadeProfitLoss={true}
+          />
+        </UIProvider>
+      ));
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const bands = lastOption().series!.find((s) => s.name === "prob-bands")!;
+      const data = bands.markArea!.data! as MarkAreaDatum[][];
+      expect(data).toHaveLength(3);
+      const sigma = data[2][0];
+      // The shaded band and both boundaries stay; only the text yields to the
+      // footer cell, which still prints the computed expected move.
+      expect(sigma.xAxis).toBe("23800");
+      expect(data[2][1].xAxis).toBe("24300");
+      expect(sigma.itemStyle?.color).toBe(palette.alpha(palette.INFO, 0.08));
+      expect(sigma.label?.formatter).toBe("±1σ");
+      expect(sigma.label?.show).toBe(false);
+      expect(screen.getByTestId("options-expected-move")).toHaveTextContent("±1σ");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  test("the 390 option thins y ticks and drops overlapping labels", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      render(() => (
+        <UIProvider>
+          <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} />
+        </UIProvider>
+      ));
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const option = lastOption();
+      // The 390 plot is too short for the wide four-interval budget: five
+      // 12px labels landed on the same rows. Ask for fewer ticks and let
+      // ECharts drop any that still collide.
+      expect(option.yAxis?.axisLabel?.hideOverlap).toBe(true);
+      expect(option.yAxis?.splitNumber).toBeLessThan(PAYOFF_Y_SPLIT_NUMBER);
+      expect(option.yAxis?.splitNumber).toBe(PAYOFF_Y_NARROW_SPLIT_NUMBER);
+      // The axis, its rupee units and its font size are all still there.
+      expect(option.yAxis?.axisLabel?.formatter?.(60000)).toBe("₹60.0K");
+      expect(option.yAxis?.axisLabel?.fontSize).toBeGreaterThanOrEqual(10);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  test("wide widths keep the full y tick budget without hideOverlap", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1600 });
+    try {
+      render(() => (
+        <UIProvider>
+          <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} />
+        </UIProvider>
+      ));
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const option = lastOption();
+      expect(option.yAxis?.splitNumber).toBe(PAYOFF_Y_SPLIT_NUMBER);
+      expect(option.yAxis?.axisLabel?.hideOverlap).toBeUndefined();
+      expect(option.yAxis?.axisLabel?.formatter?.(60000)).toBe("₹60.0K");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  test("wide widths label the breakeven and keep the guide lines unlabelled", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1600 });
+    try {
+      render(() => (
+        <UIProvider>
+          <PayoffChartCore
+            legs={condor()}
+            spot={24031.5}
+            iv={0.138}
+            dteYears={2 / 365}
+            guides={[{ x: 24200, color: palette.INFO, dash: "dotted", label: "CE 24,200" }]}
+            breakevens={[24250]}
+          />
+        </UIProvider>
+      ));
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+      const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data!;
+      const captions = data.filter((item) => item.label?.show);
+      // Only the breakeven carries a caption; leg/max-pain identities live in
+      // the surrounding rows, so their guides stay unlabelled.
+      expect(captions.map((item) => item.label!.formatter!)).toEqual(["BE ₹24,250"]);
+      expect(captions[0].label!.rotate).toBe(0);
+      const guide = data.find((item) => item.xAxis === "24200")!;
+      expect(guide.label).toEqual({ show: false });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  });
+
+  test("the probability band keeps its σ caption and cannot collide with guides", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore
+          legs={condor()}
+          spot={24031.5}
+          iv={0.138}
+          dteYears={2 / 365}
+          guides={[{ x: 24200, color: palette.INFO, dash: "dotted", label: "CE 24,200" }]}
+          sigmaBand={[23800, 24300]}
+        />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const option = lastOption();
+    const guide = option.series!.find((s) => s.name === "guides")!.markLine!.data!.find(
+      (item) => item.xAxis === "24200",
+    )!;
+    const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
+    const sigma = bands.find((entry) => entry[0].label?.formatter === "±1σ")![0];
+
+    expect(guide.label).toEqual({ show: false });
+    expect(sigma.label!.position).toBe("insideTopLeft");
+    expect(sigma.label!.offset).toEqual([4, SIGMA_LABEL_OFFSET_Y]);
+  });
+
   test("zero, breakeven and spot guides ride their own empty series", async () => {
     await renderCondor();
     const snapshot = buildPayoff(condor(), 24031.5, 0.138, 2 / 365)!;
@@ -159,7 +405,7 @@ describe("PayoffChartCore series", () => {
     });
   });
 
-  test("host guides add labelled strike lines without replacing the model guides", async () => {
+  test("host guides add strike lines without replacing the model guides", async () => {
     render(() => (
       <UIProvider>
         <PayoffChartCore
@@ -177,17 +423,15 @@ describe("PayoffChartCore series", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
 
     const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data! as any[];
-    expect(data.find((item) => item.label?.formatter === "CE 24.2K")).toMatchObject({
-      xAxis: "24200",
+    expect(data.find((item) => item.xAxis === "24200")).toMatchObject({
       lineStyle: { color: palette.INFO, type: "dotted" },
     });
-    expect(data.find((item) => item.label?.formatter === "MP")).toMatchObject({
-      xAxis: "24000",
+    expect(data.find((item) => item.xAxis === "24000")).toMatchObject({
       lineStyle: { color: palette.PRIMARY, type: "dashed" },
     });
     expect(data[0]).toMatchObject({ yAxis: 0 });
-    for (const item of data.filter((entry) => entry.label?.formatter)) {
-      expect(item.label.fontSize).toBeGreaterThanOrEqual(10);
+    for (const x of ["24200", "24000"]) {
+      expect(data.find((entry) => entry.xAxis === x).label).toEqual({ show: false });
     }
   });
 });
@@ -353,6 +597,8 @@ describe("PayoffChartCore optional probability visuals", () => {
     expect(profitWash[0].itemStyle.color).toBe(palette.alpha(palette.POSITIVE, 0.08));
     expect(lossWash[0].itemStyle.color).toBe(palette.alpha(palette.NEGATIVE, 0.08));
     expect(sigma[0].label.formatter).toBe("±1σ");
+    // Wide charts keep the plot caption; only the 390 option suppresses it.
+    expect(sigma[0].label.show).toBe(true);
     expect(sigma[0].xAxis).toBe("23800");
 
     const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data! as any[];
@@ -395,7 +641,7 @@ describe("PayoffChartCore sampled window width", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
 
     const categories = ((lastOption().xAxis as { data?: string[] } | undefined)?.data ?? []) as string[];
-    expect(categories).toHaveLength(241);
+    expect(categories).toHaveLength(243);
     expect(Number(categories[0])).toBeCloseTo(24031.5 * 0.8, 0);
     expect(Number(categories.at(-1))).toBeCloseTo(24031.5 * 1.2, 0);
   });

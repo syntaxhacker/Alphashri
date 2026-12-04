@@ -33,6 +33,7 @@ import type {
   NiftyPositioningLeg,
   NiftyPositioningStrike,
   NiftyPositioningVerdict,
+  NiftyPremiumEdge,
   NiftyReference,
   NiftyRegimeBlock,
   NiftyRegimeVerdict,
@@ -248,6 +249,9 @@ const STRENGTH_VERDICTS = [
   "weak",
 ] as const satisfies readonly NiftyStrengthVerdict[];
 
+const FLOW_REASONS = ["no_flow", "price_conflict"] as const;
+const BUILD_SIDES = ["call", "put"] as const;
+
 /** `control` block — absent/empty → undefined, partial → null fields. */
 function normalizeControl(raw: unknown): NiftyControlBlock | undefined {
   const c = asBlock(raw);
@@ -255,6 +259,9 @@ function normalizeControl(raw: unknown): NiftyControlBlock | undefined {
   return {
     verdict: coerceVerdict(c.verdict, CONTROL_VERDICTS) as NiftyControlVerdict | null,
     flow_bias: nullNum(c.flow_bias ?? c.flowBias),
+    flow_reason: coerceVerdict(c.flow_reason ?? c.flowReason, FLOW_REASONS) as NiftyControlBlock["flow_reason"],
+    build_side: coerceVerdict(c.build_side ?? c.buildSide, BUILD_SIDES) as NiftyControlBlock["build_side"],
+    spot_change: nullNum(c.spot_change ?? c.spotChange),
     ce_doi: nullNum(c.ce_doi ?? c.ceDoi),
     pe_doi: nullNum(c.pe_doi ?? c.peDoi),
     atm_ce_iv: nullNum(c.atm_ce_iv ?? c.atmCeIv),
@@ -650,6 +657,72 @@ export function normalizePivots(raw: unknown): NiftyPivots | null {
   };
 }
 
+/** Trimmed non-empty string or null — an empty/whitespace label is no label. */
+function nullableString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+/**
+ * `premium_edge` — Black-76 fair premium at HV30. A present block always
+ * carries its three sections (all-null fields when a section is missing), so
+ * consumers can read `edge.atm.straddle_fair` without optional chaining after
+ * the presence check. Missing/malformed blocks return null and render nothing.
+ */
+export function normalizePremiumEdge(raw: unknown): NiftyPremiumEdge | null {
+  if (Array.isArray(raw)) return null;
+  const edge = asBlock(raw);
+  if (!edge) return null;
+  const forward = asBlock(edge.forward);
+  const vol = asBlock(edge.vol);
+  const atm = asBlock(edge.atm);
+  const source = nullableString(vol?.source);
+  const warnings = Array.isArray(edge.warnings)
+    ? edge.warnings
+        .map(nullableString)
+        .filter((w): w is string => w !== null)
+    : [];
+  return {
+    as_of: nullableString(edge.as_of ?? edge.asOf),
+    expiry: nullableString(edge.expiry),
+    dte: nullNum(edge.dte),
+    forward: {
+      value: nullNum(forward?.value),
+      basis_pts: nullNum(forward?.basis_pts ?? forward?.basisPts),
+      basis_pct: nullNum(forward?.basis_pct ?? forward?.basisPct),
+      strikes_used: safeNum(forward?.strikes_used ?? forward?.strikesUsed),
+    },
+    vol: {
+      atm_iv: nullNum(vol?.atm_iv ?? vol?.atmIv),
+      hv30: nullNum(vol?.hv30),
+      iv_hv: nullNum(vol?.iv_hv ?? vol?.ivHv),
+      expected_move_pts: nullNum(vol?.expected_move_pts ?? vol?.expectedMovePts),
+      expected_move_pct: nullNum(vol?.expected_move_pct ?? vol?.expectedMovePct),
+      source: source === "rv_cone_30" ? source : null,
+      degraded: vol?.degraded === true,
+    },
+    atm: {
+      strike: nullNum(atm?.strike),
+      ce_ltp: nullNum(atm?.ce_ltp ?? atm?.ceLtp),
+      pe_ltp: nullNum(atm?.pe_ltp ?? atm?.peLtp),
+      ce_fair: nullNum(atm?.ce_fair ?? atm?.ceFair),
+      pe_fair: nullNum(atm?.pe_fair ?? atm?.peFair),
+      ce_rich_pct: nullNum(atm?.ce_rich_pct ?? atm?.ceRichPct),
+      pe_rich_pct: nullNum(atm?.pe_rich_pct ?? atm?.peRichPct),
+      straddle_mkt: nullNum(atm?.straddle_mkt ?? atm?.straddleMkt),
+      straddle_fair: nullNum(atm?.straddle_fair ?? atm?.straddleFair),
+      straddle_rich_pct: nullNum(atm?.straddle_rich_pct ?? atm?.straddleRichPct),
+    },
+    warnings,
+    spot: nullNum(edge.spot),
+    stale: edge.stale === true,
+    as_of_mode: nullableString(edge.as_of_mode ?? edge.asOfMode),
+    trend_conflict: edge.trend_conflict === true || edge.trendConflict === true,
+    conflict: nullableString(edge.conflict),
+  };
+}
+
 /** Backend speaks snake_case; the panel speaks camelCase. Normalize once here. */
 export function normalizeReport(raw: Record<string, unknown>): NiftyReport {
   const walls = (raw.walls ?? {}) as Record<string, { strike: number; oi: number }[]>;
@@ -709,6 +782,7 @@ export function normalizeReport(raw: Record<string, unknown>): NiftyReport {
     iv_surface: normalizeIvSurface(raw.iv_surface ?? raw.ivSurface),
     futures: normalizeFutures(raw.futures),
     itm_pe_flow: normalizeItmPeFlow(raw.itm_pe_flow ?? raw.itmPeFlow),
+    premium_edge: normalizePremiumEdge(raw.premium_edge ?? raw.premiumEdge),
   };
 }
 

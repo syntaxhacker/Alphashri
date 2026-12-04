@@ -79,9 +79,10 @@ export function buildUrl(
 export async function apiGet<T>(
   endpoint: string,
   params?: Record<string, string | number | boolean>,
+  init?: RequestInit,
 ): Promise<T> {
   const url = buildUrl(endpoint, params);
-  const response = await fetchWithAuth(url);
+  const response = await fetchWithAuth(url, init);
   if (!response.ok) {
     await handleApiError(response, `Request failed: ${response.statusText}`);
   }

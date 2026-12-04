@@ -41,6 +41,8 @@ import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import { CompactToggle } from "./CompactToggle";
 import { SectorAlertsList } from "./SectorAlertsList";
 import { SymbolLink } from "../common/SymbolLink";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import type { ViewMode } from "./SectorHeatmapView";
 import {
@@ -207,6 +209,7 @@ function TopStocksCard(props: {
                 <Box
                   className="flex min-w-0 items-center gap-1.5 px-1 py-[2px]"
                 >
+                  <SymbolAvatar symbol={stock.symbol} logo={symbolLogoUrl(stock.symbol)} size={18} />
                   {needsCanonicalLink(stock.symbol) ? (
                     <Box className="flex min-w-0 items-center gap-[2px]">
                       <Box

@@ -25,13 +25,30 @@ const MODE_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "live", label: "Live" },
   { value: "eod", label: "EOD" },
 ];
+// Stable arrays keep SegmentedControl's keyed rows alive when the session
+// closes, so the per-segment tooltip stays on the same live button.
+const MODE_CLOSED_DATA: { value: string; label: string }[] = [
+  { value: "live", label: "Close" },
+  { value: "eod", label: "EOD" },
+];
+
+/** The value never changes: `live` still serves the official close snapshot. */
+export const MODE_CLOSED_TOOLTIP =
+  "Market closed — showing the final snapshot. Switch to EOD for a recorded date.";
+
+export function modeSegmentLabel(closed: boolean): string {
+  return closed ? "Close" : "Live";
+}
+
+export function modeGroupAriaLabel(closed: boolean): string {
+  return `${modeSegmentLabel(closed)} or EOD, chart or depth, desk`;
+}
 const VIEW_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "chart", label: "Chart" },
   { value: "depth", label: "Depth" },
 ];
 const DESK_TOGGLE_DATA: { value: string; label: string }[] = [
   { value: "desk", label: "DESK" },
-  { value: "research", label: "RESEARCH" },
 ];
 /** Top-level workspace: the chart-first monitor is the default landing view. */
 export const REPORT_VIEW_DATA: { value: string; label: string }[] = [
@@ -297,6 +314,22 @@ export function ReportToolbar(props: ReportToolbarProps) {
   const loading = () => store.data.loading();
   const snapshotting = () => store.data.snapshotting();
   const marketClosed = () => store.data.freshness.marketClosed() || report()?.market?.is_open === false;
+  const modeData = () => (marketClosed() ? MODE_CLOSED_DATA : MODE_TOGGLE_DATA);
+
+  // SegmentedControl has no per-item title slot, so the tooltip is attached to
+  // the live row directly. The group ref keeps the query scoped to this toggle.
+  let modeGroup: HTMLDivElement | undefined;
+  const setModeGroup = (el: HTMLDivElement) => {
+    modeGroup = el;
+  };
+  createEffect(() => {
+    void store.selection.hasRecordedHistory();
+    const live = modeGroup?.querySelector<HTMLButtonElement>("button[data-value='live']");
+    if (!live) return;
+    if (marketClosed()) live.setAttribute("title", MODE_CLOSED_TOOLTIP);
+    else live.removeAttribute("title");
+  });
+
   const isStale = () => store.data.freshness.isStale();
   const updatedAtMs = () => store.data.freshness.updatedAtMs();
   const staleMins = () => store.data.freshness.staleMins();
@@ -410,16 +443,17 @@ export function ReportToolbar(props: ReportToolbarProps) {
                 <ClusterLabel text="MODE" testId="toolbar-cluster-mode-label" />
                 <Box
                   data-testid="toolbar-group-mode"
+                  ref={setModeGroup}
                   className={TOOLBAR_GROUP_CLASS}
                   role="group"
-                  aria-label="Live or EOD, chart or depth, desk or research"
+                  aria-label={modeGroupAriaLabel(marketClosed())}
                 >
                   <Show when={store.selection.hasRecordedHistory()}>
                     <SegmentedControl
                       data-testid="nifty-mode-toggle"
                       value={mode()}
                       onChange={(value) => store.selection.handleModeChange(value)}
-                      data={MODE_TOGGLE_DATA}
+                      data={modeData()}
                       size="xs"
                       className={`${TOGGLE_LABEL_CLASS} ${SEGMENT_PRESSED_CLASS}`}
                     />

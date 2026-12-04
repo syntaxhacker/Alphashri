@@ -261,6 +261,23 @@ describe("AnalyticsTabStrip", () => {
     );
   });
 
+  test("the strip reads IV coverage from chain rows while analytics is cold", () => {
+    render(() =>
+      strip({
+        context: {
+          ...context,
+          rows: [
+            { strike: 2900, ce: { iv: null }, pe: { iv: 86.2 } },
+            { strike: 2980, ce: { iv: 79.7 }, pe: { iv: null } },
+          ],
+        },
+      }),
+    );
+    const chip = screen.getByTestId("analytics-chip-coverage");
+    expect(chip).toHaveTextContent("67% QUOTED");
+    expect(chip).toHaveTextContent("2/3 cells");
+  });
+
   test("expiry chips call onSelectExpiry and mark the selected one", () => {
     const onSelectExpiry = vi.fn<(date: string) => void>();
     render(() =>

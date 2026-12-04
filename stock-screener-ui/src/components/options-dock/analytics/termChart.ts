@@ -253,11 +253,13 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
         itemStyle: { color: palette.PRIMARY, borderColor: palette.BG, borderWidth: 1 },
         label: {
           show: true,
-          // Below the marker: the point's own IV label owns the top slot, so
-          // two labels on the same expiry can never overlap at 390px.
-          position: "bottom",
+          // Beside the marker: `bottom` sat in the x-axis tick band when the
+          // 390px plot was short. The point's own IV label keeps the top slot.
+          // Keep it short — "SEL 26 NOV" collided with the point's IV caption
+          // and the x tick; the footer already names the selected expiry.
+          position: "right",
           distance: 4,
-          formatter: selected ? `SEL ${selected.label}` : "",
+          formatter: selected ? "SEL" : "",
           color: palette.PRIMARY,
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
@@ -265,7 +267,10 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
           padding: [1, 2],
           borderRadius: 2,
         },
-        markArea: { silent: true, data: band },
+        // The band's `name` is metadata for the tooltip/test; rendering it as
+        // a markArea label produced a second, 90°-rotated "SEL <date>" on top
+        // of the selected marker's own caption. Only the marker names itself.
+        markArea: { silent: true, label: { show: false }, data: band },
       },
     ],
   };

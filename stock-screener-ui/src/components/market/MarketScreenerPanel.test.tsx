@@ -10,9 +10,14 @@ import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid
 import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import * as marketFilters from "./marketFilters";
-import { defaultMarketConfig, serializeMarketConfig } from "./useMarketConfig";
+import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from "./useMarketConfig";
+import { defaultMarketFilters } from "./marketFilters";
 import type { MarketRow } from "../../types/marketScreener";
-import { marketMetricOptions, NARROW_TREEMAP_MAX_WIDTH } from "./marketTreemap";
+import {
+  DEFAULT_MARKET_SIZE_METRIC,
+  marketMetricOptions,
+  NARROW_TREEMAP_MAX_WIDTH,
+} from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
 import type { ScreenerDashboardResponse } from "../../types/screenerDashboard";
@@ -82,6 +87,48 @@ const echartsStub = vi.hoisted(() => ({
 vi.mock("../../utils/loadEcharts", () => ({
   loadEcharts: vi.fn(async () => ({ init: vi.fn(() => echartsStub.chart) })),
 }));
+
+// V1 owns the real ThemeBoard. Stub it here so this suite asserts the wiring
+// (option registered, renderer mounted, props/controls handed over) without
+// depending on the board's implementation or its own data path.
+const themeBoardStub = vi.hoisted(() => ({
+  latestProps: null as null | {
+    rows?: readonly { symbol: string }[];
+    overallRows?: readonly { symbol: string }[];
+  },
+}));
+vi.mock("./ThemeBoard", () => ({
+  ThemeBoard: (props: {
+    rows?: readonly { symbol: string }[];
+    overallRows?: readonly { symbol: string }[];
+  }) => {
+    themeBoardStub.latestProps = props;
+    return <div data-testid="theme-board" />;
+  },
+}));
+
+// The scatter owns an ECharts instance and the matrix fires a network request.
+// This suite asserts registry wiring, so both render as their identity node.
+vi.mock("./RsiAdxScatterView", () => ({
+  RsiAdxScatterView: () => <div data-testid="rsi-adx-view" />,
+}));
+vi.mock("./CorrelationMatrixView", () => ({
+  CorrelationMatrixView: () => <div data-testid="correlation-matrix-view" />,
+}));
+
+const VIS_TEST_IDS: Record<string, string> = {
+  Heatmap: "market-map-view",
+  "Sector treemap": "market-sector-map-view",
+  Themes: "theme-board",
+  "Money flow": "market-flow-view",
+  "52W range": "range52-view",
+  "Sector 52W": "sector-52w-breadth-view",
+  "RSI × ADX": "rsi-adx-view",
+  "Trend alignment": "trend-alignment-view",
+  "Relative volume": "relvol-view",
+  "Sector × period": "sector-period-view",
+  Correlation: "correlation-matrix-view",
+};
 
 function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
   return {
@@ -289,7 +336,7 @@ describe("MarketScreenerPanel — universe dropdown", () => {
     // The old searchable input kept its chosen label as the query, so a second
     // open filtered the list down to Nifty 50 and USA disappeared.
     expect(Array.from(select.options, (option) => option.textContent)).toContain("USA");
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty50");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
   });
 });
 
@@ -358,7 +405,7 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
     expect(screen.getByTestId("market-warming-hint")).toBeInTheDocument();
     chooseUniverse("Nifty 500");
     expect(screen.queryByTestId("market-warming-hint")).not.toBeInTheDocument();
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
   });
 
   test("warming-hint switch button jumps to Nifty 500", async () => {
@@ -367,7 +414,7 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
     );
     r(() => <MarketScreenerPanel />);
         await fireEvent.click(screen.getByTestId("market-warming-switch"));
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
   });
 
   test("timeout error with no rows shows the error panel", async () => {
@@ -582,8 +629,8 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
     expect(screen.getByTestId("market-map-toolbar").querySelectorAll("select")).toHaveLength(0);
-    expect(screen.getByTestId("market-vis-toolbar")).toHaveTextContent("Size by");
     expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
+    expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
   });
 
@@ -599,7 +646,7 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 
     const metric = () =>
       (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value;
-    expect(metric()).toBe("change_pct");
+    expect(metric()).toBe(DEFAULT_MARKET_SIZE_METRIC);
     // The map owns no sort control that could write back into the table.
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
 
@@ -775,26 +822,169 @@ describe("MarketScreenerPanel — Movers view", () => {
     expect(screen.getByTestId("market-map-canvas")).toBeInTheDocument();
   });
 
-  test("the Vis selector reaches both registered visualizations", async () => {
+  test("the Vis selector cycles all eleven registered visualizations", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
 
-    const selector = screen.getByTestId("market-vis-selector");
-    expect(within(selector).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
-    expect(within(selector).getByText("Sector treemap")).toBeInTheDocument();
+    const selector = () => screen.getByTestId("market-vis-selector");
+    expect(within(selector()).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
+    for (const label of Object.keys(VIS_TEST_IDS)) {
+      expect(within(selector()).getByText(label)).toBeInTheDocument();
+    }
 
-    fireEvent.click(within(selector).getByText("Sector treemap"));
-    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-view")).not.toBeInTheDocument();
-    expect(within(screen.getByTestId("market-vis-selector")).getByText("Sector treemap")).toHaveAttribute(
+    for (const [label, testId] of Object.entries(VIS_TEST_IDS)) {
+      fireEvent.click(within(selector()).getByText(label));
+      expect(await screen.findByTestId(testId)).toBeInTheDocument();
+      expect(within(selector()).getByText(label)).toHaveAttribute("aria-pressed", "true");
+    }
+
+    fireEvent.click(within(selector()).getByText("Heatmap"));
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(within(selector()).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("seeds the Vis selector from initialVis and reports the chosen VisMode", async () => {
+    const onVisChange = vi.fn();
+    renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
+
+    expect(await screen.findByTestId("rsi-adx-view")).toBeInTheDocument();
+    const selector = () => screen.getByTestId("market-vis-selector");
+    expect(within(selector()).getByText("RSI × ADX")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(within(selector()).getByText("Relative volume"));
+    expect(await screen.findByTestId("relvol-view")).toBeInTheDocument();
+    expect(onVisChange).toHaveBeenCalledTimes(1);
+    expect(onVisChange).toHaveBeenCalledWith("relvol");
+  });
+
+  test("a vis choice survives reload when fed back in as initialVis", async () => {
+    const onVisChange = vi.fn();
+    renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
+    await screen.findByTestId("rsi-adx-view");
+
+    fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
+    expect(onVisChange).toHaveBeenCalledWith("themes");
+    const reloaded = onVisChange.mock.calls.at(-1)![0];
+
+    cleanup();
+    renderPanel({ initialView: "vis", initialVis: reloaded });
+
+    expect(await screen.findByTestId("theme-board")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-vis-selector")).getByText("Themes")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+  });
 
-    fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Heatmap"));
+  test("an unknown initialVis falls back to the first VIS_OPTIONS id", async () => {
+    renderPanel({ initialView: "vis", initialVis: "notareal" as never });
+
     expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-sector-map-view")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("market-vis-selector")).getByText("Heatmap")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  test("Size by is present only in the two treemap modes, not Money flow; the selector stays mounted", async () => {
+    r(() => <MarketScreenerPanel />);
+    await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
+    const toolbar = screen.getByTestId("market-vis-toolbar");
+    const sizeControl = () => within(toolbar).queryByTestId("market-map-metric");
+    const selector = () => screen.getByTestId("market-vis-selector");
+
+    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
+    expect(sizeControl()).toBeInTheDocument();
+    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
+
+    for (const label of [
+      "Themes",
+      "Money flow",
+      "52W range",
+      "Sector 52W",
+      "RSI × ADX",
+      "Trend alignment",
+      "Relative volume",
+      "Sector × period",
+      "Correlation",
+    ]) {
+      fireEvent.click(within(selector()).getByText(label));
+      expect(await screen.findByTestId(VIS_TEST_IDS[label]!)).toBeInTheDocument();
+      expect(selector()).toBeInTheDocument();
+      expect(within(toolbar).queryByText("Size by")).toBeNull();
+      expect(sizeControl()).toBeNull();
+      expect(toolbar.querySelectorAll("select")).toHaveLength(0);
+    }
+
+    fireEvent.click(within(selector()).getByText("Sector treemap"));
+    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
+    expect(sizeControl()).toBeInTheDocument();
+    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
+
+    fireEvent.click(within(selector()).getByText("Heatmap"));
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(sizeControl()).toBeInTheDocument();
+  });
+
+  test("a rail filter narrows rows but Themes still gets the all-equity snapshot", async () => {
+    const UNIVERSE_ROWS: MarketRow[] = [
+      row("DEFENCE1", { capTier: "mid" }),
+      row("HEAVY1", { capTier: "large" }),
+      row("TINY1", { capTier: "small" }),
+    ];
+    // Out-of-universe members the board must still be able to quote.
+    const ALL_EQUITY_ROWS: MarketRow[] = [
+      ...UNIVERSE_ROWS,
+      row("ASTRAMICRO", { capTier: "mid" }),
+      row("IDEAFORGE", { capTier: "mid" }),
+      row("PARAS", { capTier: "small" }),
+    ];
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig(defaultMarketConfig({ universe: "nifty500" })),
+    });
+    mockUseMarketSnapshot.mockImplementation((universe) => {
+      const base = hookResult();
+      return {
+        ...base,
+        rows: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS : UNIVERSE_ROWS),
+        total: () => (universe() === "all_equity" ? ALL_EQUITY_ROWS.length : UNIVERSE_ROWS.length),
+      };
+    });
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500"));
+
+    // Cap: Mid is the filter from the 390 capture: it drops most constituents.
+    fireEvent.click(screen.getByTestId("market-cap-mid"));
+    expect(screen.getByTestId("market-filter-chip-capTier:mid")).toBeInTheDocument();
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 3");
+
+    await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
+    const selector = () => screen.getByTestId("market-vis-selector");
+    fireEvent.click(within(selector()).getByText("Themes"));
+    await screen.findByTestId("theme-board");
+
+    // `enabled()` is the hook's fetch boundary; no other vis may open it.
+    const overallEnabled = () =>
+      mockUseMarketSnapshot.mock.calls.find(([u]) => u() === "all_equity")?.[1]?.enabled?.() as boolean;
+    await waitFor(() => expect(overallEnabled()).toBe(true));
+
+    const props = themeBoardStub.latestProps!;
+    expect(props.rows?.map((item) => item.symbol)).toEqual(["DEFENCE1"]);
+    expect(props.overallRows?.map((item) => item.symbol)).toEqual(
+      ALL_EQUITY_ROWS.map((item) => item.symbol),
+    );
+    expect(props.overallRows?.map((item) => item.symbol)).toEqual(
+      expect.arrayContaining(["ASTRAMICRO", "IDEAFORGE", "PARAS"]),
+    );
+
+    fireEvent.click(within(selector()).getByText("Sector treemap"));
+    await screen.findByTestId("market-sector-map-view");
+    expect(overallEnabled()).toBe(false);
   });
 
   test("fullscreen sector treemap survives a data refresh (rows change does not remount the viz)", async () => {
@@ -1157,7 +1347,7 @@ describe("MarketScreenerPanel — saved filters", () => {
     expect(screen.queryByTestId("market-row-ONGC")).toBeNull();
     // A restored sector still hides the constant SECTOR column.
     expect(screen.queryByText("SECTOR")).toBeNull();
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty500");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
 
     // Reading a config is not an edit: no echoing PUT, no new revision.
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -1348,7 +1538,7 @@ describe("MarketScreenerPanel — saved filters", () => {
 
       // Fails on the buggy code: the mirror's pre-hydration write closes the
       // latch, so nifty50 and its persisted filters are discarded.
-      expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nifty50");
+      expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
       expect(universeSelect()).toHaveValue("nifty50");
       expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 60");
       expect(screen.getByTestId("market-filter-chip-sma20")).toBeInTheDocument();
@@ -1818,7 +2008,7 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(screen.getByTestId("market-filter-chip-mcap")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 50");
-    expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("us");
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us");
     // The reset effect must not fire on a later tick either.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
@@ -2376,7 +2566,8 @@ describe("MarketScreenerPanel — wait for saved config before the first snapsho
       | undefined;
     expect(options?.enabled?.()).toBe(false);
     expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
-    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(1);
+    // Two hook instances: the selected universe and the idle all-equity one.
+    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(2);
 
     resolveConfig({
       scope: "market.filters",
@@ -2387,7 +2578,7 @@ describe("MarketScreenerPanel — wait for saved config before the first snapsho
     });
 
     await waitFor(() => expect(options?.enabled?.()).toBe(true));
-    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -2447,15 +2638,15 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
       config: serializeMarketConfig({
         ...defaultMarketConfig({ universe: "nifty500" }),
         view: "vis",
-        colorBy: "rsi",
+        sizeBy: "rsi",
       }),
     });
 
     r(() => <MarketScreenerPanel />);
     await screen.findByTestId("market-map");
 
-    // The restored colour wins over the sort-derived seed (mcap_desc ->
-    // market_cap). A select still on market_cap means colorBy never reached the
+    // The restored size metric wins over the sort-derived seed (mcap_desc ->
+    // market_cap). A select still on market_cap means sizeBy never reached the
     // map.
     await waitFor(() => expect(metricValue()).toBe("rsi"));
     await backToTable();
@@ -2489,6 +2680,46 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
     expect(refresh).not.toHaveBeenCalled();
     await backToTable();
   }, 10000);
+
+  test("legacy payload with colorBy: 'market_cap' (no sizeBy) migrates to Day Change", () => {
+    const parsed = parseMarketConfig({
+      universe: "all_equity",
+      filters: defaultMarketFilters("all_equity"),
+      view: "vis",
+      colorBy: "market_cap",
+    });
+    expect(parsed).not.toBeNull();
+    // Old market_cap default is treated as legacy → resets to Day Change
+    expect(parsed!.sizeBy).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(parsed!.colorBy).toBe(DEFAULT_MARKET_SIZE_METRIC);
+  });
+
+  test("explicit sizeBy: 'market_cap' in payload persists and restores Market Cap", () => {
+    const serialized = serializeMarketConfig({
+      ...defaultMarketConfig({ universe: "all_equity" }),
+      sizeBy: "market_cap",
+    });
+    expect(serialized.sizeBy).toBe("market_cap");
+    expect(serialized.colorBy).toBe("market_cap");
+
+    const parsed = parseMarketConfig(serialized);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.sizeBy).toBe("market_cap");
+    expect(parsed!.colorBy).toBe("market_cap");
+  });
+
+  test("legacy non-default colorBy (e.g., 'rsi') is preserved in sizeBy", () => {
+    const parsed = parseMarketConfig({
+      universe: "all_equity",
+      filters: defaultMarketFilters("all_equity"),
+      view: "vis",
+      colorBy: "rsi",
+    });
+    expect(parsed).not.toBeNull();
+    // Non-default intentional choice is preserved
+    expect(parsed!.sizeBy).toBe("rsi");
+    expect(parsed!.colorBy).toBe("rsi");
+  });
 });
 
 describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () => {
@@ -2533,6 +2764,89 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
   });
 });
 
+describe("MarketScreenerPanel — Vis heatmap default size and toolbar row height", () => {
+  const sizeSelect = () =>
+    screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement;
+
+  test("starts sized by day change and the config store's default echo does not reset it", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-toolbar");
+    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
+
+    await waitFor(() => expect(mockGetUserConfig).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The store hydrates defaults (colorBy=change_pct) even with no saved row.
+    // That legacy default is not a user choice and must not undo this one.
+    expect(mockGetUserConfig).toHaveBeenCalled();
+    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(
+      (
+        echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
+          | { series?: Array<{ data?: Array<{ metricLabel?: string }> }> }
+          | undefined
+      )?.series?.[0]?.data?.[0]?.metricLabel,
+    ).toBe("Day Change");
+  });
+
+  test("a persisted size metric still wins over the default", async () => {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig(
+        defaultMarketConfig({ sizeBy: "rsi", view: "vis" }),
+      ),
+    });
+
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(sizeSelect().value).toBe("rsi"));
+    expect(sizeSelect().value).not.toBe(DEFAULT_MARKET_SIZE_METRIC);
+  });
+
+  test("the toolbar grows with its children and has no fixed row height", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-toolbar");
+
+    const toolbar = screen.getByTestId("market-vis-toolbar");
+    for (const cls of ["h-auto", "min-h-9", "py-1"]) expect(toolbar).toHaveClass(cls);
+    expect(toolbar.className).not.toMatch(/(?:^|\s)h-(?:9|10|\[[^\]]+\])(?:\s|$)/);
+  });
+
+  test("the size band is not basis-full at sm and shares the selector's row", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-toolbar");
+
+    const cell = screen.getByTestId("market-vis-selector-cell");
+    const band = screen.getByTestId("market-vis-size-band");
+    expect(band).toHaveClass("sm:basis-auto");
+    expect(band).toHaveClass("sm:w-auto");
+    expect(band.classList.contains("basis-full")).toBe(true);
+    // A bare basis-full would keep the band on its own line at 1600px.
+    expect(band.className).toContain("sm:basis-auto");
+    // The cell's auto base would resolve to its inline width:100% and wrap the
+    // band anyway, so the sm base must be explicit.
+    expect(cell).toHaveClass("sm:basis-0");
+    expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
+  });
+
+  test("F11: a hovered vis tab stays visibly distinct from the selected pill", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-toolbar");
+    const selector = screen.getByTestId("market-vis-selector");
+    const selected = within(selector).getByText("Heatmap");
+    const hovered = within(selector).getByText("Sector 52W");
+
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(selected.className).toContain("bg-fin-surface-alt");
+    expect(selected.className).toContain("text-fin-text");
+    expect(hovered).toHaveAttribute("aria-pressed", "false");
+    expect(hovered.className).toContain("text-fin-text-muted");
+    expect(hovered.className).toContain("hover:bg-fin-surface-alt/60");
+    expect(hovered.className).not.toContain("hover:text-fin-text");
+  });
+});
+
 describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
   afterEach(() => {
     cleanup();
@@ -2569,9 +2883,7 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     expect(toolbar).not.toHaveClass("flex-nowrap");
     expect(toolbar).not.toHaveClass("h-9");
     expect(within(toolbar).queryByText("Visualization")).toBeNull();
-    const sizeLabel = within(toolbar).getByText("Size by");
-    expect(sizeLabel).toBeInTheDocument();
-    expect(sizeLabel).toHaveClass("whitespace-nowrap");
+    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
 
   test("the wide toolbar keeps its single row, helper label and one Size by control", async () => {
@@ -2579,9 +2891,65 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
     expect(within(toolbar).getByText("Visualization")).toBeInTheDocument();
-    expect(toolbar).toHaveClass("h-9");
+    // The row grows with its children; a fixed h-9 painted the Size by band on
+    // top of the visualization below it at 1600px.
+    for (const cls of ["h-auto", "min-h-9", "py-1"]) expect(toolbar).toHaveClass(cls);
+    expect(toolbar.className).not.toMatch(/(?:^|\s)h-(?:9|10|\[[^\]]+\])(?:\s|$)/);
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
+  });
+});
+
+describe("MarketScreenerPanel — Vis selector bounded cell", () => {
+  async function openVis() {
+    r(() => <MarketScreenerPanel />);
+    await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
+    return screen.getByTestId("market-vis-toolbar");
+  }
+
+  test("the selector lives in a bounded cell, not as a direct flex child of the toolbar row", async () => {
+    const toolbar = await openVis();
+    const selector = screen.getByTestId("market-vis-selector");
+    const cell = screen.getByTestId("market-vis-selector-cell");
+
+    expect(cell.parentElement).toBe(toolbar);
+    // The primitive owns one wrapper between its track and the bounded cell.
+    expect(selector.parentElement?.parentElement).toBe(cell);
+    expect(selector.parentElement).not.toBe(toolbar);
+    expect(cell).toHaveClass("min-w-0");
+    expect(cell).toHaveClass("flex-1");
+    // Pins the primitive's inline-flex wrapper to the cell instead of letting
+    // its w-full track resolve to the sum of the min-w-max items.
+    expect(cell).toHaveClass("[&>div]:w-full");
+  });
+
+  test("Size by is a separate sm-gated band that cannot share the selector's row", async () => {
+    const toolbar = await openVis();
+    const cell = within(toolbar).getByTestId("market-vis-selector-cell");
+    const band = within(toolbar).getByTestId("market-vis-size-band");
+
+    expect(band).not.toBe(cell);
+    expect(band.contains(cell)).toBe(false);
+    expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
+    // jsdom has no layout: the wrap is asserted from the gating classes.
+    // basis-full below sm forces the band onto its own line; sm:basis-auto
+    // lets it return to the selector's row on wider viewports. The cell needs
+    // sm:basis-0: its inline width:100% would otherwise stay the flex base and
+    // force the band onto a second line despite flex-1.
+    expect(cell).toHaveClass("basis-full");
+    expect(cell).toHaveClass("sm:basis-0");
+    expect(band).toHaveClass("basis-full");
+    expect(band).toHaveClass("sm:basis-auto");
+  });
+
+  test("the bounded cell carries no fixed width or nowrap hack", async () => {
+    await openVis();
+    const cell = screen.getByTestId("market-vis-selector-cell") as HTMLElement;
+
+    expect(cell.className).not.toMatch(/w-\[\d+px\]/);
+    expect(cell.className).not.toContain("whitespace-nowrap");
+    expect(cell.style.width).toBe("100%");
+    expect(cell.style.maxWidth).toBe("100%");
   });
 });
 

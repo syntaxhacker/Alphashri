@@ -4,11 +4,12 @@ Everything here is pure or monkeypatched — no Upstox token, no network, no
 43 MB instrument file read.
 """
 
+import copy
 import time
 from datetime import date, datetime, timezone
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api import options_screener as mod
@@ -433,3 +434,316 @@ def test_endpoint_empty_when_instruments_missing(client, monkeypatch):
     assert body["status"] == "ok"
     assert body["rows"] == []
     assert body["errors"][0]["stage"] == "instruments"
+
+
+# --- PUT side ---------------------------------------------------------------
+
+PUT_CHAIN = {
+    "spot": 100.0,
+    "calls": [
+        {"strike": 105.0, "ltp": 1.0, "bid": 0.98, "ask": 1.02,
+         "oi": 200_000.0, "prev_oi": 150_000.0, "volume": 50_000.0,
+         "delta": 0.3, "gamma": 0.02, "theta": -0.03, "vega": 0.03,
+         "iv": 45.0, "pop": 10.0},
+    ],
+    "puts": [
+        {"strike": 95.0, "ltp": 2.0, "bid": 1.98, "ask": 2.02,
+         "oi": 400_000.0, "prev_oi": 300_000.0, "volume": 60_000.0,
+         "delta": -0.35, "gamma": 0.03, "theta": -0.04, "vega": 0.03,
+         "iv": 24.0, "pop": 28.0},
+        {"strike": 90.0, "ltp": 0.8, "bid": 0.79, "ask": 0.81,
+         "oi": 100_000.0, "prev_oi": 90_000.0, "volume": 20_000.0,
+         "delta": -0.15, "gamma": 0.02, "theta": -0.02, "vega": 0.02,
+         "iv": 30.0, "pop": 15.0},
+        # ITM put: excluded from candidates but still counted in chain metrics.
+        {"strike": 105.0, "ltp": 5.0, "bid": 4.98, "ask": 5.02,
+         "oi": 300_000.0, "prev_oi": 290_000.0, "volume": 40_000.0,
+         "delta": -0.6, "gamma": 0.01, "theta": -0.05, "vega": 0.02,
+         "iv": 20.0, "pop": 40.0},
+    ],
+}
+
+CHAINS_WITH_PUTS = copy.deepcopy(CHAINS)
+CHAINS_WITH_PUTS["IRFC"]["puts"] = [
+    {"strike": 80.0, "ltp": 1.2, "bid": 1.19, "ask": 1.21,
+     "oi": 900_000.0, "prev_oi": 800_000.0, "volume": 30_000.0,
+     "delta": -0.3, "gamma": 0.04, "theta": -0.05, "vega": 0.04,
+     "iv": 28.0, "pop": 30.0},
+    {"strike": 75.0, "ltp": 0.3, "bid": 0.29, "ask": 0.31,
+     "oi": 200_000.0, "prev_oi": 100_000.0, "volume": 15_000.0,
+     "delta": -0.1, "gamma": 0.02, "theta": -0.02, "vega": 0.02,
+     "iv": 32.0, "pop": 12.0},
+]
+CHAINS_WITH_PUTS["WEAKCO"]["puts"] = [
+    {"strike": 95.0, "ltp": 2.0, "bid": 1.98, "ask": 2.02,
+     "oi": 400_000.0, "prev_oi": 300_000.0, "volume": 25_000.0,
+     "delta": -0.35, "gamma": 0.03, "theta": -0.04, "vega": 0.03,
+     "iv": 24.0, "pop": 28.0},
+]
+
+
+@pytest.fixture()
+def put_client(client, monkeypatch):
+    async def chain_with_puts(symbol, instrument_key, expiry, *, force, sem):
+        return CHAINS_WITH_PUTS[symbol]
+
+    monkeypatch.setattr(mod, "_get_chain", chain_with_puts)
+    mod._SNAPSHOT_CACHE.clear()
+    return client
+
+
+@pytest.fixture()
+def put_default_client(put_client, monkeypatch):
+    # put_momentum needs vol_ratio >= 1; WEAKCO is already d1/d5 negative.
+    async def momentum_with_volume(symbol, instrument_key, *, force, sem):
+        base = MOMENTUM[symbol]
+        return {**base, "vol_ratio": 1.2} if symbol == "WEAKCO" else base
+
+    monkeypatch.setattr(mod, "_get_momentum", momentum_with_volume)
+    mod._SNAPSHOT_CACHE.clear()
+    return put_client
+
+
+def test_parse_chain_parses_put_leg_with_prev_oi_and_greeks():
+    payload = {
+        "underlying_spot_price": 100.0,
+        "data": [{
+            "strike_price": 95.0,
+            "call_options": {
+                "market_data": {"ltp": 1.0, "oi": 200_000, "prev_oi": 150_000},
+                "option_greeks": {"delta": 0.3},
+            },
+            "put_options": {
+                "market_data": {"ltp": 2.0, "bid_price": 1.98, "ask_price": 2.02,
+                                "oi": 400_000, "prev_oi": 300_000, "volume": 60_000},
+                "option_greeks": {"delta": -0.35, "gamma": 0.03, "theta": -0.04,
+                                  "vega": 0.03, "iv": 24.0, "pop": 28.0},
+            },
+        }],
+    }
+    chain = mod.parse_chain(payload)
+    assert chain["spot"] == 100.0
+    put = chain["puts"][0]
+    assert put["strike"] == 95.0
+    assert put["ltp"] == 2.0
+    assert put["bid"] == 1.98
+    assert put["ask"] == 2.02
+    assert put["oi"] == 400_000.0
+    assert put["prev_oi"] == 300_000.0
+    assert put["volume"] == 60_000.0
+    assert put["delta"] == -0.35
+    assert put["gamma"] == 0.03
+    assert put["theta"] == -0.04
+    assert put["vega"] == 0.03
+    assert put["iv"] == 24.0
+    assert put["pop"] == 28.0
+    assert set(put) == set(chain["calls"][0])
+    assert chain["calls"][0]["prev_oi"] == 150_000.0
+
+
+def test_build_candidates_put_rows_otm_breakeven_delta_and_metrics():
+    rows = mod.build_candidates("X", MOMENTUM["IRFC"], PUT_CHAIN, 1000)
+    calls = [r for r in rows if r["side"] == "call"]
+    puts = [r for r in rows if r["side"] == "put"]
+    assert len(calls) == 1
+    assert len(puts) == 2          # 95 PE and 90 PE; 105 PE is ITM
+
+    put = puts[0]
+    assert put["strike"] == 95.0
+    assert put["contract"].endswith(" PE")
+    assert put["call"] == put["contract"]
+    assert put["otm_pct"] == pytest.approx(5.0)
+    assert put["breakeven"] == pytest.approx(93.0)   # strike - premium
+    assert put["delta"] == pytest.approx(-0.35)      # signed on the wire
+    assert put["move_2pct_est"] > 0                  # abs(delta), not signed
+
+    for row in rows:
+        assert row["pcr"] == pytest.approx(4.0)
+        assert row["ce_oi"] == 200_000
+        assert row["pe_oi"] == 800_000
+        assert row["pe_oi_doi"] == 120_000
+        assert row["ce_oi_doi"] == 50_000
+        assert row["pe_vol_share"] == pytest.approx(0.7059, abs=0.0001)
+        # 105 is the payout-minimising strike: the 105 CE/PE both expire
+        # worthless there, and the lower puts are OTM too.
+        assert row["max_pain"] == pytest.approx(105.0)
+        assert row["put_wall"] == pytest.approx(95.0)
+        assert row["call_wall"] == pytest.approx(105.0)
+
+
+def test_build_candidates_put_otm_bounds_exclude_outside_2_to_10():
+    chain = {"spot": 100.0, "puts": [
+        {"strike": 98.0, "ltp": 1.0, "bid": 0.99, "ask": 1.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.25, "gamma": 0.02, "theta": -0.02, "vega": 0.02,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 99.0, "ltp": 0.5, "bid": 0.49, "ask": 0.51,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.12, "gamma": 0.01, "theta": -0.01, "vega": 0.01,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 90.0, "ltp": 2.0, "bid": 1.99, "ask": 2.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.45, "gamma": 0.03, "theta": -0.03, "vega": 0.03,
+         "iv": 30.0, "pop": 20.0},
+        {"strike": 85.0, "ltp": 3.0, "bid": 2.99, "ask": 3.01,
+         "oi": 60_000.0, "prev_oi": 40_000.0, "volume": 15_000.0,
+         "delta": -0.65, "gamma": 0.02, "theta": -0.04, "vega": 0.02,
+         "iv": 30.0, "pop": 20.0},
+    ]}
+    puts = [r for r in mod.build_candidates("X", MOMENTUM["IRFC"], chain, 1000)
+            if r["side"] == "put"]
+    otms = sorted(round(r["otm_pct"], 2) for r in puts)
+    # 2.0% and 10.0% OTM sit on the boundary and are kept; 1.0% and 15.0% are excluded.
+    assert otms == [2.0, 10.0]
+    assert [r["strike"] for r in puts] == [98.0, 90.0]
+
+
+def test_apply_preset_put_momentum_filters_and_sorts():
+    rows = [
+        internal_row(symbol="SLOWER", side="put", d1=-1.0, d5=-3.0,
+                     vol_ratio=1.2, move_2pct_est=40.0),
+        internal_row(symbol="FASTER", side="put", d1=-1.0, d5=-3.0,
+                     vol_ratio=1.2, move_2pct_est=95.0),
+        internal_row(symbol="UP", side="put", d1=1.0, d5=-3.0, vol_ratio=1.2),
+        internal_row(symbol="SHALLOW", side="put", d1=-1.0, d5=1.0,
+                     vol_ratio=1.2),
+        internal_row(symbol="QUIET", side="put", d1=-1.0, d5=-3.0,
+                     vol_ratio=0.9),
+    ]
+    assert [r["symbol"] for r in mod.apply_preset(rows, "put_momentum", side="put")] == [
+        "FASTER", "SLOWER",
+    ]
+
+
+def test_apply_preset_put_breakdown_filters_and_sorts_d5_asc():
+    rows = [
+        internal_row(symbol="CRASH", side="put", above20=-8.0, setup="WEAK", d5=-6.0),
+        internal_row(symbol="MILD", side="put", above20=-8.0, setup="WEAK", d5=-3.0),
+        internal_row(symbol="ABOVE", side="put", above20=2.0, setup="WEAK", d5=-6.0),
+        internal_row(symbol="WATCH", side="put", above20=-8.0, setup="WATCH", d5=-6.0),
+        internal_row(symbol="SHORT", side="put", above20=-8.0, setup="WEAK", d5=-1.0),
+    ]
+    assert [r["symbol"] for r in mod.apply_preset(rows, "put_breakdown", side="put")] == [
+        "CRASH", "MILD",
+    ]
+
+
+def test_apply_preset_put_value_filters_and_sorts_iv_asc():
+    rows = [
+        internal_row(symbol="CHEAP", side="put", iv=18.0),
+        internal_row(symbol="MID", side="put", iv=30.0),
+        internal_row(symbol="PRICEY", side="put", iv=45.0),
+    ]
+    assert [r["symbol"] for r in mod.apply_preset(rows, "put_value", side="put")] == [
+        "CHEAP", "MID",
+    ]
+
+
+def test_apply_preset_put_high_pop_filters_and_sorts_pop_desc():
+    rows = [
+        internal_row(symbol="LOW", side="put", pop=20.0),
+        internal_row(symbol="MID", side="put", pop=30.0),
+        internal_row(symbol="HIGH", side="put", pop=40.0),
+    ]
+    assert [r["symbol"] for r in mod.apply_preset(rows, "put_high_pop", side="put")] == [
+        "HIGH", "MID",
+    ]
+
+
+def test_apply_preset_rejects_side_preset_mismatch():
+    with pytest.raises(HTTPException) as call_on_put:
+        mod.apply_preset([internal_row()], "cheap_momentum", side="put")
+    assert call_on_put.value.status_code == 400
+
+    with pytest.raises(HTTPException) as put_on_call:
+        mod.apply_preset([internal_row(side="put")], "put_momentum", side="call")
+    assert put_on_call.value.status_code == 400
+
+
+def test_endpoint_default_side_is_call(client):
+    body = client.get("/api/options/screener").json()
+    assert body["side"] == "call"
+    assert body["rows"]
+    assert {r["side"] for r in body["rows"]} == {"call"}
+    assert all(r["call"].endswith(" CE") for r in body["rows"])
+
+
+def test_endpoint_side_call_returns_only_calls(put_client):
+    body = put_client.get("/api/options/screener?side=call").json()
+    assert body["side"] == "call"
+    assert body["rows"]
+    assert {r["side"] for r in body["rows"]} == {"call"}
+    assert all(r["call"].endswith(" CE") for r in body["rows"])
+
+
+def test_endpoint_side_put_returns_only_puts(put_client):
+    body = put_client.get(
+        "/api/options/screener?side=put&preset=put_high_pop"
+    ).json()
+    assert body["side"] == "put"
+    assert body["rows"]
+    assert {r["side"] for r in body["rows"]} == {"put"}
+    assert all(r["contract"].endswith(" PE") for r in body["rows"])
+    assert all(r["call"] == r["contract"] for r in body["rows"])
+    assert all(r["delta"] < 0 for r in body["rows"])
+
+
+def test_endpoint_rejects_invalid_side(client):
+    resp = client.get("/api/options/screener?side=banana")
+    assert resp.status_code == 400
+    assert "side" in resp.json()["detail"]
+
+
+def test_endpoint_rejects_side_preset_mismatch(client, put_client):
+    wrong_put = client.get("/api/options/screener?side=put&preset=cheap_momentum")
+    assert wrong_put.status_code == 400
+    assert "preset" in wrong_put.json()["detail"]
+
+    wrong_call = put_client.get("/api/options/screener?preset=put_momentum")
+    assert wrong_call.status_code == 400
+    assert "preset" in wrong_call.json()["detail"]
+
+
+def test_empty_response_includes_side(client, monkeypatch):
+    def missing():
+        raise FileNotFoundError("nse_instruments.json")
+
+    monkeypatch.setattr(mod, "load_contracts", missing)
+    body = client.get("/api/options/screener?side=put").json()
+    assert body["side"] == "put"
+    assert body["rows"] == []
+
+
+def test_endpoint_side_put_without_preset_defaults_to_put_momentum(put_default_client):
+    body = put_default_client.get("/api/options/screener?side=put").json()
+    assert body["side"] == "put"
+    assert body["preset"] == "put_momentum"
+    assert body["rows"]
+    assert {r["side"] for r in body["rows"]} == {"put"}
+    assert all(r["contract"].endswith(" PE") for r in body["rows"])
+
+
+def test_endpoint_side_call_without_preset_defaults_to_cheap_momentum(client):
+    body = client.get("/api/options/screener?side=call").json()
+    assert body["side"] == "call"
+    assert body["preset"] == "cheap_momentum"
+    assert body["rows"]
+    assert {r["side"] for r in body["rows"]} == {"call"}
+
+
+def test_endpoint_put_with_explicit_call_preset_is_rejected(put_client):
+    resp = put_client.get("/api/options/screener?side=put&preset=cheap_momentum")
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "cheap_momentum" in detail
+    assert "put" in detail
+
+
+def test_screener_preset_description_advertises_call_and_put_presets(client):
+    spec = client.app.openapi()
+    params = spec["paths"]["/api/options/screener"]["get"]["parameters"]
+    description = next(p["description"] for p in params if p["name"] == "preset")
+    assert description.split("|") == [
+        "cheap_momentum", "max_torque", "balanced", "high_pop", "breakout",
+        "put_momentum", "put_breakdown", "put_value", "put_high_pop",
+    ]

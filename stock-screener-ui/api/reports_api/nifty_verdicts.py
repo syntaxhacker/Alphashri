@@ -57,6 +57,7 @@ MIN_SESSION_BARS = 60
 _BASELINE_CACHE: dict[str, Any] = {"date": None, "value": None}
 _INTRADAY_CACHE: dict[str, Any] = {"date": None, "ts": 0.0, "value": None}
 _VIX_CACHE: dict[str, Any] = {"ts": 0.0, "value": None}
+_HV30_CACHE: dict[str, Any] = {"date": None, "value": None}
 
 VIX_TTL_SEC = 60
 INTRADAY_TTL_SEC = 60
@@ -178,7 +179,7 @@ def control_verdict(ce_doi: float, pe_doi: float,
 
 
 def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
-    """Price-confirmed directional OI flow in ₹ Cr.
+    """Price-confirmed premium-flow notional in ₹ Cr.
 
     Raw signed-delta ``positioning.flow`` assumes every added put is a long put
     (bearish). That is wrong on a rally: puts can add OI while their premium
@@ -190,9 +191,16 @@ def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
     * put OI up + put premium down = put writing (bullish)
     * put OI up + put premium up = put buying (bearish)
 
-    Delta-weighting keeps the ₹ Cr scale comparable with the existing control
-    block. Returns ``None`` when no leg has both ΔOI, delta and a non-zero
-    premium change; callers then fall back to the old raw signed flow.
+    The figure is the premium actually paid/received, not a delta-weighted OI
+    notional: ``Σ(call_ΔOI × call_price_change − put_ΔOI × put_price_change)
+    / 1e7``. OI is in units and ``price_change`` is the per-unit premium move,
+    so the product is already rupees — multiplying by spot again (as the old
+    formula did) reported a delta-OI notional and inflated the strip into the
+    tens of thousands of crore. ``spot`` stays in the signature for callers but
+    is deliberately unused.
+
+    Returns ``None`` when no leg has both ΔOI and a non-zero premium change;
+    callers then fall back to the old raw signed flow.
     """
     total = 0.0
     seen = False
@@ -203,19 +211,17 @@ def premium_flow_bias(rows: list[dict], spot: float) -> Optional[float]:
         pe = r.get("pe") or {}
         ce_doi = _i(ce.get("oi")) - _i(ce.get("prev_oi"))
         pe_doi = _i(pe.get("oi")) - _i(pe.get("prev_oi"))
-        ce_d = abs(_f(ce.get("delta")) or 0.0)
-        pe_d = abs(_f(pe.get("delta")) or 0.0)
         ce_pc = _f(ce.get("price_change"))
         pe_pc = _f(pe.get("price_change"))
-        if ce_doi and ce_d > 0 and ce_pc is not None and ce_pc != 0:
-            total += ce_doi * ce_d * (1.0 if ce_pc > 0 else -1.0)
+        if ce_doi and ce_pc is not None and ce_pc != 0:
+            total += ce_doi * ce_pc
             seen = True
-        if pe_doi and pe_d > 0 and pe_pc is not None and pe_pc != 0:
-            total += pe_doi * pe_d * (1.0 if pe_pc < 0 else -1.0)
+        if pe_doi and pe_pc is not None and pe_pc != 0:
+            total -= pe_doi * pe_pc
             seen = True
     if not seen:
         return None
-    return total * (_f(spot, 0.0) or 0.0) / 1e7
+    return total / 1e7
 
 
 def atm_ivs(rows: list[dict], spot: float) -> tuple[Optional[float], Optional[float]]:
@@ -248,6 +254,13 @@ def compute_control(rows: list[dict], spot: float,
     flow; the emitted ``flow_bias`` is the value actually used. ``spot_change``
     is the tape's 15m spot move, which gates the writer label itself (the flow
     number is left untouched so the panel still shows what the chain said).
+
+    Alongside the verdict the block explains WHY a neutral build label was
+    emitted: ``flow_reason`` is ``no_flow`` when no bias was available and
+    ``price_conflict`` when a present bias's writer label was demoted by the
+    spot move. ``build_side`` names the dominant adding side (``call``/``put``)
+    and ``spot_change`` echoes the 15m move, so the UI can distinguish a
+    missing flow frame from a contradiction without re-deriving either.
     """
     ce_doi = 0
     pe_doi = 0
@@ -271,11 +284,30 @@ def compute_control(rows: list[dict], spot: float,
     confirmed = premium_flow_bias(rows or [], _f(spot, 0.0) or 0.0)
     if confirmed is not None:
         bias = confirmed
+    verdict = control_verdict(ce_doi, pe_doi, bias, spot_change=spot_change)
+    # The neutral OI-build labels are reached two ways, and the panel needs to
+    # tell them apart: no flow frame at all, or a writer label demoted because
+    # the 15m spot move contradicted its implied direction.
+    flow_reason = None
+    if verdict in ("net_call_build", "net_put_build"):
+        flow_reason = "no_flow" if bias is None else "price_conflict"
+    build_side = None
+    if ce_doi > 0 and pe_doi > 0:
+        if ce_doi > pe_doi * 1.25:
+            build_side = "call"
+        elif pe_doi > ce_doi * 1.25:
+            build_side = "put"
+    move = _f(spot_change)
+    emitted_move = (round(move, 2) if move is not None and math.isfinite(move)
+                    else None)
     return {
-        "verdict": control_verdict(ce_doi, pe_doi, bias, spot_change=spot_change),
+        "verdict": verdict,
         "ce_doi": ce_doi,
         "pe_doi": pe_doi,
         "flow_bias": round(bias, 2) if bias is not None else None,
+        "flow_reason": flow_reason,
+        "build_side": build_side,
+        "spot_change": emitted_move,
         "atm_ce_iv": atm_ce_iv,
         "atm_pe_iv": atm_pe_iv,
         "put_skew": put_skew,
@@ -297,11 +329,10 @@ def ema(values: list[float], period: int) -> Optional[float]:
     """Exponential moving average seeded with the first ``period`` mean."""
     if period <= 0 or len(values) < period:
         return None
-    k = 2.0 / (period + 1.0)
-    e = sum(values[:period]) / period
-    for v in values[period:]:
-        e = v * k + e * (1.0 - k)
-    return e
+    # Lazy import: this report module stays free of pandas/pandas-ta at load.
+    from trading.indicators import ema_sma_seed
+
+    return ema_sma_seed(values, period)
 
 
 def ema_series(values: list, period: int) -> list[Optional[float]]:
@@ -312,32 +343,9 @@ def ema_series(values: list, period: int) -> list[Optional[float]]:
     where the close is missing/``None`` — are ``None``; the tail equals
     ``ema(values, period)`` when every close is present.
     """
-    n = len(values or [])
-    out: list[Optional[float]] = [None] * n
-    if period <= 0 or n == 0:
-        return out
-    valid_idx: list[int] = []
-    valid_vals: list[float] = []
-    for i, v in enumerate(values):
-        if v is None:
-            continue
-        try:
-            valid_vals.append(float(v))
-        except (TypeError, ValueError):
-            continue
-        else:
-            valid_idx.append(i)
-    if len(valid_vals) < period:
-        return out
-    k = 2.0 / (period + 1.0)
-    e = sum(valid_vals[:period]) / period
-    seq: list[Optional[float]] = [None] * (period - 1) + [e]
-    for v in valid_vals[period:]:
-        e = v * k + e * (1.0 - k)
-        seq.append(e)
-    for j, idx in enumerate(valid_idx):
-        out[idx] = seq[j]
-    return out
+    from trading.indicators import ema_sma_seed
+
+    return ema_sma_seed(values, period, full=True)
 
 
 def rsi_wilder(closes: list[float], period: int = 14) -> Optional[float]:
@@ -345,18 +353,9 @@ def rsi_wilder(closes: list[float], period: int = 14) -> Optional[float]:
 
     A flat/rising series with zero average loss pins RSI at 100.
     """
-    if period <= 0 or len(closes) < period + 1:
-        return None
-    deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-    avg_gain = sum(max(d, 0.0) for d in deltas[:period]) / period
-    avg_loss = sum(max(-d, 0.0) for d in deltas[:period]) / period
-    for d in deltas[period:]:
-        avg_gain = (avg_gain * (period - 1) + max(d, 0.0)) / period
-        avg_loss = (avg_loss * (period - 1) + max(-d, 0.0)) / period
-    if avg_loss == 0:
-        return 100.0
-    rs = avg_gain / avg_loss
-    return 100.0 - 100.0 / (1.0 + rs)
+    from trading.indicators import rsi_wilder as _rsi_wilder
+
+    return _rsi_wilder(closes, period)
 
 
 def _closes(candles: Optional[list[dict]]) -> list[float]:
@@ -952,6 +951,69 @@ async def _fetch_baseline(today_str: str) -> Optional[float]:
     return median_session_range(_extract_candles(payload), exclude_date=today_str)
 
 
+async def get_hv30(today_str: str) -> Optional[float]:
+    """30-session realised vol (vol points) from daily NIFTY closes.
+
+    Memoised per date including failure — a missing upstream answer must not
+    turn into a fresh HTTP call on every 30-second ``/live`` poll. The cone is
+    built from the raw closes because ``realized_vol_cone("NIFTY")`` cannot
+    resolve an index symbol to an instrument key (it returns ``empty_series``).
+    """
+    if _HV30_CACHE["date"] == today_str:
+        return _HV30_CACHE["value"]
+    value: Optional[float] = None
+    try:
+        value = await _fetch_hv30(today_str)
+    except Exception:
+        value = None
+    _HV30_CACHE["date"] = today_str
+    _HV30_CACHE["value"] = value
+    return value
+
+
+async def _fetch_hv30(today_str: str) -> Optional[float]:
+    try:
+        today = datetime.strptime(today_str, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return None
+    from_date = (today - timedelta(days=90)).strftime("%Y-%m-%d")
+    enc = urllib.parse.quote(NIFTY_KEY, safe="")
+    from api.options_rv import rv_cone_from_closes
+
+    for interval in ("day", "days/1", "day/1"):
+        try:
+            payload = await _fetch(
+                f"/historical-candle/{enc}/{interval}/{today_str}/{from_date}")
+        except Exception:
+            continue
+        candles = _extract_candles(payload)
+        closes: list[float] = []
+        for candle in candles:
+            try:
+                stamp = str(candle[0])
+            except (IndexError, TypeError):
+                continue
+            # Daily candles are newest-first and the live session is partial —
+            # including it would understate a 30-day standard deviation.
+            if stamp[:10] == today_str:
+                continue
+            close = _f(candle[4])
+            if close is not None and math.isfinite(close) and close > 0:
+                closes.append(close)
+        if len(closes) < 2:
+            continue
+        closes.reverse()  # rv_cone_from_closes expects oldest-first
+        try:
+            cone = rv_cone_from_closes(closes, tenors=(30,))
+            buckets = cone.get("tenors") or []
+            current = _f(buckets[0].get("current")) if buckets else None
+        except Exception:
+            current = None
+        if current is not None and math.isfinite(current) and current > 0:
+            return float(current)
+    return None
+
+
 async def get_intraday_candles(today_str: str,
                                ttl: int = INTRADAY_TTL_SEC) -> Optional[list[dict]]:
     """Today's 1-minute Nifty spot candles, cached ~``ttl`` seconds.
@@ -1069,6 +1131,7 @@ def clear_caches() -> None:
     _BASELINE_CACHE.update(date=None, value=None)
     _INTRADAY_CACHE.update(date=None, ts=0.0, value=None)
     _VIX_CACHE.update(ts=0.0, value=None)
+    _HV30_CACHE.update(date=None, value=None)
 
 
 def build_verdicts(*, rows: list[dict], spot: float, gex: Optional[dict],

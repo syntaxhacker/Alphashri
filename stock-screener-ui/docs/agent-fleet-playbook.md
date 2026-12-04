@@ -80,7 +80,7 @@ Give each wave a theme so the ledger reads as a story. **Archive the agent code*
 ---
 
 ## 8. Cost control
-Default fleet agents to `opencode-go/hy4-flash-free`; escalate a **single** agent only
+Default fleet agents to `opencode-go/deepseek-v4.1-flash` (the current session model); run **one subagent at a time** until the user changes it; escalate a **single** agent only
 for correctness-critical work (adversarial verification / the final audit) and say why. **The gate,
 not the model, is what protects you.**
 

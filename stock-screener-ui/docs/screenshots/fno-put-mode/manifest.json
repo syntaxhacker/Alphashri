@@ -1,0 +1,45 @@
+{
+  "feature": "fno-put-mode",
+  "route": "/screener/fno",
+  "head": "e8bba2f1",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "fno-calls-1600.png": "3d35d264553ef372bf20af064900adaf0e48110970c20c70d2404c9d8bb52687",
+    "fno-calls-390.png": "e7557688a45fded663e3ce6d309a760a61862254337aa2971a3c7dfa5d104c48",
+    "fno-puts-1600.png": "600d1b56ada3019a05a95e779c1d0fdd0684e65076b36bb991269c3eedde827f",
+    "fno-puts-390-metrics.png": "2901a4b38786bc79d7795cd084e17bf2938efd76b0e9abb32417308a761a9f62",
+    "fno-puts-390.png": "12869868283c34e0ffcdca6de270483b82a2b2c92207c11b60b77daf30480ab1"
+  },
+  "states": [
+    {
+      "id": "fno-calls-default",
+      "files": {
+        "1600": "fno-calls-1600.png",
+        "390": "fno-calls-390.png"
+      },
+      "covers": "Calls side default (Cheap Momentum preset), both viewports.",
+      "mock": true
+    },
+    {
+      "id": "fno-puts-default",
+      "files": {
+        "1600": "fno-puts-1600.png",
+        "390": "fno-puts-390.png"
+      },
+      "covers": "Puts side default (Put Momentum preset) with put columns at 1600 and the put rows at 390.",
+      "mock": true
+    },
+    {
+      "id": "fno-puts-metrics-mobile",
+      "files": {
+        "390": "fno-puts-390-metrics.png"
+      },
+      "covers": "Puts side scrolled to the PCR / PE OI Delta / PUT VOL% columns at 390px.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks"
+}

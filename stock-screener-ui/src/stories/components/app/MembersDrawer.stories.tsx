@@ -101,7 +101,7 @@ const renderDrawer = (args: DrawerArgs) =>
           symbols={shown()}
           loading={args.state === "loading"}
           error={error()}
-          emptyNote="No members in this watchlist"
+          emptyNote={args.state === "error" ? undefined : "No members in this watchlist"}
           query={query()}
           onQueryChange={(value) => setQuery(value)}
           searchPlaceholder="Filter members"

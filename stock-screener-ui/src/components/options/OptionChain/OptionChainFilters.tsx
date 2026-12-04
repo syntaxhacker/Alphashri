@@ -17,9 +17,9 @@ export function OptionChainFilters(props: {
         value={props.filters.optionType}
         onChange={(val) => val && props.setFilters({ optionType: val as "CE" | "PE" | "BOTH" })}
         data={[
-          { value: "BOTH", label: "Both CE/PE" },
-          { value: "CE", label: "Calls Only" },
-          { value: "PE", label: "Puts Only" },
+          { value: "BOTH", label: "CE + PE" },
+          { value: "CE", label: "Calls" },
+          { value: "PE", label: "Puts" },
         ]}
         size="xs"
         h={CHAIN_CONTROL_H}

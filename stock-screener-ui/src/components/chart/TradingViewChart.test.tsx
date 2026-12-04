@@ -500,6 +500,60 @@ describe("fitMarkLines scale guard", () => {
     // Near line: keeps its gutter label + in-chart title.
     expect(calls[1]).toMatchObject({ price: 22700, axisLabelVisible: true, title: "GSUP 22700" });
   });
+
+  test("a near line just outside the pane keeps only its title; a far line keeps its edge badge", () => {
+    const drawn: string[] = [];
+    const ctx = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      fillText: vi.fn((text: string) => drawn.push(text)),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 400, height: 200, x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 200,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    try {
+      const [marks, setMarks] = createSignal<any[]>([]);
+      const start = lwMocks.series.length;
+      render(() => <TradingViewChart candles={CANDLES} fitMarkLines markLines={marks()} />);
+      const candle = lwMocks.series[start];
+      // Both coordinates are outside the 200px pane: the near one just above
+      // it, the far one well above. Only the far one may get a left edge badge.
+      candle.priceToCoordinate.mockImplementation((price: number) =>
+        price === 25900 ? -5 : price === 22500 ? 230 : null,
+      );
+      setMarks([
+        {
+          yAxis: 25900,
+          includeInScale: true,
+          lineStyle: { color: "#16a34a", type: "solid", width: 1 },
+          label: { position: "insideEndTop", formatter: "NEAR CW 25,900" },
+        },
+        {
+          yAxis: 22500,
+          includeInScale: false,
+          lineStyle: { color: "#f59e0b", type: "dotted", width: 1 },
+          label: { position: "insideEndTop", formatter: "GFUEL↓ 22500" },
+        },
+      ]);
+
+      const priceLines = candle.createPriceLine.mock.calls.map(([opts]: any[]) => opts);
+      const near = priceLines.find((opts) => opts.price === 25900);
+      const far = priceLines.find((opts) => opts.price === 22500);
+      // The near line's single label is its price-line title.
+      expect(near).toMatchObject({ axisLabelVisible: true, title: "NEAR CW 25,900" });
+      expect(drawn.filter((text) => text.includes("NEAR CW 25,900"))).toHaveLength(0);
+      // The far line has no title (its badge is the only label).
+      expect(far).toMatchObject({ axisLabelVisible: false, title: "" });
+      expect(drawn).toContain("↓ GFUEL↓ 22500");
+    } finally {
+      rectSpy.mockRestore();
+      ctxSpy.mockRestore();
+    }
+  });
 });
 
 describe("last-value tag preference", () => {

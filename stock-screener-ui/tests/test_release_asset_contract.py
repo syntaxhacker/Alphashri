@@ -19,6 +19,7 @@ UI_ROOT = Path(__file__).resolve().parents[1]
 if str(UI_ROOT) not in sys.path:
     sys.path.insert(0, str(UI_ROOT))
 
+from scripts import import_levels_asset as levels_import  # noqa: E402
 from scripts import sync_refresh_assets as sync  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.contract]
@@ -27,7 +28,7 @@ SAMPLE_DATE = "2026-11-27"
 EXPECTED_MONTH = "data-2026-11"
 
 WORKFLOWS = {
-    "52w": ROOT / ".github" / "workflows" / "refresh-52w.yml",
+    "levels": ROOT / ".github" / "workflows" / "refresh-levels.yml",
     "agri": ROOT / ".github" / "workflows" / "refresh-agri.yml",
 }
 
@@ -71,32 +72,32 @@ def _assert_same(actual: str, expected: str, label: str) -> None:
     assert actual == expected, f"{label}: workflow {actual!r} != sync helper {expected!r}"
 
 
-def test_52w_asset_basename_matches_python_helper() -> None:
-    basename, template = _workflow_basename("52w", "ASSET")
-    _assert_same(basename, Path(sync.asset_name("52w", SAMPLE_DATE)).name, "52W asset")
-    assert sync.asset_date(basename) == SAMPLE_DATE, template
-    assert sync.asset_kind(basename) == "52w", template
+def test_levels_asset_basename_matches_python_helper() -> None:
+    basename, template = _workflow_basename("levels", "LEVELS_ASSET")
+    match = levels_import.ASSET_RE.fullmatch(basename)
+    assert match, f"LevelBook asset {basename!r} does not match the import helper"
+    assert match.group(1) == SAMPLE_DATE, template
 
 
-def test_52w_manifest_basename_matches_python_helper() -> None:
-    basename, template = _workflow_basename("52w", "MANIFEST")
-    _assert_same(basename, Path(sync.manifest_name("52w", SAMPLE_DATE)).name, "52W manifest")
-    assert sync.asset_date(basename) == SAMPLE_DATE, template
-    assert sync.asset_kind(basename) == "52w", template
+def test_levels_manifest_basename_matches_python_helper() -> None:
+    basename, template = _workflow_basename("levels", "LEVELS_MANIFEST")
+    match = levels_import.MANIFEST_RE.fullmatch(basename)
+    assert match, f"LevelBook manifest {basename!r} does not match the import helper"
+    assert match.group(1) == SAMPLE_DATE, template
 
 
-def test_52w_tag_matches_release_tag_re() -> None:
-    templates = _TAG_TEMPLATE_RE.findall(_workflow_text("52w"))
-    assert templates, "52W workflow no longer publishes a data-${DATE...} tag"
+def test_levels_tag_matches_release_tag_re() -> None:
+    templates = _TAG_TEMPLATE_RE.findall(_workflow_text("levels"))
+    assert templates, "LevelBook workflow no longer publishes a data-${DATE...} tag"
     for template in templates:
         tag = _expand_bash(template, SAMPLE_DATE)
         assert tag == EXPECTED_MONTH, f"{template!r} expanded to {tag!r}"
         assert sync.RELEASE_TAG_RE.fullmatch(tag), tag
 
 
-def test_52w_date_formatting_matches_release_tag_shape() -> None:
-    text = _workflow_text("52w")
-    assert "DATE:0:7" in text, "52W workflow lost the ${DATE:0:7} month slice"
+def test_levels_date_formatting_matches_release_tag_shape() -> None:
+    text = _workflow_text("levels")
+    assert "DATE:0:7" in text, "LevelBook workflow lost the ${DATE:0:7} month slice"
     assert EXPECTED_MONTH == "data-" + SAMPLE_DATE[:7]
     assert sync.RELEASE_TAG_RE.fullmatch(EXPECTED_MONTH)
     assert sync.RELEASE_TAG_RE.fullmatch("data-" + SAMPLE_DATE[:7])
@@ -125,22 +126,22 @@ def test_agri_tag_matches_release_tag_re() -> None:
 
 
 def test_both_workflows_emit_the_same_monthly_tag_shape() -> None:
-    month_52w = _expand_bash(_TAG_TEMPLATE_RE.findall(_workflow_text("52w"))[0], SAMPLE_DATE)
+    month_levels = _expand_bash(
+        _TAG_TEMPLATE_RE.findall(_workflow_text("levels"))[0], SAMPLE_DATE
+    )
     agri_slice = _PY_TAG_SLICE_RE.search(_workflow_text("agri"))
     assert agri_slice is not None
     month_agri = "data-" + SAMPLE_DATE[: int(agri_slice.group(1))]
-    assert month_52w == month_agri == EXPECTED_MONTH
-    assert sync.RELEASE_TAG_RE.fullmatch(month_52w)
+    assert month_levels == month_agri == EXPECTED_MONTH
+    assert sync.RELEASE_TAG_RE.fullmatch(month_levels)
     assert sync.RELEASE_TAG_RE.fullmatch(month_agri)
 
 
 def test_changed_name_would_fail_comparison() -> None:
-    """The comparison is sensitive: a renamed workflow asset cannot pass."""
-    basename, _ = _workflow_basename("52w", "MANIFEST")
-    expected = Path(sync.manifest_name("52w", SAMPLE_DATE)).name
-    _assert_same(basename, expected, "unchanged 52W manifest")
+    """The import helper patterns are sensitive: a renamed asset cannot pass."""
+    basename, _ = _workflow_basename("levels", "LEVELS_MANIFEST")
+    assert levels_import.MANIFEST_RE.fullmatch(basename)
 
-    renamed = basename.replace("52w-", "52w-daily-", 1)
-    assert renamed != expected, "mutated name must differ from the Python manifest"
-    with pytest.raises(AssertionError, match="renamed 52W manifest"):
-        _assert_same(renamed, expected, "renamed 52W manifest")
+    renamed = basename.replace("levels-", "levels-daily-", 1)
+    assert renamed != basename, "mutated name must differ from the workflow manifest"
+    assert not levels_import.MANIFEST_RE.fullmatch(renamed)

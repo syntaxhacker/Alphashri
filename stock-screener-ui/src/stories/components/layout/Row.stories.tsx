@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Col, Row, Stack, Text } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, Section, Tile,
+  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -155,21 +155,22 @@ export const Mobile390: Story = {
     solidStory(() => (
       <Box w={390} p="md" style={{ "max-width": "100%", background: C.surface, border: `1px solid ${C.border}` }}>
         <Stack gap="md">
-          <Note>Pinned to 390px — base spans apply, responsive spans stay stacked.</Note>
+          <Note>Pinned to 390px — base spans stack at handset width; wider canvases use the responsive spans.</Note>
           <Row gap="xs">
             <Col span={6}><Tile label="span 6" h={44} tone={C.primary} /></Col>
             <Col span={6}><Tile label="span 6" h={44} tone={C.info} /></Col>
           </Row>
           <Row gap="xs">
-            <Col span={12} sm={6} md={4} lg={3}><Tile label="A · 12→6→4→3" h={44} /></Col>
-            <Col span={12} sm={6} md={4} lg={3}><Tile label="B · 12→6→4→3" h={44} /></Col>
+            <Col span={12} sm={6} md={4} lg={3}><Tile label="A" sub="12→3" h={56} /></Col>
+            <Col span={12} sm={6} md={4} lg={3}><Tile label="B" sub="12→3" h={56} /></Col>
           </Row>
           <Note>ToolbarRow-style band: wrap=false scrolls instead of stacking.</Note>
-          <Box style={{ overflow: "auto", border: `1px dashed ${C.border}`, padding: "8px" }}>
+          <Box style={{ overflow: "auto", border: `1px dashed ${C.border}`, padding: "8px", "scrollbar-width": "thin", "scrollbar-color": `${C.info} ${C.alt}` }}>
             <Row wrap={false} gap="xs">
               {[1, 2, 3, 4].map((n) => <Col><Tile label={`item ${n}`} w={160} h={40} /></Col>)}
             </Row>
           </Box>
+          <ScrollCue>Scroll sideways to reach the remaining items →</ScrollCue>
         </Stack>
       </Box>
     )),
@@ -188,12 +189,13 @@ export const WrappingAndOverflow: Story = {
                 <Col span={6}><Tile label="3 · span 6 → row 2" h={40} tone={C.info} /></Col>
               </Row>
             </Demo>
-            <Demo label="wrap={false}: four 160px Cols in a 420px host scroll horizontally.">
-              <Box w={420} style={{ overflow: "auto", border: `1px solid ${C.border}`, padding: "8px" }}>
+            <Demo label="wrap={false}: four 160px Cols scroll sideways in a band capped at 420px.">
+              <Box style={{ width: "100%", "max-width": "420px", overflow: "auto", border: `1px solid ${C.border}`, padding: "8px", "scrollbar-width": "thin", "scrollbar-color": `${C.info} ${C.alt}` }}>
                 <Row wrap={false} gap="xs">
                   {[1, 2, 3, 4].map((n) => <Col><Tile label={`item ${n}`} w={160} h={40} /></Col>)}
                 </Row>
               </Box>
+              <ScrollCue>Scroll sideways to reach the remaining items →</ScrollCue>
             </Demo>
           </Stack>
         </Section>

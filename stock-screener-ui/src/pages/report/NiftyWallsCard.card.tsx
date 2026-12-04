@@ -14,7 +14,7 @@ import { injectCollapseRule } from "@/components/common/states";
 import { formatTimeOnly } from "@/utils/ui-helpers";
 import { isMarketOpenNow } from "@/state/holidays";
 import { sharedReportSpotSource, spotSnapshot } from "./ReportKpiHero";
-import { Stat, WallsLevelsLegend } from "./NiftyWallsCard.stats";
+import { Stat, WallsLevelsLegend, maxOiStrike } from "./NiftyWallsCard.stats";
 import { WallTable } from "./NiftyWallsCard.table";
 import { MiniHistory } from "./NiftyWallsCard.history";
 import { WallsRead } from "./NiftyWallsCard.read";
@@ -27,6 +27,11 @@ export { WallsEmpty } from "./NiftyWallsCard.empty";
 
 export function NiftyWallsCardInner(props: WallsCardProps) {
   const walls = () => props.walls;
+  // CW/PW name the max-OI strikes, the same pair the chart and the top strip
+  // print. call_wall/put_wall are the 60m tracked strikes and keep their own
+  // label in the history block only.
+  const maxCall = () => maxOiStrike(walls()?.calls);
+  const maxPut = () => maxOiStrike(walls()?.puts);
   // A walls payload is its own snapshot; the shared report field wins so the
   // three nearby SPOT readouts name one source and one instant.
   const spotView = () =>
@@ -205,7 +210,7 @@ export function NiftyWallsCardInner(props: WallsCardProps) {
               span
               style={{ "font-size": `${REPORT_FONT.xs}px`, color: palette.TEXT_MUTED }}
             >
-              <span class="text-ui-micro">CW</span> {fmtNum(walls()!.call_wall?.strike)} · <span class="text-ui-micro">PW</span> {fmtNum(walls()!.put_wall?.strike)}
+              <span class="text-ui-micro">CW</span> {fmtNum(maxCall())} · <span class="text-ui-micro">PW</span> {fmtNum(maxPut())}
             </Text>
           </div>
           <div class="flex items-center gap-3 min-w-0 whitespace-nowrap overflow-x-auto">
@@ -418,8 +423,8 @@ export function NiftyWallsCardInner(props: WallsCardProps) {
           </div>
           <div style={{ "margin-top": `${REPORT_PAD.xs}px` }}>
             <WallsLevelsLegend
-              callWall={walls()!.call_wall?.strike ?? null}
-              putWall={walls()!.put_wall?.strike ?? null}
+              callWall={maxCall()}
+              putWall={maxPut()}
               maxPain={walls()!.max_pain ?? null}
             />
           </div>

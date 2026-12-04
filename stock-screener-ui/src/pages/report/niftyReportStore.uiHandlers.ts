@@ -134,9 +134,8 @@ export function createUiHandlers(s: StoreState, d: StoreDerived) {
   const handleReportViewChange = (value: string) =>
     setReportView(value === "desk" ? "desk" : "monitor");
 
-  const toggleDeskMode = () => setDeskModeValue((value) => (value === "desk" ? "research" : "desk"));
-  const handleDeskChange = (value: string) =>
-    setDeskModeValue(value === "research" ? "research" : "desk");
+  const toggleDeskMode = () => setDeskModeValue("desk");
+  const handleDeskChange = (_value: string) => setDeskModeValue("desk");
   const handleChartTf = (next: DeskChartTimeframe) => setChartTf(next);
   const handleChartSize = (next: ChartSize) => setChartSize(next);
   const setSideTab = (next: SideTab) => setSideTabValue(next);

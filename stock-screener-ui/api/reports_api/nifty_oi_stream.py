@@ -37,6 +37,8 @@ import statistics
 from collections import deque
 from typing import Any
 
+from api.upstox_token import get_upstox_token
+
 logger = logging.getLogger(__name__)
 
 #: Master switch. Off by default — an untested live feed must not enable itself.
@@ -221,11 +223,8 @@ def _resolve_subscriptions() -> tuple[list[str], dict[str, tuple[float, str]]]:
     import requests
 
     from api.options import get_instrument_key
-    from api.paper.live_stream import _get_upstox_token  # the app's token path
 
-    token = _get_upstox_token()
-    if not token:
-        return [], {}
+    token = get_upstox_token()
 
     base = "https://api.upstox.com/v2"
     headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
@@ -372,9 +371,7 @@ def _run_ws(key_map: dict[str, tuple[float, str]], q, closed):
         import upstox_client
         from upstox_client import MarketDataStreamerV3
 
-        from api.paper.live_stream import _get_upstox_token
-
-        token = _get_upstox_token()
+        token = get_upstox_token()
         cfg = upstox_client.Configuration()
         cfg.access_token = token
         client = upstox_client.ApiClient(cfg)

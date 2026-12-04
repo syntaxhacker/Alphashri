@@ -22,6 +22,7 @@ import {
   SECTOR_RED,
 } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
+import { chartTooltip } from "@/utils/chart/tooltip";
 import { TanStackTable, type TableColumnDef } from "./TanStackTable";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import { EChartSolid } from "./EChartSolid";
@@ -66,6 +67,12 @@ function pct(value: number) {
   return `${value.toFixed(1)}%`;
 }
 
+function compactRupees(value: number): string {
+  const thousands = value / 1000;
+  if (Math.abs(thousands) < 1) return `₹${value}`;
+  return `₹${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
+}
+
 function DashboardSymbolCell(props: { symbol: string }) {
   const label = () => displayOptionSymbol(props.symbol);
   return (
@@ -98,7 +105,7 @@ function DashboardSymbolCell(props: { symbol: string }) {
 function chartBase(xData: string[], series: any[], yFormatter = "₹{value}") {
   return {
     grid: { left: 48, right: 12, top: 16, bottom: 24 },
-    tooltip: { trigger: "axis" as const },
+    tooltip: chartTooltip("axis"),
     xAxis: { type: "category" as const, data: xData, axisLabel: { fontSize: typeSize("micro") }, splitLine },
     yAxis: { type: "value" as const, axisLabel: { fontSize: typeSize("micro"), formatter: yFormatter }, splitLine },
     series,
@@ -189,8 +196,12 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
     const bots = props.data.bot_rankings.slice(0, 8);
     return {
       grid: { left: 88, right: 12, top: 12, bottom: 20 },
-      tooltip: { trigger: "axis" as const },
-      xAxis: { type: "value" as const, axisLabel: { fontSize: typeSize("micro"), formatter: "₹{value}" }, splitLine },
+      tooltip: chartTooltip("axis"),
+      xAxis: {
+        type: "value" as const,
+        axisLabel: { fontSize: typeSize("micro"), formatter: compactRupees, hideOverlap: true },
+        splitLine,
+      },
       yAxis: { type: "category" as const, data: bots.map((b) => b.bot_name), axisLabel: { fontSize: typeSize("micro") }, splitLine },
       series: [{
         type: "bar",
@@ -210,7 +221,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
 
 function ExitReasonChart(props: { data: PaperDashboardAnalyticsData }) {
   const option = () => ({
-    tooltip: { trigger: "item" as const },
+    tooltip: chartTooltip("item"),
     series: [{
       type: "pie",
       radius: ["42%", "70%"],
@@ -219,7 +230,16 @@ function ExitReasonChart(props: { data: PaperDashboardAnalyticsData }) {
         value: r.count,
         itemStyle: { color: exitColor(r.reason, i), borderColor: withAlpha(BLACK, 0.1), borderWidth: 1 },
       })),
-      label: { fontSize: typeSize("micro"), formatter: "{b} {d}%" },
+      // Outside labels are edge-aligned with their padding reserved inside
+      // the panel, so "SL 50%" / "TP 50%" cannot run past the chart bounds.
+      label: {
+        fontSize: typeSize("micro"),
+        formatter: "{b} {d}%",
+        alignTo: "edge",
+        edgeDistance: 12,
+        overflow: "break",
+      },
+      labelLine: { length: 8, length2: 8 },
       emphasis: {
         scale: true,
         itemStyle: {

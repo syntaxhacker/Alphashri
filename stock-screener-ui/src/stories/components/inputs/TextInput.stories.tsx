@@ -149,18 +149,23 @@ export const AdornmentsAndWidth: Story = {
         <SpecimenCanvas>
           <Specimen title="Adornments & width" note="Sections flank the value; an explicit w opts out of the full-width default.">
             <Stack gap="lg">
-              <SpecimenGrid cols={2}>
-                <TextInput
-                  label="Search instruments"
-                  placeholder="Type a symbol"
-                  leftSection={<span aria-hidden="true">⌕</span>}
-                  rightSection={<span aria-hidden="true" style={{ color: "var(--color-fin-text-muted)" }}>NSE</span>}
-                  value={query()}
-                  onChange={setQuery}
-                  w={260}
-                />
-                <TextInput label="Narrow field" defaultValue="180px wide" w={180} description="w={180} overrides fullWidth." />
-              </SpecimenGrid>
+              {/* Single column under `sm` so an explicit `w` cannot push its helper past the panel edge. */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <TextInput
+                    label="Search instruments"
+                    placeholder="Type a symbol"
+                    leftSection={<span aria-hidden="true">⌕</span>}
+                    rightSection={<span aria-hidden="true" style={{ color: "var(--color-fin-text-muted)" }}>NSE</span>}
+                    value={query()}
+                    onChange={setQuery}
+                    w={260}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <TextInput label="Narrow field" defaultValue="180px wide" w={180} description="w={180} overrides fullWidth." />
+                </div>
+              </div>
               <Text size="xs" c="dimmed" aria-live="polite">{`Query: ${query() || "(empty)"}`}</Text>
             </Stack>
           </Specimen>

@@ -87,6 +87,38 @@ export async function blockCaptureNoise(page: Page): Promise<void> {
   await page.routeWebSocket(isNoiseUrl, (ws) => ws.close());
 }
 
+/**
+ * Pin every CSS animation/transition to a known state before a capture.
+ * LiveSpotChart's `dash` loop and the tab-underline transition otherwise land
+ * at a different point in each screenshot, which makes byte-identical reruns
+ * impossible. Finite animations go to their final frame; infinite ones are
+ * parked at t=0. The injected rule also pins animations mounted later.
+ * Promoting the root to its own layer keeps one-pixel border antialiasing
+ * stable across browser processes (a ±1 RGB drift otherwise broke byte-equal
+ * reruns).
+ */
+export async function freezeMotion(page: Page): Promise<void> {
+  await page.addStyleTag({
+    content: `*,*::before,*::after{animation-play-state:paused!important;transition:none!important;}html{will-change:transform!important;}`,
+  });
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      try {
+        const timing = animation.effect?.getComputedTiming();
+        if (timing && timing.iterations === Infinity) {
+          animation.pause();
+          animation.currentTime = 0;
+        } else {
+          animation.finish();
+        }
+      } catch {
+        // A cancelled animation has no end state; the injected style still
+        // keeps it from advancing while the screenshot is taken.
+      }
+    }
+  });
+}
+
 export interface WaitForSettledOptions {
   timeout?: number;
 }
@@ -101,12 +133,28 @@ export async function waitForSettled(
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
-  // Two frames let chart/canvas paint and sticky layout settle without the
-  // 500 ms silence window (or the never-idle news socket) of networkidle.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await freezeMotion(page);
+  // ECharts drives its own requestAnimationFrame loop, outside the Web
+  // Animations API. A fixed number of frames lands mid-animation; wait until
+  // every canvas/SVG surface is byte-identical for four consecutive frames.
+  await page.waitForFunction(
+    () => {
+      const snapshot = () =>
+        Array.from(document.querySelectorAll("canvas, svg"))
+          .map((el) =>
+            el instanceof HTMLCanvasElement ? el.toDataURL() : el.outerHTML,
+          )
+          .join("\u0000");
+      const key = "__evidenceStability";
+      const previous = (window as any)[key] ?? { last: "", stable: 0 };
+      const last = snapshot();
+      previous.stable = last === previous.last ? previous.stable + 1 : 0;
+      previous.last = last;
+      (window as any)[key] = previous;
+      return previous.stable >= 4;
+    },
+    null,
+    { timeout, polling: "raf" },
   );
 }

@@ -41,6 +41,61 @@ def _const_session(day, hi, lo, n=120, minute_start=(9, 15)):
 
 
 
+class TestPremiumFlowBias:
+    """Premium actually paid/received: ΔOI × per-unit premium change, in ₹ Cr."""
+
+    @staticmethod
+    def _row(ce_doi, pe_doi, ce_pc=None, pe_pc=None):
+        return {
+            "strike": 100.0,
+            "ce": {"oi": max(ce_doi, 0), "prev_oi": 0, "price_change": ce_pc},
+            "pe": {"oi": max(pe_doi, 0), "prev_oi": 0, "price_change": pe_pc},
+        }
+
+    def test_added_calls_with_premium_rise_is_positive_half_crore(self):
+        # 1,000,000 added calls × ₹5 = ₹5,000,000 / 1e7 = +0.5 Cr. The old
+        # delta×spot formula would have read this as tens of thousands of Cr.
+        row = self._row(1_000_000, 0, ce_pc=5.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == pytest.approx(0.5)
+
+    def test_added_calls_with_premium_fall_is_negative(self):
+        row = self._row(1_000_000, 0, ce_pc=-5.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == pytest.approx(-0.5)
+
+    def test_added_puts_with_premium_rise_is_negative(self):
+        row = self._row(0, 1_000_000, pe_pc=5.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == pytest.approx(-0.5)
+
+    def test_added_puts_with_premium_fall_is_positive(self):
+        row = self._row(0, 1_000_000, pe_pc=-5.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == pytest.approx(0.5)
+
+    def test_both_legs_sum_in_rupees(self):
+        row = self._row(1_000_000, 1_000_000, ce_pc=5.0, pe_pc=-6.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == pytest.approx(1.1)
+
+    def test_spot_does_not_enter_the_formula(self):
+        row = self._row(1_000_000, 0, ce_pc=5.0)
+        assert nv.premium_flow_bias([row], spot=24_000.0) == \
+            nv.premium_flow_bias([row], spot=0.0)
+
+    def test_no_doi_or_price_change_returns_none(self):
+        assert nv.premium_flow_bias([], spot=24_000.0) is None
+        assert nv.premium_flow_bias([self._row(0, 0)], spot=24_000.0) is None
+        assert nv.premium_flow_bias([self._row(1_000_000, 0)], spot=24_000.0) is None
+        assert nv.premium_flow_bias(
+            [self._row(1_000_000, 0, ce_pc=0.0)], spot=24_000.0) is None
+
+    def test_no_price_change_falls_back_to_supplied_flow_bias(self):
+        rows = [
+            {"strike": 100.0,
+             "ce": {"oi": 300, "prev_oi": 100},
+             "pe": {"oi": 2000, "prev_oi": 1000}},
+        ]
+        out = nv.compute_control(rows, spot=105.0, flow_bias=123.0)
+        assert out["flow_bias"] == 123.0
+
+
 class TestControlVerdict:
     @pytest.mark.parametrize("ce_doi,pe_doi,flow,expected", [
         # Call OI adds + bearish flow -> call writers are capping the upside.
@@ -70,23 +125,25 @@ class TestControlVerdict:
 
     def test_price_confirmed_put_writing_is_bullish(self):
         # Puts added while their premium falls = put writing, not put buying.
+        # OI is scaled so the premium notional clears the ±50 Cr noise floor
+        # (the old delta×spot fixture was ~1000x inflated in these units).
         rows = [
             {"strike": 100, "ce": {"oi": 1_100_000, "prev_oi": 1_000_000, "delta": 0.5, "price_change": 4.0, "sentiment": {"type": "Long Buildup"}},
-             "pe": {"oi": 2_000_000, "prev_oi": 1_000_000, "delta": 0.4, "price_change": -6.0, "sentiment": {"type": "Short Buildup"}}},
+             "pe": {"oi": 201_000_000, "prev_oi": 1_000_000, "delta": 0.4, "price_change": -6.0, "sentiment": {"type": "Short Buildup"}}},
         ]
         out = nv.compute_control(rows, spot=24_000.0, flow_bias=-25_074.0)
         assert out["verdict"] == "put_writers"
-        assert out["flow_bias"] > 0
+        assert out["flow_bias"] > 50  # +120 Cr, not the old delta×spot scale
 
     def test_price_confirmed_put_buying_is_bearish(self):
         # Puts added while their premium rises = put buying.
         rows = [
             {"strike": 100, "ce": {"oi": 1_100_000, "prev_oi": 1_000_000, "delta": 0.5, "price_change": -4.0, "sentiment": {"type": "Short Buildup"}},
-             "pe": {"oi": 2_000_000, "prev_oi": 1_000_000, "delta": 0.4, "price_change": 6.0, "sentiment": {"type": "Long Buildup"}}},
+             "pe": {"oi": 201_000_000, "prev_oi": 1_000_000, "delta": 0.4, "price_change": 6.0, "sentiment": {"type": "Long Buildup"}}},
         ]
         out = nv.compute_control(rows, spot=24_000.0, flow_bias=25_074.0)
         assert out["verdict"] == "put_buyers"
-        assert out["flow_bias"] < 0
+        assert out["flow_bias"] < -50  # −120 Cr of premium paid for downside
 
     def test_threshold_boundary(self):
         # exactly 1.25x is NOT greater → balanced
@@ -149,6 +206,65 @@ class TestComputeControl:
         assert out["verdict"] == "net_put_build"
         assert out["flow_bias"] is None
 
+    def test_no_flow_reason_when_bias_is_missing(self):
+        rows = [{"strike": 110.0,
+                 "ce": _side(300, 100), "pe": _side(2000, 1000)}]
+        out = nv.compute_control(rows, spot=105.0)
+        assert out["verdict"] == "net_put_build"
+        assert out["flow_reason"] == "no_flow"
+        assert out["build_side"] == "put"
+        assert out["spot_change"] is None
+
+    def test_price_conflict_reason_when_put_writers_contradicted_by_spot(self):
+        # Bullish bias names put WRITERS (support), but spot fell 25 points over
+        # the 15m window → the label is demoted and the reason must say why.
+        rows = [{"strike": 110.0,
+                 "ce": _side(300, 200), "pe": _side(2000, 1000)}]
+        out = nv.compute_control(rows, spot=105.0, flow_bias=500.0,
+                                 spot_change=-25.0)
+        assert out["verdict"] == "net_put_build"
+        assert out["flow_reason"] == "price_conflict"
+        assert out["build_side"] == "put"
+        assert out["spot_change"] == -25.0
+
+    def test_price_conflict_reason_when_call_writers_contradicted_by_spot(self):
+        # Bearish bias names call WRITERS (resistance), but spot rose 25 points.
+        rows = [{"strike": 110.0,
+                 "ce": _side(2000, 1000), "pe": _side(300, 200)}]
+        out = nv.compute_control(rows, spot=105.0, flow_bias=-500.0,
+                                 spot_change=25.0)
+        assert out["verdict"] == "net_call_build"
+        assert out["flow_reason"] == "price_conflict"
+        assert out["build_side"] == "call"
+        assert out["spot_change"] == 25.0
+
+    def test_no_reason_for_confirmed_writer_or_buyer_labels(self):
+        rows = [{"strike": 110.0,
+                 "ce": _side(300, 200), "pe": _side(2000, 1000)}]
+        # Put writers confirmed by a rising spot.
+        out = nv.compute_control(rows, spot=105.0, flow_bias=500.0,
+                                 spot_change=25.0)
+        assert out["verdict"] == "put_writers"
+        assert out["flow_reason"] is None
+        # Put buyers are left alone even when spot falls with them.
+        out = nv.compute_control(rows, spot=105.0, flow_bias=-500.0,
+                                 spot_change=-25.0)
+        assert out["verdict"] == "put_buyers"
+        assert out["flow_reason"] is None
+
+    def test_spot_change_is_rounded_to_two_decimals(self):
+        out = nv.compute_control([], spot=100.0, spot_change=25.678)
+        assert out["spot_change"] == 25.68
+        assert out["build_side"] is None
+        assert out["flow_reason"] is None
+
+    def test_nonfinite_spot_change_is_not_emitted(self):
+        # safe_opt_float keeps inf/nan; a payload carrying one 500s the report.
+        out = nv.compute_control([], spot=100.0, spot_change=float("inf"))
+        assert out["spot_change"] is None
+        out = nv.compute_control([], spot=100.0, spot_change=float("nan"))
+        assert out["spot_change"] is None
+
     def test_unwinding_side_never_names_a_writer(self):
         rows = [
             {"strike": 100.0, "ce": _side(1000, 5_000_000), "pe": _side(500, 400)},
@@ -189,6 +305,7 @@ class TestComputeControl:
     def test_frozen_contract_keys(self):
         out = nv.compute_control([], 100.0)
         assert set(out) == {"verdict", "ce_doi", "pe_doi", "flow_bias",
+                            "flow_reason", "build_side", "spot_change",
                             "atm_ce_iv", "atm_pe_iv", "skew", "put_skew",
                             "gex_regime"}
 
@@ -815,3 +932,104 @@ class TestLiveComposition:
         with pytest.raises(HTTPException) as exc:
             await nifty.get_nifty_live(expiry="2026-10-13")
         assert exc.value.status_code == 502
+
+
+class TestHv30Fetcher:
+    """30-session realised vol from daily closes (one call per process day)."""
+
+    @staticmethod
+    def _payload(today_str, n=45):
+        from datetime import datetime, timedelta
+        base = datetime.strptime(today_str, "%Y-%m-%d")
+        candles = []
+        for i in range(n):
+            day = (base - timedelta(days=i)).strftime("%Y-%m-%d")
+            close = 25_000.0 + i * 3.0 + (i % 5) * 11.0
+            candles.append([f"{day}T00:00:00+05:30", close - 5, close + 5,
+                            close - 3, close])
+        return {"status": "success", "data": {"candles": candles}}
+
+    async def test_returns_positive_float_and_caches_per_day(self, monkeypatch):
+        today = "2026-11-30"
+        calls = []
+        payload = self._payload(today)
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            return payload
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        first = await nv.get_hv30(today)
+        second = await nv.get_hv30(today)
+        assert isinstance(first, float) and first > 0
+        assert second == first
+        assert len(calls) == 1  # cached, not one call per 30-second poll
+
+        # The newest candle is dated today (a partial session) and must be
+        # excluded; the cone is built from the completed sessions only.
+        from api.options_rv import rv_cone_from_closes
+        closes = [float(c[4]) for c in reversed(payload["data"]["candles"][1:])]
+        expected = rv_cone_from_closes(closes, tenors=(30,))["tenors"][0]["current"]
+        assert first == pytest.approx(expected)
+
+    async def test_failure_caches_none_and_clear_resets(self, monkeypatch):
+        calls = []
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            raise RuntimeError("upstream down")
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        assert await nv.get_hv30("2026-11-30") is None
+        attempted = len(calls)  # the three day-interval spellings are tried
+        assert attempted > 0
+        assert await nv.get_hv30("2026-11-30") is None
+        assert len(calls) == attempted  # negative result cached too
+        nv.clear_caches()
+        assert await nv.get_hv30("2026-11-30") is None
+        assert len(calls) == 2 * attempted
+
+    async def test_unparseable_date_does_not_fetch(self, monkeypatch):
+        calls = []
+
+        async def fake_fetch(path, params=None):
+            calls.append(path)
+            return self._payload("2026-11-30")
+
+        monkeypatch.setattr(nv, "_fetch", fake_fetch)
+        assert await nv.get_hv30("not-a-date") is None
+        assert calls == []
+
+
+class TestResolveReportSpot:
+    """Shared post-close spot helper used by the verdict/premium attachment."""
+
+    @staticmethod
+    def _tape(spot, *, frozen):
+        row = {"t": "2026-11-30T15:39:41+05:30", "spot": spot}
+        if frozen:
+            row.update(cas=True, spot_frozen=True)
+        return row
+
+    def test_frozen_last_row_is_the_official_close(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        tape = [
+            {"t": "2026-11-30T15:29:41+05:30", "spot": 25_971.55,
+             "cas": True, "spot_frozen": True},
+            self._tape(26_150.55, frozen=True),
+        ]
+        assert resolve_report_spot(tape, False) == (26_150.55, "close")
+
+    def test_open_market_keeps_live(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        assert resolve_report_spot([self._tape(26_150.55, frozen=True)], True) == \
+            (None, "live")
+
+    def test_no_frozen_rows_is_unchanged(self):
+        from api.reports_api.nifty import resolve_report_spot
+
+        tape = [self._tape(25_971.55, frozen=False)]
+        assert resolve_report_spot(tape, False) == (None, "live")
+        assert resolve_report_spot([], False) == (None, "live")

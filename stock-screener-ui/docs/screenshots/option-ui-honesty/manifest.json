@@ -1,0 +1,70 @@
+{
+  "feature": "option-ui-honesty",
+  "route": "/options",
+  "head": "e8bba2f1",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "alerts-meaning-1600.png": "0e88b18c2735729733ee14dbe77960a455fe7eabfacbacb52d7e5ae72876deec",
+    "alerts-meaning-390.png": "5e4d84d1380fbc243b501d66b3f682d7b4c0fea0ae973c7454355cbddaa81bd7",
+    "type-label-1600.png": "d507de13c281076469217d215008e6892c8fbce87ffc449e1e9eecf46b9e5482",
+    "type-label-390.png": "f0a1b3e2b8a2fb5a3a55c5e4112d54331de84b43e14762803bdc754ce8f137fc",
+    "type-calls-1600.png": "f71c91507bae507d33c69b11d3eb289540ae867ea1a22339ed87d723793cc9a5",
+    "type-calls-390.png": "cc28504e3895c01d9b171a1f2c54f504778eedb290aadd665c540b9fa41a8830",
+    "type-puts-1600.png": "2be122895954945ef9f512dc30180e64e0b749811ea006336e08b4b58d25bfa4",
+    "type-puts-390.png": "47301df6112241c00fcaed8e03a8909af48926e6ec414bf2da401ae2304993be",
+    "analytics-stale-1600.png": "bbf8708e2cae9e83908035991561374c1bbb3b082787864db3654c32576598d1",
+    "analytics-stale-390.png": "80da18c2b2da3ab5763a114b874c6828855589842d73b72aec6b72d3a4992502"
+  },
+  "states": [
+    {
+      "id": "alerts-meaning",
+      "files": {
+        "390": "alerts-meaning-390.png",
+        "1600": "alerts-meaning-1600.png"
+      },
+      "covers": "Deep OI Analysis panel in the /options chain with the neutral ALERT MEANING tip: Squeeze = concentrated positioning near spot, Wall = large open-interest build that may act as a price barrier. No trade-advice copy.",
+      "mock": true
+    },
+    {
+      "id": "type-label",
+      "files": {
+        "390": "type-label-390.png",
+        "1600": "type-label-1600.png"
+      },
+      "covers": "The /options filter row with the option-type Select reading CE + PE in full at 1600 and 390; native viewport, no ellipsis on the 124px Type control at 390.",
+      "mock": true
+    },
+    {
+      "id": "type-calls",
+      "files": {
+        "390": "type-calls-390.png",
+        "1600": "type-calls-1600.png"
+      },
+      "covers": "The /options option-type Select with Calls (CE) selected: the closed control reads Calls in full at 1600 and 390.",
+      "mock": true
+    },
+    {
+      "id": "type-puts",
+      "files": {
+        "390": "type-puts-390.png",
+        "1600": "type-puts-1600.png"
+      },
+      "covers": "The /options option-type Select with Puts (PE) selected: the closed control reads Puts in full at 1600 and 390.",
+      "mock": true
+    },
+    {
+      "id": "analytics-stale",
+      "files": {
+        "390": "analytics-stale-390.png",
+        "1600": "analytics-stale-1600.png"
+      },
+      "covers": "Options dock analytics Smile tab with the analytics route forced to HTTP 500: red error banner plus the retained chain-only plot under the Showing chain data - analytics unavailable caption; no retained analytics frame presented as live.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocks",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+}

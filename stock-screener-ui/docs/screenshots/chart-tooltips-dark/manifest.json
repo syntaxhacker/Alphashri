@@ -1,0 +1,66 @@
+{
+  "feature": "chart-tooltips-dark",
+  "route": "/sector",
+  "routeLabel": "Frames span the /agri, /paper, /options, /sector and /screener routes; /sector is the index route for this evidence set.",
+  "head": "e8bba2f1",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "chart-tooltip-agri-band-light-1600.png": "eb15f684c2111e5d75e38ded61ba057d252f54f0fa243e5147985abb0078bb8f",
+    "chart-tooltip-agri-band-light-390.png": "598da4752690498bae4201bfeda65d11ebc73e509251da6bff1748dfe3db0b17",
+    "chart-tooltip-paper-equity-1600.png": "9ad85ac17f488f1b84fa91518d80fc00720de35808980d2d68b7c7a3578f2759",
+    "chart-tooltip-paper-equity-390.png": "6d1b1ce789dd8116b2ef43ad02ce72ce6eefdea9650b921d6f8bb521f7ebae2d",
+    "chart-tooltip-options-iv-skew-light-1600.png": "3293c16e0349f87f75fd86115bdfa585f13a7585f879efa97f4dddbc71c8a71d",
+    "chart-tooltip-options-iv-skew-light-390.png": "19ee10d76fc13b7e7f1efb4367e453dbc36a327a50973e920c522719ca60d0e8",
+    "chart-tooltip-sector-treemap-light-1600.png": "63b395ff1b510393305f0207b1bc4d75e9e19dda435813aa5a407a3f0f74d9a8",
+    "chart-tooltip-sector-treemap-light-390.png": "afbd6545124cfe04d11a1d6514911aaab33e18a27af1ed5cac5189f0c08e5643",
+    "chart-tooltip-correlation-1600.png": "784d6355c2611fb93cbde4a9658216deabfa15cbee7424c15ceb4f0497e8a676",
+    "chart-tooltip-correlation-390.png": "5080b120633ab14d86ded831605ddb026c435d84089c053ae225025a0df04dc4"
+  },
+  "states": [
+    {
+      "id": "agri-band-light",
+      "files": {
+        "1600": "chart-tooltip-agri-band-light-1600.png",
+        "390": "chart-tooltip-agri-band-light-390.png"
+      },
+      "covers": "Agri band tooltip stays dark in the light theme and stays inside the 390px viewport (left=13)."
+    },
+    {
+      "id": "paper-equity",
+      "files": {
+        "1600": "chart-tooltip-paper-equity-1600.png",
+        "390": "chart-tooltip-paper-equity-390.png"
+      },
+      "covers": "Paper-trading equity-curve tooltip stays dark with rgb(232,232,232) text at 12.71:1 on both viewports."
+    },
+    {
+      "id": "options-iv-skew-light",
+      "files": {
+        "1600": "chart-tooltip-options-iv-skew-light-1600.png",
+        "390": "chart-tooltip-options-iv-skew-light-390.png"
+      },
+      "covers": "Options IV-skew tooltip stays dark in the light theme and shows strike plus OTM IV at both viewports."
+    },
+    {
+      "id": "sector-treemap-light",
+      "files": {
+        "1600": "chart-tooltip-sector-treemap-light-1600.png",
+        "390": "chart-tooltip-sector-treemap-light-390.png"
+      },
+      "covers": "Sector treemap tooltip stays dark in the light theme, with the 390px frame confined inside the viewport (left=3) after recapture."
+    },
+    {
+      "id": "correlation",
+      "files": {
+        "1600": "chart-tooltip-correlation-1600.png",
+        "390": "chart-tooltip-correlation-390.png"
+      },
+      "covers": "Screener correlation tooltip stays dark and shows the date with three series values at both viewports."
+    }
+  ],
+  "note": "Independent verifier recorded VISUAL VERDICT: A+ \u2014 SHIP: YES on 12 real hover captures (bg rgb(31,36,45), text rgb(232,232,232) at \u226512.7:1, zero P0/P1). The two 390px frames (agri-band-light and sector-treemap-light) were recaptured after confine: true and overwritten in place in the source directory. Measured on the 10 promoted frames: eight read bg rgb(31,36,45) at 12.71\u201314.31:1; the two agri frames read bg rgba(14,16,18,0.95) (painted [26,28,30]) at 13.95:1. head dfc254bd is the source commit the pixels represent; the PR head will be one docs-only commit later with no source or pixel change.",
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+}

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import type { ChartPreviewData, PreviewCandle } from "@/api/chartPreview";
 import { ExpandedPanel } from "@/components/common/preview/ExpandedPanel";
 import { HoverPreview } from "@/components/common/preview/HoverPreview";
@@ -105,6 +105,14 @@ const stateOf = (args: PreviewArgs) => ({
 
 const hoverStory = (args: PreviewArgs, x: number, caption: string) =>
   solidStory(() => {
+    // A narrow canvas stacks the caption above the card; the card must start
+    // below it instead of covering the sentence it is illustrating.
+    const [narrow, setNarrow] = createSignal(window.innerWidth < 640);
+    createEffect(() => {
+      const sync = () => setNarrow(window.innerWidth < 640);
+      window.addEventListener("resize", sync);
+      onCleanup(() => window.removeEventListener("resize", sync));
+    });
     const state = stateOf(args);
     const chartBox: ChartInstanceBox = { current: null };
     return (
@@ -122,7 +130,7 @@ const hoverStory = (args: PreviewArgs, x: number, caption: string) =>
         <HoverPreview
           symbol="NIFTY"
           x={x}
-          y={72}
+          y={narrow() ? 140 : 72}
           data={state.data}
           loading={state.loading}
           error={state.error}
@@ -157,10 +165,20 @@ const expandedStory = (args: PreviewArgs) =>
           meta="20 Nov 2026 session"
           testId="story-expanded-preview-frame"
         >
-          <Group gap="sm">
-            <Button size="sm" onClick={() => setVisible(true)}>Reopen expanded chart</Button>
-            <Text size="xs" c="dimmed">Close the dialog to return to this panel.</Text>
-          </Group>
+          <Stack gap="xs">
+            <Group gap="sm">
+              <Button size="sm" onClick={() => setVisible(true)}>Reopen expanded chart</Button>
+              <Text size="xs" c="dimmed">Close the dialog to return to this panel.</Text>
+            </Group>
+            <Text size="xs" fw={600} c="secondary">
+              Reference levels (52W High, R1, PP, S1) are one labelled family, named at the
+              chart&apos;s right edge.
+            </Text>
+            <Text size="xs" c="dimmed">
+              OR High / OR Low stay dashed. OR Low ≈ S1 (23,402.1 vs 23,402.5) share a label; hover
+              shows each exact value. All eight candles remain plotted.
+            </Text>
+          </Stack>
         </DemoPanel>
         <Show when={visible()}>
           <ExpandedPanel

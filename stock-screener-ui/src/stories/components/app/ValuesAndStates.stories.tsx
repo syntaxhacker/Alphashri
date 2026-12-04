@@ -16,6 +16,9 @@ const priceFormat = new Intl.NumberFormat("en-IN", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+/** One grouping/spelling rule for every signed number in this specimen. */
+const signedPrice = (value: number) =>
+  `${value > 0 ? "+" : value < 0 ? "-" : ""}${priceFormat.format(Math.abs(value))}`;
 
 type ValuesArgs = {
   showNull: boolean;
@@ -64,7 +67,7 @@ export const AnimatedValues: Story = {
             title="Values · animated quote"
             detail={`${FIXTURE_LABEL} · frozen sequence step ${step() + 1}/${PRICE_SEQUENCE.length}`}
             metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">{`frozen tick ${step() + 1}/${PRICE_SEQUENCE.length}`}</Text>
+              <Text size="xs" c="secondary" aria-live="polite">{`sample quote ${step() + 1}/${PRICE_SEQUENCE.length}`}</Text>
             }
             testId="story-animated-values-frame"
           >
@@ -74,10 +77,10 @@ export const AnimatedValues: Story = {
                   <Group gap="lg" align="center">
                     <AnimatedValue value={value()} format={format} testId="story-animated-live" />
                     {args.showNull && <AnimatedValue value={null} format={format} testId="story-animated-null" />}
-                    <Text size="xs" c="secondary">NIFTY · frozen LTP</Text>
+                    <Text size="xs" c="secondary">NIFTY · last traded price</Text>
                   </Group>
                 </ValueStrip>
-                <Button size="xs" onClick={() => setStep((n) => n + 1)}>Next frozen tick</Button>
+                <Button size="xs" onClick={() => setStep((n) => n + 1)}>Next quote</Button>
               </Stack>
             </Specimen>
           </DemoPanel>
@@ -100,9 +103,9 @@ export const ValueVocabulary: Story = {
             <Specimen label="P&L text and animated values">
               <ValueStrip>
                 <Group gap="lg" align="center" wrap="wrap">
-                  <PnlText value={1240.5} />
-                  <PnlText value={-318.25} />
-                  <PnlText value={0} />
+                  <PnlText value={1240.5}>{signedPrice(1240.5)}</PnlText>
+                  <PnlText value={-318.25}>{signedPrice(-318.25)}</PnlText>
+                  <PnlText value={0}>{signedPrice(0)}</PnlText>
                   <AnimatedValue value={23450.85} format={(v) => priceFormat.format(v)} />
                   <AnimatedValue value={null} />
                 </Group>
@@ -154,13 +157,13 @@ export const TableStateWrappers: Story = {
             </Specimen>
             <Specimen label="Loading body" detail="Inline loader with a frozen message.">
               <ValueStrip>
-                <TableLoadingState message="Loading frozen quotes" />
+                <TableLoadingState message="Loading latest quotes" />
               </ValueStrip>
             </Specimen>
             <Specimen label="Custom loading slot" detail="Spinner suppressed; caller supplies the copy.">
               <ValueStrip>
                 <TableLoadingState showSpinner={false}>
-                  <Text size="xs" c="secondary">Reading the cached fixture…</Text>
+                  <Text size="xs" c="secondary">Reading the last saved quotes…</Text>
                 </TableLoadingState>
               </ValueStrip>
             </Specimen>

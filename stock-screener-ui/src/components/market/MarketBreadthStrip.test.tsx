@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
+import { createSignal } from "solid-js";
 import type { MarketRow } from "../../types/marketScreener";
 import { formatTimeOnly } from "@/utils/ui-helpers";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
@@ -159,5 +160,77 @@ describe("MarketBreadthStrip", () => {
     const asOf = screen.getByTestId("market-breadth-as-of");
     expect(asOf).toHaveTextContent("as of —");
     expect(asOf).not.toHaveTextContent("Invalid");
+  });
+
+  test("F6: exactly one scroll cue appears when stats overflow, and none when they fit", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+    ));
+    const strip = screen.getByTestId("market-breadth");
+    const scroller = strip.querySelector<HTMLElement>(".overflow-x-auto")!;
+    const setMetrics = (scrollWidth: number, clientWidth: number, scrollLeft = 0) => {
+      Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: scrollWidth });
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, value: clientWidth });
+      Object.defineProperty(scroller, "scrollLeft", {
+        configurable: true,
+        writable: true,
+        value: scrollLeft,
+      });
+      window.dispatchEvent(new Event("resize"));
+    };
+
+    expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
+    setMetrics(720, 360);
+    const cues = screen.getAllByTestId("market-breadth-scroll");
+    expect(cues).toHaveLength(1);
+    expect(cues[0]).toHaveAttribute("aria-label", "Scroll breadth stats");
+    expect(cues[0]).toHaveAttribute("tabindex", "-1");
+
+    fireEvent.click(cues[0]!);
+    expect(scroller.scrollLeft).toBeGreaterThan(0);
+    setMetrics(720, 360, 720 - 360);
+    expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
+    setMetrics(360, 360);
+    expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
+  });
+
+  test("F6: re-measures when rows load after mount, without a resize or scroll event", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>([]);
+    const [loading, setLoading] = createSignal(true);
+    renderWithProviders(() => (
+      <MarketBreadthStrip rows={rows()} asOf={AS_OF} isLoading={loading()} />
+    ));
+    expect(screen.getByTestId("market-breadth-loading")).toBeInTheDocument();
+
+    setRows(ROWS);
+    setLoading(false);
+    const scroller = screen
+      .getByTestId("market-breadth")
+      .querySelector<HTMLElement>(".overflow-x-auto")!;
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 720 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 360 });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
+    setRows([...ROWS]);
+    await Promise.resolve();
+
+    expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1);
+  });
+
+  test("S1: the cue reserve keeps the trailing stat clear of the chevron", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+    ));
+    const scroller = screen
+      .getByTestId("market-breadth")
+      .querySelector<HTMLElement>(".overflow-x-auto")!;
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 720 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 360 });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
+    window.dispatchEvent(new Event("resize"));
+
+    expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1);
+    expect(scroller).toHaveStyle({ "padding-right": "32px" });
+    expect(scroller.parentElement).toHaveStyle({ "padding-right": "32px" });
+    expect(scroller).toHaveClass("max-[899px]:gap-1");
   });
 });

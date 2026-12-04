@@ -2,7 +2,7 @@
 Hardened live_stream SSE tests for api/paper/live_stream.py
 
 Covers critical paths not covered in test_live_stream.py:
- - _get_upstox_token DB->file fallback order
+ - _get_upstox_token reads only the Analytics Token (no DB/file/env fallback)
  - SSE event: price JSON single-encoded (not double)
  - 30s heartbeat
  - 5000 key limit check
@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock, mock_open
 
 import pytest
+from fastapi import HTTPException
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -25,60 +26,46 @@ sys.path.insert(0, str(ROOT))
 import config
 
 
-class TestGetUpstoxTokenFallbackOrder:
-    def test_db_token_takes_precedence_over_file(self, monkeypatch):
+class TestGetUpstoxTokenAnalyticsOnly:
+    def test_returns_analytics_token(self, monkeypatch):
         import api.paper.live_stream as mod
 
-        monkeypatch.setattr("db.models.get_shared_broker_token", lambda b: {"access_token": "db_token_123"})
-        # even if file exists with different token, db should win
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", " analytics_123 ")
+        assert mod._get_upstox_token() == "analytics_123"
+
+    def test_missing_token_raises_503(self, monkeypatch):
+        import api.paper.live_stream as mod
+
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        with pytest.raises(HTTPException) as exc:
+            mod._get_upstox_token()
+        assert exc.value.status_code == 503
+
+    def test_db_and_file_tokens_are_ignored(self, monkeypatch):
+        import api.paper.live_stream as mod
+
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        monkeypatch.setattr(
+            "db.models.get_shared_broker_token",
+            lambda b: {"access_token": "db_token_should_be_ignored"},
+        )
         monkeypatch.setattr(Path, "exists", lambda self: True)
-        monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps({"access_token": "file_token"})))
+        monkeypatch.setattr(
+            "builtins.open",
+            mock_open(read_data=json.dumps({"access_token": "file_token_should_be_ignored"})),
+        )
+        with pytest.raises(HTTPException) as exc:
+            mod._get_upstox_token()
+        assert exc.value.status_code == 503
 
-        token = mod._get_upstox_token()
-        assert token == "db_token_123"
-
-    def test_file_fallback_when_db_missing(self, monkeypatch):
-        import api.paper.live_stream as mod
-        monkeypatch.setattr("db.models.get_shared_broker_token", lambda b: None)
-        monkeypatch.setattr(Path, "exists", lambda self: True)
-        monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps({"access_token": "file_tok_999"})))
-        token = mod._get_upstox_token()
-        assert token == "file_tok_999"
-
-    def test_file_fallback_on_db_exception(self, monkeypatch):
+    def test_legacy_env_var_is_ignored(self, monkeypatch):
         import api.paper.live_stream as mod
 
-        def raise_err(b):
-            raise RuntimeError("db down")
-        monkeypatch.setattr("db.models.get_shared_broker_token", raise_err)
-        monkeypatch.setattr(Path, "exists", lambda self: True)
-        monkeypatch.setattr("builtins.open", mock_open(read_data=json.dumps({"access_token": "file_fallback"})))
-        token = mod._get_upstox_token()
-        assert token == "file_fallback"
-
-    def test_returns_none_when_both_missing(self, monkeypatch):
-        import api.paper.live_stream as mod
-        monkeypatch.setattr("db.models.get_shared_broker_token", lambda b: None)
-        monkeypatch.setattr(Path, "exists", lambda self: False)
-        token = mod._get_upstox_token()
-        assert token is None
-
-    def test_returns_none_on_corrupt_json(self, monkeypatch):
-        import api.paper.live_stream as mod
-        monkeypatch.setattr("db.models.get_shared_broker_token", lambda b: None)
-        monkeypatch.setattr(Path, "exists", lambda self: True)
-        monkeypatch.setattr("builtins.open", mock_open(read_data="not json {{{"))
-        token = mod._get_upstox_token()
-        assert token is None
-
-    def test_does_not_check_env_var(self, monkeypatch):
-        """Environment variable must not be used after disconnect."""
-        import api.paper.live_stream as mod
-        monkeypatch.setattr("db.models.get_shared_broker_token", lambda b: None)
-        monkeypatch.setattr(Path, "exists", lambda self: False)
-        monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "env_token_should_be_ignored")
-        token = mod._get_upstox_token()
-        assert token is None
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_env_token_should_be_ignored")
+        with pytest.raises(HTTPException) as exc:
+            mod._get_upstox_token()
+        assert exc.value.status_code == 503
 
 
 class TestSQLInjectionSafe:
@@ -233,8 +220,8 @@ class TestQueueOverflowAndHeartbeat:
             heartbeat = "event: heartbeat\ndata: {}\n\n"
             assert "heartbeat" in heartbeat
 
-    def test_token_401_detail_message(self, monkeypatch):
-        """401 when no token returns expected detail."""
+    def test_missing_token_yields_error_event_and_closes(self, monkeypatch):
+        """A missing token closes the SSE stream with an explicit error event."""
         from fastapi.testclient import TestClient
         from fastapi import FastAPI
         from api.paper.live_stream import router as live_router
@@ -243,18 +230,25 @@ class TestQueueOverflowAndHeartbeat:
         app.include_router(live_router)
 
         from api.auth import get_current_user
-        from db.models import User
 
         fake_user = MagicMock()
         fake_user.id = 999
 
         app.dependency_overrides[get_current_user] = lambda: fake_user
-        monkeypatch.setattr("api.paper.live_stream._get_upstox_token", lambda: None)
+
+        def no_token():
+            raise HTTPException(status_code=503, detail="analytics token not configured")
+
+        monkeypatch.setattr("api.paper.live_stream._get_upstox_token", no_token)
 
         with TestClient(app) as client:
             resp = client.get("/api/paper/live/stream")
-            assert resp.status_code == 401
-            assert "access token" in resp.json()["detail"].lower()
+            assert resp.status_code == 200
+            content = b"".join(resp.iter_bytes()).decode()
+            assert "event: error" in content
+            assert "analytics token not configured" in content
+            assert "event: connected" not in content
+            assert "event: price" not in content
         app.dependency_overrides.clear()
 
     def test_nosymbols_stream_response_via_endpoint(self, monkeypatch):

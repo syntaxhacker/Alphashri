@@ -1,0 +1,252 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSignal } from "solid-js";
+import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import type { OptionLeg } from "@/types/optionsWorkspace";
+import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { LegEditor, type LegEditorStore } from "./LegEditor";
+
+afterEach(cleanup);
+
+const EXPIRY = "2026-11-27";
+
+function makeLeg(overrides: Partial<OptionLeg> = {}): OptionLeg {
+  return {
+    id: "leg-1",
+    symbol: "NIFTY",
+    expiry: EXPIRY,
+    strike: 24800,
+    right: "C",
+    side: "buy",
+    qty: 1,
+    entryPrice: 150,
+    multiplier: 75,
+    ...overrides,
+  };
+}
+
+function mockStore(): LegEditorStore {
+  return {
+    updateLeg: vi.fn(),
+    removeLeg: vi.fn(),
+    addLeg: vi.fn(),
+  };
+}
+
+function editorProps(store: LegEditorStore, legs: OptionLeg[]) {
+  return {
+    store,
+    legs,
+    symbol: "NIFTY",
+    expiry: EXPIRY,
+    spot: 24850,
+    strikes: [24700, 24800, 24900],
+    expiries: [EXPIRY, "2026-12-04"],
+    lotSize: 75,
+    "data-testid": "editor",
+  };
+}
+
+function renderEditor(store: LegEditorStore, legs: OptionLeg[]) {
+  return renderWithProviders(() => <LegEditor {...editorProps(store, legs)} />);
+}
+
+function renderControlledEditor(
+  store: LegEditorStore,
+  legs: OptionLeg[],
+  initialId: string | null,
+  onSelectLeg: (id: string) => void,
+) {
+  let select: (id: string | null) => void = () => undefined;
+  function Controlled() {
+    const [selected, setSelected] = createSignal<string | null>(initialId);
+    select = setSelected;
+    return (
+      <LegEditor
+        {...editorProps(store, legs)}
+        selectedLegId={selected()}
+        onSelectLeg={onSelectLeg}
+      />
+    );
+  }
+  return { ...renderWithProviders(() => <Controlled />), select };
+}
+
+describe("LegEditor", () => {
+  it("adds a default leg from the nearest listed strike", () => {
+    const store = mockStore();
+    renderEditor(store, []);
+
+    expect(screen.getByTestId("leg-empty")).toHaveTextContent("No legs");
+    fireEvent.click(screen.getByTestId("leg-add"));
+
+    expect(store.addLeg).toHaveBeenCalledWith({
+      symbol: "NIFTY",
+      expiry: EXPIRY,
+      strike: 24800,
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 75,
+    });
+  });
+
+  it("updates side, right, strike and expiry through the store", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg()]);
+
+    fireEvent.click(screen.getByTestId("leg-side-sell"));
+    fireEvent.click(screen.getByTestId("leg-right-P"));
+
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { side: "sell" });
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { right: "P" });
+
+    const strike = screen.getByTestId("leg-strike").querySelector("select")!;
+    fireEvent.input(strike, { target: { value: "24900" } });
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { strike: 24900 });
+
+    const expiry = screen.getByTestId("leg-expiry").querySelector("select")!;
+    fireEvent.input(expiry, { target: { value: "2026-12-04" } });
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { expiry: "2026-12-04" });
+  });
+
+  it("steps quantity with a floor of one", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg()]);
+
+    fireEvent.click(screen.getByTestId("leg-qty-inc"));
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { qty: 2 });
+
+    fireEvent.click(screen.getByTestId("leg-qty-dec"));
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { qty: 1 });
+  });
+
+  it("duplicates and removes the selected leg without nesting buttons", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg()]);
+
+    fireEvent.click(screen.getByTestId("leg-chip-leg-1"));
+    fireEvent.click(screen.getByTestId("leg-duplicate"));
+    expect(store.addLeg).toHaveBeenCalledWith({
+      symbol: "NIFTY",
+      expiry: EXPIRY,
+      strike: 24800,
+      right: "C",
+      side: "buy",
+      qty: 1,
+      entryPrice: 150,
+      multiplier: 75,
+    });
+
+    fireEvent.click(screen.getByTestId("leg-remove"));
+    expect(store.removeLeg).toHaveBeenCalledWith("leg-1");
+    expect(document.querySelectorAll("button button")).toHaveLength(0);
+  });
+
+  it("shows a net debit or credit from available entry prices", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg()]);
+    expect(screen.getByTestId("leg-net")).toHaveTextContent("Net debit ₹11,250");
+    cleanup();
+
+    renderEditor(mockStore(), [makeLeg(), makeLeg({ id: "leg-2", side: "sell", entryPrice: 200 })]);
+    expect(screen.getByTestId("leg-net")).toHaveTextContent("Net credit ₹3,750");
+    cleanup();
+
+    renderEditor(mockStore(), [makeLeg({ entryPrice: undefined })]);
+    expect(screen.getByTestId("leg-net")).toHaveTextContent("Net —");
+  });
+
+  it("exposes keyboard-operable controls with pressed state", () => {
+    const store = mockStore();
+    renderEditor(store, [makeLeg()]);
+
+    expect(screen.getByRole("button", { name: "Decrease quantity" }).tagName).toBe("BUTTON");
+    expect(screen.getByRole("button", { name: "Increase quantity" }).tagName).toBe("BUTTON");
+    expect(screen.getByTestId("leg-side-buy")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-side-sell")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("leg-side-sell"));
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-1", { side: "sell" });
+  });
+
+  it("controlled selectedLegId drives the chip and fields and follows prop changes without remounting", () => {
+    const store = mockStore();
+    const legs = [
+      makeLeg(),
+      makeLeg({
+        id: "leg-2",
+        strike: 24900,
+        side: "sell",
+        right: "P",
+        qty: 3,
+        expiry: "2026-12-04",
+      }),
+    ];
+    const { select } = renderControlledEditor(store, legs, "leg-2", vi.fn());
+
+    expect(screen.getByTestId("leg-chip-leg-2")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-chip-leg-1")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("leg-strike").querySelector("select")).toHaveValue("24900");
+    expect(screen.getByTestId("leg-qty-input-input")).toHaveValue(3);
+    expect(screen.getByTestId("leg-expiry").querySelector("select")).toHaveValue("2026-12-04");
+    expect(screen.getByTestId("leg-side-sell")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-right-P")).toHaveAttribute("aria-pressed", "true");
+
+    const mounted = screen.getByTestId("editor");
+    select("leg-1");
+
+    expect(screen.getByTestId("editor")).toBe(mounted);
+    expect(screen.getByTestId("leg-chip-leg-1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-chip-leg-2")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("leg-strike").querySelector("select")).toHaveValue("24800");
+    expect(screen.getByTestId("leg-qty-input-input")).toHaveValue(1);
+    expect(screen.getByTestId("leg-expiry").querySelector("select")).toHaveValue(EXPIRY);
+    expect(screen.getByTestId("leg-side-buy")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-right-C")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("chip click notifies the host and moves local fields when the controlled id is unknown", () => {
+    const store = mockStore();
+    const onSelectLeg = vi.fn();
+    renderControlledEditor(
+      store,
+      [makeLeg(), makeLeg({ id: "leg-2", strike: 24900, qty: 2 })],
+      "leg-missing",
+      onSelectLeg,
+    );
+
+    expect(screen.getByTestId("leg-chip-leg-1")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByTestId("leg-chip-leg-2"));
+
+    expect(onSelectLeg).toHaveBeenCalledWith("leg-2");
+    expect(screen.getByTestId("leg-chip-leg-2")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-strike").querySelector("select")).toHaveValue("24900");
+    expect(screen.getByTestId("leg-qty-input-input")).toHaveValue(2);
+  });
+
+  it("keeps uncontrolled chip selection and routes edits to the clicked leg", () => {
+    const store = mockStore();
+    renderEditor(store, [
+      makeLeg(),
+      makeLeg({
+        id: "leg-2",
+        strike: 24900,
+        qty: 4,
+        side: "sell",
+        right: "P",
+        expiry: "2026-12-04",
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("leg-chip-leg-2"));
+
+    expect(screen.getByTestId("leg-chip-leg-2")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("leg-strike").querySelector("select")).toHaveValue("24900");
+    expect(screen.getByTestId("leg-qty-input-input")).toHaveValue(4);
+
+    fireEvent.click(screen.getByTestId("leg-side-buy"));
+    expect(store.updateLeg).toHaveBeenCalledWith("leg-2", { side: "buy" });
+  });
+});

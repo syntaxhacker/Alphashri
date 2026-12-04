@@ -38,6 +38,7 @@ from chart_patterns import scan as scan_mod
 from chart_patterns import watch as watch_mod
 from chart_patterns.tags import tags_for
 from chart_patterns.parallel import max_workers as _parallel_max_workers
+from chart_patterns._ist_date import ist_session_dates as _ist_session_dates_from_index
 
 import config as root_config
 
@@ -1164,15 +1165,7 @@ def _stale_first_frame(symbol: str, timeframe: str, lookback_bars) -> Optional[t
 
 def _ist_session_dates(index) -> list[str]:
     """IST calendar date (``YYYY-MM-DD``) for each index entry; never raises."""
-    try:
-        idx = index
-        if idx.tz is None:
-            idx = idx.tz_localize("UTC").tz_convert("Asia/Kolkata")
-        else:
-            idx = idx.tz_convert("Asia/Kolkata")
-        return [ts.date().isoformat() for ts in idx]
-    except Exception:
-        return [str(ts)[:10] for ts in index]
+    return _ist_session_dates_from_index(index)
 
 
 def _drop_resampled_after(df: pd.DataFrame, as_of: str) -> pd.DataFrame:
@@ -2519,7 +2512,7 @@ def _sse_event(name: str, payload) -> str:
 
     ``sse_starlette`` does NOT auto-serialize dicts, so every payload goes
     through :func:`json.dumps` explicitly (same discipline as
-    ``api/paper/live_stream.py`` and the trading-agents stream).
+    ``api/paper/live_stream.py``).
     """
     return f"event: {name}\ndata: {json.dumps(payload)}\n\n"
 
@@ -3202,8 +3195,8 @@ def _intraday_bar_partial(bar_ts, now, market: str) -> bool:
 def _period_bar_partial(bar_ts, timeframe: str, now) -> bool:
     """True when the weekly/monthly bar's period has not closed yet."""
     try:
-        bar_local = _local_timestamp(bar_ts, "Asia/Kolkata")
-        now_local = _now_timestamp(now, "Asia/Kolkata")
+        bar_local = _local_timestamp(bar_ts, root_config.IST)
+        now_local = _now_timestamp(now, root_config.IST)
     except (TypeError, ValueError, OverflowError):
         return False
     period_end = _period_last_session(bar_local.date(), timeframe)
@@ -4037,7 +4030,6 @@ async def get_symbol_chart(
         return _json_response(_with_chart_extras(payload, "india", timeframe))
 
     elapsed_ms = (_time.monotonic() - start) * 1000.0
-    rows = 0 if df is None or getattr(df, "empty", True) else int(len(df))
     if df is None or getattr(df, "empty", True):
         reason = "no_data"
         note = f"no candles for {symbol_u} {timeframe} in session {session}"

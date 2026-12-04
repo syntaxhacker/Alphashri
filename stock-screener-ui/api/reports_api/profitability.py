@@ -12,8 +12,7 @@ completed weeks (``weeks`` clamped to 1..12) of daily bars are taken from
 threads only, universe capped at ``MAX_SYMBOLS``). Every signal is traded
 long-only at the signal-bar close and exited ``hold_days`` sessions later
 with a fixed Rs.1L notional; round-trip costs come from
-``backtest/costs.py:calculate_trading_costs`` (flat-percentage fallback
-when that module cannot be imported).
+``backtest/costs.py:calculate_trading_costs`` — the single source of truth.
 
 Experiment files (``experiments/pattern_profit_week42.json``,
 ``experiments/new_patterns_week42.json``) are read best-effort when present
@@ -149,18 +148,10 @@ def compute_metrics(nets: list[float]) -> dict:
 
 
 def _trade_cost(entry: float, exit_: float, qty: int) -> float:
-    """Round-trip cost via ``backtest/costs.py`` (flat fallback)."""
-    try:
-        from backtest.costs import calculate_trading_costs
+    """Round-trip cost from the canonical ``backtest/costs.py`` calculator."""
+    from backtest.costs import calculate_trading_costs
 
-        out = calculate_trading_costs(entry, exit_, qty)
-        return float(out.get("total_costs", 0.0) or 0.0)
-    except Exception:
-        try:
-            notional = (float(entry) + float(exit_)) * int(qty)
-            return round(notional * 0.0006, 2)
-        except Exception:
-            return 0.0
+    return float(calculate_trading_costs(entry, exit_, qty)["total_costs"])
 
 
 def _ema_cross_series(closes: list[float]) -> tuple[list[float], list[float]]:
@@ -173,19 +164,15 @@ def _ema_cross_series(closes: list[float]) -> tuple[list[float], list[float]]:
     with the first close) without paying ~0.5 ms of pandas dispatch per symbol
     on a cache-miss universe scan.
     """
+    from trading.indicators import ema_first_close
+
     values = list(closes or [])
     if not values:
         return [], []
-
-    def ema(span: int) -> list[float]:
-        alpha = 2.0 / (span + 1.0)
-        series = [float(values[0])]
-        append = series.append
-        for value in values[1:]:
-            append(alpha * float(value) + (1.0 - alpha) * series[-1])
-        return series
-
-    return ema(12), ema(26)
+    return (
+        ema_first_close(values, 12, full=True),
+        ema_first_close(values, 26, full=True),
+    )
 
 
 def _signal_at(
@@ -194,7 +181,6 @@ def _signal_at(
     highs: list[float],
     lows: list[float],
     closes: list[float],
-    vols: list[float],
     i: int,
     ema: Optional[tuple[list[float], list[float]]] = None,
 ) -> bool:
@@ -251,7 +237,6 @@ def _frame_to_lists(df: Any) -> Optional[dict]:
         for col in ("open", "high", "low", "close"):
             if col not in df.columns:
                 return None
-        vols = df["volume"].tolist() if "volume" in df.columns else [0.0] * n
         # Keep the raw index: formatting every bar's date up front cost ~2 ms
         # per frame while only bars that become signals ever read a label.
         dates = getattr(df, "index", None)
@@ -260,7 +245,6 @@ def _frame_to_lists(df: Any) -> Optional[dict]:
             "high": [float(v) for v in df["high"].tolist()],
             "low": [float(v) for v in df["low"].tolist()],
             "close": [float(v) for v in df["close"].tolist()],
-            "volume": [float(v or 0.0) for v in vols],
             "dates": dates,
         }
     except Exception:
@@ -286,7 +270,7 @@ def _extract_trades(
                 if not _signal_at(
                     strategy_id,
                     lists["open"], lists["high"], lists["low"],
-                    closes, lists["volume"], i, ema=ema,
+                    closes, i, ema=ema,
                 ):
                     continue
                 entry = closes[i]

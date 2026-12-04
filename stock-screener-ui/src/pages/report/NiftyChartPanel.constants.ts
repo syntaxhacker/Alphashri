@@ -6,6 +6,7 @@ import type { NiftyReport, NiftyReportMode, NiftyTape } from "@/types/niftyRepor
 import type { WallBurstLike } from "./niftyWallEventOverlay";
 import { REPORT_FONT, REPORT_FONT_BODY_VAR, REPORT_PAD } from "./reportTokens";
 import type { SpotPoint } from "./niftyChartData";
+import type { WallsSource } from "./niftyChartMath";
 
 export const CHART_HEIGHTS = { s: 180, m: 320, l: 520, xl: 760 } as const;
 export type ChartSize = keyof typeof CHART_HEIGHTS | "fill";
@@ -248,9 +249,11 @@ export interface NiftyChartPanelProps {
    *  candle close at that time — the chart engine has no vertical line, and a
    *  point marker is the least invasive way to mark the flip bar. */
   flipAt?: string | null;
-  /** Max-OI walls from the same payload the walls card renders. Keeps the
-   *  chart's CW/PW lines and the card from naming different strikes. */
-  maxWalls?: { calls: { strike: number; oi: number }[]; puts: { strike: number; oi: number }[] } | null;
+  /** Wall-state payload from the same source the walls card renders. The
+   *  chart draws only the nearest actionable call/put and max pain from it;
+   *  tracked walls and secondary strikes stay in the card. Absent = fall back
+   *  to the report's max-OI/near fields. */
+  wallsSource?: WallsSource | null;
 }
 
 export function overlayFyersTick(bars: ReplayCandle[], tick: FyersTick | null): ReplayCandle[] {

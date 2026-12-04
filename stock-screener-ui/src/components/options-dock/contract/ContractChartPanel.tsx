@@ -3,7 +3,8 @@ import { ActionIcon, Box, Button, Skeleton, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconArrowLeft, IconRefresh } from "@/components/common/Icons";
 import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
-import { formatChartTick, formatChartTimestamp } from "@/utils/istChartTime";
+import { formatChartTimestamp } from "@/utils/istChartTime";
+import { formatChartTimeLabel } from "@/utils/chart/time";
 import {
   fetchContractCandles,
   type ContractCandle,
@@ -12,6 +13,14 @@ import {
 } from "@/api/optionsContractChart";
 import { AnalyticsChartCore } from "../analytics/AnalyticsChartCore";
 import { useChartInk } from "../analytics/chartInk";
+import {
+  AXIS_LINE,
+  AXIS_SPLIT,
+  AXIS_TICK_OFF,
+  CHART_BASE,
+  CHART_LABEL_FONT_SIZE,
+  axisLabelInk,
+} from "../charts/chartDefaults";
 
 export interface ContractChartSelection {
   instrumentKey: string;
@@ -26,7 +35,6 @@ export interface ContractChartSelection {
 /** The chips and the API enum must stay one list. */
 const INTERVALS: readonly ContractInterval[] = ["1m", "5m", "15m"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const AXIS_FONT = typeSize("micro");
 const EMPTY_TEXT = "No trades for this contract yet";
 
 function expiryLabel(expiry: string): string {
@@ -39,10 +47,14 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-/** ECharts time axes hand the formatter epoch milliseconds, not the ISO string. */
+/**
+ * ECharts time axes hand the formatter epoch milliseconds. A `16 Nov 09:15`
+ * tick is clipped at both grid edges (1600 and 390); every candle in a contract
+ * chart is one intraday session, so the clock alone is the honest short form.
+ */
 function tickLabel(value: unknown): string {
   const ms = Number(value);
-  return Number.isFinite(ms) ? formatChartTick(new Date(ms).toISOString()) : "";
+  return Number.isFinite(ms) ? formatChartTimeLabel(ms, "HM") : "";
 }
 
 function points(candles: readonly ContractCandle[], pick: (candle: ContractCandle) => number): [number, number][] {
@@ -108,16 +120,16 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       gridIndex: 0,
       scale: true,
       axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { fontSize: AXIS_FONT, color: ink },
-      splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
+      axisTick: AXIS_TICK_OFF,
+      axisLabel: axisLabelInk(ink),
+      splitLine: AXIS_SPLIT,
     },
     {
       type: "value",
       gridIndex: 1,
       scale: false,
       axisLine: { show: false },
-      axisTick: { show: false },
+      axisTick: AXIS_TICK_OFF,
       axisLabel: { show: false },
       splitLine: { show: false },
     },
@@ -142,18 +154,19 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       position: "right",
       scale: true,
       axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { fontSize: AXIS_FONT, color: palette.INFO, formatter: (value: number) => formatNumber(value) },
+      axisTick: AXIS_TICK_OFF,
+      axisLabel: { fontSize: CHART_LABEL_FONT_SIZE, color: palette.INFO, formatter: (value: number) => formatNumber(value) },
       splitLine: { show: false },
     });
   }
 
   return {
-    animation: false,
-    backgroundColor: "transparent",
+    ...CHART_BASE,
     grid: [
       { left: 4, right, top: 8, height: "60%", containLabel: true },
-      { left: 4, right, top: "78%", height: "14%", containLabel: true },
+      // 78% left a ~160px dead band between the premium ticks and the volume
+      // bars at both 1600 and 390. Sit the second grid directly under them.
+      { left: 4, right, top: "62%", height: "30%", containLabel: true },
     ],
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
@@ -161,7 +174,7 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       confine: true,
       backgroundColor: palette.TOOLTIP_BG,
       borderColor: palette.TOOLTIP_BORDER,
-      textStyle: { color: palette.TEXT, fontSize: AXIS_FONT },
+      textStyle: { color: palette.TEXT, fontSize: CHART_LABEL_FONT_SIZE },
       formatter: (params: unknown) => {
         const list = (Array.isArray(params) ? params : [params]) as Array<{ axisValue?: unknown }>;
         const candle = byTime.get(Number(list[0]?.axisValue));
@@ -179,20 +192,41 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       {
         type: "time",
         gridIndex: 0,
-        axisLine: { lineStyle: { color: palette.AXIS_LINE } },
-        axisTick: { show: false },
-        axisLabel: { show: false },
+        axisLine: AXIS_LINE,
+        axisTick: AXIS_TICK_OFF,
+        // The premium curve needs its own time reference: the previous labels
+        // lived ~160px below it under the volume grid. hideOverlap thins the
+        // ticks to a sparse set; the two edge labels are always cut at 390px.
+        axisLabel: {
+          ...axisLabelInk(ink),
+          hideOverlap: true,
+          formatter: tickLabel,
+          showMinLabel: false,
+          showMaxLabel: false,
+        },
         splitLine: { show: false },
-        axisPointer: { label: { formatter: (params: { value?: unknown }) => tickLabel(params?.value) } },
+        axisPointer: {
+          label: {
+            formatter: (params: unknown) =>
+              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
+          },
+        },
       },
       {
         type: "time",
         gridIndex: 1,
-        axisLine: { lineStyle: { color: palette.AXIS_LINE } },
-        axisTick: { show: false },
-        axisLabel: { fontSize: AXIS_FONT, color: ink, hideOverlap: true, formatter: tickLabel },
+        axisLine: AXIS_LINE,
+        axisTick: AXIS_TICK_OFF,
+        // One time axis per chart: the premium grid owns the visible labels,
+        // so a volume bar reads against the same ticks instead of a second row.
+        axisLabel: { show: false, formatter: tickLabel },
         splitLine: { show: false },
-        axisPointer: { label: { formatter: (params: { value?: unknown }) => tickLabel(params?.value) } },
+        axisPointer: {
+          label: {
+            formatter: (params: unknown) =>
+              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
+          },
+        },
       },
     ],
     yAxis,

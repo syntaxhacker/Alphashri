@@ -21,7 +21,7 @@ import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
 
-const FIXTURE_LABEL = "frozen icon set · stroke 2, semantic colours from palette";
+const SAMPLE_LABEL = "icon set · semantic colours";
 
 type IconArgs = {
   size: number;
@@ -29,6 +29,26 @@ type IconArgs = {
   color: string;
   name: string;
 };
+
+/** Plain-language captions for registered icon names. */
+const ICON_LABELS: Record<string, string> = {
+  activity: "Activity",
+  "chart-candle": "Candlestick chart",
+  "chart-line": "Line chart",
+  "arrow-up": "Up arrow",
+  "arrow-down": "Down arrow",
+  check: "Check",
+  "alert-circle": "Alert",
+  "alert-triangle": "Warning",
+  "database-off": "No data",
+  moon: "Closed session",
+  "chevron-right": "Next",
+  search: "Search",
+  settings: "Settings",
+  "external-link": "External link",
+};
+
+const labelFor = (name: string): string => ICON_LABELS[name] ?? "Selected icon";
 
 const meta: Meta<IconArgs> = {
   title: "App/Components/Icons",
@@ -71,11 +91,11 @@ export const Playground: Story = {
       <DemoStack>
         <DemoPanel
           title="Icons · generic Icon component"
-          detail={FIXTURE_LABEL}
+          detail={SAMPLE_LABEL}
           meta={`${args.size}px · stroke ${args.stroke}`}
           testId="story-icon-playground-frame"
         >
-          <IconTile name={args.name}>
+          <IconTile name={labelFor(args.name)}>
             <Icon name={args.name} size={args.size} stroke={args.stroke} color={args.color} data-testid="story-icon-generic" />
           </IconTile>
         </DemoPanel>
@@ -89,34 +109,34 @@ export const SemanticSet: Story = {
       <DemoStack>
         <DemoPanel
           title="Icons · semantic colour set"
-          detail={FIXTURE_LABEL}
+          detail={SAMPLE_LABEL}
           meta="15 glyphs · 3 groups"
           testId="story-icon-semantic-frame"
         >
           <Specimen label="Trend and status">
             <SimpleGrid cols={6} spacing="xs">
-              <IconTile name="activity"><IconActivity size={20} color={palette.PRIMARY} /></IconTile>
-              <IconTile name="chart-candle"><IconChartCandle size={20} color={palette.INFO} /></IconTile>
-              <IconTile name="chart-line"><IconChartLine size={20} color={palette.POSITIVE} /></IconTile>
-              <IconTile name="arrow-up"><IconArrowUp size={20} color={palette.POSITIVE} /></IconTile>
-              <IconTile name="arrow-down"><IconArrowDown size={20} color={palette.NEGATIVE} /></IconTile>
-              <IconTile name="check"><IconCheck size={20} color={palette.POSITIVE} /></IconTile>
+              <IconTile name={labelFor("activity")}><IconActivity size={20} color={palette.PRIMARY} /></IconTile>
+              <IconTile name={labelFor("chart-candle")}><IconChartCandle size={20} color={palette.INFO} /></IconTile>
+              <IconTile name={labelFor("chart-line")}><IconChartLine size={20} color={palette.POSITIVE} /></IconTile>
+              <IconTile name={labelFor("arrow-up")}><IconArrowUp size={20} color={palette.POSITIVE} /></IconTile>
+              <IconTile name={labelFor("arrow-down")}><IconArrowDown size={20} color={palette.NEGATIVE} /></IconTile>
+              <IconTile name={labelFor("check")}><IconCheck size={20} color={palette.POSITIVE} /></IconTile>
             </SimpleGrid>
           </Specimen>
           <Specimen label="Alerts and navigation">
             <SimpleGrid cols={6} spacing="xs">
-              <IconTile name="alert-circle"><IconAlertCircle size={20} color={palette.NEGATIVE} /></IconTile>
-              <IconTile name="alert-triangle"><IconAlertTriangle size={20} color={palette.WARNING} /></IconTile>
-              <IconTile name="database-off"><IconDatabaseOff size={20} color={palette.TEXT_MUTED} /></IconTile>
-              <IconTile name="moon"><IconMoon size={20} color={palette.INFO} /></IconTile>
-              <IconTile name="chevron-right"><IconChevronRight size={20} color={palette.TEXT_MUTED} /></IconTile>
+              <IconTile name={labelFor("alert-circle")}><IconAlertCircle size={20} color={palette.NEGATIVE} /></IconTile>
+              <IconTile name={labelFor("alert-triangle")}><IconAlertTriangle size={20} color={palette.WARNING} /></IconTile>
+              <IconTile name={labelFor("database-off")}><IconDatabaseOff size={20} color={palette.TEXT_MUTED} /></IconTile>
+              <IconTile name={labelFor("moon")}><IconMoon size={20} color={palette.INFO} /></IconTile>
+              <IconTile name={labelFor("chevron-right")}><IconChevronRight size={20} color={palette.TEXT_MUTED} /></IconTile>
             </SimpleGrid>
           </Specimen>
           <Specimen label="Neutral chrome">
             <SimpleGrid cols={6} spacing="xs">
-              <IconTile name="search"><IconSearch size={20} /></IconTile>
-              <IconTile name="settings"><IconSettings size={20} /></IconTile>
-              <IconTile name="external-link"><IconExternalLink size={20} /></IconTile>
+              <IconTile name={labelFor("search")}><IconSearch size={20} /></IconTile>
+              <IconTile name={labelFor("settings")}><IconSettings size={20} /></IconTile>
+              <IconTile name={labelFor("external-link")}><IconExternalLink size={20} /></IconTile>
             </SimpleGrid>
           </Specimen>
         </DemoPanel>

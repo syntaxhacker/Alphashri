@@ -8,6 +8,7 @@ sloping segment into a horizontal level.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from chart_patterns import features
@@ -21,6 +22,7 @@ from market_levels import (
     level_id,
     register,
 )
+from trading.indicators import DEFAULT_ATR_PERIOD
 
 SPEC = DetectorSpec(
     id="trendline",
@@ -38,7 +40,7 @@ SPEC = DetectorSpec(
 )
 
 LOOKBACK_BARS = 400
-ATR_PERIOD = 14
+ATR_PERIOD = DEFAULT_ATR_PERIOD
 PIVOT_LEFT = 2
 PIVOT_RIGHT = 2
 DEFAULT_PIVOTS = 4
@@ -70,7 +72,7 @@ def _float_param(params: dict, name: str, default: float, low: float) -> float:
 
 def _params(ctx: dict[str, Any]) -> dict:
     raw = ctx.get("trendline_params", ctx.get("params"))
-    return raw if isinstance(raw, dict) else {}
+    return raw if isinstance(raw, Mapping) else {}
 
 
 def _point_records(points, frame, session) -> list[dict]:

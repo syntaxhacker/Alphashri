@@ -19,6 +19,8 @@ import logging
 import os
 from typing import Callable, Optional
 
+import config
+
 from api.broker_hub.adapters.base import (
     OrderFlowAdapter,
     make_depth,
@@ -26,6 +28,7 @@ from api.broker_hub.adapters.base import (
     sanitize_adapter_error,
 )
 from api.broker_hub.symbols import fyers_symbol  # noqa: F401  (re-exported)
+from common.numbers import float_or_default
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +67,7 @@ def _default_socket_factory(
     )
 
 
-def _f(value, default: float = 0.0) -> float:
-    if value is None:
-        return default
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
+_f = float_or_default
 
 
 def _has(value) -> bool:
@@ -370,7 +367,9 @@ class FyersAdapter(OrderFlowAdapter):
         on_error=None,
         socket_factory: Optional[SocketFactory] = None,
     ) -> None:
-        token = self.access_token or os.getenv("FYERS_ACCESS_TOKEN")
+        # config owns the token; the raw env read is a fallback for a value
+        # injected after config was imported.
+        token = self.access_token or config.FYERS_ACCESS_TOKEN or os.getenv("FYERS_ACCESS_TOKEN")
         if not token:
             raise ValueError(
                 "Fyers access_token is required, formatted '<APP_ID>:<ACCESS_TOKEN>'"
@@ -395,7 +394,18 @@ class FyersAdapter(OrderFlowAdapter):
             on_close=lambda *a, **k: None,
         )
         self._socket.connect()
-        self._socket.subscribe(symbols=fyers_symbols, data_type="DepthUpdate")
+        # Depth carries no LTP/LTQ (docs/fyers/fyers_websockets.md), so a
+        # depth-only socket cannot feed a footprint. One socket, two
+        # subscriptions: quote for prints, depth for the book.
+        #
+        # Indices have no order book and Fyers rejects a depth subscription for
+        # them with "Index does not have market depth". Because the hub shares
+        # one socket across consumers, asking for depth on NIFTY50-INDEX killed
+        # the whole subscription batch, so the quote-only leg must stay separate.
+        depth_symbols = [s for s in fyers_symbols if not s.upper().endswith("-INDEX")]
+        if depth_symbols:
+            self._socket.subscribe(symbols=depth_symbols, data_type="DepthUpdate")
+        self._socket.subscribe(symbols=fyers_symbols, data_type="SymbolUpdate")
         self._socket.keep_running()
 
     def disconnect(self) -> None:
@@ -410,7 +420,10 @@ class FyersAdapter(OrderFlowAdapter):
         """Add one symbol to the existing socket (no second connection)."""
         if self._socket is None:
             raise RuntimeError("FyersAdapter.subscribe_symbol() before connect()")
-        self._socket.subscribe(symbols=[self.fyers_symbol(symbol)], data_type="DepthUpdate")
+        wire = self.fyers_symbol(symbol)
+        if not wire.upper().endswith("-INDEX"):
+            self._socket.subscribe(symbols=[wire], data_type="DepthUpdate")
+        self._socket.subscribe(symbols=[wire], data_type="SymbolUpdate")
         return True
 
 
@@ -659,7 +672,9 @@ class FyersTbtAdapter(OrderFlowAdapter):
         tbt_factory: Optional[Callable[..., object]] = None,
         data_factory: Optional[Callable[..., object]] = None,
     ) -> None:
-        token = self.access_token or os.getenv("FYERS_ACCESS_TOKEN")
+        # config owns the token; the raw env read is a fallback for a value
+        # injected after config was imported.
+        token = self.access_token or config.FYERS_ACCESS_TOKEN or os.getenv("FYERS_ACCESS_TOKEN")
         if not token:
             raise ValueError("Fyers access_token is required ('<APP_ID>:<ACCESS_TOKEN>')")
         fyers_symbols = {fyers_symbol(s) for s in symbols}

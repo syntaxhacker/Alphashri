@@ -229,7 +229,7 @@ describe("SurfacePanel", () => {
     expect(visualMap.inRange!.color).toContain(palette.RAMP_NEUTRAL);
   });
 
-  test("labels the IV colour scale above the grid, clear of the strike ticks", async () => {
+  test("keeps the IV colour key in the DOM caption instead of over the cells", async () => {
     render(() => (
       <UIProvider>
         <SurfacePanel data={data()} selectedExpiry="2026-11-19" />
@@ -237,11 +237,15 @@ describe("SurfacePanel", () => {
     ));
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
 
+    // The ECharts bar used to print Low/High IV over the rightmost priced
+    // cells; it is hidden and the caption carries the key at both viewports.
+    expect(option().visualMap!.show).toBe(false);
     expect(option().visualMap!.text).toEqual(["High IV", "Low IV"]);
     expect(option().visualMap!.orient).toBe("horizontal");
     expect(option().visualMap!.top).toBe(0);
     expect(option().visualMap!.bottom).toBeUndefined();
     expect(option().visualMap!.textStyle!.fontSize).toBeGreaterThanOrEqual(10);
+    expect(screen.getByTestId("surface-caption")).toHaveTextContent("low IV → high IV");
 
     // No canvas axis names: they would overlap the 10px tick labels.
     expect(option().xAxis!.name).toBeUndefined();

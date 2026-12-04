@@ -22,7 +22,7 @@ from db.models import (
     BrokerConnection, NewsArticle, NewsSymbolMention, LLMRun, Instrument,
     Trade, Position, ChatConversation, ChatMessage,
     Screener, ReplaySavedConfig, UserSavedConfig, MarketHoliday, HolidayType,
-    Stock52WeekTouch, Stock52WeekRange,
+    Stock52WeekTouch,
     bot_strategies,
 )
 

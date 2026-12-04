@@ -38,6 +38,7 @@ from market_levels.detectors import walls as walls_detector
 from market_levels.fusion import fuse_levels
 from market_levels.registry import DETECTORS, clear_registry, list_specs
 from trading.pivot_utils import calculate_pivot_points
+from tests.helpers.levels_fixtures import SR_CLOSES
 
 SYMBOL = "NIFTY"
 TIMEFRAME = "1D"
@@ -85,7 +86,7 @@ _WALL_FIELDS = (
     ("call_walls", "call"),
     ("put_walls", "put"),
 )
-_SR_UNIT = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+_SR_UNIT = SR_CLOSES
 
 # Exact oracle values for this fixed fixture. These pin the expected output:
 # dropping a source or narrowing a kind set must fail, not merely stay a subset.
@@ -227,7 +228,8 @@ def _raw_wall_entries() -> list[tuple[str, str, dict]]:
 
 def test_all_four_sources_determinism_and_unique_ids(book):
     assert {spec.id for spec in list_specs()} == {
-        "price_action", "pivot", "gex", "walls", "trendline"
+        "price_action", "pivot", "gex", "walls", "trendline",
+        "week52", "session", "vwap",
     }
     assert book.symbol == SYMBOL and book.timeframe == TIMEFRAME
     assert book.as_of == AS_OF and book.spot == SPOT

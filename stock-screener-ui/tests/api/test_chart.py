@@ -35,8 +35,43 @@ def _make_chart_api(return_data=None, side_effect=None):
     return mock_api
 
 
+@pytest.fixture(autouse=True)
+def _isolated_chart_cache(monkeypatch):
+    """Keep the preview route's Redis cache in memory for a single test.
+
+    The route caches by (symbol, tf, days, or_minutes), so a result written by
+    one test would otherwise be served to the next test that reuses the key —
+    e.g. the exception case after the successful RELIANCE default case.
+    """
+    import cache.redis_client as redis_cache
+
+    store = {}
+
+    def _cache_get(key):
+        value = store.get(key)
+        return dict(value) if value is not None else None
+
+    def _cache_set(key, value, ttl=None):
+        store[key] = dict(value)
+        return True
+
+    monkeypatch.setattr(redis_cache, "cache_get", _cache_get)
+    monkeypatch.setattr(redis_cache, "cache_set", _cache_set)
+
+
 def _patch_chart_api(mock_api):
-    return patch('upstox_trader.config_and_utils.free_indian_apis.UpstoxAPI', return_value=mock_api)
+    """Patch the one upstream read the market_feed adapter delegates to.
+
+    The adapter contract (routing, provenance, error mapping) is covered by
+    ``tests/test_market_feed.py``; here the route only needs the frame.
+    """
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        return mock_api.fetch_historical_data_v3(
+            symbol=symbol, unit="minutes", interval=1
+        )
+
+    return patch("market_data.market_data.fetch_candles_for_timeframe", fake_fetch)
 
 
 def _get_chart_response(client, symbol, data=None, side_effect=None, **params):
@@ -52,7 +87,7 @@ class TestChartPreview:
     ):
         mock_api = _make_chart_api(sample_candles_data)
 
-        with patch('upstox_trader.config_and_utils.free_indian_apis.UpstoxAPI', return_value=mock_api), \
+        with _patch_chart_api(mock_api), \
              patch('config.UPSTOX_API_KEY', 'test_key'), \
              patch('config.UPSTOX_API_SECRET', 'test_secret'):
 
@@ -129,24 +164,20 @@ class TestChartPreview:
         assert data['orb_zones'] == []
         assert data['pivot_levels'] == []
 
-    def test_chart_preview_api_unavailable(self, client):
-        with patch('config.UPSTOX_API_KEY', ''), \
-             patch('config.UPSTOX_API_SECRET', ''):
+    def test_chart_preview_provider_returns_no_data(self, client):
+        response = _get_chart_response(client, "RELIANCE", data=None)
+        assert response.status_code == 200
+        data = response.json()
 
-            response = client.get("/api/chart/preview/RELIANCE")
-            assert response.status_code == 200
-            data = response.json()
-
-            assert 'error' in data
-            assert data['error'] == 'Upstox API credentials not configured'
-            assert data['candles'] == []
-            assert data['orb_zones'] == []
-            assert data['pivot_levels'] == []
+        assert data['symbol'] == 'RELIANCE'
+        assert data['candles'] == []
+        assert data['orb_zones'] == []
+        assert data['pivot_levels'] == []
 
     def test_chart_preview_exception_handling(self, client):
         mock_api = _make_chart_api(side_effect=Exception("Network error"))
 
-        with patch('upstox_trader.config_and_utils.free_indian_apis.UpstoxAPI', return_value=mock_api), \
+        with _patch_chart_api(mock_api), \
              patch('config.UPSTOX_API_KEY', 'test_key'), \
              patch('config.UPSTOX_API_SECRET', 'test_secret'):
 
@@ -167,13 +198,12 @@ class TestChartPreview:
             # Contract (src/types/backtest.ts:82): time is the comparable ISO
             # string "YYYY-MM-DDTHH:MM", which the chart converts with toTime().
             # It has never been epoch-ms — asserting an int could only ever pass
-            # when `candles` was EMPTY, which is what happened whenever the cache
-            # was cold (the mock below patches free_indian_apis.UpstoxAPI while
-            # the endpoint imports upstox_api.UpstoxAPI, so it is never applied).
+            # when `candles` was EMPTY, which is what happened when the patch
+            # targeted free_indian_apis.UpstoxAPI instead of the module the
+            # endpoint imports (upstox_api.UpstoxAPI).
             assert isinstance(candle['time'], str) and len(candle['time']) >= 16
             assert isinstance(candle['open'], (int, float))
             assert isinstance(candle['high'], (int, float))
-            isinstance(candle['low'], (int, float))
             assert isinstance(candle['low'], (int, float))
             assert isinstance(candle['close'], (int, float))
             assert isinstance(candle['volume'], (int, float))
@@ -196,11 +226,12 @@ class TestChartPreview:
         assert response.status_code == 200
 
         for zone in response.json()['orb_zones']:
-            assert 'start' in zone or 'time' in zone
-            assert 'end' in zone
-            assert 'high' in zone
-            assert 'low' in zone
-            assert zone['high'] >= zone['low']
+            assert 'date' in zone
+            assert 'date_raw' in zone
+            assert 'or_end_time' in zone
+            assert 'or_high' in zone
+            assert 'or_low' in zone
+            assert zone['or_high'] >= zone['or_low']
 
     def test_chart_pivot_levels_structure(self, client, sample_candles_data):
         response = _get_chart_response(client, "RELIANCE", data=sample_candles_data)
@@ -234,3 +265,30 @@ class TestChartPreview:
 
         response_lower = _get_chart_response(client, "reliance", data=sample_candles_data)
         assert response_lower.status_code == 200
+
+
+def test_chart_labels_and_orb_use_ist_not_utc():
+    """The gateway frame is UTC; the chart contract is IST wall-clock time."""
+    from api.chart import _to_exchange_time, build_chart_payload
+
+    idx = pd.date_range(
+        "2026-12-02 03:45", periods=30, freq="1min", tz="UTC"
+    )
+    df = pd.DataFrame(
+        {
+            "open": [100.0] * 30,
+            "high": [101.0] * 30,
+            "low": [99.0] * 30,
+            "close": [100.5] * 30,
+            "volume": [1000.0] * 30,
+        },
+        index=idx,
+    )
+    exchange = _to_exchange_time(df)
+    assert exchange.index[0].hour == 9
+    assert exchange.index[0].minute == 15
+    assert exchange.index[0].date().isoformat() == "2026-12-02"
+
+    payload = build_chart_payload("RELIANCE", exchange, 15, 45)
+    assert payload["candles"][0]["time"] == "2026-12-02T09:15"
+    assert payload["candles"][0]["time_str"] == "09:15"

@@ -13,6 +13,8 @@ from typing import Any, Iterable, Optional
 
 from sqlalchemy import case, func, literal
 
+from trading.week52.math import rounded_gap_pct_to_52w_high
+
 logger = logging.getLogger(__name__)
 
 from db.database import SessionLocal
@@ -537,10 +539,20 @@ def _apply_filters(query, filters: dict, session=None):
     if filters.get("volume_confirmed") is not None:
         query = query.filter(PatternHit.volume_confirmed.is_(bool(filters["volume_confirmed"])))
     if filters.get("max_52w_gap") is not None:
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
+
         sess = session if session is not None else query.session
-        gap = (Stock52WeekRange.high_52w - Stock52WeekRange.close) / Stock52WeekRange.high_52w * 100
-        near = sess.query(Stock52WeekRange.symbol).filter(gap <= float(filters["max_52w_gap"]))
+        gap = (
+            (StockLevelBook.high_52w - StockLevelBook.close_52w)
+            / StockLevelBook.high_52w
+            * 100
+        )
+        near = sess.query(StockLevelBook.symbol).filter(
+            StockLevelBook.timeframe == "1D",
+            StockLevelBook.high_52w.isnot(None),
+            StockLevelBook.close_52w.isnot(None),
+            gap <= float(filters["max_52w_gap"]),
+        )
         query = query.filter(PatternHit.symbol.in_(near))
     return query
 
@@ -558,13 +570,13 @@ def _needs_dedupe(filters: dict) -> bool:
 def _attach_52w_gaps(session, items: list) -> None:
     """Attach ``to_52w_high`` (percent gap to the 52W high) to each item, in place.
 
-    A single ``stock_52w_range`` query covers the whole page; symbols with no
+    A single LevelBook 52W query covers the whole page; symbols with no
     row get ``None``.
     """
     if not items:
         return
     try:
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
     except Exception:
         for item in items:
             if isinstance(item, dict):
@@ -579,8 +591,17 @@ def _attach_52w_gaps(session, items: list) -> None:
         return
     try:
         rows = (
-            session.query(Stock52WeekRange.symbol, Stock52WeekRange.high_52w, Stock52WeekRange.close)
-            .filter(Stock52WeekRange.symbol.in_(symbols))
+            session.query(
+                StockLevelBook.symbol,
+                StockLevelBook.high_52w,
+                StockLevelBook.close_52w,
+            )
+            .filter(
+                StockLevelBook.symbol.in_(symbols),
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
             .all()
         )
     except Exception:
@@ -589,7 +610,7 @@ def _attach_52w_gaps(session, items: list) -> None:
     for symbol, high, close in rows:
         try:
             if high:
-                gaps[str(symbol).upper()] = round(((high - close) / high) * 100, 2)
+                gaps[str(symbol).upper()] = rounded_gap_pct_to_52w_high(high, close)
         except (TypeError, ZeroDivisionError, ArithmeticError):
             continue
     for item in items:

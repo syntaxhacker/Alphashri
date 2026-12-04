@@ -156,12 +156,6 @@ def _is_market_hours() -> bool:
         return 8 <= hour <= 16
 
 
-from cache.week52 import (
-    load_52w_ranges as _load_52w_ranges_from_redis,
-    sanitize_bulk as _sanitize_52w_ranges_bulk,
-)
-
-
 async def chart_patterns_bootstrap_task():
     """Chart-patterns background bootstrap (CONTRACT.md §5).
 
@@ -814,6 +808,7 @@ OPENAPI_TAGS = [
     {"name": "screener", "description": "Screener scans, saved profiles and 52-week range data."},
     {"name": "chart", "description": "OHLCV chart preview and per-symbol price series."},
     {"name": "chart-patterns", "description": "Candlestick pattern detection, scans and timeframes."},
+    {"name": "levels", "description": "Additive fused LevelBook S/R and trendline levels (read-only)."},
     {"name": "Paper Trading", "description": "Paper portfolio, positions, trades and order simulation."},
     {"name": "Paper Trading Live", "description": "Server-sent live price stream for open paper positions."},
     {"name": "Bots", "description": "Multi-strategy bot lifecycle, status, logs and performance."},
@@ -831,7 +826,6 @@ OPENAPI_TAGS = [
     {"name": "options-history", "description": "Historical options data."},
     {"name": "options-screener", "description": "F&O momentum OTM options screener."},
     {"name": "Options Paper", "description": "Multi-leg options paper orders, positions and replay."},
-    {"name": "report-sim", "description": "Strategy simulator over recorded option tape (replay + live as-of)."},
     {"name": "market-ticker", "description": "Live index and commodity ticker data."},
     {"name": "symbols", "description": "Symbol search and instrument lookup."},
     {"name": "news", "description": "News feed, articles and sources."},
@@ -1295,44 +1289,6 @@ async def get_screener_data(
     return response
 
 
-@app.get("/api/52w-range", tags=["screener"], summary="52-week range for one symbol")
-async def get_52w_range(symbol: str = Query(...)):
-    """Get 52-week high/low for one symbol from the bulk range cache.
-
-    The per-symbol ``52w_range:{symbol}`` keys are gone: the bulk key already
-    holds every row, so there is one cached payload to read regardless of how
-    many symbols are requested.
-    """
-    import asyncio
-    from trading.week52.ranges import get_52w_range as lookup_52w_range
-
-    entry = await asyncio.to_thread(lookup_52w_range, symbol)
-    if entry:
-        return entry
-    return {"error": "not_found", "symbol": symbol}
-
-
-@app.get("/api/52w-range/bulk", tags=["screener"], summary="52-week ranges for many symbols")
-async def get_52w_range_bulk():
-    """Get 52W ranges for all symbols. Returns dict of {symbol: {high, low, close}}."""
-    from cache.redis_client import cache_get
-    import asyncio
-
-    cached = await asyncio.to_thread(_load_52w_ranges_from_redis)
-    if cached:
-        return _sanitize_52w_ranges_bulk(cached)
-
-    from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
-
-    db = SessionLocal()
-    try:
-        rows = db.query(Stock52WeekRange).all()
-        return {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close} for r in rows}
-    finally:
-        db.close()
-
-
 _include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance")
 
 # ======
@@ -1371,6 +1327,8 @@ _include_api("api.bots_api", "router", "bots", msg="✅ Bots API loaded at /api/
 
 _include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers")
 
+_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow")
+
 _include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector")
 
 _include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history")
@@ -1381,6 +1339,7 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 # can resolve to the module (or a stale attribute) after other imports have
 # touched the package, which silently registers an APIRouter with no routes.
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
+_include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
@@ -1419,6 +1378,8 @@ _include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at 
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
 
+_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy")
+
 _include_api("api.news_routes", "router", "news", msg="✅ News API loaded")
 
 try:
@@ -1451,19 +1412,17 @@ _include_api("api.reports_api.options_recorder", "router", "options recorder sta
 
 _include_api("api.reports_api.options_history", "router", "options history", msg="✅ Options history API loaded at /api/reports/options/...")
 
-_include_api("api.reports_api.sim", "router", "report sim", msg="✅ Report sim API loaded at /api/reports/sim")
-
 _include_api("api.reports_api.options_walls", "router", "options walls", msg="✅ Options walls API loaded at /api/reports/options/{symbol}/walls")
 
 _include_api("api.debug_api", "router", "debug", msg="✅ Debug API loaded at /api/debug")
 
 _include_api("api.correlation", "router", "correlation", msg="✅ Correlation API loaded at /api/correlation")
 
-_include_api("api.trading_agents", "router", "TradingAgents", msg="✅ TradingAgents API loaded at /api/trading-agents")
-
 _include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq")
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
+
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
 
 _include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
 
