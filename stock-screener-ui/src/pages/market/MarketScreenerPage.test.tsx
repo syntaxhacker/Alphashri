@@ -295,7 +295,7 @@ describe("MarketScreenerPage", () => {
       expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument(),
     );
     chooseUniverse("F&O");
-    await waitFor(() => expect(mockUseMarketSnapshot.mock.calls.at(-1)?.[0]()).toBe("nse_fo"));
+    await waitFor(() => expect(mockUseMarketSnapshot.mock.calls.at(0)?.[0]()).toBe("nse_fo"));
     expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument();
     expect(screen.queryByTestId("market-filter-chip-search")).not.toBeInTheDocument();
     expect(screen.getByTestId("market-search")).toHaveValue("");
@@ -381,7 +381,7 @@ describe("MarketScreenerPage", () => {
   test("universe select drives useMarketSnapshot", async () => {
     r(() => <MarketScreenerPage />);
     chooseUniverse("F&O");
-    const call = mockUseMarketSnapshot.mock.calls.at(-1)?.[0];
+    const call = mockUseMarketSnapshot.mock.calls.at(0)?.[0];
     expect(typeof call).toBe("function");
     expect((call as unknown as () => string)()).toBe("nse_fo");
   });
