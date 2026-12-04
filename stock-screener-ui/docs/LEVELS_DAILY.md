@@ -7,7 +7,7 @@ no second Upstox pass and no duplicate S/R, pivot, 52W or VWAP math.
 ## Pipeline
 
 ```text
-refresh-levels.yml (weekdays 19:00 / 21:00 IST)
+refresh-levels.yml (weekdays 16:30 / 19:00 / 21:00 IST)
   fetch 400 daily bars per NSE EQ symbol
   ├─ build/52w.json (internal 52W intermediate)
   └─ build/levels.jsonl
@@ -126,8 +126,12 @@ stored rows.
   ~1.3–2.5ms; matrix payload max ~1KB.
 - The compute-only batch no longer imports `api` (projection lives in
   `market_levels.projection`); a preflight catches a broken detector stack
-  before the full fetch. The 21:00 catch-up exits immediately when today's
-  LevelBook asset is already published.
+  before the full fetch. The 19:00 and 21:00 catch-ups exit immediately when
+  today's LevelBook asset is already published.
+- The 16:30 primary compares the computed `as_of` with the requested session
+  before upload. If Upstox has not finalised today's daily candle yet, the
+  attempt skips without publishing and the 19:00/21:00 catch-ups retry, so an
+  early run can never overwrite the previous session with stale data.
 
 ## Known boundaries
 
