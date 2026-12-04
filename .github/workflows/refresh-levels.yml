@@ -9,8 +9,9 @@ name: Refresh daily LevelBooks
 
 on:
   schedule:
-    - cron: '30 13 * * 1-5' # 19:00 IST, after NSE close
-    - cron: '30 15 * * 1-5' # 21:00 IST, catch-up
+    - cron: '0 11 * * 1-5' # 16:30 IST, primary (after the 16:15 trade-modification cutoff)
+    - cron: '30 13 * * 1-5' # 19:00 IST, catch-up
+    - cron: '30 15 * * 1-5' # 21:00 IST, final catch-up
   workflow_dispatch:
     inputs:
       to_date:
@@ -83,9 +84,10 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # The 19:00 and 21:00 crons are primary + catch-up. If the primary
-          # already published today's LevelBook asset, do not fetch the whole
-          # NSE universe a second time. A manual dispatch always runs.
+          # The 16:30, 19:00 and 21:00 crons are primary + catch-ups. If an
+          # earlier attempt already published today's LevelBook asset, do not
+          # fetch the whole NSE universe a second time. A manual dispatch
+          # always runs.
           if [ "$EVENT_NAME" = "schedule" ]; then
             DATE=$(TZ=Asia/Kolkata date +%F)
             TAG="data-${DATE:0:7}"
@@ -123,6 +125,28 @@ jobs:
 
           if [ ! -s "$RAW" ]; then
             echo "No output written (empty catch-up or no symbols). Nothing to upload."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The 16:30 IST primary must not publish the previous session's book
+          # when Upstox has not finalised today's daily candle yet. Compare the
+          # computed as_of with the requested date; if it lags, skip this
+          # attempt and let the 19:00/21:00 catch-ups retry.
+          EXPECTED_DATE="${TO_DATE:-$(TZ=Asia/Kolkata date +%F)}"
+          ACTUAL_DATE=$(python - "$RAW" <<'PY'
+          import gzip
+          import json
+          import sys
+
+          raw = open(sys.argv[1], "rb").read()
+          if raw[:2] == b"\x1f\x8b":
+              raw = gzip.decompress(raw)
+          print(json.loads(raw.decode("utf-8")).get("as_of") or "")
+          PY
+          )
+          if [ "$ACTUAL_DATE" != "$EXPECTED_DATE" ]; then
+            echo "::warning::Daily candles not ready: expected $EXPECTED_DATE, got ${ACTUAL_DATE:-none}. Skipping; a later catch-up will retry."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
