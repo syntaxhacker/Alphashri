@@ -98,6 +98,13 @@ def _resolve_token() -> tuple[Optional[str], Optional[str]]:
     from db.models import get_shared_broker_token
 
     try:
+        from api.fyers_refresh import ensure_fyers_access_token
+
+        ensure_fyers_access_token()
+    except Exception:
+        pass
+
+    try:
         status = _get_fyers_status()
     except Exception:
         status = {"connected": True}

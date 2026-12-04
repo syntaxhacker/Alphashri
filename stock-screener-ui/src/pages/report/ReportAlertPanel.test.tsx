@@ -1,0 +1,611 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal, Show } from "solid-js";
+
+import type { ArmedAlert } from "./niftyReportStore.types";
+import type { NiftyArmingEvent, NiftyBlast } from "@/api/reportNifty";
+import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
+import type { OiPoint } from "./niftyFlowRead";
+import type { PreMoveScore } from "./niftyPreMove";
+import { ReportAlertPanel } from "./ReportAlertPanel";
+
+const now = (offset = 0) => Date.now() + offset;
+
+const harness = vi.hoisted(() => ({ store: {} as Record<string, unknown> }));
+const fetchArmingMock = vi.hoisted(() => vi.fn());
+const fetchBlastsMock = vi.hoisted(() => vi.fn());
+vi.mock("./ReportContext", () => ({ useNiftyReport: () => harness.store }));
+vi.mock("@/api/reportNifty", () => ({
+  fetchNiftyArmingHistory: fetchArmingMock,
+  fetchNiftyBlasts: fetchBlastsMock,
+}));
+vi.mock("@/components/notifications/MarketAlertCard", () => ({
+  formatAlertTime: (ts: number) => `[${new Date(ts).toISOString()}]`,
+  formatAlertHm: (ts: number) => new Date(ts).toISOString().slice(11, 16),
+}));
+
+const panelOpen = createSignal(false);
+const arming = createSignal<ArmedAlert[]>([]);
+const trail = createSignal<MarketAlert[]>([]);
+const blasts = createSignal<NiftyBlast[]>([]);
+const mode = createSignal<"live" | "eod">("live");
+const date = createSignal("");
+const oiPoints = createSignal<OiPoint[]>([]);
+const tapeRows = createSignal<Array<Record<string, unknown>>>([]);
+const preMove = createSignal<PreMoveScore>({
+  score: 0,
+  max: 13,
+  state: "quiet",
+  reasons: [],
+  components: [],
+});
+
+function mountStore() {
+  harness.store = {
+    data: {
+      oiPoints: () => oiPoints[0](),
+      tapeRows: () => tapeRows[0](),
+      preMove: () => preMove[0](),
+    },
+    selection: {
+      mode: () => mode[0](),
+      date: () => date[0](),
+    },
+    alerts: {
+      armingTrail: () => arming[0](),
+      displayedTrail: () => [...trail[0]()].sort((a, b) => b.ts - a.ts).slice(0, 5),
+      criticalOnly: () => false,
+      toggleCriticalOnly: () => {},
+      soundMuted: () => false,
+      toggleSound: () => {},
+      clearTrail: () => trail[1]([]),
+      clearArmingTrail: () => arming[1]([]),
+      blastTrail: () => blasts[0](),
+      clearBlastTrail: () => blasts[1]([]),
+      alertsPanelOpen: () => panelOpen[0](),
+      setAlertsPanelOpen: (next: boolean) => panelOpen[1](next),
+    },
+  };
+}
+
+function renderPanel(opened = true) {
+  panelOpen[1](opened);
+  mountStore();
+  render(() => (
+    <Show when={panelOpen[0]()}>
+      <ReportAlertPanel onClose={() => panelOpen[1](false)} />
+    </Show>
+  ));
+  mountStore();
+}
+
+describe("ReportAlertPanel", () => {
+  beforeEach(() => {
+    fetchArmingMock.mockResolvedValue({ date: "", count: 0, events: [] });
+    fetchBlastsMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    cleanup();
+    panelOpen[1](false);
+    arming[1]([]);
+    trail[1]([]);
+    blasts[1]([]);
+    mode[1]("live");
+    date[1]("");
+    oiPoints[1]([]);
+    tapeRows[1]([]);
+    preMove[1]({ score: 0, max: 13, state: "quiet", reasons: [], components: [] });
+    vi.clearAllMocks();
+  });
+
+  test("renders the fixed dialog with header, count and close button", () => {
+    renderPanel();
+
+    const panel = screen.getByTestId("report-alert-panel");
+    expect(panel).toHaveAttribute("role", "dialog");
+    expect(panel).toHaveAttribute("aria-label", "Index Report alert log");
+    expect(panel.className).toContain("bg-fin-surface");
+    expect(panel.style.zIndex).toBe("1500");
+    expect(screen.getByTestId("report-alert-header")).toHaveTextContent("Alert log");
+    expect(screen.getByTestId("report-alert-count")).toHaveTextContent("0 total");
+    expect(screen.getByTestId("report-alert-close")).toBeInTheDocument();
+    expect(document.activeElement).toBe(panel);
+
+    expect(screen.getByTestId("report-alert-sound")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-critical")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-clear")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-note")).toHaveTextContent(
+      "Session log — arming, fast moves and OI bursts for this report session.",
+    );
+    expect(screen.getByTestId("report-alert-section-arming-label")).toHaveTextContent("Setup arming");
+    expect(screen.getByTestId("report-alert-arming-source")).toHaveTextContent("Live session");
+    expect(screen.getByTestId("report-alert-arming-empty")).toHaveTextContent(
+      "No arming events yet",
+    );
+    expect(fetchArmingMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("report-alert-section-oi-label")).toHaveTextContent("OI bursts");
+    expect(screen.getByTestId("report-alert-oi-empty")).toHaveTextContent("No OI bursts yet");
+    expect(screen.getByTestId("report-alert-log-wrap")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-oi-empty")).toHaveTextContent(
+      "No OI bursts yet",
+    );
+    expect(screen.queryByTestId("report-alert-list")).toBeNull();
+    expect(screen.getByTestId("report-alert-section-fast-label")).toHaveTextContent("Fast moves");
+    expect(screen.getByTestId("report-alert-fast-empty")).toHaveTextContent(
+      "No fast-move blasts yet",
+    );
+  });
+
+  test("lists arming events newest-first with time, score and reasons", () => {
+    const tB = now(60_000);
+    const tA = now(0);
+    arming[1]([
+      { id: "b", t: tB, score: 9, max: 13, reasons: ["pressure up", "puts sold"] },
+      { id: "a", t: tA, score: 3, max: 13, reasons: ["puts sold"] },
+    ]);
+    renderPanel();
+
+    const rows = screen.getAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("9 / 13");
+    expect(rows[0]).toHaveTextContent("pressure up · puts sold");
+    expect(rows[1]).toHaveTextContent("3 / 13");
+    expect(rows[1]).toHaveTextContent("puts sold");
+
+    const times = screen.getAllByTestId("report-alert-arming-time");
+    expect(times).toHaveLength(2);
+    expect(times[0]).toHaveTextContent(`[${new Date(tB).toISOString()}]`);
+    expect(times[1]).toHaveTextContent(`[${new Date(tA).toISOString()}]`);
+    expect(screen.queryByTestId("report-alert-arming-empty")).toBeNull();
+  });
+
+  test("renders the live flow: spot sparkline, 10s strip, flowchart and PRE line", () => {
+    oiPoints[1]([
+      { t: "2026-11-18T10:00:00+05:30", ce: 1_000_000, pe: 900_000, spot: 24_480 },
+      { t: "2026-11-18T10:00:10+05:30", ce: 1_010_000, pe: 895_000, spot: 24_492.5 },
+      { t: "2026-11-18T10:00:20+05:30", ce: 1_020_000, pe: 890_000, spot: 24_518.5 },
+    ]);
+    tapeRows[1]([
+      { t: "2026-11-18T10:00:00+05:30", call_doi: 1_000_000, put_doi: 900_000, net_gex: 12 },
+      { t: "2026-11-18T10:01:00+05:30", call_doi: 1_200_000, put_doi: 880_000, net_gex: -8 },
+    ]);
+    preMove[1]({
+      score: 1,
+      max: 13,
+      state: "quiet",
+      reasons: ["puts sold"],
+      components: [
+        { key: "put-writing", label: "puts sold", points: 1, detail: "18/30 of the last 5 min" },
+      ],
+    });
+
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+    const spark = screen.getByTestId("report-alert-sparkline");
+    expect(spark).toHaveAttribute("viewBox", "0 0 100 34");
+    expect(spark.getAttribute("aria-label")).toContain("Spot 24,518.5");
+    expect(spark.querySelector("title")?.textContent).toContain("10:00:00 → 10:00:20 IST");
+    expect(screen.getByTestId("report-alert-spot-last")).toHaveTextContent("24,518.5");
+    expect(screen.getByTestId("report-alert-spot-change")).toHaveTextContent("+38.5");
+    expect(screen.getByTestId("nifty-10s-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("nifty-flowchart")).toBeInTheDocument();
+
+    const pre = screen.getByTestId("report-alert-premove");
+    expect(pre).toHaveAttribute("data-state", "quiet");
+    expect(pre).toHaveTextContent("PRE 1/13 QUIET · needs 4 · puts sold +1");
+    expect(pre.getAttribute("title")).toContain("+1 puts sold — 18/30");
+  });
+
+  test("live flow shows honest empty states when the feeds have no points", () => {
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-flow-empty")).toHaveTextContent(
+      "Waiting for 10s spot flow…",
+    );
+    expect(screen.queryByTestId("report-alert-sparkline")).toBeNull();
+    expect(screen.queryByTestId("nifty-10s-strip")).toBeNull();
+    expect(screen.getByTestId("nifty-flowchart-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-premove")).toHaveTextContent(
+      "PRE 0/13 QUIET · needs 5 · no qualifying components",
+    );
+  });
+
+  test("renders OI bursts as compact vertical rows with severity badge, symbol, title and IST time", () => {
+    const tB = now(60_000);
+    const critical: MarketAlert = {
+      id: "c",
+      kind: "oi_burst",
+      severity: "critical",
+      symbol: "NIFTY",
+      title: "CE unwind",
+      detail: "OI −2.5M",
+      ts: tB,
+    };
+    const info: MarketAlert = { ...critical, id: "i", severity: "info", symbol: "RELIANCE", title: "watch" };
+    trail[1]([critical, info]);
+    renderPanel();
+
+    const rows = screen.getAllByTestId("report-alert-list-row");
+    expect(rows).toHaveLength(2);
+    // Newest first: critical (newer) is the head row. Badge text is uppercased
+    // by CSS (text-transform), so DOM text content keeps the source casing.
+    expect(rows[0]).toHaveTextContent("Critical");
+    expect(rows[0]).toHaveTextContent("NIFTY");
+    expect(rows[0]).toHaveTextContent("CE unwind");
+    expect(rows[0]).toHaveTextContent("OI −2.5M");
+    expect(screen.getAllByTestId("report-alert-list-severity")[0]).toHaveTextContent("Critical");
+    expect(rows[1]).toHaveTextContent("Info");
+    expect(rows[1]).toHaveTextContent("RELIANCE");
+    expect(rows[1]).toHaveTextContent("watch");
+    expect(screen.queryByTestId("report-alert-oi-empty")).toBeNull();
+
+    const severities = screen.getAllByTestId("report-alert-list-severity");
+    expect(severities).toHaveLength(2);
+    expect(severities[0]).toHaveTextContent("Critical");
+    expect(severities[1]).toHaveTextContent("Info");
+  });
+
+  test("EOD loads the recorded arming log and labels the source", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    const events: NiftyArmingEvent[] = [
+      {
+        id: "arm:2026-11-18:10:00",
+        date: "2026-11-18",
+        t: "2026-11-18T10:00:00+05:30",
+        score: 6,
+        max: 13,
+        reasons: ["puts sold"],
+        spot: 24_480,
+        phase: "historical",
+      },
+      {
+        id: "arm:2026-11-18:11:30",
+        date: "2026-11-18",
+        t: "2026-11-18T11:30:00+05:30",
+        score: 8,
+        max: 13,
+        reasons: ["pressure up", "puts sold"],
+        spot: 24_512,
+        phase: "historical",
+      },
+    ];
+    fetchArmingMock.mockResolvedValue({
+      date: "2026-11-18",
+      count: events.length,
+      events,
+    });
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    // Newest first: the 11:30 event is the head row.
+    expect(rows[0]).toHaveTextContent("8 / 13");
+    expect(rows[0]).toHaveTextContent("pressure up · puts sold");
+    expect(rows[1]).toHaveTextContent("6 / 13");
+    expect(screen.getByTestId("report-alert-arming-source")).toHaveTextContent(
+      "Recorded 2026-11-18",
+    );
+    expect(fetchArmingMock).toHaveBeenCalledWith(
+      "2026-11-18",
+      200,
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByTestId("report-alert-arming-empty")).toBeNull();
+  });
+
+  test("EOD with no recorded events shows an honest empty state", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    fetchArmingMock.mockResolvedValue({ date: "2026-11-18", count: 0, events: [] });
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("report-alert-arming-loading")).toBeNull();
+    });
+    expect(screen.getByTestId("report-alert-arming-empty")).toHaveTextContent(
+      "No arming events recorded",
+    );
+    expect(screen.getByTestId("report-alert-arming-source")).toHaveTextContent(
+      "Recorded 2026-11-18",
+    );
+  });
+
+  test("renders fast-move blasts as rows with severity, kind, label, detail and time", () => {
+    blasts[1]([
+      {
+        kind: "spot",
+        t: "2026-11-18T11:30:00Z",
+        side: null,
+        delta: 18.5,
+        label: "SPOT ↑ +18.5 pts / 10s",
+        detail: "24,500.0 → 24,518.5",
+        severity: "critical",
+        bias: "bull",
+      },
+      {
+        kind: "oi",
+        t: "2026-11-18T11:25:00+05:30",
+        side: "PE",
+        delta: 2.4,
+        label: "PE OI +2.4M / 10s",
+        detail: "22,700 PE build",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+
+    renderPanel();
+
+    const rows = screen.getAllByTestId("report-alert-fast-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Critical");
+    expect(rows[0]).toHaveTextContent("SPOT");
+    expect(rows[0]).toHaveTextContent("SPOT ↑ +18.5 pts / 10s");
+    expect(rows[0]).toHaveTextContent("24,500.0 → 24,518.5");
+    expect(rows[0]).toHaveTextContent("11:30");
+    expect(rows[1]).toHaveTextContent("Warning");
+    expect(rows[1]).toHaveTextContent("OI · PE");
+    expect(rows[1]).toHaveTextContent("PE OI +2.4M / 10s");
+    expect(screen.queryByTestId("report-alert-fast-empty")).toBeNull();
+  });
+
+  test("clear all empties arming, OI bursts and fast moves", () => {
+    arming[1]([{ id: "a", t: now(), score: 5, max: 13, reasons: ["puts sold"] }]);
+    trail[1]([
+      {
+        id: "x",
+        kind: "oi_burst",
+        severity: "critical",
+        symbol: "NIFTY",
+        title: "t",
+        detail: "d",
+        ts: now(),
+      },
+    ]);
+    blasts[1]([
+      {
+        kind: "volume",
+        t: "2026-11-18T11:30:00+05:30",
+        side: "CE",
+        delta: 12,
+        label: "CE VOL 12M / 10s",
+        detail: "22,700 CE",
+        severity: "alert",
+        bias: "bull",
+      },
+    ]);
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-arming-row")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-list-row")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-fast-row")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("report-alert-clear"));
+    expect(arming[0]()).toEqual([]);
+    expect(trail[0]()).toEqual([]);
+    expect(blasts[0]()).toEqual([]);
+    expect(screen.getByTestId("report-alert-arming-empty")).toHaveTextContent(
+      "No arming events yet",
+    );
+    expect(screen.getByTestId("report-alert-oi-empty")).toHaveTextContent("No OI bursts yet");
+    expect(screen.getByTestId("report-alert-fast-empty")).toHaveTextContent(
+      "No fast-move blasts yet",
+    );
+  });
+
+  test("Escape closes the panel", () => {
+    renderPanel();
+    const panel = screen.getByTestId("report-alert-panel");
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(panelOpen[0]()).toBe(false);
+    expect(screen.queryByTestId("report-alert-panel")).toBeNull();
+  });
+
+  test("opens href alerts in a new tab", () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null as unknown as Window);
+    trail[1]([
+      {
+        id: "c",
+        kind: "oi_burst",
+        severity: "critical",
+        symbol: "NIFTY",
+        title: "CE unwind",
+        detail: "d",
+        ts: now(),
+        href: "https://tradingview.com/symbols/NSE-NIFTY/",
+      },
+    ]);
+    renderPanel();
+
+    fireEvent.click(screen.getByTestId("report-alert-list-row"));
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://tradingview.com/symbols/NSE-NIFTY/",
+      "_blank",
+      "noopener",
+    );
+    openSpy.mockRestore();
+  });
+
+  test("PRE line: armed shows components without a 'needs' clause", () => {
+    preMove[1]({
+      score: 5,
+      max: 13,
+      state: "armed",
+      components: [{ key: "call-build", label: "calls bought", points: 2, detail: "CE OI +0.50M / 2m" }],
+    });
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-premove")).toHaveTextContent(
+      "PRE 5/13 ARMED · calls bought +2",
+    );
+  });
+
+  test("filter buttons show/hide sections, keep the flow pulse and update the count", () => {
+    const t = now();
+    arming[1]([{ id: "a", t, score: 5, max: 13, reasons: ["puts sold"] }]);
+    trail[1]([
+      {
+        id: "x",
+        kind: "oi_burst",
+        severity: "critical",
+        symbol: "NIFTY",
+        title: "CE unwind",
+        detail: "OI −2.5M",
+        ts: t,
+      },
+    ]);
+    blasts[1]([
+      {
+        kind: "oi",
+        t: "2026-11-18T11:30:00+05:30",
+        side: "PE",
+        delta: 2.4,
+        label: "PE OI +2.4M / 10s",
+        detail: "22,700 PE build",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-filter-all")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("report-alert-count")).toHaveTextContent("3 total");
+    expect(screen.getByTestId("report-alert-section-arming")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-section-oi")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-section-fast")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("report-alert-filter-arming"));
+    expect(screen.getByTestId("report-alert-filter-arming")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("report-alert-filter-all")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("report-alert-section-arming")).toBeInTheDocument();
+    expect(screen.queryByTestId("report-alert-section-oi")).toBeNull();
+    expect(screen.queryByTestId("report-alert-section-fast")).toBeNull();
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-count")).toHaveTextContent("1 total");
+
+    fireEvent.click(screen.getByTestId("report-alert-filter-oi"));
+    expect(screen.queryByTestId("report-alert-section-arming")).toBeNull();
+    expect(screen.getByTestId("report-alert-section-oi")).toBeInTheDocument();
+    expect(screen.queryByTestId("report-alert-section-fast")).toBeNull();
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-count")).toHaveTextContent("1 total");
+
+    fireEvent.click(screen.getByTestId("report-alert-filter-fast"));
+    expect(screen.queryByTestId("report-alert-section-arming")).toBeNull();
+    expect(screen.queryByTestId("report-alert-section-oi")).toBeNull();
+    expect(screen.getByTestId("report-alert-section-fast")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-flow")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-count")).toHaveTextContent("1 total");
+  });
+
+  test("EOD loads full-day blasts, merges and dedupes with the local trail", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    const local: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T11:30:00+05:30",
+      side: "PE",
+      delta: 2.4,
+      label: "PE OI +2.4M / 10s",
+      detail: "22,700 PE build",
+      severity: "warning",
+      bias: "bull",
+    };
+    const recorded: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T10:15:00+05:30",
+      side: "CE",
+      delta: 5,
+      label: "CE OI +5M / 10s",
+      detail: "22,700 CE build",
+      severity: "alert",
+      bias: "bull",
+    };
+    blasts[1]([local]);
+    fetchBlastsMock.mockResolvedValue([recorded, { ...local, label: "duplicate" }]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-fast-row")).toHaveLength(2);
+    });
+    const rows = screen.getAllByTestId("report-alert-fast-row");
+    expect(rows[0]).toHaveTextContent("PE OI +2.4M / 10s");
+    expect(rows[1]).toHaveTextContent("CE OI +5M / 10s");
+    expect(screen.getByTestId("report-alert-source")).toHaveTextContent(
+      "Recorded 2026-11-18",
+    );
+    expect(fetchBlastsMock).toHaveBeenCalledWith(
+      1440,
+      200,
+      expect.any(AbortSignal),
+      "2026-11-18",
+    );
+  });
+
+  test("live mode keeps the 30-minute trail and never calls the date endpoint", () => {
+    blasts[1]([
+      {
+        kind: "spot",
+        t: "2026-11-18T11:30:00Z",
+        side: null,
+        delta: 18.5,
+        label: "SPOT ↑ +18.5 pts / 10s",
+        detail: "24,500.0 → 24,518.5",
+        severity: "critical",
+        bias: "bull",
+      },
+    ]);
+    renderPanel();
+
+    expect(fetchBlastsMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("report-alert-source")).toHaveTextContent("Live session");
+    expect(screen.getByTestId("report-alert-fast-row")).toBeInTheDocument();
+    expect(screen.getByTestId("report-alert-fast-row")).toHaveTextContent(
+      "SPOT ↑ +18.5 pts / 10s",
+    );
+  });
+
+  test("aborts the blast request and re-fetches when the date changes", () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    fetchBlastsMock.mockResolvedValue([]);
+    renderPanel();
+
+    const firstSignal = fetchBlastsMock.mock.calls[0][2];
+    expect(fetchBlastsMock).toHaveBeenCalledWith(
+      1440,
+      200,
+      firstSignal,
+      "2026-11-18",
+    );
+    expect(firstSignal.aborted).toBe(false);
+
+    date[1]("2026-11-19");
+    expect(firstSignal.aborted).toBe(true);
+    expect(fetchBlastsMock).toHaveBeenLastCalledWith(
+      1440,
+      200,
+      expect.any(AbortSignal),
+      "2026-11-19",
+    );
+  });
+});

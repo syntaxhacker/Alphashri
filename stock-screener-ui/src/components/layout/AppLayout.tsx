@@ -8,6 +8,7 @@ import { IconMenu2 } from "../common/Icons";
 import { NavbarNested } from "./NavbarNested";
 import { SidebarHeader } from "./SidebarHeader";
 import { NotificationsPanel, useSurgeAlertTotal } from "../notifications/NotificationsPanel";
+import { useOrderFlowFeedHealth } from "@/hooks/useOrderFlowFeedHealth";
 
 interface AppLayoutProps {
   children?: JSX.Element;
@@ -26,6 +27,9 @@ export function AppLayout(props: AppLayoutProps) {
   const [notifRefreshKey, setNotifRefreshKey] = createSignal(0);
   // Read-through accessor: the surge total refetches when the key bumps.
   const surgeTotal = useSurgeAlertTotal(notifRefreshKey);
+  // Global order-flow feed health: surfaces socket/feed failures even when the
+  // user is not on /orderflow. Runs for the whole authenticated shell.
+  useOrderFlowFeedHealth();
   const navWidth = () => (desktopCollapsed() ? 48 : 148);
 
   // The desk dock drawer is portaled to <body>, outside #app-shell; publish the

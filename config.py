@@ -98,6 +98,7 @@ UPSTOX_CONFIG = {
 FYERS_CLIENT_ID = os.getenv("FYERS_CLIENT_ID") or os.getenv("FYERS_APP_ID")
 FYERS_SECRET_ID = os.getenv("FYERS_SECRET_ID") or os.getenv("FYERS_SECRET_KEY")
 FYERS_ACCESS_TOKEN = os.getenv("FYERS_ACCESS_TOKEN")
+FYERS_PIN = os.getenv("FYERS_PIN")
 FYERS_CONFIG = {
     "client_id": FYERS_CLIENT_ID or "",
     "secret_id": FYERS_SECRET_ID or "",

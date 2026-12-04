@@ -9,6 +9,7 @@ import {
   fetchOptionsReplayDates,
   fetchOptionsTape,
 } from "@/api/reportNifty";
+import type { NiftyBlast } from "@/api/reportNifty";
 import { fetchPositions } from "@/api/paperTrading";
 import { fetchHolidayCheck } from "@/api/holidays_api";
 import { isDerivativesOpenIst } from "@/utils/marketClock";
@@ -24,6 +25,7 @@ import { useReplayWalls } from "./useReplayWalls";
 import { nextWallMoveState, wallMoveTitle } from "./niftyWallMoves";
 import { isAuthFailure, messageOf, persist, replayDatesFor } from "./niftyReportStore.helpers";
 import {
+  BLAST_TRAIL_MAX,
   GENERIC_POLL_MS,
   NIFTY_DESK_MODE_KEY,
   REQUEST_TIMEOUT_MS,
@@ -51,6 +53,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     setWallsHandle,
     setOiAlertsHandle,
     setBlastsHandle,
+    setBlastTrail,
     setStreamHandle,
     deskMode,
     sideTab,
@@ -109,7 +112,23 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     ),
   );
 
-  setBlastsHandle(useNiftyBlasts(() => booted() && mode() === "live" && symbol() === "NIFTY"));
+  // Seed and live blasts share one newest-first trail. The seed rows arrive
+  // oldest-first from the API, so prepending each leaves the newest at the head.
+  const appendBlast = (blast: NiftyBlast) => {
+    const key = `${blast.kind}:${blast.side ?? ""}:${blast.t}`;
+    setBlastTrail((previous) => {
+      if (previous.some((p) => `${p.kind}:${p.side ?? ""}:${p.t}` === key)) return previous;
+      return [blast, ...previous].slice(0, BLAST_TRAIL_MAX);
+    });
+  };
+
+  setBlastsHandle(
+    useNiftyBlasts(() => booted() && mode() === "live" && symbol() === "NIFTY", {
+      lookbackMin: 30,
+      onSeed: appendBlast,
+      onBlast: appendBlast,
+    }),
+  );
 
   useDeskHotkeys({
     onToggleDesk: toggleDeskMode,

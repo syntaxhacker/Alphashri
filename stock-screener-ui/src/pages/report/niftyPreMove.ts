@@ -32,6 +32,7 @@ import type { PreMovePoint } from "./niftyPreMoveHistory";
 
 export const PREMOVE_ARMED = 5;
 export const PREMOVE_WATCH = 3;
+export const PREMOVE_MAX = 13;
 
 const STREAK_SAMPLES = 30;
 const STREAK_MIN = 8;
@@ -61,7 +62,7 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
   const points = (input.points ?? []).filter((p) => p && typeof p.t === "string");
   const components: PreMoveComponent[] = [];
   if (points.length < 8) {
-    return { score: 0, max: 11, state: "quiet", components, reasons: [] };
+    return { score: 0, max: PREMOVE_MAX, state: "quiet", components, reasons: [] };
   }
 
   const last = points.length - 1;
@@ -110,6 +111,25 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
       label: "calls covered",
       points: 2,
       detail: `CE OI ${(dCe / 1e6).toFixed(2)}M / 2m, premium bid`,
+    });
+  }
+
+  // 2c) Put unwind: PE OI falls while put premium falls. Buyers exiting /
+  // writers covering into strength — bullish de-risking, not a squeeze.
+  const dPe = points[last].pe - points[i2m].pe;
+  const pePremNow = points[last].pePrem;
+  const pePremPrev = points[i2m].pePrem;
+  if (
+    dPe <= -500_000 &&
+    pePremNow != null &&
+    pePremPrev != null &&
+    pePremNow - pePremPrev <= -1
+  ) {
+    components.push({
+      key: "put-unwind",
+      label: "puts unwound",
+      points: 2,
+      detail: `PE OI ${(dPe / 1e6).toFixed(2)}M / 2m, premium fell`,
     });
   }
 
@@ -176,7 +196,7 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
   const state = score >= PREMOVE_ARMED ? "armed" : score >= PREMOVE_WATCH ? "watch" : "quiet";
   return {
     score,
-    max: 11,
+    max: PREMOVE_MAX,
     state,
     components,
     reasons: components.filter((c) => c.points > 0).map((c) => c.label),

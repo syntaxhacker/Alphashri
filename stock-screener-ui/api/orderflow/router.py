@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import get_current_user
 from api.orderflow.aggregate import DEFAULT_TICK
+from api.orderflow.auto_start import clear_manual_stop, mark_manual_stop
 from api.orderflow.recorder import (
     UNDERLYINGS,
     RecorderUnavailable,
@@ -74,11 +75,17 @@ def orderflow_start(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": "orderflow_start_failed", "message": str(exc)[:300]},
         ) from exc
+    # An explicit start is a user choice: clear today's manual-stop marker so
+    # the background auto task may restart the recorder after a manual Stop.
+    clear_manual_stop()
     return {"started": True, **started}
 
 
 @router.post("/stop", summary="Stop the order-flow recorder")
 def orderflow_stop(user=Depends(get_current_user)) -> dict[str, Any]:
+    # Manual stop wins for the rest of today: the auto-start task will not
+    # restart the recorder until the date changes (or an explicit start).
+    mark_manual_stop()
     return {"stopped": True, **get_recorder().stop()}
 
 
