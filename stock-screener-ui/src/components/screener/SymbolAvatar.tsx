@@ -86,6 +86,7 @@ export function SymbolAvatar(props: SymbolAvatarProps) {
           height={size()}
           loading="lazy"
           decoding="async"
+          fetchpriority="low"
           onError={() => setFailed(true)}
           style={{ width: `${size()}px`, height: `${size()}px`, "object-fit": "contain", display: "block" }}
         />
