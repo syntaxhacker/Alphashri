@@ -788,12 +788,23 @@ async def stale_while_revalidate(
                         return
 
         heartbeat = asyncio.create_task(_heartbeat())
+
+        def _run_compute():
+            # Release the lock from the worker thread, not the awaiting task.
+            # A request teardown (or a loop closing) cancels the task while the
+            # thread is still computing; releasing there would let a second
+            # sweep start against a still-running first one.
+            try:
+                result = compute_fn()
+                if result is not None:
+                    cache_set(key, result, ttl=stale_ttl)
+                    cache_set(fresh_key, "1", ttl=fresh_ttl)
+                return result
+            finally:
+                _release_lock(lock_key, lock_token)
+
         try:
-            result = await asyncio.to_thread(compute_fn)
-            if result is not None:
-                cache_set(key, result, ttl=stale_ttl)
-                cache_set(fresh_key, "1", ttl=fresh_ttl)
-            return result
+            return await asyncio.to_thread(_run_compute)
         finally:
             stop.set()
             heartbeat.cancel()
@@ -801,7 +812,6 @@ async def stale_while_revalidate(
                 await heartbeat
             except BaseException:
                 pass  # cancelled on purpose; its failure must not mask the compute's
-            _release_lock(lock_key, lock_token)
 
     async def _owned_compute(lock_token: str):
         # The compute is a separate task so a timed-out/cancelled awaiter cannot

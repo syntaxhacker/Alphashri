@@ -26,6 +26,12 @@ TODAY = "2026-12-04"
 NOW = datetime(2026, 12, 4, 12, 40, 0, tzinfo=config.IST)
 
 
+@pytest.fixture(autouse=True)
+def _pin_today(monkeypatch):
+    """Pin the module clock so the fixture dates stay deterministic after IST midnight."""
+    monkeypatch.setattr(autostart, "_today", lambda: TODAY)
+
+
 def _iso(seconds_ago: int) -> str:
     return (NOW - timedelta(seconds=seconds_ago)).isoformat(timespec="seconds")
 
