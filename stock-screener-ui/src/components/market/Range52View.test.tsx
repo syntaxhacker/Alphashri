@@ -403,7 +403,7 @@ describe("Range52View range lab", () => {
 
     const touch = screen.getByTestId("range52-touch-selector");
     expect(touch.className).toContain("overflow-x-auto");
-    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(5);
+    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(7);
 
     setScrollMetrics(touch, 300, 160, 100);
     expect(screen.getByTestId("range52-touch-scroll")).toHaveAttribute(
@@ -483,6 +483,35 @@ describe("Range52View range lab", () => {
   test("undated touches are noted", async () => {
     await renderWithTouch();
     expect(screen.getByTestId("range52-undated-note")).toHaveTextContent("1 undated");
+  });
+
+  test("untouched window filters to rows without a dated touch", async () => {
+    await renderWithTouch();
+    clickSegment("range52-touch-selector", "untouched");
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
+    expect(rowKeys()).toEqual(["NUL"]);
+  });
+
+  test("30d+ window filters to rows not touched in 30+ sessions", async () => {
+    await renderWithTouch();
+    clickSegment("range52-touch-selector", "30d+");
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
+    expect(rowKeys()).toEqual(["CCC"]);
+  });
+
+  test("30d+ window sorts nearest first by distance", async () => {
+    bulkMock.response = TOUCH_BULK;
+    const extra = row("DDD", { close: 118, high52w: 120, low52w: 80, pos52w: 90, to52wHighPct: -1.67 });
+    // make DDD a 30d+ high touch
+    (TOUCH_BULK.rows as any).DDD = { high: 120, low: 80, close: 118, days_ago: 35, low_days_ago: 10, high_touches: 1, low_touches: 1, high_last_touch: "2026-10-28", low_last_touch: "2026-11-20" };
+    await renderView([...ROWS, extra]);
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"));
+    clickSegment("range52-side-selector", "high");
+    clickSegment("range52-touch-selector", "30d+");
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
+    // BBB? no. CCC distance 0? actually CCC close 124 high 120 -> above high distance 3.33; DDD distance 1.67 -> nearest first
+    expect(rowKeys()).toEqual(["DDD", "CCC"]);
+    delete (TOUCH_BULK.rows as any).DDD;
   });
 
   test("map toggle switches to quadrant", async () => {
