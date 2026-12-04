@@ -486,7 +486,7 @@ describe("market.heatmap — one shared metric encoding", () => {
     expect(areas()).not.toBe(beforeAreas);
     // The one selection owns both encodings: the size note and the legend agree.
     expect(screen.getByTestId("market-map-size-note")).toHaveTextContent("RSI");
-    expect(tiles().find((d) => d.name === "BIG")!.value).toBe(90);
+    expect(tiles().find((d) => d.name === "BIG")!.value[0]).toBe(90);
   });
 
   it("(a) the default matches the page: Day Change drives both size and colour", async () => {
