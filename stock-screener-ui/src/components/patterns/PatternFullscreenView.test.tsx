@@ -208,9 +208,9 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
       /52W Low\s*₹80\.00/,
     );
-    expect(screen.getByTestId("patterns-chart-legend-item-PDH")).toHaveTextContent(
-      /PDH\s*₹118\.00/,
-    );
+    // PDH/PDL are filtered from the legend (they still exist as price lines on the chart)
+    expect(screen.queryByTestId("patterns-chart-legend-item-PDH")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-chart-legend-item-PDL")).not.toBeInTheDocument();
     expect(fetchLevelBook).toHaveBeenCalledWith(
       "IRCON",
       "1D",
@@ -670,20 +670,22 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
       />
     ));
 
-    // VWAP is disabled on 1D; the other six rows are drawable.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (6 active)",
+      "Indicators (8 active)",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
-    expect(chipRow).toHaveAttribute("data-active-count", "6");
-    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(5);
+    expect(chipRow).toHaveAttribute("data-active-count", "8");
+    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(7);
     expect(chipRow).toHaveTextContent("SMA20");
     expect(chipRow).toHaveTextContent("SMA50");
     expect(chipRow).toHaveTextContent("SMA200");
     expect(chipRow).toHaveTextContent("BB");
     expect(chipRow).toHaveTextContent("S/R");
+    expect(chipRow).toHaveTextContent("PDH");
+    expect(chipRow).toHaveTextContent("PDL");
     expect(chipRow).not.toHaveTextContent("Crosses");
     expect(chipRow.querySelector('[data-indicator="crosses"]')).toBeNull();
 
@@ -701,14 +703,14 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         srZones={zones}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("chart-active-indicators")).toHaveAttribute(
       "data-active-count",
-      "6",
+      "8",
     );
     expect(
       screen.getByTestId("chart-active-indicators").querySelectorAll("[data-indicator]"),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
   });
 });
 

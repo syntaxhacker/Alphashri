@@ -878,7 +878,7 @@ describe("PatternChartBody", () => {
 
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
     expect(screen.queryByTestId("chart-indicator-zones-count")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
   });
 
   test("indicator prefs persist across pattern navigation while the pattern legend hidden set resets", () => {    const illustrated: PatternHitDTO = {
@@ -1040,7 +1040,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
   });
 
-  test("default state shows one active-indicator chip: SMA20", () => {
+  test("default state shows active-indicator chips: SMA20, PDH, PDL", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1050,9 +1050,11 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(1);
+    expect(row).toHaveAttribute("data-active-count", "3");
+    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(3);
     expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
+    expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
+    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
     expect(row.querySelector('[data-indicator="sma50"]')).toBeNull();
   });
 
@@ -1078,17 +1080,20 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    // VWAP is disabled on 1D; the other six rows are drawable.
-    expect(row).toHaveAttribute("data-active-count", "6");
+    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
+    expect(row).toHaveAttribute("data-active-count", "8");
     const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
       chip.getAttribute("data-indicator"),
     );
-    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones"]);
+    // Non-Crosses chips: SMA20, SMA50, SMA200, BB, S/R, PDH, PDL = 7
+    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones", "pdh", "pdl"]);
     expect(row).toHaveTextContent("SMA20");
     expect(row).toHaveTextContent("SMA50");
     expect(row).toHaveTextContent("SMA200");
     expect(row).toHaveTextContent("BB");
     expect(row).toHaveTextContent("S/R");
+    expect(row).toHaveTextContent("PDH");
+    expect(row).toHaveTextContent("PDL");
     expect(row).not.toHaveTextContent("Crosses");
     expect(row).not.toHaveTextContent("VWAP");
   });
@@ -1119,20 +1124,22 @@ describe("PatternChartBody", () => {
         />
       ));
       const row = screen.getByTestId("chart-active-indicators");
-      expect(row).toHaveAttribute("data-active-count", "6");
+      // VWAP disabled on 1D; PDH/PDL default-enabled. Total 8 active (7 non-Crosses).
+      expect(row).toHaveAttribute("data-active-count", "8");
       const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
         chip.getAttribute("data-indicator"),
       );
+      // Compact shows SMA20, BB, S/R (3 prioritized by COMPACT_CHIP_ORDER) + overflow +4 (7 non-Crosses - 3)
       expect(ids).toEqual(["sma20", "bb", "srZones", "overflow"]);
       expect(row).toHaveTextContent("SMA20");
       expect(row).toHaveTextContent("BB");
       expect(row).toHaveTextContent("S/R");
-      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+2");
+      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+4");
       expect(row).not.toHaveTextContent("Crosses");
-      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
       expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
         "aria-label",
-        "Indicators (6 active)",
+        "Indicators (8 active)",
       );
 
       const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
@@ -1154,6 +1161,8 @@ describe("PatternChartBody", () => {
       "bb",
       "crosses",
       "srZones",
+      "pdh",
+      "pdl",
     ] as const) {
       setChartIndicator(id, false);
     }

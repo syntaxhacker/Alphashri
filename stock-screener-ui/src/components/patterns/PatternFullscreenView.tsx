@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { ActionIcon, Box, Button, CopyButton, Modal, Text, Tooltip } from "@/ui";
 import {
   IconArrowsMaximize,
@@ -88,6 +88,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       ? props.levelBook
       : (fallbackLevelBook() ?? null);
 
+  const [impliedMoveRefreshKey, setImpliedMoveRefreshKey] = createSignal(0);
+
   const title = () => {
     const symbol = props.hit?.symbol ?? props.symbol;
     // The fullscreen header identifies the instrument *and* frame so the
@@ -132,6 +134,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       livePrice={props.livePrice}
       liveChange={props.liveChange}
       market={props.market}
+      symbol={fallbackSymbol()}
+      impliedMoveRefreshKey={impliedMoveRefreshKey()}
     />
   );
 
@@ -181,7 +185,10 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           variant="subtle"
           aria-label="Refresh pattern data"
           loading={props.loading ?? false}
-          onClick={props.onRefresh}
+          onClick={() => {
+            props.onRefresh?.();
+            setImpliedMoveRefreshKey((k: number) => k + 1);
+          }}
           data-testid="patterns-dock-refresh"
           className="mt-[2px] shrink-0"
         >

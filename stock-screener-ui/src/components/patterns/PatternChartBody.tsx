@@ -32,6 +32,7 @@ import { chartIndicatorPrefs, setChartIndicator } from "@/state/chartIndicators"
 import { isMarketOpenNow } from "@/state/holidays";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
 import { PatternTradingViewChart } from "./PatternTradingViewChart";
+import { useImpliedMove, type ImpliedMove } from "@/hooks/useImpliedMove";
 import { SymbolTvLink } from "./SymbolTvLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -211,6 +212,10 @@ export interface PatternChartBodyProps {
   feedLabel?: string;
   /** Delay badge text from the chart payload (`delay_label`), e.g. "~1 min". */
   delayLabel?: string;
+  /** Symbol for implied move calculation (F&O only). */
+  symbol?: string;
+  /** Refresh key to force implied move re-fetch when live. */
+  impliedMoveRefreshKey?: number;
 }
 
 function SectionLabel(props: { children?: JSX.Element; action?: JSX.Element }) {
@@ -333,6 +338,8 @@ function FullscreenPanel(props: {
   market?: ChartMarket;
   timeZone: string;
   timeframe?: string | null;
+  impliedMoveReadout?: string | null;
+  oiLevelsReadout?: string | null;
 }) {
   // Enrichment is only as fresh as the frame it was captured on; the drawn
   // candles are the authority whenever the hit cannot be dated or is older.
@@ -458,6 +465,20 @@ function FullscreenPanel(props: {
           </Show>
         </Box>
       </Box>
+      <Show when={props.impliedMoveReadout}>
+        <Box data-testid="patterns-implied-move" className="px-3 py-1">
+          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+            {props.impliedMoveReadout}
+          </Text>
+        </Box>
+      </Show>
+      <Show when={props.oiLevelsReadout}>
+        <Box data-testid="patterns-oi-levels" className="px-3 py-1">
+          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+            {props.oiLevelsReadout}
+          </Text>
+        </Box>
+      </Show>
 
       <Show when={!props.docked && props.hits && props.onSelectHit}>
         <Box className="border-t border-fin-border px-3 py-2">
@@ -505,6 +526,7 @@ function FullscreenTV(props: {
   week52?: { high?: number | null; low?: number | null } | null;
   levelBook?: LevelBookPayload | null;
   marketOpen?: boolean;
+  impliedMove?: ImpliedMove | null;
 }) {
   // Built exactly once per (candles, hit, overlays, indicators) change; the
   // legend and the chart receive the same object so timezone/session parsing
@@ -523,11 +545,13 @@ function FullscreenTV(props: {
     }),
   );
   const levelEntries = createMemo(() =>
-    data().levels.map((level) => ({
-      name: level.title,
-      color: level.color,
-      value: formatChartPrice(level.price, props.market),
-    })),
+    data()
+      .levels.filter((level) => level.title !== "PDH" && level.title !== "PDL")
+      .map((level) => ({
+        name: level.title,
+        color: level.color,
+        value: formatChartPrice(level.price, props.market),
+      })),
   );
   // The S/R layer only appears in the legend while its indicator row is on;
   // entries stay mounted when an individual band is hidden from the legend so
@@ -765,6 +789,7 @@ function FullscreenTV(props: {
           hiddenNames={canvasHidden()}
           market={props.market}
           timeZone={props.timeZone}
+          impliedMove={props.impliedMove}
         />
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
@@ -813,6 +838,38 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // Without it the chart must own the full width instead of keeping an 80%
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
+
+  // Implied move (ATM straddle) for F&O symbols
+  const impliedMove = useImpliedMove(
+    () => props.symbol ?? props.hit?.symbol ?? "",
+    {
+      enabled: () => (props.market ?? "india") !== "usa" && !props.asOf,
+      refreshKey: () => props.impliedMoveRefreshKey ?? 0,
+    },
+  );
+
+  const impliedMoveReadout = () => {
+    const im = impliedMove.data();
+    if (!im) return null;
+    const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    const [, month, day] = im.expiry.split("-");
+    const monthName = MONTHS[Number(month) - 1] ?? month;
+    const expiryLabel = `${day} ${monthName}`;
+    const staleLabel = im.stale ? " · STALE" : "";
+    return `IM ±${im.pct.toFixed(1)}% · ±₹${im.pts.toFixed(1)} · ${expiryLabel}${staleLabel}`;
+  };
+
+  const oiLevelsReadout = () => {
+    const im = impliedMove.data();
+    if (!im) return null;
+    const { support, resistance, maxPain } = im.oiLevels;
+    const parts: string[] = [];
+    if (support != null) parts.push(`S ${support}`);
+    if (resistance != null) parts.push(`R ${resistance}`);
+    if (maxPain != null) parts.push(`MP ${maxPain}`);
+    if (parts.length === 0) return null;
+    return `OI · ${parts.join(" · ")}`;
+  };
 
   return (
     <Box
@@ -888,6 +945,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             srZones={props.srZones}
             levelBook={props.levelBook}
             marketOpen={props.marketOpen}
+            impliedMove={impliedMove.data()}
           />
         </Box>
 
@@ -912,6 +970,8 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                   market={props.market}
                   timeZone={timeZone()}
                   timeframe={props.timeframe}
+                  impliedMoveReadout={impliedMoveReadout()}
+                  oiLevelsReadout={oiLevelsReadout()}
                 />
               )}
             </Show>
