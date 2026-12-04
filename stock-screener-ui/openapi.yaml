@@ -6153,6 +6153,21 @@ paths:
       summary: Fyers Disconnect
       tags:
       - brokers
+  /api/brokers/fyers/refresh:
+    post:
+      description: Refresh the stored Fyers access token using the stored refresh token.
+      operationId: fyers_refresh_api_brokers_fyers_refresh_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Fyers Refresh
+      tags:
+      - brokers
   /api/brokers/status:
     get:
       description: Broker connection status. ``?broker=upstox`` (default) or ``fyers``.
@@ -11390,6 +11405,59 @@ paths:
       summary: Get Nifty Report
       tags:
       - reports-nifty
+  /api/reports/nifty/arming:
+    get:
+      description: 'Recorded historical arming events for a session (read-only).
+
+
+        Missing file or corrupt lines yield ``count: 0`` / the valid subset — this
+
+        endpoint never 500s and is not part of any live/stream path. Events are
+
+        written by ``scripts/backfill_nifty_arming.py`` only.'
+      operationId: get_nifty_arming_api_reports_nifty_arming_get
+      parameters:
+      - description: 'YYYY-MM-DD (default: today IST)'
+        in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'YYYY-MM-DD (default: today IST)'
+          title: Date
+      - description: Newest N events
+        in: query
+        name: limit
+        required: false
+        schema:
+          default: 200
+          description: Newest N events
+          maximum: 2000
+          minimum: 1
+          title: Limit
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Nifty Arming Api Reports Nifty Arming Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Get Nifty Arming
+      tags:
+      - reports-nifty
   /api/reports/nifty/blasts:
     get:
       description: 'One feed for every fast move: spot velocity, OI blast, volume blast.
@@ -11415,7 +11483,7 @@ paths:
         required: false
         schema:
           default: 5
-          maximum: 30
+          maximum: 1440
           minimum: 1
           title: Lookback Min
           type: integer

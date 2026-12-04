@@ -1,7 +1,7 @@
 {
   "feature": "chart-dock-sr",
   "route": "/screener?tab=market&view=movers (1600 dock) and /chart/POWERGRID (390)",
-  "head": "e8bba2f1",
+  "head": "8bb004b64c7233943ecb3d15b14b46226a5411ef",
   "viewports": [
     1600,
     390

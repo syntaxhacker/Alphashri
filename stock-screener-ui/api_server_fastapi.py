@@ -60,6 +60,7 @@ from api.news_routes import (
 )
 from api.news.news_poller import _init_news_modules
 from api.bots_api.bot_operations import bot_auto_recovery_task
+from api.orderflow.auto_start import orderflow_auto_start_task
 from trading import release_sync_watcher
 
 _news_available = False
@@ -549,6 +550,8 @@ async def lifespan(app: FastAPI):
     _options_recorder_task = None
     _tick_tape_task = None
     _event_radar_task = None
+    _orderflow_auto_task = None
+    _fyers_refresh_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -587,6 +590,13 @@ async def lifespan(app: FastAPI):
             else:
                 print("⚠️ Redis unavailable — caching disabled")
         _load_instruments()
+        try:
+            from api.fyers_refresh import ensure_fyers_access_token
+
+            ensure_fyers_access_token()
+            print("✅ Fyers access token ensured")
+        except Exception as e:
+            print(f"⚠️ Fyers token ensure failed: {e}")
         import traceback
         try:
             # Auto-create price_surge_events table (may not exist yet on fresh databases)
@@ -712,6 +722,24 @@ async def lifespan(app: FastAPI):
             # --- Event Radar ---
             from api.event_radar.poller import event_radar_poller
             _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
+
+            # --- Order flow auto-start (market hours) ---
+            _orderflow_auto_task = _spawn_task(
+                "Order flow auto-start",
+                orderflow_auto_start_task,
+                started="⏰ Order flow auto-start task started",
+                failed="⚠️ Order flow auto-start task failed: {e}",
+            )
+
+            # --- Fyers access-token refresh (every 5 min) ---
+            try:
+                from api.fyers_refresh import fyers_refresh_task
+
+                _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
+                print("🔄 Fyers refresh task started")
+            except Exception as e:
+                print(f"⚠️ Fyers refresh task failed: {e}")
+                _fyers_refresh_task = None
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -754,6 +782,18 @@ async def lifespan(app: FastAPI):
         _options_recorder_task,
         _tick_tape_task,
     )
+    if _orderflow_auto_task:
+        _orderflow_auto_task.cancel()
+        try:
+            await _orderflow_auto_task
+        except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
+            pass
+    if _fyers_refresh_task:
+        _fyers_refresh_task.cancel()
+        try:
+            await _fyers_refresh_task
+        except asyncio.CancelledError:  # pragma: no cover
+            pass
     if _touch_task:
         _touch_task.cancel()
     if _nifty_tape_task:
@@ -878,6 +918,11 @@ app = FastAPI(
     ],
     openapi_tags=OPENAPI_TAGS,
     lifespan=lifespan,
+    # FastAPI's native OTEL path calls OpenTelemetry's single-argument
+    # get_logger with three arguments when a logger provider is configured
+    # (the CI environment has one), 500ing every request. The app does not
+    # use FastAPI's native telemetry, so keep it off.
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 
 

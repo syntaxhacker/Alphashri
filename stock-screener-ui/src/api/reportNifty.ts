@@ -1265,6 +1265,90 @@ export async function fetchChain10sSummary(
   }
 }
 
+/** One recorded setup-arming event re-derived after a session ends. */
+export interface NiftyArmingEvent {
+  id: string;
+  date: string;
+  /** ISO timestamp in IST. */
+  t: string;
+  score: number;
+  max: number;
+  reasons: string[];
+  spot: number | null;
+  phase: string;
+}
+
+export interface NiftyArmingHistory {
+  date: string;
+  count: number;
+  /** Chronological (oldest first); the panel reverses for display. */
+  events: NiftyArmingEvent[];
+}
+
+/**
+ * `GET /api/reports/nifty/arming?date=&limit=` — the recorded arming log.
+ *
+ * Live arming stays a browser-side computation; only EOD/history reads the
+ * backend. Missing files legitimately answer `count: 0`, so a failure resolves
+ * an empty history (never throws) while still reporting the broken feed.
+ */
+export async function fetchNiftyArmingHistory(
+  date: string,
+  limit = 200,
+  signal?: AbortSignal,
+): Promise<NiftyArmingHistory> {
+  const empty: NiftyArmingHistory = { date, count: 0, events: [] };
+  try {
+    const qs = new URLSearchParams({ date, limit: String(limit) });
+    const response = signal
+      ? await fetchWithAuth(`${NIFTY_API_BASE}/arming?${qs}`, { signal })
+      : await fetchWithAuth(`${NIFTY_API_BASE}/arming?${qs}`);
+    if (!response.ok) {
+      if (!isMissingResource(response.status)) {
+        reportFetchFailure("nifty arming", null, response.status);
+      }
+      return empty;
+    }
+    const data = (await response.json().catch(() => null)) as
+      | { date?: unknown; count?: unknown; events?: unknown }
+      | null;
+    if (!data || !Array.isArray(data.events)) {
+      if (data) reportFetchFailure("nifty arming", "malformed payload");
+      return empty;
+    }
+    const events = data.events
+      .map((raw): NiftyArmingEvent | null => {
+        const row = (raw ?? {}) as Record<string, unknown>;
+        const t = typeof row.t === "string" ? row.t : "";
+        if (!t) return null;
+        return {
+          id: String(row.id ?? `${date}:${t}`),
+          date: String(row.date ?? date),
+          t,
+          score: safeNum(row.score),
+          max: safeNum(row.max, 11),
+          reasons: Array.isArray(row.reasons)
+            ? row.reasons.filter((r): r is string => typeof r === "string")
+            : [],
+          spot: nullNum(row.spot),
+          phase: String(row.phase ?? ""),
+        };
+      })
+      .filter((event): event is NiftyArmingEvent => event !== null);
+    return {
+      date: typeof data.date === "string" && data.date ? data.date : date,
+      count:
+        typeof data.count === "number" && Number.isFinite(data.count)
+          ? data.count
+          : events.length,
+      events,
+    };
+  } catch (error) {
+    if (!isAbortError(error)) reportFetchFailure("nifty arming", error);
+    return empty;
+  }
+}
+
 /** One fast move: spot velocity, OI blast or volume blast. */
 export interface NiftyBlast {
   kind: "spot" | "oi" | "volume";
@@ -1287,12 +1371,14 @@ export async function fetchNiftyBlasts(
   lookbackMin = 5,
   limit = 40,
   signal?: AbortSignal,
+  date?: string,
 ): Promise<NiftyBlast[]> {
   try {
     const qs = new URLSearchParams({
       lookback_min: String(lookbackMin),
       limit: String(limit),
     });
+    if (date) qs.set("date", date);
     const url = `${API_BASE}/api/reports/nifty/blasts?${qs}`;
     const response = signal
       ? await fetchWithAuth(url, { signal })
