@@ -315,8 +315,9 @@ export function PatternListView(props: PatternListViewProps) {
     <PatternScrollRegion
       testId="patterns-list-scroll-region"
       cueTestId="patterns-list-scroll-cue"
-      ariaLabel="Pattern list, scroll sideways for more columns"
+      ariaLabel="Pattern list, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
+      vertical
     >
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
@@ -325,7 +326,7 @@ export function PatternListView(props: PatternListViewProps) {
           dataTestId="patterns-list"
           dense
           fillContainer
-          stickyHeader={false}
+          stickyHeader
           // Sort keys match the server ordering (confidence desc / bars_ago asc /
           // range_pos desc / breakout_score desc).
           initialState={{ sorting: sortingFor(props.sort) }}
