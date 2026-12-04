@@ -66,9 +66,11 @@ import { alpha, PRIMARY } from "@/ui/palette";
 import { MarketFilterRail } from "./MarketFilterRail";
 import {
   MARKET_VIEW_OPTIONS,
+  VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   normalizeMarketView,
+  normalizeVis,
   type MarketViewMode,
   type VisMode,
 } from "./MarketMapView";
@@ -85,9 +87,10 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import { MarketBreadthStrip } from "./MarketBreadthStrip";
 import { useSymbolDock } from "../common/symbolDockContext";
-import { useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
+import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 
@@ -113,6 +116,23 @@ const SECTION_TABS: { value: string; label: string }[] = [
   { value: "sections", label: "Sections" },
 ];
 type ScreenerTab = MarketViewMode | "sections";
+
+// Only the two treemaps size their tiles. Every other Vis mode owns its own
+// scale (ranks, periods, coefficients), so a Size by control there is a lie.
+const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
+
+// The config store hydrates its defaults even when no row is saved, so a bare
+// default payload carries the legacy `change_pct` size metric. Only a payload
+// that actually differs from the defaults is a persisted user choice.
+function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
+  const key = (config: MarketConfigValue) =>
+    JSON.stringify(config.filters, (_k, v) => (v instanceof Set ? [...v] : v));
+  const baseline = defaultMarketConfig({ universe: value.universe, view: value.view });
+  // Compare effective size metric (sizeBy takes precedence over legacy colorBy)
+  const effectiveSizeBy = value.sizeBy ?? value.colorBy;
+  const baselineSizeBy = baseline.sizeBy ?? baseline.colorBy;
+  return effectiveSizeBy !== baselineSizeBy || key(value) !== key(baseline);
+}
 
 function MoversPanel(props: {
   universe: string;
@@ -589,6 +609,9 @@ export function MarketGrid(props: {
 export interface MarketScreenerPanelProps {
   initialView?: MarketViewMode;
   onViewChange?: (view: MarketViewMode) => void;
+  /** Vis tab selected by `?vis=`; unknown ids fall back to the registry default. */
+  initialVis?: VisMode;
+  onVisChange?: (vis: VisMode) => void;
   onOpenScan?: (panelId: string, symbols: string[]) => void;
   /** Symbols captured from a Dashboard "Open scan" — the table narrows to these names. */
   symbolAllowlist?: string[] | null;
@@ -612,10 +635,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // vocabularies stay unchanged, and leaving the tab restores the previous view.
   const [sectionsActive, setSectionsActive] = createSignal(false);
   const activeTab = (): ScreenerTab => (sectionsActive() ? "sections" : viewMode());
-  // The Vis tab renders through the registry. The selector writes this signal;
-  // it is intentionally local state — a viz choice is not a saved config, and
-  // must never echo back through save()/scheduleSave().
-  const [visMode, setVisMode] = createSignal<VisMode>(VIS_OPTIONS[0]!.value);
+  // The Vis tab renders through the registry. The shell owns `?vis=` (mirroring
+  // `?view=`): this signal is seeded from it and reports every change so a
+  // reload restores the same renderer. It is still never a saved config — the
+  // choice must not echo back through save()/scheduleSave().
+  const [visMode, setVisMode] = createSignal<VisMode>(normalizeVis(props.initialVis));
+  // Default to Day Change so the full-snapshot heatmap shows meaningful tile
+  // variation. Saved config overrides this below.
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
   // Value is a view, not a separate page: every Market filter lives in this
   // component's signals, so switching back restores the table as it was.
@@ -698,9 +724,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       setUniverse(value.universe);
       setFilters(restoredFilters);
       setViewMode(value.view);
-      // The saved field is still called `colorBy` on the wire; it now seeds the
-      // single sizing metric, not a colour choice.
-      setSizeBy(value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
+      // The saved field is now called `sizeBy` on the wire (with `colorBy` kept
+      // for backwards compatibility). A bare defaults payload is the store's
+      // no-saved-row fallback, not a user choice, so it must not undo the
+      // day-change default.
+      if (hasPersistedMarketConfig(value)) {
+        setSizeBy(value.sizeBy ?? value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
+      }
     });
   };
   const savedConfig = useMarketConfig({
@@ -773,6 +803,19 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       wireFormat,
     });
 
+  // Themes joins curated members that can sit outside the selected universe, so
+  // it alone reads the all-equity snapshot. Every other vis stays on the
+  // selected universe — no second scan for sector treemap, heatmap or tables.
+  const { rows: overallRows } = useMarketSnapshotSolid(() => "all_equity", {
+    enabled: () =>
+      VIS_DATA_SCOPE[visMode()] === "overall" &&
+      viewMode() !== "value" &&
+      !sectionsActive() &&
+      configReady(),
+    deferCacheUntilEnabled: true,
+    wireFormat,
+  });
+
   // Filters belong to one universe's snapshot; carrying them across a universe
   // switch silently hides every row of the new universe.
   createEffect(() => {
@@ -804,7 +847,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         filters: filters(),
         // `search` is session-local by design and never travels.
         view: viewMode(),
-        // Wire field name is unchanged; the value is the sizing metric.
+        // Write both `sizeBy` (new) and `colorBy` (legacy) for compatibility.
+        sizeBy: sizeBy(),
         colorBy: sizeBy(),
       }),
       (value) => savedConfig.save({ ...value }),
@@ -861,6 +905,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   // The rail's price/MCAP units and cap-tier labels follow the active universe.
   const currency = createMemo(() => marketUniverseDescriptor(universe()).currency);
+  // Keep the global sidebar status dot aligned with the selected market universe.
+  createEffect(() => setSidebarMarketUniverse(universe()));
 
   // Isolate the one filter that changes the column list. Reading `filters()`
   // directly in the columns memo rebuilt all 16 column defs on every bound
@@ -1045,7 +1091,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       return {
         label: "Closed",
         color: "default" as const,
-        hint: "Market closed · showing last snapshot",
+        hint: universe() === "us" ? "US market closed · showing last snapshot" : "Market closed · showing last snapshot",
       };
     }
     const mode = (updateMode() ?? "").toLowerCase();
@@ -1545,11 +1591,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     <ToolbarRow
                       gap={8}
                       wrap
-                      className={
-                        visToolbarCompact()
-                          ? "px-2 py-1 flex-shrink-0 border-b border-fin-border"
-                          : "px-2 h-9 flex-shrink-0 border-b border-fin-border"
-                      }
+                      // The band can wrap on narrow screens; h-auto/min-h-9 let
+                      // the row grow with its content instead of painting a
+                      // second line over the visualization below it.
+                      className="px-2 h-auto min-h-9 py-1 flex-shrink-0 border-b border-fin-border"
                       data-testid="market-vis-toolbar"
                     >
                       <Show when={!visToolbarCompact()}>
@@ -1557,28 +1602,60 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                           Visualization
                         </Text>
                       </Show>
-                      <SegmentedControl
-                        value={visMode()}
-                        onChange={(value) => setVisMode(value as VisMode)}
-                        data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                        size="xs"
-                        data-testid="market-vis-selector"
-                      />
-                      <Text size="xs" c="dimmed" className="whitespace-nowrap">
-                        Size by
-                      </Text>
-                      <Select
-                        size="xs"
-                        w={128}
-                        className="min-w-[128px]"
-                        value={sizeBy()}
-                        onChange={(value: string | null) => {
-                          if (isMarketSizeMetric(value)) setSizeBy(value);
-                        }}
-                        data={marketMetricOptions(currency())}
-                        aria-label="Size the map by"
-                        data-testid="market-map-metric"
-                      />
+                      {/* Ten modes cannot fit at 390px. The primitive's track is
+                          w-full against an inline-flex parent, so without the
+                          cap here it resolves to the sum of its min-w-max items
+                          (~780px) and the select steals the pointer. The child
+                          rule pins that wrapper to this cell's width, making
+                          the track a real scrollport with its scroll cue.
+                          At sm the base must be 0: an auto base resolves to the
+                          inline width:100% and flex-wrap sends the Size by band
+                          to a second line even though flex-1 could shrink. */}
+                      <Box
+                        data-testid="market-vis-selector-cell"
+                        className="min-w-0 flex-1 basis-full sm:basis-0 [&>div]:w-full [&>div]:max-w-full"
+                        style={{ width: "100%", "max-width": "100%" }}
+                      >
+                        <SegmentedControl
+                          value={visMode()}
+                          onChange={(value) => {
+                            const mode = normalizeVis(value);
+                            setVisMode(mode);
+                            props.onVisChange?.(mode);
+                          }}
+                          data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                          size="xs"
+                          scrollable
+                          scrollLabel="Scroll visualizations"
+                          scrollTestId="market-vis-scroll"
+                          data-testid="market-vis-selector"
+                        />
+                      </Box>
+                      {/* Only the treemaps size tiles by a numeric metric. The
+                          selector stays mounted; this one control does not.
+                          `basis-full sm:basis-auto` moves the whole band to its
+                          own line below sm instead of letting the 128px select
+                          overlap a selector option. Above sm the band keeps its
+                          auto width so it shares the selector's row. */}
+                      <Show when={SIZE_BY_VIS_MODES.has(visMode())}>
+                        <Box
+                          data-testid="market-vis-size-band"
+                          className="flex flex-shrink-0 items-center gap-2 basis-full sm:basis-auto sm:w-auto"
+                        >
+                          <Select
+                            size="xs"
+                            w={128}
+                            className="min-w-[128px]"
+                            value={sizeBy()}
+                            onChange={(value: string | null) => {
+                              if (isMarketSizeMetric(value)) setSizeBy(value);
+                            }}
+                            data={marketMetricOptions(currency())}
+                            aria-label="Size the map by"
+                            data-testid="market-map-metric"
+                          />
+                        </Box>
+                      </Show>
                     </ToolbarRow>
                     {/* Render the registry entry as a real component, not an inline
                         function call. `filteredRows()` is a tracked dependency of
@@ -1589,6 +1666,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     <Dynamic
                       component={VIS_RENDERERS[visMode()]}
                       rows={filteredRows()}
+                      overallRows={overallRows()}
                       onSymbolClick={selectAndOpen}
                       currency={currency()}
                       sizeBy={sizeBy()}

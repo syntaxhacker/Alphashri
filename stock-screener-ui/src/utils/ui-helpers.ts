@@ -358,8 +358,19 @@ export function formatDateHeader(date: string): string {
 // PnL color helpers (for table cells)
 // ============================================
 
-export function getPnLTextColor(value: number): "success" | "error" {
-  return value >= 0 ? "success" : "error";
+export type PnLTextTone = "success" | "error" | "neutral";
+
+/**
+ * The one-argument form keeps the historical non-negative bucket for callers
+ * outside the P&L text family; P&L text/badges opt into `neutralZero` so a flat
+ * zero never reads as a gain.
+ */
+export function getPnLTextColor(value: number): "success" | "error";
+export function getPnLTextColor(value: number, options: { neutralZero: true }): PnLTextTone;
+export function getPnLTextColor(value: number, options?: { neutralZero?: boolean }): PnLTextTone {
+  if (value > 0) return "success";
+  if (value < 0) return "error";
+  return options?.neutralZero ? "neutral" : "success";
 }
 
 export function getValueColor(value: number | null | undefined): "success" | "error" | undefined {

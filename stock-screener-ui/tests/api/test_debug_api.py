@@ -76,6 +76,25 @@ class TestDebugApi:
             assert "UPSTOX_API_KEY" not in str(data)
             assert "secret" not in str(data).lower()
 
+    def test_missing_api_key_still_returns_503(self, client_with_auth, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", None)
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+
+        r = client_with_auth.get("/api/debug/52w/RELIANCE")
+        assert r.status_code == 503
+        assert "UPSTOX_API_KEY" in r.json()["detail"]
+
+    def test_missing_analytics_token_returns_503(self, client_with_auth, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPSTOX_API_KEY", "test-key")
+        monkeypatch.setattr(config, "UPSTOX_API_SECRET", "test-secret")
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+
+        r = client_with_auth.get("/api/debug/52w/RELIANCE")
+        assert r.status_code == 503
+        assert "UPSTOX_ANALYTICS_TOKEN" in r.json()["detail"]
+
     def test_no_hardcoded_secrets_in_module(self):
         text = Path(ROOT / "api" / "debug_api.py").read_text()
         assert "sk-" not in text.lower()

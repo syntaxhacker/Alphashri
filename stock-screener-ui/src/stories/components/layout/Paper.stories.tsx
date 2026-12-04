@@ -172,21 +172,21 @@ export const EdgeStates: Story = {
   render: () =>
     solidStory(() => (
       <Page>
-        <Section title="Edge states" caption="Empty surface, long content with caller-owned scrolling, and an unknown component tag falling back to section.">
+        <Section title="Edge states" caption="Empty surface, content that grows with its children, and an unrecognised element type falling back to a section.">
           <Stack gap="md">
             <Demo label="No children: padding alone reserves a 48px surface.">
               <Paper style={{ height: "48px" }} radius="sm" className="border border-fin-border" />
             </Demo>
-            <Demo label="Long content: Paper does not clip; the caller adds overflow:auto and a max-height.">
-              <Paper p="sm" radius="sm" style={{ "max-height": "96px", overflow: "auto", border: `1px solid ${C.info}` }}>
+            <Demo label="Long content: the surface grows with its children; no row is clipped or hidden.">
+              <Paper p="sm" radius="sm" style={{ border: `1px solid ${C.info}` }}>
                 <Stack gap="xs">
                   {Array.from({ length: 10 }, (_, i) => <Text size="xs" fs={MONO}>{`paper row ${i + 1}`}</Text>)}
                 </Stack>
               </Paper>
             </Demo>
-            <Demo label="An unknown component name falls back to the default section tag.">
+            <Demo label="An unrecognised element type renders as a section.">
               <Paper component="unknown" p="sm" radius="sm" className="border border-fin-border">
-                <Text size="xs" fs={MONO}>component='unknown' → section</Text>
+                <Text size="xs" fs={MONO}>Rendered as a section when the element type is not recognised.</Text>
               </Paper>
             </Demo>
           </Stack>

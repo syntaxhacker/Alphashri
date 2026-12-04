@@ -122,6 +122,53 @@ describe("normalizeReport (snake_case backend -> camelCase panel)", () => {
     expect(rep.flow_window?.["5m"]?.net).toBe(-1_599_000);
   });
 
+  test("maps the withheld-attribution fields from snake_case and camelCase", () => {
+    const snake = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "no_flow",
+        build_side: "call",
+        spot_change: 12.5,
+      },
+    });
+    expect(snake.control?.flow_reason).toBe("no_flow");
+    expect(snake.control?.build_side).toBe("call");
+    expect(snake.control?.spot_change).toBe(12.5);
+
+    const camel = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_put_build",
+        flowReason: "price_conflict",
+        buildSide: "put",
+        spotChange: -8.4,
+      },
+    });
+    expect(camel.control?.flow_reason).toBe("price_conflict");
+    expect(camel.control?.build_side).toBe("put");
+    expect(camel.control?.spot_change).toBe(-8.4);
+  });
+
+  test("unknown reason/side and non-finite spot change become null, never invented", () => {
+    const rep = normalizeReport({
+      ...snakeReport,
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "bogus",
+        build_side: "sideways",
+        spot_change: "nope",
+      },
+    });
+    expect(rep.control?.flow_reason).toBeNull();
+    expect(rep.control?.build_side).toBeNull();
+    expect(rep.control?.spot_change).toBeNull();
+    expect(
+      normalizeReport({ ...snakeReport, control: { verdict: "call_writers" } }).control
+        ?.flow_reason,
+    ).toBeNull();
+  });
+
   test("gex absent stays undefined so old snapshots still render", () => {
     const rep = normalizeReport(snakeReport);
     expect(rep.gex).toBeUndefined();
@@ -1647,5 +1694,239 @@ describe("generic options history (per-symbol endpoints)", () => {
 
     const url = String(vi.mocked(fetchWithAuth).mock.calls[0][0]);
     expect(url).toContain("map=1");
+  });
+});
+
+describe("normalizeReport premium_edge (Black-76 fair value, null-safe)", () => {
+  const fullEdge = {
+    as_of: "  2026-11-30T12:00:00+05:30  ",
+    expiry: " 2026-11-26 ",
+    dte: 3,
+    forward: { value: 25880.5, basis_pts: 9.2, basis_pct: "0.04", strikes_used: 12 },
+    vol: {
+      atm_iv: 16.4,
+      hv30: 13.7,
+      iv_hv: 1.2,
+      expected_move_pts: 312.5,
+      expected_move_pct: 1.21,
+      source: "rv_cone_30",
+      degraded: false,
+    },
+    atm: {
+      strike: 25900,
+      ce_ltp: 105.4,
+      pe_ltp: 98.2,
+      ce_fair: 92.1,
+      pe_fair: 90.5,
+      ce_rich_pct: 14.4,
+      pe_rich_pct: 8.5,
+      straddle_mkt: 203.6,
+      straddle_fair: 182.6,
+      straddle_rich_pct: 11.5,
+    },
+    warnings: ["  thin chain  ", "", 7, "hv30 from rv_cone_30"],
+  };
+
+  test("parses a full block field-by-field without re-scaling percentages", () => {
+    const edge = normalizeReport({ ...snakeReport, premium_edge: fullEdge }).premium_edge;
+    expect(edge).not.toBeNull();
+    expect(edge!.as_of).toBe("2026-11-30T12:00:00+05:30");
+    expect(edge!.expiry).toBe("2026-11-26");
+    expect(edge!.dte).toBe(3);
+    expect(edge!.forward).toEqual({
+      value: 25880.5,
+      basis_pts: 9.2,
+      basis_pct: 0.04,
+      strikes_used: 12,
+    });
+    expect(edge!.vol).toEqual({
+      atm_iv: 16.4,
+      hv30: 13.7,
+      iv_hv: 1.2,
+      expected_move_pts: 312.5,
+      expected_move_pct: 1.21,
+      source: "rv_cone_30",
+      degraded: false,
+    });
+    expect(edge!.atm).toEqual({
+      strike: 25900,
+      ce_ltp: 105.4,
+      pe_ltp: 98.2,
+      ce_fair: 92.1,
+      pe_fair: 90.5,
+      ce_rich_pct: 14.4,
+      pe_rich_pct: 8.5,
+      straddle_mkt: 203.6,
+      straddle_fair: 182.6,
+      straddle_rich_pct: 11.5,
+    });
+    expect(edge!.warnings).toEqual(["thin chain", "hv30 from rv_cone_30"]);
+    // Percent units stay as the backend sent them (19.6, not 0.196 or 1960).
+    expect(edge!.vol.iv_hv).toBe(1.2);
+    expect(edge!.atm.straddle_rich_pct).toBe(11.5);
+  });
+
+  test("absent, null, empty and malformed blocks all degrade to null", () => {
+    expect(normalizeReport(snakeReport).premium_edge).toBeNull();
+    expect(normalizeReport({ ...snakeReport, premium_edge: null }).premium_edge).toBeNull();
+    expect(normalizeReport({ ...snakeReport, premium_edge: {} }).premium_edge).toBeNull();
+    expect(normalizeReport({ ...snakeReport, premium_edge: "junk" }).premium_edge).toBeNull();
+    expect(normalizeReport({ ...snakeReport, premium_edge: [] }).premium_edge).toBeNull();
+    expect(normalizeReport({ ...snakeReport, premium_edge: 42 }).premium_edge).toBeNull();
+  });
+
+  test("partial payload degrades field-by-field, never throws", () => {
+    const edge = normalizeReport({
+      ...snakeReport,
+      premium_edge: {
+        as_of: "  ",
+        expiry: 7,
+        dte: NaN,
+        forward: { value: "bad", basis_pts: Infinity, basis_pct: null, strikes_used: "oops" },
+        vol: { hv30: 14.2, iv_hv: "", source: "unknown", degraded: "yes" },
+        atm: { straddle_fair: 183, straddle_mkt: NaN, ce_rich_pct: null },
+        warnings: "nope",
+      },
+    }).premium_edge;
+    expect(edge).not.toBeNull();
+    expect(edge!.as_of).toBeNull();
+    expect(edge!.expiry).toBeNull();
+    expect(edge!.dte).toBeNull();
+    expect(edge!.forward).toEqual({
+      value: null,
+      basis_pts: null,
+      basis_pct: null,
+      strikes_used: 0,
+    });
+    expect(edge!.vol).toEqual({
+      atm_iv: null,
+      hv30: 14.2,
+      iv_hv: null,
+      expected_move_pts: null,
+      expected_move_pct: null,
+      source: null,
+      degraded: false,
+    });
+    expect(edge!.atm.straddle_fair).toBe(183);
+    expect(edge!.atm.straddle_mkt).toBeNull();
+    expect(edge!.warnings).toEqual([]);
+  });
+
+  test("missing nested sections still expose three all-null sections", () => {
+    const edge = normalizeReport({ ...snakeReport, premium_edge: { dte: 1 } }).premium_edge;
+    expect(edge!.forward).toEqual({
+      value: null,
+      basis_pts: null,
+      basis_pct: null,
+      strikes_used: 0,
+    });
+    expect(edge!.vol.hv30).toBeNull();
+    expect(edge!.vol.degraded).toBe(false);
+    expect(edge!.atm.straddle_fair).toBeNull();
+    expect(edge!.warnings).toEqual([]);
+  });
+
+  test("accepts camelCase aliases alongside snake_case", () => {
+    const edge = normalizeReport({
+      ...snakeReport,
+      premium_edge: {
+        asOf: "2026-11-30T12:00:00+05:30",
+        forward: { basisPts: 9.2, strikesUsed: 4 },
+        vol: { atmIv: 16.4, ivHv: 1.2 },
+        atm: { straddleMkt: 219, straddleRichPct: 20 },
+      },
+    }).premium_edge;
+    expect(edge!.as_of).toBe("2026-11-30T12:00:00+05:30");
+    expect(edge!.forward.basis_pts).toBe(9.2);
+    expect(edge!.forward.strikes_used).toBe(4);
+    expect(edge!.vol.atm_iv).toBe(16.4);
+    expect(edge!.vol.iv_hv).toBe(1.2);
+    expect(edge!.atm.straddle_mkt).toBe(219);
+    expect(edge!.atm.straddle_rich_pct).toBe(20);
+  });
+});
+
+describe("normalizeReport premium_edge close/conflict fields", () => {
+  const edgeOf = (premium_edge: Record<string, unknown>) => {
+    const edge = normalizeReport({ ...snakeReport, premium_edge }).premium_edge;
+    if (!edge) throw new Error("premium_edge did not normalize");
+    return edge;
+  };
+
+  test("parses the last-live close and conflict fields", () => {
+    const edge = edgeOf({
+      spot: 25971.55,
+      stale: true,
+      as_of_mode: "  stale_close  ",
+      trend_conflict: true,
+      conflict: "  spot_above_call_wall  ",
+      warnings: ["stale_close"],
+    });
+    expect(edge!.spot).toBe(25971.55);
+    expect(edge!.stale).toBe(true);
+    expect(edge!.as_of_mode).toBe("stale_close");
+    expect(edge!.trend_conflict).toBe(true);
+    expect(edge!.conflict).toBe("spot_above_call_wall");
+    expect(edge!.warnings).toEqual(["stale_close"]);
+  });
+
+  test("accepts camelCase aliases alongside snake_case", () => {
+    const edge = edgeOf({
+      asOfMode: "stale_close",
+      trendConflict: true,
+      conflict: "spot_below_put_wall",
+    });
+    expect(edge!.as_of_mode).toBe("stale_close");
+    expect(edge!.trend_conflict).toBe(true);
+    expect(edge!.conflict).toBe("spot_below_put_wall");
+  });
+
+  test("missing fields default spot/as_of_mode/conflict to null and flags to false", () => {
+    const edge = edgeOf({ dte: 1 });
+    expect(edge!.spot).toBeNull();
+    expect(edge!.stale).toBe(false);
+    expect(edge!.as_of_mode).toBeNull();
+    expect(edge!.trend_conflict).toBe(false);
+    expect(edge!.conflict).toBeNull();
+    expect(edge!.warnings).toEqual([]);
+  });
+
+  test("booleans are strict: only literal true counts", () => {
+    const edge = edgeOf({
+      stale: "true",
+      trend_conflict: 1,
+    });
+    expect(edge!.stale).toBe(false);
+    expect(edge!.trend_conflict).toBe(false);
+    const falsy = edgeOf({ stale: false, trend_conflict: false });
+    expect(falsy.stale).toBe(false);
+    expect(falsy.trend_conflict).toBe(false);
+  });
+
+  test("strings are trimmed; empty/whitespace/non-strings become null", () => {
+    const edge = edgeOf({
+      as_of_mode: "   ",
+      conflict: 7,
+    });
+    expect(edge!.as_of_mode).toBeNull();
+    expect(edge!.conflict).toBeNull();
+    const blank = edgeOf({ as_of_mode: "  ", conflict: "   " });
+    expect(blank.as_of_mode).toBeNull();
+    expect(blank.conflict).toBeNull();
+  });
+
+  test("spot is finite-or-null and never throws on junk", () => {
+    expect(edgeOf({ spot: "25971.55" }).spot).toBe(25971.55);
+    expect(edgeOf({ spot: NaN }).spot).toBeNull();
+    expect(edgeOf({ spot: Infinity }).spot).toBeNull();
+    expect(edgeOf({ spot: "not-a-number" }).spot).toBeNull();
+    expect(edgeOf({ spot: null }).spot).toBeNull();
+  });
+
+  test("warnings drop non-strings and blanks, keeping trimmed values", () => {
+    const edge = edgeOf({
+      warnings: ["  stale_close  ", "", "   ", 5, null, "trend_conflict"],
+    });
+    expect(edge!.warnings).toEqual(["stale_close", "trend_conflict"]);
   });
 });

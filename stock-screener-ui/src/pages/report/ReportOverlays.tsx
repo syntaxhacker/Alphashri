@@ -187,11 +187,7 @@ export function ReportOverlays() {
                   tape={store.data.tape()}
                   spotPoints={store.data.oiPoints()}
                   flipAt={store.data.flipAt()}
-                  maxWalls={
-                    store.walls.data()
-                      ? { calls: store.walls.data()!.calls, puts: store.walls.data()!.puts }
-                      : null
-                  }
+                  wallsSource={store.walls.data()}
                   mode={store.selection.mode()}
                   view={ui.view()}
                   symbol={store.selection.symbol()}
@@ -347,6 +343,7 @@ export function ReportOverlays() {
                 strikes={current().strikes}
                 spot={current().spot}
                 ivSurface={current().iv_surface}
+                premiumEdge={current().premium_edge}
               />
             )}
           </Show>

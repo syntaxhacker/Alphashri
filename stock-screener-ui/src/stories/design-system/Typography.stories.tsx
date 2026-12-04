@@ -25,72 +25,41 @@ export default meta;
 
 type Story = StoryObj;
 
-/** One composite specimen: hierarchy, tone, mono figures and inline utilities in a quote card. */
+/** One composite specimen: hierarchy, tone, mono figures and inline utilities inside the hero border. */
 const Specimen = () => (
-  <div
-    style={{
-      background: palette.BG,
-      padding: "16px",
-      "border-radius": "6px",
-      border: `1px solid ${palette.BORDER}`,
-    }}
-  >
-    <Flex gap="md" align="stretch" wrap="wrap">
-      <Box
-        style={{
-          flex: "1 1 360px",
-          "min-width": "0",
-          background: palette.SURFACE,
-          border: `1px solid ${palette.BORDER}`,
-          "border-radius": "6px",
-          padding: "16px",
-        }}
-      >
-        <Stack gap="sm">
-          <Flex gap="sm" align="center" justify="space-between" wrap="wrap">
-            <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">NIFTY 50 · spot</Text>
-            <Text size="xs" c="dimmed" className="font-mono">15m · IST</Text>
-          </Flex>
-          <Title order={2} size="xl" className="font-mono">24,318.40</Title>
-          <Flex gap="sm" align="baseline" wrap="wrap">
-            <Text size="sm" fw={600} c="success" className="font-mono">+186.25 (0.77%)</Text>
-            <Text size="xs" c="dimmed">vs previous close</Text>
-          </Flex>
-          <Divider />
-          <Text size="sm" c="dimmed">
-            Open interest builds at the call wall while spot holds above the put wall; the short read stays constructive into expiry.
-          </Text>
-          <Flex gap="sm" align="center" wrap="wrap">
-            <Code color="primary">NIFTY 24,500 CE</Code>
-            <Anchor href={docsHref("design-system-components-typography-anchor--docs")} target="_top" size="sm" underline="hover">
-              Anchor docs
-            </Anchor>
-          </Flex>
-        </Stack>
-      </Box>
-      <Box
-        style={{
-          flex: "0 1 240px",
-          "min-width": "0",
-          background: palette.SURFACE,
-          border: `1px solid ${palette.BORDER}`,
-          "border-radius": "6px",
-          padding: "16px",
-        }}
-      >
-        <Stack gap="sm">
-          <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Hierarchy</Text>
-          <Title order={3} size="md">Section title</Title>
-          <Text className={TYPE_CLASS.body}>Body copy at 13px with measured leading.</Text>
-          <Text size="xs" c="dimmed">Secondary label at 12px.</Text>
-          <List size="sm" withPadding>
-            <ListItem>Numbers use tabular mono figures.</ListItem>
-            <ListItem>Tones carry meaning, not hue invention.</ListItem>
-          </List>
-        </Stack>
-      </Box>
-    </Flex>
-  </div>
+  <Stack gap="md">
+    <Stack gap="sm" style={{ "max-width": "720px" }}>
+      <Flex gap="sm" align="center" justify="space-between" wrap="wrap">
+        <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">NIFTY 50 · spot</Text>
+        <Text size="xs" c="dimmed" className="font-mono">15m · IST</Text>
+      </Flex>
+      <Title order={2} size="xl" className="font-mono">24,318.40</Title>
+      <Flex gap="sm" align="baseline" wrap="wrap">
+        <Text size="sm" fw={600} c="success" className="font-mono">+186.25 (0.77%)</Text>
+        <Text size="xs" c="dimmed">vs previous close</Text>
+      </Flex>
+      <Text size="sm" c="dimmed">
+        Open interest builds at the call wall while spot holds above the put wall; the short read stays constructive into expiry.
+      </Text>
+      <Flex gap="sm" align="center" wrap="wrap">
+        <Code color="primary">NIFTY 24,500 CE</Code>
+        <Anchor href={docsHref("design-system-components-typography-anchor--docs")} target="_top" size="sm" underline="hover">
+          Anchor docs
+        </Anchor>
+      </Flex>
+    </Stack>
+    <Divider />
+    <Stack gap="sm">
+      <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Hierarchy</Text>
+      <Title order={3} size="md">Section title</Title>
+      <Text className={TYPE_CLASS.body}>Body copy at 13px with measured leading.</Text>
+      <Text size="xs" c="dimmed">Secondary label at 12px.</Text>
+      <List size="sm" withPadding>
+        <ListItem>Numbers use tabular mono figures.</ListItem>
+        <ListItem>Tones carry meaning, not hue invention.</ListItem>
+      </List>
+    </Stack>
+  </Stack>
 );
 
 const PROPS = [

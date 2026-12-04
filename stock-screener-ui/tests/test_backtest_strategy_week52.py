@@ -1189,19 +1189,18 @@ class TestShared52WBoilerplate:
             }
             assert not loaded & stale_locals, f"{func.__name__} still reads removed stats locals"
 
-    def test_get_broker_access_token_uses_shared_broker_token(self, monkeypatch):
+    def test_get_broker_access_token_uses_upstox_token_resolver(self, monkeypatch):
+        from api import upstox_token
         from backtest.strategies import base_52w
-        from db import models
 
-        seen = []
+        dummy_token = 'dummy-analytics-token'
+        monkeypatch.setenv('UPSTOX_ANALYTICS_TOKEN', dummy_token)
+        # Wrap the real resolver so the env-var read stays under test while its use is observable.
+        token_resolver = MagicMock(wraps=upstox_token.get_upstox_token)
+        monkeypatch.setattr(upstox_token, 'get_upstox_token', token_resolver)
 
-        def fake_token(broker):
-            seen.append(broker)
-            return {'access_token': 'token-from-db'}
-
-        monkeypatch.setattr(models, 'get_shared_broker_token', fake_token)
-        assert base_52w.get_broker_access_token() == 'token-from-db'
-        assert seen == ['upstox']
+        assert base_52w.get_broker_access_token() == dummy_token
+        token_resolver.assert_called_once_with()
 
 
 if __name__ == "__main__":

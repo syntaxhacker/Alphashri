@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { screen } from "@solidjs/testing-library";
+import { fireEvent, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { BrokerConnectionCard, formatExpiresIn, getStatusBadge } from "./BrokerConnectionCard";
 import type { BrokerStatus } from "../../api/brokers";
@@ -11,6 +11,20 @@ beforeEach(() => setupBrowserMocks());
 afterEach(() => {
   vi.clearAllMocks();
 });
+
+const configuredToken: BrokerStatus = {
+  connected: true,
+  broker: "upstox",
+  expires_in_hours: null,
+  expires_at: null,
+};
+
+const missingToken: BrokerStatus = {
+  connected: false,
+  broker: "upstox",
+  expires_in_hours: null,
+  expires_at: null,
+};
 
 describe("BrokerConnectionCard helpers", () => {
   describe("formatExpiresIn", () => {
@@ -38,96 +52,177 @@ describe("BrokerConnectionCard helpers", () => {
     });
 
     test("returns Disconnected badge when not connected", () => {
-      renderWithProviders(() =>
-        getStatusBadge({ connected: false, broker: "upstox", expires_in_hours: null, expires_at: null }),
-      );
+      renderWithProviders(() => getStatusBadge(missingToken));
       expect(screen.getByText("Disconnected")).toBeInTheDocument();
     });
 
     test("returns Connected badge when connected and not expired", () => {
-      renderWithProviders(() =>
-        getStatusBadge({ connected: true, broker: "upstox", expires_in_hours: 24, expires_at: new Date().toISOString() }),
-      );
+      renderWithProviders(() => getStatusBadge(configuredToken));
       expect(screen.getByText("Connected")).toBeInTheDocument();
     });
 
     test("returns Expired badge when connected but expires_in_hours is negative", () => {
       renderWithProviders(() =>
-        getStatusBadge({ connected: true, broker: "upstox", expires_in_hours: -1, expires_at: new Date().toISOString() }),
+        getStatusBadge({
+          connected: true,
+          broker: "fyers",
+          expires_in_hours: -1,
+          expires_at: new Date().toISOString(),
+        }),
       );
       expect(screen.getByText("Expired")).toBeInTheDocument();
     });
   });
 });
 
-describe("BrokerConnectionCard component", () => {
+describe("BrokerConnectionCard — Upstox analytics token (informational)", () => {
   const baseProps = {
     status: null as BrokerStatus | null,
     loading: false,
-    onConnect: vi.fn(),
-    onDisconnect: vi.fn(),
-    onRefresh: vi.fn(),
   };
 
-  test("renders card with Upstox Connection title", () => {
+  test("renders card with Upstox Analytics Token title", () => {
     renderWithProviders(() => <BrokerConnectionCard {...baseProps} />);
-    expect(screen.getByText("Upstox Connection")).toBeInTheDocument();
+    expect(screen.getByText("Upstox Analytics Token")).toBeInTheDocument();
   });
 
-  test("shows connect button when disconnected", () => {
+  test("shows configured state and copy when the token is present", () => {
+    renderWithProviders(() => <BrokerConnectionCard {...baseProps} status={configuredToken} />);
+    expect(screen.getByTestId("upstox-token-status-badge")).toHaveTextContent("Configured");
+    expect(screen.getByText("Upstox analytics token configured.")).toBeInTheDocument();
+  });
+
+  test("shows plain-language guidance when the token is missing", () => {
+    renderWithProviders(() => <BrokerConnectionCard {...baseProps} status={missingToken} />);
+    expect(screen.getByTestId("upstox-token-status-badge")).toHaveTextContent("Not configured");
+    expect(
+      screen.getByText(
+        "Upstox analytics token not configured — set it in the environment to load live data.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("shows a checking state while status is pending", () => {
+    renderWithProviders(() => <BrokerConnectionCard {...baseProps} loading={true} />);
+    expect(screen.getByTestId("upstox-token-status-badge")).toHaveTextContent("Checking");
+    expect(screen.getByText("Checking the analytics token status.")).toBeInTheDocument();
+  });
+
+  test("has no connect, disconnect or refresh controls", () => {
+    renderWithProviders(() => <BrokerConnectionCard {...baseProps} status={configuredToken} />);
+    expect(screen.queryByTestId("connect-upstox-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("disconnect-upstox-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("refresh-broker-status-btn")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  test("does not call any callback when a legacy one is passed", () => {
+    const onConnect = vi.fn();
+    const onDisconnect = vi.fn();
+    const onRefresh = vi.fn();
     renderWithProviders(() => (
       <BrokerConnectionCard
         {...baseProps}
-        status={{ connected: false, broker: "upstox", expires_in_hours: null, expires_at: null }}
+        status={missingToken}
+        onConnect={onConnect}
+        onDisconnect={onDisconnect}
+        onRefresh={onRefresh}
       />
     ));
-    expect(screen.getByTestId("connect-upstox-btn")).toBeInTheDocument();
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(onDisconnect).not.toHaveBeenCalled();
+    expect(onRefresh).not.toHaveBeenCalled();
   });
+});
 
-  test("shows disconnect button when connected", () => {
+describe("BrokerConnectionCard — Fyers broker controls", () => {
+  const fyersStatus: BrokerStatus = {
+    connected: true,
+    broker: "fyers",
+    expires_in_hours: 12.5,
+    expires_at: new Date().toISOString(),
+  };
+
+  test("renders Fyers title and connected badge", () => {
     renderWithProviders(() => (
       <BrokerConnectionCard
-        {...baseProps}
-        status={{ connected: true, broker: "upstox", expires_in_hours: 24, expires_at: new Date().toISOString() }}
+        broker="fyers"
+        title="Fyers Connection"
+        hint="Connect your Fyers account"
+        status={fyersStatus}
+        loading={false}
       />
     ));
-    expect(screen.getByTestId("disconnect-upstox-btn")).toBeInTheDocument();
+    expect(screen.getByText("Fyers Connection")).toBeInTheDocument();
+    expect(screen.getByTestId("fyers-status-badge")).toHaveTextContent("Connected");
+  });
+
+  test("keeps connect, disconnect and refresh interactions", () => {
+    const onConnect = vi.fn();
+    const onDisconnect = vi.fn();
+    const onRefresh = vi.fn();
+    const props = {
+      broker: "fyers",
+      title: "Fyers Connection",
+      hint: "Connect your Fyers account",
+      loading: false,
+      onConnect,
+      onDisconnect,
+      onRefresh,
+    };
+
+    const disconnected = renderWithProviders(() => (
+      <BrokerConnectionCard {...props} status={{ ...fyersStatus, connected: false }} />
+    ));
+    fireEvent.click(screen.getByTestId("connect-fyers-btn"));
+    fireEvent.click(screen.getByTestId("refresh-fyers-status-btn"));
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    disconnected.unmount();
+
+    renderWithProviders(() => <BrokerConnectionCard {...props} status={fyersStatus} />);
+    fireEvent.click(screen.getByTestId("disconnect-fyers-btn"));
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
   });
 
   test("shows expires text when connected with expires_in_hours", () => {
     renderWithProviders(() => (
       <BrokerConnectionCard
-        {...baseProps}
-        status={{ connected: true, broker: "upstox", expires_in_hours: 12.5, expires_at: new Date().toISOString() }}
+        broker="fyers"
+        title="Fyers Connection"
+        status={fyersStatus}
+        loading={false}
       />
     ));
-    expect(screen.getByTestId("broker-expires-text")).toBeInTheDocument();
+    expect(screen.getByTestId("fyers-expires-text")).toBeInTheDocument();
     expect(screen.getByText("Expires in 12h 30m")).toBeInTheDocument();
   });
 
-  test("shows refresh button", () => {
-    renderWithProviders(() => <BrokerConnectionCard {...baseProps} />);
-    expect(screen.getByTestId("refresh-broker-status-btn")).toBeInTheDocument();
-  });
-
-  test("renders helper text when disconnected", () => {
+  test("shows hint text when Fyers is disconnected", () => {
     renderWithProviders(() => (
       <BrokerConnectionCard
-        {...baseProps}
-        status={{ connected: false, broker: "upstox", expires_in_hours: null, expires_at: null }}
+        broker="fyers"
+        title="Fyers Connection"
+        hint="Connect your Fyers account to enable Fyers order flow (5-level depth)"
+        status={{ ...fyersStatus, connected: false }}
+        loading={false}
       />
     ));
-    expect(screen.getByText("Connect your Upstox account to enable live trading")).toBeInTheDocument();
+    expect(
+      screen.getByText("Connect your Fyers account to enable Fyers order flow (5-level depth)"),
+    ).toBeInTheDocument();
   });
 
-  test("shows data-loading attribute on buttons when loading", () => {
+  test("shows data-loading attribute on Fyers buttons when loading", () => {
     renderWithProviders(() => (
       <BrokerConnectionCard
-        {...baseProps}
+        broker="fyers"
+        title="Fyers Connection"
+        status={fyersStatus}
         loading={true}
-        status={{ connected: true, broker: "upstox", expires_in_hours: 24, expires_at: new Date().toISOString() }}
       />
     ));
-    expect(screen.getByTestId("disconnect-upstox-btn")).toHaveAttribute("data-loading");
+    expect(screen.getByTestId("disconnect-fyers-btn")).toHaveAttribute("data-loading");
+    expect(screen.getByTestId("refresh-fyers-status-btn")).toHaveAttribute("data-loading");
   });
 });

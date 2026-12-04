@@ -26,9 +26,7 @@ const meta: Meta<SymbolLinkArgs> = {
           "The shared symbol affordance from src/components/common/SymbolLink.tsx. The symbol " +
           "text can be a TradingView link or an in-app button (`inAppText`); the trailing chart " +
           "and options buttons call the app-wide symbol dock. Outside the provider the dock is " +
-          "inert, so this component renders safely in Storybook without a Router. " +
-          "`ClickableSymbol` is intentionally not staged here: it calls `useNavigate()` and " +
-          "requires a Router ancestor.",
+          "inert, so this component renders safely in Storybook without a Router.",
       },
     },
   },
@@ -52,10 +50,18 @@ const meta: Meta<SymbolLinkArgs> = {
 export default meta;
 type Story = StoryObj<SymbolLinkArgs>;
 
-/** A row strip mirrors the way symbol links sit in a screener table. */
-const LinkRow = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "8px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
+/**
+ * A row strip mirrors the way symbol links sit in a screener table. The link is
+ * sized to its own content so its trailing icons stay beside the symbol instead
+ * of drifting to the far edge of the specimen.
+ */
+const LinkRow = (props: { caption: string; children: import("solid-js").JSX.Element }) => (
+  <Box
+    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+    style={{ padding: "8px 12px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}
+  >
+    <Box className="w-fit max-w-full">{props.children}</Box>
+    <Text size="xs" c="secondary">{props.caption}</Text>
   </Box>
 );
 
@@ -69,18 +75,21 @@ export const Playground: Story = {
           meta={`${args.symbol} · size ${args.size}`}
           testId="story-symbol-playground-frame"
         >
-          <LinkRow>
-            <SymbolLink
-              symbol={args.symbol}
-              inAppText={args.inAppText}
-              showCopy={args.showCopy}
-              showChart={args.showChart}
-              showOptions={args.showOptions}
-              size={args.size}
-              ariaLabel={`Open ${args.symbol} details`}
-              testId="story-symbol-playground"
-            />
-          </LinkRow>
+          <Stack gap="xs">
+            <Text size="xs" c="secondary">Static specimen · link targets only; no in-app symbol dock is wired in this story.</Text>
+            <LinkRow caption={args.inAppText ? "Text opens in app · glyphs are static" : "Text opens TradingView · glyphs are static"}>
+              <SymbolLink
+                symbol={args.symbol}
+                inAppText={args.inAppText}
+                showCopy={args.showCopy}
+                showChart={args.showChart}
+                showOptions={args.showOptions}
+                size={args.size}
+                ariaLabel={`Open ${args.symbol} details`}
+                testId="story-symbol-playground"
+              />
+            </LinkRow>
+          </Stack>
         </DemoPanel>
       </DemoStack>
     )),
@@ -97,14 +106,20 @@ export const ActionVariations: Story = {
           <DemoPanel
             title="Symbol link · action variations"
             detail={`${FIXTURE_LABEL} · local symbol actions`}
-            metaNode={<Text size="xs" c="secondary" aria-live="polite">{last() === "none" ? "No symbol action yet" : `${last()} · handled locally`}</Text>}
             testId="story-symbol-actions-frame"
           >
             <Specimen label="Local handlers" detail="Actions stay local; the app-wide dock is inert in Storybook.">
               <Stack gap="xs">
-                <LinkRow><SymbolLink symbol="NIFTY" onOpen={act("chart")} testId="story-symbol-chart" /></LinkRow>
-                <LinkRow><SymbolLink symbol="RELIANCE" onOpen={act("chart")} showCopy testId="story-symbol-copy" /></LinkRow>
-                <LinkRow>
+                <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "4px" }}>
+                  {last() === "none" ? "No symbol action yet · click a glyph or symbol to record one" : `Last action: ${last()} · handled locally`}
+                </Text>
+                <LinkRow caption="Chart glyph → local chart handler">
+                  <SymbolLink symbol="NIFTY" onOpen={act("chart")} testId="story-symbol-chart" />
+                </LinkRow>
+                <LinkRow caption="Copy glyph + chart → local clipboard and chart handlers">
+                  <SymbolLink symbol="RELIANCE" onOpen={act("chart")} showCopy testId="story-symbol-copy" />
+                </LinkRow>
+                <LinkRow caption="TCS text and chart → local in-app handlers">
                   <SymbolLink
                     symbol="TCS"
                     inAppText
@@ -114,7 +129,7 @@ export const ActionVariations: Story = {
                     testId="story-symbol-inapp"
                   />
                 </LinkRow>
-                <LinkRow>
+                <LinkRow caption="Plain text (TV off) → local text handler; company name below">
                   <SymbolLink
                     symbol="AAPL"
                     market="NASDAQ"
@@ -141,14 +156,22 @@ export const TvVariations: Story = {
         <DemoPanel
           title="Symbol link · TradingView variants"
           detail={`${FIXTURE_LABEL} · external link variants (hrefs only, no fetch)`}
-          meta="4 href-only variants"
           testId="story-symbol-tv-frame"
         >
           <Stack gap="xs">
-            <LinkRow><SymbolLink symbol="NIFTY" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv" /></LinkRow>
-            <LinkRow><SymbolLink symbol="AAPL" market="NASDAQ" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv-us" /></LinkRow>
-            <LinkRow><SymbolLink symbol="BRK.B" tvSymbol="NYSE:BRK.B" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv-override" /></LinkRow>
-            <LinkRow><SymbolLink symbol="NIFTY" tvLink={false} showChart={false} showOptions={false} testId="story-symbol-plain" /></LinkRow>
+            <Text size="xs" c="secondary">Static specimen · four href-only text links; no fetch and no in-app handler.</Text>
+            <LinkRow caption="NSE:NIFTY · icon opens the same TradingView chart">
+              <SymbolLink symbol="NIFTY" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv" />
+            </LinkRow>
+            <LinkRow caption="NASDAQ:AAPL · US market tag in the external URL">
+              <SymbolLink symbol="AAPL" market="NASDAQ" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv-us" />
+            </LinkRow>
+            <LinkRow caption="BRK.B · explicit NYSE symbol override">
+              <SymbolLink symbol="BRK.B" tvSymbol="NYSE:BRK.B" tvLink tvIcon showChart={false} showOptions={false} testId="story-symbol-tv-override" />
+            </LinkRow>
+            <LinkRow caption="NIFTY · plain text, no external link or icons">
+              <SymbolLink symbol="NIFTY" tvLink={false} showChart={false} showOptions={false} testId="story-symbol-plain" />
+            </LinkRow>
           </Stack>
         </DemoPanel>
       </DemoStack>

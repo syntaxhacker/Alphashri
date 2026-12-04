@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
-import { MemoryRouter, Route } from "@solidjs/router";
+import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { SettingsPage } from "./SettingsPage";
 import { UIProvider } from "@/ui";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
@@ -14,27 +14,20 @@ import { loadHolidays, resetHolidays } from "../../state/holidays";
 // helper stays holiday-only so the after-hours regressions fail on the old code.
 const clock = vi.hoisted(() => ({ now: new Date("2026-11-16T05:30:00Z") })); // Mon 11:00 IST
 
-// Mock modules using vi.hoisted
 const {
   mockGetBrokerStatus,
-  mockConnectUpstox,
   mockConnectFyers,
-  mockDisconnectUpstox,
   mockDisconnectFyers,
   mockAddNotification,
 } = vi.hoisted(() => ({
   mockGetBrokerStatus: vi.fn(),
-  mockConnectUpstox: vi.fn(),
   mockConnectFyers: vi.fn(),
-  mockDisconnectUpstox: vi.fn(),
   mockDisconnectFyers: vi.fn(),
   mockAddNotification: vi.fn(),
 }));
 
 vi.mock("../../api/brokers", () => ({
-  getBrokerStatus: () => mockGetBrokerStatus(),
-  connectUpstox: () => mockConnectUpstox(),
-  disconnectUpstox: () => mockDisconnectUpstox(),
+  getBrokerStatus: (broker: string) => mockGetBrokerStatus(broker),
   connectFyers: () => mockConnectFyers(),
   disconnectFyers: () => mockDisconnectFyers(),
 }));
@@ -61,19 +54,27 @@ vi.mock("../../state/holidays", async (importOriginal) => {
 
 // Stub BrokerConnectionCard so these page-level tests exercise SettingsPage's
 // broker wiring without pulling in the card's own broker API/polling stream.
-// Same testids/buttons as the real card.
+// Same testids/buttons as the real card, including the Upstox read-only card.
 vi.mock("../../components/settings/BrokerConnectionCard", () => ({
   BrokerConnectionCard: (props: any) => {
     const suffix = props.broker ?? "upstox";
+    if (suffix === "upstox") {
+      return (
+        <div data-testid="upstox-token-card">
+          <span>Upstox Analytics Token</span>
+          <span data-testid="upstox-token-status-badge">
+            {props.status?.connected ? "Configured" : "Not configured"}
+          </span>
+        </div>
+      );
+    }
     const isConnected = () =>
       props.status?.connected &&
       (props.status.expires_in_hours === null || props.status.expires_in_hours >= 0);
     return (
-      <div
-        data-testid={suffix === "upstox" ? "broker-connection-card" : `${suffix}-connection-card`}
-      >
-        <span>{props.title ?? "Upstox Connection"}</span>
-        <span data-testid={suffix === "upstox" ? "broker-status-badge" : `${suffix}-status-badge`}>
+      <div data-testid={`${suffix}-connection-card`}>
+        <span>{props.title ?? "Fyers Connection"}</span>
+        <span data-testid={`${suffix}-status-badge`}>
           {isConnected() ? "Connected" : "Disconnected"}
         </span>
         {isConnected() ? (
@@ -86,9 +87,7 @@ vi.mock("../../components/settings/BrokerConnectionCard", () => ({
           </button>
         )}
         <button
-          data-testid={
-            suffix === "upstox" ? "refresh-broker-status-btn" : `refresh-${suffix}-status-btn`
-          }
+          data-testid={`refresh-${suffix}-status-btn`}
           onClick={() => props.onRefresh()}
         >
           Refresh
@@ -98,9 +97,11 @@ vi.mock("../../components/settings/BrokerConnectionCard", () => ({
   },
 }));
 
-const renderSettings = () =>
-  render(() => (
-    <MemoryRouter>
+const renderSettings = (entry = "/") => {
+  const history = createMemoryHistory();
+  history.set({ value: entry, replace: true });
+  return render(() => (
+    <MemoryRouter history={history}>
       <Route
         path="/"
         component={() => (
@@ -111,6 +112,21 @@ const renderSettings = () =>
       />
     </MemoryRouter>
   ));
+};
+
+const upstoxStatus = (connected: boolean) => ({
+  connected,
+  broker: "upstox",
+  expires_in_hours: null,
+  expires_at: null,
+});
+
+const fyersStatus = {
+  connected: true,
+  broker: "fyers",
+  expires_in_hours: 24,
+  expires_at: new Date().toISOString(),
+};
 
 describe("SettingsPage", () => {
   beforeEach(() => {
@@ -120,16 +136,16 @@ describe("SettingsPage", () => {
     localStorage.removeItem("alphashri_show_market_ticker_v2");
     setDensity("compact");
     mockGetBrokerStatus.mockReset();
-    mockConnectUpstox.mockReset();
-    mockDisconnectUpstox.mockReset();
+    mockConnectFyers.mockReset();
+    mockDisconnectFyers.mockReset();
+    mockGetBrokerStatus.mockImplementation((broker: string) =>
+      Promise.resolve(broker === "fyers" ? fyersStatus : upstoxStatus(true)),
+    );
   });
 
-  const mockBrokerStatus = {
-    connected: true,
-    broker: "upstox",
-    expires_in_hours: 24,
-    expires_at: new Date().toISOString(),
-  };
+  afterEach(() => {
+    cleanup();
+  });
 
   it("renders settings page container", () => {
     mockGetBrokerStatus.mockResolvedValue(null);
@@ -164,19 +180,21 @@ describe("SettingsPage", () => {
   });
 
   it("keeps controls in a readable column instead of pinning them across the viewport", () => {
-    mockGetBrokerStatus.mockResolvedValue({
-      connected: false,
-      broker: "upstox",
-      expires_in_hours: null,
-      expires_at: null,
-    });
+    mockGetBrokerStatus.mockResolvedValue(upstoxStatus(false));
 
     renderSettings();
 
     const column = screen.getByTestId("settings-form-column");
-    expect(column).toHaveClass("w-full", "max-w-[720px]");
-    expect(column).toContainElement(screen.getByTestId("connect-upstox-btn"));
-    expect(column).toContainElement(screen.getByTestId("refresh-broker-status-btn"));
+    expect(column).toHaveClass(
+      "w-full",
+      "grid",
+      "grid-cols-1",
+      "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]",
+    );
+    expect(column.className).not.toMatch(/\bmax-w-\[\d+px\]/);
+    expect(column).toContainElement(screen.getByTestId("upstox-token-card"));
+    expect(column).toContainElement(screen.getByTestId("fyers-connection-card"));
+    expect(column).toContainElement(screen.getByTestId("refresh-fyers-status-btn"));
     expect(column).toContainElement(screen.getByTestId("market-ticker-toggle"));
     expect(column).toContainElement(screen.getByTestId("density-control"));
     // No fixed pixel width: the same column stacks naturally at 390px.
@@ -184,8 +202,6 @@ describe("SettingsPage", () => {
   });
 
   it("renders page title", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
     renderSettings();
 
     await waitFor(() => {
@@ -194,139 +210,130 @@ describe("SettingsPage", () => {
   });
 
   it("fetches broker status on mount", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
     renderSettings();
 
     await waitFor(() => {
       // One card per broker (upstox + fyers).
       expect(mockGetBrokerStatus).toHaveBeenCalledTimes(2);
     });
+    expect(mockGetBrokerStatus).toHaveBeenCalledWith("upstox");
+    expect(mockGetBrokerStatus).toHaveBeenCalledWith("fyers");
   });
 
-  it("renders broker connection card", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
+  it("renders the Upstox analytics token card", async () => {
+    renderSettings();
+
+    await waitFor(() => {
+      expect(screen.getByText("Upstox Analytics Token")).toBeInTheDocument();
+    });
+  });
+
+  it("displays configured status when the Upstox token is present", async () => {
+    renderSettings();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("upstox-token-status-badge")).toHaveTextContent("Configured");
+    });
+  });
+
+  it("displays not-configured status when the Upstox token is absent", async () => {
+    mockGetBrokerStatus.mockImplementation((broker: string) =>
+      Promise.resolve(broker === "fyers" ? fyersStatus : upstoxStatus(false)),
+    );
 
     renderSettings();
 
     await waitFor(() => {
-      expect(screen.getByText("Upstox Connection")).toBeInTheDocument();
+      expect(screen.getByTestId("upstox-token-status-badge")).toHaveTextContent("Not configured");
     });
   });
 
-  it("displays connected status when upstox is connected", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
+  it("never exposes Upstox connect, disconnect or refresh controls", async () => {
     renderSettings();
 
     await waitFor(() => {
-      expect(screen.getAllByText("Connected").length).toBeGreaterThan(0);
+      expect(screen.getByTestId("upstox-token-card")).toBeInTheDocument();
     });
+    expect(screen.queryByTestId("connect-upstox-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("disconnect-upstox-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("refresh-broker-status-btn")).not.toBeInTheDocument();
   });
 
-  it("displays disconnected status when upstox is not connected", async () => {
-    mockGetBrokerStatus.mockResolvedValue({
-      connected: false,
-      broker: "upstox",
-      expires_in_hours: null,
-      expires_at: null,
-    });
-
-    renderSettings();
+  it("ignores the legacy upstox=connected query parameter", async () => {
+    renderSettings("/?upstox=connected");
 
     await waitFor(() => {
-      expect(screen.getAllByText("Disconnected").length).toBeGreaterThan(0);
+      expect(mockGetBrokerStatus).toHaveBeenCalledTimes(2);
     });
+    expect(mockAddNotification).not.toHaveBeenCalled();
   });
 
-  it("calls connectUpstox when connect button is clicked", async () => {
-    mockGetBrokerStatus.mockResolvedValue({
-      connected: false,
-      broker: "upstox",
-      expires_in_hours: null,
-      expires_at: null,
-    });
-
-    renderSettings();
-
-    await waitFor(() => {
-      expect(screen.getByTestId("connect-upstox-btn")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByTestId("connect-upstox-btn"));
-
-    expect(mockConnectUpstox).toHaveBeenCalledTimes(1);
-  });
-
-  it("calls disconnectUpstox when disconnect button is clicked", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-    mockDisconnectUpstox.mockResolvedValue({});
-
-    renderSettings();
-
-    await waitFor(() => {
-      expect(screen.getByTestId("disconnect-upstox-btn")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByTestId("disconnect-upstox-btn"));
-
-    expect(mockDisconnectUpstox).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows success notification on successful disconnect", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-    mockDisconnectUpstox.mockResolvedValue({});
-
-    renderSettings();
-
-    await waitFor(() => {
-      expect(screen.getByTestId("disconnect-upstox-btn")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByTestId("disconnect-upstox-btn"));
+  it("still notifies and clears the fyers=connected query parameter", async () => {
+    renderSettings("/?fyers=connected");
 
     await waitFor(() => {
       expect(mockAddNotification).toHaveBeenCalledWith({
         type: "success",
-        message: "Upstox disconnected successfully",
+        message: "Fyers connected successfully!",
+        duration: 5000,
+      });
+    });
+    expect(mockGetBrokerStatus).toHaveBeenCalled();
+  });
+
+  it("keeps the Fyers connect interaction", async () => {
+    mockGetBrokerStatus.mockImplementation((broker: string) =>
+      Promise.resolve(broker === "fyers" ? { ...fyersStatus, connected: false } : upstoxStatus(false)),
+    );
+
+    renderSettings();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connect-fyers-btn")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("connect-fyers-btn"));
+    expect(mockConnectFyers).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows success notification on successful Fyers disconnect", async () => {
+    mockDisconnectFyers.mockResolvedValue({});
+
+    renderSettings();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("disconnect-fyers-btn")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("disconnect-fyers-btn"));
+
+    await waitFor(() => {
+      expect(mockAddNotification).toHaveBeenCalledWith({
+        type: "success",
+        message: "Fyers disconnected successfully",
         duration: 5000,
       });
     });
   });
 
-  it("shows error notification on failed disconnect", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-    mockDisconnectUpstox.mockRejectedValue(new Error("Failed"));
+  it("shows error notification on failed Fyers disconnect", async () => {
+    mockDisconnectFyers.mockRejectedValue(new Error("Failed"));
 
     renderSettings();
 
     await waitFor(() => {
-      expect(screen.getByTestId("disconnect-upstox-btn")).toBeInTheDocument();
+      expect(screen.getByTestId("disconnect-fyers-btn")).toBeInTheDocument();
     });
-
-    fireEvent.click(screen.getByTestId("disconnect-upstox-btn"));
+    fireEvent.click(screen.getByTestId("disconnect-fyers-btn"));
 
     await waitFor(() => {
       expect(mockAddNotification).toHaveBeenCalledWith({
         type: "error",
-        message: "Failed to disconnect Upstox",
+        message: "Failed to disconnect Fyers",
         duration: 5000,
       });
     });
   });
 
-  it("fetches broker status on mount for connected query param handling", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
-    renderSettings();
-
-    await waitFor(() => {
-      expect(mockGetBrokerStatus).toHaveBeenCalled();
-    });
-  });
-
   it("polls broker status every minute", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
     const setIntervalSpy = vi.spyOn(global, "setInterval");
 
     renderSettings();
@@ -339,8 +346,6 @@ describe("SettingsPage", () => {
   });
 
   it("renders market ticker toggle section", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
     renderSettings();
 
     await waitFor(() => {
@@ -349,8 +354,6 @@ describe("SettingsPage", () => {
   });
 
   it("shows market ticker toggle checked by default", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
     renderSettings();
 
     await waitFor(() => {
@@ -359,8 +362,6 @@ describe("SettingsPage", () => {
   });
 
   it("updates market ticker preference when toggle is changed", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
-
     renderSettings();
 
     await waitFor(() => {
@@ -373,7 +374,6 @@ describe("SettingsPage", () => {
   });
 
   it("renders table density control defaulting to Compact", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
     localStorage.removeItem("alphashri_ui_density");
 
     renderSettings();
@@ -385,7 +385,6 @@ describe("SettingsPage", () => {
   });
 
   it("persists Comfortable density to localStorage when selected", async () => {
-    mockGetBrokerStatus.mockResolvedValue(mockBrokerStatus);
     localStorage.removeItem("alphashri_ui_density");
 
     renderSettings();
@@ -409,12 +408,7 @@ async function setHoliday(date: string, description: string) {
 }
 
 describe("SettingsPage — broker-status poll session guard", () => {
-  const brokerStatus = {
-    connected: false,
-    broker: "upstox",
-    expires_in_hours: null,
-    expires_at: null,
-  };
+  const brokerStatus = upstoxStatus(false);
 
   beforeEach(() => {
     vi.clearAllMocks();

@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
-import { TYPE_SCALE, typeSize } from "../typography";
+import { typeSize } from "../typography";
 import { Indicator } from "./Indicator";
 
 describe("Indicator", () => {
@@ -18,9 +18,14 @@ describe("Indicator", () => {
     expect(screen.getByTestId("ind2").querySelector(".animate-ping")).toBeInTheDocument();
   });
 
-  test("renders the label inside the dot", () => {
+  test("renders the label outside the dot so the glyph is never clipped by its diameter", () => {
     render(() => <Indicator label="3" color="error" data-testid="ind3">content</Indicator>);
-    expect(screen.getByTestId("ind3").textContent).toContain("3");
+    const wrapper = screen.getByTestId("ind3");
+    const dot = wrapper.querySelector('span[class*="rounded-full"]') as HTMLElement;
+    const label = screen.getByText("3");
+    expect(wrapper.textContent).toContain("3");
+    expect(dot.contains(label)).toBe(false);
+    expect(dot.textContent).toBe("");
   });
 
   test("anchors the dot to each documented corner", () => {
@@ -34,30 +39,75 @@ describe("Indicator", () => {
       render(() => (
         <Indicator position={position} data-testid={`corner-${position}`}>content</Indicator>
       ));
-      const dot = screen.getByTestId(`corner-${position}`).querySelector('span[class*="rounded-full"]') as HTMLElement;
-      expect(dot.style.top, `${position} top`).toBe(top);
-      expect(dot.style.right, `${position} right`).toBe(right);
-      expect(dot.style.bottom, `${position} bottom`).toBe(bottom);
-      expect(dot.style.left, `${position} left`).toBe(left);
+      const anchor = screen.getByTestId(`corner-${position}`).querySelector('span[class*="absolute"]') as HTMLElement;
+      expect(anchor.style.top, `${position} top`).toBe(top);
+      expect(anchor.style.right, `${position} right`).toBe(right);
+      expect(anchor.style.bottom, `${position} bottom`).toBe(bottom);
+      expect(anchor.style.left, `${position} left`).toBe(left);
     }
   });
 
-  test("grows the dot box so a multi-character label stays on the coloured fill", () => {
+  test("a multi-character label gets a pill without changing the dot diameter", () => {
     render(() => <Indicator label="LIVE" data-testid="wide-label">content</Indicator>);
-    const dot = screen.getByTestId("wide-label").querySelector('span[class*="rounded-full"]') as HTMLElement;
-    expect(dot.style.width).toBe("auto");
-    expect(dot.style.minWidth).toBe("8px");
-    expect(dot.style.padding).toContain("4px");
+    const wrapper = screen.getByTestId("wide-label");
+    const dot = wrapper.querySelector('span[class*="rounded-full"]') as HTMLElement;
+    const pill = wrapper.querySelector("[data-indicator-label]") as HTMLElement;
+    expect(dot.style.width).toBe("8px");
+    expect(dot.style.height).toBe("8px");
+    // An inline span drops width/height; the dot would vanish despite the styles.
+    expect(dot.className).toContain("inline-flex");
+    expect(Number.parseFloat(pill.style.minWidth)).toBeGreaterThanOrEqual(4 * typeSize("micro"));
+    expect(getComputedStyle(pill).whiteSpace).toBe("nowrap");
   });
 
-  test("the dot label snaps to the shared ladder and never drops below 12px", () => {
-    const scale = Object.values(TYPE_SCALE).map((s) => s.size);
+  test("every dot size keeps its diameter and leaves the label at the 12px floor", () => {
     for (const size of [4, 8, 16, 24, 32] as const) {
       render(() => <Indicator size={size} label="3" data-testid={`ind-${size}`}>content</Indicator>);
-      const dot = screen.getByTestId(`ind-${size}`).querySelector('span[class*="rounded-full"]') as HTMLElement;
-      const px = Number.parseFloat(dot.style.fontSize);
-      expect(scale, `size ${size}`).toContain(px);
-      expect(px, `size ${size}`).toBeGreaterThanOrEqual(typeSize("micro"));
+      const wrapper = screen.getByTestId(`ind-${size}`);
+      const dot = wrapper.querySelector('span[class*="rounded-full"]') as HTMLElement;
+      const pill = wrapper.querySelector("[data-indicator-label]") as HTMLElement;
+      expect(dot.style.width, `size ${size}`).toBe(`${size}px`);
+      expect(Number.parseFloat(getComputedStyle(pill).fontSize), `size ${size}`).toBeGreaterThanOrEqual(
+        typeSize("micro"),
+      );
     }
+  });
+});
+
+/** Conservative advance per glyph at the type floor (a real face is wider than 0.7em only for a few glyphs). */
+function measuredTextWidth(text: string, fontPx: number): number {
+  return text.length * fontPx * 0.7;
+}
+
+/**
+ * happy-dom has no layout: model the box from the CSS the element actually
+ * declares, then report it through getBoundingClientRect so the assertions
+ * read a box rather than the element's zero-sized happy-dom rect.
+ */
+function declaredBox(label: HTMLElement) {
+  const style = getComputedStyle(label);
+  const fontPx = Number.parseFloat(style.fontSize);
+  const paddingX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+  const width = (Number.parseFloat(style.minWidth) || 0) + paddingX;
+  const height = Number.parseFloat(style.height) || 0;
+  label.getBoundingClientRect = () =>
+    ({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+  return { fontPx, rect: label.getBoundingClientRect() };
+}
+
+describe.each([
+  ["LIVE", undefined],
+  ["3", 8],
+] as const)("readable label %s at default dot size", (text, size) => {
+  test("renders at the 12px floor without clipping", () => {
+    render(() => <Indicator label={text} size={size} data-testid={`readable-${text}`}>content</Indicator>);
+    const label = screen.getByText(text);
+    const { fontPx, rect } = declaredBox(label);
+    expect(fontPx).toBeGreaterThanOrEqual(typeSize("micro"));
+    expect(label.textContent).toBe(text);
+    expect(rect.width, `box ${rect.width}px < measured text ${measuredTextWidth(text, fontPx)}px`).toBeGreaterThanOrEqual(
+      measuredTextWidth(text, fontPx),
+    );
+    expect(rect.height, `box height ${rect.height}px clips a ${fontPx}px glyph`).toBeGreaterThanOrEqual(16);
   });
 });

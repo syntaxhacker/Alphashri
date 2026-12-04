@@ -8,7 +8,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, SegmentedControl, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
   buildStockTreemapOption,
@@ -17,6 +17,7 @@ import {
   type MetricConfig,
   type StockTreemapStyle,
 } from "@/components/heatmap/stockTreemap";
+import { hasLogo, logoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
@@ -38,6 +39,15 @@ import {
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import { MarketSectorTreemap } from "./MarketSectorTreemap";
+import { ThemeBoard } from "./ThemeBoard";
+import { Range52View } from "./Range52View";
+import { Sector52BreadthView } from "./Sector52BreadthView";
+import { RsiAdxScatterView } from "./RsiAdxScatterView";
+import { TrendAlignmentView } from "./TrendAlignmentView";
+import { RelVolView } from "./RelVolView";
+import { SectorPeriodView } from "./SectorPeriodView";
+import { CorrelationMatrixView } from "./CorrelationMatrixView";
+import { MarketFlowView } from "./MarketFlowView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -90,11 +100,55 @@ export function normalizeMarketView(raw: unknown): MarketViewMode {
 export const VIS_OPTIONS = [
   { value: "heatmap", label: "Heatmap" },
   { value: "sector", label: "Sector treemap" },
+  { value: "themes", label: "Themes" },
+  { value: "flow", label: "Money flow" },
+  { value: "range52", label: "52W range" },
+  { value: "sector52", label: "Sector 52W" },
+  { value: "rsiadx", label: "RSI × ADX" },
+  { value: "trend", label: "Trend alignment" },
+  { value: "relvol", label: "Relative volume" },
+  { value: "sectorperiod", label: "Sector × period" },
+  { value: "corrmatrix", label: "Correlation" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
+/** Which row snapshot a renderer reads: the selected universe or the whole market. */
+export type VisDataScope = "universe" | "overall";
+
+/**
+ * Keys come from VIS_OPTIONS so a new vis cannot silently omit a scope. Only
+ * Themes reads past the selected universe: its curated members include tickers
+ * outside Nifty 500, so it needs the all-equity snapshot to quote every member.
+ */
+export const VIS_DATA_SCOPE: Record<VisMode, VisDataScope> = Object.fromEntries(
+  VIS_OPTIONS.map((option): [VisMode, VisDataScope] => [
+    option.value,
+    option.value === "themes" ? "overall" : "universe",
+  ]),
+) as Record<VisMode, VisDataScope>;
+
+const VIS_IDS: ReadonlySet<string> = new Set(VIS_OPTIONS.map((o) => o.value));
+export const DEFAULT_VIS_MODE: VisMode = VIS_OPTIONS[0]!.value;
+
+/**
+ * Viz ids are the stable registry values, never display labels. A missing or
+ * unknown id (stale bookmark, hand-edited URL) falls back to the first option
+ * so the Vis panel always has a renderer to mount.
+ */
+export function normalizeVis(raw: unknown): VisMode {
+  return typeof raw === "string" && VIS_IDS.has(raw) ? (raw as VisMode) : DEFAULT_VIS_MODE;
+}
+
 export interface VisRenderProps {
+  /** Filtered rows: the heatmap and sector treemap tile only what is in view. */
   rows: MarketRow[];
+  /**
+   * All-equity snapshot, supplied only when `VIS_DATA_SCOPE[mode] === "overall"`.
+   * Themes is the only such renderer: its curated members include tickers
+   * outside Nifty 500, so joining against filtered `rows` would turn a quoted
+   * member into "no quote".
+   */
+  overallRows?: MarketRow[];
   onSymbolClick?: (symbol: string) => void;
   currency?: CurrencyCode;
   sizeBy?: MarketSizeMetric;
@@ -106,6 +160,15 @@ export interface VisRenderProps {
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} />,
   sector: (props) => <MarketSectorTreemap {...props} />,
+  themes: (props) => <ThemeBoard {...props} />,
+  flow: (props) => <MarketFlowView {...props} />,
+  range52: (props) => <Range52View {...props} />,
+  sector52: (props) => <Sector52BreadthView {...props} />,
+  rsiadx: (props) => <RsiAdxScatterView {...props} />,
+  trend: (props) => <TrendAlignmentView {...props} />,
+  relvol: (props) => <RelVolView {...props} />,
+  sectorperiod: (props) => <SectorPeriodView {...props} />,
+  corrmatrix: (props) => <CorrelationMatrixView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];
@@ -155,19 +218,120 @@ function MarketTreemapCanvas(props: {
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   const option = createMemo(() => {
     const { min, max } = colorDomain();
-    const data = props.built.series[0].data.map((datum) => {
+    const mainData = props.built.series[0].data.map((datum) => {
       const raw = colorValues().get(String(datum.name));
       const value = raw != null && Number.isFinite(raw) ? raw : Number.NaN;
-      return {
-        ...datum,
+      // Use a 2-element value array: [area, colorValue] so ECharts maps color via visualDimension: 1.
+      // The area (datum.value) drives tile size; colorValue drives the red→green ramp.
+      const area = Array.isArray(datum.value) ? datum.value[0] : datum.value;
+      const colorValue = Number.isFinite(value) ? value : (min + max) / 2;
+      // Drop the per-item color — color is now driven by level 0's visual mapping.
+      // Explicitly exclude itemStyle from the spread to remove any per-item color.
+      const { itemStyle: _itemStyle, ...datumWithoutItemStyle } = datum;
+      const { color: _color, ...itemStyle } = datum.itemStyle ?? {};
+      const result: Record<string, unknown> = {
+        ...datumWithoutItemStyle,
+        value: [area, colorValue],
         metricNumeric: value,
         metricLabel: colorConfig().label,
         metricValue: safeFmt(colorConfig(), raw ?? Number.NaN),
-        itemStyle: { ...datum.itemStyle, color: marketTileColor(props.colorMetric, value, min, max) },
         label: { ...datum.label, color: marketTileTextColor(props.colorMetric, value, min, max) },
       };
+      if (Object.keys(itemStyle).length > 0) {
+        result.itemStyle = itemStyle;
+      }
+      return result;
     });
-    return { ...props.built, series: [{ ...props.built.series[0], data }] };
+
+    // Build levels with color mapping on level 0 (root). The built series has two levels:
+    // level 0 = root (border only), level 1 = leaves (colorSaturation + border).
+    // We clone them and replace level 0 with the viridis color mapping; level 1 keeps borders only.
+    const builtLevels = props.built.series[0].levels as unknown[];
+    const level0 = (builtLevels[0] ?? {}) as Record<string, unknown>;
+    const level1 = (builtLevels[1] ?? {}) as Record<string, unknown>;
+    const mainLevels = [
+      {
+        ...level0,
+        color: palette.VIRIDIS_STOPS,
+        colorMappingBy: "value",
+        visualDimension: 1,
+        visualMin: min,
+        visualMax: max,
+      },
+      {
+        // Drop colorSaturation — it would warp the mapped ramp. Keep border styling.
+        itemStyle: level1.itemStyle,
+      },
+    ];
+
+    // Second series: transparent tiles with logo badges via ECharts rich text.
+    // Matches the main series layout exactly so logos sit in the same tile positions.
+    // Recompute logo URLs from the sorted data (top 24 by area with logoids).
+    const builtData = props.built.series[0].data;
+    const topLogoIndices = builtData
+      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+      .filter((entry) => hasLogo(entry.logoid))
+      .sort((a, b) => b.value - a.value || a.index - b.index)
+      .slice(0, 24)
+      .map((entry) => entry.index);
+    const logoUrlMap = new Map<number, string>();
+    for (const index of topLogoIndices) {
+      const tile = builtData[index] as Record<string, unknown>;
+      if (tile.logoid) logoUrlMap.set(index, logoUrl(String(tile.logoid)));
+    }
+
+    const logoData = mainData.map((datum, index) => {
+      const url = logoUrlMap.get(index);
+      const { itemStyle: _itemStyle, label: _label, ...base } = datum as Record<string, unknown>;
+      // Use the exact same 2-element value array as main series for layout alignment.
+      const value = base.value as [number, number];
+      if (!url) return { ...base, value, label: { show: false } };
+      return {
+        ...base,
+        value,
+        label: {
+          show: true,
+          position: "insideTopLeft",
+          padding: 4,
+          formatter: "{logo|}",
+          rich: {
+            logo: {
+              backgroundColor: { image: url },
+              width: 16,
+              height: 16,
+            },
+          },
+        },
+      };
+    });
+
+    const mainSeries = { ...props.built.series[0], levels: mainLevels, data: mainData };
+    const logoSeries = {
+      type: "treemap",
+      sort: false,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      roam: false,
+      nodeClick: false,
+      squareRatio: 1,
+      silent: true,
+      tooltip: { show: false },
+      emphasis: { disabled: true },
+      animation: false,
+      breadcrumb: { show: false },
+      color: ["transparent"],
+      itemStyle: { color: "transparent", borderWidth: 0, gapWidth: 0 },
+      levels: [
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 }, color: ["transparent"], colorMappingBy: "index" },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+      ],
+      // Per-item label config in logoData controls visibility; no series-level default.
+      data: logoData,
+    };
+
+    return { ...props.built, series: [mainSeries, logoSeries] };
   });
 
   const handleClick = (params: { name?: string }) => {
@@ -214,24 +378,52 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      <Box className="flex-1 w-full flex p-2" style={{ "min-height": "320px" }}>
-        <div ref={(el) => (chartEl = el)} data-testid="market-map-canvas" style={{ height: "100%", width: "100%" }} />
+      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }}>
+        <div
+          ref={(el) => (chartEl = el)}
+          role="img"
+          aria-label={`Stock heatmap sized by ${sizeConfig().label}, coloured by ${colorConfig().label}`}
+          data-testid="market-map-canvas"
+          style={{ height: "100%", width: "100%" }}
+        />
+        <Show when={props.stocks.length === 0}>
+          <Box
+            className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            data-testid="market-map-empty"
+          >
+            <Text span size="xs" c="dimmed">
+              No stocks to map
+            </Text>
+          </Box>
+        </Show>
       </Box>
       <Show when={props.stocks.length > 0}>
+        {/* Below sm the notes move into a compact two-line band inside the
+            legend; at sm and up they sit inline. The numeric range and the
+            scale semantics stay visible at both widths. */}
         <Box
-          className="flex items-center gap-2 px-2 h-8 flex-shrink-0 border-t border-fin-border"
+          className="flex flex-wrap items-center gap-2 px-2 py-1 h-auto min-h-8 flex-shrink-0 border-t border-fin-border"
+          title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
+            colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
+          }`}
           data-testid="market-map-legend"
         >
           <Text size="xs" fw={600} data-testid="market-map-color-label">
             {colorConfig().label}
           </Text>
-          <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-size-note">
+          <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
             size: {sizeConfig().label}
           </Text>
-          <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-color-direction">
+          <Text
+            size="xs"
+            c="dimmed"
+            className="hidden sm:inline"
+            title={MARKET_COLOR_SCALE_NOTE}
+            data-testid="market-map-color-direction"
+          >
             {MARKET_COLOR_SCALE_NOTE}
           </Text>
-          <Box className="flex items-center gap-2" data-testid="market-map-color-range">
+          <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
             <Box
               className="size-3 rounded"
               style={{
@@ -277,12 +469,36 @@ function MarketTreemapCanvas(props: {
             <Text
               size="xs"
               c="dimmed"
-              className="whitespace-nowrap"
+              className="hidden sm:inline"
+              title="saturates past bounds"
               data-testid="market-map-color-clamp-note"
             >
               saturates past bounds
             </Text>
           </Show>
+          <Box
+            className="sm:hidden flex flex-wrap w-full h-auto gap-1"
+            data-testid="market-map-narrow-notes"
+          >
+            <Text
+              size="xs"
+              c="dimmed"
+              className="w-full"
+              data-testid="market-map-color-direction-narrow"
+            >
+              {MARKET_COLOR_SCALE_NOTE}
+            </Text>
+            <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+              <Text
+                size="xs"
+                c="dimmed"
+                className="w-full"
+                data-testid="market-map-color-clamp-note-narrow"
+              >
+                saturates past bounds
+              </Text>
+            </Show>
+          </Box>
         </Box>
       </Show>
     </Box>
@@ -385,9 +601,6 @@ export function MarketMapView(props: MarketMapViewProps) {
         data-testid="market-map-toolbar"
       >
         <Show when={props.showSizeControl !== false}>
-          <Text size="xs" c="dimmed">
-            Size by
-          </Text>
           <Select
             size="xs"
             w={128}
@@ -417,20 +630,5 @@ export function MarketMapView(props: MarketMapViewProps) {
         }}
       />
     </Box>
-  );
-}
-
-export function MarketViewToggle(props: {
-  value: MarketViewMode;
-  onChange: (mode: MarketViewMode) => void;
-}) {
-  return (
-    <SegmentedControl
-      value={props.value}
-      onChange={(value) => props.onChange(value as MarketViewMode)}
-      data={MARKET_VIEW_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-      size="xs"
-      data-testid="market-view-toggle"
-    />
   );
 }

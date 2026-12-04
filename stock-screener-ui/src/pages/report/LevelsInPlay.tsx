@@ -4,6 +4,8 @@ import * as palette from "@/ui/palette";
 import { LocalCompactPanel } from "./reportBits";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { NiftyReport, NiftySensex, NiftyWall } from "@/types/niftyReport";
+import type { WallsPayload } from "@/api/reportNifty";
+import { useNiftyReport } from "./ReportContext";
 import { REPORT_FONT } from "./reportTokens";
 
 type Side = "call" | "put";
@@ -14,6 +16,8 @@ interface LevelRead {
   pts: number;
   pct: number;
   tag: "AT" | "NEAR" | "WATCH" | "CLEAR";
+  /** Backend-picked nearest levels are labelled NEAR, never CW/PW. */
+  source: "nearest" | "derived";
 }
 
 function dedupe(walls: NiftyWall[]): NiftyWall[] {
@@ -53,18 +57,50 @@ function nearestLevel(
     pts,
     pct,
     tag: abs <= 0.25 ? "AT" : abs <= 0.75 ? "NEAR" : abs <= 1.5 ? "WATCH" : "CLEAR",
+    source: "derived",
   };
+}
+
+/** The wall-state payload's `nearest_call`/`nearest_put` are explicit picks,
+ *  not a "call wall": they always read NEAR, whatever their distance. */
+function nearestFromState(
+  row: { strike: number; oi: number } | null | undefined,
+  spot: number,
+): LevelRead | null {
+  if (!row || !Number.isFinite(row.strike) || !Number.isFinite(row.oi)) return null;
+  const pts = row.strike - spot;
+  return {
+    strike: row.strike,
+    oi: row.oi,
+    pts,
+    pct: (pts / spot) * 100,
+    tag: "NEAR",
+    source: "nearest",
+  };
+}
+
+function sharedWallsSource(): WallsPayload | null {
+  try {
+    return useNiftyReport().walls?.data?.() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function readIndex(
   spot: number | undefined,
   walls: { calls: NiftyWall[]; puts: NiftyWall[] } | undefined,
   near: { calls: NiftyWall[]; puts: NiftyWall[] } | undefined,
+  wallState?: WallsPayload | null,
 ): { call: LevelRead | null; put: LevelRead | null } {
   if (spot == null) return { call: null, put: null };
   return {
-    call: nearestLevel(walls?.calls, near?.calls, spot, "call"),
-    put: nearestLevel(walls?.puts, near?.puts, spot, "put"),
+    call:
+      nearestFromState(wallState?.nearest_call, spot) ??
+      nearestLevel(walls?.calls, near?.calls, spot, "call"),
+    put:
+      nearestFromState(wallState?.nearest_put, spot) ??
+      nearestLevel(walls?.puts, near?.puts, spot, "put"),
   };
 }
 
@@ -111,6 +147,7 @@ function LevelInline(props: { side: "CE" | "PE"; level: LevelRead | null; rowLab
   return (
     <span
       data-testid={testId}
+      data-level-source={props.level!.source}
       class="flex items-baseline gap-1 shrink-0 whitespace-nowrap"
       style={{
         "min-width": "0px",
@@ -208,14 +245,30 @@ function IndexRow(props: {
 interface LevelsInPlayProps {
   report: NiftyReport | null;
   sensex: NiftySensex | null;
+  /** Wall-state payload passed from `store.walls.data()`. Falls back to the
+   *  context store, then to the report's own board on standalone mounts. */
+  walls?: WallsPayload | null;
+}
+
+function stateFor(props: LevelsInPlayProps, symbol: string): WallsPayload | null {
+  const state = props.walls ?? sharedWallsSource();
+  if (!state) return null;
+  const isSensex = state.symbol?.toUpperCase().includes("SENSEX");
+  return isSensex === (symbol === "SENSEX") ? state : null;
 }
 
 /** Just the dense rows — CE beside PE, one row per index, no panel/title/badge.
  *  Meant to be passed as `levels` to `NiftyWallsCard` (NIFTY) or rendered
  *  standalone where there is no walls card (SENSEX focus). */
 export function LevelsInPlayContent(props: LevelsInPlayProps) {
-  const nifty = () => (props.report ? readIndex(props.report.spot, props.report.walls, props.report.wallsNear) : null);
-  const sensexRead = () => (props.sensex ? readIndex(props.sensex.spot, props.sensex.walls, props.sensex.wallsNear) : null);
+  const nifty = () =>
+    props.report
+      ? readIndex(props.report.spot, props.report.walls, props.report.wallsNear, stateFor(props, "NIFTY"))
+      : null;
+  const sensexRead = () =>
+    props.sensex
+      ? readIndex(props.sensex.spot, props.sensex.walls, props.sensex.wallsNear, stateFor(props, "SENSEX"))
+      : null;
 
   return (
     <div class="min-w-0">
@@ -230,8 +283,14 @@ export function LevelsInPlayContent(props: LevelsInPlayProps) {
 }
 
 export function LevelsInPlay(props: LevelsInPlayProps) {
-  const nifty = () => (props.report ? readIndex(props.report.spot, props.report.walls, props.report.wallsNear) : null);
-  const sensexRead = () => (props.sensex ? readIndex(props.sensex.spot, props.sensex.walls, props.sensex.wallsNear) : null);
+  const nifty = () =>
+    props.report
+      ? readIndex(props.report.spot, props.report.walls, props.report.wallsNear, stateFor(props, "NIFTY"))
+      : null;
+  const sensexRead = () =>
+    props.sensex
+      ? readIndex(props.sensex.spot, props.sensex.walls, props.sensex.wallsNear, stateFor(props, "SENSEX"))
+      : null;
   const badge = () => confluenceLabel(nifty(), sensexRead());
 
   return (
@@ -255,7 +314,7 @@ export function LevelsInPlay(props: LevelsInPlayProps) {
         </Text>
       }
     >
-      <LevelsInPlayContent report={props.report} sensex={props.sensex} />
+      <LevelsInPlayContent report={props.report} sensex={props.sensex} walls={props.walls} />
     </LocalCompactPanel>
     </Show>
   );

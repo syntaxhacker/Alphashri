@@ -13,6 +13,7 @@ import asyncio
 import math
 import os
 
+from scripts.import_levels_asset import sync_latest_levels
 from scripts.sync_refresh_assets import (
     SyncBusy,
     last_applied_pointers,
@@ -43,6 +44,16 @@ def sync_once() -> str:
     """Check both kinds once: ``current``, ``applied``, ``busy`` or ``error``."""
     token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or None
     try:
+        levels_applied = False
+        try:
+            levels_result = sync_latest_levels(token=token)
+            levels_applied = levels_result.get("status") == "applied"
+        except Exception as exc:
+            detail = str(exc)
+            if token:
+                detail = detail.replace(token, "[REDACTED]")
+            print(f"[Release Sync] levels import skipped: {type(exc).__name__}: {detail}")
+
         pointers = latest_refresh_pointers(token=token)
         applied = last_applied_pointers()
         due = False
@@ -63,7 +74,7 @@ def sync_once() -> str:
             elif last_fingerprint is None or pointer.fingerprint != last_fingerprint:
                 due = True
         if not due:
-            return "current"
+            return "applied" if levels_applied else "current"
         run_sync(mode="latest", allow_empty=True, token=token)
         return "applied"
     except SyncBusy as exc:

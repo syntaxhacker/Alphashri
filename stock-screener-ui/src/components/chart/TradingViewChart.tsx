@@ -1071,6 +1071,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
       const above: MarkLineData[] = [];
       const below: MarkLineData[] = [];
       for (const ml of lines) {
+        // Only far reference lines need an edge badge. A near line already has
+        // its price-line title/axis label; badgeing it when the coordinate is
+        // just outside the pane printed the same level twice on narrow screens.
+        if (ml.includeInScale !== false) continue;
         const y = series.priceToCoordinate(ml.yAxis);
         if (y == null || !Number.isFinite(y)) continue;
         if (y < 0) above.push(ml);

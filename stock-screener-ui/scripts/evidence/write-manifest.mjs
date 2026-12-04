@@ -150,6 +150,10 @@ function main() {
       ),
       covers: state.covers ?? "",
       mock,
+      // Byte-identical captures (panel-level states, re-clicked default
+      // options) point at one canonical file so the audit's duplicate-hash
+      // rule sees an explicit owner instead of unexplained copies.
+      ...(state.aliasOf ? { aliasOf: state.aliasOf } : {}),
     };
   });
 

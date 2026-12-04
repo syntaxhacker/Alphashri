@@ -76,9 +76,12 @@ describe("NiftyWallsCard", () => {
   it("renders the one-line CW / PW / MP level legend with tooltips and level tokens", () => {
     render(() => <NiftyWallsCard walls={walls} onExpand={onExpand} />);
     const legend = screen.getByTestId("nifty-walls-levels-legend");
-    expect(legend).toHaveTextContent("CW 74,000");
+    // CW/PW are the max-OI strikes (calls[0] 74,200 / puts[0] 73,500),
+    // not the tracked 60m call wall at 74,000.
+    expect(legend).toHaveTextContent("CW 74,200");
     expect(legend).toHaveTextContent("PW 73,500");
     expect(legend).toHaveTextContent("MP 73,900");
+    expect(legend).not.toHaveTextContent("CW 74,000");
 
     const dot = (code: string) =>
       screen.getByTestId(`nifty-walls-levels-legend-${code}`).firstElementChild as HTMLElement;

@@ -222,13 +222,13 @@ function legacySuppressTinyFlatLabels<
  * five hexes while the production option was correct. `theme-single-source` does
  * not scan `*.test.tsx`, so nothing caught it.
  */
-const FIXED_OPTION_TEMPLATE = '{"tooltip":{"trigger":"item","backgroundColor":"__TOOLTIP_BG__","borderColor":"__TOOLTIP_BORDER__","textStyle":{"color":"__TOOLTIP_TEXT__"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"formatter":"[fn]","fontSize":12,"fontWeight":"bold","lineHeight":14},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":0,"gapWidth":0}},{"colorSaturation":[0.35,0.5],"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"AAA","value":2,"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#000000","show":true},"itemStyle":{"color":"rgb(47,163,107)"}},{"name":"BBB","value":1,"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"color":"#000000","show":true},"itemStyle":{"color":"rgb(229,96,106)"}},{"name":"CCC","value":0.01,"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"color":"#FFFFFF","show":true},"itemStyle":{"color":"rgb(97,56,65)"}}]}]}';
+const FIXED_OPTION_TEMPLATE = '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"__TOOLTIP_BG__","borderColor":"__TOOLTIP_BORDER__","textStyle":{"color":"__TOOLTIP_TEXT__"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":"bold","lineHeight":14},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":0,"gapWidth":0},"color":["#e5606a","#b4515b","#82424c","#51333c","#1F242D","#23443d","#27644c","#2b835c","#2fa36b"],"colorMappingBy":"value","visualDimension":1,"visualMin":-1,"visualMax":2},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#000000","show":true}},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"color":"#000000","show":true}},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"color":"#FFFFFF","show":true}}]},{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"silent":true,"tooltip":{"show":false},"emphasis":{"disabled":true},"animation":false,"breadcrumb":{"show":false},"color":["transparent"],"itemStyle":{"color":"transparent","borderWidth":0,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0},"color":["transparent"],"colorMappingBy":"index"},{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"show":false}},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"show":false}},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"show":false}}]}]}';
 
 const FIXED_OPTION = FIXED_OPTION_TEMPLATE.replace(/__(\w+)__/g, (match, key) => {
   const values: Record<string, string> = {
-    TOOLTIP_BG: palette.TOOLTIP_DARK_BG,
-    TOOLTIP_BORDER: palette.TOOLTIP_DARK_BORDER,
-    TOOLTIP_TEXT: palette.TOOLTIP_DARK_TEXT,
+    TOOLTIP_BG: palette.TOOLTIP_BG,
+    TOOLTIP_BORDER: palette.TOOLTIP_BORDER,
+    TOOLTIP_TEXT: palette.TOOLTIP_TEXT,
     BORDER_DARK: palette.SURFACE,
   };
   if (!(key in values)) throw new Error(`unknown template key ${match}`);
@@ -379,7 +379,6 @@ describe("market heatmap — measured hot-function counts", () => {
       const flat = Array.from({ length: 60 }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 7));
       await renderMap(flat);
       const before = counts.setOption;
-      const recolored = counts.tileColor;
       const canvasEntries = counts.roEntries.filter(
         (e) => e.target.getAttribute("data-testid") === "market-map-canvas",
       );
@@ -387,11 +386,16 @@ describe("market heatmap — measured hot-function counts", () => {
         entry.callback([{ contentRect: { width: 1, height: 1 } }]);
       }
       await Promise.resolve();
+      // Canvas resize triggers a new setOption call with updated label suppression.
       expect(counts.setOption).toBe(before + 1);
-      expect(counts.tileColor - recolored).toBeGreaterThanOrEqual(60);
       const tiles = counts.option.series[0].data as Array<{ label: { show?: boolean } }>;
       expect(tiles.length).toBe(60);
+      // All labels suppressed at 1x1 canvas.
       expect(tiles.every((tile) => tile.label.show === false)).toBe(true);
+      // Verify level 0 color mapping is preserved.
+      const level0 = counts.option.series[0].levels[0];
+      expect(level0.color).toEqual(palette.VIRIDIS_STOPS);
+      expect(level0.visualDimension).toBe(1);
     } finally {
       restoreRO();
       restore();

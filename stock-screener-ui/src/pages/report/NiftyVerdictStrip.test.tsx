@@ -14,6 +14,7 @@ import {
   VERDICT_DASH,
   controlAccent,
   controlDetail,
+  controlHint,
   controlLabel,
   fmtVerdictChange,
   fmtVerdictNum,
@@ -24,7 +25,11 @@ import {
   strengthAccent,
   vixAccent,
 } from "./NiftyVerdictStrip";
-import type { NiftyRegimeBlock } from "@/types/niftyReport";
+import type {
+  NiftyControlBlock,
+  NiftyPremiumEdge,
+  NiftyRegimeBlock,
+} from "@/types/niftyReport";
 
 afterEach(cleanup);
 
@@ -80,6 +85,9 @@ describe("normalizeReport verdict blocks (snake_case -> typed, null-safe)", () =
       skew: -2.4,
       gex_regime: "short",
       flow_bias: null,
+      flow_reason: null,
+      build_side: null,
+      spot_change: null,
     });
     expect(rep.regime?.verdict).toBe("range_sell_premium");
     expect(rep.regime?.straddle_pct).toBe(-20);
@@ -312,9 +320,9 @@ describe("control verdict labels", () => {
     expect(primary.textContent).toBe("SESSION · CALL BUYING");
   });
 
-  test("missing flow degrades to a neutral OI-build label", () => {
-    expect(controlLabel("net_put_build")).toBe("OI BUILD · FLOW UNKNOWN");
-    expect(controlLabel("net_call_build")).toBe("OI BUILD · FLOW UNKNOWN");
+  test("withheld attribution degrades to an unconfirmed-writer OI-build label", () => {
+    expect(controlLabel("net_put_build")).toBe("OI BUILD · WRITER UNCONFIRMED");
+    expect(controlLabel("net_call_build")).toBe("OI BUILD · WRITER UNCONFIRMED");
   });
 
   test("known verdicts keep their existing labels, absent -> dash", () => {
@@ -323,6 +331,104 @@ describe("control verdict labels", () => {
     expect(controlLabel("balanced")).toBe("SESSION · BALANCED");
     expect(controlLabel(null)).toBe(VERDICT_DASH);
     expect(controlLabel(undefined)).toBe(VERDICT_DASH);
+  });
+});
+
+describe("controlHint (backend reason for withheld attribution)", () => {
+  const block = (over: Partial<NiftyControlBlock>): NiftyControlBlock => ({
+    verdict: "net_call_build",
+    ce_doi: 1,
+    pe_doi: 1,
+    atm_ce_iv: 1,
+    atm_pe_iv: 1,
+    skew: 1,
+    gex_regime: "short",
+    ...over,
+  });
+
+  test("no_flow says the OI build is real but the participant is unknown", () => {
+    expect(controlHint(block({ flow_reason: "no_flow" }))).toBe(
+      "No flow evidence in this frame — OI build is real, but buyer/writer is unknown.",
+    );
+  });
+
+  test("price_conflict names the build side and the contradicting 15m move", () => {
+    expect(
+      controlHint(
+        block({ flow_reason: "price_conflict", build_side: "call", spot_change: 12.5 }),
+      ),
+    ).toBe("Calls build, but the 15m move (+12.5 pts) contradicts call writers.");
+    expect(
+      controlHint(
+        block({ flow_reason: "price_conflict", build_side: "put", spot_change: -8.4 }),
+      ),
+    ).toBe("Puts build, but the 15m move (-8.4 pts) contradicts put writers.");
+  });
+
+  test("price_conflict omits the move when spot_change is null or non-finite", () => {
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: "call", spot_change: null })),
+    ).toBe("Calls build, but the 15m move contradicts call writers.");
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: "call", spot_change: NaN })),
+    ).toBe("Calls build, but the 15m move contradicts call writers.");
+  });
+
+  test("price_conflict without a build_side never invents a side", () => {
+    const withMove =
+      "OI build, but the 15m move (+12.5 pts) contradicts the writer claim.";
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: 12.5 })),
+    ).toBe(withMove);
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: undefined, spot_change: 12.5 })),
+    ).toBe(withMove);
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", spot_change: 12.5 })),
+    ).toBe(withMove);
+
+    for (const hint of [
+      withMove,
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: null })),
+    ]) {
+      expect(hint).not.toContain("Calls");
+      expect(hint).not.toContain("Puts");
+      expect(hint).toContain("contradicts the writer claim");
+    }
+    expect(
+      controlHint(block({ flow_reason: "price_conflict", build_side: null, spot_change: null })),
+    ).toBe("OI build, but the 15m move contradicts the writer claim.");
+  });
+
+  test("confirmed and absent reasons produce no hint", () => {
+    expect(controlHint(block({ flow_reason: null }))).toBe("");
+    expect(controlHint(block({}))).toBe("");
+    expect(controlHint(null)).toBe("");
+    expect(controlHint(undefined)).toBe("");
+  });
+
+  test("the control cell carries the hint in its title tooltip", () => {
+    const report = normalizeReport({
+      control: {
+        verdict: "net_call_build",
+        flow_reason: "no_flow",
+        ce_doi: 1,
+        pe_doi: 1,
+        atm_ce_iv: 1,
+        atm_pe_iv: 1,
+        skew: 1,
+        gex_regime: "short",
+      },
+    } as Record<string, unknown>);
+    render(() => (
+      <UIProvider>
+        <NiftyVerdictStrip report={report} />
+      </UIProvider>
+    ));
+    expect(screen.getByTestId("nifty-verdict-control")).toHaveAttribute(
+      "title",
+      expect.stringContaining("No flow evidence in this frame"),
+    );
   });
 });
 
@@ -362,5 +468,138 @@ describe("verdict accent colours (from palette tokens)", () => {
     expect(strengthAccent("weak")).toBe(palette.NEGATIVE);
     expect(strengthAccent("neutral")).toBe(palette.TEXT_MUTED);
     expect(strengthAccent(undefined)).toBe(palette.TEXT_MUTED);
+  });
+});
+
+describe("regimeDetail premium-edge segments", () => {
+  const REGIME: NiftyRegimeBlock = {
+    verdict: "range_sell_premium",
+    range_pts: 180,
+    range_baseline_pts: 210,
+    range_pct: 0.7,
+    rv: 12.5,
+    iv: 15,
+    straddle_open: 150,
+    straddle_now: 120,
+    straddle_pct: -20,
+  };
+
+  function edge(overrides: Partial<NiftyPremiumEdge> = {}): NiftyPremiumEdge {
+    const base: NiftyPremiumEdge = {
+      as_of: "2026-11-30T12:00:00+05:30",
+      expiry: "2026-11-26",
+      dte: 3,
+      forward: { value: 25880.5, basis_pts: 9.2, basis_pct: 0.04, strikes_used: 12 },
+      vol: {
+        atm_iv: 16.4,
+        hv30: 16.9,
+        iv_hv: 0.97,
+        expected_move_pts: null,
+        expected_move_pct: null,
+        source: "rv_cone_30",
+        degraded: false,
+      },
+      atm: {
+        strike: 25900,
+        ce_ltp: null,
+        pe_ltp: null,
+        ce_fair: null,
+        pe_fair: null,
+        ce_rich_pct: null,
+        pe_rich_pct: null,
+        straddle_mkt: 219,
+        straddle_fair: 183,
+        straddle_rich_pct: 20,
+      },
+      warnings: [],
+    };
+    return { ...base, ...overrides };
+  }
+
+  test("no edge keeps the existing line byte-identical", () => {
+    expect(regimeDetail(REGIME)).toBe(
+      "180 vs ~210 pts · RV 12.50 / IV 15.00 · straddle -20.00% (Δ -30.00 pts)",
+    );
+    expect(regimeDetail(REGIME, null)).toBe(regimeDetail(REGIME));
+  });
+
+  test("full edge appends HV30/IV-HV, fair and F−S in that order", () => {
+    expect(regimeDetail(REGIME, edge())).toBe(
+      "180 vs ~210 pts · RV 12.50 / IV 15.00 · straddle -20.00% (Δ -30.00 pts) · " +
+        "HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%) · F−S +9.2 pts",
+    );
+  });
+
+  test("a partial edge omits missing segments but keeps the present ones", () => {
+    const partial = edge({
+      vol: { ...edge().vol, iv_hv: null },
+      atm: { ...edge().atm, straddle_mkt: null },
+      forward: { ...edge().forward, basis_pts: null },
+    });
+    const detail = regimeDetail(REGIME, partial);
+    expect(detail).toBe(
+      "180 vs ~210 pts · RV 12.50 / IV 15.00 · straddle -20.00% (Δ -30.00 pts) · HV30 16.90",
+    );
+    expect(detail).not.toContain("IV/HV");
+    expect(detail).not.toContain("fair@HV30");
+    expect(detail).not.toContain("F−S");
+  });
+
+  test("the fair segment does not depend on HV30; a negative basis keeps its sign", () => {
+    const detail = regimeDetail(
+      REGIME,
+      edge({
+        vol: { ...edge().vol, hv30: null, iv_hv: null },
+        forward: { ...edge().forward, basis_pts: -9.2 },
+      }),
+    );
+    expect(detail).toContain("· fair@HV30 183 vs 219 (+20.0%) · F−S -9.2 pts");
+    expect(detail).not.toContain("HV30 16");
+    expect(detail).not.toContain("IV/HV");
+  });
+
+  test("a null regime still carries the premium-edge segments", () => {
+    const detail = regimeDetail(null, edge());
+    expect(detail).toBe(
+      "— vs ~— pts · straddle —% · HV30 16.90 · IV/HV 0.97 · fair@HV30 183 vs 219 (+20.0%) · F−S +9.2 pts",
+    );
+  });
+
+  test("warm-up stays the final status flag when the edge is present", () => {
+    const detail = regimeDetail({ ...REGIME, warmup: true }, edge());
+    expect(detail.endsWith("· warm-up")).toBe(true);
+    expect(detail).toContain("F−S +9.2 pts · warm-up");
+  });
+
+  test("absent close/conflict fields keep the text byte-identical", () => {
+    expect(regimeDetail(REGIME, edge())).toBe(regimeDetail(REGIME, {
+      ...edge(),
+      stale: false,
+      trend_conflict: false,
+    }));
+    expect(regimeDetail(REGIME, edge())).not.toContain("stale close");
+    expect(regimeDetail(REGIME, edge())).not.toContain("trend conflict");
+  });
+
+  test("stale appends 'stale close' after the numbers", () => {
+    const detail = regimeDetail(REGIME, edge({ stale: true }));
+    expect(detail.endsWith("· stale close")).toBe(true);
+    expect(detail).toContain("F−S +9.2 pts · stale close");
+  });
+
+  test("trend_conflict appends 'trend conflict' after the numbers", () => {
+    const detail = regimeDetail(REGIME, edge({ trend_conflict: true }));
+    expect(detail.endsWith("· trend conflict")).toBe(true);
+    expect(detail).toContain("F−S +9.2 pts · trend conflict");
+  });
+
+  test("both flags precede warm-up in a stable order", () => {
+    const detail = regimeDetail(
+      { ...REGIME, warmup: true },
+      edge({ stale: true, trend_conflict: true }),
+    );
+    expect(detail.endsWith(
+      "F−S +9.2 pts · stale close · trend conflict · warm-up",
+    )).toBe(true);
   });
 });

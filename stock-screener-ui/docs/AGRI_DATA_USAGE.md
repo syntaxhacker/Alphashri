@@ -211,8 +211,9 @@ flags: `--dry-run`, `--repo`, `--assets-dir` (offline/tests), `--cache-dir`,
   state. It prints `Dry run: … no writes`.
 - Real run upserts agri rows via `store.upsert_rows` (with its COALESCE/source
   priority rules; invalid price triples are quarantined and rows deduped by the
-  natural key), then does a change-only upsert of 52W rows into
-  `stock_52w_range`. A missing local Redis is not an error; when Redis is
+  natural key), then does a change-only update of the 52W columns on existing
+  `stock_level_book` 1D rows (there is no `stock_52w_range` view).
+  A missing local Redis is not an error; when Redis is
   present, `52w_range:all` is refreshed only when 52W data was applied, and the
   screener cache is invalidated. `--no-redis` skips that step.
 - It prints `MAX(date)` overall and per key, gap warnings, rows applied and
@@ -365,3 +366,87 @@ curl -sG 'http://localhost:8765/api/agri/filters' \
 Operator commands and retention live in
 [`RUNBOOK_REFRESH.md`](./RUNBOOK_REFRESH.md) §7A; the design and test plan live
 in [`AGRI_RELEASE_SOURCES.md`](./AGRI_RELEASE_SOURCES.md).
+
+## 13. Local scheduled refresh (self-hosted runner)
+
+GitHub Actions cannot be assumed to reach `api.data.gov.in`: its runners get
+`[Errno 111] Connection refused` for the URL/key that works from the personal
+machine. Run the refresh on this machine instead.
+`scripts/market/run_agri_refresh_local.sh` is a thin orchestrator over the same
+scripts as `refresh-agri.yml` — it does not reimplement the collector, packaging
+or sync logic. The order is the workflow's order:
+
+1. **Dates (Asia/Kolkata)** — default D-1, or `--date` / `--from-date` +
+   `--to-date` (max 31 days, newest first), resolved through the
+   `agri_collect` / `agri_backfill` helpers.
+2. **Collect** — `scripts/market/agri_collect.py` once per date. The workflow's
+   status gates apply: only `COMPLETE` may publish; `EMPTY` needs
+   `--allow-empty`; `PARTIAL` / `FAILED` / unknown status exits non-zero. The
+   collector remains the only writer of the cache and its ledger.
+3. **Validate / quarantine / gzip / manifest** —
+   `scripts/market/package_agri_db.py --build-dir <repo>/build` packages only
+   `complete` ledger partitions, reads the cache read-only and re-validates each
+   gzip + 12-field manifest pair with `scripts.sync_refresh_assets.validate_asset`.
+4. **Upload** — the same `gh release create` / `gh release upload --clobber`
+   commands as the workflow group assets into monthly `data-YYYY-MM` tags and
+   verify every uploaded name. `--no-upload` stops after packaging.
+5. **Sync assets** — `scripts/sync_refresh_assets.py --latest` applies the
+   release locally (the workflow's "local application via the release-sync
+   watcher or manual sync" step). `--no-sync` skips it; use it together with
+   `--no-upload` for a package-only run.
+
+```bash
+# Repo-root independent; resolves dates itself. Quick safety check (no writes
+# to the DB, build/, release or local cache):
+bash scripts/market/run_agri_refresh_local.sh --dry-run
+
+# Usual scheduled call (uses the default venv, then the task venv, then --python):
+bash scripts/market/run_agri_refresh_local.sh
+
+# Same inputs as the workflow's workflow_dispatch:
+bash scripts/market/run_agri_refresh_local.sh --date 20/11/2026 --dry-run
+bash scripts/market/run_agri_refresh_local.sh --from-date 2026-11-15 --to-date 2026-11-21 --allow-empty
+bash scripts/market/run_agri_refresh_local.sh --date 21/11/2026 --no-upload --no-sync
+```
+
+The interpreter is the project `.venv`, falling back to
+`/workspaces/test-rag/.agent-artifacts/pr319/venv/bin/python`; override with
+`--python PATH` or `AGRI_REFRESH_PYTHON`. The key comes from
+`DATA_GOV_IN_API_KEY`, else from `/workspaces/test-rag/token.txt` (the local
+file already noted in [`AGENTS.md`](../AGENTS.md), never committed). No key
+value is printed or logged: raw and URL-encoded spellings are scrubbed from
+child output before it reaches `logs/agri_refresh.log`. Each run appends there
+and prints one `SUMMARY dates=… collected=… packaged=… uploaded=… synced=…
+quarantined=… duplicates=… dry_run=… status=OK` line; any collector or
+validation failure exits non-zero.
+
+### Crontab example
+
+Install with `crontab -e` (or `crontab <file>`). Use absolute paths: cron starts
+with a minimal environment and no useful cwd. Keep `TZ=Asia/Kolkata` in the
+crontab so every date-aware tool agrees with IST (the script resolves dates via
+`Asia/Kolkata` itself, while its log timestamps are UTC); `CRON_TZ=Asia/Kolkata`
+puts the two schedules at **08:00 and 20:00 IST** — the local equivalents of
+the workflow's `30 2 * * *` and `30 14 * * *` UTC crons. If the installed cron
+has no `CRON_TZ`, keep `TZ=Asia/Kolkata` and schedule at `30 2` / `30 14` UTC
+instead.
+
+```cron
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+TZ=Asia/Kolkata
+CRON_TZ=Asia/Kolkata
+
+0  8 * * * bash /workspaces/test-rag/Alphashri/stock-screener-ui/scripts/market/run_agri_refresh_local.sh >> /workspaces/test-rag/Alphashri/stock-screener-ui/logs/agri-refresh-cron.log 2>&1
+0 20 * * * bash /workspaces/test-rag/Alphashri/stock-screener-ui/scripts/market/run_agri_refresh_local.sh >> /workspaces/test-rag/Alphashri/stock-screener-ui/logs/agri-refresh-cron.log 2>&1
+```
+
+Keep `.github/workflows/refresh-agri.yml` **unchanged**: disable its schedule
+(Actions → *Refresh agri mandi prices* → Disable workflow) once the crontab is
+installed, or retain it disabled and use `workflow_dispatch` only as a manual
+fallback. Do not leave both schedules enabled — two runs would publish the same
+dates concurrently. `--dry-run` is safe on demand: it fetches and validates but
+writes no DB rows, no `build/` assets, no release and no local sync; only the
+run log is appended. The remaining manual steps are installing the crontab,
+confirming `gh auth status` works for release upload/sync, and checking the
+first `SUMMARY` line in `logs/agri_refresh.log`.

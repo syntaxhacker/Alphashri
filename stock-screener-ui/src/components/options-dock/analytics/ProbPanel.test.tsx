@@ -87,14 +87,21 @@ describe("ProbPanel payoff canvas", () => {
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
 
     const guides = option().series!.find((series) => series.name === "guides")!.markLine!.data!;
-    expect(guides.find((guide) => guide.label?.formatter === "CE 105")).toMatchObject({
-      xAxis: "105",
-      lineStyle: { color: palette.INFO, type: "dotted" },
-    });
-    expect(guides.find((guide) => guide.label?.formatter === "MP")).toMatchObject({
-      xAxis: "100",
-      lineStyle: { color: palette.PRIMARY, type: "dashed" },
-    });
+    expect(
+      guides.some(
+        (guide) => guide.xAxis === "105" && guide.lineStyle?.color === palette.INFO && guide.lineStyle?.type === "dotted",
+      ),
+    ).toBe(true);
+    expect(
+      guides.some(
+        (guide) => guide.xAxis === "100" && guide.lineStyle?.color === palette.PRIMARY && guide.lineStyle?.type === "dashed",
+      ),
+    ).toBe(true);
+    // Rotated captions for a leg, max pain and the breakeven all landed in the
+    // same few pixels; the probability canvas keeps the labelled breakeven and
+    // the footer cells instead of three overlapping captions.
+    expect(guides.some((guide) => guide.label?.formatter === "CE 105")).toBe(false);
+    expect(guides.some((guide) => guide.label?.formatter === "MP")).toBe(false);
 
     const bands = option().series!.find((series) => series.name === "prob-bands");
     expect(bands?.markArea?.data).toHaveLength(3); // profit wash, loss wash, ±1σ band

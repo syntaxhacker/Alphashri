@@ -61,6 +61,7 @@ export {
   levelsWithinScale,
   mergeCollidingLabels,
   resampleCandles,
+  type WallsSource,
 } from "./niftyChartMath";
 export {
   candlesFromSpotPoints,
@@ -108,7 +109,7 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
   const tape = () => props.tape ?? null;
   const spotPoints = () => props.spotPoints ?? null;
   const flipAt = () => props.flipAt ?? null;
-  const maxWalls = () => props.maxWalls ?? null;
+  const wallsSource = () => props.wallsSource ?? null;
 
   const [chartSize, setChartSize] = createSignal<ChartSize>(props.initialSize ?? "fill");
   /** `null` = fill the panel (autoSize); a number = fixed preset. */
@@ -225,12 +226,12 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
    */
   const [candlesEverShown, setCandlesEverShown] = createSignal(false);
 
-  const linesReport = createMemo(() => (maxWalls() ? { ...report(), walls: maxWalls()! } : report()));
   const markLines = createMemo(() =>
     buildMarkLines(
-      linesReport(),
+      report(),
       mode() === "live" && !!report().gex,
-      labelGapPctFor(linesReport(), chartHeight() ?? FILL_LABEL_HEIGHT),
+      labelGapPctFor(report(), chartHeight() ?? FILL_LABEL_HEIGHT),
+      wallsSource(),
     ),
   );
 

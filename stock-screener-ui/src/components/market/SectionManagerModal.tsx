@@ -731,9 +731,11 @@ export function SectionManagerModal(props: SectionManagerModalProps): JSX.Elemen
           data-testid="section-footer"
           className="sticky bottom-0 border-t border-fin-border bg-fin-surface pt-2"
         >
-          <Button size="sm" variant="subtle" data-testid="section-preview" onClick={preview}>
-            Preview
-          </Button>
+          <Show when={props.onPreview}>
+            <Button size="sm" variant="subtle" data-testid="section-preview" onClick={preview}>
+              Preview
+            </Button>
+          </Show>
           <Button size="sm" variant="subtle" data-testid="section-discard" onClick={discard}>
             Discard
           </Button>

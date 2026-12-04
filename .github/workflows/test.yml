@@ -17,6 +17,9 @@ on:
       # Tested core Python packages that previously bypassed this gate: a PR
       # touching only these ran no Python tests (just the screenshot gate).
       - 'stock-screener-ui/chart_patterns/**'
+      - 'stock-screener-ui/market_feed/**'
+      - 'stock-screener-ui/market_levels/**'
+      - 'stock-screener-ui/market_data/**'
       - 'stock-screener-ui/backtest/**'
       - 'stock-screener-ui/trading/**'
       - 'stock-screener-ui/cache/**'
@@ -34,6 +37,11 @@ on:
       - 'stock-screener-ui/scripts/market/reports_index.py'
       # CI-only tooling: changes to the E2E failure summarizer must run through CI.
       - 'stock-screener-ui/scripts/ci/**'
+      # Executable scripts are tested/production code, not tooling: pytest imports
+      # compute_52w_ranges_upstox.py, export_openapi.py and market/agri_collect.py,
+      # and API admin routes plus scheduled jobs invoke scripts directly. A PR
+      # touching only scripts/ ran no checks at all (see PR #439).
+      - 'stock-screener-ui/scripts/**'
       - 'stock-screener-ui/perf/e2e-file-durations.json'
       - 'stock-screener-ui/package.json'
       - 'stock-screener-ui/bun.lock'
@@ -82,8 +90,8 @@ jobs:
           # _engine.py imports it, so 53 test modules failed to COLLECT with
           # "No module named 'pandas_ta'" and the suite never ran.
           uv pip install --system --python 3.12 'pandas-ta==0.4.71b0'
-          # Install conflicting packages with --no-deps (works locally with pandas 3.0.2)
-          uv pip install --system --python 3.12 --no-deps tradingview-screener
+          # tradingview-screener 3.2.2 is vendored at stock-screener-ui/tradingview_screener
+          # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
         env:
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
       # Tiered selection. PRs to develop/main run the fast known-green set
@@ -209,6 +217,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
@@ -264,7 +274,9 @@ jobs:
           cd stock-screener-ui
           mkdir -p perf
           BASE="${{ github.event.pull_request.base.sha }}"
-          mapfile -t FILES < <(git diff --relative --name-only "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
+          # --diff-filter=d excludes deleted test files: a deleted test cannot run,
+          # so a deletion-only PR must not trip the "changed but ran 0 tests" guard.
+          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "no changed frontend test files; full unit suite runs on PR-to-main/nightly"
             exit 0
@@ -276,7 +288,7 @@ jobs:
         run: |
           cd stock-screener-ui
           BASE="${{ github.event.pull_request.base.sha }}"
-          mapfile -t FILES < <(git diff --relative --name-only "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
+          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "no changed frontend test files; guard passed"
             exit 0
@@ -400,7 +412,8 @@ jobs:
           # _engine.py imports it, so 53 test modules failed to COLLECT with
           # "No module named 'pandas_ta'" and the suite never ran.
           uv pip install --system --python 3.12 'pandas-ta==0.4.71b0'
-          uv pip install --system --python 3.12 --no-deps tradingview-screener
+          # tradingview-screener 3.2.2 is vendored at stock-screener-ui/tradingview_screener
+          # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
         env:
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
       - name: Start backend API
@@ -490,7 +503,8 @@ jobs:
           # _engine.py imports it, so 53 test modules failed to COLLECT with
           # "No module named 'pandas_ta'" and the suite never ran.
           uv pip install --system --python 3.12 'pandas-ta==0.4.71b0'
-          uv pip install --system --python 3.12 --no-deps tradingview-screener
+          # tradingview-screener 3.2.2 is vendored at stock-screener-ui/tradingview_screener
+          # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
         env:
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
       - name: Start backend API

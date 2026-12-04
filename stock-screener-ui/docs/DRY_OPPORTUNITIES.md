@@ -6,7 +6,7 @@
 
 ## Status (2026-11-27)
 
-**Completed — 52W consolidation.** Canonical package `trading/week52/` (config, math, ranges, job, keys, upsert, defaults). One change-only `stock_52w_range` upsert shared by the compute and release-sync scripts; `week52_range_lookup.py` / `week52_job_status.py` are re-export shims only; Chaser/Target defaults live once in `defaults.py` with parity across callers. See `docs/WEEK52_SINGLE_SOURCE.md`.
+**Completed — 52W consolidation.** Canonical package `trading/week52/` (config, math, ranges, job, keys, upsert, defaults). One change-only write of the 52W columns on existing `stock_level_book` 1D rows, shared by the compute and release-sync scripts; readers query those rows directly and the `stock_52w_range` compatibility object has been removed. `week52_range_lookup.py` / `week52_job_status.py` are re-export shims only; Chaser/Target defaults live once in `defaults.py` with parity across callers. See `docs/WEEK52_SINGLE_SOURCE.md`.
 
 **Remaining candidates — re-measure with the next run.** No new jscpd numbers are recorded here; all counts below are historical, and the ad-hoc `npx jscpd ...` commands are superseded. Reproduce with `bun run check:duplicates:python` (wrapper: `scripts/check_duplicates_python.sh`):
 - **Market-hours gate** — one canonical `trading.utils.is_market_open()`; reconcile holiday-unaware/holiday-aware helpers and the simple fallback.
@@ -29,13 +29,9 @@
   3. **Backtest chart options overlap — RESOLVED by removal**:
      - `src/components/backtest/buildBacktestChartOption.ts` (dead file, 0 importers) duplicated `src/utils/chart/buildOverlays.ts` (multiple 14-line blocks for series/options); **REMOVED 2026-11**.
      - *Status:* centralization achieved by deleting the unused copy; the shared builders in `src/utils/chart/` remain the single source.
-  4. **Chart utils + zoom/trade**:
-     - `src/utils/chartUtils.ts` <-> `src/components/backtest/zoomToTrade.ts` (multiple blocks for time/price handling)
-  5. **Internal in trading_agents.ts**:
-     - Dupe SSE/function call patterns (lines 115-124 vs 210-219, 158-178 vs 293-313)
-  6. **Replay vs Live prices streaming**:
+  5. **Replay vs Live prices streaming**:
      - `src/api/replay.ts` <-> `src/components/paper-trading/LivePriceUpdater.tsx` (SSE connection logic)
-  7. **Paper trading internal**:
+  6. **Paper trading internal**:
      - Duplicates in `src/api/paperTrading.ts`
 
 - Full test clones (in e2e/ and src/...test.ts): 100+ , mostly repeated assertions/selectors in trade-history, sector, screener, paper-trading specs. 
@@ -114,7 +110,6 @@ See full jscpd/knip output in terminal for exact clones.
    - api/backtest_routes.py self and cross with backtest/api.py (7-9 lines)
 
 6. **Other:**
-   - api/trading_agents.py (from earlier full run, SSE patterns)
    - trading/ likely has more (run targeted if needed: e.g. signals files)
 
 **Comparison to JS/TS:**

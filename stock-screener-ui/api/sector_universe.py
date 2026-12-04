@@ -7,8 +7,8 @@ NSE names for ``NIFTY FIN_SERVICE`` and ``NIFTY CONSUMPTION`` differ from the
 display aliases); ``yf_symbol`` is the yfinance fallback ticker.
 
 ``NIFTY_SECTOR_INDICES`` / ``US_SECTOR_ETFS`` are derived from the descriptors
-so legacy consumers (``api/sector.py``) keep their exact tuple shape without
-having to import this module.
+so legacy consumers keep the exact tuple shape while the canonical key lives in
+one place.
 """
 
 from dataclasses import dataclass
@@ -76,16 +76,6 @@ YF_FALLBACK_BY_MARKET: Dict[str, Dict[str, str]] = {
         descriptor.display: descriptor.yf_symbol
         for descriptor in descriptors
         if descriptor.yf_symbol
-    }
-    for market, descriptors in DESCRIPTORS_BY_MARKET.items()
-}
-
-#: display -> Upstox instrument key.
-UPSTOX_KEY_BY_MARKET: Dict[str, Dict[str, str]] = {
-    market: {
-        descriptor.display: descriptor.upstox_key
-        for descriptor in descriptors
-        if descriptor.upstox_key
     }
     for market, descriptors in DESCRIPTORS_BY_MARKET.items()
 }

@@ -20,6 +20,7 @@ import {
 } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
 import { contrastRatio } from "../../utils/contrast";
+import { chartTooltip } from "@/utils/chart/tooltip";
 
 const COLOR_STOPS = [
   { color: SECTOR_LIGHT_RED, pos: 0.0 },
@@ -120,11 +121,12 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
 
     const option = {
       backgroundColor: "transparent",
-      tooltip: {
-        position: "top" as const,
-        formatter: (p: any) =>
+      tooltip: chartTooltip(
+        "item",
+        (p: any) =>
           `${symbols[p.data.value[1]]} × ${symbols[p.data.value[0]]}<br/>Correlation: ${(p.data.value[2] * 100).toFixed(1)}%`,
-      },
+        { position: "top" },
+      ),
       /*
        * The label margins were fixed (100 left / 80 right). In a 285px dock
        * window that reserved 180px and left ~15px per column for a 7-sector
@@ -254,7 +256,7 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
   };
 
   return (
-    <Box className="flex min-h-0 w-full flex-1 flex-col" style={{ "min-height": `${minHeight()}px` }}>
+    <Box pos="relative" className="flex min-h-0 w-full flex-1 flex-col" style={{ "min-height": `${minHeight()}px` }}>
       <Box
         data-testid={props.testId}
         ref={observeChartDiv}

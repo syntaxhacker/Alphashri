@@ -10,7 +10,6 @@ import {
   NEGATIVE,
   CHART_CROSSHAIR,
   CHART_DARK_OVERLAY,
-  CHART_LIGHT_OVERLAY,
 } from "../../config/colors";
 import { buildChartOption } from "./buildChartOption";
 import type { ChartInput } from "./types";
@@ -159,7 +158,7 @@ describe("buildChartOption", () => {
       expect(result.tooltip).toEqual({
         trigger: "axis",
         axisPointer: { type: "cross", lineStyle: { color: CHART_CROSSHAIR } },
-        backgroundColor: CHART_LIGHT_OVERLAY,
+        backgroundColor: CHART_DARK_OVERLAY,
         borderColor: CHART_BORDER,
         borderWidth: 1,
         textStyle: { color: CHART_TEXT, fontSize: typeSize("micro") },
@@ -167,9 +166,11 @@ describe("buildChartOption", () => {
       });
     });
 
-    it("uses dark tooltip background when isDark is true", () => {
-      const result = buildChartOption(createMockInput({ isDark: true }));
-      expect(result.tooltip.backgroundColor).toBe(CHART_DARK_OVERLAY);
+    it("uses a dark tooltip background regardless of isDark", () => {
+      for (const isDark of [true, false]) {
+        const result = buildChartOption(createMockInput({ isDark }));
+        expect(result.tooltip.backgroundColor).toBe(CHART_DARK_OVERLAY);
+      }
     });
   });
 

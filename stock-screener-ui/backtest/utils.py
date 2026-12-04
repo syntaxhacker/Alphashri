@@ -4,42 +4,50 @@ Utilities for backtest strategies.
 import os
 from typing import Optional, Tuple
 
+import config as root_config
+
+
+def _resolve_api_key() -> Optional[str]:
+    return (
+        root_config.UPSTOX_API_KEY
+        or os.getenv("UPSTOX_API_KEY")
+        or os.getenv("UPSTOX_CLIENT_ID")
+    )
+
+
+def _resolve_api_secret() -> Optional[str]:
+    return (
+        root_config.UPSTOX_API_SECRET
+        or os.getenv("UPSTOX_API_SECRET")
+        or os.getenv("UPSTOX_CLIENT_SECRET")
+    )
+
 
 def _get_api_credentials() -> Tuple[Optional[str], Optional[str]]:
-    key = os.getenv("UPSTOX_API_KEY") or os.getenv("UPSTOX_CLIENT_ID")
-    secret = os.getenv("UPSTOX_API_SECRET") or os.getenv("UPSTOX_CLIENT_SECRET")
+    key, secret = _resolve_api_key(), _resolve_api_secret()
     if not key or not secret:
         return None, "UPSTOX_API_KEY and UPSTOX_API_SECRET environment variables are not set"
     return key, secret
 
 
 def get_upstox_client_from_db(quiet: bool = True):
+    """Build a read-only client with the single analytics token attached.
+
+    The analytics token is the only credential. API key/secret are optional
+    constructor values and may legitimately be empty.
+    """
+    from api.upstox_token import get_upstox_token
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
 
-    _api_key, _error = _get_api_credentials()
-    if not _api_key:
-        return None, _error
-
-    _api_secret = os.getenv("UPSTOX_API_SECRET") or os.getenv("UPSTOX_CLIENT_SECRET")
-    if not _api_secret:
-        return None, "UPSTOX_API_SECRET environment variable is not set"
-
     try:
-        # Same client class market_data.fetch_candles uses. Historical candles work
-        # with just the API key, so a broker OAuth token is a preference, not a
-        # requirement — attach it when present and otherwise proceed tokenless.
-        client = UpstoxAPI(api_key=_api_key, api_secret=_api_secret, quiet=quiet)
-
-        try:
-            from db.models import get_shared_broker_token
-            token_data = get_shared_broker_token('upstox')
-            token = token_data.get('access_token') if token_data else None
-            auth = getattr(client, 'auth_handler', None)
-            if token and auth is not None:
-                auth.access_token = token
-        except Exception:
-            pass
-
+        client = UpstoxAPI(
+            api_key=_resolve_api_key() or "",
+            api_secret=_resolve_api_secret() or "",
+            quiet=quiet,
+        )
+        auth = getattr(client, 'auth_handler', None)
+        if auth is not None:
+            auth.access_token = get_upstox_token()
         return client, None
 
     except Exception as e:
@@ -47,21 +55,21 @@ def get_upstox_client_from_db(quiet: bool = True):
 
 
 def get_upstox_client_with_token(access_token: str, quiet: bool = True):
+    """Build a read-only client from an explicit access token.
+
+    No order/write credential is involved: the backtest only reads candles.
+    """
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-
-    _api_key, _error = _get_api_credentials()
-    if not _api_key:
-        return None, _error
-
-    _api_secret = os.getenv("UPSTOX_API_SECRET") or os.getenv("UPSTOX_CLIENT_SECRET")
-    if not _api_secret:
-        return None, "UPSTOX_API_SECRET environment variable is not set"
 
     if not access_token:
         return None, "No access token provided and no broker connection found"
 
     try:
-        client = UpstoxAPI(api_key=_api_key, api_secret=_api_secret, quiet=quiet)
+        client = UpstoxAPI(
+            api_key=_resolve_api_key() or "",
+            api_secret=_resolve_api_secret() or "",
+            quiet=quiet,
+        )
         auth = getattr(client, 'auth_handler', None)
         if auth is not None:
             auth.access_token = access_token
@@ -81,7 +89,6 @@ from typing import Optional, Dict, Any, Tuple
 from datetime import datetime, timedelta
 import pandas as pd
 
-import config as root_config
 IST = root_config.IST
 
 # Nautilus imports are done inside the functions that need them, so that

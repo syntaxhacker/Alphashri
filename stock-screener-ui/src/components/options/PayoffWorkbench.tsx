@@ -73,7 +73,7 @@ function tone(value: number | null | undefined): string {
 
 function KpiCell(props: { label: string; children: JSX.Element }) {
   return (
-    <Box className="flex min-w-0 flex-col gap-1 rounded-fin border border-fin-border-subtle bg-fin-surface px-2 py-2">
+    <Box className="flex min-w-0 flex-col gap-1 border-l border-fin-border-subtle px-2 py-2 first:border-l-0">
       <Text span className="uppercase tracking-[0.06em] text-fin-text-muted" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.label}
       </Text>
@@ -164,7 +164,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         />
       </Box>
 
-      <Box data-testid="replay-matrix-kpis" className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-4">
+      <Box data-testid="replay-matrix-kpis" className="grid shrink-0 grid-cols-4 gap-2">
         <KpiCell label="BE">
           <span data-testid="replay-matrix-kpi-breakevens">{be()}</span>
         </KpiCell>

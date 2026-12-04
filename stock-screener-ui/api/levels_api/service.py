@@ -1,0 +1,421 @@
+"""LevelBook build + JSON projection for the additive /api/levels endpoint.
+
+Read-only and additive by contract: this module only wraps the existing
+``market_levels.build_level_book`` service. It never re-implements S/R or
+trendline math, never rewrites the 52W screener columns or the original chart
+S/R (``chart_patterns.levels``), and only reads the 52W columns on
+``stock_level_book`` for the optional ``week52`` lane.
+
+Candles come through ``chart_patterns.candles.fetch_for_timeframe`` so the
+endpoint shares the same cache/session semantics as the chart instead of
+recomputing anything.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime
+from typing import Any, Optional
+
+from sqlalchemy import and_, func
+from sqlalchemy.orm import defer
+
+from chart_patterns._ist_date import ist_calendar_date
+from market_levels import build_level_book
+from market_levels.projection import project_book, serialize_level
+
+OHLC_COLUMNS = ("open", "high", "low", "close")
+_INTRADAY_TIMEFRAMES = {"1m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h"}
+PATTERN_TIMEFRAMES = ("15m", "1h", "4h", "1D", "1W", "1M")
+_MAX_PATTERN_HITS = 10
+
+
+def _ist_date(value: Any) -> Optional[str]:
+    """Format a timestamp's IST calendar date (the URL never leaks UTC dates)."""
+    return ist_calendar_date(value)
+
+
+def _as_float(value: Any) -> Optional[float]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _as_non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return int(number)
+
+
+def _as_date(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()[:10]
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return candidate
+
+
+def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
+    try:
+        row = frame.iloc[-1]
+    except Exception:
+        return None
+    high = _as_float(row.get("high"))
+    low = _as_float(row.get("low"))
+    close = _as_float(row.get("close"))
+    if high is None or low is None or close is None:
+        return None
+    return {"high": high, "low": low, "close": close}
+
+
+def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
+    """Read the existing 52W snapshot; no recomputation and no network."""
+    try:
+        from db.database import SessionLocal
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.symbol == symbol.upper(),
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .first()
+            )
+            if row is None:
+                return None
+            return {
+                "high": row.high_52w,
+                "low": row.low_52w,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+                "high_touches": _as_non_negative_int(row.high_touches_52w),
+                "low_touches": _as_non_negative_int(row.low_touches_52w),
+                "high_last_touch": _as_date(row.high_last_touch_52w),
+                "low_last_touch": _as_date(row.low_last_touch_52w),
+            }
+        finally:
+            db.close()
+    except Exception:
+        return None
+
+
+def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
+    """Read the synced 52W high/low for the chart overlay.
+
+    A tiny read of the LevelBook 52W columns; no candles and no detector run. The
+    chart can draw the reference lines even while the LevelBook snapshot is
+    empty.
+    """
+    return _load_week52(symbol)
+
+
+def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
+    """Project populated LevelBook rows into the bulk response shape.
+
+    The Redis bulk key keeps only the range values, while ``as_of`` and
+    ``source_hash`` live on the LevelBook rows, so the metadata is read from
+    the same rows as the ranges instead of a cache shortcut.
+    """
+    from trading.week52.ranges import sanitize_entry
+
+    entries: dict[str, dict[str, Any]] = {}
+    latest_as_of: Optional[str] = None
+    for row in rows:
+        entry = sanitize_entry(
+            {
+                "high": row.high_52w,
+                "low": row.low_52w,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "updated_at": row.computed_at or row.updated_at,
+            }
+        )
+        if entry is None:
+            continue
+        entry = {
+            "high": entry["high"],
+            "low": entry["low"],
+            "close": entry["close"],
+            # The documented bulk row always carries these keys, even when the
+            # stored row has no touch history or timestamp yet.
+            "days_ago": entry.get("days_ago"),
+            "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+            "high_touches": _as_non_negative_int(row.high_touches_52w),
+            "low_touches": _as_non_negative_int(row.low_touches_52w),
+            "high_last_touch": _as_date(row.high_last_touch_52w),
+            "low_last_touch": _as_date(row.low_last_touch_52w),
+            "updated_at": entry.get("updated_at"),
+        }
+        symbol = str(row.symbol or "").strip().upper()
+        if not symbol:
+            continue
+        entries[symbol] = entry
+        row_as_of = str(row.as_of or "")[:10]
+        if row_as_of and (latest_as_of is None or row_as_of > latest_as_of):
+            latest_as_of = row_as_of
+
+    source_hash: Optional[str] = None
+    for row in rows:
+        if not row.source_hash:
+            continue
+        if latest_as_of is None or str(row.as_of or "")[:10] == latest_as_of:
+            source_hash = row.source_hash
+            break
+
+    return {"as_of": latest_as_of, "source_hash": source_hash, "rows": entries}
+
+
+def load_week52_bulk() -> dict[str, Any]:
+    """Read every populated 52W LevelBook 1D row plus its snapshot metadata."""
+    try:
+        from db.database import SessionLocal
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+            )
+            return _week52_bulk_from_rows(rows)
+        finally:
+            db.close()
+    except Exception:
+        return {"as_of": None, "source_hash": None, "rows": {}}
+
+
+def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
+    if timeframe in _INTRADAY_TIMEFRAMES:
+        return {"basis": "session"}
+    if timeframe == "1D":
+        return {"basis": "daily", "window": 20}
+    return None
+
+
+def _serialize_pattern_hit(hit: Any) -> dict[str, Any]:
+    """Compact summary for the matrix; full geometry stays in the pattern API.
+
+    ``PatternHit.to_dict`` parses payload_json and ships pivots/trendline
+    points — ~19KB per hit, which is the wrong shape for a six-timeframe
+    matrix. The matrix only needs the trade/read fields; the existing
+    chart-patterns detail endpoint remains the source for drawing geometry.
+    """
+    return {
+        "id": hit.id,
+        "uuid": hit.uuid,
+        "pattern_id": hit.pattern_id,
+        "pattern_name": hit.pattern_name,
+        "family": hit.family,
+        "direction": hit.direction,
+        "status": hit.status,
+        "quality": hit.quality,
+        "confidence": hit.confidence,
+        "start_date": hit.start_date,
+        "end_date": hit.end_date,
+        "start_price": hit.start_price,
+        "end_price": hit.end_price,
+        "breakout_level": hit.breakout_level,
+        "target": hit.target,
+        "stop": hit.stop,
+        "rr": hit.rr,
+        "bars_ago": hit.bars_ago,
+        "volume_confirmed": bool(hit.volume_confirmed),
+        "base_days": hit.base_days,
+        "range_pct": hit.range_pct,
+        "range_pos": hit.range_pos,
+        "created_at": hit.created_at.isoformat() if hit.created_at else None,
+    }
+
+
+def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
+    """Latest stored pattern hits per timeframe, keyed by the six matrix TFs.
+
+    Pattern compute stays in the existing chart-patterns scan; the LevelBook
+    only reads its results. A timeframe with no stored hit is still returned
+    with an empty ``hits`` list so the matrix has a stable shape.
+    """
+    empty = {
+        timeframe: {
+            "job_id": None,
+            "universe": None,
+            "scanned_at": None,
+            "hits": [],
+        }
+        for timeframe in PATTERN_TIMEFRAMES
+    }
+    try:
+        from db.database import SessionLocal
+        from db.models.chart_patterns import PatternComputeJob, PatternHit
+
+        session = SessionLocal()
+        try:
+            # Latest completed job **that produced a hit for this symbol**, per
+            # timeframe. A no-hit scan must not erase the last known pattern;
+            # the returned scanned_at tells the UI how old that evidence is.
+            latest = (
+                session.query(
+                    PatternHit.timeframe.label("timeframe"),
+                    func.max(PatternComputeJob.finished_at).label("finished_at"),
+                )
+                .join(PatternComputeJob, PatternHit.job_id == PatternComputeJob.id)
+                .filter(
+                    PatternHit.symbol == symbol.upper(),
+                    PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
+                    PatternComputeJob.status == "completed",
+                )
+                .group_by(PatternHit.timeframe)
+                .subquery()
+            )
+            jobs = (
+                session.query(PatternComputeJob)
+                .join(
+                    latest,
+                    and_(
+                        PatternComputeJob.timeframe == latest.c.timeframe,
+                        PatternComputeJob.finished_at == latest.c.finished_at,
+                    ),
+                )
+                .all()
+            )
+            if not jobs:
+                return empty
+            job_ids = {job.id for job in jobs}
+            for job in jobs:
+                bucket = empty.get(job.timeframe)
+                if bucket is None:
+                    continue
+                bucket["job_id"] = job.id
+                bucket["universe"] = job.universe
+                bucket["scanned_at"] = (
+                    job.finished_at.isoformat() if job.finished_at else None
+                )
+
+            rows = (
+                session.query(PatternHit)
+                # The matrix never reads payload_json (the ~19KB geometry
+                # blob); loading only the summary columns keeps the query and
+                # response small without changing any matrix field.
+                .options(defer(PatternHit.payload_json))
+                .filter(
+                    PatternHit.symbol == symbol.upper(),
+                    PatternHit.job_id.in_(job_ids),
+                )
+                .order_by(PatternHit.confidence.desc())
+                .all()
+            )
+            for hit in rows:
+                bucket = empty.get(hit.timeframe)
+                if bucket is not None and len(bucket["hits"]) < _MAX_PATTERN_HITS:
+                    bucket["hits"].append(_serialize_pattern_hit(hit))
+            return empty
+        finally:
+            session.close()
+    except Exception:
+        return empty
+
+
+def load_snapshot(symbol: str, timeframe: str) -> Optional[dict[str, Any]]:
+    """Read the precomputed daily book through the market-data gateway.
+
+    Kept as a thin alias so existing API tests/imports stay stable; the
+    implementation (and the DB model dependency) lives in
+    :mod:`market_feed.snapshots`.
+    """
+    from market_feed import load_level_snapshot
+
+    return load_level_snapshot(symbol, timeframe)
+
+
+def build_levels_payload(
+    symbol: str,
+    timeframe: str = "1D",
+    *,
+    lookback_bars: Optional[int] = None,
+    api_client=None,
+    source: str = "auto",
+    include_patterns: bool = True,
+) -> Optional[dict[str, Any]]:
+    """Build and project a LevelBook for ``symbol``, or ``None`` on no data.
+
+    ``lookback_bars`` limits the candle window passed to the detectors (the
+    S/R and trendline lanes default to their own 400-bar lookback when unset).
+    Returns a JSON-safe dict; ``None`` means candles could not be fetched or
+    the frame lacked OHLC columns.
+    """
+    if source != "live":
+        snapshot = load_snapshot(symbol, timeframe)
+        if snapshot is not None:
+            snapshot["patterns"] = (
+                load_pattern_matrix(symbol) if include_patterns else {}
+            )
+            return snapshot
+        if source == "snapshot":
+            return None
+
+    patterns = load_pattern_matrix(symbol) if include_patterns else {}
+
+    from chart_patterns.candles import fetch_for_timeframe
+
+    df = fetch_for_timeframe(
+        symbol=symbol,
+        tf_id=timeframe,
+        lookback_bars=lookback_bars,
+        api_client=api_client,
+        include_partial_today=False,
+    )
+    if df is None or df.empty:
+        return None
+    frame = df.tail(lookback_bars) if lookback_bars else df
+    if not set(OHLC_COLUMNS).issubset(set(frame.columns)):
+        return None
+
+    spot = float(frame["close"].iloc[-1])
+    as_of = _ist_date(frame.index[-1]) or str(frame.index[-1])[:10]
+
+    ctx: dict[str, Any] = {}
+    pivot_hlc = None
+    if timeframe == "1D":
+        hlc = _last_hlc(frame)
+        if hlc is not None:
+            pivot_hlc = hlc
+            ctx["session_hlc"] = {**hlc, "as_of": as_of}
+    vwap_config = _vwap_config(timeframe)
+    if vwap_config is not None:
+        ctx["vwap_config"] = vwap_config
+    week52 = _load_week52(symbol)
+    if week52 is not None:
+        ctx["week52"] = week52
+
+    book = build_level_book(
+        symbol=symbol,
+        timeframe=timeframe,
+        as_of=as_of,
+        candles=frame,
+        pivot_hlc=pivot_hlc,
+        spot=spot,
+        ctx=ctx or None,
+    )
+    payload = project_book(book, candle_count=len(frame))
+    payload["patterns"] = patterns
+    return payload

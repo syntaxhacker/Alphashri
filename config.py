@@ -4,17 +4,39 @@ from datetime import timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
 
+# Canonical settings for both the bot/upstox_trader processes and the API.
+# stock-screener-ui/config.py re-exports these; new shared settings belong here.
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 BASE_DIR = Path(__file__).parent.absolute()
-env_file = BASE_DIR / '.env.local'
-if env_file.exists():
-    load_dotenv(env_file)
+UI_DIR = BASE_DIR / "stock-screener-ui"
+
+# load_dotenv(override=False) keeps a real environment variable ahead of any
+# file; among files the first loaded wins, so .env.local outranks .env.dev and
+# .env. Both directories are read so bot and API processes see the same env.
+for _env_dir, _env_name in (
+    (BASE_DIR, ".env.local"),
+    (UI_DIR, ".env.local"),
+    (BASE_DIR, ".env.dev"),
+    (UI_DIR, ".env.dev"),
+    (BASE_DIR, ".env"),
+    (UI_DIR, ".env"),
+):
+    _env_file = _env_dir / _env_name
+    if _env_file.exists():
+        load_dotenv(_env_file, override=False)
 
 PORT = int(os.getenv("PORT", 8765))
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "https://alphashri.pages.dev").split(",")
+ALLOWED_ORIGINS = os.getenv(
+    "ALLOWED_ORIGINS",
+    "https://alphashri.pages.dev,http://localhost:5173",
+).split(",")
 ALLOWED_ORIGINS = [o.strip() for o in ALLOWED_ORIGINS if o.strip()]
-ALLOWED_ORIGIN_PATTERNS = os.getenv("ALLOWED_ORIGIN_PATTERNS", "https://*.alphashri.pages.dev,http://localhost:*,http://127.0.0.1:*").split(",")
+ALLOWED_ORIGIN_PATTERNS = os.getenv(
+    "ALLOWED_ORIGIN_PATTERNS",
+    "https://*.alphashri.pages.dev,http://localhost:*,http://127.0.0.1:*,http://192.168.*.*:*",
+).split(",")
 ALLOWED_ORIGIN_PATTERNS = [p.strip() for p in ALLOWED_ORIGIN_PATTERNS if p.strip()]
 
 def is_origin_allowed(origin: str) -> bool:
@@ -27,8 +49,17 @@ def is_origin_allowed(origin: str) -> bool:
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    LOCAL_DB_PATH = BASE_DIR / "db" / "alphashri.db"
+    # The populated DB lives with the app; both processes must reach that file.
+    LOCAL_DB_PATH = UI_DIR / "db" / "alphashri.db"
     DATABASE_URL = f"sqlite:///{LOCAL_DB_PATH}"
+else:
+    # sqlite:///./db/... is relative to the app dir, not the process CWD.
+    if DATABASE_URL.startswith("sqlite:///./"):
+        rel_path = DATABASE_URL[len("sqlite:///."):]
+        abs_path = UI_DIR / rel_path.lstrip("/")
+        DATABASE_URL = f"sqlite:///{abs_path}"
+
+# Fix Render/Heroku postgres:// prefix
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
@@ -39,7 +70,12 @@ REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 UPSTOX_API_KEY = os.getenv("UPSTOX_API_KEY") or os.getenv("UPSTOX_CLIENT_ID")
 UPSTOX_API_SECRET = os.getenv("UPSTOX_API_SECRET") or os.getenv("UPSTOX_CLIENT_SECRET")
-UPSTOX_ACCESS_TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN")
+# The sole Upstox credential. api/upstox_token.py reads the environment directly
+# at call time; this module-level value is only for unmigrated scripts.
+UPSTOX_ANALYTICS_TOKEN = os.getenv("UPSTOX_ANALYTICS_TOKEN", "")
+# Deprecated (Wave 5): alias of the analytics token, never a second env read, so
+# unmigrated scripts cannot silently pick up a different credential.
+UPSTOX_ACCESS_TOKEN = UPSTOX_ANALYTICS_TOKEN
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 API_BASE_URL = os.getenv("API_BASE_URL", f"http://localhost:{PORT}")
@@ -50,6 +86,21 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 UPSTOX_CONFIG = {
     "api_key": UPSTOX_API_KEY or "",
     "api_secret": UPSTOX_API_SECRET or "",
+    # Deprecated (Wave 5): mirror of UPSTOX_ANALYTICS_TOKEN, not a separate source.
+    "access_token": UPSTOX_ANALYTICS_TOKEN,
+    "api_key_primary": os.getenv("UPSTOX_API_KEY_PRIMARY", UPSTOX_API_KEY or ""),
+    "api_secret_primary": os.getenv("UPSTOX_API_SECRET_PRIMARY", UPSTOX_API_SECRET or ""),
+    "username": os.getenv("UPSTOX_USERNAME", ""),
+    "password": os.getenv("UPSTOX_PASSWORD", ""),
+}
+
+# --- Fyers (API v3) ---
+FYERS_CLIENT_ID = os.getenv("FYERS_CLIENT_ID") or os.getenv("FYERS_APP_ID")
+FYERS_SECRET_ID = os.getenv("FYERS_SECRET_ID") or os.getenv("FYERS_SECRET_KEY")
+FYERS_ACCESS_TOKEN = os.getenv("FYERS_ACCESS_TOKEN")
+FYERS_CONFIG = {
+    "client_id": FYERS_CLIENT_ID or "",
+    "secret_id": FYERS_SECRET_ID or "",
 }
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "local")

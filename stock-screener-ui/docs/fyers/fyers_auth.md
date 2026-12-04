@@ -136,5 +136,5 @@ reference](https://raw.githubusercontent.com/FyersDev/fyers-skills/master/skills
 - Never log authorization headers, JWTs, or raw handshake responses. The
   transport can include `__cf_bm`, `_cfuvid` and `cf-ray`; use the repository's
   redaction filter and never surface those values to a browser. [Local
-  `orderflow_logging.py`](../../api/orderflow_logging.py) · [redaction
-  tests](../../tests/test_orderflow_log_redaction.py)
+  `log_redaction.py`](../../api/log_redaction.py) · [redaction
+  tests](../../tests/test_log_redaction.py)

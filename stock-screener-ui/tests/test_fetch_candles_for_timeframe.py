@@ -178,6 +178,39 @@ class TestProviderPath:
         )
         assert _median_diff_minutes(df) == pytest.approx(TARGET_MINUTES[tf_id], abs=0.5)
 
+    def test_repeated_ohlcv_rows_at_different_minutes_are_preserved(self):
+        """Dedupe is by timestamp, never by equal OHLCV values.
+
+        The old chart route concatenated history + intraday and called
+        ``drop_duplicates()`` on the whole row, which silently removed flat
+        one-minute bars. The gateway must keep both timestamps.
+        """
+        idx = pd.date_range(
+            "2026-04-09 09:15", periods=3, freq="1min", tz="Asia/Kolkata"
+        )
+        bars = pd.DataFrame(
+            {
+                "open": [100.0, 100.0, 101.0],
+                "high": [100.5, 100.5, 101.5],
+                "low": [99.5, 99.5, 100.5],
+                "close": [100.0, 100.0, 101.0],
+                "volume": [500.0, 500.0, 700.0],
+            },
+            index=idx,
+        )
+        api = MagicMock()
+        api.fetch_historical_data_v3.return_value = bars
+        df = fetch_candles_for_timeframe(
+            "RELIANCE",
+            "1m",
+            from_date="2026-04-09",
+            to_date="2026-04-09",
+            api_client=api,
+        )
+        assert df is not None
+        assert len(df) == 3
+        assert df["close"].iloc[:2].tolist() == [100.0, 100.0]
+
     def test_daily_spacing(self):
         api = _make_api()
         df = fetch_candles_for_timeframe(
@@ -308,6 +341,14 @@ class TestTodayMerge:
 
 
 class TestPartialToday:
+    @pytest.fixture(autouse=True)
+    def _trading_day(self, monkeypatch):
+        """The live edge only synthesizes a partial bar on a trading day; the
+        fixed tape fixture must not inherit the real clock's weekend/holiday."""
+        import chart_patterns.candles as candles
+
+        monkeypatch.setattr(candles, "_is_trading_day", lambda date: True)
+
     def _history_and_tape(self):
         history = _daily_bars("2026-03-31", 30)
         tape = _intraday_bars(120, "1min", start="2026-04-09 09:15:00")

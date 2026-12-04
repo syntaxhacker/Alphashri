@@ -1,19 +1,9 @@
 import { splitProps, Show } from "solid-js";
+import { pickTextColor } from "@/utils/contrast";
 import { cn } from "../cn";
 import * as palette from "../palette";
-import { TYPE_SCALE, typeSize } from "../typography";
+import { typeSize, typeStyle } from "../typography";
 import type { UIIndicatorProps } from "../types";
-
-const SCALE_STEPS = Object.values(TYPE_SCALE).map((s) => s.size);
-
-/** Decorative dot label: proportional to the dot, snapped to the shared ladder. */
-function snapTypeSize(px: number): number {
-  const nearest = SCALE_STEPS.reduce(
-    (best, step) => (Math.abs(step - px) <= Math.abs(best - px) ? step : best),
-    SCALE_STEPS[0],
-  );
-  return Math.max(typeSize("micro"), nearest);
-}
 
 const COLOR_MAIN: Record<string, string> = {
   primary: palette.PRIMARY,
@@ -41,6 +31,8 @@ const ANCHOR: Record<string, { top?: string; right?: string; bottom?: string; le
   "bottom-end": { bottom: "0px", right: "0px" },
   "top-end": { top: "0px", right: "0px" },
 };
+
+const LABEL_PAD_X = 6;
 
 export function Indicator(props: UIIndicatorProps) {
   const [known, _rest] = splitProps(props, [
@@ -81,6 +73,7 @@ export function Indicator(props: UIIndicatorProps) {
         const anchor = ANCHOR[known.position ?? "top-end"] ?? ANCHOR["top-end"];
         const transform =
           known.offset != null ? `translate(${known.offset}px, ${-known.offset}px)` : undefined;
+        const labelBox = typeStyle("micro");
 
         return (
           <span
@@ -91,31 +84,46 @@ export function Indicator(props: UIIndicatorProps) {
           >
             {known.children}
             <span
-              className="absolute rounded-full flex items-center justify-center shrink-0"
-              style={{
-                ...anchor,
-                // A multi-character label cannot fit the 8px dot: let the box
-                // shrink-to-fit so the text stays on the coloured fill instead
-                // of spilling out as black-on-dark outside the control.
-                width: hasLabel ? "auto" : `${dotSize}px`,
-                "min-width": `${dotSize}px`,
-                ...(hasLabel && known.label!.length > 1 ? { padding: "0 4px" } : {}),
-                height: `${dotSize}px`,
-                "background-color": col,
-                transform,
-                ...(hasLabel
-                  ? { color: palette.BG, "font-size": `${snapTypeSize(dotSize * 0.5)}px`, "font-weight": 600 }
-                  : {}),
-              }}
+              className="absolute shrink-0"
+              style={{ ...anchor, transform }}
             >
-              {known.label != null ? (
-                <span style={{ position: "relative", "z-index": 1 }}>{known.label}</span>
-              ) : null}
-              {known.processing && (
+              <span
+                className="relative inline-flex rounded-full shrink-0"
+                style={{
+                  width: `${dotSize}px`,
+                  height: `${dotSize}px`,
+                  "background-color": col,
+                }}
+              >
+                {known.processing && (
+                  <span
+                    className="animate-ping border shrink-0 absolute inset-0 rounded-full"
+                    style={{ "border-color": col, opacity: 0.5, "animation-duration": "1.2s" }}
+                  />
+                )}
+              </span>
+              {hasLabel && (
                 <span
-                  className="animate-ping border shrink-0 absolute inset-0 rounded-full"
-                  style={{ "border-color": col, opacity: 0.5, "animation-duration": "1.2s" }}
-                />
+                  data-indicator-label
+                  className="absolute rounded shrink-0"
+                  style={{
+                    ...labelBox,
+                    "background-color": col,
+                    color: pickTextColor(col),
+                    padding: `0 ${LABEL_PAD_X}px`,
+                    // Reserve a full em per glyph at the floor; the browser
+                    // widens the pill if the actual face needs more room.
+                    "min-width": `${known.label!.length * typeSize("micro")}px`,
+                    height: labelBox["line-height"],
+                    "white-space": "nowrap",
+                    // Keep the dot on its corner but lift the pill clear of
+                    // the wrapped content, which is often a text control.
+                    ...(anchor.top ? { bottom: "calc(100% + 4px)" } : { top: "calc(100% + 4px)" }),
+                    ...(anchor.right ? { right: "0px" } : { left: "0px" }),
+                  }}
+                >
+                  {known.label}
+                </span>
               )}
             </span>
           </span>

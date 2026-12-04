@@ -1,18 +1,72 @@
-"""Broker-status expiry must be computed in IST, never against naive UTC.
+"""Broker-status contract: Upstox reads one env token; Fyers expiry stays in IST.
 
-The stored Upstox ``token_timestamp`` is a naive IST wall clock. Comparing it
+The stored Fyers ``token_timestamp`` is a naive IST wall clock. Comparing it
 against ``datetime.utcnow()`` produced a 5h30m error that reported a long-dead
-token as "connected". These tests pin the clock and the stored timestamp so the
-arithmetic is reproducible.
+token as "connected"; the Fyers tests below pin the clock and the timestamp.
+
+Upstox no longer has a stored timestamp or an expiry calculation: the analytics
+token is configured in the environment, so its status only reports whether that
+single credential is present.
 """
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import config
-from api.brokers import _get_fyers_status, _get_token_status
+from api.brokers import _get_fyers_status, _get_upstox_status
 
 IST = config.IST
+
+
+def _upstox_status(token: str | None, monkeypatch) -> dict:
+    if token is None:
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", token)
+    return _get_upstox_status()
+
+
+class TestUpstoxTokenConfiguration:
+    def test_missing_token_reports_disconnected_and_names_the_source(self, monkeypatch):
+        status = _upstox_status(None, monkeypatch)
+
+        assert status == {
+            "connected": False,
+            "broker": "upstox",
+            "expires_in_hours": None,
+            "expires_at": None,
+            "source": "UPSTOX_ANALYTICS_TOKEN",
+        }
+
+    def test_blank_token_reports_disconnected(self, monkeypatch):
+        status = _upstox_status("   ", monkeypatch)
+
+        assert status["connected"] is False
+        assert status["source"] == "UPSTOX_ANALYTICS_TOKEN"
+
+    def test_configured_token_reports_connected_without_inventing_expiry(
+        self, monkeypatch
+    ):
+        status = _upstox_status("analytics-token-under-test", monkeypatch)
+
+        assert status["connected"] is True
+        assert status["expires_in_hours"] is None
+        assert status["expires_at"] is None
+        assert status["source"] == "UPSTOX_ANALYTICS_TOKEN"
+
+    def test_status_does_not_consult_legacy_db_or_token_file(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics-token-under-test")
+        (tmp_path / ".upstox_token.json").write_text(
+            '{"access_token": "legacy_file_token"}', encoding="utf-8"
+        )
+
+        with patch("api.brokers.get_shared_broker_token", side_effect=AssertionError("DB read")), patch(
+            "api.brokers.config.BASE_DIR", tmp_path
+        ):
+            status = _get_upstox_status()
+
+        assert status["connected"] is True
+        assert status["source"] == "UPSTOX_ANALYTICS_TOKEN"
 
 
 def _frozen_datetime(now_ist: datetime):
@@ -28,54 +82,6 @@ def _frozen_datetime(now_ist: datetime):
             return now_ist.astimezone(timezone.utc).replace(tzinfo=None)
 
     return FrozenDatetime
-
-
-def _status(created_naive_ist: str, now_ist: datetime) -> dict:
-    """Evaluate status for a token created at ``created_naive_ist`` (naive IST
-    string, exactly as stored) evaluated at ``now_ist`` (aware IST)."""
-    with patch("api.brokers.datetime", _frozen_datetime(now_ist)):
-        with patch("api.brokers._get_upstox_token_from_db", return_value={
-            "access_token": "token-under-test",
-            "token_timestamp": created_naive_ist,
-        }):
-            return _get_token_status()
-
-
-class TestUpstoxExpiryTimezone:
-    def test_dead_token_from_measured_bug_reports_disconnected(self):
-        # Measured live: created 2026-11-18 03:43:47 IST, evaluated 2026-11-19
-        # 08:51 IST. The token died at 2026-11-19 03:30 IST (5h21m earlier).
-        now = datetime(2026, 11, 19, 8, 51, tzinfo=IST)
-        status = _status("2026-11-18T03:43:47", now)
-
-        assert status["connected"] is False
-        assert status["expires_in_hours"] <= 0
-
-    def test_token_created_ten_minutes_ago_is_connected(self):
-        now = datetime(2026, 11, 19, 8, 51, tzinfo=IST)
-        created = (now - timedelta(minutes=10)).replace(tzinfo=None).isoformat()
-        status = _status(created, now)
-
-        assert status["connected"] is True
-        # Created after 03:30 IST -> expires next day 03:30 IST, so ~18h39m left.
-        assert 18 < status["expires_in_hours"] < 19
-
-    def test_expires_at_is_aware_and_round_trips_to_same_instant(self):
-        now = datetime(2026, 11, 19, 8, 51, tzinfo=IST)
-        status = _status("2026-11-18T03:43:47", now)
-
-        parsed = datetime.fromisoformat(status["expires_at"])
-        assert parsed.tzinfo is not None
-        assert parsed.utcoffset() == timedelta(hours=5, minutes=30)
-        assert parsed == datetime(2026, 11, 19, 3, 30, tzinfo=IST)
-
-    def test_near_expiry_eleven_minutes_is_still_connected(self):
-        # Expiry is always 03:30 IST; at 03:19 IST exactly 11 minutes remain.
-        now = datetime(2026, 11, 19, 3, 19, tzinfo=IST)
-        status = _status("2026-11-19T01:00:00", now)
-
-        assert status["connected"] is True
-        assert abs(status["expires_in_hours"] - 0.18) < 0.02
 
 
 def _fyers_status(created_naive_ist: str, now_ist: datetime) -> dict:
@@ -112,7 +118,7 @@ class TestFyersExpiryTimezone:
 
         parsed = datetime.fromisoformat(status["expires_at"])
         assert parsed.tzinfo is not None
-        assert parsed.utcoffset() == timedelta(hours=5, minutes=30)
+        assert parsed.utcoffset() == IST.utcoffset(None)
 
     def test_a_token_older_than_its_expiry_is_disconnected(self):
         # Created 2026-11-18 01:00 IST -> expires 2026-11-18 06:00 IST, long gone.

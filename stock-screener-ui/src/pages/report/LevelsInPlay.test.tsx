@@ -6,6 +6,7 @@ import { cleanup, render, screen, within } from "@solidjs/testing-library";
 
 import * as palette from "@/ui/palette";
 import type { NiftyReport, NiftySensex, NiftyWall } from "@/types/niftyReport";
+import type { WallsPayload } from "@/api/reportNifty";
 import { LevelsInPlay, LevelsInPlayContent } from "./LevelsInPlay";
 
 const OHLC = { open: 24_600, high: 24_720, low: 24_540, close: 24_650 };
@@ -46,6 +47,42 @@ const wall = (strike: number, oi: number): NiftyWall => ({ strike, oi });
 afterEach(cleanup);
 
 describe("LevelsInPlay", () => {
+  it("uses the wall-state nearest levels and labels them NEAR, not CW/PW", () => {
+    render(() => (
+      <LevelsInPlayContent
+        report={makeReport({
+          spot: 25_850,
+          walls: {
+            calls: [wall(26_000, 90_000)],
+            puts: [wall(25_000, 80_000)],
+          },
+        })}
+        sensex={null}
+        walls={
+          {
+            symbol: "NIFTY",
+            calls: [{ strike: 26_000, oi: 90_000 }],
+            puts: [{ strike: 25_800, oi: 90_000 }],
+            nearest_call: { strike: 25_900, oi: 70_000 },
+            nearest_put: { strike: 25_800, oi: 90_000 },
+            call_wall: { strike: 27_000, oi: 100_000 },
+            put_wall: { strike: 25_000, oi: 80_000 },
+            max_pain: 25_800,
+          } as unknown as WallsPayload
+        }
+      />
+    ));
+    const call = screen.getByTestId("levels-ce-NIFTY");
+    const put = screen.getByTestId("levels-pe-NIFTY");
+    expect(call).toHaveTextContent("25,900");
+    expect(call).toHaveTextContent("NEAR");
+    expect(call).toHaveAttribute("data-level-source", "nearest");
+    expect(call).not.toHaveTextContent("26,000");
+    expect(put).toHaveTextContent("25,800");
+    expect(put).toHaveAttribute("data-level-source", "nearest");
+    expect(put).not.toHaveTextContent("25,000");
+  });
+
   it("picks the nearest significant call wall, not a nearer tiny-OI strike", () => {
     render(() => (
       <LevelsInPlay

@@ -78,7 +78,7 @@ Everything below in this file describes the work; it does not grant the main age
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
 4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **662-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **8,987-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
-5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI; the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
+5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
@@ -133,6 +133,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 ## Python Environment
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
 - **Virtual env**: `.venv/` (created with `uv venv --python 3.12.13`)
+- **Vendored `tradingview-screener`**: upstream PyPI (simple/JSON) and its GitHub repo were removed on 2026-12-02. The MIT 3.2.2 source is vendored at `stock-screener-ui/tradingview_screener/`; do **not** add it back to `requirements.txt` or any workflow. `PYTHONPATH` / the `stock-screener-ui` cwd resolves it. Provenance, per-file hashes and the archived `dist-info` are in `tradingview_screener/VENDORED.md` and `vendor/tradingview_screener-3.2.2.dist-info/`.
 - **Codespaces venv check order** (the repo-local venv is often absent in a fresh Codespace):
   1. `stock-screener-ui/.venv/bin/python` — repo-local, gitignored, created by `uv venv --python 3.12.13`.
   2. If absent: the task-scoped venv `/workspaces/test-rag/.agent-artifacts/<task>/venv/bin/python` (current task: `/workspaces/test-rag/.agent-artifacts/pr319/venv/bin/python`, Python 3.12.13).
@@ -142,11 +143,6 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
 - **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests run on the pure-Python engine in `backtest/sim/`; `BACKTEST_ENGINE=nautilus` is opt-in A/B and requires reinstalling the package.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
-- **Start with DeepSeek**: pass env vars inline to use DeepSeek for TradingAgents analysis:
-  ```bash
-  DEEPSEEK_API_KEY=sk-xxx OPENAI_API_KEY=sk-xxx OPENAI_BASE_URL=https://api.deepseek.com ./start.sh
-  ```
-  Or add keys to `.env` or `.env.dev` — `config.py` auto-loads them via `load_dotenv()`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
   ```bash
@@ -154,18 +150,8 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
     -H 'Content-Type: application/json' \
     -d '{"email":"qa@test.com","password":"qa123"}' | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))"
   )
-  curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/trading-agents/health
+  curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/health
   ```
-
-## TradingAgents Chat Bot
-- **Chat endpoint** (`/api/trading-agents/chat`): Conversational AI using DeepSeek via LiteLLM. Uses function calling to detect stock analysis requests. Returns `should_analyze` field when a stock ticker is detected.
-- **Analyze endpoint** (`/api/trading-agents/analyze`): Runs full multi-agent analysis (market, news, fundamentals analysts) via TradingAgents framework. Takes 60-120s. First call slow, subsequent calls served from file cache.
-- **Stream endpoint** (`/api/trading-agents/stream/{ticker}`): SSE streaming with progress, tool_call, report, and complete events. Uses `json.dumps()` for data serialization (critical: sse_starlette 3.4.1 does NOT auto-serialize dicts to JSON — must call `json.dumps()` manually).
-- **File cache**: Results stored at `experiments/data/analysis_cache/{TICKER}_{DATE}.json` with 24h TTL. Checked by both analyze and stream endpoints before running analysis.
-- **Providers**: Chat uses OpenRouter free model (`openai/gpt-oss-20b:free`) if DeepSeek key not available. Analysis uses DeepSeek via LiteLLM (`deepseek/deepseek-chat`).
-- **No auth required** on chat, analyze, and stream endpoints (get_current_user had compatibility issues with this router). Conversation history endpoints use hardcoded user_id=3.
-- **Chat history**: Conversations and messages stored in `chat_conversations`/`chat_messages` tables. CRUD endpoints at `/api/trading-agents/conversations`.
-- **No UI consumer**: the Chat Popup (`ChatPopup.tsx`, its `Markdown.tsx` renderer and tests) was removed on 2026-11-21 — these endpoints are currently called only by curl/tests, so a missing caller is expected.
 
 ## Tailwind 4 Financial Theme Rules
 Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by `theme-single-source.test.ts`).
@@ -196,6 +182,15 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Screenshot the full/empty/loading states at **1600 and 390** before calling a
   colour change done.
 
+## Visualisation work
+
+- Before building any chart/visualisation, consult the [D3 gallery](https://observablehq.com/@d3/gallery) and the [ECharts examples](https://echarts.apache.org/examples/en/) for the chart form, scale type and interaction; state which reference was used in the PR/report.
+- Visualisations are **not** limited to the app's semantic theme colours: use the `VIZ_*` palette in `src/ui/palette.ts` — `VIZ_CATEGORICAL` (10 series), `VIZ_SCALE` (9-stop diverging), `VIZ_UP`/`VIZ_DOWN` and `VIZ_BG`/`VIZ_PANEL`/`VIZ_TEXT`/`VIZ_MUTED`/`VIZ_GRID` — so data colours are legible and distinct.
+- The single-source rule still applies: never inline a `#RRGGBB` in a component; add new data hues to `palette.ts` and import them (this is why the palette lives there).
+- Contrast rules still apply (text ≥4.5:1, meaningful graphics ≥3:1) — use `src/utils/contrast.ts` and never put text directly on a saturated fill.
+- The 1600/390 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error).
+- Register Market-tab visualisations through `VIS_OPTIONS` + `VIS_RENDERERS` (`src/components/market/MarketMapView.tsx`); never add an ad-hoc tab or renderer branch.
+
 ## UI Revamp Rules (MANDATORY — read before touching any tab/page)
 Full rules: [UI_RULES.md](./UI_RULES.md). Checklist to tick for every revamp: [UI_CHECKLIST.md](./UI_CHECKLIST.md).
 Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md) — in-flow over overlay, one surface per concept, no dead ends, keyboard parity, measure before claiming.
@@ -212,7 +207,7 @@ Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md)
    - **Exercise the non-default branches explicitly**: every option in a metric/mode selector, empty result, and a value that is 0/negative/undefined in the data. Those are where the branch-only bugs live.
    - A crash found by eye that the suite missed means the suite has a **missing range case** — add the regression test (per `TEST_RULES.md §0`, prove it fails first), do not just fix the crash.
 6. **A page is not "done" until it is measured, not eyeballed.** The Index Report chrome was 800px above the chart (walls card 475px) with the chart permanently below the fold, and it survived review because nothing measured it. If a fix claims "now it fits", take the `getBoundingClientRect()` numbers before/after and put them in the commit message.
-7. **Visual Review Gate.** Build, lint, tests, typecheck and green CI are not visual approval. An independent verifier grades the actual PNGs + running UI; the main agent records A+ as approver and is the sole git actor. Only A+ ships; a user rejection voids it and any later UI change is re-reviewed. Roles, seven-dimension rubric, caps and verdict: [`UI_RULES.md` §7](./UI_RULES.md). Capture/naming/manifest/replacement: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md).
+7. **Visual Review Gate.** Build, lint, tests, typecheck and green CI are not visual approval. An independent verifier grades the actual PNGs + running UI, fixes every defect it finds in the same session, recaptures and regrades; the main agent records A+ as approver and is the sole git actor. Only A+ ships; a user rejection voids it and any later UI change is re-reviewed. Roles, seven-dimension rubric, caps and verdict: [`UI_RULES.md` §7](./UI_RULES.md). Capture/naming/manifest/replacement: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md).
 
 ## State Management
 - All stores in `src/state/` — custom `createSubscriber` pattern + `useStoreSubscription` hook
@@ -382,19 +377,16 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 ## Market Data Auth
 - **Market data endpoints** (`/api/chart/preview`, `/api/paper/chart`, `/api/backtest/run`) use `UpstoxAPI` with `UPSTOX_API_KEY`/`UPSTOX_API_SECRET` — **no OAuth broker token needed**
 - **`/api/market/snapshot` is app-auth protected** (route `Depends(get_current_user)`) so an anonymous `force=1` cannot trigger a full TV scan; the UI sends the normal bearer token. It is still **not** broker-OAuth gated.
-- **Options + broker endpoints** (`/api/options/*`, `/api/brokers/*`) require OAuth access token via `get_shared_broker_token('upstox')` — user must connect broker in Settings
-- **Live price streaming** (`/api/paper/live/stream`) also requires OAuth access token (uses `MarketDataStreamerV3` SDK)
+- **Options, broker and live-price read paths** (`/api/options/*`, `/api/brokers/*`, `/api/paper/live/stream`) resolve the single `UPSTOX_ANALYTICS_TOKEN` via `api/upstox_token.py:get_upstox_token()`; no OAuth connect is needed for GET-only reads (the app places no orders)
 - Never gate market data behind broker OAuth check
 
-## Upstox Token Storage (DB-first)
-- **Primary**: `broker_connections` table via `get_shared_broker_token('upstox')` (post-OAuth)  
-- **Fallback 1**: `.upstox_token.json` file in project root 
-- **Fallback 2**: `UPSTOX_ACCESS_TOKEN` env var
-- `upstox_auth.py`'s `UpstoxAuthHandler.load_token()` checks DB → file. `save_token()` still writes to file for backward compat.
-- `UPSTOX_CONFIG` dict in root `config.py` only has `api_key`/`api_secret` (removed `access_token`)
-- Stale file-only patterns fixed: `sector_data.py` uses `UpstoxAuthHandler`, `upstox_auth_refresh.py` checks DB first
-- **EOD GitHub Actions jobs** (`refresh-52w.yml`) use the 1-year, read-only **Analytics Token**: secret `UPSTOX_ANALYTICS_TOKEN` → env `UPSTOX_ACCESS_TOKEN`, which `UpstoxAuthHandler.load_token()` picks up. OAuth access tokens expire daily at 03:30 IST and Upstox issues **no refresh token**, so they cannot power unattended batch runs; the Analytics Token covers historical candles, quotes and option-chain reads (no static IP needed) but **cannot place or modify orders**. OAuth access tokens still power trading/paper/broker endpoints that need order placement.
-- For compute-only scripts (e.g. `scripts/compute_52w_ranges_upstox.py`), either the key+secret pair **or** `UPSTOX_ACCESS_TOKEN` is sufficient; a token-only run passes empty key/secret to `UpstoxAPI` and relies on the auth handler loading the env token.
+## Upstox Token (single source: Analytics Token)
+- **Sole credential**: `UPSTOX_ANALYTICS_TOKEN` — a 1-year, GET-only Analytics Token used by every Upstox read (app and EOD jobs). Set it in the environment / GitHub secret; a missing or blank value fails loudly with `HTTPException(503)` telling you to configure it. No OAuth row, token file, legacy env var, cache or validation call is consulted.
+- **One resolver**: `api/upstox_token.py:get_upstox_token()` is the only implementation. `resolve_analytics_token`, `resolve_upstox_token(use_env=..., cache_ttl=...)`, `require_upstox_token(...)` and `clear_upstox_token_cache()` are deprecated API-compatible shims with no logic of their own; Wave 5 deletes them.
+- **Config**: root `config.py` defines `UPSTOX_ANALYTICS_TOKEN` from that single env read. `UPSTOX_ACCESS_TOKEN` and `UPSTOX_CONFIG["access_token"]` are deprecated mirrors of the same value, never a second source; `stock-screener-ui/config.py` re-exports them.
+- **EOD job** (`refresh-levels.yml`) passes `UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}` directly. `scripts/compute_52w_ranges_upstox.py` reads it (env or config) and injects it into its token-only `UpstoxAPI` client; no env alias is involved.
+- **Why**: OAuth access tokens expire daily at 03:30 IST with no refresh token, so they cannot power unattended jobs; Upstox validation hits a User-category endpoint needing a whitelisted static IP. The Analytics Token covers candles, quotes and option-chain GETs but **cannot place or modify orders**.
+- **Migration waves**: Wave 1 defines the resolver, config, CI/script and test contract. Later waves migrate read-only consumers (`api/options.py`, `api/paper/live_stream.py`, `chart_patterns/watch.py`, reports and broker-hub callers), remove the OAuth/DB/file fallbacks, and finally delete the deprecated shims and aliases. `upstox_auth.py`'s DB→file loader is legacy plumbing until those waves — no app read path may use it. Never call `UpstoxAuthHandler.validate_token()` on the Analytics Token.
 
 ## Upstox Data Debugging
 - `scripts/test_upstox_data.py` — quick V3 API health check: tests LTP + intraday for 5 symbols, detects Cloudflare 1015 blocks and token expiry
@@ -564,8 +556,8 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - The admin 52W panel shows the last job result from Redis. The live progress bar appears while an on-demand job is actively "running" (full refreshes take ~5-15 min, so it is visible on the panel's 5s poll). "Latest DB update" (max row `updated_at`) only moves forward when the script actually inserts or changes range data for a symbol (not on every job execution).
 - Prewarm keeps the 52w_high screener (and others) responsive during market hours.
 - Logs for the jobs appear in `logs/alphashri.log`.
-- **Single source (canonical package: `trading/week52/`)**: `config.py` is the only env reader + constants; `math.py` holds pure 52W math/classifiers; `ranges.py` owns the bulk `52w_range:all` Redis key with DB fallback and `updated_at`; `job.py` owns job status/staleness; `keys.py` owns keys/TTLs/paper cache dir; `upsert.py` is the one change-only `stock_52w_range` upsert used by both `scripts/compute_52w_ranges_upstox.py` and `scripts/sync_refresh_assets.py`; `defaults.py` holds canonical Chaser/Target defaults.
-- The flat `trading/week52_range_lookup.py` and `trading/week52_job_status.py` are pure re-export shims, and `api/screener_api/screener_models.py` re-exports 52W math/config for existing callers. No new logic belongs in those surfaces. The admin route is the only batch orchestrator; no second cache key/TTL, env reader or defaults table.
+- **Single source (canonical package: `trading/week52/`)**: `config.py` is the only env reader + constants; `math.py` holds pure 52W math/classifiers; `ranges.py` owns the bulk `52w_range:all` Redis key with fallback to the four `*_52w` columns on the `stock_level_book` `1D` row and `updated_at`; `job.py` owns job status/staleness; `keys.py` owns keys/TTLs/paper cache dir; `upsert.py` is the one change-only update of the 52W columns (`high_52w` / `low_52w` / `close_52w` / `days_ago_52w`) on existing `stock_level_book` 1D rows — it never inserts — used by both `scripts/compute_52w_ranges_upstox.py` and `scripts/sync_refresh_assets.py`; `defaults.py` holds canonical Chaser/Target defaults.
+- The flat `trading/week52_range_lookup.py` and `trading/week52_job_status.py` are pure re-export shims, and `api/screener_api/screener_models.py` re-exports 52W math/config for existing callers. No new logic belongs in those surfaces. The admin route is the only batch orchestrator; no second 52W table/view/write path, cache key/TTL, env reader or defaults table.
 - Canonical map, rules and test map: [`docs/WEEK52_SINGLE_SOURCE.md`](./docs/WEEK52_SINGLE_SOURCE.md).
 
 ## Trade Entry Reason Pipeline
@@ -598,7 +590,7 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - Backend: pytest, files in `stock-screener-ui/tests/`
 - Run both before committing
 - **Read `TEST_RULES.md`** before writing or modifying any test — covers assertion conventions, mock patterns, accordion interaction, data-testid naming, and coverage requirements
-- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/tmp/...` to avoid clobbering. Verify locally before pushing.
+- **E2E tests**: Never run the full E2E suite (`npx playwright test` without file filter) — it takes >10min. Only run spec files that failed in CI. Use `--workers=4` (runner has 4 vCPU) and `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-output` (workspace path in Codespaces — never `/tmp`) to avoid clobbering. Verify locally before pushing.
 
 ### CI E2E architecture (learnings — 2026-09)
 - **20 shards max.** GitHub Free allows **20 concurrent jobs**; the repo is public so `ubuntu-latest` = 4 vCPU/16 GB. More shards than 20 just queue. `workers: 4`.
@@ -661,15 +653,15 @@ npx vitest run src/components/common/SymbolAutocomplete.test.tsx  # use vitest f
 
 **Worktrees are Codespaces-only.** Create `git worktree` checkouts only when running in a Codespace (`CODESPACES=true`, or the workspace is under `/workspaces/`). In every other environment, work in the current clone and do **not** create `.agent-worktrees/`.
 
-Container/sandbox rebuilds erase `/tmp`. In Codespaces, **never** put worktrees, virtualenvs, fixtures, screenshots, benchmark output or reusable scripts in `/tmp`:
+Container/sandbox rebuilds erase `/tmp` — a server restart has already destroyed verifier screenshots that lived there. In Codespaces, **never put anything in `/tmp`**, not even throwaway capture scripts, Playwright output, logs or one-off copies. Every artifact goes under `/workspaces/`:
 
 - Codespaces worktrees: `/workspaces/test-rag/.agent-worktrees/<task>/`.
-- Everything else (venvs, fixtures, captures, logs, benchmark JSON): `/workspaces/test-rag/.agent-artifacts/<task>/`.
+- Everything else (venvs, fixtures, captures, screenshots, logs, benchmark JSON, temporary scripts, E2E output, failing-first source copies): `/workspaces/test-rag/.agent-artifacts/<task>/`.
 - Both sit outside the repo, so they never dirty `Alphashri/`.
-- `/tmp/opencode` is allowed only outside Codespaces, or for single-use files regenerated by a committed script in one command.
+- `/tmp` and `/tmp/opencode` are only usable outside Codespaces. "Single-use" is not an exemption: a restart can erase a file before the command that consumes it finishes.
 - Anything that must survive belongs in the repo (committed code/docs/evidence) or under `.agent-artifacts`; use `.agent-worktrees` only in Codespaces. Clean up only the task's own artifact dir after the PR is merged and evidence is committed.
 - **Remove worktrees when they are no longer needed.** A worktree is for an active task only. After merge, abandonment, or when you stop working the task, stop its servers, preserve any uncommitted diff/untracked artifact under `.agent-artifacts/worktree-preserved/<name>/`, and `git worktree remove <path>` + `git worktree prune`. Keep the branch ref if it is unmerged; delete it with `-d` only after containment is confirmed. Run `git worktree list` at the start of a task and clean stale entries first.
-- Perf scripts default to the workspace artifact dir when `CODESPACES=true` (`/workspaces/test-rag/.agent-artifacts/chart-perf`), fall back to `/tmp/opencode/chart-perf`, and honour `CHART_PERF_ARTIFACT_DIR`.
+- Perf scripts use the workspace artifact dir when `CODESPACES=true` (`/workspaces/test-rag/.agent-artifacts/chart-perf`) and honour `CHART_PERF_ARTIFACT_DIR`; do not configure a `/tmp` fallback in Codespaces.
 
 ### Codespaces git authentication
 
@@ -759,7 +751,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- At least 10 agents total for a large multi-file refactor; run them in waves sized to the host (3–5 active) and never two owners on one file.
+- Run **one subagent at a time** until the user changes the limit; queue the next lane and never let two owners touch one file.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -807,7 +799,8 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/hy4-flash-free` ("Hy4 flash Free" under OpenCode Go).** Every subagent call MUST pass `model: "opencode-go/hy4-flash-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/nemotron-3.5-super-vl-free`, `opencode/hy4-flash-free`, DeepSeek, or any other provider/model. Model routing is owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash, the current session model).** Every subagent call MUST pass `model: "opencode-go/deepseek-v4.1-flash"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/*`, `commandcode/*`, or any other provider/model without explicit approval. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
 - Escalate a single agent to a stronger model **only** for correctness-critical work (adversarial verification, final holdout) and state why.
@@ -828,13 +821,12 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch in dependency-ordered waves.** One agent, one file set, one measurable outcome. For a
-   large multi-file refactor use **at least 10 agents total** across foundation → consumer →
-   verification waves, keeping 3–5 active at once so file ownership and memory stay sane. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode-go/hy4-flash-free"`). Give
+3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
+   user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
+   two owners touch one file. Pass the model explicitly (`model: "opencode-go/deepseek-v4.1-flash"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
-   working on non-overlapping review, gates or evidence while they run.
+   working on non-overlapping review, gates or evidence only after the lane is quiet.
 4. **Integrate small, verify by lane.** Review each report, run its targeted tests/typecheck/lint,
    then commit that lane on its own. Do not accumulate a 2,000-line unverified branch. A lane report
    without exact test counts is rejected.
@@ -1031,7 +1023,5 @@ Use this when fixing CI on an open PR or merging a release:
 - **52W daily data caching** — fetches 400 days per chart request with no caching
 - **52W range batch progress in admin UI**: Scheduled compute was removed — the admin route is the only local orchestrator; an on-demand Full refresh refreshes the full NSE_EQ universe (~5-15 min at 3 workers × 0.35s delay), so the progress bar is visible during that window. Use the admin panel's "Clear cache + DB" then "Run batch" with Full refresh to trigger it; release freshness otherwise comes from the automatic watcher.
 - **`_filter_to_date_or_recent` timezone bug** — see [PRODUCTION.md](./PRODUCTION.md) (known production issue)
-- **TradingAgents auth**: `get_current_user` dependency has compatibility issues with this router (langgraph_sdk/chaining chainlit interference). All trading_agents endpoints use no auth or hardcoded user_id=3 for now.
-- **Analysis speed**: Multi-agent analysis takes 60-120s (15+ DeepSeek LLM calls). First analysis on any ticker is slow, subsequent requests are instant from file cache.
 - **TypeScript is clean.** `bun run typecheck` (TypeScript 7 native) reports **0 errors**; `bun run typecheck:ratchet` also reports 0. CI gates both. Do not reintroduce the old bare `npx tsc --noEmit | grep -c` check (it measured help output). Type-aware lint is report-only: `bun run lint:types` (138 warnings at the 2026-11-22 baseline, not a PR gate).
 - **Index Report chart focus (LEVEL 1/2)** — specified in [docs/INDEX_REPORT_REDESIGN.md](./docs/INDEX_REPORT_REDESIGN.md) but not built. The walls card is now 5-column and 216px (was 475px single-column), so the chart is visible; the drawer and focus mode are still pending.

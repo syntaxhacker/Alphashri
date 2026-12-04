@@ -1,7 +1,7 @@
 {
   "feature": "index-report-ui-clarity",
   "route": "/report/index",
-  "head": "b5a5fb9d04319f74d37cb68c971d30c5c4fab0ee",
+  "head": "e8bba2f1",
   "viewports": [
     1600,
     390
@@ -87,5 +87,6 @@
     "Time-axis assertion: the production chart has no chart-time-first-label / chart-time-last-label DOM nodes (those testids exist only in NiftyChartPanel.geometry.test.tsx's TradingViewChart mock). The harness therefore patches CanvasRenderingContext2D.fillText scoped to nifty-chart-wrap, asserts --chart-time-label-gutter is 24px and data-pinned-candles is 10, then checks the first and last drawn tick texts are complete HH:MM with their measured boxes inside the chart canvas. At 1600 they are 09:15 and 10:00; at 390 the engine drops intermediate ticks and shows 09:30 and 10:00, both complete.",
     "loading and error are deliberately mocked with Playwright route handlers; no live server state can produce them on demand. snapshot-empty is not mocked: it is the application's own no-payload selection state with a single explicit reason line.",
     "All 14 PNGs are viewport-sized captures (1600x1000 and 390x844) and were read back after writing to confirm complete 09:15 / 10:00 labels at 1600 and 09:30 / 10:00 at 390."
-  ]
+  ],
+  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
 }

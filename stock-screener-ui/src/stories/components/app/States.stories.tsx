@@ -118,8 +118,9 @@ export const ThreeKinds: Story = {
             <Specimen label="No data">
               <StateStrip><EmptyState kind="no-data" hint="No session capture is available" /></StateStrip>
             </Specimen>
+            {/* The kind's own description already states when recording resumes; a hint would duplicate it. */}
             <Specimen label="Market closed">
-              <StateStrip><EmptyState kind="market-closed" hint="Recording resumes at the next open" /></StateStrip>
+              <StateStrip><EmptyState kind="market-closed" /></StateStrip>
             </Specimen>
             <Specimen label="Failed">
               <StateStrip><EmptyState kind="failed" hint="Retry once before raising a ticket" /></StateStrip>
@@ -142,7 +143,7 @@ export const RowLayout: Story = {
         >
           <StateStrip>
             <Stack gap="xs">
-              <EmptyState kind="market-closed" layout="row" hint="Resumes 09:15 IST" data-testid="story-row-closed" />
+              <EmptyState kind="market-closed" layout="row" data-testid="story-row-closed" />
               <EmptyState kind="no-data" layout="row" hint="Recorder off" data-testid="story-row-nodata" />
               <EmptyState kind="failed" layout="row" hint="Feed unavailable" data-testid="story-row-failed" />
             </Stack>
@@ -183,7 +184,7 @@ export const ErrorAndRetry: Story = {
               >
                 <ErrorAlert
                   title="Feed unavailable"
-                  message="The frozen tape fixture could not be loaded."
+                  message="The market data feed could not be loaded."
                   withRetry
                   onRetry={retry}
                   onClose={() => setFailed(false)}
@@ -221,7 +222,7 @@ export const Loading: Story = {
             <Specimen label="Custom loading slot">
               <StateStrip>
                 <TableLoadingState showSpinner={false}>
-                  <Text size="xs" c="secondary">Fetching a frozen snapshot…</Text>
+                  <Text size="xs" c="secondary">Fetching the latest snapshot…</Text>
                 </TableLoadingState>
               </StateStrip>
             </Specimen>
@@ -234,27 +235,46 @@ export const Loading: Story = {
 export const TableStates: Story = {
   render: () =>
     solidStory(() => {
-      const [resets, setResets] = createSignal(0);
+      const [filtersCleared, setFiltersCleared] = createSignal(false);
+      const [createdLayout, setCreatedLayout] = createSignal<string | null>(null);
       return (
         <DemoStack>
           <DemoPanel
             title="States · table wrappers"
             detail={FIXTURE_LABEL}
-            metaNode={<Text size="xs" c="secondary" aria-live="polite">{`reset actions: ${resets()}`}</Text>}
+            metaNode={
+              <Text size="xs" c="secondary" aria-live="polite">
+                {filtersCleared() ? "filters cleared · 8 rows" : "filter active · 0 rows"}
+              </Text>
+            }
             testId="story-table-states-frame"
           >
             <Stack gap="md">
-              <Specimen label="Table empty state" detail="Recovery action is a real callback.">
+              <Specimen label="Table empty state" detail="Reset filters restores the matching rows.">
                 <StateStrip>
-                  <TableEmptyState
-                    message="No rows for this filter"
-                    icon={<span aria-hidden="true">○</span>}
-                    action={
-                      <Button size="xs" aria-label="Reset filters" onClick={() => setResets((n) => n + 1)}>
-                        Reset filters
-                      </Button>
+                  <Show
+                    when={filtersCleared()}
+                    fallback={
+                      <TableEmptyState
+                        message="No rows for this filter"
+                        icon={<span aria-hidden="true">○</span>}
+                        action={
+                          <Button size="xs" aria-label="Reset filters" onClick={() => setFiltersCleared(true)}>
+                            Reset filters
+                          </Button>
+                        }
+                      />
                     }
-                  />
+                  >
+                    <Stack gap="xs">
+                      <Text size="xs" c="success" data-testid="story-reset-filters-result" aria-live="polite">
+                        Filters cleared · 8 rows match.
+                      </Text>
+                      <Button size="xs" aria-label="Reapply filter" onClick={() => setFiltersCleared(false)}>
+                        Reapply filter
+                      </Button>
+                    </Stack>
+                  </Show>
                 </StateStrip>
               </Specimen>
               <Specimen label="Compact empty state">
@@ -267,16 +287,30 @@ export const TableStates: Story = {
                   />
                 </StateStrip>
               </Specimen>
-              <Specimen label="Optional recovery action">
+              <Specimen label="Optional recovery action" detail="Create saves a named layout.">
                 <StateStrip>
-                  <Group gap="sm" align="center">
-                    <Text size="xs" c="secondary">Recovery action is optional:</Text>
-                    <EmptyState
-                      layout="row"
-                      title="No saved layout"
-                      action={<Button size="xs" aria-label="Create layout">Create</Button>}
-                    />
-                  </Group>
+                  <Stack gap="xs">
+                    <Group gap="sm" align="center">
+                      <Text size="xs" c="secondary">Recovery action is optional:</Text>
+                      <EmptyState
+                        layout="row"
+                        title={createdLayout() ? "Layout saved" : "No saved layout"}
+                        hint={createdLayout() ? `${createdLayout()} is ready to use` : undefined}
+                        action={
+                          !createdLayout() ? (
+                            <Button size="xs" className="ml-2" aria-label="Create layout" onClick={() => setCreatedLayout("Untitled layout")}>
+                              Create
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    </Group>
+                    <Show when={createdLayout()}>
+                      <Text size="xs" c="success" data-testid="story-created-layout-result" aria-live="polite">
+                        {`${createdLayout()} saved. You can reopen it from this panel.`}
+                      </Text>
+                    </Show>
+                  </Stack>
                 </StateStrip>
               </Specimen>
             </Stack>

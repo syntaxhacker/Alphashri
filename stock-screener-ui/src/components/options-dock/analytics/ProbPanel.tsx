@@ -8,9 +8,11 @@ import { formatNumber } from "@/utils/ui-helpers";
 import {
   PayoffChartCore,
   formatPop,
+  legGuides,
   type PayoffGuide,
   type PayoffSnapshot,
 } from "../PayoffChartCore";
+import { volPointsToIvDecimal } from "../charts/payoffMath";
 import type { ProfitScenario } from "./probRead";
 import { readProb } from "./probRead";
 import type { AnalyticsMetricVM, AnalyticsTone } from "./types";
@@ -51,11 +53,12 @@ function signedRupees(value: number): string {
   return `${sign}₹${Math.round(Math.abs(value)).toLocaleString("en-IN")}`;
 }
 
-/** The compact P&L ladder under the canvas: one scrollable line, five rungs. */
+/** The compact P&L ladder under the canvas: five rungs, wrapping at 390 so
+ *  none of them is clipped by a nowrap line with no visible affordance. */
 function ScenarioRow(props: { scenarios: ProfitScenario[] }) {
   return (
     <Box
-      className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-fin-border px-2 py-1"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1 sm:flex-nowrap"
       data-testid="prob-scenarios"
     >
       <For each={props.scenarios}>
@@ -133,19 +136,21 @@ function ProbMetric(props: {
 function ProbFooter(props: { metrics: AnalyticsMetricVM[]; testId?: string }) {
   return (
     <Box
-      className="flex h-[24px] shrink-0 items-stretch border-t border-fin-border"
+      className="flex shrink-0 flex-wrap items-stretch border-t border-fin-border sm:h-[24px] sm:flex-nowrap"
       data-testid={props.testId ?? "prob-footer"}
     >
       <For each={props.metrics}>
         {(metric, index) => (
-          <ProbMetric
-            label={metric.label}
-            value={metric.value}
-            testId={metric.testId ?? `prob-metric-${index() + 1}`}
-            tone={metric.tone}
-            bordered={index() > 0}
-            hint={METRIC_HINTS[metric.testId ?? ""]}
-          />
+          <Box className="flex w-1/2 min-w-0 sm:w-auto sm:flex-1">
+            <ProbMetric
+              label={metric.label}
+              value={metric.value}
+              testId={metric.testId ?? `prob-metric-${index() + 1}`}
+              tone={metric.tone}
+              bordered={index() > 0}
+              hint={METRIC_HINTS[metric.testId ?? ""]}
+            />
+          </Box>
         )}
       </For>
     </Box>
@@ -162,7 +167,7 @@ export function ProbPanel(props: {
   data: OptionsAnalytics | null;
 }) {
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
-  const ivDecimal = () => (finite(props.iv) && props.iv! > 0 ? props.iv! / 100 : Number.NaN);
+  const ivDecimal = () => volPointsToIvDecimal(props.iv);
   const hasLegs = () => props.legs.length > 0;
 
   const prob = createMemo(() => readProb(props.legs, props.spot));
@@ -181,19 +186,7 @@ export function ProbPanel(props: {
   });
 
   const guides = createMemo((): PayoffGuide[] => {
-    const out: PayoffGuide[] = [];
-    const seen = new Set<string>();
-    for (const leg of props.legs) {
-      const key = `${leg.type}|${leg.strike}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({
-        x: leg.strike,
-        color: leg.type === "CE" ? palette.INFO : palette.WARNING,
-        dash: "dotted",
-        label: `${leg.type} ${formatNumber(leg.strike)}`,
-      });
-    }
+    const out: PayoffGuide[] = legGuides(props.legs);
     const pain = props.data?.levels.maxPain;
     if (finite(pain)) {
       out.push({ x: pain!, color: palette.PRIMARY, dash: "dashed", label: "MP" });
@@ -228,7 +221,7 @@ export function ProbPanel(props: {
         testId: "prob-metric-density",
       },
       {
-        label: "POP",
+        label: skewAvailable ? "POP · FLAT / SKEW" : "POP",
         value: popValue,
         testId: "prob-metric-pop",
       },

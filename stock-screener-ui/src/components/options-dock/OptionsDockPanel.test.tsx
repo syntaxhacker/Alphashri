@@ -103,6 +103,7 @@ vi.mock("../../utils/loadEcharts", () => ({
 import { OptionDockError, type OptionDockChain, type UnderlyingInfo } from "../../api/optionsDock";
 import {
   CHART_BAND_HEIGHT,
+  CHART_BAND_MIN_HEIGHT,
   OptionsDockPanel,
   PAYOFF_BAND_HEIGHT,
   bandHeight,
@@ -300,7 +301,7 @@ describe("OptionsDockPanel", () => {
     expect(root.className).not.toContain("h-full");
   });
 
-  test("non-maximized root is the single scroll owner; maximized root is not scrollable", async () => {
+  test("the dock is the scroll owner in both shell modes so the chart band can grow", async () => {
     open("NIFTY");
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
@@ -315,8 +316,27 @@ describe("OptionsDockPanel", () => {
     await fireEvent.click(screen.getByTestId("options-maximize"));
     const maximizedRoot = screen.getByTestId("options-dock");
     expect(maximizedRoot.className).toContain("fixed inset-0");
-    expect(maximizedRoot.className).toContain("overflow-hidden");
-    expect(maximizedRoot.className).not.toContain("overflow-y-auto");
+    // At 390px the other sections leave the maximized band ~150px; without
+    // scrolling the taller plot would push its footer off the viewport.
+    expect(maximizedRoot.className).toContain("overflow-y-auto");
+    expect(maximizedRoot.className).toContain("overflow-x-hidden");
+  });
+
+  test("the closed header label is short and cannot wrap into the header", async () => {
+    fetchUnderlying.mockResolvedValue({ ...listing(), marketState: "closed" });
+    fetchChain.mockImplementation(async (_symbol: string, expiry: string) => ({
+      ...chain(expiry),
+      asOf: "2026-11-28T11:20:00+05:30",
+    }));
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    const closed = screen.getByTestId("options-market-closed");
+    expect(closed).toHaveTextContent("closed 11:20");
+    expect(closed.textContent).not.toContain("as of");
+    expect(closed.className).toContain("whitespace-nowrap");
+    expect(closed.className).toContain("shrink-0");
   });
 
   test("renders the chain with the ATM row tinted exactly once", async () => {
@@ -384,7 +404,8 @@ describe("OptionsDockPanel", () => {
     const lastCall = chartStub.setOption.mock.calls.at(-1)?.[0] as {
       series?: { data?: unknown[] }[];
     };
-    expect(lastCall?.series?.[0]?.data).toHaveLength(241);
+    // 241 sampled spots plus one exact crossing column per breakeven.
+    expect(lastCall?.series?.[0]?.data).toHaveLength(243);
   });
 
   test("the §4.1 condor prices at POP 69.7 % on a two-day T", () => {
@@ -739,6 +760,7 @@ describe("OptionsDockPanel", () => {
     const band = screen.getByTestId("options-analytics-band").parentElement!;
     expect(band.style.height).toBe("");
     expect(band.className).toContain("flex-1");
+    expect(band.style.minHeight).toBe(CHART_BAND_MIN_HEIGHT);
   });
 });
 

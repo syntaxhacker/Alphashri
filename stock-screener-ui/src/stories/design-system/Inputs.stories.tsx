@@ -2,10 +2,9 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import {
-  Box, Button, Checkbox, Divider, Flex, NumberInput,
+  Button, Checkbox, Divider, Flex, NumberInput,
   SegmentedControl, Select, Stack, Switch, Text, TextInput,
 } from "@/ui";
-import * as palette from "@/ui/palette";
 import { ComponentIndex, FamilyChip, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
 
 const meta: Meta = {
@@ -41,72 +40,41 @@ const Specimen = () => {
   const [live, setLive] = createSignal(true);
   const viewLabel = () => VIEW_OPTIONS.find((option) => option.value === view())?.label.toLowerCase() ?? "table";
   return (
-    <div
-      style={{
-        background: palette.BG,
-        padding: "16px",
-        "border-radius": "6px",
-        border: `1px solid ${palette.BORDER}`,
-      }}
-    >
-      <Flex gap="md" align="stretch" wrap="wrap">
-        <Box
-          style={{
-            flex: "1 1 320px",
-            "min-width": "0",
-            background: palette.SURFACE,
-            border: `1px solid ${palette.BORDER}`,
-            "border-radius": "6px",
-            padding: "12px",
-          }}
-        >
-          <Stack gap="sm">
-            <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Screen filter</Text>
-            <Flex gap="sm" align="flex-start" wrap="wrap">
-              <Select size="sm" w={168} label="Universe" defaultValue="nifty500" data={UNIVERSE_OPTIONS} />
-              <NumberInput size="sm" w={104} label="Min score" defaultValue={80} min={0} max={100} hideControls />
-            </Flex>
-            <Flex gap="sm" align="center" wrap="wrap">
-              <Switch
-                label="Live quotes"
-                checked={live()}
-                onChange={setLive}
-              />
-              <Text size="xs" c="dimmed">{live() ? "quotes on" : "quotes paused"}</Text>
-            </Flex>
-            <Flex gap="sm" align="center" wrap="wrap">
-              <Button size="sm">Run screen</Button>
-              <Button size="sm" variant="outline">Reset</Button>
-            </Flex>
-          </Stack>
-        </Box>
-        <Box
-          style={{
-            flex: "0 1 240px",
-            "min-width": "0",
-            background: palette.SURFACE,
-            border: `1px solid ${palette.BORDER}`,
-            "border-radius": "6px",
-            padding: "12px",
-          }}
-        >
-          <Stack gap="sm">
-            <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Result view</Text>
-            <SegmentedControl
-              aria-label="Result view"
-              value={view()}
-              onChange={setView}
-              data={VIEW_OPTIONS}
-            />
-            <Text size="xs" c="dimmed">Showing the {viewLabel()} view.</Text>
-            <Divider />
-            <Text size="xs" c="dimmed">
-              Each control carries a clear label and follows the shared size scale.
-            </Text>
-          </Stack>
-        </Box>
-      </Flex>
-    </div>
+    <Stack gap="md">
+      <Stack gap="sm">
+        <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Screen filter</Text>
+        <Flex gap="sm" align="flex-start" wrap="wrap">
+          <Select size="sm" w={168} label="Universe" defaultValue="nifty500" data={UNIVERSE_OPTIONS} />
+          <NumberInput size="sm" w={104} label="Min score" defaultValue={80} min={0} max={100} hideControls />
+        </Flex>
+        <Flex gap="sm" align="center" wrap="wrap">
+          <Switch
+            label="Live quotes"
+            checked={live()}
+            onChange={setLive}
+          />
+          <Text size="xs" c="dimmed">{live() ? "quotes on" : "quotes paused"}</Text>
+        </Flex>
+        <Flex gap="sm" align="center" wrap="wrap">
+          <Button size="sm">Run screen</Button>
+          <Button size="sm" variant="outline">Reset</Button>
+        </Flex>
+      </Stack>
+      <Divider />
+      <Stack gap="sm" style={{ "max-width": "420px" }}>
+        <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Result view</Text>
+        <SegmentedControl
+          aria-label="Result view"
+          value={view()}
+          onChange={setView}
+          data={VIEW_OPTIONS}
+        />
+        <Text size="xs" c="dimmed">Showing the {viewLabel()} view.</Text>
+        <Text size="xs" c="dimmed">
+          Each control carries a clear label and follows the shared size scale.
+        </Text>
+      </Stack>
+    </Stack>
   );
 };
 

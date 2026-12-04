@@ -6,8 +6,10 @@ no ``*.db`` files. ``live`` price/TV seams are monkeypatched (no network).
 
 from __future__ import annotations
 
+import json
+
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
@@ -119,6 +121,26 @@ def _seed(job_id: str = "cpj_watch", hits=()) -> None:
     store.save_job({"job_id": job_id, "universe": "nifty500", "timeframe": "1D", "status": "completed"})
     if hits:
         store.save_hits(job_id, list(hits))
+
+
+@pytest.fixture
+def tag_instruments(tmp_path):
+    """Pin F&O/ETF membership locally: the canonical instruments file is
+    gitignored and absent in CI, which otherwise silently yields empty tags."""
+    from chart_patterns import universes
+    import chart_patterns.tags as tags_mod
+
+    path = tmp_path / "instruments.json"
+    path.write_text(json.dumps([
+        {"segment": "NSE_FO", "underlying_type": "EQUITY", "underlying_symbol": "RELIANCE"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "isin": "INF204KB14I2", "trading_symbol": "NIFTYBEES"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "isin": "INE982V01025", "trading_symbol": "JETFREIGHT"},
+    ]), encoding="utf-8")
+    universes.set_instruments_path(path)
+    tags_mod._membership.cache_clear()
+    yield
+    universes.set_instruments_path(None)
+    tags_mod._membership.cache_clear()
 
 
 def test_arm_empty_store_returns_empty(cp_store):
@@ -399,96 +421,76 @@ def test_tape_fallback_total_failure_stays_armed(monkeypatch):
         watch_mod._TAPE_CACHE.clear()
 
 
-def test_ltp_skips_doomed_call_when_token_expired(monkeypatch):
-    """A DB token older than its TTL skips the LTP HTTP call entirely."""
-    from datetime import datetime, timedelta, timezone
-
-    import db.models as models
-
-    stale = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+def test_token_reads_only_the_analytics_env(monkeypatch):
+    """The watch resolver has no OAuth DB/file/env fallback."""
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy_should_be_ignored")
     monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {"access_token": "OLD", "token_timestamp": stale},
+        "db.models.get_shared_broker_token",
+        lambda name: {"access_token": "db_should_be_ignored"},
     )
-    assert watch_mod._upstox_token_expired() is True
+    with pytest.raises(HTTPException) as exc:
+        watch_mod._token()
+    assert exc.value.status_code == 503
 
-    import requests
-
-    def boom(*args, **kwargs):
-        raise AssertionError("LTP must not be called with an expired token")
-
-    monkeypatch.setattr(requests, "get", boom)
-    assert watch_mod._ltp_prices(["AAA"]) == {}
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", " analytics_token ")
+    assert watch_mod._token() == "analytics_token"
 
 
-def test_ltp_401_refreshes_token_and_retries(monkeypatch):
-    """HTTP 401 triggers one refresh attempt; the failed batch is retried
-    with the new token instead of falling back to per-symbol tape fetches."""
-    import sys
-    import types
-    from datetime import datetime, timezone
+def test_legacy_oauth_refresh_helpers_are_gone():
+    for name in ("_broker_token_data", "_upstox_token_expired", "_try_refresh_upstox_token"):
+        assert not hasattr(watch_mod, name)
 
-    import db.models as models
 
-    fresh_ts = datetime.now(timezone.utc).isoformat()
-    monkeypatch.setattr(
-        models, "get_shared_broker_token",
-        lambda name: {
-            "access_token": "OLD",
-            "token_timestamp": fresh_ts,
-            "refresh_token": "RT",
-        },
-    )
-    assert watch_mod._upstox_token_expired() is False
+def test_ltp_uses_the_analytics_token_once(monkeypatch):
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
     monkeypatch.setattr(
         watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
     )
-
-    fake_mod = types.ModuleType("upstox_auth_refresh")
-    seen: dict = {}
-
-    def fake_refresh(refresh_token=None):
-        seen["refresh_token"] = refresh_token
-        return "NEW"
-
-    fake_mod.refresh_access_token = fake_refresh
-    monkeypatch.setitem(sys.modules, "upstox_auth_refresh", fake_mod)
 
     import requests
 
     used: list = []
 
     class _Resp:
-        def __init__(self, status, payload=None):
-            self.status_code = status
-            self._payload = payload or {}
+        status_code = 200
 
         def json(self):
-            return {"data": self._payload}
+            return {"data": {"KEY:AAA": {"last_price": 111.0}}}
 
     def fake_get(url, params=None, headers=None, timeout=None):
         used.append(headers["Authorization"])
-        if headers["Authorization"] == "Bearer OLD":
-            return _Resp(401)
-        return _Resp(200, {"KEY:AAA": {"last_price": 111.0}})
+        return _Resp()
 
     monkeypatch.setattr(requests, "get", fake_get)
     assert watch_mod._ltp_prices(["AAA"]) == {"AAA": 111.0}
-    assert used == ["Bearer OLD", "Bearer NEW"]
-    assert seen["refresh_token"] == "RT"
+    assert used == ["Bearer analytics_token"]
 
 
-def test_try_refresh_returns_none_without_helper(monkeypatch):
-    """No refresh module importable and no stored refresh token → ``None``,
-    never raises (callers fall back to the tape)."""
-    import sys
+def test_ltp_401_returns_empty_without_refresh(monkeypatch):
+    """A rejected token ends the batch; there is no OAuth refresh to retry."""
+    monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "analytics_token")
+    monkeypatch.setattr(
+        watch_mod, "_instrument_keys", lambda symbols: {s: f"KEY:{s}" for s in symbols}
+    )
 
-    import db.models as models
+    import requests
 
-    monkeypatch.setattr(models, "get_shared_broker_token", lambda name: None)
-    monkeypatch.delitem(sys.modules, "upstox_auth_refresh", raising=False)
-    monkeypatch.delitem(sys.modules, "upstox_auth", raising=False)
-    assert watch_mod._try_refresh_upstox_token() is None
+    used: list = []
+
+    class _Resp:
+        status_code = 401
+
+        def json(self):
+            return {"data": {}}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        used.append(headers["Authorization"])
+        return _Resp()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    assert watch_mod._ltp_prices(["AAA"]) == {}
+    assert used == ["Bearer analytics_token"]
 
 
 def test_live_honours_min_rel_volume(mock_quotes):
@@ -576,7 +578,7 @@ def test_watch_contract(cp_client, mock_quotes):
     assert item["tags"] == tags_for("AAA")
 
 
-def test_watch_row_tags_etf(cp_client, mock_quotes):
+def test_watch_row_tags_etf(cp_client, mock_quotes, tag_instruments):
     """NIFTYBEES carries an INF ISIN -> ``["ETF"]`` on every watch row."""
     _seed(hits=[_hit("NIFTYBEES", base_days=90, range_pct=10.0)])
     mock_quotes["NIFTYBEES"] = (400.0, 2.0)
@@ -585,7 +587,7 @@ def test_watch_row_tags_etf(cp_client, mock_quotes):
     assert resp.json()["items"][0]["tags"] == ["ETF"]
 
 
-def test_watch_row_tags_fno(cp_client, mock_quotes):
+def test_watch_row_tags_fno(cp_client, mock_quotes, tag_instruments):
     """RELIANCE is an F&O underlying with an INE ISIN -> ``["F&O"]``."""
     _seed(hits=[_hit("RELIANCE", base_days=90, range_pct=10.0)])
     mock_quotes["RELIANCE"] = (2600.0, 2.0)
@@ -594,7 +596,7 @@ def test_watch_row_tags_fno(cp_client, mock_quotes):
     assert resp.json()["items"][0]["tags"] == ["F&O"]
 
 
-def test_watch_row_tags_plain(cp_client, mock_quotes):
+def test_watch_row_tags_plain(cp_client, mock_quotes, tag_instruments):
     """JETFREIGHT is an INE company not in F&O -> ``[]``."""
     _seed(hits=[_hit("JETFREIGHT", base_days=90, range_pct=10.0)])
     mock_quotes["JETFREIGHT"] = (150.0, 2.0)
@@ -632,6 +634,16 @@ def _near52w_frame(n=30, start=90.0, step=0.3, vol_start=1000.0, vol_step=100.0)
         },
         index=idx,
     )
+
+
+def _recording_near52w_fetch(calls):
+    """Fetch seam that records requested symbols and serves a rising frame."""
+
+    def fake_fetch(sym, tf):
+        calls.append(sym)
+        return _near52w_frame()
+
+    return fake_fetch
 
 
 @pytest.fixture
@@ -897,11 +909,9 @@ def test_near52w_arm_cache_reused_and_session_invalidates(monkeypatch, near52w_e
 
     calls: list = []
 
-    def fake_fetch(sym, tf):
-        calls.append(sym)
-        return _near52w_frame()
-
-    monkeypatch.setattr(candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(
+        candles, "fetch_for_timeframe", _recording_near52w_fetch(calls)
+    )
 
     first = watch_mod.arm("near_52w", universe="nifty500")
     assert [r["symbol"] for r in first] == ["AAA"]
@@ -961,7 +971,7 @@ def test_near52w_live_passthrough(mock_quotes):
         assert out[key] == row[key]
 
 
-def test_live_attaches_tags(mock_quotes):
+def test_live_attaches_tags(mock_quotes, tag_instruments):
     """live() stamps every row with ``tags_for(symbol)`` even when armed rows
     carry none."""
     mock_quotes["AAA"] = (110.0, 2.0)
@@ -1013,11 +1023,9 @@ def test_near52w_detect_cache_reused_across_scopes(monkeypatch, near52w_env):
 
     calls: list = []
 
-    def fake_fetch(sym, tf):
-        calls.append(sym)
-        return _near52w_frame()
-
-    monkeypatch.setattr(candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(
+        candles, "fetch_for_timeframe", _recording_near52w_fetch(calls)
+    )
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
 
     first = watch_mod.arm("near_52w", universe="nifty500")
@@ -1036,11 +1044,9 @@ def test_near52w_detect_cache_version_bump_recomputes(monkeypatch, near52w_env):
 
     calls: list = []
 
-    def fake_fetch(sym, tf):
-        calls.append(sym)
-        return _near52w_frame()
-
-    monkeypatch.setattr(candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(
+        candles, "fetch_for_timeframe", _recording_near52w_fetch(calls)
+    )
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
 
     watch_mod.arm("near_52w", universe="nifty500")

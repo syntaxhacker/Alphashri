@@ -19,6 +19,7 @@ import requests
 from config import IST
 from api import sector as _sector_module
 from api.sector_universe import DESCRIPTORS_BY_MARKET, SectorDescriptor
+from api.upstox_token import get_upstox_token
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +29,10 @@ MAX_WINDOW_DAYS = 3650
 HISTORY_MEMO_TTL_SECONDS = 30.0
 
 #: The Upstox daily-candle endpoint is limited to one decade.
-UPSTOX_DAY_UNIT = "day"
 # Upstox V3 path order is unit/interval/to_date/from_date.
 UPSTOX_CANDLE_URL = (
     "https://api.upstox.com/v3/historical-candle/"
-    "{instrument_key}/day/1/{to_date}/{from_date}"
+    "{instrument_key}/days/1/{to_date}/{from_date}"
 )
 
 
@@ -57,13 +57,17 @@ def build_upstox_client():
     from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
     from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-    if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
+    try:
+        token = get_upstox_token()
+    except Exception:
         return None
+    # The analytics token is the only credential; key/secret may be empty.
     api = UpstoxAPI(
-        api_key=UPSTOX_API_KEY,
-        api_secret=UPSTOX_API_SECRET,
+        api_key=UPSTOX_API_KEY or "",
+        api_secret=UPSTOX_API_SECRET or "",
         quiet=True,
     )
+    api.auth_handler.access_token = token
     if not api.instruments:
         api._download_and_cache_instruments()
     return api
@@ -132,15 +136,11 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        frame = pd.DataFrame(candles)
-        if frame.empty or frame.shape[1] < 5:
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
             return None
-        # V3 may include open interest as a seventh column; keep OHLCV only.
-        frame = frame.iloc[:, :6]
-        names = ["timestamp", "open", "high", "low", "close", "volume"]
-        frame.columns = names[: frame.shape[1]]
-        frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
-        frame = frame.dropna(subset=["timestamp"]).set_index("timestamp").sort_index()
         return normalize_daily_frame(frame)
     except Exception:
         logger.warning(

@@ -5,6 +5,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth import get_current_user
+from api.upstox_token import get_upstox_token
+from trading.week52.config import LEGACY_RECENT_TOUCH_BAND_MULTIPLIER
+from trading.week52.math import gap_pct_from_price_to_52w_high, signed_gap_pct_to_52w_high
 from trading.week52_utils import calculate_52w_high
 
 router = APIRouter(tags=["debug"])
@@ -19,7 +22,9 @@ def _fetch_daily_data_for_debug(symbol: str, date_str: Optional[str] = None) -> 
     if not api_key or not api_secret:
         raise HTTPException(status_code=503, detail="UPSTOX_API_KEY not configured")
 
+    token = get_upstox_token()
     api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
+    api.auth_handler.access_token = token
 
     if date_str:
         from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
@@ -105,17 +110,17 @@ async def debug_52w(
     days_since = md["days_since_52w_high"]
     daily_highs = md["daily_highs"]
 
-    pct_from_52w_high = ((high_52w - current_price) / current_price) * 100 if current_price > 0 else 0.0
+    pct_from_52w_high = gap_pct_from_price_to_52w_high(high_52w, current_price) if current_price > 0 else 0.0
 
     recent_touches = []
-    threshold_52w = 0.99 * high_52w
+    threshold_52w = LEGACY_RECENT_TOUCH_BAND_MULTIPLIER * high_52w
     if high_52w > 0:
         for i in range(len(daily_highs) - 1, -1, -1):
             if len(recent_touches) >= 10:
                 break
             h = daily_highs[i]
             if h >= threshold_52w:
-                dist_pct = ((h - high_52w) / high_52w) * 100
+                dist_pct = signed_gap_pct_to_52w_high(high_52w, h)
                 recent_touches.append({
                     "date": None,
                     "price": round(h, 2),

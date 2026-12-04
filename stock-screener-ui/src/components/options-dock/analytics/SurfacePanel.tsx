@@ -65,6 +65,12 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
     const coverage = g.total > 0 ? Math.round((g.coverage / g.total) * 100) : 0;
     const noFront = !frontHasQuotes(g);
     const frontRr25 = props.data.expiries[0]?.rr25 ?? null;
+    const rrLabel = (): string => {
+      if (frontRr25 == null || !Number.isFinite(frontRr25)) return SURFACE_METRIC_LABELS.skew;
+      if (frontRr25 < 0) return `${SURFACE_METRIC_LABELS.skew} · PUTS RICH`;
+      if (frontRr25 > 0) return `${SURFACE_METRIC_LABELS.skew} · CALLS RICH`;
+      return SURFACE_METRIC_LABELS.skew;
+    };
     return [
       {
         label: SURFACE_METRIC_LABELS.grid,
@@ -82,7 +88,7 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
         testId: "surface-metric-ridge",
       },
       {
-        label: SURFACE_METRIC_LABELS.skew,
+        label: rrLabel(),
         value: noFront ? NO_FRONT_QUOTES : formatVp(frontRr25),
         testId: "surface-metric-skew",
       },
@@ -96,16 +102,17 @@ export function SurfacePanel(props: { data: OptionsAnalytics; selectedExpiry: st
         optionKey={optionKey()}
         empty={empty()}
         emptyText="No surface grid"
+        ariaLabel="IV surface heatmap: implied volatility in percent by strike and expiry; missing quotes are hatched"
         testId="surface-chart"
       />
       <Text
         size="xs"
         c="dimmed"
-        className="shrink-0 truncate px-1.5 py-0.5 font-mono"
+        className="shrink-0 break-words px-1.5 py-0.5 font-mono"
         style={{ "font-size": `${typeSize("micro")}px` }}
         data-testid="surface-caption"
       >
-        Strikes × expiries · blank/hatched = no valid IV quote (not zero)
+        Strikes × expiries · blank/hatched = no valid IV quote (not zero) · colour: low IV → high IV
       </Text>
       <AnalyticsFooter metrics={metrics()} testId="surface-footer" />
     </Box>

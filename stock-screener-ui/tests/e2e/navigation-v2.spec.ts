@@ -121,7 +121,7 @@ test.describe("Navigation V2 - Navigation Clicks", () => {
     await page.waitForSelector('[data-testid="app-shell"]', { timeout: 30000 });
     await page.locator('[data-testid="nav-options"]').click();
     await expect(page).toHaveURL(/\/options/);
-    await expect(page.locator('[data-testid="options-view"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-testid="options-workspace-page"]')).toBeVisible({ timeout: 15000 });
   });
 
   test("click nav-settings -> URL becomes /settings, settings page visible", async ({ page }) => {
@@ -212,7 +212,7 @@ test.describe("Navigation V2 - URL Deep Linking", () => {
   test("navigate directly to /options -> options view loads", async ({ page }) => {
     await page.goto("/options");
     await page.waitForSelector('[data-testid="app-shell"]', { timeout: 30000 });
-    await expect(page.locator('[data-testid="options-view"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-testid="options-workspace-page"]')).toBeVisible({ timeout: 15000 });
   });
 
   test("navigate directly to /settings -> settings page loads", async ({ page }) => {
@@ -250,12 +250,12 @@ test.describe("Navigation V2 - Browser Navigation", () => {
     await page.waitForSelector('[data-testid="app-shell"]', { timeout: 30000 });
     await page.locator('[data-testid="nav-options"]').click();
     await expect(page).toHaveURL(/\/options/);
-    await expect(page.locator('[data-testid="options-view"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-testid="options-workspace-page"]')).toBeVisible({ timeout: 15000 });
     await page.goBack();
     await expect(page).toHaveURL(/\/screener/);
     await page.goForward();
     await expect(page).toHaveURL(/\/options/);
-    await expect(page.locator('[data-testid="options-view"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-testid="options-workspace-page"]')).toBeVisible({ timeout: 15000 });
   });
 });
 

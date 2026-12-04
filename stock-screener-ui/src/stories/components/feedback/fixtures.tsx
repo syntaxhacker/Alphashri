@@ -2,12 +2,12 @@ import type { JSX } from "solid-js";
 import { Box, Paper, Stack, Text } from "@/ui";
 
 /** Static catalogue metadata: no wall clock, no network, no generated values. */
-export const FIXTURE_LABEL = "frozen feedback specimens · 2026-11-20 session";
+export const FIXTURE_LABEL = "static feedback specimens · no live data";
 
 export function Catalog(props: { title: string; note: string; children: JSX.Element }) {
   return (
     <Stack gap="lg" style={{ width: "100%", "max-width": "1280px", margin: "0 auto" }}>
-      <Stack gap="xs" style={{ "border-left": "3px solid var(--color-fin-primary)", "padding-left": "12px" }}>
+      <Stack gap="xs" style={{ "padding-left": "12px" }}>
         <Text size="lg" fw={700}>{props.title}</Text>
         <Text size="xs" c="dimmed">{props.note}</Text>
         <Text size="xs" c="dimmed" style={{ "font-family": "var(--font-mono)" }}>{FIXTURE_LABEL}</Text>
@@ -19,12 +19,7 @@ export function Catalog(props: { title: string; note: string; children: JSX.Elem
 
 export function Section(props: { title: string; note?: string; children: JSX.Element }) {
   return (
-    <Paper
-      p="md"
-      radius="md"
-      bg="var(--color-fin-surface-alt)"
-      style={{ border: "1px solid var(--color-fin-border)", width: "100%" }}
-    >
+    <Paper p="md" radius="md" bg="var(--color-fin-surface-alt)" style={{ border: "1px solid var(--color-fin-border)", width: "100%" }}>
       <Stack gap="md">
         <Stack gap="xs">
           <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>
@@ -32,9 +27,7 @@ export function Section(props: { title: string; note?: string; children: JSX.Ele
           </Text>
           {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
         </Stack>
-        <Box style={{ "border-top": "1px solid var(--color-fin-border)", "padding-top": "16px", width: "100%" }}>
-          {props.children}
-        </Box>
+        <Box style={{ width: "100%" }}>{props.children}</Box>
       </Stack>
     </Paper>
   );
@@ -57,12 +50,7 @@ export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
 
 export function Specimen(props: { label: string; children: JSX.Element; fill?: boolean }) {
   return (
-    <Paper
-      p="sm"
-      radius="sm"
-      bg="var(--color-fin-surface)"
-      style={{ border: "1px solid var(--color-fin-border)", "min-height": "80px" }}
-    >
+    <Paper p="sm" radius="sm" bg="var(--color-fin-surface)" style={{ "min-height": "80px" }}>
       <Stack gap="sm" align={props.fill ? undefined : "center"} justify="center" style={{ "min-height": "56px" }}>
         <Box
           style={{
@@ -70,6 +58,9 @@ export function Specimen(props: { label: string; children: JSX.Element; fill?: b
             "align-items": "center",
             "justify-content": props.fill ? "flex-start" : "center",
             "min-height": "40px",
+            // Bottom-anchored indicator pills hang below the target; reserve
+            // their full height so the caption never sits under them.
+            "padding-bottom": "24px",
             width: props.fill ? "100%" : undefined,
           }}
         >

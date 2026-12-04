@@ -53,7 +53,9 @@ def detect(ctx) -> list[Level]:
         kind = zone["kind"]
         bottom = zone["bottom"]
         top = zone["top"]
-        as_of = zone["end_date"]
+        # Every level in one book shares the snapshot date; the last touch is
+        # provenance (end_as_of/evidence), not the book's as-of.
+        as_of = str(ctx["as_of"])
 
         evidence: dict[str, Any] = {
             "raw_kind": zone.get("raw_kind", kind),

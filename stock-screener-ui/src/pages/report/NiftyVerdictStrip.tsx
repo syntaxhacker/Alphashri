@@ -10,6 +10,7 @@ import { REPORT_FONT } from "./reportTokens";
 import type {
   NiftyControlBlock,
   NiftyControlVerdict,
+  NiftyPremiumEdge,
   NiftyRegimeBlock,
   NiftyRegimeVerdict,
   NiftyReport,
@@ -74,6 +75,37 @@ export function controlDetail(
   )} · skew ${fmtVerdictNum(control?.skew, 2)}`;
 }
 
+/**
+ * Why a `net_*_build` verdict withholds buyer/writer attribution. The backend
+ * owns the reason and the conflict inputs; this helper only phrases them, so
+ * the tooltip can never disagree with the payload that produced the verdict.
+ * Confirmed/absent reasons return an empty string (no tooltip suffix).
+ */
+export function controlHint(
+  control: NiftyControlBlock | null | undefined,
+): string {
+  if (!control?.flow_reason) return "";
+  if (control.flow_reason === "no_flow") {
+    return "No flow evidence in this frame — OI build is real, but buyer/writer is unknown.";
+  }
+  if (control.flow_reason === "price_conflict") {
+    const move =
+      typeof control.spot_change === "number" && Number.isFinite(control.spot_change)
+        ? ` (${signedVerdictNum(control.spot_change, 1)} pts)`
+        : "";
+    // An absent side must stay absent in the wording — defaulting to "call"
+    // would assert a side the backend never supplied.
+    if (control.build_side === "call") {
+      return `Calls build, but the 15m move${move} contradicts call writers.`;
+    }
+    if (control.build_side === "put") {
+      return `Puts build, but the 15m move${move} contradicts put writers.`;
+    }
+    return `OI build, but the 15m move${move} contradicts the writer claim.`;
+  }
+  return "";
+}
+
 const CONTROL_LABELS: Record<NiftyControlVerdict, string> = {
   // Premium flow, not price control: name the action and the window instead of
   // claiming the side is "in control". The session flow is cumulative, so the
@@ -82,10 +114,12 @@ const CONTROL_LABELS: Record<NiftyControlVerdict, string> = {
   put_writers: "SESSION · PUT WRITING",
   call_buyers: "SESSION · CALL BUYING",
   put_buyers: "SESSION · PUT BUYING",
-  // Flow unavailable (old snapshot): OI build is real but WHO built it is not
-  // knowable, so the label stays neutral instead of asserting writers.
-  net_call_build: "OI BUILD · FLOW UNKNOWN",
-  net_put_build: "OI BUILD · FLOW UNKNOWN",
+  // Attribution withheld: OI build is real but WHO built it is not confirmed —
+  // either no flow evidence or a writer claim contradicted by spot. The reason
+  // comes from the backend (`flow_reason`) and is shown as a tooltip, never
+  // re-derived here.
+  net_call_build: "OI BUILD · WRITER UNCONFIRMED",
+  net_put_build: "OI BUILD · WRITER UNCONFIRMED",
   balanced: "SESSION · BALANCED",
 };
 
@@ -137,15 +171,28 @@ export function resolveRegimeLabel(
   return REGIME_LABELS[verdict] ?? VERDICT_DASH;
 }
 
+/** fmtVerdictNum with an explicit + on positives — the premium-edge line
+ *  compares a fair value against the market and needs the direction shown. */
+function signedVerdictNum(value: number | null | undefined, digits: number): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return VERDICT_DASH;
+  }
+  return `${value > 0 ? "+" : ""}${fmtVerdictNum(value, digits)}`;
+}
+
 /**
  * One definition of the regime detail line, shared by the verdict strip and
  * the decision strip so the same numbers never read two different ways.
  *
  * Includes the vol vote (`RV x / IV y`) and the straddle's move from the open
  * (`Δ ±n pts`) — the percent alone did not say whether the dollar/point
- * premium had expanded or bled.
+ * premium had expanded or bled. The optional premium-edge segments ride after
+ * those so a payload without the block keeps its exact previous text.
  */
-export function regimeDetail(regime: NiftyRegimeBlock | null | undefined): string {
+export function regimeDetail(
+  regime: NiftyRegimeBlock | null | undefined,
+  edge?: NiftyPremiumEdge | null,
+): string {
   const parts = [
     `${fmtVerdictNum(regime?.range_pts)} vs ~${fmtVerdictNum(
       regime?.range_baseline_pts,
@@ -175,7 +222,42 @@ export function regimeDetail(regime: NiftyRegimeBlock | null | undefined): strin
       delta === null ? "" : ` (Δ ${fmtVerdictChange(delta)} pts)`
     }`,
   );
-  return `${parts.join(" · ")}${regime?.warmup ? " · warm-up" : ""}`;
+  if (edge) {
+    const hv30 = edge.vol?.hv30;
+    if (typeof hv30 === "number" && Number.isFinite(hv30)) {
+      parts.push(`HV30 ${fmtVerdictNum(hv30, 2)}`);
+      const ivHv = edge.vol?.iv_hv;
+      if (typeof ivHv === "number" && Number.isFinite(ivHv)) {
+        parts.push(`IV/HV ${fmtVerdictNum(ivHv, 2)}`);
+      }
+    }
+    const fair = edge.atm?.straddle_fair;
+    const mkt = edge.atm?.straddle_mkt;
+    if (
+      typeof fair === "number" &&
+      Number.isFinite(fair) &&
+      typeof mkt === "number" &&
+      Number.isFinite(mkt)
+    ) {
+      parts.push(
+        `fair@HV30 ${fmtVerdictNum(fair, 0)} vs ${fmtVerdictNum(mkt, 0)} (${signedVerdictNum(
+          edge.atm?.straddle_rich_pct,
+          1,
+        )}%)`,
+      );
+    }
+    const basisPts = edge.forward?.basis_pts;
+    if (typeof basisPts === "number" && Number.isFinite(basisPts)) {
+      parts.push(`F−S ${signedVerdictNum(basisPts, 1)} pts`);
+    }
+  }
+  // Status flags ride after the numbers and before `warm-up`, so a payload
+  // without the close/conflict fields keeps its exact previous text.
+  const flags: string[] = [];
+  if (edge?.stale === true) flags.push("stale close");
+  if (edge?.trend_conflict === true) flags.push("trend conflict");
+  if (regime?.warmup) flags.push("warm-up");
+  return `${parts.join(" · ")}${flags.length ? ` · ${flags.join(" · ")}` : ""}`;
 }
 
 const STRENGTH_LABELS: Record<NiftyStrengthVerdict, string> = {
@@ -236,6 +318,8 @@ interface VerdictCellProps {
    * secondary inline at 24px row height instead of the two-line stack.
    */
   compact?: boolean;
+  /** Backend-supplied explanation appended to the native title tooltip. */
+  hint?: string;
 }
 
 /** One compact cell: a small status dot + verdict line + muted detail line. */
@@ -244,7 +328,7 @@ function VerdictCell(props: VerdictCellProps) {
     return (
       <div
         data-testid={props.testId}
-        title={`${props.primary} — ${props.secondary}`}
+        title={`${props.primary} — ${props.secondary}${props.hint ? ` — ${props.hint}` : ""}`}
         class="flex items-start gap-[6px] min-w-0 px-2 py-[2px]"
       >
         <div
@@ -303,7 +387,7 @@ function VerdictCell(props: VerdictCellProps) {
   return (
     <div
       data-testid={props.testId}
-      title={`${props.primary} — ${props.secondary}`}
+      title={`${props.primary} — ${props.secondary}${props.hint ? ` — ${props.hint}` : ""}`}
       class="flex flex-col justify-center gap-[2px] min-w-0 overflow-hidden px-[12px] py-[6px]"
       style={{ "border-left": `1px solid ${palette.TERM_BORDER}` }}
     >
@@ -377,7 +461,7 @@ export function NiftyVerdictStrip(props: NiftyVerdictStripProps) {
 
   const regimePrimary = () =>
     regime()?.verdict ? resolveRegimeLabel(regime()!.verdict, regime()) : VERDICT_DASH;
-  const regimeSecondary = () => regimeDetail(regime());
+  const regimeSecondary = () => regimeDetail(regime(), report().premium_edge);
 
   const vixPrimary = () => `VIX ${fmtVerdictNum(vix()?.ltp, 2)} (${fmtVerdictChange(
     vix()?.change_pct,
@@ -421,6 +505,7 @@ export function NiftyVerdictStrip(props: NiftyVerdictStripProps) {
         accent={controlAccent(control()?.verdict)}
         primary={controlPrimary()}
         secondary={controlSecondary()}
+        hint={controlHint(control())}
         compact
       />
       <Show when={mode() === "full"}>

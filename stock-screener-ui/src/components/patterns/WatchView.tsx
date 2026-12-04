@@ -14,6 +14,7 @@ import {
   TextInput,
   ToolbarRow,
   Tooltip,
+  useMediaQuery,
 } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { fetchMarketStatus, fetchWatch, fetchWatchSetups, streamWatch } from "@/api/chartPatterns";
@@ -28,6 +29,7 @@ import { IconCheck, IconCopy } from "@/components/common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { PatternTags, hasTag, rowTags, shortIstDate } from "./rowBadges";
 import { PatternScrollRegion } from "./PatternScrollRegion";
+import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
 
 export const WATCH_POLL_MS = 60000;
 export const WATCH_AUTO_REFRESH = false;
@@ -106,6 +108,22 @@ export function formatSnapshotAge(
         ? `${Math.floor(diffSec / 60)}m ago`
         : `${Math.floor(diffSec / 3600)}h ago`;
   return `snapshot ${hh}:${mm} · ${age}`;
+}
+
+/**
+ * Compact IST `Updated hh:mm` label for the 390px toolbar. The full ISO value
+ * stays in the element's `title`, so the short form never loses information.
+ */
+export function formatUpdatedShort(
+  updatedAt: string | null | undefined,
+): string | null {
+  if (!updatedAt) return null;
+  const ts = new Date(updatedAt).getTime();
+  if (!Number.isFinite(ts)) return null;
+  const ist = new Date(ts + IST_OFFSET_MS);
+  const hh = String(ist.getUTCHours()).padStart(2, "0");
+  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
+  return `Updated ${hh}:${mm}`;
 }
 
 export interface WatchViewProps {
@@ -459,6 +477,11 @@ export function WatchView(props: WatchViewProps) {
   const universe = () => props.universe;
   const timeframe = () => props.timeframe;
   const minBaseDays = () => props.minBaseDays ?? null;
+  // The 390px toolbar stacks controls instead of shrinking them below a usable
+  // width. Cue suppression follows the wider patterns cutoff: the table owns
+  // the single horizontal-scroll affordance on every narrow pattern layout.
+  const compactToolbar = useMediaQuery("(max-width: 639px)");
+  const narrowPatterns = useMediaQuery(PATTERNS_NARROW_QUERY);
 
   const [setups, setSetups] = createSignal<WatchSetup[]>([]);
   const [setup, setSetup] = createSignal("breakout");
@@ -726,6 +749,11 @@ export function WatchView(props: WatchViewProps) {
   const initialSorting = createMemo(() => sortFor(setup()));
   const csvColumns = createMemo(() => watchCsvColumns(setup()));
   const snapshotAge = createMemo(() => formatSnapshotAge(updatedAt(), nowMs()));
+  const updatedShort = createMemo(() => formatUpdatedShort(updatedAt()));
+  const ageShort = createMemo(() => {
+    const age = snapshotAge();
+    return age ? (age.split(" · ").pop() ?? age) : null;
+  });
   const streamTotal = () => {
     const meta = streamMeta();
     return typeof meta?.total === "number" && Number.isFinite(meta.total) ? meta.total : null;
@@ -752,10 +780,14 @@ export function WatchView(props: WatchViewProps) {
         justify="space-between"
         data-testid="watch-toolbar"
         gap={8}
-        wrap={false}
-        className="h-9"
+        wrap
+        className={compactToolbar() ? "gap-2 py-1" : "h-9"}
       >
-        <ToolbarRow gap={8} wrap={false}>
+        <ToolbarRow
+          gap={8}
+          wrap={compactToolbar()}
+          className={compactToolbar() ? "w-full shrink-0" : undefined}
+        >
           <Select
             value={setup()}
             onChange={(v) => setSetup(String(v ?? "breakout"))}
@@ -766,12 +798,16 @@ export function WatchView(props: WatchViewProps) {
             }
             placeholder="Setup"
             aria-label="Watch setup"
-            w={200}
+            w={compactToolbar() ? 150 : 200}
             size="sm"
+            className="shrink-0"
             data-testid="watch-setup-select"
           />
-          <Tooltip label="Gate on time-adjusted intraday volume (vol_adj). Triggered = price + vol_adj ≥ gate.">
-            <Box data-testid="watch-vol-adj-input" className="inline-flex">
+          <Tooltip
+            label="Gate on time-adjusted intraday volume (vol_adj). Triggered = price + vol_adj ≥ gate."
+            className="shrink-0"
+          >
+            <Box data-testid="watch-vol-adj-input" className="inline-flex shrink-0">
               <NumberInput
                 placeholder="Vol (adj) ≥"
                 aria-label="Vol (adj) gate"
@@ -781,7 +817,7 @@ export function WatchView(props: WatchViewProps) {
                 }
                 min={0}
                 step={0.1}
-                w={120}
+                w={compactToolbar() ? 130 : 120}
                 size="sm"
                 data-testid="watch-relvol-input"
               />
@@ -792,20 +828,38 @@ export function WatchView(props: WatchViewProps) {
             onClick={() => void load(true)}
             disabled={loading()}
             data-testid="watch-refresh"
-            className="inline-flex h-7 items-center rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
           >
             Refresh
           </button>
         </ToolbarRow>
-        <ToolbarRow gap={8} wrap={false}>
+        <ToolbarRow
+          gap={8}
+          wrap={compactToolbar()}
+          className={compactToolbar() ? "w-full shrink-0" : undefined}
+        >
           <Show when={updatedAt()}>
-            <Text size="xs" c="dimmed" truncate className="min-w-0" data-testid="watch-updated-at">
-              {`Updated ${updatedAt()}`}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 whitespace-nowrap"
+              title={updatedAt() ?? undefined}
+              data-testid="watch-updated-at"
+            >
+              {compactToolbar()
+                ? (updatedShort() ?? `Updated ${updatedAt()}`)
+                : `Updated ${updatedAt()}`}
             </Text>
           </Show>
           <Show when={snapshotAge()}>
-            <Text size="xs" c="dimmed" data-testid="watch-snapshot-age">
-              {snapshotAge()}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 whitespace-nowrap"
+              title={snapshotAge() ?? undefined}
+              data-testid="watch-snapshot-age"
+            >
+              {compactToolbar() ? (ageShort() ?? snapshotAge()) : snapshotAge()}
             </Text>
           </Show>
           <Show
@@ -818,13 +872,23 @@ export function WatchView(props: WatchViewProps) {
                     : "Market closed — polling paused"
                 }
               >
-                <Badge color="default" size="xs" data-testid="watch-live-indicator">
+                <Badge
+                  color="default"
+                  size="xs"
+                  className="shrink-0 whitespace-nowrap"
+                  data-testid="watch-live-indicator"
+                >
                   paused
                 </Badge>
               </Tooltip>
             }
           >
-            <Badge color="success" size="xs" data-testid="watch-live-indicator">
+            <Badge
+              color="success"
+              size="xs"
+              className="shrink-0 whitespace-nowrap"
+              data-testid="watch-live-indicator"
+            >
               live
             </Badge>
           </Show>
@@ -855,13 +919,19 @@ export function WatchView(props: WatchViewProps) {
         </Show>
       </ToolbarRow>
 
-      <ToolbarRow gap={8} data-testid="watch-filters" wrap={false} className="h-8">
+      <ToolbarRow
+        gap={8}
+        data-testid="watch-filters"
+        wrap={compactToolbar()}
+        className={compactToolbar() ? "gap-2 py-1" : "h-8"}
+      >
         <TextInput
           placeholder="Search symbol…"
           value={search()}
           onChange={(v) => setSearch(v ? String(v) : "")}
           size="sm"
           w={200}
+          className="shrink-0"
           data-testid="watch-search"
         />
         <Select
@@ -875,6 +945,7 @@ export function WatchView(props: WatchViewProps) {
           ]}
           size="sm"
           w={160}
+          className="shrink-0"
           aria-label="Watch state filter"
           data-testid="watch-state-filter"
         />
@@ -888,7 +959,8 @@ export function WatchView(props: WatchViewProps) {
           min={0}
           step={1}
           size="sm"
-          w={110}
+          w={compactToolbar() ? 140 : 110}
+          className="shrink-0"
           data-testid="watch-within-pct"
         />
         <Switch
@@ -896,6 +968,7 @@ export function WatchView(props: WatchViewProps) {
           size="sm"
           checked={hideInvalidated()}
           onChange={(checked) => setHideInvalidated(checked)}
+          className="shrink-0 whitespace-nowrap"
           data-testid="watch-hide-invalidated"
         />
         <Switch
@@ -903,9 +976,15 @@ export function WatchView(props: WatchViewProps) {
           size="sm"
           checked={hideEtfs()}
           onChange={(checked) => setHideEtfs(checked)}
+          className="shrink-0 whitespace-nowrap"
           data-testid="watch-hide-etfs"
         />
-        <Text size="xs" c="dimmed" data-testid="watch-count">
+        <Text
+          size="xs"
+          c="dimmed"
+          className="shrink-0 whitespace-nowrap"
+          data-testid="watch-count"
+        >
           {countLabel()}
         </Text>
         <Show when={streaming() && items().length > 0}>
@@ -932,7 +1011,12 @@ export function WatchView(props: WatchViewProps) {
           Symbols
         </button>
         <Show when={copyMsg()}>
-          <Text size="xs" c={copyFailed() ? "error" : "success"} data-testid="watch-copy-toast">
+          <Text
+            size="xs"
+            c={copyFailed() ? "error" : "success"}
+            className="shrink-0 whitespace-nowrap"
+            data-testid="watch-copy-toast"
+          >
             {copyMsg()}
           </Text>
         </Show>
@@ -965,11 +1049,13 @@ export function WatchView(props: WatchViewProps) {
                     cueTestId="watch-table-scroll-cue"
                     ariaLabel="Watch list, scroll sideways for more columns"
                     stickyFirstColumn
+                    showCue={!narrowPatterns()}
                   >
                     <TanStackTable<WatchRow>
                       data={filtered()}
                       columns={columns()}
                       dataTestId="watch-table"
+                      dense
                       loading={loading()}
                       emptyMessage={
                         items().length > 0

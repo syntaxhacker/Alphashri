@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
+import type { WallsPayload } from "@/api/reportNifty";
 
 vi.mock("@/state/auth", () => ({ fetchWithAuth: vi.fn() }));
 
@@ -34,6 +35,9 @@ const h = vi.hoisted(() => ({
       tapeSpeed: () => null,
       lastFlip: () => null,
       flowReport: () => null,
+    },
+    walls: {
+      data: () => null as unknown as import("@/api/reportNifty").WallsPayload | null,
     },
     ui: {
       isDesk: () => true,
@@ -128,6 +132,38 @@ function groupsInDom() {
 }
 
 afterEach(cleanup);
+
+describe("Index Report decision strip — max-OI walls", () => {
+  test("Max-OI call/put come from the wall-state payload, not tracked or nearest", () => {
+    const original = h.store.walls.data;
+    h.store.walls.data = () =>
+      ({
+        symbol: "NIFTY",
+        calls: [
+          { strike: 26_000, oi: 90_000 },
+          { strike: 25_900, oi: 70_000 },
+        ],
+        puts: [
+          { strike: 25_800, oi: 90_000 },
+          { strike: 25_000, oi: 80_000 },
+        ],
+        nearest_call: { strike: 25_900, oi: 70_000 },
+        nearest_put: { strike: 25_800, oi: 90_000 },
+        call_wall: { strike: 27_000, oi: 100_000 },
+        put_wall: { strike: 25_000, oi: 80_000 },
+        max_pain: 25_800,
+      }) as unknown as WallsPayload;
+    try {
+      mount();
+      expect(screen.getByTestId("nifty-stat-call-wall-value")).toHaveTextContent("26,000");
+      expect(screen.getByTestId("nifty-stat-put-wall-value")).toHaveTextContent("25,800");
+      expect(screen.getByTestId("nifty-stat-call-wall-value")).not.toHaveTextContent("27,000");
+      expect(screen.getByTestId("nifty-stat-put-wall-value")).not.toHaveTextContent("25,000");
+    } finally {
+      h.store.walls.data = original;
+    }
+  });
+});
 
 describe("Index Report decision strip — grouped geometry", () => {
   test("(a) the four group labels exist in reading order", () => {

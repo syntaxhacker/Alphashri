@@ -8,7 +8,11 @@ import type {
   MiniMarker,
   MiniSeries,
 } from "@/components/common/charts/MiniLineChart";
-import type { NiftyIvSurface, NiftyStrike } from "@/types/niftyReport";
+import type {
+  NiftyIvSurface,
+  NiftyPremiumEdge,
+  NiftyStrike,
+} from "@/types/niftyReport";
 import {
   IV_DELTA_BAND,
   IV_DELTA_TARGET,
@@ -190,6 +194,21 @@ function numOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * 0-DTE fair value floors the vol at one session even when hours remain, so a
+ * straddle/richness comparison against it would be confidently wrong. The
+ * warning travels with the payload, so a stale or partial `dte` still counts.
+ */
+export function isExpiryDayEdge(
+  edge: NiftyPremiumEdge | null | undefined,
+): boolean {
+  if (!edge) return false;
+  return (
+    edge.dte === 0 ||
+    (Array.isArray(edge.warnings) && edge.warnings.includes("expiry_day"))
+  );
+}
+
 /** Headline numbers straight from the backend surface block. */
 function statsFromSurface(surface: NiftyIvSurface): IvSkewStats {
   const atm = surface.atm;
@@ -275,6 +294,99 @@ export function formatVolPts(v: number | null | undefined): string {
   const rounded = Math.round(v * 10) / 10;
   if (rounded === 0) return "0.0 vp";
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)} vp`;
+}
+
+/**
+ * One dense read of the Black-76 fair-value block: fair straddle at HV30 vs
+ * the traded straddle, the ATM legs' richness and the put-call-parity basis.
+ * On expiry day the comparison is dropped — a one-day vol floor is not
+ * comparable to hours of remaining time — leaving only the vol read, the
+ * "fair comparison off" note and the parity basis. A null/absent block — or a
+ * block whose anchor fields are all null — returns null so no line is shown.
+ */
+export function premiumEdgeFairLine(
+  edge: NiftyPremiumEdge | null | undefined,
+): string | null {
+  if (!edge) return null;
+  const hv30 = numOrNull(edge.vol?.hv30);
+  const ivHv = numOrNull(edge.vol?.iv_hv);
+  const fair = numOrNull(edge.atm?.straddle_fair);
+  const mkt = numOrNull(edge.atm?.straddle_mkt);
+  const basis = numOrNull(edge.forward?.basis_pts);
+  const expiryDay = isExpiryDayEdge(edge);
+  if (
+    hv30 === null &&
+    fair === null &&
+    basis === null &&
+    !(expiryDay && ivHv !== null)
+  ) {
+    return null;
+  }
+
+  const signedPct = (v: number): string =>
+    `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+  // A stale block is the last live snapshot (15:29), not the official close.
+  // The time is taken verbatim from `as_of` (HH:MM at slice 11:16) so the
+  // reader knows exactly which tick the fair values belong to.
+  const staleSegment = (): string | null => {
+    if (edge.stale !== true) return null;
+    const time = typeof edge.as_of === "string" ? edge.as_of.slice(11, 16) : "";
+    return time ? `stale ${time}` : "stale";
+  };
+
+  if (expiryDay) {
+    const expirySegments: string[] = [];
+    if (hv30 !== null) expirySegments.push(`FAIR@HV30 ${hv30.toFixed(1)}`);
+    if (ivHv !== null) expirySegments.push(`IV/HV ${ivHv.toFixed(2)}`);
+    expirySegments.push("expiry day — fair comparison off");
+    // The parity forward is a market read, not a time-to-expiry model, so it
+    // survives the 0-DTE suppression; the straddle and richness fields do not.
+    if (basis !== null) {
+      expirySegments.push(`F−S ${basis > 0 ? "+" : ""}${basis.toFixed(1)}`);
+    }
+    const stale = staleSegment();
+    if (stale) expirySegments.push(stale);
+    return expirySegments.join(" · ");
+  }
+
+  const segments: string[] = [];
+  if (hv30 !== null) segments.push(`FAIR@HV30 ${hv30.toFixed(1)}`);
+  if (fair !== null && mkt !== null) {
+    const rich = numOrNull(edge.atm?.straddle_rich_pct);
+    segments.push(
+      `straddle mkt ${formatNumberIN(Math.round(mkt))} vs fair ${formatNumberIN(
+        Math.round(fair),
+      )}${rich !== null ? ` (${signedPct(rich)})` : ""}`,
+    );
+  }
+  const atmParts: string[] = [];
+  const ceRich = numOrNull(edge.atm?.ce_rich_pct);
+  const peRich = numOrNull(edge.atm?.pe_rich_pct);
+  if (ceRich !== null) atmParts.push(`call ${signedPct(ceRich)}`);
+  if (peRich !== null) atmParts.push(`put ${signedPct(peRich)}`);
+  if (atmParts.length) segments.push(`ATM ${atmParts.join(" / ")}`);
+  if (basis !== null) segments.push(`F−S ${basis > 0 ? "+" : ""}${basis.toFixed(1)}`);
+  const stale = staleSegment();
+  if (stale) segments.push(stale);
+  return segments.length ? segments.join(" · ") : null;
+}
+
+/**
+ * Why a rich-premium read can be a trap: spot has moved beyond a wall, so the
+ * edge is a trend, not a fade. The two known conflicts name the wall; an
+ * unrecognised value still warns without inventing a level.
+ */
+export function premiumEdgeConflictExplanation(
+  edge: NiftyPremiumEdge | null | undefined,
+): string | null {
+  if (edge?.trend_conflict !== true) return null;
+  if (edge.conflict === "spot_above_call_wall") {
+    return "Rich premium, but spot is above the call wall — the edge is not a fade.";
+  }
+  if (edge.conflict === "spot_below_put_wall") {
+    return "Rich premium, but spot is below the put wall — the edge is not a fade.";
+  }
+  return "Rich premium, but spot is outside the wall band — the edge is not a fade.";
 }
 
 /** Colour the risk reversal by which wing is richer (leg hue, not P&L). */
@@ -372,12 +484,28 @@ interface NiftyIvSkewProps {
   spot?: number | null;
   /** Backend-computed IV surface — preferred over re-deriving from strikes. */
   ivSurface?: NiftyIvSurface | null;
+  /** Fair premium at HV30 — absent/partial payloads hide the dense read. */
+  premiumEdge?: NiftyPremiumEdge | null;
 }
 
 export function NiftyIvSkew(props: NiftyIvSkewProps) {
   const strikes = () => props.strikes;
   const spot = () => props.spot ?? null;
   const surface = () => props.ivSurface ?? null;
+  const fairLine = createMemo(() => premiumEdgeFairLine(props.premiumEdge));
+  const fairTitle = createMemo(() => {
+    const base =
+      "Fair value is Black-76 on the put-call parity forward at 30-session realised vol (HV30); it is a vol assumption, not a target price.";
+    const expiryNote = isExpiryDayEdge(props.premiumEdge)
+      ? "Expiry day (0 DTE): the fair value floors vol at one session while only hours remain, so it is not comparable and the straddle/richness comparison is suppressed."
+      : "";
+    const staleNote =
+      props.premiumEdge?.stale === true
+        ? "Stale: these are the last live fair values at the time shown, not the official close."
+        : "";
+    const why = premiumEdgeConflictExplanation(props.premiumEdge) ?? "";
+    return [base, expiryNote, staleNote, why].filter(Boolean).join(" ");
+  });
   const rows = createMemo(() => (Array.isArray(strikes()) ? strikes()! : []));
   const points = createMemo(() => {
     const backend = buildIvSkewPointsFromSurface(surface());
@@ -413,6 +541,32 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
       }}
     >
       <div class="flex flex-col gap-[4px] w-full min-w-0">
+        <Show when={fairLine()}>
+          <div class="flex flex-wrap items-center gap-[4px] min-w-0">
+            <Text
+              data-testid="nifty-iv-skew-fair"
+              size="xs"
+              span
+              title={fairTitle()}
+              className="min-w-0 flex-1 whitespace-normal break-words"
+              style={{ color: palette.TEXT_MUTED }}
+            >
+              {fairLine()}
+            </Text>
+            <Show when={props.premiumEdge?.trend_conflict === true}>
+              <Text
+                data-testid="nifty-iv-skew-conflict"
+                size="xs"
+                span
+                title={premiumEdgeConflictExplanation(props.premiumEdge) ?? undefined}
+                className="shrink-0 whitespace-nowrap"
+                style={{ color: palette.WARNING }}
+              >
+                · TREND CONFLICT
+              </Text>
+            </Show>
+          </div>
+        </Show>
         <div
           class="grid grid-cols-[repeat(4,minmax(0,1fr))] gap-[4px] w-full min-w-0"
         >
@@ -472,7 +626,7 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
               size="xs"
               span
               title={read()!}
-              className="min-w-0 flex-1 overflow-hidden truncate whitespace-nowrap"
+              className="min-w-0 whitespace-normal max-[600px]:w-full max-[600px]:break-words min-[601px]:flex-1 min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
               style={{ color: palette.TEXT_MUTED }}
             >
               {read()}
@@ -499,7 +653,7 @@ export function NiftyIvSkew(props: NiftyIvSkewProps) {
             span
             c="dimmed"
             title="x: strike · y: implied volatility %. Calls are plotted at/above ATM and puts at/below it, so the curve is the out-of-the-money smile. The line breaks where Upstox did not quote greeks for a leg; those strikes are missing data, not zero vol. Legs above the sanity cut are clipped and counted."
-            className="whitespace-nowrap overflow-hidden truncate"
+            className="whitespace-normal break-words min-[601px]:overflow-hidden min-[601px]:truncate min-[601px]:whitespace-nowrap"
           >
             {coverage()}
           </Text>

@@ -9,9 +9,15 @@ from datetime import datetime
 
 import config
 from api.tv import get_scanner_data
+from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 
-from trading.week52.config import enrich_top_n, touch_band_gap_pct, touch_lookback_top
+from trading.week52.config import (
+    LEGACY_NEAR_HIGH_BAND_MULTIPLIER,
+    enrich_top_n,
+    touch_band_gap_pct,
+    touch_lookback_top,
+)
 from trading.week52.ranges import load_all_52w_ranges
 
 from .screener_models import (
@@ -124,7 +130,7 @@ def _resplit_52w_buckets(data: dict, touched_gap_pct: float) -> None:
 
 
 def _create_upstox_api(provider: str):
-    """Return (api, use_api) using same credential resolution as fetch_screener_data."""
+    """Return (api, use_api) with the single analytics token attached to the client."""
     if provider != 'upstox':
         return None, False
     try:
@@ -135,16 +141,14 @@ def _create_upstox_api(provider: str):
         pass
     try:
         from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-        from upstox_trader.config_and_utils.upstox_auth import UpstoxAuthHandler
 
         api_key = getattr(config, 'UPSTOX_API_KEY', None)
         api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
-        if api_key and api_secret:
-            auth = UpstoxAuthHandler(api_key, api_secret, quiet=True)
-            if auth.load_token():
-                api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-                api.auth_handler.access_token = auth.access_token
-                return api, True
+        # Token-only deployments may leave key/secret empty.
+        token = get_upstox_token()
+        api = UpstoxAPI(api_key=api_key or "", api_secret=api_secret or "", quiet=True)
+        api.auth_handler.access_token = token
+        return api, True
     except Exception:
         pass
     return None, False
@@ -163,7 +167,16 @@ def _enrich_top_with_ltp(stocks: list[dict], api, top_n: int, touched_gap_pct: f
         if high_52w <= 0:
             continue
         try:
-            df = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
+            from market_feed import frame as feed_frame
+
+            today = datetime.now(config.IST).strftime("%Y-%m-%d")
+            df = feed_frame(
+                symbol,
+                "1m",
+                from_date=today,
+                to_date=today,
+                api_client=api,
+            )
             if df is None or df.empty:
                 continue
             ltp = float(df['close'].iloc[-1])
@@ -215,7 +228,7 @@ def _fill_days_ago_from_upstox(stocks: list[dict], api, use_api: bool, touched_g
                     stock['price_as_of'] = _last_bar_date(df)
                     _sync_stock_metrics(stock, touched_gap_pct)
             ltp = _to_float(stock.get('upstox_price'), 0)
-            today_high = ltp if high_52w > 0 and ltp >= high_52w * 0.999 else None
+            today_high = ltp if high_52w > 0 and ltp >= high_52w * LEGACY_NEAR_HIGH_BAND_MULTIPLIER else None
             if _to_float(stock.get('to_52w_high'), 100) < touched_gap_pct:
                 today_high = today_high or ltp or high_52w
             near, touch = _touch_stats_from_df(df, high_52w, today_high)
@@ -233,7 +246,7 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
     The bulk payload now carries ``updated_at``, so the common case is a dict
     lookup with no DB round-trip. Caches written before that field existed fall
     back to a primary-key-scoped query for just the missing symbols (never a
-    full ``stock_52w_range`` scan per screener call). Output stays
+    full LevelBook 52W scan per screener call). Output stays
     ``{symbol: iso_timestamp}``.
     """
     wanted = set(symbols)
@@ -258,18 +271,26 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
         return out
 
     try:
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             rows = (
-                db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at)
-                .filter(Stock52WeekRange.symbol.in_(list(missing)))
+                db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.computed_at,
+                    StockLevelBook.updated_at,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(list(missing)),
+                    StockLevelBook.timeframe == "1D",
+                )
                 .all()
             )
-            for sym, ts in rows:
-                if ts is not None:
-                    out[sym] = ts.isoformat()
+            for sym, computed_at, ts in rows:
+                stamp = computed_at or ts
+                if stamp is not None:
+                    out[sym] = stamp.isoformat()
         finally:
             db.close()
     except Exception:
@@ -512,7 +533,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
     if not use_api:
         warning = (
             "Upstox credentials not configured. Set UPSTOX_API_KEY/UPSTOX_API_SECRET "
-            "or connect via Settings > Brokers for live LTP and Days Ago (from daily bars). "
+            "and UPSTOX_ANALYTICS_TOKEN in the environment for live LTP and Days Ago (from daily bars). "
             "Days Ago uses batch OHLC when stored, else touch history in DB."
         )
     else:

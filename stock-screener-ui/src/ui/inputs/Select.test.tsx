@@ -173,6 +173,31 @@ describe("Select — portalled listbox (searchable)", () => {
     expect(onChange).toHaveBeenCalledWith("nifty500");
     expect(listboxEl()).toBeNull();
   });
+
+  test("typing after arrowing resets the highlight so Enter cannot commit a stale row", async () => {
+    const onChange = vi.fn();
+    render(() => <UniverseHarness onChange={onChange} />);
+    const combo = screen.getByRole("combobox");
+    fireEvent.focus(combo);
+    await screen.findByRole("listbox");
+
+    // Highlight index 1 (Nifty 500), then narrow to a single row. Without the
+    // reset, index 1 is past the end of the filtered list and Enter would read
+    // `filtered()[1].value` from undefined.
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(highlightedText()).toBe("Nifty 500");
+
+    (combo as HTMLInputElement).value = "500";
+    fireEvent.input(combo);
+    expect([...document.querySelectorAll('li[role="option"]')].map((li) => li.textContent)).toEqual([
+      "Nifty 500",
+    ]);
+    expect(highlightedText()).toBeUndefined();
+
+    fireEvent.keyDown(combo, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("nifty500");
+  });
 });
 
 describe("Select — legacy props are outside the public type", () => {
