@@ -20,6 +20,7 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.sector_universe import NIFTY_SECTOR_INDICES, US_SECTOR_ETFS
 from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from db.models.taxonomy import Theme, ThemeConstituent
@@ -249,34 +250,9 @@ async def get_sector_performance(
 
 # ===== Sector Correlation & Rotation =====
 
-# Sector index definitions
-NIFTY_SECTOR_INDICES = [
-    ("NIFTY 50", "NSE_INDEX|Nifty 50"),  # benchmark
-    ("NIFTY BANK", "NSE_INDEX|Nifty Bank"),
-    ("NIFTY IT", "NSE_INDEX|Nifty IT"),
-    ("NIFTY FMCG", "NSE_INDEX|Nifty FMCG"),
-    ("NIFTY PHARMA", "NSE_INDEX|Nifty Pharma"),
-    ("NIFTY AUTO", "NSE_INDEX|Nifty Auto"),
-    ("NIFTY ENERGY", "NSE_INDEX|Nifty Energy"),
-    ("NIFTY REALTY", "NSE_INDEX|Nifty Realty"),
-    ("NIFTY METAL", "NSE_INDEX|Nifty Metal"),
-    ("NIFTY CONSUMPTION", "NSE_INDEX|Nifty Consumption"),
-    ("NIFTY FIN_SERVICE", "NSE_INDEX|Nifty Financial Services"),
-]
-
-US_SECTOR_ETFS = [
-    ("SPY", "SPY"),
-    ("XLK", "XLK"),
-    ("XLF", "XLF"),
-    ("XLE", "XLE"),
-    ("XLV", "XLV"),
-    ("XLY", "XLY"),
-    ("XLC", "XLC"),
-    ("XLI", "XLI"),
-    ("XLB", "XLB"),
-    ("XLU", "XLU"),
-    ("XLP", "XLP"),
-]
+# Sector index/ETF definitions are the canonical descriptors in
+# api.sector_universe; keeping a second copy here is how the FIN_SERVICE key
+# drifted from the exchange's "Nifty Fin Service" name.
 
 # Cache setup
 CACHE_DIR = Path(__file__).parent.parent / "experiments" / "data" / "sector_corr_cache"
@@ -339,15 +315,19 @@ async def _fetch_upstox_index_data(
         if not candles:
             return None
 
-        df = pd.DataFrame(
-            candles,
-            columns=["timestamp", "open", "high", "low", "close", "volume"]
-        )
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        df.set_index("timestamp", inplace=True)
-        df = df.sort_index()
-        df = df.tail(lookback_days)
-        return df
+        from market_feed.adapters.upstox_daily import parse_daily_candles
+
+        frame = parse_daily_candles(candles)
+        if frame is None:
+            return None
+        # Correlation aligns frames by index; normalize to IST date-only so a
+        # mixed Upstox/yfinance fallback cannot compare tz-aware to tz-naive.
+        index = pd.DatetimeIndex(frame.index)
+        if index.tz is not None:
+            index = index.tz_convert(IST).tz_localize(None)
+        frame.index = index.normalize()
+        frame = frame[~frame.index.duplicated(keep="last")].sort_index()
+        return frame.tail(lookback_days)
 
     except Exception:
         return None
@@ -384,60 +364,58 @@ async def _fetch_sector_data_for_market(
     if market == "india":
         # Build instrument key map
         key_map = _get_instrument_key_map()
+        api = None
         try:
             from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
             from config import UPSTOX_API_KEY, UPSTOX_API_SECRET
 
-            if not UPSTOX_API_KEY or not UPSTOX_API_SECRET:
-                raise ImportError("Upstox credentials not configured")
-
+            # The analytics token is the only credential; API key/secret may
+            # legitimately be empty in token-only deployments.
             api = UpstoxAPI(
-                api_key=UPSTOX_API_KEY,
-                api_secret=UPSTOX_API_SECRET,
+                api_key=UPSTOX_API_KEY or "",
+                api_secret=UPSTOX_API_SECRET or "",
                 quiet=True
             )
             api.auth_handler.access_token = get_upstox_token()
             if not api.instruments:
                 api._download_and_cache_instruments()
-
-
-            fallback_map = {
-                "NIFTY 50": "^NSEI",
-                "NIFTY BANK": "^NSEBANK",
-                "NIFTY IT": "^CNXIT",
-                "NIFTY FMCG": "^CNXFMCG",
-                "NIFTY PHARMA": "^CNXPHARMA",
-                "NIFTY AUTO": "^CNXAUTO",
-                "NIFTY ENERGY": "^CNXENERGY",
-                "NIFTY METAL": "^CNXMETAL",
-                "NIFTY REALTY": "^CNXREALTY",
-                "NIFTY CONSUMPTION": "^CNXCONSUM",
-                "NIFTY FIN_SERVICE": "^CNXFIN",
-            }
-            for display_name, _ in NIFTY_SECTOR_INDICES:
-                # Find matching instrument key
-                instrument_key = None
-                for k, v in key_map.items():
-                    if k.upper() == display_name:
-                        instrument_key = v
-                        break
-
-                df = None
-                if instrument_key:
-                    df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
-
-                if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
-                    results[display_name] = df
-                else:
-                    # Upstox failed or no instrument key — fallback to yfinance
-                    yf_symbol = fallback_map.get(display_name)
-                    if yf_symbol:
-                        df = await _fetch_yfinance_data(yf_symbol, lookback_days)
-                        if df is not None and not df.empty and len(df) >= 5:
-                            results[display_name] = df
-
         except Exception:
-            pass
+            api = None
+
+        fallback_map = {
+            "NIFTY 50": "^NSEI",
+            "NIFTY BANK": "^NSEBANK",
+            "NIFTY IT": "^CNXIT",
+            "NIFTY FMCG": "^CNXFMCG",
+            "NIFTY PHARMA": "^CNXPHARMA",
+            "NIFTY AUTO": "^CNXAUTO",
+            "NIFTY ENERGY": "^CNXENERGY",
+            "NIFTY METAL": "^CNXMETAL",
+            "NIFTY REALTY": "^CNXREALTY",
+            "NIFTY CONSUMPTION": "^CNXCONSUM",
+            "NIFTY FIN_SERVICE": "^CNXFIN",
+        }
+        for display_name, fallback_key in NIFTY_SECTOR_INDICES:
+            # Prefer the instrument map, but the descriptor's canonical key
+            # is the fallback when display names differ (e.g. FIN_SERVICE).
+            instrument_key = next(
+                (v for k, v in key_map.items() if k.upper() == display_name),
+                None,
+            ) or fallback_key
+
+            df = None
+            if api is not None and instrument_key:
+                df = await _fetch_upstox_index_data(api, instrument_key, lookback_days)
+
+            if df is not None and not df.empty and "close" in df.columns and len(df) >= 5:
+                results[display_name] = df
+            else:
+                # Upstox failed or no client/key — fallback to yfinance
+                yf_symbol = fallback_map.get(display_name)
+                if yf_symbol:
+                    df = await _fetch_yfinance_data(yf_symbol, lookback_days)
+                    if df is not None and not df.empty and len(df) >= 5:
+                        results[display_name] = df
 
     elif market == "america":
         for display_name, yf_symbol in US_SECTOR_ETFS:

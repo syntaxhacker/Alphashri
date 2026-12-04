@@ -107,7 +107,7 @@ async function setupOptionsPage(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await setupOptionsMocks(page);
-  await page.goto("/options");
+  await page.goto("/options?legacy=1");
   await expect(page.getByTestId("options-chain-panel")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("options-chain-table")).toBeVisible();
 }

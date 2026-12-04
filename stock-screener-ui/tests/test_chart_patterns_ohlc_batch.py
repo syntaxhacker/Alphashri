@@ -143,13 +143,17 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch, sdk_configs):
         ts = _today_ts_ms()
         return {
             "data": {
-                "NSE_EQ|123": {
+                # Real V3 payload: wire key is colon-separated, while the
+                # body carries the pipe-separated instrument key.
+                "NSE_EQ:RELIANCE": {
+                    "instrument_token": "NSE_EQ|123",
                     "live_ohlc": {
                         "open": 100.0, "high": 110.0, "low": 90.0,
                         "close": 105.0, "volume": 5000.0, "ts": ts,
                     },
                 },
-                "NSE_EQ|456": {
+                "NSE_EQ:TCS": {
+                    "instrument_token": "NSE_EQ|456",
                     "live_ohlc": {
                         "open": 200.0, "high": 210.0, "low": 190.0,
                         "close": 205.0, "volume": 6000.0, "ts": ts,
@@ -181,6 +185,38 @@ def test_fetch_ohlc_batch_parses_mocked_response(monkeypatch, sdk_configs):
         assert df.index[0] == _today_ist_midnight_utc()
     assert calls["interval"] == "1d"
     assert calls["keys"] == "NSE_EQ|123,NSE_EQ|456"
+
+
+def test_quote_ohlcv_keeps_zero_volume():
+    assert md._quote_ohlcv(
+        {
+            "live_ohlc": {
+                "open": 100.0,
+                "high": 101.0,
+                "low": 99.0,
+                "close": 100.5,
+                "volume": 0,
+            },
+            "last_price": 999.0,
+        }
+    ) == (100.0, 101.0, 99.0, 100.5, 0)
+
+
+def test_ohlc_bar_frame_normalizes_tz_aware_day_and_always_has_volume():
+    import config
+
+    expected = (
+        pd.Timestamp("2026-12-02")
+        .tz_localize(config.IST)
+        .tz_convert("UTC")
+    )
+    for day in (
+        pd.Timestamp("2026-12-02 07:04", tz="UTC"),
+        pd.Timestamp("2026-12-02", tz=config.IST),
+    ):
+        frame = md._ohlc_bar_frame(100, 101, 99, 100.5, None, day=day)
+        assert frame.index[0] == expected
+        assert frame.iloc[0]["volume"] == 0.0
 
 
 def test_fetch_ohlc_batch_chunks_at_500(monkeypatch, sdk_configs):

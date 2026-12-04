@@ -211,8 +211,9 @@ flags: `--dry-run`, `--repo`, `--assets-dir` (offline/tests), `--cache-dir`,
   state. It prints `Dry run: … no writes`.
 - Real run upserts agri rows via `store.upsert_rows` (with its COALESCE/source
   priority rules; invalid price triples are quarantined and rows deduped by the
-  natural key), then does a change-only upsert of 52W rows into
-  `stock_52w_range`. A missing local Redis is not an error; when Redis is
+  natural key), then does a change-only update of the 52W columns on existing
+  `stock_level_book` 1D rows (there is no `stock_52w_range` view).
+  A missing local Redis is not an error; when Redis is
   present, `52w_range:all` is refreshed only when 52W data was applied, and the
   screener cache is invalidated. `--no-redis` skips that step.
 - It prints `MAX(date)` overall and per key, gap warnings, rows applied and

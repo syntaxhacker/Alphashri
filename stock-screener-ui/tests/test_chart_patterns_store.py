@@ -221,14 +221,15 @@ def test_save_job_round_trip_params(cp_store):
 
 
 def _seed_52w_ranges(cp_store, rows):
-    """Seed ``stock_52w_range`` rows: ``[(symbol, high_52w, close), ...]``."""
-    from db.models.stock_52w_touch import Stock52WeekRange
+    """Seed LevelBook 52W columns: ``[(symbol, high_52w, close), ...]``."""
+    from db.models.level_book import StockLevelBook
 
     session = cp_store()
     try:
         for symbol, high, close in rows:
-            session.merge(Stock52WeekRange(
-                symbol=symbol, high_52w=high, low_52w=close, close=close,
+            session.merge(StockLevelBook(
+                symbol=symbol, timeframe="1D", as_of="2026-12-01",
+                high_52w=high, low_52w=close, close_52w=close,
             ))
         session.commit()
     finally:

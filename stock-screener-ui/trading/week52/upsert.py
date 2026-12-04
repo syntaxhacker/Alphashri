@@ -1,14 +1,16 @@
-"""Change-only upsert of 52W ranges into the local SQLite table.
+"""Change-only update of the 52W summary on existing LevelBook rows.
 
 Both ingest paths (the Upstox batch script and the release-asset sync) call
-this helper so a row is only touched when one of its values actually changed.
+this helper so a LevelBook row is only touched when one of its 52W values
+actually changed. It deliberately never inserts: a symbol with no ``1D``
+LevelBook row is skipped, because the LevelBook snapshot owns the row.
 """
 from __future__ import annotations
 
 from datetime import datetime
 
 import config
-from db.models.stock_52w_touch import Stock52WeekRange
+from db.models.level_book import StockLevelBook
 
 
 def upsert_52w_ranges(
@@ -17,14 +19,18 @@ def upsert_52w_ranges(
     *,
     chunk_size: int = 400,
 ) -> tuple[int, int]:
-    """Change-only upsert of {symbol: {high, low, close[, days_ago]}} into stock_52w_range."""
+    """Update {symbol: {high, low, close[, days_ago]}} on existing 1D LevelBooks.
+
+    Returns ``(updated, 0)`` to preserve the old call contract (the second
+    element used to be inserts). Symbols without a ``timeframe='1D'`` row are
+    skipped; only the LevelBook columns are written.
+    """
     if not symbols:
         return 0, 0
     if chunk_size < 1:
         raise ValueError("chunk_size must be positive")
 
     symbol_list = list(symbols)
-    added = 0
     updated = 0
     session = session_factory()
     try:
@@ -32,36 +38,29 @@ def upsert_52w_ranges(
             chunk = symbol_list[offset : offset + chunk_size]
             existing = {
                 row.symbol: row
-                for row in session.query(Stock52WeekRange)
-                .filter(Stock52WeekRange.symbol.in_(chunk))
+                for row in session.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.symbol.in_(chunk),
+                )
                 .all()
             }
             now = datetime.now(config.IST).replace(tzinfo=None)
             for symbol in chunk:
-                info = symbols[symbol]
                 current = existing.get(symbol)
                 if current is None:
-                    session.add(
-                        Stock52WeekRange(
-                            symbol=symbol,
-                            high_52w=info["high"],
-                            low_52w=info["low"],
-                            close=info["close"],
-                            days_ago=info.get("days_ago"),
-                            updated_at=now,
-                        )
-                    )
-                    added += 1
-                elif (
+                    continue
+                info = symbols[symbol]
+                if (
                     current.high_52w != info["high"]
                     or current.low_52w != info["low"]
-                    or current.close != info["close"]
-                    or current.days_ago != info.get("days_ago")
+                    or current.close_52w != info["close"]
+                    or current.days_ago_52w != info.get("days_ago")
                 ):
                     current.high_52w = info["high"]
                     current.low_52w = info["low"]
-                    current.close = info["close"]
-                    current.days_ago = info.get("days_ago")
+                    current.close_52w = info["close"]
+                    current.days_ago_52w = info.get("days_ago")
                     current.updated_at = now
                     updated += 1
             session.commit()
@@ -70,4 +69,4 @@ def upsert_52w_ranges(
         raise
     finally:
         session.close()
-    return added, updated
+    return updated, 0

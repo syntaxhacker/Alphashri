@@ -75,7 +75,6 @@ import {
   type VisMode,
 } from "./MarketMapView";
 import {
-  DEFAULT_HEATMAP_SIZE_METRIC,
   DEFAULT_MARKET_SIZE_METRIC,
   isMarketSizeMetric,
   marketMetricOptions,
@@ -88,6 +87,7 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import { MarketBreadthStrip } from "./MarketBreadthStrip";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
@@ -128,7 +128,10 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
   const key = (config: MarketConfigValue) =>
     JSON.stringify(config.filters, (_k, v) => (v instanceof Set ? [...v] : v));
   const baseline = defaultMarketConfig({ universe: value.universe, view: value.view });
-  return value.colorBy !== baseline.colorBy || key(value) !== key(baseline);
+  // Compare effective size metric (sizeBy takes precedence over legacy colorBy)
+  const effectiveSizeBy = value.sizeBy ?? value.colorBy;
+  const baselineSizeBy = baseline.sizeBy ?? baseline.colorBy;
+  return effectiveSizeBy !== baselineSizeBy || key(value) !== key(baseline);
 }
 
 function MoversPanel(props: {
@@ -637,11 +640,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // reload restores the same renderer. It is still never a saved config — the
   // choice must not echo back through save()/scheduleSave().
   const [visMode, setVisMode] = createSignal<VisMode>(normalizeVis(props.initialVis));
-  // The full-snapshot heatmap needs tile areas that vary enough for the
-  // treemap's label policy to keep names visible; day change makes ~3600 tiles
-  // nearly equal and the map becomes an unlabelled colour field. Saved config
-  // still overrides this below.
-  const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_HEATMAP_SIZE_METRIC);
+  // Default to Day Change so the full-snapshot heatmap shows meaningful tile
+  // variation. Saved config overrides this below.
+  const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
   // Value is a view, not a separate page: every Market filter lives in this
   // component's signals, so switching back restores the table as it was.
   const showMarketChrome = () =>
@@ -723,12 +724,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       setUniverse(value.universe);
       setFilters(restoredFilters);
       setViewMode(value.view);
-      // The saved field is still called `colorBy` on the wire; it now seeds the
-      // single sizing metric, not a colour choice. A bare defaults payload is
-      // the store's no-saved-row fallback, not a user choice, so it must not
-      // undo the heatmap's market-cap default.
+      // The saved field is now called `sizeBy` on the wire (with `colorBy` kept
+      // for backwards compatibility). A bare defaults payload is the store's
+      // no-saved-row fallback, not a user choice, so it must not undo the
+      // day-change default.
       if (hasPersistedMarketConfig(value)) {
-        setSizeBy(value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
+        setSizeBy(value.sizeBy ?? value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
       }
     });
   };
@@ -846,7 +847,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         filters: filters(),
         // `search` is session-local by design and never travels.
         view: viewMode(),
-        // Wire field name is unchanged; the value is the sizing metric.
+        // Write both `sizeBy` (new) and `colorBy` (legacy) for compatibility.
+        sizeBy: sizeBy(),
         colorBy: sizeBy(),
       }),
       (value) => savedConfig.save({ ...value }),
@@ -903,6 +905,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   // The rail's price/MCAP units and cap-tier labels follow the active universe.
   const currency = createMemo(() => marketUniverseDescriptor(universe()).currency);
+  // Keep the global sidebar status dot aligned with the selected market universe.
+  createEffect(() => setSidebarMarketUniverse(universe()));
 
   // Isolate the one filter that changes the column list. Reading `filters()`
   // directly in the columns memo rebuilt all 16 column defs on every bound
@@ -1087,7 +1091,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       return {
         label: "Closed",
         color: "default" as const,
-        hint: "Market closed · showing last snapshot",
+        hint: universe() === "us" ? "US market closed · showing last snapshot" : "Market closed · showing last snapshot",
       };
     }
     const mode = (updateMode() ?? "").toLowerCase();
@@ -1638,9 +1642,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                           data-testid="market-vis-size-band"
                           className="flex flex-shrink-0 items-center gap-2 basis-full sm:basis-auto sm:w-auto"
                         >
-                          <Text size="xs" c="dimmed" className="whitespace-nowrap">
-                            Size by
-                          </Text>
                           <Select
                             size="xs"
                             w={128}

@@ -9,6 +9,8 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { QUALITY_INFO } from "@/config/patternCatalog";
 import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
@@ -136,6 +138,7 @@ export function PatternListView(props: PatternListViewProps) {
           // Not the kit's `SymbolCell`: this identity column also carries the
           // TradingView link, hover preview, F&O tag and members trigger.
           <Box className="flex min-w-0 items-center gap-[2px]">
+            <SymbolAvatar symbol={symbol} name={hit.name ?? undefined} logo={symbolLogoUrl(symbol)} size={18} />
             <SymbolLink
               symbol={symbol}
               testId={`patterns-list-tv-${symbol}`}
@@ -312,8 +315,9 @@ export function PatternListView(props: PatternListViewProps) {
     <PatternScrollRegion
       testId="patterns-list-scroll-region"
       cueTestId="patterns-list-scroll-cue"
-      ariaLabel="Pattern list, scroll sideways for more columns"
+      ariaLabel="Pattern list, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
+      vertical
     >
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
@@ -322,7 +326,7 @@ export function PatternListView(props: PatternListViewProps) {
           dataTestId="patterns-list"
           dense
           fillContainer
-          stickyHeader={false}
+          stickyHeader
           // Sort keys match the server ordering (confidence desc / bars_ago asc /
           // range_pos desc / breakout_score desc).
           initialState={{ sorting: sortingFor(props.sort) }}

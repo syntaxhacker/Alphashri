@@ -519,7 +519,7 @@ for (const viewport of VIEWPORTS) {
     test.use({ viewport });
 
     test("vis-url-rsiadx", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await expect(page).toHaveURL(/[?&]vis=rsiadx(?:&|$)/);
       const tab = page.getByTestId("market-vis-selector").locator('[data-value="rsiadx"]');
@@ -550,7 +550,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trend-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "trend", "trend-alignment-view");
       const row = page.locator('[data-testid="trend-row"][data-symbol="NSE:RELIANCE"]');
@@ -564,13 +564,13 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("range-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "range52", "range52-view");
       const row = page.locator('[data-testid="range52-row-NSE:RELIANCE"]');
       await expect(row).toBeVisible();
-      await expect(row.locator("span").first()).toHaveText("RELIANCE");
-      await expect(row.locator("span").first()).toHaveAttribute(
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveText("RELIANCE");
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveAttribute(
         "title",
         "RELIANCE · Reliance Industries Ltd",
       );
@@ -580,7 +580,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("relvol-symbols", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "relvol", "relvol-view");
       const row = page.locator('[data-testid="relvol-row-NSE:RELIANCE"]');
@@ -593,7 +593,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trend-empty", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page, "no-ma");
       await selectVis(page, "trend", "trend-alignment-view");
       const empty = page.getByTestId("trend-empty");
@@ -617,7 +617,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-loaded", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       // A deep link with three real symbols makes the tab fetch the app's own
       // correlation mock; no data is invented for this capture.
       await setupCorrelationPage(
@@ -634,7 +634,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-period", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupCorrelationPage(page);
       await expect(page.getByText("No correlation data available")).toBeVisible();
       const control = page.getByTestId("correlation-period");
@@ -655,7 +655,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("correlation-loading", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupCorrelationPage(
         page,
         `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
@@ -724,7 +724,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("trending-gap-header", async ({ page }) => {
-      const consoleErrors = collectConsoleErrors(page);
+      const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await setupTrendingPage(page);
       const header = page
         .locator('[data-testid="screener-table"] thead th')

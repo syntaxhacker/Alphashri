@@ -73,7 +73,9 @@ class TestFrozenSiteOutputs:
     def test_compute_days_ago(self, symbol, expected):
         class Api:
             def fetch_historical_data_v3(self, symbol=None, **_kwargs):
-                return _frame(SCAN_FRAMES[symbol])
+                # The unified gateway normalizes symbols to upper case before
+                # the provider call; the frozen frame keys stay lowercase.
+                return _frame(SCAN_FRAMES[str(symbol).lower()])
 
         assert screener_scan._compute_days_ago(Api(), symbol) == expected
 

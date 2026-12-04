@@ -48,9 +48,15 @@ export interface MarketConfigValue {
   filters: MarketFilterState;
   view: MarketViewMode;
   /**
-   * The map's single sizing metric, carried on the legacy `colorBy` wire field
-   * so saved configs keep restoring without a migration. Colour is no longer
-   * selected: tiles are always green/red by day change.
+   * The map's single sizing metric. New field `sizeBy` replaces the legacy
+   * `colorBy` wire field. Both are serialized for backwards compatibility.
+   * `colorBy` is kept so existing saved configs without `sizeBy` still parse.
+   */
+  sizeBy?: MarketSizeMetric;
+  /**
+   * @deprecated Legacy wire field kept for backwards compatibility.
+   * New code should use `sizeBy`. `parseMarketConfig` migrates `colorBy`
+   * to `sizeBy` (unless `colorBy === "market_cap"`, which was the old default).
    */
   colorBy?: MarketSizeMetric;
 }
@@ -126,16 +132,19 @@ function parseCapTiers(raw: unknown): Set<string> {
 }
 
 export function defaultMarketConfig(
-  overrides: Partial<Pick<MarketConfigValue, "universe" | "view" | "colorBy">> = {},
+  overrides: Partial<Pick<MarketConfigValue, "universe" | "view" | "sizeBy" | "colorBy">> = {},
 ): MarketConfigValue {
   const universe = overrides.universe ?? DEFAULT_MARKET_UNIVERSE;
+  const sizeBy = isMarketSizeMetric(overrides.sizeBy)
+    ? overrides.sizeBy
+    : DEFAULT_MARKET_SIZE_METRIC;
   return {
     universe,
     filters: defaultMarketFilters(universe),
     view: overrides.view ?? "table",
-    colorBy: isMarketSizeMetric(overrides.colorBy)
-      ? overrides.colorBy
-      : DEFAULT_MARKET_SIZE_METRIC,
+    sizeBy,
+    // Keep colorBy in sync for wire compatibility with older builds
+    colorBy: sizeBy,
   };
 }
 
@@ -182,16 +191,30 @@ export function parseMarketConfig(raw: unknown): MarketConfigValue | null {
   // A saved `map` predates the Vis rename; normalize it here rather than with
   // a stored-config migration so old payloads keep hydrating to a live view.
   const view = normalizeMarketView(flat.view);
-  const colorBy = isMarketSizeMetric(flat.colorBy)
-    ? flat.colorBy
-    : DEFAULT_MARKET_SIZE_METRIC;
 
-  return { universe, filters, view, colorBy };
+  // One-time migration: prefer explicit `sizeBy`; fall back to `colorBy` unless
+  // `colorBy` was the old default ("market_cap"), in which case reset to the
+  // new default (Day Change). This treats the market-cap default as legacy.
+  let sizeBy: MarketSizeMetric = DEFAULT_MARKET_SIZE_METRIC;
+  if (isMarketSizeMetric(flat.sizeBy)) {
+    sizeBy = flat.sizeBy;
+  } else if (isMarketSizeMetric(flat.colorBy) && flat.colorBy !== "market_cap") {
+    // Preserve an intentional non-default choice from the old field
+    sizeBy = flat.colorBy;
+  }
+
+  return { universe, filters, view, sizeBy, colorBy: sizeBy };
 }
 
 /** Value -> wire payload. `search` and every non-persisted field stay out. */
 export function serializeMarketConfig(value: MarketConfigValue): Record<string, unknown> {
   const f = value.filters;
+  // Effective size metric: prefer new `sizeBy`, fall back to legacy `colorBy`
+  const effectiveSizeBy = isMarketSizeMetric(value.sizeBy)
+    ? value.sizeBy
+    : isMarketSizeMetric(value.colorBy)
+      ? value.colorBy
+      : DEFAULT_MARKET_SIZE_METRIC;
   return {
     universe: value.universe,
     capTiers: [...f.capTiers],
@@ -235,7 +258,9 @@ export function serializeMarketConfig(value: MarketConfigValue): Record<string, 
     sectors: [...f.sectors],
     sort: f.sort,
     view: value.view,
-    colorBy: isMarketSizeMetric(value.colorBy) ? value.colorBy : DEFAULT_MARKET_SIZE_METRIC,
+    // Write both fields for backwards/forwards compatibility
+    sizeBy: effectiveSizeBy,
+    colorBy: effectiveSizeBy,
   };
 }
 
