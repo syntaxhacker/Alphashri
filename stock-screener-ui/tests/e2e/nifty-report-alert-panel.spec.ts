@@ -27,6 +27,19 @@ const chain10sSummary = {
   ],
 };
 
+/** Flow tape for the live chart — `buildFlowSeries` turns `call_doi`/`put_doi`
+ *  rows into cumulative-flow points, which makes `nifty-flowchart` render
+ *  instead of `nifty-flowchart-empty`. */
+const niftyTape = {
+  date: "2026-10-12",
+  interval_sec: 60,
+  rows: [
+    { t: "09:16", spot: 22310, call_doi: 1_000_000, put_doi: 900_000, net_gex: 12 },
+    { t: "09:17", spot: 22325, call_doi: 1_010_000, put_doi: 895_000, net_gex: -8 },
+    { t: "09:18", spot: 22340, call_doi: 1_020_000, put_doi: 890_000, net_gex: 5 },
+  ],
+};
+
 /** One recorded setup-arming event (shape: NiftyArmingEvent). */
 const armingEvent = {
   id: `arm:${ALERT_DATE}:10:00`,
@@ -52,6 +65,20 @@ const fastBlast = {
 };
 
 async function setupLivePage(page: Page, width: number, height: number) {
+  // Flow tape — NIFTY live fetches GET /api/reports/nifty/tape (no date).
+  await page.route(apiRoute("reports/nifty/tape"), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/reports/nifty/tape") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(niftyTape),
+      });
+    } else {
+      await route.fallback();
+    }
+  });
+
   await page.route(apiRoute("reports/nifty/chain10s"), async (route) => {
     const url = route.request().url();
     if (!url.includes("summary=1")) {
@@ -144,7 +171,9 @@ test.describe("Index Report - alert panel", () => {
     // Live flow block is always rendered; strip/chart need feed points.
     await expect(page.locator('[data-testid="report-alert-flow"]')).toBeVisible();
     await expect(page.locator('[data-testid="nifty-10s-strip"]')).toBeVisible();
+    // With the flow tape mocked, the chart renders (not the empty placeholder).
     await expect(page.locator('[data-testid="nifty-flowchart"]')).toBeVisible();
+    await expect(page.locator('[data-testid="nifty-flowchart-empty"]')).toBeHidden();
 
     // PRE arming line is always rendered (empty/quiet state included).
     await expect(page.locator('[data-testid="report-alert-premove"]')).toBeVisible();
