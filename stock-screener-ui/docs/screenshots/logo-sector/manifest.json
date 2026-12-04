@@ -1,88 +1,61 @@
 {
-  "head": "4ac84fa1",
-  "viewport_states": [
-    {
-      "state": "sector-table",
-      "files": [
-        "sector-table-1600x1000.png",
-        "sector-table-390x844.png"
-      ],
-      "description": "Sector table top movers with 16px avatars"
-    },
-    {
-      "state": "sector-page-top-stocks",
-      "files": [
-        "sector-page-top-stocks-1600x1000.png",
-        "sector-page-top-stocks-390x844.png"
-      ],
-      "description": "Sector page top stock rows with 18px avatars"
-    },
-    {
-      "state": "sector-heatmap",
-      "files": [
-        "sector-heatmap-1600x1000.png",
-        "sector-heatmap-390x844.png"
-      ],
-      "description": "Sector heatmap with tooltip logos; shared top-24 body images where logoid available"
-    },
-    {
-      "state": "sector-detail-alerts",
-      "files": [
-        "sector-detail-alerts-1600x1000.png",
-        "sector-detail-alerts-390x844.png"
-      ],
-      "description": "Interval movers and alerts with 16px avatars"
-    }
+  "feature": "logo-sector",
+  "route": "/screener?view=vis&vis=sector",
+  "head": "a7a03240",
+  "viewports": [
+    1600,
+    390
   ],
-  "image_request_bound": "max 24 heatmap body images per view; table/list use lazy loading",
-  "files": [
+  "sha256": {
+    "sector-detail-alerts-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-detail-alerts-390x844.png": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
+    "sector-heatmap-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-heatmap-390x844.png": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
+    "sector-page-top-stocks-1600x1000.png": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
+    "sector-page-top-stocks-390x844.png": "dd68171c061b40c27ad691e6fa08e92ee80d06f506a05ed476959952bfb0d769",
+    "sector-table-1600x1000.png": "a50b92f8f42d62b423dbcd4f5fa4c351a091262c8a885ea6b8908e1e71f5c3ee",
+    "sector-table-390x844.png": "a8f01d4b55fc97e85cbe57c247e58771cef77a5874debe5999fc62cee62bbed1"
+  },
+  "states": [
     {
-      "name": "sector-detail-alerts-1600x1000.png",
-      "sha256": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
-      "width": 1600,
-      "height": 1000
+      "id": "sector-table",
+      "covers": "Sector table top movers with 16px avatars",
+      "files": {
+        "1600": "sector-table-1600x1000.png",
+        "390": "sector-table-390x844.png"
+      }
     },
     {
-      "name": "sector-detail-alerts-390x844.png",
-      "sha256": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
-      "width": 390,
-      "height": 844
+      "id": "sector-page-top-stocks",
+      "covers": "Sector page top stock rows with 18px avatars (390 capture)",
+      "files": {
+        "390": "sector-page-top-stocks-390x844.png"
+      }
     },
     {
-      "name": "sector-heatmap-1600x1000.png",
-      "sha256": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
-      "width": 1600,
-      "height": 1000
+      "id": "sector-heatmap",
+      "covers": "Sector heatmap with tooltip logos; shared top-24 body images where logoid available",
+      "files": {
+        "1600": "sector-heatmap-1600x1000.png",
+        "390": "sector-heatmap-390x844.png"
+      }
     },
     {
-      "name": "sector-heatmap-390x844.png",
-      "sha256": "04a769e02b0960b47ea950ccd7fa0618657f8c3304cd565fbdae7b2ca8fb70af",
-      "width": 390,
-      "height": 844
+      "id": "sector-detail-alerts",
+      "covers": "Interval movers and alerts with 16px avatars",
+      "files": {
+        "1600": "sector-detail-alerts-1600x1000.png",
+        "390": "sector-detail-alerts-390x844.png"
+      },
+      "aliasOf": "sector-heatmap"
     },
     {
-      "name": "sector-page-top-stocks-1600x1000.png",
-      "sha256": "9ecd836ea923e7da3c4362371bb613ef8bda563c12d82454aaaff03b49a83ecb",
-      "width": 1600,
-      "height": 1000
-    },
-    {
-      "name": "sector-page-top-stocks-390x844.png",
-      "sha256": "dd68171c061b40c27ad691e6fa08e92ee80d06f506a05ed476959952bfb0d769",
-      "width": 390,
-      "height": 844
-    },
-    {
-      "name": "sector-table-1600x1000.png",
-      "sha256": "a50b92f8f42d62b423dbcd4f5fa4c351a091262c8a885ea6b8908e1e71f5c3ee",
-      "width": 1600,
-      "height": 1000
-    },
-    {
-      "name": "sector-table-390x844.png",
-      "sha256": "a8f01d4b55fc97e85cbe57c247e58771cef77a5874debe5999fc62cee62bbed1",
-      "width": 390,
-      "height": 844
+      "id": "sector-page-top-stocks-1600-alias",
+      "covers": "Sector page top stock rows with 18px avatars (1600 alias of heatmap capture)",
+      "files": {
+        "1600": "sector-page-top-stocks-1600x1000.png"
+      },
+      "aliasOf": "sector-heatmap"
     }
   ]
 }
