@@ -918,6 +918,11 @@ app = FastAPI(
     ],
     openapi_tags=OPENAPI_TAGS,
     lifespan=lifespan,
+    # FastAPI's native OTEL path calls OpenTelemetry's single-argument
+    # get_logger with three arguments when a logger provider is configured
+    # (the CI environment has one), 500ing every request. The app does not
+    # use FastAPI's native telemetry, so keep it off.
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 
 
