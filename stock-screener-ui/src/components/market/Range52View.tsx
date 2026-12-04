@@ -105,6 +105,13 @@ export const Range52View = (props: VisRenderProps) => {
           const value = sideDaysAgo(row, side());
           return value !== null && value >= 0 && value < 30;
         });
+      case "30d+":
+        return merged().filter((row) => {
+          const value = sideDaysAgo(row, side());
+          return value !== null && value >= 30;
+        });
+      case "untouched":
+        return merged().filter((row) => sideDaysAgo(row, side()) === null);
       default:
         return merged();
     }
@@ -114,6 +121,20 @@ export const Range52View = (props: VisRenderProps) => {
   const coverage = createMemo(() => touchCoverage(merged(), side()));
   const sorted = createMemo(() => {
     const rows = [...filtered()];
+    const window = touchWindow();
+    const nearestFirst = window === "30d+" || window === "untouched";
+    if (nearestFirst) {
+      rows.sort((a, b) => {
+        const av = distanceAbsPct(a, side());
+        const bv = distanceAbsPct(b, side());
+        if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
+        if (av === null) return 1;
+        if (bv === null) return -1;
+        if (av !== bv) return av - bv;
+        return a.symbol.localeCompare(b.symbol);
+      });
+      return rows;
+    }
     rows.sort((a, b) => {
       const aDays = sideDaysAgo(a, side());
       const bDays = sideDaysAgo(b, side());
@@ -169,11 +190,22 @@ export const Range52View = (props: VisRenderProps) => {
       const value = sideDaysAgo(row, side());
       return value !== null && predicate(value);
     }).length;
+  const untouchedCount = createMemo(() =>
+    merged().filter((row) => sideDaysAgo(row, side()) === null).length,
+  );
+  const stale30Count = createMemo(() =>
+    merged().filter((row) => {
+      const value = sideDaysAgo(row, side());
+      return value !== null && value >= 30;
+    }).length,
+  );
   const windowCounts = createMemo(() => ({
     today: countWhere((value) => value === 0),
     yesterday: countWhere((value) => value === 1),
     last7: countWhere((value) => value >= 0 && value < 7),
     last30: countWhere((value) => value >= 0 && value < 30),
+    "30d+": stale30Count(),
+    untouched: untouchedCount(),
     all: merged().length,
   }));
 
@@ -182,6 +214,8 @@ export const Range52View = (props: VisRenderProps) => {
     { value: "yesterday", label: `Yesterday (${windowCounts().yesterday})` },
     { value: "last7", label: `Last 7d (${windowCounts().last7})` },
     { value: "last30", label: `Last 30d (${windowCounts().last30})` },
+    { value: "30d+", label: `30d+ (${windowCounts()["30d+"]})` },
+    { value: "untouched", label: `Untouched (${windowCounts().untouched})` },
     { value: "all", label: `All (${windowCounts().all})` },
   ]);
 
@@ -325,14 +359,19 @@ export const Range52View = (props: VisRenderProps) => {
           />
         </Box>
         <Show when={undatedCount() > 0}>
-          <Text
-            size="xs"
-            c={VIZ_MUTED}
-            className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          <button
+            type="button"
+            onClick={() => {
+              setTouchWindow("untouched");
+              resetCap();
+            }}
+            class="text-xs whitespace-nowrap font-mono tabular-nums flex-shrink-0 underline cursor-pointer"
+            style={{ color: VIZ_MUTED }}
             data-testid="range52-undated-note"
+            title="Show never-touched rows"
           >
             {undatedCount()} undated
-          </Text>
+          </button>
         </Show>
         <Text
           size="xs"
