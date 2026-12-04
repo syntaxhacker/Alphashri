@@ -184,7 +184,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
         const point = params?.data;
         if (!point) return "";
         const logoImg = hasLogo(point.logoid)
-          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px" />`
+          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
           : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
