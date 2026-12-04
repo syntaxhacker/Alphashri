@@ -90,9 +90,11 @@ class FakeUpstox:
 def _reset_module_state():
     ou._cache.clear()
     ou._locks.clear()
+    ou._UPSTOX_CREDENTIAL_MISSING_LOGGED = False
     yield
     ou._cache.clear()
     ou._locks.clear()
+    ou._UPSTOX_CREDENTIAL_MISSING_LOGGED = False
 
 
 @pytest.fixture
@@ -506,6 +508,29 @@ class TestUpstreamFailures:
 
         assert resp.status_code == 503
         assert resp.json()["detail"]["code"] == "upstream_unavailable"
+
+    def test_missing_credential_is_structured_503(self, client, upstream):
+        async def missing(endpoint, params=None):
+            raise HTTPException(
+                status_code=503,
+                detail="Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+            )
+
+        upstream(missing)
+        resp = client.get("/api/options/underlying/NIFTY")
+
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["code"] == "upstox_credential_missing"
+        assert resp.json()["detail"]["detail"] == "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN."
+        assert "upstream_unavailable" not in resp.text
+
+    def test_missing_credential_via_unset_env(self, client, monkeypatch):
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        # Real fetch_upstox resolves the token from env before any network call.
+        resp = client.get("/api/options/underlying/NIFTY")
+
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["code"] == "upstox_credential_missing"
 
     def test_malformed_payload_is_not_a_crash(self, client, upstream):
         async def garbage(endpoint, params=None):
