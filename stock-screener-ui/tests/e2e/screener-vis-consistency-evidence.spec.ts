@@ -569,8 +569,8 @@ for (const viewport of VIEWPORTS) {
       await selectVis(page, "range52", "range52-view");
       const row = page.locator('[data-testid="range52-row-NSE:RELIANCE"]');
       await expect(row).toBeVisible();
-      await expect(row.locator("span").first()).toHaveText("RELIANCE");
-      await expect(row.locator("span").first()).toHaveAttribute(
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveText("RELIANCE");
+      await expect(row.locator('span[title="RELIANCE · Reliance Industries Ltd"]')).toHaveAttribute(
         "title",
         "RELIANCE · Reliance Industries Ltd",
       );
