@@ -225,7 +225,10 @@ def mock_tv():
         yield scan
 
 
-def test_snapshot_default_universe(client, mock_tv):
+def test_snapshot_default_universe(client, mock_tv, monkeypatch):
+    # The NSE tag sets are loaded at import from a generated file that CI lacks.
+    monkeypatch.setattr(snapshot_mod, "_FNO_SYMBOLS", frozenset({"RELIANCE"}))
+    monkeypatch.setattr(snapshot_mod, "_ETF_SYMBOLS", frozenset({"NIFTYBEES"}))
     mock_tv.return_value = _frame([RELIANCE_ROW])
     resp = client.get("/api/market/snapshot")
     assert resp.status_code == 200

@@ -1683,6 +1683,15 @@ def test_summary_max_52w_gap_filter(cp_client, test_db_engine):
 
 def test_results_items_carry_tags(cp_client, monkeypatch):
     """Every /results item carries F&O / ETF tags computed from its symbol."""
+    # CI has no generated instruments dump; pin the membership this test asserts.
+    monkeypatch.setattr(
+        cp_api,
+        "tags_for",
+        lambda symbol: {
+            "NIFTYBEES": ["ETF"],
+            "RELIANCE": ["F&O"],
+        }.get(str(symbol).upper(), []),
+    )
     store.save_job({
         "job_id": "cpj_tags", "universe": "nifty500", "timeframe": "1D",
         "status": "completed", "total": 3, "done": 3,
