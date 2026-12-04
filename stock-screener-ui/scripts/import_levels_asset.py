@@ -15,6 +15,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import sys
@@ -190,16 +191,24 @@ def apply_levels_file(
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Verify, validate and upsert one local asset pair."""
+    """Verify, validate and apply one local asset pair.
+
+    A complete snapshot also prunes symbols that disappeared since the last
+    publish; partial/legacy manifests stay upsert-only.
+    """
     payload_path = Path(payload_path)
     as_of = None
+    source_hash: Optional[str] = None
+    manifest: Optional[dict[str, Any]] = None
+    expected_symbols: Optional[int] = None
     if manifest_path is not None:
         manifest = _load_manifest(Path(manifest_path))
         as_of = str(manifest.get("as_of") or manifest.get("date") or "")[:10]
         expected_sha = str(manifest.get("sha256") or "")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha):
             raise LevelsImportError("Manifest sha256 is not 64 hex characters")
-        if not hmac.compare_digest(expected_sha.lower(), _sha256(payload_path)):
+        source_hash = _sha256(payload_path)
+        if not hmac.compare_digest(expected_sha.lower(), source_hash):
             raise LevelsImportError("LevelBook payload checksum does not match manifest")
         expected_symbols = manifest.get("symbols")
         if not isinstance(expected_symbols, int) or expected_symbols < 0:
@@ -216,27 +225,147 @@ def apply_levels_file(
         raise LevelsImportError(
             f"Manifest symbols {expected_symbols} != payload {len(rows)}"
         )
+    # Only a complete snapshot is authoritative for the whole table: a partial
+    # or smoke publish (or a legacy manifest without a status) must leave other
+    # symbols untouched, so it stays upsert-only.
+    prune = (
+        manifest is not None
+        and str(manifest.get("status") or "").strip().lower() == "complete"
+        and expected_symbols == len(rows)
+    )
     if dry_run:
-        return {"status": "dry_run", "as_of": as_of, "symbols": len(rows)}
+        return {
+            "status": "dry_run",
+            "as_of": as_of,
+            "symbols": len(rows),
+            "pruned": 0,
+        }
 
-    source_hash = _sha256(payload_path)
-    applied = _upsert_rows(rows, as_of, source_hash)
+    if source_hash is None:
+        source_hash = _sha256(payload_path)
+    applied, pruned = _upsert_rows(rows, as_of, source_hash, prune=prune)
     return {
         "status": "applied",
         "as_of": as_of,
         "symbols": len(rows),
         "applied": applied,
+        "pruned": pruned,
         "source_hash": source_hash,
     }
 
 
-def _upsert_rows(rows: list[dict[str, Any]], as_of: str, source_hash: str) -> int:
+def _finite_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return int(number)
+
+
+def _date_only(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()[:10]
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return candidate
+
+
+def _level_evidence(level: Optional[dict[str, Any]]) -> dict[str, Any]:
+    if level is None:
+        return {}
+    evidence = level.get("evidence")
+    return evidence if isinstance(evidence, dict) else {}
+
+
+def _level_days_ago(
+    level: Optional[dict[str, Any]], *, allow_days_ago: bool = False
+) -> Optional[int]:
+    evidence = _level_evidence(level)
+    keys = ("bars_since_touch", "days_ago") if allow_days_ago else ("bars_since_touch",)
+    for key in keys:
+        value = _non_negative_int(evidence.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _level_touches(level: Optional[dict[str, Any]]) -> Optional[int]:
+    if level is None:
+        return None
+    evidence = _level_evidence(level)
+    value = _non_negative_int(evidence.get("touch_count"))
+    if value is None:
+        value = _non_negative_int(level.get("touches"))
+    return value
+
+
+def _level_last_touch(level: Optional[dict[str, Any]]) -> Optional[str]:
+    return _date_only(_level_evidence(level).get("last_touch_as_of"))
+
+
+def _week52_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract the 52W summary; None where the payload has no usable value."""
+    high_level = None
+    low_level = None
+    for level in payload.get("levels") or []:
+        if not isinstance(level, dict):
+            continue
+        if level.get("source") != "week52" or level.get("geometry") != "horizontal":
+            continue
+        evidence = level.get("evidence")
+        role = evidence.get("role") if isinstance(evidence, dict) else None
+        if role == "52w_high" and high_level is None:
+            high_level = level
+        elif role == "52w_low" and low_level is None:
+            low_level = level
+
+    high_days = _level_days_ago(high_level, allow_days_ago=True)
+    return {
+        "high_52w": _finite_float(high_level.get("price")) if high_level else None,
+        "low_52w": _finite_float(low_level.get("price")) if low_level else None,
+        "close_52w": _finite_float(payload.get("spot")),
+        # ``days_ago_52w`` stays the high-side alias for older readers.
+        "days_ago_52w": high_days,
+        "low_days_ago_52w": _level_days_ago(low_level),
+        "high_touches_52w": _level_touches(high_level),
+        "low_touches_52w": _level_touches(low_level),
+        "high_last_touch_52w": _level_last_touch(high_level),
+        "low_last_touch_52w": _level_last_touch(low_level),
+    }
+
+
+def _upsert_rows(
+    rows: list[dict[str, Any]],
+    as_of: str,
+    source_hash: str,
+    *,
+    prune: bool = False,
+) -> tuple[int, int]:
     from db.database import SessionLocal
     from db.models.level_book import StockLevelBook
 
     now = datetime.now(IST).replace(tzinfo=None)
     session = SessionLocal()
     try:
+        incoming_symbols = {str(row["symbol"]).strip().upper() for row in rows}
+        pruned = 0
+        if prune:
+            pruned = (
+                session.query(StockLevelBook)
+                .filter(~StockLevelBook.symbol.in_(incoming_symbols))
+                .delete(synchronize_session=False)
+            )
         existing = {
             (row.symbol, row.timeframe): row
             for row in session.query(StockLevelBook).all()
@@ -245,7 +374,7 @@ def _upsert_rows(rows: list[dict[str, Any]], as_of: str, source_hash: str) -> in
         inserts: list[dict[str, Any]] = []
         for row in rows:
             payload = row["payload"]
-            symbol = str(row["symbol"]).upper()
+            symbol = str(row["symbol"]).strip().upper()
             timeframe = str(payload.get("timeframe") or "1D")
             mapping = {
                 "symbol": symbol,
@@ -259,6 +388,7 @@ def _upsert_rows(rows: list[dict[str, Any]], as_of: str, source_hash: str) -> in
                 "source_hash": source_hash,
                 "computed_at": now,
                 "updated_at": now,
+                **_week52_fields(payload),
             }
             if (symbol, timeframe) in existing:
                 updates.append(mapping)
@@ -269,7 +399,7 @@ def _upsert_rows(rows: list[dict[str, Any]], as_of: str, source_hash: str) -> in
         if inserts:
             session.bulk_insert_mappings(StockLevelBook, inserts)
         session.commit()
-        return len(updates) + len(inserts)
+        return len(updates) + len(inserts), pruned
     except Exception:
         session.rollback()
         raise
@@ -289,6 +419,7 @@ def sync_latest_levels(
     if pair is None:
         return {"status": "none"}
     as_of = pair["as_of"]
+    current = None
     try:
         from db.database import SessionLocal
         from db.models.level_book import StockLevelBook
@@ -296,19 +427,28 @@ def sync_latest_levels(
         session = SessionLocal()
         try:
             current = session.query(StockLevelBook).order_by(StockLevelBook.as_of.desc()).first()
-            if current is not None and current.as_of >= as_of:
-                return {"status": "current", "as_of": current.as_of}
         finally:
             session.close()
     except Exception:
         pass
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    payload_path = CACHE_DIR / str(pair["payload"]["name"])
     manifest_path = CACHE_DIR / str(pair["manifest"]["name"])
-    _download(str(pair["payload"]["browser_download_url"]), payload_path, token)
-    _download(str(pair["manifest"]["browser_download_url"]), manifest_path, token)
+    payload_path = CACHE_DIR / str(pair["payload"]["name"])
     try:
+        _download(str(pair["manifest"]["browser_download_url"]), manifest_path, token)
+        manifest = _load_manifest(manifest_path)
+        expected_sha = str(manifest.get("sha256") or "")
+        if current is not None:
+            if current.as_of > as_of:
+                return {"status": "current", "as_of": current.as_of}
+            if (
+                current.as_of == as_of
+                and expected_sha
+                and current.source_hash == expected_sha
+            ):
+                return {"status": "current", "as_of": current.as_of}
+        _download(str(pair["payload"]["browser_download_url"]), payload_path, token)
         return apply_levels_file(payload_path, manifest_path, dry_run=dry_run)
     finally:
         if not dry_run:

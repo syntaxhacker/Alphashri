@@ -1621,17 +1621,18 @@ def test_scan_without_refresh_does_not_clear_cache(cp_client, monkeypatch):
 
 
 def _seed_52w_ranges(engine, rows):
-    """Seed ``stock_52w_range`` rows: ``[(symbol, high_52w, close), ...]``."""
+    """Seed LevelBook 52W columns: ``[(symbol, high_52w, close), ...]``."""
     from sqlalchemy.orm import sessionmaker
 
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     session = factory()
     try:
         for symbol, high, close in rows:
-            session.merge(Stock52WeekRange(
-                symbol=symbol, high_52w=high, low_52w=close, close=close,
+            session.merge(StockLevelBook(
+                symbol=symbol, timeframe="1D", as_of="2026-12-01",
+                high_52w=high, low_52w=close, close_52w=close,
             ))
         session.commit()
     finally:

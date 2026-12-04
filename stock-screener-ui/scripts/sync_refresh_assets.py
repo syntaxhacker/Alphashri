@@ -14,7 +14,7 @@ This command downloads the selected assets, verifies each manifest's SHA256 and
 row count, then applies the payload locally:
 
     agri rows  -> local SQLite (api.agri.store.upsert_rows)
-    52W rows   -> local stock_52w_range table (change-only writes)
+    52W rows   -> 52W columns on existing stock_level_book 1D rows
     52W rows   -> optional local Redis 52w_range:all
     any apply  -> local screener cache invalidation
 
@@ -894,7 +894,7 @@ def apply_52w_data(
     session_factory: Callable[[], Any],
     data: dict[str, Any],
 ) -> tuple[int, int]:
-    """Change-only upsert of a validated 52W payload into stock_52w_range."""
+    """Change-only update of a validated 52W payload on stock_level_book 1D rows."""
     symbols = data.get("symbols") or {}
     if not isinstance(symbols, dict) or not symbols:
         return 0, 0
@@ -902,29 +902,49 @@ def apply_52w_data(
 
 
 def count_52w(session_factory: Callable[[], Any]) -> int:
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     session = session_factory()
     try:
-        return int(session.query(Stock52WeekRange).count())
+        return int(
+            session.query(StockLevelBook)
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .count()
+        )
     finally:
         session.close()
 
 
 def load_52w_snapshot(session_factory: Callable[[], Any]) -> dict[str, dict[str, Any]]:
     """Full DB snapshot for the bulk Redis key (DB is the source of truth)."""
-    from db.models.stock_52w_touch import Stock52WeekRange
+    from db.models.level_book import StockLevelBook
 
     session = session_factory()
     try:
-        rows = session.query(Stock52WeekRange).all()
+        rows = (
+            session.query(StockLevelBook)
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .all()
+        )
         return {
             row.symbol: {
                 "high": row.high_52w,
                 "low": row.low_52w,
-                "close": row.close,
-                "days_ago": row.days_ago,
-                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "updated_at": stamp.isoformat()
+                if (stamp := (row.computed_at or row.updated_at))
+                else None,
             }
             for row in rows
         }

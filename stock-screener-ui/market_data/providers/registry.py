@@ -22,7 +22,7 @@ class _IndiaProvider:
     delay_label = "live (NSE)"
 
     def candles(self, symbol: str, timeframe: str) -> pd.DataFrame:
-        from market_data import market_data as legacy
+        import market_data.market_data as legacy
 
         df = legacy.fetch_candles_for_timeframe(symbol, timeframe)
         if df is None or df.empty:

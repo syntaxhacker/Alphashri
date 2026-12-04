@@ -184,6 +184,7 @@ def _build_row(
         "close": rec.get("close"),
         "change": rec.get("change"),
         "logo": logo_url(rec.get("logoid")),
+        "logoid": rec.get("logoid"),
         "sub_label": sub_label,
         "sub_value": sub_value,
         "spark": sparks.get(rec["symbol"], []),

@@ -156,12 +156,6 @@ def _is_market_hours() -> bool:
         return 8 <= hour <= 16
 
 
-from cache.week52 import (
-    load_52w_ranges as _load_52w_ranges_from_redis,
-    sanitize_bulk as _sanitize_52w_ranges_bulk,
-)
-
-
 async def chart_patterns_bootstrap_task():
     """Chart-patterns background bootstrap (CONTRACT.md §5).
 
@@ -1295,44 +1289,6 @@ async def get_screener_data(
     return response
 
 
-@app.get("/api/52w-range", tags=["screener"], summary="52-week range for one symbol")
-async def get_52w_range(symbol: str = Query(...)):
-    """Get 52-week high/low for one symbol from the bulk range cache.
-
-    The per-symbol ``52w_range:{symbol}`` keys are gone: the bulk key already
-    holds every row, so there is one cached payload to read regardless of how
-    many symbols are requested.
-    """
-    import asyncio
-    from trading.week52.ranges import get_52w_range as lookup_52w_range
-
-    entry = await asyncio.to_thread(lookup_52w_range, symbol)
-    if entry:
-        return entry
-    return {"error": "not_found", "symbol": symbol}
-
-
-@app.get("/api/52w-range/bulk", tags=["screener"], summary="52-week ranges for many symbols")
-async def get_52w_range_bulk():
-    """Get 52W ranges for all symbols. Returns dict of {symbol: {high, low, close}}."""
-    from cache.redis_client import cache_get
-    import asyncio
-
-    cached = await asyncio.to_thread(_load_52w_ranges_from_redis)
-    if cached:
-        return _sanitize_52w_ranges_bulk(cached)
-
-    from db.database import SessionLocal
-    from db.models.stock_52w_touch import Stock52WeekRange
-
-    db = SessionLocal()
-    try:
-        rows = db.query(Stock52WeekRange).all()
-        return {r.symbol: {"high": r.high_52w, "low": r.low_52w, "close": r.close} for r in rows}
-    finally:
-        db.close()
-
-
 _include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance")
 
 # ======
@@ -1465,6 +1421,8 @@ _include_api("api.correlation", "router", "correlation", msg="✅ Correlation AP
 _include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq")
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
+
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
 
 _include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
 

@@ -93,16 +93,10 @@ async def run_backtest(
     current_user=Depends(get_current_user),
 ):
     import config as app_config
+    from api.upstox_token import get_upstox_token
 
-    api_key = getattr(app_config, 'UPSTOX_API_KEY', None)
-    api_secret = getattr(app_config, 'UPSTOX_API_SECRET', None)
-
-    if not api_key or not api_secret:
-        raise HTTPException(
-            status_code=503,
-            detail="Upstox API credentials not configured. "
-                   "Please set UPSTOX_API_KEY and UPSTOX_API_SECRET in your environment."
-        )
+    # Read-only analytics token is the only credential; no order scope.
+    get_upstox_token()
 
     from cache.redis_client import cache_get, cache_set, is_cache_available
     from backtest.api import build_backtest_cache_key

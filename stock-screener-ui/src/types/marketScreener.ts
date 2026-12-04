@@ -49,6 +49,8 @@ export interface MarketExtraFields {
 
 export interface MarketRow extends Partial<MarketExtraFields> {
   symbol: string;
+  /** TradingView logoid (slug) for the stored logo, when available. */
+  logoid?: string | null;
   name: string;
   sector: string | null;
   exchange: string | null;

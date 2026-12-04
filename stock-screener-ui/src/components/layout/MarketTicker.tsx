@@ -5,6 +5,7 @@ import * as palette from "@/ui/palette";
 import { useStoreSubscription } from "../../hooks/useStoreSubscription";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { subscribeToHolidays, isMarketOpenNow, getHolidayState } from "../../state/holidays";
+import { isUsMarketOpen } from "../../utils/marketClock";
 import { tickerLabelForFeedSymbol } from "@/config/tvSymbols";
 
 // Inlined from hooks/useMarketTickerEnabled (still on React); same v2 storage
@@ -428,7 +429,36 @@ function findTodayHoliday() {
  * status dot and the tape must never disagree. `isMarketClosedToday()` only
  * knows about holidays; the session clock lives in `isMarketOpenNow()`.
  */
-function useMarketState() {
+
+import type { MarketUniverse } from "../../types/marketScreener";
+
+const [sidebarMarketUniverse, setSidebarMarketUniverseSignal] = createSignal<MarketUniverse>("all_equity");
+export function setSidebarMarketUniverse(universe: MarketUniverse): void {
+  setSidebarMarketUniverseSignal(universe);
+}
+function sidebarMarketIsUs(): boolean {
+  return sidebarMarketUniverse() === "us";
+}
+
+function isUsMarketActive(): boolean {
+  // URL-level hints: Market and chart pages carry `market=usa` / `universe=us`.
+  if (typeof window !== "undefined") {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const market = (params.get("market") ?? "").toLowerCase();
+      const universe = (params.get("universe") ?? "").toLowerCase();
+      if (market === "usa" || market === "us" || universe === "us" || universe === "usa") {
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return sidebarMarketIsUs();
+}
+
+function useMarketState(us: boolean | (() => boolean) = false) {
+  const isUs = typeof us === "function" ? (us as () => boolean) : () => us;
   const version = useStoreSubscription(subscribeToHolidays);
   const [clockTick, setClockTick] = createSignal(0);
   createEffect(() => {
@@ -438,10 +468,14 @@ function useMarketState() {
   const closed = createMemo(() => {
     version();
     clockTick();
-    return !isMarketOpenNow();
+    const usNow = isUs();
+    return usNow ? !isUsMarketOpen() : !isMarketOpenNow();
   });
   const detail = createMemo(() => {
     if (!closed()) return null;
+    if (isUs()) {
+      return "Closed at 16:00 ET · Opens 09:30 ET";
+    }
     return findTodayHoliday()?.description ?? SESSION_CLOSED_DETAIL;
   });
   return { closed, detail };
@@ -452,9 +486,15 @@ function useMarketState() {
  * the only place that said whether the exchange was open; removing that bar
  * must not remove the information, so the dot + label lives next to the brand.
  */
-export function MarketStatus(props: { compact?: boolean }) {
+export function MarketStatus(props: { compact?: boolean; market?: string; universe?: string; us?: boolean; usa?: boolean }) {
   const compact = () => props.compact ?? false;
-  const { closed, detail } = useMarketState();
+  const isUs = () =>
+    props.us === true ||
+    props.usa === true ||
+    /us|usa|america/i.test(props.market ?? "") ||
+    /us|usa|america/i.test(props.universe ?? "") ||
+    isUsMarketActive();
+  const { closed, detail } = useMarketState(isUs);
   const label = () => (closed() ? "Market closed" : "Market live");
   const title = () => (detail() ? `${label()} · ${detail()}` : label());
 
@@ -527,7 +567,8 @@ export function MarketTicker(props: MarketTickerProps) {
   const variant = () => props.variant ?? "full";
   const [enabled] = createSignal(readTickerEnabled());
   const [data, setData] = createSignal<MarketTickerData | null>(null);
-  const { closed, detail } = useMarketState();
+  const isUs = () => isUsMarketActive();
+  const { closed, detail } = useMarketState(isUs);
   // Ordering is derived from the fetched payload only: tooltip/hover renders
   // must not re-sort the tape.
   const sortedSymbols = createMemo(() => {

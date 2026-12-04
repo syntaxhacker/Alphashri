@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { ActionIcon, Box, Button, CopyButton, Modal, Text, Tooltip } from "@/ui";
 import {
   IconArrowsMaximize,
@@ -20,6 +20,8 @@ import type {
 import { PatternChartBody } from "./PatternChartBody";
 import { PatternChartToolbar } from "./PatternChartToolbar";
 import { chartHrefForSymbol, useSymbolDock } from "@/components/common/symbolDockContext";
+import { useLevelBook } from "@/hooks/useLevelBook";
+import type { LevelBookPayload } from "@/types/levels";
 import type { ChartMarket } from "@/utils/chart/time";
 
 export interface PatternFullscreenViewProps {
@@ -49,6 +51,8 @@ export interface PatternFullscreenViewProps {
   indicators?: ChartIndicators | null;
   /** Historical reaction zones from the chart payload. */
   srZones?: SRZone[];
+  /** Precomputed LevelBook; authoritative source for all reference levels. */
+  levelBook?: LevelBookPayload | null;
   timeframe?: string | null;
   /** Timeframe ladder for the selector (falls back to the contract ladder). */
   timeframes?: TFSpec[];
@@ -70,6 +74,22 @@ export interface PatternFullscreenViewProps {
 }
 
 export function PatternFullscreenView(props: PatternFullscreenViewProps) {
+  // The chart page owns its own 52W read and passes the prop. Other surfaces
+  // (patterns results, symbol dock) rely on this fallback; an explicit null
+  // means the owner is still loading, so do not duplicate the request.
+  const fallbackSymbol = () => props.symbol ?? props.hit?.symbol ?? "";
+  const ownsLevelBookRead = () =>
+    props.levelBook === undefined &&
+    (props.market ?? "india") !== "usa" &&
+    !props.asOf;
+  const fallbackLevelBook = useLevelBook(fallbackSymbol, ownsLevelBookRead);
+  const levelBook = () =>
+    props.levelBook !== undefined
+      ? props.levelBook
+      : (fallbackLevelBook() ?? null);
+
+  const [impliedMoveRefreshKey, setImpliedMoveRefreshKey] = createSignal(0);
+
   const dock = useSymbolDock();
   const dockMode = dock.mode;
   const inDock = dockMode != null;
@@ -127,6 +147,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       timeframe={props.timeframe ?? null}
       indicators={props.indicators ?? null}
       srZones={props.srZones ?? []}
+      levelBook={levelBook()}
       asOf={props.asOf ?? null}
       docked={props.docked ?? false}
       fill={props.docked ?? false}
@@ -136,6 +157,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       livePrice={props.livePrice}
       liveChange={props.liveChange}
       market={props.market}
+      symbol={fallbackSymbol()}
+      impliedMoveRefreshKey={impliedMoveRefreshKey()}
     />
   );
 
@@ -185,7 +208,10 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           variant="subtle"
           aria-label="Refresh pattern data"
           loading={props.loading ?? false}
-          onClick={props.onRefresh}
+          onClick={() => {
+            props.onRefresh?.();
+            setImpliedMoveRefreshKey((k: number) => k + 1);
+          }}
           data-testid="patterns-dock-refresh"
           className="mt-[2px] shrink-0"
         >

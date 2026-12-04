@@ -92,6 +92,15 @@ def build_level_book(
     detector_ctx.update(inputs)
     if ctx is not None:
         detector_ctx.update(ctx)
+    if not detector_ctx.get("session"):
+        # Daily bars are stamped 18:30 UTC, i.e. the next IST session. Segment
+        # dates must use the exchange session, not the UTC calendar date.
+        try:
+            from chart_patterns.indicators import session_for_market
+
+            detector_ctx["session"] = session_for_market(market)
+        except Exception:
+            detector_ctx["session"] = "Asia/Kolkata"
     detector_ctx = {
         name: value for name, value in detector_ctx.items() if value is not None
     }

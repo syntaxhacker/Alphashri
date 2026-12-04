@@ -52,6 +52,25 @@ def _candles(*, n: int = BARS, trend: float = 0.5, base: float = 100.0) -> list[
     return rows
 
 
+def _frame_from_rows(rows: list[dict]):
+    """Build a UTC DataFrame with daily bars stamped 18:30 (IST midnight)."""
+    import pandas as pd
+
+    return pd.DataFrame(
+        {
+            "open": [row["o"] for row in rows],
+            "high": [row["h"] for row in rows],
+            "low": [row["l"] for row in rows],
+            "close": [row["c"] for row in rows],
+            "volume": [row["v"] for row in rows],
+        },
+        index=[
+            pd.Timestamp(row["t"]).tz_localize("UTC") + pd.Timedelta(hours=18, minutes=30)
+            for row in rows
+        ],
+    )
+
+
 def _ctx(
     candles: list[dict] | None = None, **params
 ) -> dict:
@@ -105,6 +124,29 @@ def test_rising_fixture_emits_rising_support_and_resistance_segments():
     for level in levels:
         _assert_segment(level, SUPPORT if level is levels[0] else RESISTANCE)
         assert level.end_price > level.start_price
+
+
+def test_levelbook_defaults_segment_dates_to_the_ist_session():
+    """18:30 UTC daily bars must be dated by the next IST session."""
+    captured: dict = {}
+
+    def fake_detect(ctx):
+        captured.update(ctx)
+        return []
+
+    clear_registry()
+    register(trendline.SPEC, fake_detect)
+    rows = _candles(n=30, trend=0.5, base=100.0)
+    frame = _frame_from_rows(rows)
+    build_level_book(
+        SYMBOL,
+        TIMEFRAME,
+        AS_OF,
+        candles=frame,
+        spot=float(frame["close"].iloc[-1]),
+        use_adapters=False,
+    )
+    assert captured["session"] == "Asia/Kolkata"
 
 
 def test_falling_fixture_emits_falling_support_and_resistance_segments():

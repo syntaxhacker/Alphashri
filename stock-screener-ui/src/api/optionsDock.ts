@@ -510,8 +510,10 @@ export async function fetchChain(
   symbol: string,
   expiry: string,
   signal?: AbortSignal,
+  options?: { refresh?: boolean },
 ): Promise<OptionDockChain | null> {
-  const query = `expiry=${encodeURIComponent(expiry)}`;
+  const refresh = options?.refresh ? "&refresh=1" : "";
+  const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
   const body = await requestJson<RawChainResponse>(
     `${OPTIONS_BASE}/chain/${encodeURIComponent(symbol)}?${query}`,
     signal,

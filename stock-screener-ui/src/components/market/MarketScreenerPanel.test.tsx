@@ -10,10 +10,10 @@ import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid
 import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import * as marketFilters from "./marketFilters";
-import { defaultMarketConfig, serializeMarketConfig } from "./useMarketConfig";
+import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from "./useMarketConfig";
+import { defaultMarketFilters } from "./marketFilters";
 import type { MarketRow } from "../../types/marketScreener";
 import {
-  DEFAULT_HEATMAP_SIZE_METRIC,
   DEFAULT_MARKET_SIZE_METRIC,
   marketMetricOptions,
   NARROW_TREEMAP_MAX_WIDTH,
@@ -629,8 +629,8 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
     expect(screen.getByTestId("market-map-toolbar").querySelectorAll("select")).toHaveLength(0);
-    expect(screen.getByTestId("market-vis-toolbar")).toHaveTextContent("Size by");
     expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
+    expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
   });
 
@@ -646,7 +646,7 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 
     const metric = () =>
       (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value;
-    expect(metric()).toBe(DEFAULT_HEATMAP_SIZE_METRIC);
+    expect(metric()).toBe(DEFAULT_MARKET_SIZE_METRIC);
     // The map owns no sort control that could write back into the table.
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
 
@@ -894,7 +894,7 @@ describe("MarketScreenerPanel — Movers view", () => {
     const sizeControl = () => within(toolbar).queryByTestId("market-map-metric");
     const selector = () => screen.getByTestId("market-vis-selector");
 
-    expect(within(toolbar).getByText("Size by")).toBeInTheDocument();
+    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
     expect(sizeControl()).toBeInTheDocument();
     expect(toolbar.querySelectorAll("select")).toHaveLength(1);
 
@@ -2638,15 +2638,15 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
       config: serializeMarketConfig({
         ...defaultMarketConfig({ universe: "nifty500" }),
         view: "vis",
-        colorBy: "rsi",
+        sizeBy: "rsi",
       }),
     });
 
     r(() => <MarketScreenerPanel />);
     await screen.findByTestId("market-map");
 
-    // The restored colour wins over the sort-derived seed (mcap_desc ->
-    // market_cap). A select still on market_cap means colorBy never reached the
+    // The restored size metric wins over the sort-derived seed (mcap_desc ->
+    // market_cap). A select still on market_cap means sizeBy never reached the
     // map.
     await waitFor(() => expect(metricValue()).toBe("rsi"));
     await backToTable();
@@ -2680,6 +2680,46 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
     expect(refresh).not.toHaveBeenCalled();
     await backToTable();
   }, 10000);
+
+  test("legacy payload with colorBy: 'market_cap' (no sizeBy) migrates to Day Change", () => {
+    const parsed = parseMarketConfig({
+      universe: "all_equity",
+      filters: defaultMarketFilters("all_equity"),
+      view: "vis",
+      colorBy: "market_cap",
+    });
+    expect(parsed).not.toBeNull();
+    // Old market_cap default is treated as legacy → resets to Day Change
+    expect(parsed!.sizeBy).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(parsed!.colorBy).toBe(DEFAULT_MARKET_SIZE_METRIC);
+  });
+
+  test("explicit sizeBy: 'market_cap' in payload persists and restores Market Cap", () => {
+    const serialized = serializeMarketConfig({
+      ...defaultMarketConfig({ universe: "all_equity" }),
+      sizeBy: "market_cap",
+    });
+    expect(serialized.sizeBy).toBe("market_cap");
+    expect(serialized.colorBy).toBe("market_cap");
+
+    const parsed = parseMarketConfig(serialized);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.sizeBy).toBe("market_cap");
+    expect(parsed!.colorBy).toBe("market_cap");
+  });
+
+  test("legacy non-default colorBy (e.g., 'rsi') is preserved in sizeBy", () => {
+    const parsed = parseMarketConfig({
+      universe: "all_equity",
+      filters: defaultMarketFilters("all_equity"),
+      view: "vis",
+      colorBy: "rsi",
+    });
+    expect(parsed).not.toBeNull();
+    // Non-default intentional choice is preserved
+    expect(parsed!.sizeBy).toBe("rsi");
+    expect(parsed!.colorBy).toBe("rsi");
+  });
 });
 
 describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () => {
@@ -2728,41 +2768,40 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
   const sizeSelect = () =>
     screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement;
 
-  test("starts sized by market cap and the config store's default echo does not reset it", async () => {
+  test("starts sized by day change and the config store's default echo does not reset it", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
-    expect(sizeSelect().value).toBe(DEFAULT_HEATMAP_SIZE_METRIC);
+    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
 
     await waitFor(() => expect(mockGetUserConfig).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 50));
     // The store hydrates defaults (colorBy=change_pct) even with no saved row.
     // That legacy default is not a user choice and must not undo this one.
     expect(mockGetUserConfig).toHaveBeenCalled();
-    expect(sizeSelect().value).toBe(DEFAULT_HEATMAP_SIZE_METRIC);
+    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
     expect(
       (
         echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
           | { series?: Array<{ data?: Array<{ metricLabel?: string }> }> }
           | undefined
       )?.series?.[0]?.data?.[0]?.metricLabel,
-    ).toBe("Market Cap");
+    ).toBe("Day Change");
   });
 
-  test("a persisted size metric still wins over the heatmap default", async () => {
+  test("a persisted size metric still wins over the default", async () => {
     mockGetUserConfig.mockResolvedValue({
       scope: "market.filters",
       version: 1,
       saved: true,
       updated_at: "2026-11-15T09:41:22.192Z",
       config: serializeMarketConfig(
-        defaultMarketConfig({ colorBy: "rsi", view: "vis" }),
+        defaultMarketConfig({ sizeBy: "rsi", view: "vis" }),
       ),
     });
 
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(sizeSelect().value).toBe("rsi"));
-    expect(sizeSelect().value).not.toBe(DEFAULT_HEATMAP_SIZE_METRIC);
-    expect(DEFAULT_HEATMAP_SIZE_METRIC).not.toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(sizeSelect().value).not.toBe(DEFAULT_MARKET_SIZE_METRIC);
   });
 
   test("the toolbar grows with its children and has no fixed row height", async () => {
@@ -2844,9 +2883,7 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     expect(toolbar).not.toHaveClass("flex-nowrap");
     expect(toolbar).not.toHaveClass("h-9");
     expect(within(toolbar).queryByText("Visualization")).toBeNull();
-    const sizeLabel = within(toolbar).getByText("Size by");
-    expect(sizeLabel).toBeInTheDocument();
-    expect(sizeLabel).toHaveClass("whitespace-nowrap");
+    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
 
   test("the wide toolbar keeps its single row, helper label and one Size by control", async () => {

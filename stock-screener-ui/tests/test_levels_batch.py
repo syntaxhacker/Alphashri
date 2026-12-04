@@ -26,6 +26,40 @@ def _frame(n: int = 140) -> pd.DataFrame:
     )
 
 
+def test_levels_jsonl_gzip_is_deterministic(tmp_path):
+    rows = {
+        "BBB": {"symbol": "BBB", "as_of": "2026-12-02", "payload": {"levels": []}},
+        "AAA": {"symbol": "AAA", "as_of": "2026-12-02", "payload": {"levels": []}},
+    }
+    a = batch.write_levels_jsonl(tmp_path / "a.jsonl.gz", rows)
+    b = batch.write_levels_jsonl(tmp_path / "b.jsonl.gz", rows)
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_levelbook_projection_trims_prices_to_paise():
+    frame = _frame()
+    entry = batch.range_from_frame(frame)
+    recorded = batch.levels_from_frame("RELIANCE", frame, entry)
+    assert recorded is not None
+    for level in recorded["payload"]["levels"]:
+        for key in ("price", "bottom", "top", "start_price", "end_price"):
+            value = level.get(key)
+            if value is None:
+                continue
+            assert abs(value * 100 - round(value * 100)) < 1e-9, (key, value)
+    spot = recorded["payload"]["spot"]
+    assert abs(spot * 100 - round(spot * 100)) < 1e-9
+
+
+def test_levelbook_asset_as_of_is_the_run_date():
+    frame = _frame()
+    entry = batch.range_from_frame(frame)
+    recorded = batch.levels_from_frame("RELIANCE", frame, entry, "2026-12-02")
+    assert recorded is not None
+    assert recorded["as_of"] == "2026-12-02"
+    assert recorded["payload"]["as_of"] == "2026-12-02"
+
+
 def test_one_frame_feeds_range_and_levelbook(tmp_path):
     frame = _frame()
     entry = batch.range_from_frame(frame)
@@ -48,3 +82,34 @@ def test_one_frame_feeds_range_and_levelbook(tmp_path):
         row = json.loads(handle.readline())
     assert row["symbol"] == "RELIANCE"
     assert row["payload"]["levels"] == payload["levels"]
+
+
+def test_levelbook_projection_rounds_evidence_prices():
+    from market_levels.models import Level
+    from market_levels.projection import serialize_level
+
+    level = Level(
+        id="x",
+        symbol="RELIANCE",
+        timeframe="1D",
+        as_of="2026-12-02",
+        kind="support",
+        source="price_action",
+        price=123.4567,
+        evidence={"last_touch_price": 120.98765, "bars_since_touch": 4},
+    )
+    projected = serialize_level(level)
+    assert projected["price"] == 123.46
+    assert projected["evidence"] == {
+        "last_touch_price": 120.99,
+        "bars_since_touch": 4,
+    }
+
+
+def test_resample_without_a_volume_column_does_not_raise():
+    from market_data.market_data import _resample
+
+    frame = _frame(6).drop(columns=["volume"])
+    out = _resample(frame, 5)
+    assert not out.empty
+    assert list(out.columns) == ["open", "high", "low", "close"]
