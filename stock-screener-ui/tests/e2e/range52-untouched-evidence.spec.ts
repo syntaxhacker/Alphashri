@@ -1,0 +1,79 @@
+import { expect, test, type Page } from "@playwright/test";
+import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
+import { apiRoute } from "../mocks/routeHelper";
+
+const SHOT_DIR = "docs/screenshots/range52-lab";
+
+const SNAPSHOT_ROWS = [
+  { symbol: "NIFTYETF", name: "Nifty ETF", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
+  { symbol: "RUBICON", name: "Rubicon Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
+  { symbol: "UPHOT", name: "Uphot Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
+  { symbol: "LIQUIDETF", name: "Liquid ETF", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
+  { symbol: "NSIL", name: "NSIL Ltd", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
+  { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
+  { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
+  { symbol: "SILGO", name: "Silgo Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+];
+
+function snapshotBody() {
+  const rows = SNAPSHOT_ROWS.map((s) => ({
+    symbol: s.symbol,
+    name: s.name,
+    sector: s.sector,
+    exchange: "NSE",
+    currency: "INR",
+    close: s.close,
+    change: s.change,
+    high_52w: s.high,
+    low_52w: s.low,
+    pos_52w: s.pos,
+    to_52w_high_pct: s.toHigh,
+    from_52w_low_pct: s.fromLow,
+    market_cap_cr: s.cap,
+    cap_tier: "large",
+    volume: 1000,
+    avg_volume: 1000,
+    fno: false,
+    etf: s.symbol.includes("ETF"),
+  }));
+  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
+}
+
+async function setup(page: Page, bulkRows: Record<string, any>) {
+  await setupApiMocks(page);
+  await setupUserConfigMocks(page);
+  await loginAsTestUser(page);
+  await page.route(apiRoute("market/snapshot"), (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody() }),
+  );
+  await page.route(/levels\/bulk\/week52/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulkRows }) }),
+  );
+  await page.goto("/screener?view=vis&vis=range52");
+  await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30000 });
+}
+
+test.describe("range52 untouched/30d+ evidence", () => {
+  for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
+    test(`untouched ${vp.width}`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      // bulk empty => all rows untouched
+      await setup(page, {});
+      await page.getByTestId("range52-touch-selector").locator('button[data-value="untouched"]').click();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${SHOT_DIR}/range52-timeline-untouched-${vp.width}x${vp.height}.png` });
+    });
+
+    test(`30d+ ${vp.width}`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      const bulkRows: Record<string, any> = {};
+      for (const s of ["NIFTYETF", "RUBICON", "UPHOT"]) {
+        bulkRows[s] = { high: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.high, low: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.low, close: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.close, days_ago: 40, low_days_ago: 5, high_touches: 1, low_touches: 1, high_last_touch: "2026-10-20", low_last_touch: "2026-11-25" };
+      }
+      await setup(page, bulkRows);
+      await page.getByTestId("range52-touch-selector").locator('button[data-value="30d+"]').click();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${SHOT_DIR}/range52-timeline-30dplus-${vp.width}x${vp.height}.png` });
+    });
+  }
+});

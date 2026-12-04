@@ -1,7 +1,7 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "2cd97d3d",
+  "head": "bd51d32af6a6f9042dc3afca45f88b72f2dcaf23",
   "viewports": [
     1600,
     390
@@ -20,7 +20,11 @@
     "range52-timeline-yesterday-1600x1000.png": "534b7c756764043e88b8a15a3bdf57514ba880038ede788615a7c43856300b90",
     "range52-timeline-yesterday-390x844.png": "a1a72094830b22030a6400fafffb0168866e9119fb8743fb912c63b0c137ffae",
     "range52-timeline-low-1600x1000.png": "e3cb9691bec6ed1eab9a4b53057d00cbad5015b0e76e871338f3b518a6063df7",
-    "range52-timeline-low-390x844.png": "b139e6f015d2c3e3ac872040397b2862d9cf0059bbf060c117b7160e6def413c"
+    "range52-timeline-low-390x844.png": "b139e6f015d2c3e3ac872040397b2862d9cf0059bbf060c117b7160e6def413c",
+    "range52-timeline-untouched-1600x1000.png": "805d48c6885e716eb020553c81f3e393bfab788a223943ea5a98fa22c60aaed6",
+    "range52-timeline-untouched-390x844.png": "57781f425576c0a83e00fa6a22d06d16427c8da9bd72d330b54d53261b253fb9",
+    "range52-timeline-30dplus-1600x1000.png": "ea66b4b8298dcaacdec0c20bc223243be257fd6f2df4a1781cb559f66674ccdd",
+    "range52-timeline-30dplus-390x844.png": "4ee49609c83fce9ebc72611fb4ca731910826ff2d0a21305e00bbc0b20e69c73"
   },
   "states": [
     {
@@ -77,6 +81,22 @@
       "files": {
         "1600": "range52-quadrant-high-1600x1000.png",
         "390": "range52-quadrant-high-390x844.png"
+      }
+    },
+    {
+      "id": "range52-timeline-untouched",
+      "covers": "Timeline-first Range Lab: Untouched rows (no dated touch) nearest first",
+      "files": {
+        "1600": "range52-timeline-untouched-1600x1000.png",
+        "390": "range52-timeline-untouched-390x844.png"
+      }
+    },
+    {
+      "id": "range52-timeline-30dplus",
+      "covers": "Timeline-first Range Lab: 30d+ rows (not touched in 30+ sessions) nearest first",
+      "files": {
+        "1600": "range52-timeline-30dplus-1600x1000.png",
+        "390": "range52-timeline-30dplus-390x844.png"
       }
     }
   ]

@@ -250,7 +250,14 @@ export function sideDaysAgo(row: Range52Row, side: Range52Side): number | null {
   return side === "high" ? row.highDaysAgo : row.lowDaysAgo;
 }
 
-export type Range52TouchWindow = "today" | "yesterday" | "last7" | "last30" | "all";
+export type Range52TouchWindow =
+  | "today"
+  | "yesterday"
+  | "last7"
+  | "last30"
+  | "30d+"
+  | "untouched"
+  | "all";
 
 export interface Range52TouchBucket {
   date: string;
@@ -369,6 +376,7 @@ export function filterByTouchWindow<T extends Range52Row>(
   const ref = normalizeRange52Date(asOf);
   return [...(rows ?? [])].filter((row) => {
     const touchDate = sideLastTouchDate(row as Range52Row, side);
+    if (window === "untouched") return touchDate === null;
     if (!touchDate) return false;
     if (window === "all") return true;
     if (!ref) return false;
@@ -383,6 +391,8 @@ export function filterByTouchWindow<T extends Range52Row>(
         return diffDays < 7;
       case "last30":
         return diffDays < 30;
+      case "30d+":
+        return diffDays >= 30;
       default:
         return true;
     }
@@ -552,7 +562,7 @@ export function latestTouch(row: Range52Row): { side: "high" | "low"; days: numb
 /** Compact text: `Latest H 5d` / `Latest L 22d` / `Latest n/a`. */
 export function latestTouchText(row: Range52Row): string {
   const lt = latestTouch(row);
-  if (!lt) return "Latest n/a";
+  if (!lt) return "No dated touch";
   return `Latest ${lt.side === "high" ? "H" : "L"} ${lt.days}d`;
 }
 
