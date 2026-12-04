@@ -1,16 +1,16 @@
 {
   "feature": "admin-release-sync",
   "route": "/admin#52w",
-  "head": "8bb004b64c7233943ecb3d15b14b46226a5411ef",
+  "head": "49ef3f9d83739cee6e036addd3ed737139120907",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "admin-release-sync-1600.png": "22628fb7e38e41b0194727adac7049e789e38fddd4752abc7d9635235ebcc6bc",
-    "admin-release-sync-390.png": "d8b390423b935438e387833c9043cc0b98aae370bdeb0e8ae30ea0ae236a6d5f",
-    "admin-release-sync-success-1600.png": "6e8e8a039279ea8d51070592d0c126aa53cff35842e34adaf6922f392d739f01",
-    "admin-release-sync-success-390.png": "847d57e7f12200e80685ffc4dff276245e7951a04321906a1558650e9a4b72a4"
+    "admin-release-sync-1600.png": "a144d5ab5e5d25542accac10dd13f28ba855e10279f81f12a861bc556dbe8733",
+    "admin-release-sync-390.png": "d2b1a0636d6dab05fbc090a72c1807e74132969caccb2c9dfb5992df1bd50497",
+    "admin-release-sync-success-1600.png": "05e3c019d6c8e2d8cb5a62641cec20b24c5b55633c7ad540b991310383c6fc65",
+    "admin-release-sync-success-390.png": "d6d142347ae659741c512547be5a8166c1d4babc8ea42bcdf2443013012fa907"
   },
   "states": [
     {
