@@ -683,7 +683,7 @@ export function ReportToolbar(props: ReportToolbarProps) {
                   title: "Open the session alert log (arming events and OI bursts)",
                 }}
               >
-                <IconBellRinging size={13} />
+                <IconBellRinging size={14} />
                 <span className="shrink-0 whitespace-nowrap">ALERTS</span>
                 {alertCount() > 0 && (
                   <Badge data-testid="nifty-alerts-badge" size="xs" variant="filled" color="primary">
