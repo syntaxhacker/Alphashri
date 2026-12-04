@@ -428,7 +428,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         const data = (params as { data?: { name?: unknown } })?.data;
         const name = typeof data?.name === "string" ? data.name : "";
         const logoHtml = name
-          ? `<img src="${symbolLogoUrl(name)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px;border-radius:4px" alt="" />`
+          ? `<img src="${symbolLogoUrl(name)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px;border-radius:4px" alt="" />`
           : "";
         const out = original(params);
         return typeof out === "string" ? logoHtml + out : out;
