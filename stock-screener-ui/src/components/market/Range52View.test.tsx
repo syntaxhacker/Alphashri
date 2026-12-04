@@ -280,11 +280,12 @@ describe("Range52View range lab", () => {
 
   test("distance presets filter inclusively on the selected side", async () => {
     await renderView(ROWS);
-    clickSegment("range52-filter-selector", "2");
-    expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1");
+    const nearness = screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(nearness, { target: { value: "2" } });
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
 
-    clickSegment("range52-filter-selector", "10");
-    expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2");
+    fireEvent.input(nearness, { target: { value: "10" } });
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
 
     cleanup();
     await renderView([
@@ -292,8 +293,9 @@ describe("Range52View range lab", () => {
       row("LOWB", { close: 100, high52w: 101, low52w: 50 }),
     ]);
     clickSegment("range52-side-selector", "low");
-    clickSegment("range52-filter-selector", "2");
-    expect(rowKeys()).toEqual(["LOWA"]);
+    const nearness2 = screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(nearness2, { target: { value: "2" } });
+    await waitFor(() => expect(rowKeys()).toEqual(["LOWA"]));
   });
 
   test("bulk values merge by symbol and missing rows fall back to MarketRow range", async () => {
@@ -343,7 +345,7 @@ describe("Range52View range lab", () => {
   test("range→quadrant switches to the ECharts scatter with side colour and click identity", async () => {
     const onSymbolClick = await renderWithTouch();
 
-    clickSegment("range52-mode-selector", "quadrant");
+    fireEvent.click(screen.getByTestId("range52-map-toggle"));
     await waitFor(() => expect(captured.option).toBeTruthy());
 
     expect(captured.option.series[0].data.map((point: any) => point.sym)).toEqual(["BBB"]);
@@ -384,13 +386,14 @@ describe("Range52View range lab", () => {
     unmount();
 
     await renderView([ROWS[2]!]);
-    clickSegment("range52-filter-selector", "0.5");
-    expect(screen.getByTestId("range52-empty")).toHaveTextContent(
+    const nearness3 = screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(nearness3, { target: { value: "0.5" } });
+    await waitFor(() => expect(screen.getByTestId("range52-empty")).toHaveTextContent(
       "No 52-week data in the current filter.",
-    );
+    ));
   });
 
-  test("the toolbar wraps and both filter rails scroll instead of clipping", async () => {
+  test("the toolbar wraps and the timeline rail scrolls instead of clipping", async () => {
     await renderView(ROWS);
 
     const toolbar = screen.getByTestId("range52-toolbar");
@@ -398,25 +401,11 @@ describe("Range52View range lab", () => {
     expect(toolbar).not.toHaveClass("flex-nowrap");
     expect(toolbar).not.toHaveClass("overflow-hidden");
 
-    const distance = screen.getByTestId("range52-filter-selector");
-    expect(distance).toHaveAttribute("role", "group");
-    expect(distance.className).toContain("overflow-x-auto");
-    expect(distance.querySelectorAll("button[data-value]")).toHaveLength(6);
-
     const touch = screen.getByTestId("range52-touch-selector");
     expect(touch.className).toContain("overflow-x-auto");
     expect(touch.querySelectorAll("button[data-value]")).toHaveLength(5);
 
-    setScrollMetrics(distance, 400, 160, 100);
     setScrollMetrics(touch, 300, 160, 100);
-    expect(screen.getByTestId("range52-filter-scroll")).toHaveAttribute(
-      "aria-label",
-      "Scroll distance filters",
-    );
-    expect(screen.getByTestId("range52-filter-scroll-left")).toHaveAttribute(
-      "aria-label",
-      "Scroll distance filters left",
-    );
     expect(screen.getByTestId("range52-touch-scroll")).toHaveAttribute(
       "aria-label",
       "Scroll touch timeline",
@@ -425,7 +414,8 @@ describe("Range52View range lab", () => {
       "aria-label",
       "Scroll touch timeline left",
     );
-    expect(screen.getByTestId("range52-mode-selector").querySelectorAll("button")).toHaveLength(2);
+    expect(screen.getByTestId("range52-nearness-select")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-map-toggle")).toBeInTheDocument();
     expect(screen.getByTestId("range52-side-selector").querySelectorAll("button")).toHaveLength(2);
   });
 
@@ -497,7 +487,7 @@ describe("Range52View range lab", () => {
 
   test("map toggle switches to quadrant", async () => {
     await renderWithTouch();
-    clickSegment("range52-mode-selector", "quadrant");
+    fireEvent.click(screen.getByTestId("range52-map-toggle"));
     await waitFor(() => expect(screen.getByTestId("range52-quadrant")).toBeInTheDocument());
   });
 
