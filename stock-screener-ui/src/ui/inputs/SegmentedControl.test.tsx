@@ -198,6 +198,29 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(screen.queryByRole("button", { name: "Scroll tabs" })).not.toBeInTheDocument();
   });
 
+  test("a left cue appears after scrolling and walks the rail back to the start", () => {
+    render(() => (
+      <SegmentedControl
+        data={FIVE_TABS}
+        scrollable
+        scrollLabel="Scroll tabs"
+        data-testid="seg-back"
+      />
+    ));
+    const track = screen.getByTestId("seg-back");
+    setScrollMetrics(track, 400, 120, 200);
+
+    const left = screen.getByRole("button", { name: "Scroll tabs left" });
+    expect(left).toBeVisible();
+    expect(left).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(left);
+    expect(track.scrollLeft).toBe(80);
+
+    setScrollMetrics(track, 400, 120, 0);
+    expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
+  });
+
   test("F4: a static chip rail re-measures after layout and stays bounded to its parent", async () => {
     const frames: FrameRequestCallback[] = [];
     const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
