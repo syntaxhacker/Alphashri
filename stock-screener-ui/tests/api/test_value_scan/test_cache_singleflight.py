@@ -204,20 +204,38 @@ def test_concurrent_cold_requests_fetch_once_without_redis(monkeypatch):
         assert "cache_unavailable" in meta["warnings"]
 
 
-def test_second_wave_uses_the_cached_frame(fake_redis, monkeypatch):
+def test_second_wave_uses_the_cached_frame(monkeypatch):
     """After the leader stores the frame, later callers never fetch again."""
     calls = []
+    stored: dict = {}
+    ttls: dict = {}
 
     def fetch(market):
         calls.append(market)
         return [_row("TCS")]
 
+    def fake_set(key, value, ttl=None):
+        stored[key] = value
+        ttls[key] = ttl
+        return True
+
+    def fake_get(key):
+        return stored.get(key)
+
+    def fake_ttl(key):
+        return ttls.get(key)
+
+    # Isolate the single-flight/caching logic from shared redis_client globals:
+    # earlier tests in the shard may leave a reconnect cooldown or circuit state.
     monkeypatch.setattr(cache_module, "fetch_frame", fetch)
     monkeypatch.setattr(cache_module, "is_cache_available", lambda: True)
-    monkeypatch.setattr(cache_module, "get_redis_client", lambda: fake_redis)
+    monkeypatch.setattr(cache_module, "get_redis_client", lambda: object())
+    monkeypatch.setattr(cache_module, "cache_set", fake_set)
+    monkeypatch.setattr(cache_module, "cache_get", fake_get)
+    monkeypatch.setattr(cache_module, "cache_ttl", fake_ttl)
+    monkeypatch.setattr(cache_module, "_try_acquire_lock", lambda *a, **k: "token")
+    monkeypatch.setattr(cache_module, "_release_lock", lambda *a, **k: True)
 
-    # A unique market keeps a background refresh from another test (still
-    # holding the shared rc globals) from touching this key.
     market = "second-wave-test"
     rows, meta = cache_module.get_scored_frame(market)
     assert meta["cached"] is False
