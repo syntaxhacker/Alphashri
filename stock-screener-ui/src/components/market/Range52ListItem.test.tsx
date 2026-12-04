@@ -117,13 +117,13 @@ describe("Range52ListItem latest touch chip", () => {
     expect(chip).toHaveTextContent("Latest L 12d");
   });
 
-  test("renders 'Latest n/a' chip when neither side has touch data", () => {
+  test("renders 'No dated touch' chip when neither side has touch data", () => {
     const row = makeRow({ highDaysAgo: null, lowDaysAgo: null });
     renderItem(row, "high");
 
     const chip = screen.getByTestId("range52-latest-TEST");
     expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("Latest n/a");
+    expect(chip).toHaveTextContent("No dated touch");
   });
 
   test("chip uses amber/WARNING color for high side", () => {
