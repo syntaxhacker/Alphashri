@@ -62,6 +62,9 @@ export function createReportHandlers(s: StoreState) {
     setWallHistory,
     setLivePreMoveHistory,
     setPreMoveAlert,
+    setArmingTrail,
+    setBlastTrail,
+    setAlertsPanelOpen,
     mut,
     markUpdated,
     withBaseCandles,
@@ -458,6 +461,9 @@ export function createReportHandlers(s: StoreState) {
     setWallHistory([]);
     setLivePreMoveHistory([]);
     setPreMoveAlert(null);
+    setArmingTrail([]);
+    setBlastTrail([]);
+    setAlertsPanelOpen(false);
     if (mut.scrubRaf !== null) {
       window.cancelAnimationFrame(mut.scrubRaf);
       mut.scrubRaf = null;

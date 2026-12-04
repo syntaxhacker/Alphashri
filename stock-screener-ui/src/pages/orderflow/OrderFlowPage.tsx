@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { Alert, Button, SegmentedControl, Select, Switch, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import * as palette from "@/ui/palette";
+import { usePolling } from "@/hooks/usePolling";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
 import { EmptyCompact, InlineLoader } from "@/components/common/states";
 import {
@@ -14,11 +15,18 @@ import {
   type OrderFlowPayload,
   type OrderFlowStatus,
 } from "@/api/orderflow";
+import { addNotification } from "@/state/store/notificationsSlice";
 import { FootprintCanvas } from "./FootprintCanvas";
 import { OrderFlowCandleChart } from "./OrderFlowCandleChart";
 import { BigOrdersPanel } from "./BigOrdersPanel";
 import { FootprintStatsTable } from "./FootprintStatsTable";
 import { ORDERFLOW_INKS } from "./orderflowPalette";
+import {
+  fetchBrokerHealth,
+  friendlyTokenMessage,
+  isTokenError,
+  type BrokerHealth,
+} from "./brokerHealth";
 import {
   aggregateBars,
   buildFootprint,
@@ -102,6 +110,11 @@ export function OrderFlowPage() {
   let pollTick = 0;
   let refreshSeq = 0;
   let abortController: AbortController | null = null;
+  let healthSeq = 0;
+  let healthAbort: AbortController | null = null;
+  const [brokerHealth, setBrokerHealth] = createSignal<BrokerHealth | null>(null);
+  const [healthToastKey, setHealthToastKey] = createSignal<string | null>(null);
+  const [startToastKey, setStartToastKey] = createSignal<string | null>(null);
 
   async function refresh(sessionOnly = false) {
     const seq = ++refreshSeq;
@@ -177,8 +190,20 @@ export function OrderFlowPage() {
     onCleanup(() => clearInterval(timer));
   });
 
+  // Broker health: fetch on mount, on every feed change, and every 60s while
+  // mounted. `refreshHealth` bumps `healthSeq` and aborts the previous request,
+  // so a slow response for an earlier feed can never overwrite a newer one.
+  createEffect(() => {
+    void refreshHealth(feed());
+  });
+
+  usePolling(() => {
+    void refreshHealth(feed());
+  }, 60_000);
+
   onCleanup(() => {
     abortController?.abort();
+    healthAbort?.abort();
   });
 
   async function start() {
@@ -187,9 +212,12 @@ export function OrderFlowPage() {
     try {
       await startOrderFlow({ underlying: underlying(), feed: feed() });
       setReplay("");
+      setStartToastKey(null);
       await refresh();
     } catch (err) {
-      setError(errText(err));
+      const message = errText(err);
+      setError(message);
+      notifyStartFailure(message);
     } finally {
       setBusy(false);
     }
@@ -208,8 +236,67 @@ export function OrderFlowPage() {
     }
   }
 
+  async function refreshHealth(broker: string) {
+    const seq = ++healthSeq;
+    healthAbort?.abort();
+    const ac = new AbortController();
+    healthAbort = ac;
+    try {
+      const health = await fetchBrokerHealth(broker, ac.signal);
+      // A slow response for a previous feed must not overwrite a newer request.
+      if (seq !== healthSeq) return;
+      setBrokerHealth(health);
+      evaluateHealthToast(health, broker);
+    } catch {
+      if (seq === healthSeq) {
+        setBrokerHealth(null);
+        setHealthToastKey(null);
+      }
+    }
+  }
+
+  function evaluateHealthToast(health: BrokerHealth, broker: string) {
+    if (!health.connected && broker === "fyers") {
+      const key = `health:disconnected:${broker}`;
+      if (untrack(healthToastKey) !== key) {
+        addNotification({
+          type: "error",
+          message: friendlyTokenMessage(broker),
+          duration: 15000,
+        });
+        setHealthToastKey(key);
+      }
+    } else {
+      setHealthToastKey(null);
+    }
+  }
+
+  function notifyStartFailure(message: string) {
+    const key = `start:${message}`;
+    if (untrack(startToastKey) === key) return;
+    const friendly = isTokenError(message)
+      ? friendlyTokenMessage(feed())
+      : `Order Flow start failed: ${message}`;
+    addNotification({ type: "error", message: friendly, duration: 15000 });
+    setStartToastKey(key);
+  }
+
   const running = () => !!status()?.running;
   const livePolling = createMemo(() => !!status()?.running && !!status()?.market_open);
+  const startButtonTitle = createMemo(() => {
+    if (status() == null) return "Checking broker status…";
+    if (feed() === "fyers" && brokerHealth()?.connected === false)
+      return "Fyers is disconnected — reconnect in Settings → Brokers";
+    if (!status()!.market_open) return "Market closed — the recorder starts at 09:15 IST";
+    return undefined;
+  });
+  const feedHint = createMemo(() => {
+    const h = brokerHealth();
+    const levels = payload()?.capabilities.depth_levels ?? 5;
+    if (h === null) return `${levels}-level book · ${payload()?.live ? "live" : "replay"}`;
+    if (h.connected) return `token valid · ${levels}-level book`;
+    return "token expired/missing · reconnect";
+  });
   const stats = () => payload()?.session;
   const sessionOptions = () => [
     { value: "", label: "Live / newest" },
@@ -277,13 +364,7 @@ export function OrderFlowPage() {
                 onClick={start}
                 loading={busy()}
                 disabled={!status()?.market_open}
-                title={
-                  status() == null
-                    ? "Checking broker status…"
-                    : status()!.market_open
-                      ? undefined
-                      : "Market closed — the recorder starts at 09:15 IST"
-                }
+                title={startButtonTitle()}
                 data-testid="orderflow-start"
               >
                 {status() == null
@@ -353,7 +434,7 @@ export function OrderFlowPage() {
             dense
             label="FEED"
             value={payload()?.capabilities.feed ?? status()?.feed ?? "—"}
-            hint={`${payload()?.capabilities.depth_levels ?? 5}-level book · ${payload()?.live ? "live" : "replay"}`}
+            hint={feedHint()}
             testId="orderflow-stat-feed"
           />
         </Show>
@@ -442,6 +523,12 @@ export function OrderFlowPage() {
       <Show when={status()?.last_error && status()?.market_open}>
         <Alert color="warning" title="Feed error" data-testid="orderflow-feed-error">
           <Text size="xs">{status()?.last_error}</Text>
+        </Alert>
+      </Show>
+
+      <Show when={feed() === "fyers" && brokerHealth()?.connected === false}>
+        <Alert color="warning" title="Broker token" data-testid="orderflow-broker-alert">
+          <Text size="xs">Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.</Text>
         </Alert>
       </Show>
 

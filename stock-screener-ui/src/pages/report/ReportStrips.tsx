@@ -1,10 +1,10 @@
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
 
-import type { WallsPayload } from "@/api/reportNifty";
+import type { NiftyBlast, WallsPayload } from "@/api/reportNifty";
 import { Box, Button } from "@/ui";
 import * as palette from "@/ui/palette";
 import { CompactPanel } from "@/components/common/compact";
-import { MarketAlertLog, MarketAlertStack } from "@/components/notifications/MarketAlertCard";
+import { MarketAlertLog, MarketAlertStack, type MarketAlert } from "@/components/notifications/MarketAlertCard";
 
 import { BreadthStrip, REPLAY_UNAVAILABLE_TEXT } from "./BreadthStrip";
 import { snapshotTimeLabel } from "./ReportDecisionStrip.format";
@@ -146,6 +146,61 @@ export function ReportStrips() {
     return current ? flowNoiseFor(current) : undefined;
   });
 
+  const BLAST_ALERT_KIND: Record<NiftyBlast["kind"], MarketAlert["kind"]> = {
+    spot: "price_spike",
+    oi: "oi_burst",
+    volume: "volume_spike",
+  };
+
+  // Arming and fast-move notices share one small stack above the OI toasts.
+  // These are visual only: the scoring, sound and title-flash paths are
+  // untouched, and the transient blast is the same object the drawer lists.
+  const setupNotices = createMemo((): MarketAlert[] => {
+    const out: MarketAlert[] = [];
+    const ids = new Set<string>();
+    const pre = store.alerts.preMoveAlert();
+    if (pre) {
+      const id = `premove-${pre.score}-${pre.max}-${pre.state}`;
+      if (!ids.has(id)) {
+        ids.add(id);
+        out.push({
+          id,
+          kind: "system",
+          severity: "alert",
+          symbol: symbol(),
+          title: `SETUP ARMING ${pre.score}/${pre.max}`,
+          detail: pre.reasons.join(" · "),
+          ts: Date.now(),
+          actionable: false,
+        });
+      }
+    }
+    const blast = store.alerts.blast();
+    if (blast) {
+      const id = `blast-${blast.kind}:${blast.side ?? ""}:${blast.t}`;
+      if (!ids.has(id)) {
+        ids.add(id);
+        out.push({
+          id,
+          kind: BLAST_ALERT_KIND[blast.kind],
+          // NiftyBlast says "warning"; MarketAlert's lowest tone is "watch".
+          severity: blast.severity === "warning" ? "watch" : blast.severity,
+          symbol: symbol(),
+          title: blast.label,
+          detail: blast.detail,
+          ts: Date.parse(blast.t),
+          actionable: false,
+        });
+      }
+    }
+    return out;
+  });
+
+  const dismissSetupNotice = (id: string) => {
+    if (id.startsWith("premove-")) store.alerts.clearPreMoveAlert();
+    else if (id.startsWith("blast-")) store.alerts.dismissBlast();
+  };
+
   let logRef: HTMLDivElement | undefined;
 
   const scrollToLog = () => {
@@ -240,6 +295,19 @@ export function ReportStrips() {
         <Show when={report()}>
           {(current) => <NiftyDeskPlan report={current()} />}
         </Show>
+      </Show>
+
+      <Show when={setupNotices().length > 0}>
+        <Box
+          data-testid="nifty-setup-notices"
+          className="w-full max-w-[620px] min-w-0 self-end shrink-0"
+        >
+          <MarketAlertStack
+            alerts={setupNotices()}
+            max={2}
+            onDismiss={dismissSetupNotice}
+          />
+        </Box>
       </Show>
 
       <Show when={store.alerts.toasts().length > 0}>

@@ -28,6 +28,18 @@ import { buildPressure } from "./niftyPressure";
 export type ReportSymbol = "NIFTY" | "SENSEX" | "RELIANCE";
 export type ReportIndex = "nifty" | "sensex";
 export type ChartView = "chart" | "depth";
+
+/** One pre-move arming event: appended once when the 2-consecutive-read/cooldown
+ *  path fires in effectsReplay, never on every armed poll. Kept for the session
+ *  alert log; capped at 50, newest first. */
+export interface ArmedAlert {
+  id: string;
+  /** Epoch ms when the alert fired. */
+  t: number;
+  score: number;
+  max: number;
+  reasons: string[];
+}
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,
  *  which is now fixed to "desk" (the research variant is retired — the desk
@@ -86,6 +98,8 @@ export const LIVE_CHAIN10S_LIMIT = 90;
 export const REPLAY_PREMOVE_TAIL = 200;
 export const REPLAY_PREMOVE_KEEP = 180;
 export const ALERTS_TRAIL_WALK_MS = 1_000;
+/** Session dossier cap for blast rows (toast/banner caps stay separate). */
+export const BLAST_TRAIL_MAX = 100;
 
 export interface NiftyReportStoreOptions {
   onOpenSymbol?: (symbol: string) => void;
@@ -224,6 +238,12 @@ export interface NiftyReportAlerts {
   toggleSound: () => void;
   preMoveAlert: () => PreMoveScore | null;
   clearPreMoveAlert: () => void;
+  armingTrail: () => ArmedAlert[];
+  clearArmingTrail: () => void;
+  blastTrail: () => NiftyBlast[];
+  clearBlastTrail: () => void;
+  alertsPanelOpen: () => boolean;
+  setAlertsPanelOpen: (next: boolean) => void;
   blast: () => NiftyBlast | null;
   dismissBlast: () => void;
   sessionKey: () => string;

@@ -32,35 +32,72 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function primeEmptyBlasts() {
+async function primeEmptyBlastsWith(onBlast: (blast: ReturnType<typeof blast>) => void) {
   vi.useFakeTimers();
   vi.mocked(fetchNiftyBlasts).mockResolvedValueOnce([]);
-  const { result } = renderHook(() => useNiftyBlasts(() => true));
+  const { result } = renderHook(() => useNiftyBlasts(() => true, { onBlast }));
   await vi.advanceTimersByTimeAsync(0);
   return result;
+}
+
+async function primeEmptyBlasts() {
+  return primeEmptyBlastsWith(() => undefined);
 }
 
 describe("useNiftyBlasts", () => {
   test("primes history, then alerts only on a new blast", async () => {
     vi.useFakeTimers();
+    const onBlast = vi.fn();
     vi.mocked(fetchNiftyBlasts).mockResolvedValueOnce([blast()]);
-    const { result } = renderHook(() => useNiftyBlasts(() => true));
+    const { result } = renderHook(() => useNiftyBlasts(() => true, { onBlast }));
     await vi.advanceTimersByTimeAsync(0);
     expect(result.blast()).toBeNull();
     expect(playAlertSound).not.toHaveBeenCalled();
+    expect(onBlast).not.toHaveBeenCalled();
 
-    vi.mocked(fetchNiftyBlasts).mockResolvedValue([
-      blast({ t: "2026-10-26T12:29:00+05:30", delta: -16, label: "SPOT ↓ -16.0 pts / 10s", bias: "bear" }),
-    ]);
+    const fresh = blast({ t: "2026-10-26T12:29:00+05:30", delta: -16, label: "SPOT ↓ -16.0 pts / 10s", bias: "bear" });
+    vi.mocked(fetchNiftyBlasts).mockResolvedValue([fresh]);
           await vi.advanceTimersByTimeAsync(3000);
     expect(result.blast()?.bias).toBe("bear");
     expect(playAlertSound).toHaveBeenCalledWith("critical");
     expect(flashAlertTitle).toHaveBeenCalledWith("SPOT ↓ -16.0 pts / 10s");
+    expect(onBlast).toHaveBeenCalledTimes(1);
+    expect(onBlast).toHaveBeenCalledWith(fresh);
   });
 
 
+  test("seeds the primed history once, without a toast or sound", async () => {
+    vi.useFakeTimers();
+    const onSeed = vi.fn();
+    const onBlast = vi.fn();
+    const primedRow = blast();
+    const olderRow = blast({ t: "2026-10-26T12:27:00+05:30", delta: 12 });
+    vi.mocked(fetchNiftyBlasts).mockResolvedValueOnce([olderRow, primedRow]);
+    const { result } = renderHook(() => useNiftyBlasts(() => true, { onSeed, onBlast }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onSeed).toHaveBeenCalledTimes(2);
+    expect(onSeed).toHaveBeenNthCalledWith(1, olderRow);
+    expect(onSeed).toHaveBeenNthCalledWith(2, primedRow);
+    expect(onBlast).not.toHaveBeenCalled();
+    expect(playAlertSound).not.toHaveBeenCalled();
+    expect(flashAlertTitle).not.toHaveBeenCalled();
+    expect(result.blast()).toBeNull();
+
+    const fresh = blast({ t: "2026-10-26T12:29:00+05:30", delta: -16, bias: "bear" });
+    vi.mocked(fetchNiftyBlasts).mockResolvedValue([fresh]);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(onBlast).toHaveBeenCalledTimes(1);
+    expect(onBlast).toHaveBeenCalledWith(fresh);
+    expect(onSeed).toHaveBeenCalledTimes(2);
+    expect(result.blast()?.bias).toBe("bear");
+  });
+
   test("suppresses opening-bell noise below the raised gate", async () => {
-    const result = await primeEmptyBlasts();
+    vi.useFakeTimers();
+    const onBlast = vi.fn();
+    const result = await primeEmptyBlastsWith(onBlast);
 
     vi.mocked(fetchNiftyBlasts).mockResolvedValue([
       blast({
@@ -75,10 +112,14 @@ describe("useNiftyBlasts", () => {
     expect(result.blast()).toBeNull();
     expect(playAlertSound).not.toHaveBeenCalled();
     expect(flashAlertTitle).not.toHaveBeenCalled();
+    // Gated noise never reaches the drawer trail.
+    expect(onBlast).not.toHaveBeenCalled();
   });
 
   test("allows a large opening blast, then holds the one-per-minute cue", async () => {
-    const result = await primeEmptyBlasts();
+    vi.useFakeTimers();
+    const onBlast = vi.fn();
+    const result = await primeEmptyBlastsWith(onBlast);
 
     vi.mocked(fetchNiftyBlasts).mockResolvedValue([
       blast({
@@ -90,6 +131,7 @@ describe("useNiftyBlasts", () => {
           await vi.advanceTimersByTimeAsync(3000);
     expect(result.blast()?.delta).toBe(60);
     expect(playAlertSound).toHaveBeenCalledTimes(1);
+    expect(onBlast).toHaveBeenCalledTimes(1);
 
     vi.mocked(fetchNiftyBlasts).mockResolvedValue([
       blast({
@@ -101,6 +143,8 @@ describe("useNiftyBlasts", () => {
           await vi.advanceTimersByTimeAsync(3000);
     expect(result.blast()?.delta).toBe(60);
     expect(playAlertSound).toHaveBeenCalledTimes(1);
+    // Cooldown-suppressed blasts never reach the trail either.
+    expect(onBlast).toHaveBeenCalledTimes(1);
   });
 
   test("a volume blast uses the softer alert blip", async () => {

@@ -56,33 +56,53 @@ export function SetupRadarStrip(props: { read: SetupRead; preMove?: PreMoveScore
           </span>
         );
       }}</For>
-      <Show when={props.preMove && props.preMove.state !== "quiet"}>
-        <span
-          data-testid="nifty-premove"
-          data-state={props.preMove!.state}
-          title={props.preMove!.components
-            .map((c) => `${c.points > 0 ? "+" : ""}${c.points} ${c.label} — ${c.detail}`)
-            .join("\n")}
-          data-report-spacing="8"
-          class="font-black shrink-0 tracking-[0.04em] text-ui-body inline-block rounded-[3px]"
-          style={{
-            padding: `${REPORT_PAD.xs}px ${REPORT_PAD.md}px`,
-            border: `1px solid ${props.preMove!.state === "armed" ? palette.POSITIVE : palette.WARNING}`,
-            "background-color": props.preMove!.state === "armed" ? "rgba(63,185,80,0.10)" : "transparent",
-            color: props.preMove!.state === "armed" ? palette.POSITIVE : palette.WARNING,
-            "margin-left": `${REPORT_PAD.md}px`,
-          }}
-        >
-          <span data-report-text="label" class="text-ui-micro">PRE</span>{" "}
-          <span data-report-text="value" class="text-ui-body">{props.preMove!.score}/{props.preMove!.max} {props.preMove!.state === "armed" ? "ARMED" : "WATCH"}</span>
-        </span>
+      <Show when={props.preMove}>
+        {(preMove) => (
+          <span
+            data-testid="nifty-premove"
+            data-state={preMove().state}
+            title={
+              preMove().components.length
+                ? preMove()
+                    .components.map((c) => `${c.points > 0 ? "+" : ""}${c.points} ${c.label} — ${c.detail}`)
+                    .join("\n")
+                : "No qualifying components"
+            }
+            data-report-spacing="8"
+            class="font-black shrink-0 tracking-[0.04em] text-ui-body inline-block rounded-[3px]"
+            style={{
+              padding: `${REPORT_PAD.xs}px ${REPORT_PAD.md}px`,
+              border: `1px solid ${
+                preMove().state === "armed"
+                  ? palette.POSITIVE
+                  : preMove().state === "watch"
+                    ? palette.WARNING
+                    : palette.TEXT_MUTED
+              }`,
+              "background-color": preMove().state === "armed" ? "rgba(63,185,80,0.10)" : "transparent",
+              color:
+                preMove().state === "armed"
+                  ? palette.POSITIVE
+                  : preMove().state === "watch"
+                    ? palette.WARNING
+                    : palette.TEXT_MUTED,
+              "margin-left": `${REPORT_PAD.md}px`,
+            }}
+          >
+            <span data-report-text="label" class="text-ui-micro">PRE</span>{" "}
+            <span data-report-text="value" class="text-ui-body">
+              {preMove().score}/{preMove().max}{" "}
+              {preMove().state === "armed" ? "ARMED" : preMove().state === "watch" ? "WATCH" : "QUIET"}
+            </span>
+          </span>
+        )}
       </Show>
       <span
         data-testid="nifty-setup-score"
         data-report-text="value"
         class="font-black shrink-0 text-ui-body"
         style={{
-          "margin-left": props.preMove && props.preMove.state !== "quiet" ? `${REPORT_PAD.md}px` : "auto",
+          "margin-left": props.preMove ? `${REPORT_PAD.md}px` : "auto",
           color: STATE_COLOR[props.read.state],
         }}
       >
