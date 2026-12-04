@@ -169,6 +169,9 @@ class MarketFiltersV1(BaseModel):
     sort: MarketSortKey = "mcap_desc"
     view: MarketView = "table"
     colorBy: MarketColorBy = "change_pct"
+    # The Vis panel persists its sizing metric separately from colour. The
+    # frontend writes both fields; `colorBy` stays for older builds.
+    sizeBy: MarketColorBy = "change_pct"
 
     @field_validator("sectors", "capTiers")
     @classmethod
