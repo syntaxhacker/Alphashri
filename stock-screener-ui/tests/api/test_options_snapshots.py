@@ -233,7 +233,11 @@ def test_query_by_underlying_and_ts_uses_the_index(db):
         "WHERE underlying = 'NIFTY' AND ts = '" + ts_literal + "'"
     ).fetchall()
     detail = " | ".join(row[3] for row in plan)
-    assert "ix_ocs_underlying_ts" in detail, detail
+    # The unique (underlying, expiry, strike, side, ts) constraint is also a
+    # valid covering index for this lookup; SQLite may prefer it over the
+    # narrower named index. What matters is an index seek, never a scan.
+    assert "USING" in detail and "SCAN" not in detail, detail
+    assert "underlying=?" in detail, detail
 
 
 def test_all_declared_indexes_exist(db):

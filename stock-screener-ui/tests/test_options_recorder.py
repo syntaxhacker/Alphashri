@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import multiprocessing
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -960,6 +961,15 @@ class TestEodAnalytics:
 
         monkeypatch.setattr(api_options, "fetch_upstox", fake_fetch_upstox)
         monkeypatch.setattr(nv, "get_vix_block", fake_vix)
+        keys = {"SENSEX": "BSE_INDEX|SENSEX", "RELIANCE": "NSE_EQ|INE002A01018"}
+        monkeypatch.setattr(
+            orpt, "_resolve_daily_key",
+            lambda symbol: keys.get(str(symbol).strip().upper()),
+        )
+        orpt._FO_LOTS.update(
+            ts=time.monotonic(), by_key={},
+            by_symbol={"RELIANCE": 500, "SENSEX": 20},
+        )
         monkeypatch.setattr(
             orpt, "read_tape",
             lambda symbol, date: [

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import datetime
 
 import pandas as pd
@@ -41,6 +42,9 @@ def _live(symbol: str, expiry: str | None = EXPIRY, candles: bool = False) -> di
 def _clean_state(monkeypatch, tmp_path):
     """Fresh cache + no rate limiter + offline VIX/tape unless a test overrides."""
     options_report.clear_cache()
+    # Instrument resolution normally reads a generated 46 MB file that CI does
+    # not carry; start every test from an empty lot map and seed it explicitly.
+    options_report._FO_LOTS.update(ts=0.0, by_key={}, by_symbol={})
     monkeypatch.setattr(options_report, "_rate_limiter", lambda: None)
     # No test may read the real tape directory (another process may be
     # recording into it mid-run).
@@ -151,6 +155,16 @@ def mocked_upstream(monkeypatch):
     monkeypatch.setattr(options_report, "get_option_chain", fake_chain)
     monkeypatch.setattr(options_report, "fetch_candles_for_timeframe", fake_candles)
     monkeypatch.setattr(api_options, "fetch_upstox", fake_daily)
+    # CI has no generated instrument file / Upstox client, so pin the two
+    # fixture underlyings. Tests that exercise the resolver override this.
+    keys = {"SENSEX": "BSE_INDEX|SENSEX", "RELIANCE": "NSE_EQ|INE002A01018"}
+    monkeypatch.setattr(
+        options_report, "_resolve_daily_key",
+        lambda symbol: keys.get(str(symbol).strip().upper()),
+    )
+    options_report._FO_LOTS.update(
+        ts=time.monotonic(), by_key={}, by_symbol={"RELIANCE": 500, "SENSEX": 20},
+    )
     return calls
 
 

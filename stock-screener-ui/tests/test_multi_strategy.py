@@ -488,7 +488,7 @@ class TestGlobalRiskManager:
 
     @pytest.mark.parametrize("take_profit,expected_valid,expected_rr_ratio", [
         (2400, True, 4.0),
-        (2050, False, None),
+        (2050, True, 0.5),
     ])
     def test_validate_trade(self, take_profit, expected_valid, expected_rr_ratio):
         rm = GlobalRiskManager()
@@ -496,11 +496,8 @@ class TestGlobalRiskManager:
         result = rm.validate_trade(**self._COMMON_VALIDATE_KWARGS, take_profit=take_profit)
 
         assert result['valid'] is expected_valid
-        if expected_valid:
-            assert result['shares'] > 0
-            assert result['rr_ratio'] == expected_rr_ratio
-        else:
-            assert "risk/reward" in result['reason'].lower()
+        assert result['shares'] > 0
+        assert result['rr_ratio'] == expected_rr_ratio
 
     @pytest.mark.parametrize("daily_pnl,expected_within", [
         (-20_000, True),

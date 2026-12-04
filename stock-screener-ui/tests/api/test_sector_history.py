@@ -843,6 +843,7 @@ class TestSectorHistoryEndpoint:
         mock_fetch.assert_called_once()
         mock_write_cache.assert_called_once()
 
+    @patch("api.sector_history._read_stale_cache", return_value=None)
     @patch("api.sector_history._write_cache")
     @patch("api.sector_history._read_cache", return_value=None)
     @patch("api.sector_history._fetch_history_data")
@@ -851,6 +852,7 @@ class TestSectorHistoryEndpoint:
         mock_fetch,
         mock_read_cache,
         mock_write_cache,
+        mock_read_stale,
         client,
         synthetic_closes,
     ):
