@@ -551,6 +551,7 @@ async def lifespan(app: FastAPI):
     _tick_tape_task = None
     _event_radar_task = None
     _orderflow_auto_task = None
+    _fyers_refresh_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -589,6 +590,13 @@ async def lifespan(app: FastAPI):
             else:
                 print("⚠️ Redis unavailable — caching disabled")
         _load_instruments()
+        try:
+            from api.fyers_refresh import ensure_fyers_access_token
+
+            ensure_fyers_access_token()
+            print("✅ Fyers access token ensured")
+        except Exception as e:
+            print(f"⚠️ Fyers token ensure failed: {e}")
         import traceback
         try:
             # Auto-create price_surge_events table (may not exist yet on fresh databases)
@@ -722,6 +730,16 @@ async def lifespan(app: FastAPI):
                 started="⏰ Order flow auto-start task started",
                 failed="⚠️ Order flow auto-start task failed: {e}",
             )
+
+            # --- Fyers access-token refresh (every 5 min) ---
+            try:
+                from api.fyers_refresh import fyers_refresh_task
+
+                _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
+                print("🔄 Fyers refresh task started")
+            except Exception as e:
+                print(f"⚠️ Fyers refresh task failed: {e}")
+                _fyers_refresh_task = None
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -769,6 +787,12 @@ async def lifespan(app: FastAPI):
         try:
             await _orderflow_auto_task
         except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
+            pass
+    if _fyers_refresh_task:
+        _fyers_refresh_task.cancel()
+        try:
+            await _fyers_refresh_task
+        except asyncio.CancelledError:  # pragma: no cover
             pass
     if _touch_task:
         _touch_task.cancel()

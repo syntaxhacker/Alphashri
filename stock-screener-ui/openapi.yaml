@@ -6153,6 +6153,21 @@ paths:
       summary: Fyers Disconnect
       tags:
       - brokers
+  /api/brokers/fyers/refresh:
+    post:
+      description: Refresh the stored Fyers access token using the stored refresh token.
+      operationId: fyers_refresh_api_brokers_fyers_refresh_post
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Fyers Refresh
+      tags:
+      - brokers
   /api/brokers/status:
     get:
       description: Broker connection status. ``?broker=upstox`` (default) or ``fyers``.
