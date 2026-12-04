@@ -30,6 +30,12 @@ import { createSignal } from "solid-js";
 import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
 import { SymbolDockContext } from "@/components/common/symbolDockContext";
 import { PatternFullscreenView } from "./PatternFullscreenView";
+
+vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
+  fetchWeek52Range: vi.fn(async () => null),
+}));
+import { fetchLevelBook } from "@/api/levels";
 import {
   __resetChartIndicatorPrefsForTests,
   setChartIndicator,
@@ -106,6 +112,11 @@ const INDICATORS: ChartIndicators = {
   crosses: [],
 };
 
+const WEEK52_CANDLES = [
+  { t: "2026-09-25", o: 100, h: 105, l: 99, c: 102, v: 1000 },
+  { t: "2026-09-26", o: 102, h: 106, l: 101, c: 104, v: 1200 },
+];
+
 const ZONES: SRZone[] = [
   {
     kind: "sr",
@@ -138,6 +149,74 @@ describe("PatternFullscreenView", () => {
     expect(screen.queryByText("Stop")).toBeNull();
     expect(screen.queryByText("R:R")).toBeNull();
     
+  });
+
+  test("loads the LevelBook when the parent does not pass one", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValueOnce({
+      schema_version: 1,
+      symbol: "IRCON",
+      timeframe: "1D",
+      as_of: "2026-09-26",
+      spot: 104,
+      sources: ["week52", "session"],
+      levels: [
+        {
+          id: "w52h",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "resistance",
+          source: "week52",
+          geometry: "horizontal",
+          price: 120,
+          evidence: { role: "52w_high" },
+        },
+        {
+          id: "w52l",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "support",
+          source: "week52",
+          geometry: "horizontal",
+          price: 80,
+          evidence: { role: "52w_low" },
+        },
+        {
+          id: "pdh",
+          symbol: "IRCON",
+          timeframe: "1D",
+          as_of: "2026-09-26",
+          kind: "resistance",
+          source: "session",
+          geometry: "horizontal",
+          price: 118,
+          evidence: { role: "PDH" },
+        },
+      ],
+    });
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={WEEK52_CANDLES}
+      />
+    ));
+    expect(
+      await screen.findByTestId("patterns-chart-legend-item-52W High"),
+    ).toHaveTextContent(/52W High\s*₹120\.00/);
+    expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
+      /52W Low\s*₹80\.00/,
+    );
+    // PDH/PDL are filtered from the legend (they still exist as price lines on the chart)
+    expect(screen.queryByTestId("patterns-chart-legend-item-PDH")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-chart-legend-item-PDL")).not.toBeInTheDocument();
+    expect(fetchLevelBook).toHaveBeenCalledWith(
+      "IRCON",
+      "1D",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   test("livePrice/liveChange render the LTP line in both the modal and the dock", () => {
@@ -592,20 +671,22 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
       />
     ));
 
-    // VWAP is disabled on 1D; the other six rows are drawable.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (6 active)",
+      "Indicators (8 active)",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
-    expect(chipRow).toHaveAttribute("data-active-count", "6");
-    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(5);
+    expect(chipRow).toHaveAttribute("data-active-count", "8");
+    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(7);
     expect(chipRow).toHaveTextContent("SMA20");
     expect(chipRow).toHaveTextContent("SMA50");
     expect(chipRow).toHaveTextContent("SMA200");
     expect(chipRow).toHaveTextContent("BB");
     expect(chipRow).toHaveTextContent("S/R");
+    expect(chipRow).toHaveTextContent("PDH");
+    expect(chipRow).toHaveTextContent("PDL");
     expect(chipRow).not.toHaveTextContent("Crosses");
     expect(chipRow.querySelector('[data-indicator="crosses"]')).toBeNull();
 
@@ -623,14 +704,14 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         srZones={zones}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("chart-active-indicators")).toHaveAttribute(
       "data-active-count",
-      "6",
+      "8",
     );
     expect(
       screen.getByTestId("chart-active-indicators").querySelectorAll("[data-indicator]"),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
   });
 });
 

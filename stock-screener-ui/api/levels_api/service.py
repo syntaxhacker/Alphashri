@@ -3,8 +3,8 @@
 Read-only and additive by contract: this module only wraps the existing
 ``market_levels.build_level_book`` service. It never re-implements S/R or
 trendline math, never rewrites the 52W screener columns or the original chart
-S/R (``chart_patterns.levels``), and only reads ``stock_52w_range`` as the
-source for the optional ``week52`` lane.
+S/R (``chart_patterns.levels``), and only reads the 52W columns on
+``stock_level_book`` for the optional ``week52`` lane.
 
 Candles come through ``chart_patterns.candles.fetch_for_timeframe`` so the
 endpoint shares the same cache/session semantics as the chart instead of
@@ -13,7 +13,8 @@ recomputing anything.
 
 from __future__ import annotations
 
-import json
+import math
+from datetime import datetime
 from typing import Any, Optional
 
 from sqlalchemy import and_, func
@@ -42,6 +43,26 @@ def _as_float(value: Any) -> Optional[float]:
     return number if number > 0 else None
 
 
+def _as_non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return int(number)
+
+
+def _as_date(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()[:10]
+    try:
+        datetime.strptime(candidate, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return candidate
+
+
 def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
     try:
         row = frame.iloc[-1]
@@ -59,13 +80,19 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
     """Read the existing 52W snapshot; no recomputation and no network."""
     try:
         from db.database import SessionLocal
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             row = (
-                db.query(Stock52WeekRange)
-                .filter(Stock52WeekRange.symbol == symbol.upper())
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.symbol == symbol.upper(),
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
                 .first()
             )
             if row is None:
@@ -73,13 +100,109 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
             return {
                 "high": row.high_52w,
                 "low": row.low_52w,
-                "close": row.close,
-                "days_ago": row.days_ago,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+                "high_touches": _as_non_negative_int(row.high_touches_52w),
+                "low_touches": _as_non_negative_int(row.low_touches_52w),
+                "high_last_touch": _as_date(row.high_last_touch_52w),
+                "low_last_touch": _as_date(row.low_last_touch_52w),
             }
         finally:
             db.close()
     except Exception:
         return None
+
+
+def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
+    """Read the synced 52W high/low for the chart overlay.
+
+    A tiny read of the LevelBook 52W columns; no candles and no detector run. The
+    chart can draw the reference lines even while the LevelBook snapshot is
+    empty.
+    """
+    return _load_week52(symbol)
+
+
+def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
+    """Project populated LevelBook rows into the bulk response shape.
+
+    The Redis bulk key keeps only the range values, while ``as_of`` and
+    ``source_hash`` live on the LevelBook rows, so the metadata is read from
+    the same rows as the ranges instead of a cache shortcut.
+    """
+    from trading.week52.ranges import sanitize_entry
+
+    entries: dict[str, dict[str, Any]] = {}
+    latest_as_of: Optional[str] = None
+    for row in rows:
+        entry = sanitize_entry(
+            {
+                "high": row.high_52w,
+                "low": row.low_52w,
+                "close": row.close_52w,
+                "days_ago": row.days_ago_52w,
+                "updated_at": row.computed_at or row.updated_at,
+            }
+        )
+        if entry is None:
+            continue
+        entry = {
+            "high": entry["high"],
+            "low": entry["low"],
+            "close": entry["close"],
+            # The documented bulk row always carries these keys, even when the
+            # stored row has no touch history or timestamp yet.
+            "days_ago": entry.get("days_ago"),
+            "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
+            "high_touches": _as_non_negative_int(row.high_touches_52w),
+            "low_touches": _as_non_negative_int(row.low_touches_52w),
+            "high_last_touch": _as_date(row.high_last_touch_52w),
+            "low_last_touch": _as_date(row.low_last_touch_52w),
+            "updated_at": entry.get("updated_at"),
+        }
+        symbol = str(row.symbol or "").strip().upper()
+        if not symbol:
+            continue
+        entries[symbol] = entry
+        row_as_of = str(row.as_of or "")[:10]
+        if row_as_of and (latest_as_of is None or row_as_of > latest_as_of):
+            latest_as_of = row_as_of
+
+    source_hash: Optional[str] = None
+    for row in rows:
+        if not row.source_hash:
+            continue
+        if latest_as_of is None or str(row.as_of or "")[:10] == latest_as_of:
+            source_hash = row.source_hash
+            break
+
+    return {"as_of": latest_as_of, "source_hash": source_hash, "rows": entries}
+
+
+def load_week52_bulk() -> dict[str, Any]:
+    """Read every populated 52W LevelBook 1D row plus its snapshot metadata."""
+    try:
+        from db.database import SessionLocal
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(StockLevelBook)
+                .filter(
+                    StockLevelBook.timeframe == "1D",
+                    StockLevelBook.high_52w.isnot(None),
+                    StockLevelBook.low_52w.isnot(None),
+                    StockLevelBook.close_52w.isnot(None),
+                )
+                .all()
+            )
+            return _week52_bulk_from_rows(rows)
+        finally:
+            db.close()
+    except Exception:
+        return {"as_of": None, "source_hash": None, "rows": {}}
 
 
 def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
@@ -213,48 +336,15 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
 
 
 def load_snapshot(symbol: str, timeframe: str) -> Optional[dict[str, Any]]:
-    """Read the precomputed daily book; no candles and no detector work.
+    """Read the precomputed daily book through the market-data gateway.
 
-    The stored payload is already projected (``level_key`` + ``touch`` are in
-    every level), so this is a single row read plus two JSON decodes.
+    Kept as a thin alias so existing API tests/imports stay stable; the
+    implementation (and the DB model dependency) lives in
+    :mod:`market_feed.snapshots`.
     """
-    try:
-        from db.database import SessionLocal
-        from db.models.level_book import StockLevelBook
+    from market_feed import load_level_snapshot
 
-        session = SessionLocal()
-        try:
-            row = (
-                session.query(StockLevelBook)
-                .filter(
-                    StockLevelBook.symbol == symbol.upper(),
-                    StockLevelBook.timeframe == timeframe,
-                )
-                .first()
-            )
-            if row is None:
-                return None
-            payload = {
-                "schema_version": row.schema_version,
-                "symbol": row.symbol,
-                "timeframe": row.timeframe,
-                "as_of": row.as_of,
-                "spot": row.spot,
-                "candle_count": row.candle_count,
-                "sources": json.loads(row.sources_json or "[]"),
-                "levels": json.loads(row.levels_json or "[]"),
-            }
-            payload["snapshot"] = {
-                "as_of": row.as_of,
-                "computed_at": row.computed_at.isoformat() if row.computed_at else None,
-                "source": "precomputed",
-                "source_hash": row.source_hash,
-            }
-            return payload
-        finally:
-            session.close()
-    except Exception:
-        return None
+    return load_level_snapshot(symbol, timeframe)
 
 
 def build_levels_payload(
@@ -264,6 +354,7 @@ def build_levels_payload(
     lookback_bars: Optional[int] = None,
     api_client=None,
     source: str = "auto",
+    include_patterns: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Build and project a LevelBook for ``symbol``, or ``None`` on no data.
 
@@ -272,14 +363,17 @@ def build_levels_payload(
     Returns a JSON-safe dict; ``None`` means candles could not be fetched or
     the frame lacked OHLC columns.
     """
-    patterns = load_pattern_matrix(symbol)
     if source != "live":
         snapshot = load_snapshot(symbol, timeframe)
         if snapshot is not None:
-            snapshot["patterns"] = patterns
+            snapshot["patterns"] = (
+                load_pattern_matrix(symbol) if include_patterns else {}
+            )
             return snapshot
         if source == "snapshot":
             return None
+
+    patterns = load_pattern_matrix(symbol) if include_patterns else {}
 
     from chart_patterns.candles import fetch_for_timeframe
 

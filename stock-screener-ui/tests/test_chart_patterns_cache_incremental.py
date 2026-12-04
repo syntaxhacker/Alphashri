@@ -107,6 +107,9 @@ def test_partial_bar_is_cached_for_30s(monkeypatch):
     calls: list[str] = []
     synth = _bar("2026-11-07", 110.0)
 
+    # The synthetic-bar path only runs when a client resolves; CI has no
+    # Upstox credentials, so provide the sentinel client explicitly.
+    monkeypatch.setattr(md, "get_api_client", lambda: object())
     monkeypatch.setattr(md, "_synthetic_today_bar", lambda api, symbol: calls.append(symbol) or synth)
 
     base = _frame("2026-11-06")

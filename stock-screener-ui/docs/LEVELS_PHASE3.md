@@ -163,8 +163,9 @@ CI_MODE=1 .venv/bin/python -m pytest tests/test_levels_api.py -q
 
 ## Daily all-NSE snapshot extension
 
-The EOD 52W workflow now emits one LevelBook per NSE symbol from the same
-daily bars and publishes `levels-YYYY-MM-DD.jsonl.gz` alongside the 52W asset.
+The EOD LevelBook workflow now emits one LevelBook per NSE symbol from the same
+daily bars and publishes only `levels-YYYY-MM-DD.jsonl.gz`; the 52W ranges are
+an internal intermediate baked into each LevelBook, not a separate asset.
 The local watcher imports it into `stock_level_book`; `GET /api/levels/{symbol}`
 serves that snapshot by default (`source=auto`). The additive live path is
 unchanged. Details, detector lanes, touch metadata and asset operations are in

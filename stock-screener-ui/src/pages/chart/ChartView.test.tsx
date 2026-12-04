@@ -11,12 +11,18 @@ import type {
   SRZone,
   TFSpec,
 } from "@/types/chartPatterns";
-import ChartView from "./ChartView";
+import ChartView, { levelBookFreshness } from "./ChartView";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
+import { fetchLevelBook } from "@/api/levels";
 
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
   fetchTimeframes: vi.fn(),
+}));
+
+vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
+  fetchWeek52Range: vi.fn(async () => null),
 }));
 
 vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
@@ -252,6 +258,22 @@ describe("ChartView (pattern workspace)", () => {
       "https://www.tradingview.com/chart/?symbol=NSE%3ATEST",
     );
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+  });
+
+  it("shows the LevelBook freshness chip for a live NSE chart", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "TEST",
+      timeframe: "1D",
+      as_of: "2026-12-02",
+      spot: 112.6,
+      sources: ["session"],
+      levels: [],
+    });
+    renderPage();
+    const chip = await screen.findByTestId("chart-levels-freshness");
+    expect(chip).toHaveTextContent("Levels · 02 Dec");
+    expect(chip.getAttribute("title")).toContain("2026-12-02");
   });
 
   it("opens the fullscreen chart from the header and closes it without refetching", async () => {
@@ -1218,5 +1240,25 @@ describe("ChartView fullscreen shortcut", () => {
     const { unmount } = await renderLoadedPage();
     unmount();
     expect(() => fireEvent.keyDown(document, { key: "f" })).not.toThrow();
+  });
+});
+
+describe("levelBookFreshness", () => {
+  it("labels a session key without timezone math", () => {
+    expect(levelBookFreshness("2026-12-02", "2026-12-03")).toEqual({
+      key: "2026-12-02",
+      label: "02 Dec",
+      today: "2026-12-03",
+      stale: true,
+    });
+  });
+
+  it("is fresh on the current IST session", () => {
+    expect(levelBookFreshness("2026-12-03T00:00:00+05:30", "2026-12-03")?.stale).toBe(false);
+  });
+
+  it("rejects a missing or malformed as_of", () => {
+    expect(levelBookFreshness(null, "2026-12-03")).toBeNull();
+    expect(levelBookFreshness("not-a-date", "2026-12-03")).toBeNull();
   });
 });

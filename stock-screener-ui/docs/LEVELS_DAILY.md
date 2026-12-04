@@ -7,10 +7,13 @@ no second Upstox pass and no duplicate S/R, pivot, 52W or VWAP math.
 ## Pipeline
 
 ```text
-refresh-52w.yml (weekdays 19:00 / 21:00 IST)
+refresh-levels.yml (weekdays 19:00 / 21:00 IST)
   fetch 400 daily bars per NSE EQ symbol
-  ├─ 52w/YYYY-MM-DD.json.gz
-  └─ levels/YYYY-MM-DD.jsonl.gz   (one LevelBook per symbol)
+  ├─ build/52w.json (internal 52W intermediate)
+  └─ build/levels.jsonl
+                    │ package
+                    ▼
+  levels-YYYY-MM-DD.jsonl.gz   (one LevelBook per symbol)
         + manifests/levels-YYYY-MM-DD.json
                     │
         release-sync watcher (or scripts/import_levels_asset.py --latest)
@@ -22,8 +25,10 @@ refresh-52w.yml (weekdays 19:00 / 21:00 IST)
 
 The asset manifest carries `kind: "levels"`, `as_of`, `symbols`, `sha256` and
 `schema_version`. The workflow validates every line, refuses an empty/partial
-book, and uploads the asset alongside the 52W pair. The import verifies the
-manifest hash before writing.
+book, and uploads only the LevelBook payload + manifest. The 52W ranges are
+computed and validated as an internal intermediate (`build/52w.json`) and baked
+into each LevelBook; the workflow no longer publishes a separate 52W asset. The
+import verifies the manifest hash before writing.
 
 ## Detector lanes
 
@@ -96,8 +101,8 @@ stored rows.
 
 ## Operations
 
-- Run the 52W workflow manually with `limit: 20` for a smoke test; it publishes
-  nothing for a partial run.
+- Run the LevelBook workflow manually with `limit: 20` for a smoke test; it
+  publishes nothing for a partial run.
 - Import a local asset:
   `.venv/bin/python scripts/import_levels_asset.py --path levels-YYYY-MM-DD.jsonl.gz --manifest levels-YYYY-MM-DD.json`
 - The watcher checks the newest published Levels asset on its normal 15-minute
@@ -121,8 +126,8 @@ stored rows.
   ~1.3–2.5ms; matrix payload max ~1KB.
 - The compute-only batch no longer imports `api` (projection lives in
   `market_levels.projection`); a preflight catches a broken detector stack
-  before the full fetch. The 21:00 catch-up exits immediately when both of
-  today's assets are already published.
+  before the full fetch. The 21:00 catch-up exits immediately when today's
+  LevelBook asset is already published.
 
 ## Known boundaries
 

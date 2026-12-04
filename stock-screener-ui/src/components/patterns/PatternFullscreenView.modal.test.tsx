@@ -6,6 +6,11 @@ import type { PatternHitDTO, TFSpec } from "@/types/chartPatterns";
 import { __resetChartIndicatorPrefsForTests } from "@/state/chartIndicators";
 import { PatternFullscreenView } from "./PatternFullscreenView";
 
+vi.mock("@/api/levels", () => ({
+  fetchLevelBook: vi.fn(async () => null),
+  fetchWeek52Range: vi.fn(async () => null),
+}));
+
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
 }));

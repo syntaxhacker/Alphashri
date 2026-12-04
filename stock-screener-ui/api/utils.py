@@ -29,7 +29,6 @@ import uuid
 
 import numpy as np
 
-from api.upstox_token import get_upstox_token
 from common.numbers import finite_or_none, optional_float, to_float as _to_float
 
 
@@ -40,15 +39,17 @@ _SELL_SIDES = ("SELL", "SHORT")
 def _get_market_price(symbol: str) -> float | None:
     """Fetch current market price for a symbol.
 
-    Uses Upstox intraday V3 API, falling back to None on failure.
-    This is used to validate/override stale exit prices from the frontend.
+    Reads through the market-data gateway (intraday tape), returning ``None``
+    on any failure so callers can keep their last known exit price.
     """
     try:
+        from datetime import datetime
+
         import config as _cfg
-        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-        _api = UpstoxAPI(api_key=_cfg.UPSTOX_API_KEY, api_secret=_cfg.UPSTOX_API_SECRET, quiet=True)
-        _api.auth_handler.access_token = get_upstox_token()
-        _df = _api.fetch_intraday_data_v3(symbol, "1")
+        from market_feed import frame as feed_frame
+
+        today = datetime.now(_cfg.IST).strftime("%Y-%m-%d")
+        _df = feed_frame(symbol, "1m", from_date=today, to_date=today)
         if _df is not None and not _df.empty:
             return float(_df.iloc[-1]["close"])
     except Exception:

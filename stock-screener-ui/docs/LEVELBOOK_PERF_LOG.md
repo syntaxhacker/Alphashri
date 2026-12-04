@@ -54,6 +54,33 @@ Run `46886939076`, `limit=5`, `dry_run=true`:
 The dry run caught a missing **FastAPI** dependency in `upstox_auth.py`; the
 workflow now installs `fastapi` with the rest of the runner deps.
 
+## `market_feed` adapter overhead
+
+The daily batch now reads through `market_feed` with `daily_only=True`. A
+synthetic 365-bar daily frame measured **0.08 ms/call** through the gateway
+(one provider request, no tape splice); the full 2,797-symbol universe adds
+roughly **0.22 s of aggregate CPU**, below run-to-run noise. The batch still
+makes exactly one historical daily request per symbol.
+
+## Live `market_feed` batch run (2026-12-02)
+
+- 500 symbols requested, **499 ok / 1 no-data skip / 0 failures**.
+- 499 LevelBooks written, **0 level-compute failures**.
+- 38.0s on this box (13.1/s). A raw-frame control on the same box took
+  26.6s; both paths make one historical request per symbol, and wall time is
+  API latency/rate-limit bound. Adapter overhead measured at 0.08ms/symbol.
+- Parity against the raw-frame control: **499/499 52W ranges identical,
+  499/499 LevelBooks identical**.
+- Evidence: `docs/evidence/market-feed-batch-parity-2026-12-02.json`.
+
+## Full synced-universe LevelBook run (2026-12-02)
+
+- **2,793 / 2,793** symbols, **0 failures**, **0 level-compute failures**.
+- **116.2s**, **24.2 symbols/s** with 24 workers / 0.03s delay.
+- All books share `as_of=2026-12-02`; display prices trimmed to paise.
+- Imported into `stock_level_book` and published as
+  `levels-2026-12-02.jsonl.gz` + manifest.
+
 ## Reproduce
 
 ```bash

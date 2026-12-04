@@ -4439,129 +4439,6 @@ info:
   version: 0.1.0
 openapi: 3.1.0
 paths:
-  /api/52w-range:
-    get:
-      description: 'Get 52-week high/low for one symbol from the bulk range cache.
-
-
-        The per-symbol ``52w_range:{symbol}`` keys are gone: the bulk key already
-
-        holds every row, so there is one cached payload to read regardless of how
-
-        many symbols are requested.'
-      operationId: get_52w_range_api_52w_range_get
-      parameters:
-      - in: query
-        name: symbol
-        required: true
-        schema:
-          title: Symbol
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: 52-week range for one symbol
-      tags:
-      - screener
-  /api/52w-range/bulk:
-    get:
-      description: 'Get 52W ranges for all symbols. Returns dict of {symbol: {high, low, close}}.'
-      operationId: get_52w_range_bulk_api_52w_range_bulk_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      summary: 52-week ranges for many symbols
-      tags:
-      - screener
-  /api/admin/52w-range-status:
-    get:
-      description: 52W Upstox batch job progress + DB coverage (admin only).
-      operationId: get_52w_range_status_api_admin_52w_range_status_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-      security:
-      - bearerAuth: []
-      summary: Get 52W Range Status
-      tags:
-      - admin
-  /api/admin/52w-range/cache:
-    delete:
-      description: Clear 52W Redis cache; optionally wipe DB for a full refresh.
-      operationId: delete_52w_range_cache_api_admin_52w_range_cache_delete
-      parameters:
-      - description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
-        in: query
-        name: clear_db
-        required: false
-        schema:
-          default: false
-          description: Also delete all stock_52w_range rows so the next batch processes full EQ universe
-          title: Clear Db
-          type: boolean
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      security:
-      - bearerAuth: []
-      summary: Delete 52W Range Cache
-      tags:
-      - admin
-  /api/admin/52w-range/run:
-    post:
-      description: Start Upstox 52W range batch in background (admin only).
-      operationId: run_52w_range_batch_api_admin_52w_range_run_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Run52wRangeRequest'
-              default:
-                full_refresh: false
-                limit: 0
-                redis: true
-                skip_existing: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      security:
-      - bearerAuth: []
-      summary: Run 52W Range Batch
-      tags:
-      - admin
   /api/admin/cache-keys:
     get:
       operationId: get_cache_keys_endpoint_api_admin_cache_keys_get
@@ -4630,6 +4507,83 @@ paths:
       security:
       - bearerAuth: []
       summary: Reset Cache Stats Endpoint
+      tags:
+      - admin
+  /api/admin/levels/cache:
+    delete:
+      description: Clear LevelBook 52W cache; optionally wipe DB for a full refresh.
+      operationId: delete_52w_range_cache_api_admin_levels_cache_delete
+      parameters:
+      - description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
+        in: query
+        name: clear_db
+        required: false
+        schema:
+          default: false
+          description: Also null the 52W columns on stock_level_book so the next batch processes the full EQ universe
+          title: Clear Db
+          type: boolean
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Delete 52W Range Cache
+      tags:
+      - admin
+  /api/admin/levels/run:
+    post:
+      description: Start the LevelBook refresh batch in background (admin only).
+      operationId: run_52w_range_batch_api_admin_levels_run_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Run52wRangeRequest'
+              default:
+                full_refresh: false
+                limit: 0
+                redis: true
+                skip_existing: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run 52W Range Batch
+      tags:
+      - admin
+  /api/admin/levels/status:
+    get:
+      description: LevelBook refresh progress + DB coverage (admin only).
+      operationId: get_52w_range_status_api_admin_levels_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      security:
+      - bearerAuth: []
+      summary: Get 52W Range Status
       tags:
       - admin
   /api/admin/llm-stats:
@@ -8256,6 +8210,19 @@ paths:
       summary: Debug Instruments
       tags:
       - symbols
+  /api/levels/bulk/week52:
+    get:
+      description: Bulk read of the populated 52W fields on the daily LevelBook rows. ``as_of`` and ``source_hash`` come from those same rows rather than a cache payload, so the response keeps the snapshot metadata.
+      operationId: week52_bulk_api_levels_bulk_week52_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      summary: Synced 52-week high/low for every symbol
+      tags:
+      - levels
   /api/levels/{symbol}:
     get:
       description: 'Additive read of the LevelBook for a symbol: fused S/R zones, pivots, 52W high/low, previous-session levels, VWAP and trendlines plus the current spot and the latest stored pattern hits for 15m, 1h, 4h, 1D, 1W and 1M. By default the daily precomputed book is served; ``source=live`` forces a candle fetch and detector run, and ``source=snapshot`` returns 404 when no stored book exists. The endpoint never mutates or replaces the 52W screener columns, the original chart S/R, or any other consumer output.'
@@ -8297,6 +8264,15 @@ paths:
           pattern: ^(auto|snapshot|live)$
           title: Source
           type: string
+      - description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+        in: query
+        name: include_patterns
+        required: false
+        schema:
+          default: true
+          description: Include the six-timeframe pattern matrix; chart overlays can disable it.
+          title: Include Patterns
+          type: boolean
       responses:
         '200':
           content:
@@ -8312,6 +8288,82 @@ paths:
       summary: Fused LevelBook levels for a symbol
       tags:
       - levels
+  /api/levels/{symbol}/week52:
+    get:
+      description: Small read of the synced LevelBook 52W fields for chart reference lines. Returns 404 when the symbol has no populated 52W row; it never fetches candles and never runs the LevelBook detectors.
+      operationId: week52_for_symbol_api_levels__symbol__week52_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Synced 52-week high/low for a symbol
+      tags:
+      - levels
+  /api/logos/symbol/{symbol}.svg:
+    get:
+      operationId: get_symbol_logo_api_logos_symbol__symbol__svg_get
+      parameters:
+      - in: path
+        name: symbol
+        required: true
+        schema:
+          title: Symbol
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Symbol Logo
+      tags:
+      - logos
+  /api/logos/{logoid}.svg:
+    get:
+      operationId: get_logo_api_logos__logoid__svg_get
+      parameters:
+      - in: path
+        name: logoid
+        required: true
+        schema:
+          title: Logoid
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Logo
+      tags:
+      - logos
   /api/market-ticker:
     get:
       description: 'Get all market ticker data.

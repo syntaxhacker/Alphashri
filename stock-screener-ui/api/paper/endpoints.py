@@ -957,23 +957,17 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
     if cached is not None:
         return cached
 
-    from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+    from market_feed import frame as feed_frame
 
     try:
-        upstox_api = UpstoxAPI(
-            api_key=config.UPSTOX_API_KEY or "",
-            api_secret=config.UPSTOX_API_SECRET or "",
-            quiet=True,
-        )
-        try:
-            upstox_api.auth_handler.access_token = get_upstox_token()
-        except Exception:
-            upstox_api.auth_handler.access_token = None
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
         from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
-        df = upstox_api.fetch_historical_data_v3(
-            symbol=symbol.upper(), unit='days', interval=1,
-            to_date=to_date, from_date=from_date,
+        df = feed_frame(
+            symbol,
+            "1D",
+            from_date=from_date,
+            to_date=to_date,
+            daily_only=True,
         )
         if df is not None and not df.empty:
             highs = df['high'].tolist()

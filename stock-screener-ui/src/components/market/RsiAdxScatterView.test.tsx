@@ -253,7 +253,7 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     const prefixed = { ...row("NSE:RELIANCE", 60, 25, 2.5), name: "Reliance Industries" };
     const onSymbolClick = await renderScatter([prefixed]);
     const point = data()[0]!;
-    expect(point.symbol).toBe("NSE:RELIANCE");
+    expect(point.sym).toBe("NSE:RELIANCE");
     expect(point.name).toBe("NSE:RELIANCE");
 
     const rank = screen.getByTestId("rsi-adx-rank-0");

@@ -11,6 +11,7 @@ import {
 import { contrastRatio, parseColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, logoUrl } from "@/config/logos";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
@@ -94,7 +95,9 @@ export function selectRsiAdxRows(rows: MarketRow[], limit = MAX_RSI_ADX_POINTS) 
 
 interface RsiAdxPoint {
   name: string;
+  sym: string;
   symbol: string;
+  logoid?: string | null;
   company: string;
   value: [number, number];
   rsi: number;
@@ -132,19 +135,27 @@ export const RSI_ADX_NARROW_RAIL_PX = 101;
 export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
   const maxCap = Math.max(0, ...plotted.map(capOf));
   const extent = Math.max(0.5, ...plotted.map((row) => Math.abs(finite(row.change))));
-  const data: RsiAdxPoint[] = plotted.map((row) => {
+  const data: RsiAdxPoint[] = plotted.map((row, index) => {
     const change = finite(row.change);
     const cap = capOf(row) > 0 ? row.marketCapCr : null;
+    const isImagePoint = index < 40 && hasLogo(row.logoid);
+    const logoHref = isImagePoint
+      ? (typeof window !== "undefined"
+          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
+          : logoUrl(row.logoid as string))
+      : "";
     return {
       name: row.symbol,
-      symbol: row.symbol,
+      sym: row.symbol,
+      symbol: isImagePoint ? "image://" + logoHref : "circle",
+      logoid: row.logoid ?? null,
       company: row.name || displaySymbol(row.symbol),
       value: [clamp(row.rsi!, 0, 100), clamp(row.adx!, 0, 100)],
       rsi: clamp(row.rsi!, 0, 100),
       adx: clamp(row.adx!, 0, 100),
       change,
       cap,
-      symbolSize: rsiAdxSize(cap, maxCap),
+      symbolSize: isImagePoint ? 18 : rsiAdxSize(cap, maxCap),
       itemStyle: { color: rsiAdxColor(change, extent) },
     };
   });
@@ -172,8 +183,11 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       formatter: (params: { data?: RsiAdxPoint }) => {
         const point = params?.data;
         if (!point) return "";
+        const logoImg = hasLogo(point.logoid)
+          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px" />`
+          : "";
         return (
-          `<b>${escapeHtml(displaySymbol(point.symbol))}</b> · ${escapeHtml(point.company)}` +
+          `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
           `<br/>RSI ${point.rsi.toFixed(1)} · ADX ${point.adx.toFixed(1)}` +
           `<br/>Change ${formatSignedPct(point.change)} · cap ${point.cap === null ? "n/a" : `${point.cap.toLocaleString()} Cr`}`
         );
@@ -262,8 +276,10 @@ function RsiAdxCanvas(props: {
   let observer: ResizeObserver | null = null;
 
   const handleClick = (params: ClickParams) => {
-    const symbol = params?.data?.symbol;
-    if (typeof symbol === "string") props.onSymbolClick?.(symbol);
+    const symbol = params?.data?.sym ?? params?.data?.name ?? params?.data?.symbol;
+    if (typeof symbol === "string" && !symbol.startsWith("image://") && symbol !== "circle") {
+      props.onSymbolClick?.(symbol);
+    }
   };
 
   onMount(() => {

@@ -7,6 +7,8 @@ import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell } from "@/components/common";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
+import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
@@ -147,6 +149,7 @@ function SymbolCell(props: {
   return (
     <Box className="min-w-0">
       <Box className="flex min-w-0 items-center gap-[2px]">
+        <SymbolAvatar symbol={row().symbol} logo={symbolLogoUrl(row().symbol)} size={14} />
         <SymbolLink
           symbol={row().symbol}
           testId={`patterns-matrix-tv-${row().symbol}`}
@@ -328,7 +331,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        size: 140,
+        size: 160,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell

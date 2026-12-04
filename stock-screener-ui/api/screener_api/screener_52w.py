@@ -144,11 +144,11 @@ def _create_upstox_api(provider: str):
 
         api_key = getattr(config, 'UPSTOX_API_KEY', None)
         api_secret = getattr(config, 'UPSTOX_API_SECRET', None)
-        if api_key and api_secret:
-            token = get_upstox_token()
-            api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
-            api.auth_handler.access_token = token
-            return api, True
+        # Token-only deployments may leave key/secret empty.
+        token = get_upstox_token()
+        api = UpstoxAPI(api_key=api_key or "", api_secret=api_secret or "", quiet=True)
+        api.auth_handler.access_token = token
+        return api, True
     except Exception:
         pass
     return None, False
@@ -167,7 +167,16 @@ def _enrich_top_with_ltp(stocks: list[dict], api, top_n: int, touched_gap_pct: f
         if high_52w <= 0:
             continue
         try:
-            df = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
+            from market_feed import frame as feed_frame
+
+            today = datetime.now(config.IST).strftime("%Y-%m-%d")
+            df = feed_frame(
+                symbol,
+                "1m",
+                from_date=today,
+                to_date=today,
+                api_client=api,
+            )
             if df is None or df.empty:
                 continue
             ltp = float(df['close'].iloc[-1])
@@ -237,7 +246,7 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
     The bulk payload now carries ``updated_at``, so the common case is a dict
     lookup with no DB round-trip. Caches written before that field existed fall
     back to a primary-key-scoped query for just the missing symbols (never a
-    full ``stock_52w_range`` scan per screener call). Output stays
+    full LevelBook 52W scan per screener call). Output stays
     ``{symbol: iso_timestamp}``.
     """
     wanted = set(symbols)
@@ -262,18 +271,26 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
         return out
 
     try:
-        from db.models.stock_52w_touch import Stock52WeekRange
+        from db.models.level_book import StockLevelBook
 
         db = SessionLocal()
         try:
             rows = (
-                db.query(Stock52WeekRange.symbol, Stock52WeekRange.updated_at)
-                .filter(Stock52WeekRange.symbol.in_(list(missing)))
+                db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.computed_at,
+                    StockLevelBook.updated_at,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(list(missing)),
+                    StockLevelBook.timeframe == "1D",
+                )
                 .all()
             )
-            for sym, ts in rows:
-                if ts is not None:
-                    out[sym] = ts.isoformat()
+            for sym, computed_at, ts in rows:
+                stamp = computed_at or ts
+                if stamp is not None:
+                    out[sym] = stamp.isoformat()
         finally:
             db.close()
     except Exception:
