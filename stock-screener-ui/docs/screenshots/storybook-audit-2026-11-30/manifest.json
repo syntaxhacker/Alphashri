@@ -2,7 +2,7 @@
   "feature": "storybook-audit-2026-11-30",
   "route": "/?path=/story/design-system-overview--overview",
   "routeLabel": "Storybook component stories \u2014 catalog stories, not an app route.",
-  "head": "d008673d26207b406434dbff1f60102d4ec56047",
+  "head": "8bb004b64c7233943ecb3d15b14b46226a5411ef",
   "viewports": [
     1600,
     390
