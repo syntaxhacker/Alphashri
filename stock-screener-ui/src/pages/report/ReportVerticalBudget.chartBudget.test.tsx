@@ -62,6 +62,10 @@ const mockStore = {
     toggleCriticalOnly: () => {},
     playTrail: () => {},
     clearTrail: () => {},
+    preMoveAlert: () => null,
+    clearPreMoveAlert: () => {},
+    blast: () => null,
+    dismissBlast: () => {},
   },
   ui: {
     isDesk: () => true,
