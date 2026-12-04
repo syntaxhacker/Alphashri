@@ -12,7 +12,7 @@ import { cn } from "../cn";
 import { alpha, SURFACE } from "../palette";
 import { typeSize, type TypeRole } from "../typography";
 import type { UISegmentedControlProps } from "../types";
-import { IconChevronRight } from "@/components/common/Icons";
+import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
 
 /**
  * SegmentedControl = a view switch, not a filter row. One shared bordered
@@ -73,6 +73,16 @@ export function shouldShowSegmentedScrollCue(
   return overflows && !atEnd;
 }
 
+/** The left cue appears only once the rail has actually scrolled away from the start. */
+export function shouldShowSegmentedLeftCue(
+  scrollWidth: number,
+  clientWidth: number,
+  scrollLeft: number,
+): boolean {
+  if (clientWidth <= 0) return false;
+  return scrollWidth > clientWidth + 1 && scrollLeft > 1;
+}
+
 export function SegmentedControl(props: UISegmentedControlProps & SegmentedControlScrollProps) {
   const [known, rest] = splitProps(props, [
     "value",
@@ -105,11 +115,15 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
 
   let trackEl: HTMLDivElement | undefined;
   const [showCue, setShowCue] = createSignal(false);
+  const [showLeftCue, setShowLeftCue] = createSignal(false);
 
   const measure = () => {
     if (!known.scrollable || !trackEl) return;
     setShowCue(
       shouldShowSegmentedScrollCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
+    );
+    setShowLeftCue(
+      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
     );
   };
 
@@ -146,6 +160,12 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       trackEl.scrollLeft + SEGMENTED_SCROLL_STEP_PX,
       trackEl.scrollWidth,
     );
+    measure();
+  };
+
+  const scrollBack = () => {
+    if (!trackEl) return;
+    trackEl.scrollLeft = Math.max(0, trackEl.scrollLeft - SEGMENTED_SCROLL_STEP_PX);
     measure();
   };
 
@@ -236,6 +256,8 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       known.scrollTestId ??
       `${known["data-testid"] ?? "segmented"}${SEGMENTED_SCROLL_TESTID_SUFFIX}`,
   );
+  const leftCueLabel = createMemo(() => `${cueLabel()} left`);
+  const leftCueTestId = createMemo(() => `${cueTestId()}-left`);
 
   const track = () => (
     <div
@@ -279,6 +301,23 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     <Show when={known.scrollable} fallback={track()}>
       <div className="relative inline-flex min-w-0 max-w-full">
         {track()}
+        <Show when={showLeftCue()}>
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-start rounded-sm"
+            style={{ background: `linear-gradient(to left, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+          >
+            <button
+              type="button"
+              aria-label={leftCueLabel()}
+              data-testid={leftCueTestId()}
+              tabIndex={-1}
+              className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+              onClick={scrollBack}
+            >
+              <IconChevronLeft size={14} />
+            </button>
+          </div>
+        </Show>
         <Show when={showCue()}>
           <div
             className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end rounded-sm"

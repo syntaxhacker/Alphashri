@@ -178,10 +178,10 @@ function clickSegment(testId: string, value: string) {
   fireEvent.click(button);
 }
 
-function setScrollMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number) {
+function setScrollMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number, scrollLeft = 0) {
   Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
-  Object.defineProperty(el, "scrollLeft", { configurable: true, writable: true, value: 0 });
+  Object.defineProperty(el, "scrollLeft", { configurable: true, writable: true, value: scrollLeft });
   window.dispatchEvent(new Event("resize"));
 }
 
@@ -479,15 +479,23 @@ describe("Range52View range lab", () => {
     expect(touch.className).toContain("overflow-x-auto");
     expect(touch.querySelectorAll("button[data-value]")).toHaveLength(9);
 
-    setScrollMetrics(distance, 400, 160);
-    setScrollMetrics(touch, 300, 160);
+    setScrollMetrics(distance, 400, 160, 100);
+    setScrollMetrics(touch, 300, 160, 100);
     expect(screen.getByTestId("range52-filter-scroll")).toHaveAttribute(
       "aria-label",
       "Scroll distance filters",
     );
+    expect(screen.getByTestId("range52-filter-scroll-left")).toHaveAttribute(
+      "aria-label",
+      "Scroll distance filters left",
+    );
     expect(screen.getByTestId("range52-touch-scroll")).toHaveAttribute(
       "aria-label",
       "Scroll touch filters",
+    );
+    expect(screen.getByTestId("range52-touch-scroll-left")).toHaveAttribute(
+      "aria-label",
+      "Scroll touch filters left",
     );
     expect(screen.getByTestId("range52-mode-selector").querySelectorAll("button")).toHaveLength(2);
     expect(screen.getByTestId("range52-side-selector").querySelectorAll("button")).toHaveLength(2);
