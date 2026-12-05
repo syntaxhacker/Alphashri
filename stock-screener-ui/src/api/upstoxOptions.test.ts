@@ -237,7 +237,7 @@ describe("structured error bodies", () => {
           detail: "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
         },
       }),
-    } as Response);
+    } as unknown as Response);
 
     const err = await getOptionChain("NIFTY", "2026-03-26").catch((e: unknown) => e);
 
@@ -256,7 +256,7 @@ describe("structured error bodies", () => {
       status: 404,
       headers: { get: () => null },
       json: async () => ({ code: "not_fno", detail: "Unknown underlying: RELIANCE" }),
-    } as Response);
+    } as unknown as Response);
 
     const err = await getUnderlyings().catch((e: unknown) => e);
 
