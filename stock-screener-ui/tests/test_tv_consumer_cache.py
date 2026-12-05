@@ -8,6 +8,8 @@ invalidate / TTL do to each descriptor.
 
 from __future__ import annotations
 
+import time
+
 import pandas as pd
 import pytest
 from fastapi import FastAPI
@@ -119,7 +121,12 @@ def clients(monkeypatch):
         },
     )
 
+    # Start from the real clock and no in-flight entries, so a prior test's
+    # fake clock cannot be mistaken for a cache age.
+    monkeypatch.setattr(tv_cache, "_monotonic", time.monotonic)
     tv_cache.clear()
+    with tv_cache._inflight_lock:
+        tv_cache._inflight.clear()
     sector.clear_sector_cache()
     sector._group_cache.clear()
     rotation.clear_cache()
