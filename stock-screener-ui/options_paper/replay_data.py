@@ -324,6 +324,17 @@ class FileChainProvider:
             by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
         return len(by_ts), _replayable_marks(by_ts)
 
+    def session_expiries(self, underlying: str, day: date) -> set[str]:
+        """Contract expiries actually recorded in ``day``'s file rows.
+
+        The recorded rows carry the expiry, so a file-only session can expose
+        it instead of an empty string; nothing is inferred from today's chain.
+        """
+        return {
+            row["expiry"] for row in self._read(underlying, day)
+            if row["expiry"]
+        }
+
     def _recent_rows(self, underlying: str, target: datetime) -> list[dict]:
         day = _ist(target).date()
         for back in range(_FILE_LOOKBACK_DAYS):
@@ -670,17 +681,39 @@ class CompositeChainProvider:
     def premium_series(self, underlying: str, expiry: str, strike: float,
                        opt: str, from_ts: datetime,
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
+        """Merge every provider's marks for the window, priority-first.
+
+        A single newer snapshot mark must not hide a full recorded tape (nor
+        the reverse): the first provider with data used to win outright, so a
+        lone out-of-session snapshot starved the entry bar and the engine
+        reported "no fill bar". Providers are still ordered by priority, but
+        each contributes only the timestamps it actually observed: duplicate
+        timestamps keep the earlier provider's value, and the merged series is
+        sorted ascending. No price is invented and no timestamp is duplicated.
+        """
+        merged: dict[datetime, tuple[float, bool]] = {}
+        contributed: list[str] = []
         for p in self.providers:
+            # Upstox history is an opt-in network fallback behind the feature
+            # flag; once any earlier provider produced marks, local data wins
+            # outright and the Upstox seam is never touched.
+            if merged and isinstance(p, UpstoxChainProvider):
+                continue
             try:
                 series = p.premium_series(underlying, expiry, strike, opt,
                                           from_ts, to_ts)
             except NotImplementedError:
                 continue
-            if series:
-                self.last_sources["premium_series"] = getattr(p, "source", "")
-                return series
-        self.last_sources["premium_series"] = ""
-        return []
+            if not series:
+                continue
+            source = getattr(p, "source", "") or type(p).__name__
+            if source not in contributed:
+                contributed.append(source)
+            for t, premium, priced in series:
+                # Earlier provider wins a duplicate; later ones add new marks.
+                merged.setdefault(_ist(t), (float(premium), bool(priced)))
+        self.last_sources["premium_series"] = "+".join(contributed)
+        return [(t, merged[t][0], merged[t][1]) for t in sorted(merged)]
 
 
 __all__ = [
