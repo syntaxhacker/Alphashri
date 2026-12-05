@@ -95,13 +95,19 @@ export function pathChartOption(
   const positive = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
   const negative = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
   const active = points.find(([t]) => t === asOf) ?? points.at(-1) ?? null;
+  // The playhead usually sits on the last frame; a top label there would be
+  // clipped by the right gutter, so it flips inside the plot.
+  const activeAtRightEdge =
+    active !== null && points.length > 0 && active[0] === points[points.length - 1][0];
   return {
     animation: false,
     backgroundColor: "transparent",
     // A 390px cell needs wider gutters and a sparser tick set; at 1600 the
     // original margins and label density are preserved.
+    // Compact reserves a 36px right gutter so the rotated PLAYHEAD pill at
+    // the last category sits fully inside the canvas instead of clipping.
     grid: compact
-      ? { left: "6px", right: "8px", top: "26px", bottom: "40px", containLabel: true }
+      ? { left: "6px", right: "36px", top: "26px", bottom: "40px", containLabel: true }
       : { left: "12px", right: "16px", top: "18px", bottom: "26px", containLabel: true },
     tooltip: {
       ...tooltipBase,
@@ -114,9 +120,15 @@ export function pathChartOption(
       data: frames.map((frame) => frame.t),
       axisLabel: {
         ...axisLabel,
-        // "auto" + hideOverlap dropped every tick at 390; four HH:MM labels
-        // are short enough to show all of them without collision.
-        ...(compact ? { interval: 0, hideOverlap: false } : {}),
+        // Compact shows ~4 HH:MM ticks: with a handful of frames every tick
+        // fits, but interval:0 over a full session (346 frames) smeared into
+        // one unreadable grey bar, so thin by count and let overlaps drop.
+        ...(compact
+          ? {
+              interval: Math.max(0, Math.floor(frames.length / 4) - 1),
+              hideOverlap: frames.length > 8,
+            }
+          : {}),
         formatter: (value: string) => compact
           ? value.slice(11, 16)
           : value.slice(5, 16).replace("T", " "),
@@ -163,7 +175,13 @@ export function pathChartOption(
                 symbolSize: 9,
                 silent: true,
                 itemStyle: { color: palette.PRIMARY, borderColor: palette.SURFACE, borderWidth: 2 },
-                label: { ...markLabel, show: true, position: "top", color: palette.TEXT, formatter: inr(active[1]) },
+                label: {
+                  ...markLabel,
+                  show: true,
+                  position: activeAtRightEdge ? "left" : "top",
+                  color: palette.TEXT,
+                  formatter: inr(active[1]),
+                },
                 data: [{ coord: [active[0], active[1]], name: "P&L" }],
               },
             }
@@ -176,7 +194,16 @@ export function pathChartOption(
                 {
                   xAxis: asOf,
                   lineStyle: { color: palette.TERM_SPOT, type: "dotted", width: 1 },
-                  label: { ...markLabel, formatter: "PLAYHEAD", color: palette.TERM_SPOT },
+                  label: {
+                    ...markLabel,
+                    formatter: "PLAYHEAD",
+                    color: palette.TERM_SPOT,
+                    // At the right edge the default end caption spills past the
+                    // canvas; read it leftwards from the guide instead.
+                    ...(activeAtRightEdge
+                      ? { position: "insideEndTop" as const, align: "right" as const, offset: [-6, 28] }
+                      : {}),
+                  },
                 },
               ],
             }
@@ -242,7 +269,9 @@ export function payoffChartOption(
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { ...axisLabel, formatter: (value: number) => inr(value) },
+      // The lowest y label lands under the first x tick in the bottom-left
+      // corner; the curve's own zero line carries the meaning there.
+      axisLabel: { ...axisLabel, showMinLabel: false, formatter: (value: number) => inr(value) },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
       splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
     },

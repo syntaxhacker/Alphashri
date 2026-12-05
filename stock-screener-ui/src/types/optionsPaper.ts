@@ -30,6 +30,8 @@ export interface OptionPaperOrderRequest {
   source: OptionPaperSource;
   /** ISO timestamp, required when source is "replay". */
   entryTs?: string;
+  /** Optional close bound for the replay preview; the order endpoint ignores it. */
+  endTs?: string;
   legs: OptionPaperLegInput[];
   slippageTicks?: number;
   name?: string;
@@ -117,11 +119,24 @@ export interface ReplayFrame {
   equity: number;
 }
 
+/** 5-minute real OHLC for one leg; gaps are omitted by the backend. */
+export interface ReplayLegCandle {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
 export interface OptionReplayResult {
   positionId: number | null;
   underlying: string;
   expiry: string;
   source: OptionPaperSource;
+  /** Echo of the requested close bound, when one was supplied. */
+  endTs?: string | null;
+  /** Per-leg candles keyed like the marks: `${strike}-${CE|PE}`. */
+  legCandles?: Record<string, ReplayLegCandle[]>;
   frames: ReplayFrame[];
   legs: Array<{
     action: OptionAction;
@@ -138,6 +153,11 @@ export interface OptionReplayResult {
     total: number;
     maxDrawdown: number;
     costs: number;
+    /** Close-bound fields: present only when the request supplied `endTs`. */
+    closedAt?: string | null;
+    markAt?: string | null;
+    exitCosts?: number | null;
+    netIfClosed?: number | null;
   };
   coverage: ReplayCoverage;
   payoff: { spots: number[]; expiry: number[] };

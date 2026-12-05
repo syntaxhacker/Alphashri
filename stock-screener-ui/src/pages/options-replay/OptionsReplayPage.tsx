@@ -4,11 +4,11 @@ import { Text } from "@/ui";
 import { ReplayPanel } from "./ReplayPanel";
 
 const DESCRIPTION =
-  "Backdate a structure, watch its payoff unfold, then keep it as an open paper position until expiry.";
+  "Backdate a structure, watch its payoff unfold, then price an exit or keep it in the paper book.";
 
 export function OptionsReplayPage() {
   const params = useParams<{ positionId?: string }>();
-  const [search] = useSearchParams<{ underlying?: string; expiry?: string }>();
+  const [search] = useSearchParams<{ underlying?: string; expiry?: string; endTs?: string }>();
   const positionId = () => {
     const raw = params.positionId;
     if (!raw) return null;
@@ -51,6 +51,8 @@ export function OptionsReplayPage() {
               positionId={id > 0 ? id : null}
               hintUnderlying={search.underlying}
               hintExpiry={search.expiry}
+              endTs={search.endTs}
+              enableLauncher
             />
           )}
         </Show>

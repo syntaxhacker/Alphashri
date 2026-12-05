@@ -13,13 +13,15 @@ export interface SliderProps {
   disabled?: boolean;
   size?: "xs" | "sm";
   testId?: string;
+  /** Keep `label` for aria only; the caller renders its own readout. */
+  hideHeader?: boolean;
 }
 
 interface RangeSliderProps extends Omit<SliderProps, "value" | "onChange"> {
   value: [number, number];
   onChange: (value: [number, number]) => void;
-  /** Keep `label` for aria only; the caller renders its own header. */
-  hideHeader?: boolean;
+  /** A single value renders one readout; a range renders `lo – hi`. */
+  singleReadout?: boolean;
   /**
    * Preview the drag locally and notify once, on pointer-up. For consumers whose
    * onChange rebuilds an expensive subtree (a 3k-row table): a per-move commit
@@ -281,7 +283,7 @@ export function RangeSlider(props: RangeSliderProps) {
             class="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text"
             data-testid={props.testId ? `${props.testId}-readout` : undefined}
           >
-            {fmt(shownLo())} – {fmt(shownHi())}
+            {props.singleReadout ? fmt(shownHi()) : `${fmt(shownLo())} – ${fmt(shownHi())}`}
           </span>
         </div>
       </Show>
@@ -336,6 +338,7 @@ export function Slider(props: SliderProps) {
   return (
     <RangeSlider
       {...props}
+      singleReadout
       value={[props.min ?? 0, props.value]}
       onChange={(next) => props.onChange(next[1])}
     />

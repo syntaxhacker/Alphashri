@@ -10,6 +10,7 @@ interface ScreenerStockViewProps {
   scoreFormula?: string;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   section: string;
   tableId?: string;
 }
@@ -24,6 +25,7 @@ export function ScreenerStockView(props: ScreenerStockViewProps) {
       scoreFormula={props.scoreFormula}
       onSymbolClick={props.onSymbolClick}
       onSymbolHover={props.onSymbolHover}
+      onReplayOptions={props.onReplayOptions}
       testId={`screener-table-${props.section}`}
       tableId={props.tableId}
     />

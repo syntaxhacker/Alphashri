@@ -225,31 +225,48 @@ function buildOption(
     // only the (now removed) rotated strike guides needed the narrow guard.
     const labelledBe = visuals.breakevens != null;
   const beSource = visuals.breakevens ?? snapshot.breakevens;
-  const beLines = beSource.map((be) => ({
-    xAxis: Math.round(be).toString(),
-    lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
-    ...(labelledBe
-      ? {
-          label: {
-            show: true,
-            formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
-            color: mutedInk,
-            fontSize: CHART_LABEL_FONT_SIZE,
-            fontFamily: palette.MONO,
-            // Inside the plot: `end` painted the caption above the canvas when
-            // the guide sat near the top of a short payoff band. Horizontal:
-            // ECharts rotates an x-markLine caption 90°, which printed it over
-            // the guide line and made the digits hard to read.
-            position: "insideEndTop" as const,
-            rotate: 0,
-            // Start at the guide and read right: centring printed the line
-            // through the middle of the value. Second row clears the P(S) label.
-            align: "left" as const,
-            offset: [6, 16],
-          },
-        }
-      : {}),
-  }));
+  // Approximate the pixel gap from the sampled x domain: two BE captions
+  // closer than 24px overprint each other, so the later one yields.
+  const xFirst = Number(split.xs[0] ?? 0);
+  const xLast = Number(split.xs[split.xs.length - 1] ?? 0);
+  const xSpan = xLast - xFirst || 1;
+  const assumedPlotWidth = narrow ? 300 : 520;
+  let lastLabelPx = Number.NEGATIVE_INFINITY;
+  const beLines = beSource.map((be) => {
+    const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
+    const showLabel = labelledBe && px - lastLabelPx >= 24;
+    if (showLabel) lastLabelPx = px;
+    // A BE caption near the right edge would spill past the plot reading
+    // left-to-right; flip it to read left from the guide so it stays inside.
+    const nearRight = px > assumedPlotWidth - 96;
+    return {
+      xAxis: Math.round(be).toString(),
+      lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
+      ...(showLabel
+        ? {
+            label: {
+              show: true,
+              formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
+              color: mutedInk,
+              fontSize: CHART_LABEL_FONT_SIZE,
+              fontFamily: palette.MONO,
+              // Inside the plot: `end` painted the caption above the canvas when
+              // the guide sat near the top of a short payoff band. Horizontal:
+              // ECharts rotates an x-markLine caption 90°, which printed it over
+              // the guide line and made the digits hard to read.
+              position: "insideEndTop" as const,
+              rotate: 0,
+              // Start at the guide and read right: centring printed the line
+              // through the middle of the value. Second row clears the P(S) label.
+              align: (nearRight ? "right" : "left") as "left" | "right",
+              offset: [nearRight ? -6 : 6, 16],
+            },
+          }
+        : labelledBe
+          ? { label: { show: false } }
+          : {}),
+    };
+  });
 
   const markLineData: any[] = [
     { yAxis: 0, lineStyle: { color: palette.TEXT_MUTED, width: 1, type: "dashed" } },
@@ -346,6 +363,9 @@ function buildOption(
       // formatter carries ₹ while staying compact enough for the left gutter.
       axisLabel: {
         ...axisLabelInk(mutedInk),
+        // The lowest ₹ tick lands in the same bottom-left corner as the first
+        // strike tick; the zero line carries the meaning there.
+        showMinLabel: false,
         formatter: (value: number) => `₹${formatNumber(value)}`,
         ...(narrow ? { hideOverlap: true } : {}),
       },

@@ -171,9 +171,44 @@ describe("payoffHeatmapOption — axes, thinning and label floor", () => {
     }
   });
 
-  test("graphic disclosure carries a centred signed-zero tick", () => {
-    const zero = option().graphic.find((item: any) => item.style?.text === "0");
-    expect(zero).toBeTruthy();
+  test("visualMap bar stays hidden so it cannot collide with cell values", () => {
+    const opt = option();
+    expect(opt.visualMap.show).toBe(false);
+    expect(opt.graphic.find((item: any) => item.style?.text === "0")).toBeUndefined();
+  });
+
+  test("spot and leg guides on one strike merge into one line and caption", () => {
+    const opt = option();
+    const guides = opt.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    const formatters = guides.map((g) => g.label.formatter);
+    expect(new Set(formatters).size).toBe(formatters.length);
+    expect(formatters.join(" ")).toContain("SPOT");
+    // Guide-row cell labels lift clear of the centred guide line.
+    const lifted = opt.series[0].data.filter((d: any) => d.label?.offset?.[1] === -5);
+    expect(lifted.length).toBeGreaterThan(0);
+    expect(lifted.every((d: any) => guides.some((g: any) => g.yAxis === opt.yAxis.data[d.y]))).toBe(true);
+  });
+
+  test("narrow option hides on-canvas guide captions (legend line takes over)", () => {
+    const narrow = option({ narrow: true });
+    const guides = narrow.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    expect(guides.length).toBeGreaterThan(0);
+    for (const guide of guides) {
+      expect(guide.label.show).toBe(false);
+      expect(guide.lineStyle.opacity).toBe(0);
+    }
+    // No lifted labels at narrow either — glyphs stay centred, untouched.
+    for (const datum of narrow.series[0].data) expect(datum.label.offset).toEqual([0, 0]);
+    const wide = option();
+    const wideGuides = wide.series.find((s: any) => s.name === "guides")!.markLine.data as any[];
+    for (const guide of wideGuides) expect(guide.label.show).toBe(true);
+  });
+
+  test("missing-IV graphic text fits a narrow plot", () => {
+    const opt = option({ iv: null });
+    const spot = opt.graphic.find((item: any) => String(item.style?.text ?? "").startsWith("spot"));
+    expect(spot.style.text).toContain("no IV");
+    expect(spot.style.text.length).toBeLessThan(28);
   });
 });
 

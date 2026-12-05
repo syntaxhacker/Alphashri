@@ -99,6 +99,15 @@ function mount(overrides: Partial<PayoffTableProps> = {}): Rendered {
 }
 
 describe("PayoffTable — dense grid structure", () => {
+  test("scroll fade renders inside the table body only when requested", () => {
+    mount({ scrollFade: true });
+    const fade = screen.getByTestId("payoff-table-scroll-fade");
+    // Inside the body box (below the STRIKES bar), never over the count label.
+    const strikesBar = screen.getByTestId("payoff-strikes-label");
+    expect(strikesBar.contains(fade)).toBe(false);
+    expect(fade.className).toContain("absolute");
+  });
+
   test("renders every strike row and expiry column exactly once", () => {
     mount();
     const table = screen.getByTestId("payoff-table");

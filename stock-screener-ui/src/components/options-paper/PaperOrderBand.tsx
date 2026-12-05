@@ -1,6 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { Alert, Badge, Box, Button, NumberInput, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Badge, Box, Button, NumberInput, Text, TextInput, ToolbarRow, typeSize } from "@/ui";
 import { showSuccess } from "@/ui/notifications";
 import {
   fetchReplaySessions,
@@ -27,8 +27,9 @@ import type { OptionPaperSource, ReplaySession } from "@/types/optionsPaper";
 const BROKERAGE_PER_ORDER = 30;
 const STT_SELL_RATE = 0.0015;
 
-// 09:47 IST sits inside the earliest recorded chain window (IRFC 09:47–10:13).
-const SESSION_ENTRY_TIME = "09:47:00+05:30";
+// The session open is the default replay entry; the ticket exposes it as an
+// editable ENTRY time so a structure is never silently pinned to 09:47.
+const SESSION_ENTRY_TIME = "09:15:00+05:30";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -115,6 +116,8 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
   const dock = useSymbolDock();
   const [lots, setLots] = createSignal(1);
   const [slippage, setSlippage] = createSignal(0);
+  /** IST entry clock for a backdated replay, applied to the chosen session. */
+  const [entryTime, setEntryTime] = createSignal("09:15");
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -201,7 +204,9 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         return;
       }
       const choice = chooseEntryTs(sessions, underlying, fiveSessionsBackIso());
-      const req = makeRequest("replay", choice.entryTs);
+      // Keep the discovered session date, take the clock from the ticket.
+      const entryTs = `${choice.entryTs.slice(0, 10)}T${entryTime()}:00+05:30`;
+      const req = makeRequest("replay", entryTs);
       if (!guard(req)) return;
       const preview = await previewOptionPaperOrder({ ...req, source: "replay", entryTs: req.entryTs });
       // Hand the structure AND its preview to the replay page so the route
@@ -249,8 +254,11 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         </Box>
       }
     >
-      <ToolbarRow gap={12} data-testid="paper-order-controls">
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-type-field">
+      <Box
+        data-testid="paper-order-controls"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+      >
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-type-field">
           <Text size="xs" c="dimmed" className="uppercase">TYPE</Text>
           <Box className="flex h-[30px] min-w-0 items-center rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2">
             <Badge
@@ -265,7 +273,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             </Badge>
           </Box>
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-lots-field">
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-lots-field">
           <Text size="xs" c="dimmed" className="uppercase">LOTS</Text>
           <NumberInput
             size="sm"
@@ -279,7 +287,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Lots"
           />
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-slippage-field">
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-slippage-field">
           <Text size="xs" c="dimmed" className="uppercase">SLIP TICKS</Text>
           <NumberInput
             size="sm"
@@ -293,7 +301,20 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Slippage ticks"
           />
         </Box>
-      </ToolbarRow>
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-entry-field">
+          <Text size="xs" c="dimmed" className="uppercase">ENTRY (IST)</Text>
+          <TextInput
+            type="time"
+            size="sm"
+            w="100%"
+            value={entryTime()}
+            onChange={(value) => setEntryTime(value || "09:15")}
+            disabled={loading()}
+            data-testid="paper-order-entry-time"
+            aria-label="Replay entry time"
+          />
+        </Box>
+      </Box>
 
       <ToolbarRow
         gap={8}
