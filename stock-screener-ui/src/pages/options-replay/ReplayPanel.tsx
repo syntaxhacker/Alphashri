@@ -791,6 +791,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const framePosition = () =>
     `Frame ${Math.min(index() + 1, frames().length)} of ${frames().length}`;
   const fullFrameText = () => `${framePosition()} at ${asOf() ?? "no priced frame"}`;
+  // The slider header already shows the one visible frame readout; the line
+  // under the compact scrubber shows only the friendly clock, with the full
+  // frame+ISO caption kept for assistive tech.
+  const friendlyFrameClock = () => {
+    const clock = clockOf(asOf());
+    return clock ? `${clock} IST` : "no priced frame";
+  };
 
   const playControl = () => (
     <Button
@@ -856,10 +863,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   const rangeSliderControl = () => (
-    <Box className={isCompact() ? "w-full min-w-0" : "w-28 shrink-0"} title={`Spot range ±${rangePct()}%`}>
+    <Box className={isCompact() ? "w-full min-w-0" : "w-40 shrink-0"} title={`Spot range ±${rangePct()}%`}>
       <Slider
         testId="replay-range-slider"
-        label={isCompact() ? "SPOT RANGE" : "Payoff matrix spot range"}
+        label="SPOT RANGE"
         min={0}
         max={RANGE_STEPS.length - 1}
         step={1}
@@ -872,15 +879,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
     </Box>
   );
 
-  const rangeReadouts = () => (
-    <>
-      <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-range-label">
-        ±{rangePct()}%
-      </Text>
-      <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-iv-readout">
-        {chainIv() === null ? "IV unavailable" : `${chainIv()!.toFixed(2)}% IV`}
-      </Text>
-    </>
+  // The slider header is the single ±% readout (DS single-readout contract);
+  // IV is a status beside it, never a second range value.
+  const ivReadout = () => (
+    <Text size="xs" c={chainIv() === null ? "warning" : "dimmed"} className="font-mono tabular-nums shrink-0" data-testid="replay-iv-readout">
+      {chainIv() === null ? "IV unavailable" : `${chainIv()!.toFixed(2)}% IV`}
+    </Text>
   );
 
   return (
@@ -1049,8 +1053,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       Open Options Dock
                     </Button>
                     {/* An id-backed replay has one request to repeat; a bare
-                        deep link without a structure has nothing to retry. */}
-                    <Show when={props.positionId != null}>
+                        deep link without a structure has nothing to retry.
+                        When the error banner already offers RETRY, this second
+                        one is hidden so only one retry action is visible. */}
+                    <Show when={props.positionId != null && storeError() === null && localError() === null}>
                       <Button
                         size="sm"
                         variant="default"
@@ -1106,7 +1112,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           <WorkstationPanel
             title="PLAYBACK"
             testId="replay-playback"
-            className={isCompact() ? "shrink-0" : "flex-1 min-h-[260px]"}
+            className="shrink-0 min-h-[260px]"
           >
             <Show
               when={isCompact()}
@@ -1143,7 +1149,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   data-testid="replay-frame-timestamp"
                   className={`font-mono tabular-nums ${flowTextClass()}`}
                 >
-                  {fullFrameText()}
+                  {friendlyFrameClock()}
+                  <span className="sr-only"> — {fullFrameText()}</span>
                 </Text>
               </div>
             </Show>
@@ -1168,18 +1175,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
               when={isCompact()}
               fallback={
                 <ToolbarRow gap={8} className="shrink-0" data-testid="replay-range-controls">
-                  <Text size="xs" fw={700} className="uppercase shrink-0">SPOT RANGE / IV</Text>
                   {rangeSliderControl()}
-                  {rangeReadouts()}
+                  {ivReadout()}
                 </ToolbarRow>
               }
             >
               <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-range-controls">
-                <ToolbarRow gap={8} data-testid="replay-range-controls-primary" className="shrink-0 min-w-0">
-                  <Text size="xs" fw={700} className="uppercase shrink-0">SPOT RANGE / IV</Text>
-                  {rangeReadouts()}
-                </ToolbarRow>
                 {rangeSliderControl()}
+                <ToolbarRow gap={8} data-testid="replay-range-controls-primary" className="shrink-0 min-w-0 flex-wrap">
+                  {ivReadout()}
+                </ToolbarRow>
               </div>
             </Show>
 
@@ -1213,43 +1218,50 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <TabsPanel value="table" keepMounted className="flex-1 min-h-0" data-testid="replay-table-panel">
                 <div className="flex min-h-[320px] h-full flex-1 flex-col min-w-0">
                   {/* The payoff grid has a natural floor wider than 390px; give it a
-                      scroll container instead of letting columns clip. */}
-                  <div
-                    role="region"
-                    aria-label="Payoff table, scroll sideways for more strikes"
-                    data-testid="replay-table-scroll"
-                    tabIndex={0}
-                    className="flex-1 min-h-0 w-full overflow-x-auto overflow-y-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
-                  >
-                    <div className="h-full min-w-[520px]">
-                      <PayoffTable
-                        legs={matrixLegs()}
-                        spot={spot()}
-                        iv={ivDecimal()}
-                        rangePct={rangePct() / 100}
-                        asOf={matrixAsOf()}
-                        onSelectCell={selectCell}
-                        onRangeChange={changeTableRange}
-                        onViewChange={changeTableView}
-                        showRangeSlider={false}
-                        testIdPrefix="replay-table"
-                      />
-                    </div>
-                  </div>
+                      scroll container instead of letting columns clip. The hint
+                      sits above the grid (and a fade+arrow marks the cut edge)
+                      so the affordance is visible before any scrolling. */}
                   <Text size="xs" c="dimmed" data-testid="replay-table-scroll-hint" className="shrink-0">
                     {isNarrow()
-                      ? "Scroll sideways to see more strikes."
+                      ? "Scroll sideways → to see more strikes."
                       : "Scroll sideways if the payoff matrix is wider than the panel."}
                   </Text>
+                  <div className="relative flex-1 min-h-0 w-full">
+                    <div
+                      role="region"
+                      aria-label="Payoff table, scroll sideways for more strikes"
+                      data-testid="replay-table-scroll"
+                      tabIndex={0}
+                      className="h-full w-full overflow-x-auto overflow-y-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+                    >
+                      <div className="h-full min-w-[520px]">
+                        <PayoffTable
+                          legs={matrixLegs()}
+                          spot={spot()}
+                          iv={ivDecimal()}
+                          rangePct={rangePct() / 100}
+                          asOf={matrixAsOf()}
+                          fill
+                          onSelectCell={selectCell}
+                          onRangeChange={changeTableRange}
+                          onViewChange={changeTableView}
+                          showRangeSlider={false}
+                          showIvSlider={!ivUnavailable()}
+                          scrollFade
+                          testIdPrefix="replay-table"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </TabsPanel>
 
-              <TabsPanel value="matrix" keepMounted className="flex h-full min-h-0 flex-col" data-testid="replay-matrix-panel">
-                <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
+              <TabsPanel value="matrix" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-matrix-panel">
+                <div className="flex h-full min-h-[440px] min-w-0 flex-col gap-2">
                   <Text size="xs" c="dimmed" data-testid="replay-keyboard-hint" className="shrink-0">
                     Keyboard: arrow keys move the heatmap cell cursor, Enter selects and moves the playhead to that expiry.
                   </Text>
-                  <div className="flex-1 min-h-0 min-w-0">
+                  <div className="flex flex-1 flex-col min-h-0 min-w-0">
                     <PayoffHeatmap
                       legs={matrixLegs()}
                       spot={spot()}
@@ -1322,7 +1334,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </Text>
             </Show>
 
-            <Text size="xs" c="dimmed" className={flowTextClass()} title={footnote()}>
+            <Text size="xs" c="dimmed" className={`shrink-0 ${flowTextClass()}`} title={footnote()}>
               {footnote()}
             </Text>
           </WorkstationPanel>
@@ -1339,7 +1351,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   const mark = () => legMark(candles(), exitClock());
                   return (
                     <div
-                      className="flex min-h-[220px] min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2"
+                      className="flex min-h-56 min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2"
                       data-testid={`replay-leg-candle-${key}`}
                     >
                       <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
@@ -1348,13 +1360,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         </Text>
                         <Text size="xs" c="dimmed" className="font-mono tabular-nums">
                           entry ₹{leg.entryPremium.toFixed(2)}
-                          {mark() ? ` · ${mark()!.clock} ₹${mark()!.value.toFixed(2)}` : " · no mark"}
+                          {mark() ? ` · ${mark()!.clock} candle ₹${mark()!.value.toFixed(2)}` : " · no candle"}
                         </Text>
                       </div>
                       <Show
                         when={candles().length > 0}
                         fallback={
-                          <div className="flex min-h-[160px] flex-1 items-center justify-center">
+                          <div className="flex min-h-40 flex-1 items-center justify-center">
                             <Text
                               size="xs"
                               c="dimmed"
@@ -1366,10 +1378,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         }
                       >
                         <div
-                          className="min-h-[160px] flex-1"
+                          className="min-h-40 flex-1"
                           data-testid={`replay-leg-candle-chart-${key}`}
                         >
-                          <TradingViewChart chartType="candles" candles={toChartCandles(candles())} />
+                          <TradingViewChart chartType="candles" candles={toChartCandles(candles())} leftOffsetBars={6} />
                         </div>
                       </Show>
                     </div>
@@ -1401,7 +1413,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     <CompactStat
                       dense
                       label={`${leg.action} ${leg.strike} ${leg.opt} ×${leg.lots}`}
-                      value={<StatValue text={`${leg.entryPremium.toFixed(2)} → ${mark().toFixed(2)} · ${signed(pnl())}`} />}
+                      value={<StatValue text={`${leg.entryPremium.toFixed(2)} → ${mark().toFixed(2)} mark · ${signed(pnl())}`} />}
                       tone={tone(pnl())}
                       className={`${tileMotion()} ${STAT_VALUE_SHRINK}`}
                     />

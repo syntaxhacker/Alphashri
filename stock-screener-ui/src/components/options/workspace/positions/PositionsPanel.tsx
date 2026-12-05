@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Box, Button, Text, ToolbarRow, useMediaQuery } from "@/ui";
+import { Box, Button, ToolbarRow, useMediaQuery } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { AddLegDialog } from "@/components/options-paper/AddLegDialog";
 import { closeOptionPaperPosition, fetchOptionPaperPositions } from "@/api/optionsPaper";
@@ -189,11 +189,6 @@ export function PositionsPanel(props: PositionsPanelProps) {
               />
             </Box>
           </Box>
-          <Show when={!isCompact()}>
-            <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0 sm:hidden" data-testid="positions-scroll-hint">
-              Scroll sideways for more columns
-            </Text>
-          </Show>
         </Show>
       </Box>
 

@@ -58,6 +58,17 @@ describe("options replay charts", () => {
     expect(pathChartOption(null, null)).toBeDefined();
   });
 
+  test("compact path reserves a right gutter so the PLAYHEAD pill stays inside", () => {
+    const compact = pathChartOption(result, "2026-11-17T09:48:00+05:30", true) as {
+      grid: { right: string };
+    };
+    expect(compact.grid.right).toBe("36px");
+    const wide = pathChartOption(result, "2026-11-17T09:48:00+05:30") as {
+      grid: { right: string };
+    };
+    expect(wide.grid.right).toBe("16px");
+  });
+
   test("payoff option splits profit/loss and marks spot plus breakevens", () => {
     const option = payoffChartOption(result, 82.5);
     const rows = series(option);

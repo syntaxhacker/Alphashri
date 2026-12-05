@@ -81,6 +81,9 @@ export interface TradingViewChartProps {
   /** Extra blank bars after the last candle. The report uses 0 so its explicit
    *  cutoff lane, not a six-bar tail, owns the right gutter. */
   rightOffsetBars?: number;
+  /** Blank bars before the first candle after fitContent, so the first time
+   *  tick label is not drawn half outside the left edge on narrow panes. */
+  leftOffsetBars?: number;
   /** Solid imperative-handle pattern: called with the handle on mount. */
   ref?: (handle: TradingViewChartHandle) => void;
 }
@@ -1245,6 +1248,13 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (t !== undefined && t !== lastFitTime) {
       lastFitTime = t;
       chart?.timeScale().fitContent();
+      const leftOffset = props.leftOffsetBars ?? 0;
+      if (leftOffset > 0 && chart && candles.length > 0) {
+        chart.timeScale().setVisibleLogicalRange({
+          from: -leftOffset,
+          to: candles.length - 1 + (props.rightOffsetBars ?? 0),
+        });
+      }
     }
   });
 

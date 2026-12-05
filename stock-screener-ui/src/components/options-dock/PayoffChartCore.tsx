@@ -236,6 +236,9 @@ function buildOption(
     const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
     const showLabel = labelledBe && px - lastLabelPx >= 24;
     if (showLabel) lastLabelPx = px;
+    // A BE caption near the right edge would spill past the plot reading
+    // left-to-right; flip it to read left from the guide so it stays inside.
+    const nearRight = px > assumedPlotWidth - 96;
     return {
       xAxis: Math.round(be).toString(),
       lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
@@ -255,11 +258,13 @@ function buildOption(
               rotate: 0,
               // Start at the guide and read right: centring printed the line
               // through the middle of the value. Second row clears the P(S) label.
-              align: "left" as const,
-              offset: [6, 16],
+              align: (nearRight ? "right" : "left") as "left" | "right",
+              offset: [nearRight ? -6 : 6, 16],
             },
           }
-        : { label: { show: false } }),
+        : labelledBe
+          ? { label: { show: false } }
+          : {}),
     };
   });
 
@@ -358,6 +363,9 @@ function buildOption(
       // formatter carries ₹ while staying compact enough for the left gutter.
       axisLabel: {
         ...axisLabelInk(mutedInk),
+        // The lowest ₹ tick lands in the same bottom-left corner as the first
+        // strike tick; the zero line carries the meaning there.
+        showMinLabel: false,
         formatter: (value: number) => `₹${formatNumber(value)}`,
         ...(narrow ? { hideOverlap: true } : {}),
       },

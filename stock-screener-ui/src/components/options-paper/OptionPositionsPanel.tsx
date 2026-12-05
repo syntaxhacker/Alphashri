@@ -16,12 +16,18 @@ import {
   setSelectedPosition,
   subscribe,
 } from "@/state/optionsPaper";
-import { formatCurrencyCompact, formatSignedPnl } from "@/utils/ui-helpers";
+import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
 import { AddLegDialog } from "./AddLegDialog";
 
 const MAX_LEGS = 4;
+
+/** Exact signed rupee amount, matching the replay desk (never `+1.2K`). */
+function exactSigned(value: number): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
@@ -135,13 +141,14 @@ export function OptionPositionsPanel() {
     },
     {
       id: "netDebit",
-      header: "NET DEBIT",
+      header: "NET PREM",
       accessorKey: "netDebit",
       meta: { align: "right" },
-      size: 100,
+      size: 110,
       cell: ({ row }) => (
-        <Text size="xs" className="font-mono tabular-nums">
-          {formatCurrencyCompact(row.original.netDebit)}
+        <Text size="xs" className="font-mono tabular-nums whitespace-nowrap">
+          {row.original.netDebit < 0 ? "CREDIT " : "DEBIT "}
+          {formatCurrencyCompact(Math.abs(row.original.netDebit))}
         </Text>
       ),
     },
@@ -165,7 +172,7 @@ export function OptionPositionsPanel() {
       size: 100,
       cell: ({ row }) => (
         <PnlText value={row.original.totalPnl} size="xs">
-          {formatSignedPnl(row.original.totalPnl)}
+          {exactSigned(row.original.totalPnl)}
         </PnlText>
       ),
     },

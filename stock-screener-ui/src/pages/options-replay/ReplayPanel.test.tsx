@@ -583,7 +583,9 @@ describe("ReplayPanel", () => {
     expect(controls.className).toContain("shrink-0");
 
     const playback = screen.getByTestId("replay-playback");
-    expect(playback.className).toContain("flex-1");
+    // Content-sized inside the scrollport: flex-1 shrank it to the viewport
+    // height and clipped the chart/KPI strip instead of scrolling to them.
+    expect(playback.className).toContain("shrink-0");
     expect(playback.className).toContain("min-h-[260px]");
 
     const legs = screen.getByTestId("replay-legs");
@@ -763,7 +765,7 @@ describe("ReplayPanel", () => {
     const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
     expect(panel).toHaveTextContent("82.5 CE · BUY");
     expect(panel).toHaveTextContent("entry ₹4.80");
-    expect(panel).toHaveTextContent("15:00 ₹5.00");
+    expect(panel).toHaveTextContent("15:00 candle ₹5.00");
     const chart = within(panel).getByTestId("mock-leg-chart");
     expect(chart).toHaveAttribute("data-chart-type", "candles");
     expect(chart).toHaveAttribute("data-candles", "2");
@@ -803,11 +805,11 @@ describe("ReplayPanel", () => {
 
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.08);
     expect(workbenchMocks.props.rangePct).toBe(8);
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
 
     moveSlider("replay-range-slider", "End");
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.2);
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
     await waitFor(() => expect(workbenchMocks.props.rangePct).toBe(20));
   });
 
@@ -845,7 +847,7 @@ describe("ReplayPanel", () => {
     expect(slider).toHaveAttribute("aria-valuenow", "1");
 
     fireEvent.click(screen.getByTestId("mock-table-range"));
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
     expect(slider).toHaveAttribute("aria-valuenow", "3");
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.2);
     expect(tableMocks.props.rangePct).toBe(0.2);
@@ -1124,6 +1126,15 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-error")).toBeNull();
   });
 
+  test("a failed id-backed load shows exactly one RETRY", async () => {
+    frames.mockRejectedValue(new Error("HTTP 502 upstream connect ECONNRESET"));
+    setPendingOrder(request);
+    render(() => <ReplayPanel positionId={4} />);
+
+    expect(await screen.findByTestId("replay-retry")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-empty-retry")).toBeNull();
+  });
+
   test("a failed preview leads with human copy and demotes the API error to detail", async () => {
     preview.mockRejectedValueOnce(new Error("HTTP 502 upstream connect ECONNRESET"));
     setPendingOrder(request);
@@ -1192,13 +1203,20 @@ describe("ReplayPanel", () => {
     }
 
     const stamp = screen.getByTestId("replay-frame-timestamp");
+    // Exactly one visible frame readout: the slider header. The line under
+    // the scrubber shows only the friendly clock; the full frame+ISO caption
+    // is sr-only.
+    expect(screen.getByTestId("replay-scrubber-readout")).toHaveTextContent("Frame 2 of 2");
+    expect(stamp.textContent?.trim().startsWith("09:49 IST")).toBe(true);
     expect(stamp).toHaveTextContent(`Frame 2 of 2 at ${ASOF_LAST_FRAME}`);
+    expect(stamp.querySelector(".sr-only")).not.toBeNull();
     expect(stamp.className).toContain("whitespace-normal");
     expect(stamp.className).toContain("break-words");
     expect(stamp.className).not.toContain("truncate");
     expect(screen.getByTestId("replay-scrubber-max").getAttribute("aria-valuetext")).toContain("Frame 2 of 2");
 
     moveSlider("replay-scrubber", "Home");
+    expect(stamp.textContent?.trim().startsWith("09:48 IST")).toBe(true);
     expect(stamp).toHaveTextContent("Frame 1 of 2 at 2026-11-17T09:48:00+05:30");
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
   });
@@ -1214,14 +1232,17 @@ describe("ReplayPanel", () => {
     expect(range.className).toContain("gap-2");
     expect(screen.getByTestId("replay-range-controls-primary").className).toContain("flex-wrap");
 
-    // One readout per control: the duplicate mobile prose summary is gone.
+    // One readout per control: the duplicate mobile prose summary and the
+    // external ±% label are gone — the slider header is the only readout.
     expect(screen.queryByTestId("replay-range-summary")).toBeNull();
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    expect(screen.queryByTestId("replay-range-label")).toBeNull();
+    expect(screen.getAllByText("±8%")).toHaveLength(1);
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
     expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
     expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("IV unavailable");
 
     moveSlider("replay-range-slider", "End");
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
     expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
   });
 
@@ -1312,7 +1333,7 @@ describe("ReplayPanel", () => {
     expect(scrubber).toHaveAttribute("aria-label", "Replay playhead maximum");
     expect(scrubber.getAttribute("aria-valuetext") ?? "").toContain("Frame 2 of 2");
     const range = screen.getByTestId("replay-range-slider-max");
-    expect(range).toHaveAttribute("aria-label", "Payoff matrix spot range maximum");
+    expect(range).toHaveAttribute("aria-label", "SPOT RANGE maximum");
     expect(range.getAttribute("aria-valuetext") ?? "").toContain("±8%");
 
     const play = screen.getByTestId("replay-play");

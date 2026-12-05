@@ -199,9 +199,11 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
           <span data-testid="replay-matrix-kpi-breakevens">{be()}</span>
         </KpiCell>
         <KpiCell label="MAX P/L">
-          <span data-testid="replay-matrix-kpi-max-profit" style={{ color: profitTone() }}>{maxProfit()}</span>
+          {/* nowrap keeps each signed amount intact; wraps only at the slash,
+              so the "+" never strands alone above the amount at 390. */}
+          <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-profit" style={{ color: profitTone() }}>{maxProfit()}</span>
           <span style={{ color: palette.TEXT_MUTED }}> / </span>
-          <span data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
+          <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
         </KpiCell>
         <KpiCell label="MODEL E[P&L]">
           <span
