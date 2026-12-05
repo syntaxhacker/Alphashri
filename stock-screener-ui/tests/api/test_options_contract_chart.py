@@ -1,9 +1,10 @@
 """``GET /api/options/contract-chart`` — one contract's premium candles.
 
-The premium series comes from real chain prints only: DB snapshots first,
-then the recorded 10-second chain (``chain10s``). No Upstox contract-candle
-call may feed this chart, so the autouse fixture makes the token/candle seam
-fail loudly and empties the snapshot provider unless a test wires its own.
+The premium series comes from real chain prints only: the recorded
+10-second chain tape (``chain10s``) is the sole price source — DB snapshots
+are never consulted, so stale rows cannot become the premium series. No
+Upstox contract-candle call may feed this chart either, so the autouse
+fixture makes the token/candle seam fail loudly.
 """
 
 import json
@@ -34,11 +35,6 @@ def _forbid_upstox(*_args, **_kwargs):
     raise AssertionError("contract chart must not call the Upstox candle path")
 
 
-class _EmptySnapshotProvider:
-    def premium_candles(self, *args, **kwargs):
-        return []
-
-
 @pytest.fixture(autouse=True)
 def _reset_module_state(monkeypatch, tmp_path):
     # Saturday 2026-12-05: the market is closed, so ``days=1`` must still
@@ -48,7 +44,6 @@ def _reset_module_state(monkeypatch, tmp_path):
     monkeypatch.setattr(occ, "_session_open", lambda: False)
     monkeypatch.setattr(occ, "get_upstox_token", _forbid_upstox)
     monkeypatch.setattr(occ, "_fetch_candles", _forbid_upstox)
-    monkeypatch.setattr(occ, "SnapshotChainProvider", _EmptySnapshotProvider)
     monkeypatch.setattr(
         occ, "FileChainProvider", lambda root=None: _RealFileChainProvider(root=tmp_path)
     )
@@ -210,59 +205,41 @@ class TestSessionSelection:
         assert [c["t"][:10] for c in body["candles"]] == ["2026-12-03", "2026-12-04"]
 
 
-class TestSnapshotPriority:
-    def test_snapshot_prints_win_over_the_tape(self, client, tmp_path, monkeypatch):
-        seen = {}
+class TestRecordedTapeIsAuthoritative:
+    def test_stale_snapshot_rows_cannot_become_the_premium_series(self, client, tmp_path, monkeypatch):
+        """Regression: flat Saturday snapshot rows must not hide the real tape.
 
-        class SnapshotProvider:
-            def premium_candles(self, underlying, expiry, strike, opt, from_ts, to_ts, interval_min=5):
-                seen.update(
-                    underlying=underlying,
-                    expiry=expiry,
-                    strike=strike,
-                    opt=opt,
-                    interval_min=interval_min,
-                )
-                t = datetime(2026, 12, 4, 9, 15, tzinfo=occ.config.IST)
-                return [{"t": t, "o": 42.0, "h": 45.0, "l": 40.0, "c": 44.0}]
+        The endpoint has no snapshot provider at all, so even a (hypothetical)
+        stale-provider seam injected here is never instantiated — the recorded
+        2026-12-04 tape serves the chart with ``source: "chain10s"``.
+        """
+        calls: list[str] = []
 
-        monkeypatch.setattr(occ, "SnapshotChainProvider", SnapshotProvider)
-        _write_tape(tmp_path, "NIFTY", "2026-12-04", [(0, 175.4, 167.05)])
+        class StaleSnapshotProvider:
+            def __init__(self):
+                calls.append("init")
 
-        body = _get(client, interval="5m", days=1).json()
-
-        assert body["source"] == "snapshot"
-        assert body["candles"] == [
-            {
-                "t": "2026-12-04T09:15:00+05:30",
-                "o": 42.0,
-                "h": 45.0,
-                "l": 40.0,
-                "c": 44.0,
-                "v": 0,
-                "oi": None,
-            }
-        ]
-        assert seen == {
-            "underlying": "NIFTY",
-            "expiry": EXPIRY,
-            "strike": STRIKE,
-            "opt": "CE",
-            "interval_min": 5,
-        }
-
-    def test_snapshot_failure_falls_through_to_the_tape(self, client, tmp_path, monkeypatch):
-        class BrokenSnapshotProvider:
             def premium_candles(self, *args, **kwargs):
-                raise RuntimeError("snapshot store down")
+                calls.append("premium_candles")
+                t = datetime(2026, 12, 5, 10, 0, tzinfo=occ.config.IST)
+                return [{"t": t, "o": 167.0, "h": 167.0, "l": 167.0, "c": 167.0}]
 
-        monkeypatch.setattr(occ, "SnapshotChainProvider", BrokenSnapshotProvider)
-        _write_tape(tmp_path, "NIFTY", "2026-12-04", [(0, 175.4, 167.05)])
+        assert not hasattr(occ, "SnapshotChainProvider")
+        monkeypatch.setattr(occ, "SnapshotChainProvider", StaleSnapshotProvider, raising=False)
+        _write_tape(tmp_path, "NIFTY", "2026-12-04", [(0, 175.4, 167.05), (60, 150.75, 210.7)])
 
         body = _get(client, days=1).json()
 
+        assert calls == []
+        assert not hasattr(occ, "_snapshot_candles")
         assert body["source"] == "chain10s"
-        assert body["candles"][0]["c"] == 175.4
+        assert body["empty_reason"] is None
+        assert [c["t"] for c in body["candles"]] == [
+            "2026-12-04T09:15:00+05:30",
+            "2026-12-04T09:16:00+05:30",
+        ]
+        assert [c["c"] for c in body["candles"]] == [175.4, 150.75]
+        assert all(c["c"] != 167.0 for c in body["candles"])
 
 
 class TestNoUpstoxPath:
