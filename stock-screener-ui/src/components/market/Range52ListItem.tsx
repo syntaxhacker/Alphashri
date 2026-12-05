@@ -62,13 +62,13 @@ export function Range52ListItem(props: {
           size="xs"
           fw={600}
           c={VIZ_TEXT}
-          class="w-16 flex-shrink-0 truncate sm:w-20"
+          class="w-24 flex-shrink-0 truncate"
           title={`${displaySymbol(props.row.symbol)} · ${props.row.name}`}
         >
           {displaySymbol(props.row.symbol)}
         </Text>
         <Box
-          className="relative flex min-w-20 flex-1 items-center h-4 rounded-fin overflow-hidden"
+          className="relative flex min-w-16 flex-1 items-center h-7 rounded-fin overflow-hidden sm:h-4 sm:min-w-20"
           style={{
             "background-color": VIZ_GRID,
             border: `1px solid ${alpha(VIZ_MUTED, 0.5)}`,
@@ -111,11 +111,14 @@ export function Range52ListItem(props: {
               data-dot-color={pnlScaleColor(props.row.change, props.extent)}
               aria-hidden="true"
             />
-            <Box className="absolute inset-0 flex items-center justify-between px-1 pointer-events-none">
+            {/* Narrow tracks stack the prices (L top-left, H bottom-right) so a
+                wide-range row can never overlap its own labels; ≥sm they sit on
+                one baseline at the track ends. */}
+            <Box className="absolute inset-0 flex flex-col items-start justify-between px-1 py-0.5 pointer-events-none min-[640px]:flex-row min-[640px]:items-center min-[640px]:py-0">
               <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }} data-testid={`range52-low-${props.row.symbol}`}>
                 L{descriptorForCurrency(props.row.currency).currencySymbol}{Number(props.row.low52w).toLocaleString(descriptorForCurrency(props.row.currency).priceLocale, { maximumFractionDigits: 0 })}
               </Text>
-              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }} data-testid={`range52-high-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="self-end font-mono tabular-nums min-[640px]:self-auto" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }} data-testid={`range52-high-${props.row.symbol}`}>
                 H{descriptorForCurrency(props.row.currency).currencySymbol}{Number(props.row.high52w).toLocaleString(descriptorForCurrency(props.row.currency).priceLocale, { maximumFractionDigits: 0 })}
               </Text>
             </Box>
@@ -124,7 +127,7 @@ export function Range52ListItem(props: {
         <Text
           span
           size="xs"
-          class="flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums"
+          class="w-28 flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums sm:w-36"
           c={rowColor()}
           data-testid={`range52-distance-${props.row.symbol}`}
         >
@@ -136,8 +139,9 @@ export function Range52ListItem(props: {
           span
           size="xs"
           c={VIZ_MUTED}
-          className="basis-full min-w-0 truncate text-right whitespace-nowrap sm:basis-auto sm:flex-shrink-0"
+          className="basis-full min-w-0 truncate text-right whitespace-nowrap sm:basis-auto sm:w-44 sm:flex-shrink-0"
           data-testid={`range52-recency-${props.row.symbol}`}
+          title={selectedTouchStatement(props.row, props.side, props.asOf)}
         >
           {selectedTouchStatement(props.row, props.side, props.asOf)}
         </Text>

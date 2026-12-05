@@ -305,7 +305,7 @@ export const Range52View = (props: VisRenderProps) => {
         style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
         data-testid="range52-timeline-row"
       >
-        <Box className="flex-1 min-w-0">
+        <Box className="flex-1 min-w-0 basis-0">
           <SegmentedControl
             value={touchWindow()}
             onChange={changeWindow}
@@ -347,7 +347,7 @@ export const Range52View = (props: VisRenderProps) => {
         <Text
           size="xs"
           c={VIZ_MUTED}
-          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          className="hidden whitespace-nowrap font-mono tabular-nums flex-shrink-0 sm:block"
           title={`${coverage().known} of ${coverage().total} rows have a known ${side()} touch`}
           data-testid="range52-touch-count"
         >
@@ -526,11 +526,11 @@ export const Range52View = (props: VisRenderProps) => {
 
           <ToolbarRow
             gap={8}
-            className="px-2 h-7 flex-shrink-0"
+            className="px-4 h-7 flex-shrink-0"
             style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
             data-testid="range52-header"
           >
-            <Text span size="xs" c={VIZ_MUTED} className="w-20 flex-shrink-0 sm:w-24">
+            <Text span size="xs" c={VIZ_MUTED} className="w-30 flex-shrink-0">
               Symbol
             </Text>
             <Text span size="xs" c={VIZ_MUTED} className="flex-1 min-w-0">

@@ -171,6 +171,23 @@ describe("Range52ListItem plain-language row", () => {
     expect(screen.getByTestId("range52-distance-TEST2")).toHaveTextContent("16.7% below high");
   });
 
+  test("verifier: distance/recency are fixed columns matching the header; symbol fits 10 chars; track labels stack on narrow tracks", () => {
+    renderItem(makeRow({ symbol: "AUROPHARMA" }), "high");
+    const distance = screen.getByTestId("range52-distance-AUROPHARMA");
+    expect(distance.className).toContain("w-28");
+    expect(distance.className).toContain("sm:w-36");
+    const recency = screen.getByTestId("range52-recency-AUROPHARMA");
+    expect(recency.className).toContain("sm:w-44");
+    expect(recency.getAttribute("title")).toBe(recency.textContent);
+    // 10-char symbols need the full cell; w-16/w-20 ellipsis-clipped them (84px of glyphs in 64/80px).
+    expect(screen.getByText("AUROPHARMA").className).toContain("w-24");
+    const track = screen.getByTestId("range52-track-AUROPHARMA");
+    expect(track.className).toContain("h-7");
+    expect(track.className).toContain("sm:h-4");
+    const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
+    expect(labels?.className).toContain("flex-col");
+  });
+
   test("n/a range keeps distance n/a and the n/a track fallback", () => {
     renderItem(makeRow({ close: null, high52w: null, low52w: null }), "high");
     expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("n/a");

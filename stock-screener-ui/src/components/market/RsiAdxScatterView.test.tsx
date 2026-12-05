@@ -218,6 +218,13 @@ describe("RsiAdxScatterView — option layout", () => {
     expect(typeSize("micro")).toBeGreaterThanOrEqual(12);
   });
 
+  test("verifier: y tick labels clear the rotated ADX name at any zoom", () => {
+    const built = option();
+    // nameGap 18 + ~6px half-glyph must stay inside the tick-label margin,
+    // or a mid-plot tick (e.g. "40" when zoomed) strikes through "ADX".
+    expect(built.yAxis.axisLabel.margin).toBeGreaterThanOrEqual(24);
+  });
+
   test("the four threshold labels live on the chart, not in the legend", async () => {
     await renderScatter(fixture());
     const built = buildRsiAdxOption(selectRsiAdxRows(fixture()).plotted);
@@ -396,7 +403,8 @@ describe("RsiAdxScatterView — degenerate rows", () => {
     expect(symbolCell).toHaveClass("min-w-0", "truncate");
     const valuesCell = within(entry).getByText("RSI 62 · ADX 28");
     expect(valuesCell.textContent).toBe("RSI 62 · ADX 28");
-    expect(valuesCell.parentElement).toHaveClass("min-[900px]:pl-7", "whitespace-nowrap");
+    // pl-8 = button px-1 (4) + rank w-6 (24) + gap (4): values start exactly under the symbol.
+    expect(valuesCell.parentElement).toHaveClass("min-[900px]:pl-8", "whitespace-nowrap");
 
     fireEvent.click(entry);
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
