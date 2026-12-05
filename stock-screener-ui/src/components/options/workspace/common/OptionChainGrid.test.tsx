@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { OptionChainGrid, type ChainGridRow } from "./OptionChainGrid";
 
@@ -31,6 +31,13 @@ function renderGrid(onPick = vi.fn(), selectedStrike?: number) {
   ));
 }
 
+// happy-dom has no layout, so the scrollport geometry is stubbed per test and
+// re-measured through the same scroll event a browser resize/scroll fires.
+function stubScrollSize(el: HTMLElement, scrollWidth: number, clientWidth: number) {
+  Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
+  Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
+}
+
 describe("OptionChainGrid", () => {
   it("renders one CE+PE table at wide sizes and a one-sided toggle at narrow sizes", () => {
     renderGrid();
@@ -38,11 +45,76 @@ describe("OptionChainGrid", () => {
     const wide = screen.getByTestId("chain-grid-wide");
     const narrow = screen.getByTestId("chain-grid-narrow");
     expect(wide.className).toContain("hidden");
-    expect(wide.className).toContain("md:block");
+    expect(wide.className).toContain("md:flex");
     expect(narrow.className).toContain("md:hidden");
     expect(screen.getByTestId("chain-side-toggle")).toBeInTheDocument();
     expect(screen.getByTestId("chain").className).toContain("overflow-x-hidden");
     expect(screen.getByTestId("chain").className).toContain("max-w-full");
+  });
+
+  it("gives the wide table a 960px floor in a sideways scroll region with a conditional hint", async () => {
+    renderGrid();
+
+    const wide = screen.getByTestId("chain-grid-wide");
+    const scroller = screen.getByTestId("chain-wide-scroll");
+    const table = screen.getByTestId("chain-wide-table");
+    expect(wide.className).toContain("md:flex");
+    expect(scroller.className).toContain("overflow-auto");
+    expect(scroller.className).not.toContain("overflow-x-auto");
+    expect(table.className).toContain("table-fixed");
+    expect(table.className).toContain("min-w-[960px]");
+    // The existing percentage split is preserved inside the floor.
+    const cols = table.querySelectorAll("colgroup > col");
+    expect(cols).toHaveLength(11);
+    expect((cols[0] as HTMLElement).style.width).toBe("8.6%");
+    expect((cols[5] as HTMLElement).style.width).toBe("14%");
+    // No sideways hint while the panel can show the whole table.
+    expect(screen.queryByTestId("chain-wide-scroll-hint")).not.toBeInTheDocument();
+
+    // The ~543px desktop panel: the 960px table overflows and the hint shows.
+    stubScrollSize(scroller, 960, 543);
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(screen.getByTestId("chain-wide-scroll-hint")).toBeInTheDocument());
+    const hint = screen.getByTestId("chain-wide-scroll-hint");
+    expect(hint).toHaveTextContent("Scroll sideways for OI/IV →");
+    expect(hint.querySelector("span")?.className).toContain("whitespace-nowrap");
+    // The hint sits outside the scrollport, so it never scrolls with the header.
+    expect(scroller.contains(hint)).toBe(false);
+    expect(wide.contains(hint)).toBe(true);
+
+    // A panel at least as wide as the table removes the hint again.
+    stubScrollSize(scroller, 960, 960);
+    fireEvent.scroll(scroller);
+    await waitFor(() =>
+      expect(screen.queryByTestId("chain-wide-scroll-hint")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps the narrow chain reachable at phone widths with its own sideways floor", async () => {
+    renderGrid();
+
+    const narrow = screen.getByTestId("chain-grid-narrow");
+    expect(narrow.className).toContain("flex");
+    expect(narrow.className).toContain("md:hidden");
+    expect(screen.getByTestId("chain-side-toggle")).toBeInTheDocument();
+    expect(screen.getByTestId("chain-narrow-24800-oi")).toHaveTextContent("1,200");
+    expect(screen.getByTestId("chain-narrow-24800-iv")).toHaveTextContent("15.2%");
+
+    const table = screen.getByTestId("chain-narrow-table");
+    expect(table.className).toContain("table-fixed");
+    expect(table.className).toContain("min-w-[560px]");
+    const scroller = screen.getByTestId("chain-narrow-scroll");
+    expect(scroller.className).toContain("overflow-auto");
+    expect(screen.queryByTestId("chain-narrow-scroll-hint")).not.toBeInTheDocument();
+
+    // A ~374px phone panel: the 560px narrow table overflows sideways.
+    stubScrollSize(scroller, 560, 374);
+    fireEvent.scroll(scroller);
+    await waitFor(() =>
+      expect(screen.getByTestId("chain-narrow-scroll-hint")).toHaveTextContent(
+        "Scroll sideways for OI/IV →",
+      ),
+    );
   });
 
   it("shows bid, ask, last, OI and IV on both sides with numeric alignment", () => {
