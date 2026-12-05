@@ -381,6 +381,17 @@ def test_replay_frames_recomputed_for_position(auth_client, chain):
     assert replay["payoff"]["spots"]
 
 
+def test_replay_payload_carries_leg_candles(auth_client, chain, db):
+    result = _place(auth_client, _replay_order(dryRun=True))
+    replay = result["replay"]
+    assert replay["skipped"] is None
+    assert isinstance(replay["legCandles"], dict)
+    assert set(replay["legCandles"]) == {"82.5-CE", "85-CE"}
+    for candles in replay["legCandles"].values():
+        assert isinstance(candles, list) and candles
+        assert set(candles[0]) == {"t", "o", "h", "l", "c"}
+
+
 def test_replay_end_ts_clamps_frames_and_marks(auth_client, chain, db):
     position = _place(auth_client, _replay_order())["position"]
     db.add(OptionChainSnapshot(

@@ -129,6 +129,9 @@ class OptionReplayResultOut(_Loose):
     maxProfit: float = 0.0
     maxLoss: float = 0.0
     skipped: str | None = None
+    # True per-leg OHLC candles ("<strike>-<CE|PE>") from the leg fill through the
+    # replay end bound; an unpriced leg contributes no bars rather than fakes.
+    legCandles: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class OptionPaperOrderResultOut(_Loose):
