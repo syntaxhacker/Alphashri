@@ -168,8 +168,14 @@ describe("Screener tab strip at 390px", () => {
       expect(button.className, button.textContent ?? "").toContain("whitespace-nowrap");
     }
 
-    const toolbar = screen.getByTestId("market-toolbar");
-    const owners = [...toolbar.querySelectorAll<HTMLElement>("*")].filter((el) =>
+    // §8.3 pill: the view toggle moved from the toolbar into the floating
+    // pill inside main, and the segmented track remains the ONE scroll
+    // owner (the pill root itself must not scroll — no nested scrollers).
+    const pill = screen.getByTestId("market-view-pill");
+    expect(pill.contains(strip)).toBe(true);
+    expect(screen.getByTestId("market-toolbar").contains(strip)).toBe(false);
+    expect(pill.className).not.toMatch(SCROLL_OWNER);
+    const owners = [...pill.querySelectorAll<HTMLElement>("*")].filter((el) =>
       SCROLL_OWNER.test(el.className),
     );
     expect(owners).toEqual([strip]);

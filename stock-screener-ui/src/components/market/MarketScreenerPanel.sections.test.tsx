@@ -401,7 +401,8 @@ describe("MarketScreenerPanel — Sections tab", () => {
     }
 
     expect(mocks.openSymbol).toHaveBeenCalledTimes(2);
-    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM");
+    // Section rows carry no exchange — dock default path, pinned shape.
+    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", undefined);
   });
 
   test("switching back to Table restores the market chrome", async () => {

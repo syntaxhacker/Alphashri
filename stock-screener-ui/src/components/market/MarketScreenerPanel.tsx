@@ -1568,14 +1568,17 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
 
-        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-main-column">
+        {/* pt-11 reserves the pill band in layout (44px = pill 32 + top 8 +
+            gap): no renderer toolbar, table header or data ever sits under
+            the overlay. The band is panel-level; the treemap's own 44px
+            canvas-internal inset stays on top of it. */}
+        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col pt-11" data-testid="market-main-column">
           {/* Floating view pill (§8.3): the view segmented control plus, in
               Vis mode, the variant selector — one solid cluster overlaid
-              top-left inside main. Absolute = zero layout height, so pill
-              mount/unmount never resizes the canvas (M20). */}
+              top-left inside main, inside the reserved band above. */}
           <Box
             data-testid="market-view-pill"
-            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-x-auto rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
           >
             <SegmentedControl
               value={activeTab()}
