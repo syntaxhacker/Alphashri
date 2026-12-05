@@ -65,10 +65,11 @@ export function formatBreadthCluster(
 /**
  * Status-bar breadth string (<1024px, where the command bar hides the
  * cluster). Measured at 390px the §8.3 rows-inclusive string truncates the
- * time, so the rows segment (already in the result count + title) drops.
+ * time, so the segment is the bare loaded-row count (the toolbar count pill
+ * hides below 640px — this is where the count lives at phone width).
  */
 export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
-  return formatBreadthCluster(b, asOf, "compact");
+  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${countText(b.loadedRows)} · ${timeText(asOf)}`;
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */

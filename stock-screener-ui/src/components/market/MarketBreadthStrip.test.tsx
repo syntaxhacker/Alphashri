@@ -267,8 +267,9 @@ describe("breadth cluster short forms (§8.3)", () => {
       `Adv 1 · Dec 1 · NewH 1 · NewL 1 · Med +0.00% · ${time}`,
     );
     expect(formatBreadthCluster(b, AS_OF, "compact")).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
-    // Rows segment dropped: at 390px it truncates the time (measured).
-    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
+    // Bare loaded-row count segment (toolbar count hides <640px); the word
+    // "rows" is what measured truncation forced out at 390px.
+    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · 4 · ${time}`);
   });
 
   test("title sentence carries Unch/Avg/placement/Rows + ETF exclusion (M15)", () => {
