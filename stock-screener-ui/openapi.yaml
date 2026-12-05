@@ -1723,6 +1723,14 @@ components:
             type: object
           title: Frames
           type: array
+        legCandles:
+          additionalProperties:
+            items:
+              additionalProperties: true
+              type: object
+            type: array
+          title: Legcandles
+          type: object
         maxLoss:
           default: 0.0
           title: Maxloss
