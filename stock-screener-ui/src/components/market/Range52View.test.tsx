@@ -247,6 +247,21 @@ describe("Range52View range lab", () => {
     expect(selected).toHaveTextContent("All");
   });
 
+  test("verifier: list header shares the row columns (px-4 + 120px symbol cell); touch count hides below sm instead of orphan-wrapping", async () => {
+    await renderView(ROWS);
+    const header = screen.getByTestId("range52-header");
+    expect(header.className).toContain("px-4");
+    const symbolCell = [...header.querySelectorAll("span")].find((el) => el.textContent === "Symbol");
+    // 120px = avatar 16 + gap 8 + symbol 96; the row gap (8) after it lands
+    // "Low → high" exactly on the track start, like the px-4 edge alignment.
+    expect(symbolCell?.className).toContain("w-30");
+    const touchCount = screen.getByTestId("range52-touch-count");
+    expect(touchCount.className).toContain("hidden");
+    expect(touchCount.className).toContain("sm:block");
+    // flex-1 basis-0 lets the segmented rail shrink and scroll on one line at 390px.
+    expect(screen.getByTestId("range52-touch-selector").closest(".basis-0")).not.toBeNull();
+  });
+
   test("the High/Low side switch re-sorts by distance and re-measures known touch", async () => {
     await renderWithTouch();
     expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);

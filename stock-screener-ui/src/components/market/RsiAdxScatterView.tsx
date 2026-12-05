@@ -321,7 +321,9 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       nameLocation: "middle",
       nameGap: 18,
       nameTextStyle: axisLabel,
-      axisLabel,
+      // Tick labels end 28px left of the axis so a mid-height tick can never
+      // strike through the rotated ADX name (nameGap 18 + glyph half-width).
+      axisLabel: { ...axisLabel, margin: 28 },
       axisLine: { lineStyle: { color: VIZ_GRID } },
       splitLine,
     },
@@ -558,7 +560,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
                         {displaySymbol(point.symbol)}
                       </Text>
                     </span>
-                    <span className="leading-4 whitespace-nowrap pl-1 min-[900px]:pl-7">
+                    <span className="leading-4 whitespace-nowrap pl-1 min-[900px]:pl-8">
                       <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap font-mono tabular-nums leading-4">RSI {(point.rsi ?? 0).toFixed(0)} · ADX {(point.adx ?? 0).toFixed(0)}</Text>
                     </span>
                   </button>
