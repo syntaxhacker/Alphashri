@@ -20,6 +20,8 @@ import {
   posBinIndex,
   posBinRange,
   posHistogram,
+  range52SortEntries,
+  sortRange52Entries,
   selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
@@ -634,6 +636,55 @@ describe("sortByTouchThenDistance", () => {
     ];
     expect(sortByTouchThenDistance(rows, "high").map((r) => r.symbol)).toEqual(["H", "L"]);
     expect(sortByTouchThenDistance(rows, "low").map((r) => r.symbol)).toEqual(["L", "H"]);
+  });
+});
+
+describe("range52SortEntries / sortRange52Entries (decorated view sort)", () => {
+  const rows = [
+    makeRow({ symbol: "NEW_FAR", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80, pos52w: 50 }),
+    makeRow({ symbol: "NEW_NEAR", highLastTouch: "2026-12-02", close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+    makeRow({ symbol: "OLD", highLastTouch: "2026-11-01", close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+    makeRow({ symbol: "UNDATED", highLastTouch: null, close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+  ];
+
+  test("entries precompute touch ordinal, distance and posBin once per row", () => {
+    const entries = range52SortEntries(rows, "high");
+    expect(entries[0]).toMatchObject({ symbol: "NEW_FAR", touchDate: "2026-12-02", posBin: 5 });
+    expect(entries[0]!.touchMs).toBe(Date.UTC(2026, 11, 2));
+    expect(entries[0]!.distanceAbs).toBeCloseTo(16.67, 1);
+    expect(entries[3]).toMatchObject({ touchDate: null, touchMs: null });
+    const bare = range52SortEntries([makeRow({ close: null, high52w: null, low52w: null, pos52w: null, highLastTouch: null })], "high")[0]!;
+    expect(bare).toMatchObject({ touchDate: null, distanceAbs: null, posBin: null });
+  });
+
+  test("date branch: dated desc, then distance, undated last (legacy order)", () => {
+    const sorted = sortRange52Entries(range52SortEntries(rows, "high"), false);
+    expect(sorted.map((e) => e.symbol)).toEqual(["NEW_NEAR", "NEW_FAR", "OLD", "UNDATED"]);
+  });
+
+  test("nearestFirst branch: distance asc regardless of date, symbol tiebreak", () => {
+    const sorted = sortRange52Entries(range52SortEntries(rows, "high"), true);
+    expect(sorted.map((e) => e.symbol)).toEqual(["NEW_NEAR", "OLD", "UNDATED", "NEW_FAR"]);
+  });
+
+  test("identical keys keep input order (stable, as the legacy sort did)", () => {
+    const dups = [
+      makeRow({ symbol: "DUP", name: "first", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80 }),
+      makeRow({ symbol: "DUP", name: "second", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80 }),
+    ];
+    for (const nearestFirst of [false, true]) {
+      const sorted = sortRange52Entries(range52SortEntries(dups, "high"), nearestFirst);
+      expect(sorted.map((e) => e.row.name)).toEqual(["first", "second"]);
+    }
+  });
+
+  test("posBin on entries matches posBinIndex(positionPct) incl. 100 -> last bin", () => {
+    const entries = range52SortEntries(
+      [makeRow({ symbol: "LO", pos52w: 5 }), makeRow({ symbol: "HI", pos52w: 100 }), makeRow({ symbol: "MID", pos52w: 50 })],
+      "high",
+    );
+    expect(entries.map((e) => e.posBin)).toEqual([0, 9, 5]);
+    expect(entries.filter((e) => e.posBin === 9).map((e) => e.symbol)).toEqual(["HI"]);
   });
 });
 

@@ -253,6 +253,74 @@ export function posHistogram(rows: MarketRow[]): PosHistogram {
   return { bins, median, total: values.length };
 }
 
+/**
+ * Per-row sort/filter keys, computed ONCE per row set: touch date (+ordinal),
+ * selected-side distance and position bin. Sorting, grouping and histogram
+ * pin-filtering then only compare/copy these numbers — pinning a bin never
+ * re-derives a date or distance, and the comparator does no function calls.
+ */
+export interface Range52SortEntry<T extends Range52Row = Range52Row> {
+  row: T;
+  index: number;
+  symbol: string;
+  touchDate: string | null;
+  touchMs: number | null;
+  distanceAbs: number | null;
+  posBin: number | null;
+}
+
+export function range52SortEntries<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+): Range52SortEntry<T>[] {
+  return (rows ?? []).map((row, index) => {
+    const touchDate = sideLastTouchDate(row, side);
+    const touchMs = touchDate ? civilDateMs(touchDate) : null;
+    return {
+      row,
+      index,
+      symbol: row.symbol,
+      touchDate,
+      touchMs: touchMs !== null && Number.isFinite(touchMs) ? touchMs : null,
+      distanceAbs: distanceAbsPct(row, side),
+      posBin: posBinIndex(positionPct(row)),
+    };
+  });
+}
+
+/**
+ * The view's two orderings over decorated entries, numbers only:
+ * nearestFirst (older30/undated windows) = distance asc, nulls last, symbol;
+ * otherwise dated first by touch date desc, then distance asc, symbol.
+ * The final index tiebreak reproduces the old stable-sort result exactly.
+ */
+export function sortRange52Entries<T extends Range52Row>(
+  entries: readonly Range52SortEntry<T>[],
+  nearestFirst: boolean,
+): Range52SortEntry<T>[] {
+  const out = [...entries];
+  const byDistanceThenSymbol = (a: Range52SortEntry<T>, b: Range52SortEntry<T>): number => {
+    const av = a.distanceAbs;
+    const bv = b.distanceAbs;
+    if (av === null && bv === null) return a.symbol.localeCompare(b.symbol) || a.index - b.index;
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    return av - bv || a.symbol.localeCompare(b.symbol) || a.index - b.index;
+  };
+  out.sort((a, b) => {
+    if (nearestFirst) return byDistanceThenSymbol(a, b);
+    const aHas = a.touchMs !== null;
+    const bHas = b.touchMs !== null;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas) {
+      const dateDiff = (b.touchMs as number) - (a.touchMs as number);
+      if (dateDiff !== 0) return dateDiff;
+    }
+    return byDistanceThenSymbol(a, b);
+  });
+  return out;
+}
+
 /** Known touch history outranks distance; then nearest-to-side, then symbol. */
 export function sortRangeRows<T extends MarketRow>(rows: T[], side: Range52Side = "high"): T[] {
   return [...rows].sort((a, b) => {
