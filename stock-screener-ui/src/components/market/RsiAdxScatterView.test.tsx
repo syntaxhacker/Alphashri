@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { UIProvider, typeSize } from "@/ui";
 import { VIZ_MUTED, VIZ_PANEL } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
@@ -29,12 +30,14 @@ const captured = vi.hoisted(() => ({
   option: null as any,
   clickHandler: null as ((params: any) => void) | null,
   actions: [] as any[],
+  calls: [] as Array<{ option: any; opts: any }>,
 }));
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
     init: () => ({
-      setOption: (option: any) => {
+      setOption: (option: any, opts?: any) => {
         captured.option = option;
+        captured.calls.push({ option, opts });
       },
       dispatchAction: (action: any) => {
         captured.actions.push(action);
@@ -125,6 +128,7 @@ beforeEach(() => {
   captured.option = null;
   captured.clickHandler = null;
   captured.actions = [];
+  captured.calls = [];
 });
 afterEach(cleanup);
 
@@ -523,6 +527,78 @@ describe("RsiAdxScatterView — logo overlay series", () => {
     captured.clickHandler?.({ data: logos.data[0] });
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+  });
+});
+
+describe("RsiAdxScatterView — poll update path", () => {
+  const withLogo = (symbol: string, logoid: string | null, cap = 1000): MarketRow => ({
+    ...row(symbol, 60, 25, 1, cap),
+    logoid,
+  });
+
+  test("both series carry stable ids so merge updates diff instead of rebuilding", () => {
+    const built = buildRsiAdxOption([withLogo("AAA", "aaa-logo")]);
+    expect(built.series[0].id).toBe("rsi-adx-circles");
+    expect(built.series[1].id).toBe("rsi-adx-logos");
+  });
+
+  test("logo hrefs are resolved once per logoid, not reconstructed per build", () => {
+    const OriginalURL = globalThis.URL;
+    let constructions = 0;
+    class CountingURL extends OriginalURL {
+      constructor(input: string | URL | any, base?: string | URL) {
+        super(input as any, base as any);
+        constructions++;
+      }
+    }
+    vi.stubGlobal("URL", CountingURL as any);
+    try {
+      const rows = [
+        withLogo("AAA", "cache-probe-aaa"),
+        withLogo("BBB", "cache-probe-bbb"),
+        withLogo("CCC", "cache-probe-aaa"),
+      ];
+      buildRsiAdxOption(rows);
+      const afterFirst = constructions;
+      expect(afterFirst).toBeGreaterThan(0);
+      buildRsiAdxOption(rows);
+      buildRsiAdxOption(rows);
+      expect(constructions - afterFirst).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a poll with identical values reuses the cached option; changed data merges without notMerge", async () => {
+    const initial = [withLogo("AAA", "aaa-logo", 3000), withLogo("BBB", "bbb-logo", 2000)];
+    const [rows, setRows] = createSignal<MarketRow[]>(initial);
+    render(() => (
+      <UIProvider>
+        <RsiAdxScatterView rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const firstOption = captured.option;
+    const callsAfterMount = captured.calls.length;
+    expect(firstOption.series[0].id).toBe("rsi-adx-circles");
+
+    // Poll tick: fresh array + fresh row objects carrying identical values.
+    setRows(rows().map((r) => ({ ...r })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(captured.option).toBe(firstOption);
+    expect(captured.calls.length).toBe(callsAfterMount);
+
+    // A real change rebuilds the option but applies it as a merge, not a full rebuild.
+    setRows(rows().map((r) => (r.symbol === "AAA" ? { ...r, rsi: 63 } : { ...r })));
+    await vi.waitFor(() => expect(captured.option).not.toBe(firstOption));
+    const lastCall = captured.calls[captured.calls.length - 1]!;
+    expect(lastCall.opts?.notMerge).not.toBe(true);
+    expect(captured.option.series[0].id).toBe("rsi-adx-circles");
+    expect(captured.option.series[1].id).toBe("rsi-adx-logos");
+    expect(captured.option.series[0].data.find((p: any) => p.sym === "AAA").value).toEqual([63, 25]);
+    expect(captured.option.series[1].data.map((p: any) => p.sym)).toEqual(["AAA", "BBB"]);
   });
 });
 
