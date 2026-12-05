@@ -3338,14 +3338,18 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     }));
     renderPanel();
 
-    // Standalone strip (stat testids) below the toolbar, no inline cluster.
-    await waitFor(() => expect(screen.getByTestId("market-breadth-advances")).toBeInTheDocument());
-    expect(screen.queryByTestId("market-breadth-cluster-text")).toBeNull();
+    // Compact cluster form in the band (one line at 390px; no stat testids).
+    await waitFor(() => expect(screen.getByTestId("market-breadth-cluster-text")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-breadth-advances")).toBeNull();
+    // Toolbar count pill hides below 640px (never ellipsis-clips a number);
+    // the count lives in the status-bar breadth string instead.
+    expect(screen.getByTestId("market-result-count")).toHaveClass("max-[639px]:hidden");
     // Chips band with its empty placeholder.
     expect(screen.getByTestId("market-active-chips-empty")).toHaveTextContent("No filters");
-    // Status bar carries the breadth string below 1024px (§8.3).
+    // Status bar carries the breadth string + loaded-row count below 1024px.
     expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("▲");
+    expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 · \d{2}:\d{2}/);
   });
 });
 

@@ -360,10 +360,12 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 style={{ "border-bottom-width": "0px", "min-height": "26px" }}
               >
                 <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
-                  Screener
+                  <span class="whitespace-nowrap">Screener</span>
                 </Tabs.Tab>
                 <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
-                  F&O (India)
+                  <span class="whitespace-nowrap">
+                    F&O <span class="hidden min-[640px]:inline">(India)</span>
+                  </span>
                 </Tabs.Tab>
                 {/* `onFocus` is not on `UITabProps` (shared type) but `Tab`
                     forwards unknown props to the DOM, so the focus path still
@@ -376,13 +378,13 @@ export function ScreenerPage(props: ScreenerPageProps) {
                   onMouseEnter={() => void prefetchMarketTab()}
                   {...({ onFocus: () => void prefetchMarketTab() } as Record<string, unknown>)}
                 >
-                  Market
+                  <span class="whitespace-nowrap">Market</span>
                 </Tabs.Tab>
                 <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
-                  Correlation
+                  <span class="whitespace-nowrap">Correlation</span>
                 </Tabs.Tab>
                 <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
-                  Config
+                  <span class="whitespace-nowrap">Config</span>
                 </Tabs.Tab>
               </Tabs.List>
             </Tabs>

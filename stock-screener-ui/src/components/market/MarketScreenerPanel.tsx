@@ -1289,7 +1289,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             truncate
             title={`${formatNumberIN(matchCount())} of ${formatNumberIN(rows().length)} loaded rows match (universe total ${formatNumberIN(total())})`}
             data-testid="market-result-count"
-            className={`font-numeric whitespace-nowrap${isNarrow() ? "" : " max-[1399px]:hidden"}`}
+            className={`font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
           >
             {formatNumberIN(matchCount())} / {formatNumberIN(rows().length)}
           </Text>
@@ -1469,11 +1469,20 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Show>
         }
       >
-        <MarketBreadthStrip
-          rows={rows()}
-          asOf={asOf()}
-          isLoading={isLoading() || waitingForConfig()}
-        />
+        {/* Narrow band renders the compact cluster form (one line at 390px;
+            full stats stay in its title + the status bar). */}
+        <Paper
+          elevation={0}
+          className="flex items-center gap-2 px-2 py-1 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 min-w-0 overflow-hidden"
+        >
+          <MarketBreadthStrip
+            variant="cluster"
+            form="compact"
+            rows={rows()}
+            asOf={asOf()}
+            isLoading={isLoading() || waitingForConfig()}
+          />
+        </Paper>
       </Show>
 
       <Show when={showWarmingHint() && viewMode() !== "value" && !sectionsActive()}>
