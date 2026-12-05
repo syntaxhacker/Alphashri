@@ -131,6 +131,9 @@ export function StrategyControl() {
   return (
     <DockSection
       title="STRATEGY"
+      titleCaption="preset"
+      compact
+      className="border-l-2 border-l-fin-primary bg-fin-surface-alt"
       testId="options-strategy-row"
       headerTestId="dock-section-strategy"
       meta={
@@ -167,11 +170,11 @@ export function StrategyControl() {
           aria-label="Option strategy"
           data-testid="options-strategy"
           onClick={toggle}
-          className="inline-flex min-w-0 cursor-pointer items-center gap-1 border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary"
-          style={{ height: "22px", "border-radius": "4px" }}
+          className="inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1 border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+          style={{ "border-radius": "4px" }}
         >
-          <span className="truncate">{active()?.name ?? "No strategy"}</span>
-          <span aria-hidden="true" className="text-fin-text-muted">
+          <span className="min-w-0 truncate">{active()?.name ?? "No strategy"}</span>
+          <span aria-hidden="true" className="shrink-0 text-fin-text-muted">
             {open() ? "▴" : "▾"}
           </span>
         </Box>
@@ -183,6 +186,7 @@ export function StrategyControl() {
               c="dimmed"
               className="min-w-0 flex-1 truncate"
               style={{ "font-size": `${typeSize("micro")}px` }}
+              title={preset().description}
               data-testid="options-strategy-description"
             >
               {preset().description}
@@ -214,7 +218,7 @@ export function StrategyControl() {
             aria-selected={optionsDockState.activePreset == null}
             data-testid="options-strategy-none"
             onClick={() => choose(null)}
-            className="w-full cursor-pointer border-0 bg-transparent px-3 py-[5px] text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+            className="w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
           >
             No strategy
           </Box>
@@ -225,7 +229,7 @@ export function StrategyControl() {
                 <Box
                   component="div"
                   role="presentation"
-                  className="px-3 py-[4px] text-ui-micro font-semibold tracking-[0.08em] text-fin-text-muted uppercase"
+                  className="px-2 py-1 text-ui-micro font-semibold tracking-[0.08em] text-fin-text-muted uppercase"
                   data-testid={`options-strategy-group-${outlook.id}`}
                 >
                   {outlook.label}
@@ -246,8 +250,8 @@ export function StrategyControl() {
                         onClick={() => choose(preset.id)}
                         className={
                           reason() != null
-                            ? "w-full cursor-default border-0 bg-transparent px-3 py-[5px] text-left text-ui-micro text-fin-text-muted opacity-60"
-                            : "w-full cursor-pointer border-0 bg-transparent px-3 py-[5px] text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                            ? "w-full cursor-default border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text-muted opacity-60"
+                            : "w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
                         }
                       >
                         {preset.name}
