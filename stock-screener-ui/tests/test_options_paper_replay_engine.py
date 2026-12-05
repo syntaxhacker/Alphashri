@@ -808,7 +808,17 @@ def test_replay_leg_candles_key_shape_and_end_bound():
 
 
 def test_real_nifty_tape_sell_25700_ce_pe_has_real_5m_candles():
+    from pathlib import Path
+
+    import config
     from options_paper.replay_data import FileChainProvider
+
+    tape = (
+        Path(config.BASE_DIR)
+        / "experiments/data/options_chain10s/NIFTY/2026-12-04.jsonl"
+    )
+    if not tape.is_file():
+        pytest.skip("generated NIFTY tape is absent in a clean checkout")
 
     provider = FileChainProvider()
     legs = [
