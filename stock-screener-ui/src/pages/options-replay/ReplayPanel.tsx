@@ -1389,22 +1389,23 @@ export function ReplayPanel(props: ReplayPanelProps) {
               squeezing every chart unreadable. Each panel names its
               contract on the left and its entry/exit prints on the right;
               markers on the chart carry the same two prints. */}
-          <Paper
-            data-testid="replay-leg-candles"
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface max-[1279px]:flex-none"
+          <WorkstationPanel
+            title="LEG CANDLES"
+            testId="replay-leg-candles"
+            className="flex-1 max-[1279px]:flex-none"
           >
             <Show when={(result()?.legs.length ?? 0) >= 3}>
               <Text
                 size="xs"
                 c="dimmed"
-                className="shrink-0 px-3 pt-2 max-[1279px]:hidden"
+                className="shrink-0 max-[1279px]:hidden"
                 data-testid="replay-leg-candles-scroll-hint"
               >
                 Scroll for all legs
               </Text>
             </Show>
             <div
-              className={`flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:flex-none ${
+              className={`flex min-h-0 flex-1 flex-col gap-2 max-[1279px]:flex-none ${
                 (result()?.legs.length ?? 0) >= 3 ? "overflow-y-auto max-[1279px]:overflow-visible" : ""
               }`}
               data-testid="replay-leg-candles-grid"
@@ -1495,7 +1496,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 }}
               </For>
             </div>
-          </Paper>
+          </WorkstationPanel>
 
           {/* Right column, bottom: one aligned row per leg, then the playhead
               P&L strip under a single divider — no per-tile borders. */}
