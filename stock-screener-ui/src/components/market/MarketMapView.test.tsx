@@ -7,6 +7,10 @@ import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
   MarketMapView,
+  TILE_LOGO_MAX_PX,
+  TILE_LOGO_MIN_PX,
+  TILE_LOGO_TOP_PADDING_PX,
+  tileLogoSizePx,
   VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
@@ -566,9 +570,94 @@ describe("flat heatmap label legibility", () => {
   });
 });
 
+/** Logos: top-centred (not corner), √area-scaled, hidden on small tiles. */
+describe("tile logos — centred, area-scaled, gated", () => {
+  const logoTiles = () => (captured.option?.series?.[1]?.data ?? []) as Tile[];
+  const logoTile = (name: string) => logoTiles().find((d) => d.name === name)!;
+
+  test("size scales with √(area/largest logo tile), clamped to [min, max]", () => {
+    expect(tileLogoSizePx({ area: 100, largestLogoArea: 100 })).toBe(TILE_LOGO_MAX_PX);
+    // Quarter of the largest area => half the side => half the max logo.
+    expect(tileLogoSizePx({ area: 25, largestLogoArea: 100 })).toBe(TILE_LOGO_MAX_PX / 2);
+    expect(tileLogoSizePx({ area: 25, largestLogoArea: 100 })).toBeGreaterThan(TILE_LOGO_MIN_PX);
+    // √(16/100)=0.4 ⇒ rounds to 14px, clamped up to the minimum.
+    expect(tileLogoSizePx({ area: 16, largestLogoArea: 100 })).toBe(TILE_LOGO_MIN_PX);
+    // Above the largest (defensive): clamped down to the maximum.
+    expect(tileLogoSizePx({ area: 400, largestLogoArea: 100 })).toBe(TILE_LOGO_MAX_PX);
+  });
+
+  test("a tile below the side-ratio threshold hides its logo", () => {
+    // √(9/100)=0.30 and √(12/100)≈0.346 are below the 0.35 side-ratio gate.
+    expect(tileLogoSizePx({ area: 9, largestLogoArea: 100 })).toBeNull();
+    expect(tileLogoSizePx({ area: 12, largestLogoArea: 100 })).toBeNull();
+    expect(tileLogoSizePx({ area: 0, largestLogoArea: 100 })).toBeNull();
+    expect(tileLogoSizePx({ area: Number.NaN, largestLogoArea: 100 })).toBeNull();
+  });
+
+  test("the logo shrinks/hides to stay above the centred two-line main label", () => {
+    // 1000x1000 box: area 3721 of 1e6 total => estimated side 61px. With the
+    // centred text shown, (61-28)/2-6-4 <16px fits, so the logo hides; with
+    // the main label suppressed the same tile fits a shrunk 20px logo.
+    const fit = { area: 3721, largestLogoArea: 3721, totalArea: 1_000_000, widthPx: 1000, heightPx: 1000 };
+    expect(tileLogoSizePx(fit)).toBeNull();
+    expect(tileLogoSizePx({ ...fit, mainLabelShown: false })).toBe(20);
+  });
+
+  test("rendered logos are insideTop, scaled per tile, and small tiles are hidden", async () => {
+    const win = window as unknown as Record<string, unknown>;
+    const origIdle = win.requestIdleCallback;
+    const origCancel = win.cancelIdleCallback;
+    win.requestIdleCallback = (cb: () => void) => {
+      cb();
+      return 1;
+    };
+    win.cancelIdleCallback = () => {};
+    try {
+      const rows = [
+        { ...row("BIG", 100, 55), change: 100, logoid: "big-co" },
+        { ...row("MID", 100, 55), change: 25, logoid: "mid-co" },
+        { ...row("SMALL", 100, 55), change: 4, logoid: "small-co" },
+      ];
+      await renderMap(() => <MarketMapView rows={rows} />);
+      await vi.waitFor(() => expect(logoTile("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+
+      const big = logoTile("BIG");
+      expect(big.label.position).toBe("insideTop");
+      expect(big.label.position).not.toBe("insideTopLeft");
+      expect(big.label.padding).toBe(TILE_LOGO_TOP_PADDING_PX);
+      expect(big.label.rich.logo.width).toBe(TILE_LOGO_MAX_PX);
+      expect(big.label.rich.logo.height).toBe(TILE_LOGO_MAX_PX);
+      expect(big.label.rich.logo.backgroundColor.image).toContain("/api/logos/big-co.svg");
+
+      const mid = logoTile("MID");
+      expect(mid.label.position).toBe("insideTop");
+      // √(25/100) of the largest logo tile's logo.
+      expect(mid.label.rich.logo.width).toBe(TILE_LOGO_MAX_PX / 2);
+      expect(mid.label.rich.logo.height).toBe(TILE_LOGO_MAX_PX / 2);
+
+      // √(4/100)=0.2 < gate: no badge at all on the small tile.
+      expect(logoTile("SMALL").label.show).toBe(false);
+      expect(logoTiles().every((d) => d.label.position !== "insideTopLeft")).toBe(true);
+
+      // Main-series text is untouched (shared builder, centred `inside`) and
+      // the logo series keeps its transparent, animation-free contract.
+      expect(captured.option.series[0].label.position).toBe("inside");
+      expect(captured.option.series[1].animation).toBe(false);
+      expect(captured.option.series[1].color).toEqual(["transparent"]);
+      // Same 2-element layout values as the main series, so tiles align.
+      expect(big.value).toEqual(tiles().find((d) => d.name === "BIG")!.value);
+    } finally {
+      if (origIdle === undefined) delete win.requestIdleCallback;
+      else win.requestIdleCallback = origIdle;
+      if (origCancel === undefined) delete win.cancelIdleCallback;
+      else win.cancelIdleCallback = origCancel;
+    }
+  });
+});
+
 describe("market view vocabulary", () => {
-  test("offers the Deep Value view alongside table/vis/movers", () => {
-    expect(MARKET_VIEW_OPTIONS.map((o) => o.value)).toEqual(["table", "vis", "movers", "value"]);
+  test("offers the Deep Value view alongside table/vis", () => {
+    expect(MARKET_VIEW_OPTIONS.map((o) => o.value)).toEqual(["table", "vis", "value"]);
     // Labelled "Deep Value", not "Value": the rail also has a "Value filters"
     // band, and two controls called "Value" with different meanings is exactly
     // the ambiguity this label exists to remove.

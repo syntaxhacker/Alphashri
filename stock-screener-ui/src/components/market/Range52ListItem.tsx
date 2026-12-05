@@ -7,28 +7,25 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { descriptorForCurrency } from "@/config/marketUniverses";
 import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
 import {
-  distanceAbsPct,
-  distanceText,
+  distancePlainText,
   dotOffsetPct,
   formatPct,
   hasRange,
-  latestTouch,
-  latestTouchText,
   positionText,
   rangeWidthText,
-  sideDaysAgo,
-  touchLine,
+  selectedTouchStatement,
   touchTooltip,
   type Range52Row,
   type Range52Side,
 } from "./range52Metrics";
 
-/** One row of the range list: rail, selected-side distance, position, touches. */
+/** One row of the range list: rail, plain selected-side distance, one touch statement. */
 export function Range52ListItem(props: {
   row: Range52Row;
   rowKey: string;
   side: Range52Side;
   extent: number;
+  asOf?: string | null;
   onSymbolClick?: (symbol: string) => void;
 }) {
   const rowColor = () => {
@@ -41,15 +38,9 @@ export function Range52ListItem(props: {
       : "n/a";
     return (
       `${displaySymbol(props.row.symbol)} · ${props.row.name} · change ${change} · ` +
-      `${distanceText(props.row, props.side)} · position ${positionText(props.row)} · ${touchTooltip(props.row)}`
+      `${distancePlainText(props.row, props.side)} · position ${positionText(props.row)} · ${touchTooltip(props.row)}`
     );
   };
-
-  // Compact latest touch chip data
-  const latest = latestTouch(props.row);
-  const latestText = latestTouchText(props.row);
-  const latestColor = latest ? (latest.side === "high" ? WARNING : SCALE_CYAN[5]) : VIZ_MUTED;
-  const latestTitle = touchTooltip(props.row);
 
   return (
     <button
@@ -61,8 +52,11 @@ export function Range52ListItem(props: {
       className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1"
       style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
     >
-      <Box className="flex min-w-0 flex-1 items-center gap-2">
-        <SymbolAvatar symbol={props.row.symbol} name={props.row.name} logoid={props.row.logoid} size={16} />
+      <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        {/* Avatar is pictorial only; aria-hidden keeps its alt/initials from repeating the symbol text beside it. */}
+        <span aria-hidden="true" className="flex flex-shrink-0">
+          <SymbolAvatar symbol={props.row.symbol} name={props.row.name} logoid={props.row.logoid} size={16} />
+        </span>
         <Text
           span
           size="xs"
@@ -74,7 +68,7 @@ export function Range52ListItem(props: {
           {displaySymbol(props.row.symbol)}
         </Text>
         <Box
-          className="relative flex min-w-0 flex-1 items-center h-4 rounded-fin overflow-hidden"
+          className="relative flex min-w-20 flex-1 items-center h-4 rounded-fin overflow-hidden"
           style={{
             "background-color": VIZ_GRID,
             border: `1px solid ${alpha(VIZ_MUTED, 0.5)}`,
@@ -130,70 +124,22 @@ export function Range52ListItem(props: {
         <Text
           span
           size="xs"
-          class="w-16 flex-shrink-0 text-right font-mono tabular-nums sm:w-20"
+          class="flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums"
           c={rowColor()}
+          data-testid={`range52-distance-${props.row.symbol}`}
         >
-          {(() => {
-            const value = distanceAbsPct(props.row, props.side);
-            return value === null ? "n/a" : formatPct(value);
-          })()}
+          {distancePlainText(props.row, props.side)}
         </Text>
 
-        {/* Compact latest touch chip — visible at all widths */}
-        <Box
-          data-testid={`range52-latest-${props.row.symbol}`}
-          className="flex-shrink-0 px-1.5 py-0.5 rounded-fin font-mono tabular-nums"
-          style={{
-            "font-size": `${typeSize("micro")}px`,
-            "line-height": 1,
-            "background-color": alpha(latestColor, 0.15),
-            "border": `1px solid ${alpha(latestColor, 0.35)}`,
-            color: latestColor,
-          }}
-          title={latestTitle}
-        >
-          {latestText}
-        </Box>
-
+        {/* One recency statement (selected side, delivered touch date); technical detail stays in the row tooltip. */}
         <Text
           span
           size="xs"
           c={VIZ_MUTED}
-          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
-          data-testid={`range52-touched-${props.row.symbol}`}
+          className="basis-full min-w-0 truncate text-right whitespace-nowrap sm:basis-auto sm:flex-shrink-0"
+          data-testid={`range52-recency-${props.row.symbol}`}
         >
-          {(() => {
-            const days = sideDaysAgo(props.row, props.side);
-            return days === null ? "n/a" : `${days}d`;
-          })()}
-        </Text>
-        <Text
-          span
-          size="xs"
-          c={VIZ_MUTED}
-          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
-          data-testid={`range52-high-set-${props.row.symbol}`}
-        >
-          {(() => {
-            const date = props.side === "high" ? props.row.highLastTouch : props.row.lowLastTouch;
-            const sideName = props.side === "high" ? "High" : "Low";
-            if (!date) return `${sideName} set n/a`;
-            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date).slice(0, 10));
-            if (!match) return `${sideName} set n/a`;
-            const label = `${match[3]} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(match[2]) - 1]}`;
-            return `${sideName} set ${label}`;
-          })()}
-        </Text>
-
-        {/* Full touch line — visible at sm+ (hidden on narrow) */}
-        <Text
-          span
-          size="xs"
-          c={VIZ_MUTED}
-          class="hidden flex-shrink-0 text-right font-mono tabular-nums sm:block sm:w-[28rem] truncate"
-          data-testid={`range52-touch-${props.row.symbol}`}
-        >
-          {touchLine(props.row)}
+          {selectedTouchStatement(props.row, props.side, props.asOf)}
         </Text>
       </Box>
     </button>

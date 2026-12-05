@@ -30,7 +30,7 @@ describe("route modules", () => {
   });
 
   it("RootRedirect folds a legacy ?tab= into the screener path", () => {
-    // /?tab=screener -> /screener/screener, /?tab=market&view=movers -> /screener/market?view=movers
+    // /?tab=screener -> /screener/screener, /?tab=market&view=vis -> /screener/market?view=vis
     expect(appSource).toContain("new URLSearchParams(location.search)");
     expect(appSource).toContain('incoming.delete("tab")');
     expect(appSource).toMatch(/href=\{`\/screener\/\$\{encodeURIComponent\(legacyTab\)\}/);

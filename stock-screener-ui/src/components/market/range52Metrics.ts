@@ -172,6 +172,16 @@ export function distanceText(row: MarketRow, side: Range52Side = "high"): string
   return value === null ? "n/a" : `${formatPct(value)} to ${side}`;
 }
 
+/** Plain-language selected-side distance: `16.7% below high`, `25.0% above low`, `at high`, or `n/a`. */
+export function distancePlainText(row: MarketRow, side: Range52Side = "high"): string {
+  const signed = distancePct(row, side);
+  if (signed === null) return "n/a";
+  if (Number(Math.abs(signed).toFixed(1)) === 0) return `at ${side}`;
+  const direction =
+    side === "high" ? (signed < 0 ? "below" : "above") : signed > 0 ? "above" : "below";
+  return `${formatPct(Math.abs(signed))} ${direction} ${side}`;
+}
+
 export function positionText(row: MarketRow): string {
   const value = positionPct(row);
   return value === null ? "n/a" : formatPct(value, 0);
@@ -196,15 +206,42 @@ export interface PosHistogram {
   total: number;
 }
 
-const BIN_COUNT = 10;
+export const POS_BIN_COUNT = 10;
+
+/**
+ * The one position bin for a 0–100 position value: bins are left-inclusive
+ * ([0,10), [10,20), …) except 100, which folds into the last bin. The
+ * histogram counts and the pinned-bin list filter both go through here so
+ * they can never disagree about which bin a stock is in.
+ */
+export function posBinIndex(value: number | null | undefined): number | null {
+  if (!finite(value)) return null;
+  const clamped = Math.min(100, Math.max(0, value));
+  return Math.min(POS_BIN_COUNT - 1, Math.floor(clamped / (100 / POS_BIN_COUNT)));
+}
+
+/** Percent bounds of a bin: bin 4 → { low: 40, high: 50 }, read as "40–50%". */
+export function posBinRange(binIndex: number): { low: number; high: number } {
+  const index = Math.max(0, Math.min(POS_BIN_COUNT - 1, Math.trunc(binIndex)));
+  const low = index * (100 / POS_BIN_COUNT);
+  return { low, high: low + 100 / POS_BIN_COUNT };
+}
+
+/** Rows whose position falls in `binIndex`; null keeps every row (including unknown positions). */
+export function filterByPosBin<T extends MarketRow>(rows: readonly T[], binIndex: number | null): T[] {
+  if (binIndex === null) return [...rows];
+  return [...rows].filter((row) => posBinIndex(positionPct(row)) === binIndex);
+}
+
 export function posHistogram(rows: MarketRow[]): PosHistogram {
   const values = rows
     .map(positionPct)
     .filter((value): value is number => value !== null)
     .sort((a, b) => a - b);
-  const bins = Array.from({ length: BIN_COUNT }, () => 0);
+  const bins = Array.from({ length: POS_BIN_COUNT }, () => 0);
   for (const value of values) {
-    bins[Math.min(BIN_COUNT - 1, Math.floor(value / (100 / BIN_COUNT)))] += 1;
+    const bin = posBinIndex(value);
+    if (bin !== null) bins[bin] += 1;
   }
   const middle = Math.floor(values.length / 2);
   const median =
@@ -337,6 +374,126 @@ export function sideLastTouchDate(row: Range52Row, side: Range52Side): string | 
   return normalizeRange52Date(value);
 }
 
+/** Civil YYYY-MM-DD for a bulk snapshot `as_of` stamp, or null when unusable. */
+export function asOfCivilDate(asOf: string | null | undefined): string | null {
+  return normalizeRange52Date(asOf);
+}
+
+const PLAIN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `2026-12-01` → `1 Dec`; null/invalid → null. Pure formatting of a delivered civil date. */
+export function formatPlainDate(civil: string | null | undefined): string | null {
+  if (!civil || !isValidCivilDate(civil)) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(civil);
+  return match ? `${Number(match[3])} ${PLAIN_MONTHS[Number(match[2]) - 1]}` : null;
+}
+
+/**
+ * The one plain-language recency statement for a row, from the selected side's
+ * delivered touch DATE. `days_ago` is deliberately not printed here: the high
+ * field is calendar days since a bar within 2% of the 52W high
+ * (trading/week52_utils.days_since_52w_high_touch_from_df), while the low
+ * field is bars since an exact touch — the two disagree with the exact-touch
+ * dates (e.g. days_ago=0 beside a Jun exact high touch), so a relative
+ * "sessions ago" count derived in the UI would invent session semantics the
+ * backend owns. "At close" is used only on exact equality of the two
+ * delivered fields (touch date === snapshot as-of date); the technical
+ * fields remain available in the row tooltip.
+ */
+export function selectedTouchStatement(
+  row: Range52Row,
+  side: Range52Side,
+  asOf?: string | null,
+): string {
+  const sideName = side === "high" ? "High" : "Low";
+  const date = sideLastTouchDate(row, side);
+  if (!date) return `No dated ${side} touch`;
+  const plain = formatPlainDate(date);
+  if (!plain) return `No dated ${side} touch`;
+  return date === asOfCivilDate(asOf)
+    ? `${sideName} touched at close · ${plain}`
+    : `${sideName} touched ${plain}`;
+}
+
+/**
+ * Timeline windows are a CALENDAR-DAY partition of the selected side's exact
+ * touch date against the snapshot as-of date — never trading sessions (the UI
+ * owns no session/holiday calendar, and bulk as-of can fall on a Saturday
+ * after Friday's close). Buckets are disjoint and exhaustive over dated rows
+ * plus undated: atClose (0–1 calendar days before as-of, labelled with its
+ * actual date range), recent7 (2–7), recent30 (8–29), older30 (30+), undated.
+ * With no usable as-of, dated rows fall in older30 for counting only; the
+ * view guards filtering off in that case.
+ */
+export type Range52DateWindow = "atClose" | "recent7" | "recent30" | "older30" | "undated" | "all";
+export type Range52DateBucket = Exclude<Range52DateWindow, "all">;
+
+function shiftCivilDate(key: string, deltaDays: number): string {
+  const date = new Date(civilDateMs(key) + deltaDays * 86_400_000);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+export function dateWindowForTouch(
+  touchDate: string | null | undefined,
+  asOf: string | null | undefined,
+): Range52DateBucket {
+  const touch = normalizeRange52Date(touchDate);
+  if (!touch) return "undated";
+  const ref = asOfCivilDate(asOf);
+  if (!ref) return "older30";
+  const diffDays = Math.round((civilDateMs(ref) - civilDateMs(touch)) / 86_400_000);
+  if (diffDays <= 1) return "atClose";
+  if (diffDays <= 7) return "recent7";
+  if (diffDays < 30) return "recent30";
+  return "older30";
+}
+
+export function filterByDateWindow<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  window: Range52DateWindow,
+  asOf: string | null | undefined,
+): T[] {
+  if (window === "all") return [...(rows ?? [])];
+  return [...(rows ?? [])].filter(
+    (row) => dateWindowForTouch(sideLastTouchDate(row as Range52Row, side), asOf) === window,
+  );
+}
+
+export function dateWindowCounts(
+  rows: readonly Range52Row[],
+  side: Range52Side,
+  asOf: string | null | undefined,
+): Record<Range52DateWindow, number> {
+  const counts: Record<Range52DateWindow, number> = {
+    atClose: 0,
+    recent7: 0,
+    recent30: 0,
+    older30: 0,
+    undated: 0,
+    all: (rows ?? []).length,
+  };
+  for (const row of rows ?? []) {
+    counts[dateWindowForTouch(sideLastTouchDate(row, side), asOf)] += 1;
+  }
+  return counts;
+}
+
+/** `2026-12-05` (Sat) → `At close · 4–5 Dec`; `2026-12-01` → `At close · 30 Nov–1 Dec`; no as-of → `At close`. */
+export function atCloseWindowLabel(asOf: string | null | undefined): string {
+  const ref = asOfCivilDate(asOf);
+  if (!ref) return "At close";
+  const start = shiftCivilDate(ref, -1);
+  const startPlain = formatPlainDate(start);
+  const refPlain = formatPlainDate(ref);
+  if (!startPlain || !refPlain) return "At close";
+  const sameMonth = start.slice(0, 7) === ref.slice(0, 7);
+  const range = sameMonth
+    ? `${Number(start.slice(8, 10))}–${refPlain}`
+    : `${startPlain}–${refPlain}`;
+  return `At close · ${range}`;
+}
+
 export function touchDateBuckets(
   rows: readonly Range52Row[],
   side: Range52Side,
@@ -443,10 +600,9 @@ export function sortByTouchThenDistance<T extends Range52Row>(
   return decorated.map((entry) => entry.row);
 }
 
-/** True when the selected side has a dated touch in the merged bulk data. */
+/** True when the selected side has a dated touch in the merged bulk data (exact touch date, not days_ago). */
 export function hasTouchData(row: MarketRow, side: Range52Side = "high"): boolean {
-  const value = (row as Partial<Range52Row>)[side === "high" ? "highDaysAgo" : "lowDaysAgo"];
-  return finite(value);
+  return sideLastTouchDate(row as Range52Row, side) !== null;
 }
 
 /** Selected-side coverage, used by the toolbar count and the default filter. */

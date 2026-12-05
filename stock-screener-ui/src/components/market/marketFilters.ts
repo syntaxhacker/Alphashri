@@ -640,9 +640,9 @@ export interface MoverPreset {
 }
 
 /**
- * The Movers dashboard defaults to `min_market_cap_cr = 500`, so its boards
- * never show nano-caps. Without the same floor a preset is not a mirror of the
- * tab: measured on the live NSE frame, `gap >= 3` matches 132 rows across all
+ * Every mover preset carries a `min_market_cap_cr = 500` floor, so its boards
+ * never show nano-caps. Without the same floor a preset matches noise:
+ * measured on the live NSE frame, `gap >= 3` matches 132 rows across all
  * 3,593 but only 9 once the ₹500 Cr floor applies — the other 123 are ₹346-491 Cr
  * micro-caps. Every mover preset therefore carries this floor.
  */

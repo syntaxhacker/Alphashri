@@ -282,13 +282,59 @@ def _log_spot_source(source: str) -> None:
         logger.info("nifty spot source: %s", source)
 
 
+#: Fixed human text for structured Upstox failures. Upstream bodies are
+#: logged server-side only — they must never reach a response (they can carry
+#: internal URLs and token-shaped strings).
+UPSTOX_CREDENTIAL_MISSING_DETAIL = {
+    "code": "upstox_credential_missing",
+    "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+}
+UPSTOX_AUTH_REQUIRED_DETAIL = {
+    "code": "upstox_auth_required",
+    "detail": "Upstox token expired or invalid. Reconnect Upstox in Settings.",
+}
+UPSTOX_RATE_LIMITED_DETAIL = {
+    "code": "rate_limited",
+    "detail": "Upstox rate limit reached, retry shortly.",
+}
+UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL = {
+    "code": "upstream_unavailable",
+    "detail": "Upstox data is temporarily unavailable. Retry shortly.",
+}
+UPSTOX_UPSTREAM_TIMEOUT_DETAIL = {
+    "code": "upstream_timeout",
+    "detail": "Upstox request timed out. Retry shortly.",
+}
+UPSTOX_429_RETRY_AFTER_SEC = 5
+
+
+def is_upstox_credential_missing(exc: BaseException) -> bool:
+    """True when ``exc`` is the resolver's missing-credential 503.
+
+    Accepts both shapes: the resolver's plain-string detail and the
+    structured ``{"code": "upstox_credential_missing", ...}`` detail raised
+    by :func:`fetch_upstox` below.
+    """
+    if not isinstance(exc, HTTPException) or exc.status_code != 503:
+        return False
+    detail = exc.detail
+    if isinstance(detail, dict):
+        return detail.get("code") == "upstox_credential_missing"
+    return "credential not configured" in str(detail).lower()
+
+
 async def fetch_upstox(
     endpoint: str, params: Optional[dict] = None, base: Optional[str] = None
 ) -> dict:
     # Resolution is a plain env read and stays off the event loop so callers
     # keep one await shape (and HTTPException(503) when it is unset).
     from api.options import get_upstox_token as _get_token
-    token = await asyncio.to_thread(_get_token)
+    try:
+        token = await asyncio.to_thread(_get_token)
+    except HTTPException as exc:
+        if is_upstox_credential_missing(exc):
+            raise HTTPException(status_code=503, detail=dict(UPSTOX_CREDENTIAL_MISSING_DETAIL))
+        raise
     url = f"{base or UPSTOX_BASE}{endpoint}"
 
     # Two layers on purpose:
@@ -306,22 +352,42 @@ async def fetch_upstox(
             response = await client.get(url, headers=headers, params=params or {})
 
             if response.status_code == 401:
-                raise HTTPException(status_code=401, detail="Upstox token expired or invalid")
-            elif response.status_code != 200:
+                raise HTTPException(status_code=401, detail=dict(UPSTOX_AUTH_REQUIRED_DETAIL))
+            if response.status_code == 429:
                 raise HTTPException(
-                    status_code=response.status_code,
-                    detail=f"Upstox API error: {response.text}"
+                    status_code=429,
+                    detail=dict(UPSTOX_RATE_LIMITED_DETAIL),
+                    headers={"Retry-After": str(UPSTOX_429_RETRY_AFTER_SEC)},
+                )
+            if response.status_code != 200:
+                logger.warning(
+                    "upstox %s failed: HTTP %s", endpoint, response.status_code
+                )
+                status = 502 if response.status_code >= 500 else response.status_code
+                raise HTTPException(
+                    status_code=status,
+                    detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL),
                 )
 
-            return response.json()
+            try:
+                return response.json()
+            except ValueError:
+                logger.warning("upstox %s returned non-JSON body", endpoint)
+                raise HTTPException(
+                    status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL)
+                )
 
     try:
         return await asyncio.wait_for(_get(), timeout=UPSTOX_TIMEOUT_SEC + 1.0)
     except asyncio.TimeoutError:
-        raise HTTPException(
-            status_code=504,
-            detail=f"Upstox {endpoint} timed out after {UPSTOX_TIMEOUT_SEC:.0f}s",
-        )
+        logger.warning("upstox %s timed out after %.0fs", endpoint, UPSTOX_TIMEOUT_SEC)
+        raise HTTPException(status_code=504, detail=dict(UPSTOX_UPSTREAM_TIMEOUT_DETAIL))
+    except httpx.TimeoutException:
+        logger.warning("upstox %s timed out after %.0fs", endpoint, UPSTOX_TIMEOUT_SEC)
+        raise HTTPException(status_code=504, detail=dict(UPSTOX_UPSTREAM_TIMEOUT_DETAIL))
+    except httpx.HTTPError as exc:
+        logger.warning("upstox %s transport failure: %s", endpoint, exc)
+        raise HTTPException(status_code=503, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
 
 
 @router.get("/health")
@@ -391,7 +457,12 @@ async def get_expiries(underlying: str):
                         })
 
             expiries.sort(key=lambda x: x["date"])
-    except Exception:
+    except Exception as exc:
+        # Never silent: a missing credential must be visible in the log even
+        # though the rows below still serve the last real listing (or []).
+        logger.warning("options expiries fetch failed for %s: %s", underlying, exc)
+        if is_upstox_credential_missing(exc) and not cached:
+            raise HTTPException(status_code=503, detail=dict(UPSTOX_CREDENTIAL_MISSING_DETAIL))
         expiries = []
 
     if expiries:
@@ -420,17 +491,40 @@ async def get_fyers_symbol(
     Fyers symbol (``NSE:NIFTY26SEP23400CE``) before subscribing. Returns
     ``{"symbol", "fyToken", "oi", "oich"}`` or 404 when the contract is not
     on the Fyers chain. Never changes the ``/chain`` response shape.
+
+    Malformed inputs are structured 400s (validated here, before any Fyers
+    call); a well-formed request with no matching contract is a structured
+    404. ``resolve_fyers_option_symbol`` logs upstream failures itself.
     """
+    from api.fyers_options import fyers_underlying_symbol
+
+    if not fyers_underlying_symbol(underlying):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_underlying", "detail": f"Unknown Fyers underlying: {underlying!r}"},
+        )
+    expiry = _validate_expiry(expiry)
+    if not math.isfinite(strike) or strike <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_strike", "detail": f"bad strike: {strike!r}, want a finite positive number"},
+        )
+    if (option_type or "").strip().upper() not in ("CE", "PE"):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_option_type", "detail": f"bad option_type: {option_type!r}, want CE or PE"},
+        )
     result = await asyncio.to_thread(
         resolve_fyers_option_symbol, underlying, expiry, strike, option_type
     )
     if result is None:
         raise HTTPException(
             status_code=404,
-            detail=(
-                f"No Fyers contract for {underlying} {strike:g} "
-                f"{(option_type or '').upper()} @ {expiry}"
-            ),
+            detail={
+                "code": "fyers_contract_not_found",
+                "detail": f"No Fyers contract for {underlying} {strike:g} "
+                          f"{(option_type or '').upper()} @ {expiry}",
+            },
         )
     return result
 
@@ -538,8 +632,8 @@ async def _fetch_chain_rows(underlying: str, expiry: str):
         try:
             spot_data = await get_spot_price(underlying)
             spot_price = spot_data.get("spot", 0)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("spot fallback failed for %s: %s", underlying, exc)
 
     strike_map = {}
     for item in contracts:
@@ -581,7 +675,7 @@ def _validate_expiry(expiry: str) -> str:
     except (TypeError, ValueError):
         raise HTTPException(
             status_code=400,
-            detail=f"bad expiry: {expiry!r}, want YYYY-MM-DD",
+            detail={"code": "invalid_expiry", "detail": f"bad expiry: {expiry!r}, want YYYY-MM-DD"},
         )
     # Canonical ISO: Upstox is given "2026-03-07", never "2026-3-7".
     return parsed.strftime("%Y-%m-%d")
@@ -809,8 +903,9 @@ async def get_option_chain(
         )
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch option chain: {str(e)}")
+    except Exception:
+        logger.exception("option chain build failed for %s %s", symbol, expiry)
+        raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
 
     # Fire-and-forget: the response and its cache entry are already decided.
     # Errors here (throttle or writer) are swallowed inside the helpers.
@@ -852,8 +947,9 @@ async def get_positioning(
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch positioning: {str(e)}")
+    except Exception:
+        logger.exception("option positioning build failed for %s %s", underlying, expiry)
+        raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
 
 
 def _fetch_spot_history_sync(underlying: str):
@@ -890,8 +986,9 @@ async def get_spot_history(underlying: str):
     """Get intraday historical spot price for charting."""
     try:
         return await asyncio.to_thread(_fetch_spot_history_sync, underlying)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch history: {str(e)}")
+    except Exception:
+        logger.exception("spot history fetch failed for %s", underlying)
+        raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
 
 
 @router.get("/positions")
@@ -904,8 +1001,9 @@ async def get_option_positions():
         return {"status": "ok", "positions": option_positions}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch positions: {str(e)}")
+    except Exception:
+        logger.exception("option positions fetch failed")
+        raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
 
 
 def _spot_from_payload(data: Any) -> float:
@@ -939,7 +1037,7 @@ async def get_spot_price(underlying: str):
                 base=base,
             )
         except HTTPException as e:
-            if e.status_code == 401:
+            if e.status_code in (401, 429) or is_upstox_credential_missing(e):
                 # The token is process-wide; retrying the other version cannot
                 # help and would mask an expired connection as a 500.
                 raise
@@ -963,4 +1061,5 @@ async def get_spot_price(underlying: str):
                 underlying, src, last_error, rest_sources[index + 1],
             )
     _log_spot_source(rest_sources[0])
-    raise HTTPException(status_code=500, detail=f"Failed to fetch spot: {last_error}")
+    logger.warning("spot fetch failed for %s on all sources: %s", underlying, last_error)
+    raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))

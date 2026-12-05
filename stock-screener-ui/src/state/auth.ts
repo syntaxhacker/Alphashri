@@ -1,6 +1,6 @@
 import { createSubscriber } from "./createSubscriber";
 
-import { apiErrorFromResponse } from "@/api/apiError";
+import { apiErrorFromResponse, asApiError, isAbortError } from "@/api/apiError";
 import { API_BASE } from "@/api/config";
 const TOKEN_KEY = "alphashri_token";
 const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
@@ -342,13 +342,18 @@ function refreshTokensOnce(): Promise<boolean> {
 
 export { fetchWithAuth };
 
-/** Fetch JSON from an API endpoint with auth, throwing on non-2xx. */
+/** Fetch JSON from an API endpoint with auth, throwing a typed ApiError on non-2xx. */
 export async function apiFetch(url: string, options?: RequestInit): Promise<any> {
-  const response = await fetchWithAuth(url, options);
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`API ${response.status}: ${text.slice(0, 200)}`);
+  let response: Response;
+  try {
+    response = await fetchWithAuth(url, options);
+  } catch (error) {
+    // An abort keeps its AbortError identity for callers that treat it as a
+    // silent no-op; any other transport failure joins the typed contract.
+    if (isAbortError(error)) throw error;
+    throw asApiError(error, "Request failed");
   }
+  if (!response.ok) throw await apiErrorFromResponse(response, "Request failed");
   return response.json();
 }
 

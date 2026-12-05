@@ -36,7 +36,8 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { chartHrefForSymbol } from "../common/symbolDockContext";
 import { detectSectorAlerts, detectIntervalMovers } from "./SectorHelpers";
 import type { SectorAlert, InternalStockMover } from "./SectorHelpers";
-import { SectorHeatmapView } from "./SectorHeatmapView";
+import { useMediaQuery } from "@/ui/hooks";
+import { SectorHeatmapView, sectorHeatmapDefaultSector } from "./SectorHeatmapView";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import { CompactToggle } from "./CompactToggle";
 import { SectorAlertsList } from "./SectorAlertsList";
@@ -423,7 +424,7 @@ function SectionShell(props: {
         </Text>
       </Box>
       <Show when={props.mounted} fallback={<SectionSkeleton id={props.id} />}>
-        <Box className={props.contentClass ?? ""}>{props.children}</Box>
+        <Box className={props.contentClass ?? ""} data-testid={`sector-section-${props.id}-content`}>{props.children}</Box>
       </Show>
     </section>
   );
@@ -446,6 +447,7 @@ function SectorPerformancePanel(props: {
 }) {
   return (
     <Box
+      data-testid="sector-performance-panel"
       className="flex flex-col overflow-hidden border border-fin-border rounded-[2px] min-w-0 min-h-[200px]"
     >
       <Box className="flex min-h-6 shrink-0 items-center justify-between gap-2 border-b border-fin-border px-2 py-0.5">
@@ -503,6 +505,7 @@ interface SectorHeatmapPanelProps {
   stocks: HeatmapStock[];
   metric: string;
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   loading: boolean;
   error: string | null;
@@ -581,6 +584,9 @@ function HeatmapPanelBody(props: SectorHeatmapPanelProps & { height: string }) {
         loading={props.loading}
         error={props.error}
         onSymbolClick={props.onSymbolClick}
+        sectorFilter={props.stockSectorFilter}
+        onSectorFilterChange={props.onSectorFilterChange}
+        sectorPickerOpen={props.sectorPickerOpen}
       />
     </CompactPanel>
   );
@@ -596,6 +602,7 @@ function DashboardContent(props: {
   dashboardView: DashboardView;
   market: "india" | "america";
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
   heatmapError: string | null;
@@ -609,10 +616,12 @@ function DashboardContent(props: {
 
   return (
     <Box
+      data-testid="sector-dashboard-content"
       className="flex w-full min-w-0 flex-col gap-[2px] p-[2px]"
     >
       <Show when={props.dashboardView === "visual"} fallback={
         <Box
+          data-testid="sector-table-layout"
           className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,2.4fr)_minmax(320px,1fr)]"
         >
           <SectorPerformancePanel
@@ -642,6 +651,7 @@ function DashboardContent(props: {
             stocks={props.heatmapStocks}
             metric={props.heatmapMetric}
             stockSectorFilter={props.stockSectorFilter}
+            sectorPickerOpen={props.sectorPickerOpen}
             sectorOptions={props.sectorOptions}
             loading={props.heatmapLoading}
             error={props.heatmapError}
@@ -985,14 +995,14 @@ function SectorContextBar(props: {
               Avg Change: {formatPercentage(top()!.avg_change)}
             </Text>
           </Box>
-          <Box className="flex flex-wrap items-baseline gap-x-[6px]">
+          <Box data-testid="sector-breadth-summary" className="flex flex-wrap items-baseline gap-x-[6px]">
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Market Breadth
             </Text>
-            <Text fw={700} c="success" className="text-ui-micro font-mono tabular-nums">
+            <Text fw={700} c="success" className="text-ui-micro font-mono tabular-nums" data-testid="sector-breadth-advances">
               {advances()} UP
             </Text>
-            <Text fw={700} c="error" className="text-ui-micro font-mono tabular-nums">
+            <Text fw={700} c="error" className="text-ui-micro font-mono tabular-nums" data-testid="sector-breadth-declines">
               {declines()} DOWN
             </Text>
           </Box>
@@ -1044,6 +1054,7 @@ function DashboardSectionContent(props: {
   heatmapMetric: string;
   dashboardView: DashboardView;
   stockSectorFilter: string | null;
+  sectorPickerOpen: boolean;
   sectorOptions: { value: string; label: string }[];
   heatmapLoading: boolean;
   heatmapError: string | null;
@@ -1066,6 +1077,7 @@ function DashboardSectionContent(props: {
             dashboardView={props.dashboardView}
             market={props.market}
             stockSectorFilter={props.stockSectorFilter}
+            sectorPickerOpen={props.sectorPickerOpen}
             sectorOptions={props.sectorOptions}
             heatmapLoading={props.heatmapLoading}
             heatmapError={props.heatmapError}
@@ -1321,8 +1333,58 @@ export function SectorPage() {
       });
   });
 
+  // Decodable narrow default, owned here rather than in the heatmap view:
+  // the sparse-stock panel swap below remounts the view on every filter
+  // change, which would wipe view-local entry state and re-apply the
+  // default over an explicit "All sectors" choice. Entering narrow stock
+  // mode lands on the largest sector through the real filter signal (so
+  // the header select stays honest); explicitly selecting All while
+  // already narrow-stock opens the picker instead of the mosaic.
+  const compactHeatmap = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
+  const [sectorPickerOpen, setSectorPickerOpen] = createSignal(false);
+  let pickerExplicit = false;
+  const setPickerExplicit = (value: boolean) => {
+    pickerExplicit = value;
+    setSectorPickerOpen(value);
+  };
+  let prevNarrowStock: boolean | undefined;
+  let prevFilter: string | null | undefined;
+  let entryPending = false;
+  createEffect(() => {
+    const narrowStock = compactHeatmap() && viewMode() === "stock";
+    const filter = stockSectorFilter();
+    const fallback = sectorHeatmapDefaultSector(state.data()?.sectors ?? []);
+    const entered = narrowStock && prevNarrowStock !== true;
+    if (entered) {
+      setPickerExplicit(false);
+      entryPending = filter == null;
+    }
+    if (prevNarrowStock === true && narrowStock && prevFilter != null && filter == null) {
+      setPickerExplicit(true);
+    }
+    if (filter != null) {
+      entryPending = false;
+      if (pickerExplicit) setPickerExplicit(false);
+    }
+    if (!narrowStock) {
+      entryPending = false;
+      if (pickerExplicit) setPickerExplicit(false);
+    }
+    prevNarrowStock = narrowStock;
+    prevFilter = filter;
+    if (entryPending && narrowStock && filter == null && fallback) {
+      entryPending = false;
+      setStockSectorFilter(fallback);
+    }
+  });
+
   const sectorOptions = createMemo(() => {
-    const unique = [...new Set(heatmapStocks().map((s) => s.sector).filter(Boolean))];
+    // Stock-derived names keep their current order; performance sectors are
+    // unioned in so the effective narrow default (and every picker sector)
+    // stays selectable after a filtered fetch replaces the stock list.
+    const fromStocks = heatmapStocks().map((s) => s.sector).filter(Boolean);
+    const fromData = (state.data()?.sectors ?? []).map((s) => s.sector).filter(Boolean);
+    const unique = [...new Set([...fromStocks, ...fromData])];
     return unique.map((s) => ({ value: s, label: s }));
   });
 
@@ -1369,6 +1431,7 @@ export function SectorPage() {
             heatmapMetric={heatmapMetric()}
             dashboardView={dashboardView()}
             stockSectorFilter={stockSectorFilter()}
+            sectorPickerOpen={sectorPickerOpen()}
             sectorOptions={sectorOptions()}
             heatmapLoading={heatmapLoading()}
             heatmapError={heatmapError()}

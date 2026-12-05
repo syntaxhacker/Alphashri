@@ -115,6 +115,16 @@ describe("MarketBreadthStrip", () => {
     expect(screen.queryByTestId("market-breadth-advances")).not.toBeInTheDocument();
   });
 
+  test("an undefined rows prop renders the empty state instead of reading length on undefined", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip rows={undefined as unknown as MarketRow[]} asOf={null} isLoading={false} />
+    ));
+    expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent(
+      "No rows loaded — breadth unavailable",
+    );
+    expect(screen.queryByTestId("market-breadth-advances")).not.toBeInTheDocument();
+  });
+
   test("poor field coverage shows dashes and an explicit coverage note", () => {
     const thin = ROWS.map((item) =>
       row(item.symbol, {

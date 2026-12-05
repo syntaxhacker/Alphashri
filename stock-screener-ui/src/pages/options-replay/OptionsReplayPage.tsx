@@ -46,7 +46,7 @@ export function OptionsReplayPage() {
       {/* Desktop: the shell is exactly viewport height and the panel's grid
           fills it. Below 1280px the page itself scrolls (this root is the
           scrollport) instead of trapping the stack in a hidden inner one. */}
-      <div className="flex min-h-0 w-full flex-col min-[1280px]:flex-1">
+      <div data-testid="options-replay-workbench" className="flex min-h-0 w-full flex-col min-[1280px]:flex-1">
         {/* Keyed on the route id so /replay/1 → /replay/2 remounts and reloads. */}
         <Show keyed when={positionId() ?? -1}>
           {(id) => (

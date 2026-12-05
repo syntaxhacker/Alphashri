@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { UIProvider, typeSize } from "@/ui";
 import { VIZ_MUTED, VIZ_PANEL } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
@@ -10,8 +10,17 @@ import {
   buildRsiAdxOption,
   MAX_RSI_ADX_POINTS,
   RSI_ADX_FIXED_SIZE,
+  RSI_ADX_LOGO_LARGE_LIMIT,
+  RSI_ADX_LOGO_MID_LIMIT,
+  RSI_ADX_LOGO_SIZE_LARGE,
+  RSI_ADX_LOGO_SIZE_LARGE_NARROW,
+  RSI_ADX_LOGO_SIZE_MIN,
+  RSI_ADX_LOGO_SIZE_MIN_NARROW,
+  RSI_ADX_LOGO_SIZE_SMALL,
+  RSI_ADX_LOGO_SIZE_SMALL_NARROW,
   RSI_ADX_MARK_LABEL_COLOR,
   RsiAdxScatterView,
+  rsiAdxColor,
   rsiAdxSize,
   selectRsiAdxRows,
 } from "./RsiAdxScatterView";
@@ -322,6 +331,185 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
       `${MAX_RSI_ADX_POINTS} of ${(MAX_RSI_ADX_POINTS + 1).toLocaleString()} eligible rows plotted (largest caps first)`,
     );
     expect(data()[0]!.name).toBe(`S${String(MAX_RSI_ADX_POINTS).padStart(4, "0")}`);
+  });
+});
+
+describe("RsiAdxScatterView — degenerate rows", () => {
+  test("a missing symbol with a tied cap is dropped instead of crashing the tie-break sort", async () => {
+    const onSymbolClick = await renderScatter([
+      row(null as unknown as string, 60, 25, 1, 1000),
+      row("AAA", 55, 20, 1, 1000),
+    ]);
+    expect(data().map((p) => p.name)).toEqual(["AAA"]);
+    expect(screen.getByTestId("rsi-adx-count")).toHaveTextContent("1 / 2");
+    const rank = screen.getByTestId("rsi-adx-rank-0");
+    expect(rank.textContent).toContain("AAA");
+    fireEvent.click(rank);
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+  });
+
+  test("the builder drops non-finite indicator rows and clamps out-of-range values to the axes", () => {
+    const built = buildRsiAdxOption([
+      row("NANRSI", Number.NaN, 25, 1),
+      row("NOADX", 50, null, 1),
+      row(undefined as unknown as string, 50, 25, 1),
+      row("EDGE", 150, -5, 1),
+    ]);
+    const points = built.series[0].data as any[];
+    expect(points.map((p) => p.name)).toEqual(["EDGE"]);
+    expect(points[0].value).toEqual([100, 0]);
+    expect(Number.isFinite(points[0].symbolSize)).toBe(true);
+  });
+
+  test("a null change and a negative cap read as missing in the tooltip, never 0.00% or a negative cap", () => {
+    const built = buildRsiAdxOption([
+      row("NEGCAP", 50, 25, null as unknown as number, -100),
+    ]);
+    const point = built.series[0].data[0] as any;
+    expect(point.cap).toBeNull();
+    expect(point.symbolSize).toBe(RSI_ADX_FIXED_SIZE);
+    expect(point.itemStyle.color).toBe(rsiAdxColor(0, 0.5));
+    const html = built.tooltip.formatter({ data: point });
+    expect(html).toContain("Change —");
+    expect(html).toContain("cap n/a");
+    expect(html).not.toContain("0.00%");
+    expect(html).not.toContain("NaN");
+  });
+
+  test("the desktop rank rail uses two-line rows: rank+symbol, then one unwrapped RSI·ADX element", async () => {
+    const onSymbolClick = await renderScatter(fixture());
+    const ranks = screen.getByTestId("rsi-adx-ranks");
+    expect(ranks).toHaveClass("min-[900px]:w-48");
+    expect(ranks.className).not.toContain("min-[900px]:w-36");
+
+    const entry = screen.getByTestId("rsi-adx-rank-0");
+    expect(entry).toHaveClass("min-[900px]:flex-col");
+    const rankCell = within(entry).getByText("1");
+    expect(rankCell).toHaveClass("w-6", "text-right", "tabular-nums");
+    const symbolCell = within(entry).getByText("AAA");
+    expect(symbolCell).toHaveClass("min-w-0", "truncate");
+    const valuesCell = within(entry).getByText("RSI 62 · ADX 28");
+    expect(valuesCell.textContent).toBe("RSI 62 · ADX 28");
+    expect(valuesCell.parentElement).toHaveClass("min-[900px]:pl-7", "whitespace-nowrap");
+
+    fireEvent.click(entry);
+    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+  });
+
+  test("a long symbol truncates inside the rank row while the button title keeps the full identity", async () => {
+    await renderScatter([row("VERYLONGCOMPANYSYMBOL", 54, 32, 1, 5000)]);
+    const entry = screen.getByTestId("rsi-adx-rank-0");
+    const symbolCell = within(entry).getByText("VERYLONGCOMPANYSYMBOL");
+    expect(symbolCell).toHaveClass("min-w-0", "truncate");
+    expect(entry.getAttribute("title") ?? "").toContain("VERYLONGCOMPANYSYMBOL");
+    expect(entry.getAttribute("title") ?? "").toContain("RSI 54.0 · ADX 32.0");
+  });
+});
+
+describe("RsiAdxScatterView — logo overlay series", () => {
+  const withLogo = (symbol: string, logoid: string | null, cap = 1000): MarketRow => ({
+    ...row(symbol, 60, 25, 1, cap),
+    logoid,
+  });
+
+  test("series 0 draws every plotted row as a coloured circle; every plotted valid logoid gets a logo overlay", () => {
+    const rows = Array.from({ length: MAX_RSI_ADX_POINTS }, (_, i) => {
+      const rank = i + 1;
+      const logoid = rank === 50 ? "bad slug!" : rank === 101 ? null : `logo-${rank}`;
+      return withLogo(`S${String(rank).padStart(3, "0")}`, logoid, 5000 - rank);
+    });
+    const built = buildRsiAdxOption(rows);
+    const [circles, logos] = built.series as any[];
+
+    expect(circles.data).toHaveLength(MAX_RSI_ADX_POINTS);
+    expect(circles.data.every((p: any) => p.symbol === "circle")).toBe(true);
+    expect(circles.data.every((p: any) => /^#[0-9a-f]{6}$/i.test(p.itemStyle.color))).toBe(true);
+
+    // All 300 plotted rows get logos except the invalid slug at rank 50 and the null at rank 101.
+    expect(logos.data).toHaveLength(MAX_RSI_ADX_POINTS - 2);
+    expect(logos.data.map((p: any) => p.sym)).not.toContain("S050");
+    expect(logos.data.map((p: any) => p.sym)).not.toContain("S101");
+    expect(logos.data.map((p: any) => p.sym)).toContain("S102");
+    expect(logos.data.map((p: any) => p.sym)).toContain("S300");
+    expect(logos.data[logos.data.length - 1].sym).toBe("S300");
+    expect(logos.data.every((p: any) => String(p.symbol).startsWith("image://"))).toBe(true);
+    expect(logos.data[0].symbol).toContain("/api/logos/logo-1.svg");
+    expect(Number(logos.z ?? 0)).toBeGreaterThan(Number(circles.z ?? 0));
+
+    // The overlay datum keeps the circle's change colour and click identity.
+    const rank1Circle = circles.data.find((p: any) => p.sym === "S001");
+    expect(logos.data[0].itemStyle.color).toBe(rank1Circle.itemStyle.color);
+    expect(logos.data[0].name).toBe("S001");
+
+    const html = built.tooltip.formatter({ data: logos.data[0] });
+    expect(html).toContain("<b>S001</b>");
+    expect(html).toContain("RSI 60.0 · ADX 25.0");
+  });
+
+  test("logo size tiers break at ranks 40/41 and 150/151 with no rank cap", () => {
+    expect(RSI_ADX_LOGO_LARGE_LIMIT).toBe(40);
+    expect(RSI_ADX_LOGO_MID_LIMIT).toBe(150);
+    expect(RSI_ADX_LOGO_SIZE_LARGE).toBe(18);
+    expect(RSI_ADX_LOGO_SIZE_SMALL).toBe(14);
+    expect(RSI_ADX_LOGO_SIZE_MIN).toBe(11);
+    const rows = Array.from({ length: MAX_RSI_ADX_POINTS }, (_, i) =>
+      withLogo(`S${String(i + 1).padStart(3, "0")}`, `logo-${i + 1}`, 5000 - i),
+    );
+    const logos = (buildRsiAdxOption(rows).series as any[])[1].data;
+    expect(logos).toHaveLength(MAX_RSI_ADX_POINTS);
+    expect(logos[RSI_ADX_LOGO_LARGE_LIMIT - 1].sym).toBe("S040");
+    expect(logos[RSI_ADX_LOGO_LARGE_LIMIT - 1].symbolSize).toBe(RSI_ADX_LOGO_SIZE_LARGE);
+    expect(logos[RSI_ADX_LOGO_LARGE_LIMIT].sym).toBe("S041");
+    expect(logos[RSI_ADX_LOGO_LARGE_LIMIT].symbolSize).toBe(RSI_ADX_LOGO_SIZE_SMALL);
+    expect(logos[RSI_ADX_LOGO_MID_LIMIT - 1].sym).toBe("S150");
+    expect(logos[RSI_ADX_LOGO_MID_LIMIT - 1].symbolSize).toBe(RSI_ADX_LOGO_SIZE_SMALL);
+    expect(logos[RSI_ADX_LOGO_MID_LIMIT].sym).toBe("S151");
+    expect(logos[RSI_ADX_LOGO_MID_LIMIT].symbolSize).toBe(RSI_ADX_LOGO_SIZE_MIN);
+    expect(logos[logos.length - 1].sym).toBe("S300");
+    expect(logos[logos.length - 1].symbolSize).toBe(RSI_ADX_LOGO_SIZE_MIN);
+  });
+
+  test("the narrow option overlays every valid plotted logo too — no width-based cap", () => {
+    const rows = Array.from({ length: MAX_RSI_ADX_POINTS }, (_, i) => {
+      const rank = i + 1;
+      return withLogo(
+        `S${String(rank).padStart(3, "0")}`,
+        rank === 50 ? "bad slug!" : rank === 101 ? null : `logo-${rank}`,
+        5000 - rank,
+      );
+    });
+    const logos = (buildRsiAdxOption(rows, true).series as any[])[1].data;
+    expect(logos).toHaveLength(MAX_RSI_ADX_POINTS - 2);
+    expect(logos[logos.length - 1].sym).toBe("S300");
+    // Narrow keeps every logo but shrinks the tiers so the small plot is not paved over.
+    // (Logo-series indices shift by the two excluded rows at ranks 50 and 101.)
+    expect(logos[39].sym).toBe("S040");
+    expect(logos[39].symbolSize).toBe(RSI_ADX_LOGO_SIZE_LARGE_NARROW);
+    expect(logos[40].sym).toBe("S041");
+    expect(logos[40].symbolSize).toBe(RSI_ADX_LOGO_SIZE_SMALL_NARROW);
+    expect(logos[147].sym).toBe("S150");
+    expect(logos[147].symbolSize).toBe(RSI_ADX_LOGO_SIZE_SMALL_NARROW);
+    expect(logos[148].sym).toBe("S151");
+    expect(logos[148].symbolSize).toBe(RSI_ADX_LOGO_SIZE_MIN_NARROW);
+    expect(logos[logos.length - 1].symbolSize).toBe(RSI_ADX_LOGO_SIZE_MIN_NARROW);
+  });
+
+  test("clicking an overlay logo point forwards its raw symbol, and invalid/null logoids stay circle-only", async () => {
+    const onSymbolClick = await renderScatter([
+      withLogo("AAA", "aaa-logo", 3000),
+      withLogo("BBB", "bad slug!", 2000),
+      withLogo("CCC", null, 1000),
+    ]);
+    const [circles, logos] = captured.option.series as any[];
+    expect(circles.data.map((p: any) => p.sym)).toEqual(["AAA", "BBB", "CCC"]);
+    expect(circles.data.every((p: any) => p.symbol === "circle")).toBe(true);
+    expect(logos.data.map((p: any) => p.sym)).toEqual(["AAA"]);
+    expect(String(logos.data[0].symbol)).toContain("/api/logos/aaa-logo.svg");
+
+    captured.clickHandler?.({ data: logos.data[0] });
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 });
 

@@ -42,9 +42,10 @@ def _universe_description() -> str:
 _UNIVERSE_DESCRIPTION = _universe_description()
 
 # Fixed so an upstream error string can never reach a 502 response.
-_MARKET_SOURCE_UNAVAILABLE_DETAIL = (
-    "market_source_unavailable: upstream market data temporarily unavailable"
-)
+_MARKET_SOURCE_UNAVAILABLE_DETAIL = {
+    "code": "market_source_unavailable",
+    "detail": "Upstream market data is temporarily unavailable. Retry shortly.",
+}
 
 #: Encoding a full frame costs 130-170 ms of event-loop time, and consecutive
 #: polls are served from the same cached snapshot. Four entries hold both wire
@@ -192,7 +193,7 @@ async def market_snapshot(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail={"code": "invalid_format", "detail": str(exc)},
         ) from exc
 
     wanted: list[str] | None = None
@@ -211,7 +212,10 @@ async def market_snapshot(
         if len(wanted) > MAX_SYMBOLS:
             raise HTTPException(
                 status_code=400,
-                detail=f"symbols accepts at most {MAX_SYMBOLS} symbols",
+                detail={
+                    "code": "too_many_symbols",
+                    "detail": f"symbols accepts at most {MAX_SYMBOLS} symbols",
+                },
             )
 
     # A symbol filter must see the whole universe: the TV scan truncates to
@@ -223,11 +227,14 @@ async def market_snapshot(
     try:
         result = await asyncio.to_thread(build_snapshot, universe, frame_limit, force)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_universe", "detail": str(exc)},
+        ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
         logger.exception("market snapshot upstream failure universe=%s", universe)
         raise HTTPException(
-            status_code=502, detail=_MARKET_SOURCE_UNAVAILABLE_DETAIL
+            status_code=502, detail=dict(_MARKET_SOURCE_UNAVAILABLE_DETAIL)
         ) from exc
 
     if wanted:

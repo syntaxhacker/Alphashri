@@ -187,6 +187,55 @@ describe("computeMarketBreadth", () => {
     expect(b.upVolumeCount).toBeNull();
   });
 
+  test("a null-ish snapshot is an empty snapshot, not a crash on rows.filter", () => {
+    const b = computeMarketBreadth(null as unknown as MarketRow[]);
+    expect(b.total).toBe(0);
+    expect(b.loadedRows).toBe(0);
+    expect(b.advances).toBe(0);
+    expect(b.newHighs).toBeNull();
+    expect(b.avgChange).toBeNull();
+    const withEtfs = computeMarketBreadth(undefined as unknown as MarketRow[], { includeEtfs: true });
+    expect(withEtfs.total).toBe(0);
+    expect(withEtfs.loadedRows).toBe(0);
+  });
+
+  test("a null entry stays in the denominator instead of crashing or vanishing from coverage", () => {
+    const rows = [
+      fixtureRow("AAA", { change: 1 }),
+      fixtureRow("BBB", { change: 1 }),
+      fixtureRow("CCC", { change: 1 }),
+      fixtureRow("DDD", { change: 1 }),
+      null as unknown as MarketRow,
+      null as unknown as MarketRow,
+    ];
+    const b = computeMarketBreadth(rows);
+    expect(b.loadedRows).toBe(6);
+    expect(b.total).toBe(6);
+    expect(b.changeCoverage).toMatchObject({ covered: 4, total: 6, reliable: false });
+    expect(b.advances).toBeNull();
+    expect(b.avgChange).toBeNull();
+  });
+
+  test("an inverted or flat 52W range proves neither a new high nor a new low from raw levels", () => {
+    const inverted = Array.from({ length: 5 }, (_, i) =>
+      fixtureRow(`INV${i}`, { change: 1, close: 75, high52w: 50, low52w: 100, pos52w: 50 }),
+    );
+    const b = computeMarketBreadth(inverted);
+    expect(b.advances).toBe(5);
+    expect(b.high52Coverage).toMatchObject({ covered: 0, total: 5 });
+    expect(b.low52Coverage).toMatchObject({ covered: 0, total: 5 });
+    expect(b.newHighs).toBeNull();
+    expect(b.newLows).toBeNull();
+
+    const flat = Array.from({ length: 5 }, (_, i) =>
+      fixtureRow(`FLAT${i}`, { change: -1, close: 100, high52w: 100, low52w: 100, pos52w: 0 }),
+    );
+    const f = computeMarketBreadth(flat);
+    expect(f.declines).toBe(5);
+    expect(f.newHighs).toBeNull();
+    expect(f.newLows).toBeNull();
+  });
+
   test("an empty snapshot yields zero counts and no derived stats", () => {
     const b: MarketBreadth = computeMarketBreadth([]);
     expect(b.total).toBe(0);

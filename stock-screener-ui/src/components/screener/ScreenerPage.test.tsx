@@ -645,27 +645,42 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().tab).toBeUndefined();
   });
 
-  it("redirects ?tab=dashboard to the Market movers view", async () => {
+  it("redirects ?tab=dashboard to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/?tab=dashboard" });
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
     expect(currentSearchParams().tab).toBeUndefined();
     expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
     expect(screen.getByTestId("market-tab-panel")).toBeVisible();
   });
 
-  it("redirects the /screener/dashboard path to the Market movers view", async () => {
+  it("redirects the /screener/dashboard path to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/screener/dashboard" });
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/market"), { timeout: 10_000 });
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
+  });
+
+  it("redirects a legacy ?view=movers to the default Market table view", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+
+    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("table"), {
+      timeout: 10_000,
+    });
+    expect(currentRoute().path).toBe("/screener/market");
+    // No movers param survives: table is the default and is omitted from the URL.
+    expect(currentSearchParams().view).toBeUndefined();
     expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
   });
 
@@ -690,7 +705,7 @@ describe("ScreenerPage", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/" });
+      </UIProvider>), { initialRoute: "/screener/screener" });
     expect(mockFetchMarketSnapshot).not.toHaveBeenCalled();
     expect(screen.queryByTestId("market-screener")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("tab-market"));
@@ -718,17 +733,18 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().tab).toBeUndefined();
   });
 
-  it("forwards ?view= to the Market panel", async () => {
+  it("redirects the path-form ?view=movers to the default Market table view", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+      </UIProvider>), { initialRoute: "/screener/market?view=movers" });
 
-    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("movers"), {
+    await waitFor(() => expect(marketPanelProps.current?.initialView).toBe("table"), {
       timeout: 10_000,
     });
     expect(currentRoute().path).toBe("/screener/market");
-    expect(currentSearchParams().view).toBe("movers");
+    expect(currentSearchParams().view).toBeUndefined();
+    expect(pathNavigations.at(-1)?.options?.replace).toBe(true);
   });
 
   it("defaults the Market panel to the table view when ?view= is absent", async () => {
@@ -848,9 +864,9 @@ describe("ScreenerPage", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=movers" });
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis" });
 
-    await waitFor(() => expect(currentSearchParams().view).toBe("movers"), { timeout: 10_000 });
+    await waitFor(() => expect(currentSearchParams().view).toBe("vis"), { timeout: 10_000 });
     fireEvent.click(screen.getByTestId("tab-correlation"));
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
@@ -1177,46 +1193,6 @@ describe("ScreenerPage", () => {
     expect(currentSearchParams().period).toBe("90");
   });
 
-  it("onOpenScan navigates to /screener?view=table (replace) and forwards the symbols", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
-      </UIProvider>), { initialRoute: "/screener" });
-    await waitFor(() => expect(marketPanelProps.current?.onOpenScan).toBeTypeOf("function"), {
-      timeout: 10_000,
-    });
-    const onOpenScan = marketPanelProps.current?.onOpenScan;
-    (onOpenScan as (id: string, symbols: string[]) => void)("gainers", [
-      "INDIAGLYCO",
-      "RELIANCE",
-    ]);
-    await waitFor(() => expect(currentRoute().path).toBe("/screener"));
-    expect(currentSearchParams().tab).toBeUndefined();
-    expect(currentSearchParams().view).toBe("table");
-    expect(pathNavigations.at(-1)).toEqual({ to: "/screener?view=table", options: { replace: true } });
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual(["INDIAGLYCO", "RELIANCE"]));
-    expect(marketPanelProps.current?.onClearSymbolAllowlist).toBeTypeOf("function");
-    expect(defaultProps.onScreenerChange).not.toHaveBeenCalled();
-  });
-
-  it("clears the symbol allowlist when leaving the Market tab", async () => {
-    render(() => (
-      <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
-      </UIProvider>), { initialRoute: "/screener/market" });
-    await waitFor(() => expect(marketPanelProps.current?.onOpenScan).toBeTypeOf("function"), {
-      timeout: 10_000,
-    });
-    const onOpenScan = marketPanelProps.current?.onOpenScan;
-    (onOpenScan as (id: string, symbols: string[]) => void)("gainers", ["RELIANCE"]);
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual(["RELIANCE"]));
-    fireEvent.click(screen.getByTestId("tab-correlation"));
-    await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
-    fireEvent.click(screen.getByTestId("tab-market"));
-    await waitFor(() => expect(screen.getByTestId("market-tab-panel")).toBeVisible());
-    await waitFor(() => expect(marketPanelProps.current?.symbolAllowlist).toEqual([]));
-  });
-
   it("unmounts the screener panel when another tab opens and remounts it on return", async () => {
     render(() => (
       <UIProvider>
@@ -1311,7 +1287,7 @@ describe("ScreenerPage", () => {
   it("fits the tab strip and toolbar inside the 96px chrome budget", () => {
     render(() => (
       <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
+        <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
 
     const page = screen.getByTestId("screener-page") as HTMLElement;
@@ -1330,7 +1306,7 @@ describe("ScreenerPage", () => {
   it("uses one bottom rule for the chrome band instead of a boxed band", () => {
     render(() => (
       <UIProvider>
-        <ScreenerPage {...defaultProps} universe="nifty500" />
+        <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
 
     const bandTokens = screen.getByTestId("screener-controls").className.split(/\s+/);

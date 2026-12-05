@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel } from "./MarketScreenerPanel";
 import { useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
-import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { valueScan } from "../../api/valueScan";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import { defaultMarketConfig, serializeMarketConfig } from "./useMarketConfig";
@@ -21,7 +20,6 @@ vi.mock("./useMarketSnapshotSolid", () => ({
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: () => true,
 }));
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/valueScan")>();
   return { ...actual, valueScan: vi.fn() };
@@ -48,7 +46,6 @@ vi.mock("../../utils/loadEcharts", () => ({
 }));
 
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
-const mockFetchDashboard = vi.mocked(fetchScreenerDashboard);
 const mockValueScan = vi.mocked(valueScan);
 const mockGetUserConfig = vi.mocked(getUserConfig);
 const mockPutUserConfig = vi.mocked(putUserConfig);
@@ -131,12 +128,6 @@ beforeEach(() => {
     ageSec: () => null,
     warming: () => false,
   } as never);
-  mockFetchDashboard.mockResolvedValue({
-    sections: [],
-    universe: "nifty500",
-    as_of: new Date().toISOString(),
-    total: 0,
-  } as never);
   mockValueScan.mockResolvedValue({
     market: "india",
     currency: "INR",
@@ -184,7 +175,6 @@ describe("value filters are local to the cached snapshot", () => {
     const callsBefore = {
       snapshotHook: mockUseMarketSnapshot.mock.calls.length,
       refresh: refresh.mock.calls.length,
-      dashboard: mockFetchDashboard.mock.calls.length,
       valueScan: mockValueScan.mock.calls.length,
       configGet: mockGetUserConfig.mock.calls.length,
     };
@@ -199,7 +189,6 @@ describe("value filters are local to the cached snapshot", () => {
 
     expect(mockUseMarketSnapshot.mock.calls).toHaveLength(callsBefore.snapshotHook);
     expect(refresh.mock.calls).toHaveLength(callsBefore.refresh);
-    expect(mockFetchDashboard.mock.calls).toHaveLength(callsBefore.dashboard);
     expect(mockValueScan.mock.calls).toHaveLength(callsBefore.valueScan);
     expect(mockGetUserConfig.mock.calls).toHaveLength(callsBefore.configGet);
   });

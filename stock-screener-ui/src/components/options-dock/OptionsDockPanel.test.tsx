@@ -495,6 +495,24 @@ describe("OptionsDockPanel", () => {
     expect(screen.getByTestId("options-dock-error")).toHaveTextContent("Refreshing paused");
   });
 
+  test("a missing market-data token explains the server setting, not a broker reconnect", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    setOptionsDockState("chain", null);
+    setOptionsDockState("status", "error");
+    setOptionsDockState("error", {
+      kind: "credential_missing",
+      message: "Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart",
+    });
+
+    const panel = screen.getByTestId("options-dock-error");
+    expect(panel).toHaveTextContent("Market data token not configured");
+    expect(panel).not.toHaveTextContent("reconnect your broker");
+    expect(screen.getByTestId("options-dock-retry")).toBeInTheDocument();
+  });
+
   test("no banner when the store has no error", async () => {
     open("NIFTY");
     renderPanel();

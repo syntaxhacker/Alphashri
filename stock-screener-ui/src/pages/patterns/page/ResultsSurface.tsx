@@ -30,7 +30,7 @@ export interface ResultsSurfaceProps {
 export function ResultsSurface(props: ResultsSurfaceProps) {
   const m = props.model;
   return (
-    <Box className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden">
+    <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden">
       <AppliedFilters
         filters={m.filters()}
         patterns={m.patterns()}

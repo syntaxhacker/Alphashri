@@ -64,8 +64,8 @@ export interface MarketBreadthStripProps {
  * 390 — the panel's flex column must never become page-wide scrollable.
  */
 export function MarketBreadthStrip(props: MarketBreadthStripProps) {
-  const breadth = createMemo(() => computeMarketBreadth(props.rows));
-  const empty = () => props.rows.length === 0;
+  const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
+  const empty = () => (props.rows?.length ?? 0) === 0;
   const loading = () => props.isLoading === true && empty();
   const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
 

@@ -3,11 +3,24 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { cleanup } from "@solidjs/testing-library";
 import type { Range52Row } from "./range52Metrics";
 import {
+  asOfCivilDate,
+  atCloseWindowLabel,
+  dateWindowCounts,
+  dateWindowForTouch,
+  distancePlainText,
+  filterByDateWindow,
+  filterByPosBin,
   filterByTouchDate,
   filterByTouchWindow,
   filterTouchRows,
+  formatPlainDate,
+  hasTouchData,
   latestTouch,
   latestTouchText,
+  posBinIndex,
+  posBinRange,
+  posHistogram,
+  selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
   touchDateBuckets,
@@ -165,6 +178,139 @@ describe("latestTouchText", () => {
   test("returns 'Latest H 7d' on tie (high wins)", () => {
     const row = makeRow({ highDaysAgo: 7, lowDaysAgo: 7 });
     expect(latestTouchText(row)).toBe("Latest H 7d");
+  });
+});
+
+describe("distancePlainText", () => {
+  test("below high in words (default makeRow: close 100, high 120)", () => {
+    expect(distancePlainText(makeRow(), "high")).toBe("16.7% below high");
+  });
+
+  test("above high when close exceeds the high", () => {
+    expect(distancePlainText(makeRow({ close: 124, high52w: 120 }), "high")).toBe("3.3% above high");
+  });
+
+  test("above low on the low side (close 100, low 80)", () => {
+    expect(distancePlainText(makeRow(), "low")).toBe("25.0% above low");
+  });
+
+  test("below low when close is under the low", () => {
+    expect(distancePlainText(makeRow({ close: 76, low52w: 80 }), "low")).toBe("5.0% below low");
+  });
+
+  test("at the level reads 'at high'/'at low', never -0.0%", () => {
+    expect(distancePlainText(makeRow({ close: 120, high52w: 120 }), "high")).toBe("at high");
+    expect(distancePlainText(makeRow({ close: 119.99, high52w: 120 }), "high")).toBe("at high");
+    expect(distancePlainText(makeRow({ close: 80, low52w: 80 }), "low")).toBe("at low");
+  });
+
+  test("missing range reads n/a", () => {
+    expect(distancePlainText(makeRow({ close: null, high52w: null, low52w: null }), "high")).toBe("n/a");
+    expect(distancePlainText(makeRow({ high52w: 80, low52w: 120 }), "low")).toBe("n/a");
+  });
+});
+
+describe("selectedTouchStatement", () => {
+  test("date === as-of reads 'touched at close' with the plain date", () => {
+    const row = makeRow({ highLastTouch: "2026-12-05" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched at close · 5 Dec");
+  });
+
+  test("DRREDDY regression: days_ago=0 with an old exact touch date stays a plain date, never 'at close'", () => {
+    const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-06-29" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 29 Jun");
+  });
+
+  test("TECHM regression: days_ago=0, exact touch 1 Dec, as-of 5 Dec", () => {
+    const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-01", lowDaysAgo: 183, lowLastTouch: "2026-03-09" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 1 Dec");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low touched 9 Mar");
+  });
+
+  test("missing/invalid dates fall back honestly per side", () => {
+    const row = makeRow({ highLastTouch: null, lowLastTouch: "not-a-date" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("No dated high touch");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("No dated low touch");
+  });
+
+  test("date without days_ago still states the date; no relative count is invented", () => {
+    const row = makeRow({ highDaysAgo: null, highLastTouch: "2026-11-25" });
+    expect(selectedTouchStatement(row, "high", null)).toBe("High touched 25 Nov");
+  });
+
+  test("formatPlainDate / asOfCivilDate formatting", () => {
+    expect(formatPlainDate("2026-12-01")).toBe("1 Dec");
+    expect(formatPlainDate("2026-03-09")).toBe("9 Mar");
+    expect(formatPlainDate("2026-02-30")).toBeNull();
+    expect(formatPlainDate(null)).toBeNull();
+    expect(asOfCivilDate("2026-12-05")).toBe("2026-12-05");
+    expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
+    expect(asOfCivilDate(null)).toBeNull();
+  });
+});
+
+describe("date windows (calendar partition vs as-of)", () => {
+  const satAsOf = "2026-12-05"; // Saturday bulk as-of; last session Fri 4 Dec
+
+  test("weekend as-of: Fri touch lands in the freshest (atClose) bucket", () => {
+    expect(dateWindowForTouch("2026-12-05", satAsOf)).toBe("atClose");
+    expect(dateWindowForTouch("2026-12-04", satAsOf)).toBe("atClose");
+    expect(dateWindowForTouch("2026-12-03", satAsOf)).toBe("recent7");
+  });
+
+  test("bucket boundaries are calendar days vs as-of", () => {
+    expect(dateWindowForTouch("2026-11-28", satAsOf)).toBe("recent7"); // 7
+    expect(dateWindowForTouch("2026-11-27", satAsOf)).toBe("recent30"); // 8
+    expect(dateWindowForTouch("2026-11-06", satAsOf)).toBe("recent30"); // 29
+    expect(dateWindowForTouch("2026-11-05", satAsOf)).toBe("older30"); // 30
+    expect(dateWindowForTouch("2026-06-29", satAsOf)).toBe("older30"); // DRREDDY exact touch
+  });
+
+  test("missing touch is undated; dated touch without as-of counts as older30 (counting only)", () => {
+    expect(dateWindowForTouch(null, satAsOf)).toBe("undated");
+    expect(dateWindowForTouch("not-a-date", satAsOf)).toBe("undated");
+    expect(dateWindowForTouch("2026-12-04", null)).toBe("older30");
+  });
+
+  test("counts partition All exactly (DRREDDY-style row included)", () => {
+    const rows = [
+      makeRow({ symbol: "FRI", highLastTouch: "2026-12-04" }),
+      makeRow({ symbol: "SAT", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "WEEK", highLastTouch: "2026-11-30" }),
+      makeRow({ symbol: "MONTH", highLastTouch: "2026-11-20" }),
+      makeRow({ symbol: "DRREDDY", highDaysAgo: 0, highLastTouch: "2026-06-29" }),
+      makeRow({ symbol: "NONE", highLastTouch: null }),
+    ];
+    const counts = dateWindowCounts(rows, "high", satAsOf);
+    expect(counts).toEqual({ atClose: 2, recent7: 1, recent30: 1, older30: 1, undated: 1, all: 6 });
+    expect(counts.atClose + counts.recent7 + counts.recent30 + counts.older30 + counts.undated).toBe(counts.all);
+    expect(dateWindowCounts(rows, "high", satAsOf).atClose).toBe(
+      filterByDateWindow(rows, "high", "atClose", satAsOf).length,
+    );
+  });
+
+  test("filterByDateWindow selects exactly its bucket; all keeps dated and undated", () => {
+    const rows = [
+      makeRow({ symbol: "FRI", highLastTouch: "2026-12-04" }),
+      makeRow({ symbol: "JUN", highDaysAgo: 0, highLastTouch: "2026-06-29" }),
+      makeRow({ symbol: "NONE", highLastTouch: null }),
+    ];
+    expect(filterByDateWindow(rows, "high", "atClose", satAsOf).map((r) => r.symbol)).toEqual(["FRI"]);
+    expect(filterByDateWindow(rows, "high", "older30", satAsOf).map((r) => r.symbol)).toEqual(["JUN"]);
+    expect(filterByDateWindow(rows, "high", "undated", satAsOf).map((r) => r.symbol)).toEqual(["NONE"]);
+    expect(filterByDateWindow(rows, "high", "all", satAsOf)).toHaveLength(3);
+  });
+
+  test("atClose label names its actual calendar range; no 'Today' wording", () => {
+    expect(atCloseWindowLabel("2026-12-05")).toBe("At close · 4–5 Dec");
+    expect(atCloseWindowLabel("2026-12-01")).toBe("At close · 30 Nov–1 Dec");
+    expect(atCloseWindowLabel(null)).toBe("At close");
+    expect(atCloseWindowLabel("2026-12-05")).not.toContain("Today");
+  });
+
+  test("hasTouchData follows the exact date, not days_ago", () => {
+    expect(hasTouchData(makeRow({ highDaysAgo: 0, highLastTouch: null }), "high")).toBe(false);
+    expect(hasTouchData(makeRow({ highDaysAgo: null, highLastTouch: "2026-06-29" }), "high")).toBe(true);
   });
 });
 
@@ -488,6 +634,59 @@ describe("sortByTouchThenDistance", () => {
     ];
     expect(sortByTouchThenDistance(rows, "high").map((r) => r.symbol)).toEqual(["H", "L"]);
     expect(sortByTouchThenDistance(rows, "low").map((r) => r.symbol)).toEqual(["L", "H"]);
+  });
+});
+
+describe("posBinIndex / filterByPosBin / posHistogram", () => {
+  test("bins are left-inclusive with 100 folding into the last bin", () => {
+    expect(posBinIndex(0)).toBe(0);
+    expect(posBinIndex(9.99)).toBe(0);
+    expect(posBinIndex(10)).toBe(1);
+    expect(posBinIndex(50)).toBe(5);
+    expect(posBinIndex(99.99)).toBe(9);
+    expect(posBinIndex(100)).toBe(9);
+  });
+
+  test("unknown and out-of-range positions never land in a wrong bin", () => {
+    expect(posBinIndex(null)).toBeNull();
+    expect(posBinIndex(undefined)).toBeNull();
+    expect(posBinIndex(Number.NaN)).toBeNull();
+    expect(posBinIndex(-5)).toBe(0);
+    expect(posBinIndex(140)).toBe(9);
+  });
+
+  test("posBinRange names percent bounds", () => {
+    expect(posBinRange(0)).toEqual({ low: 0, high: 10 });
+    expect(posBinRange(4)).toEqual({ low: 40, high: 50 });
+    expect(posBinRange(9)).toEqual({ low: 90, high: 100 });
+  });
+
+  test("filterByPosBin keeps only the pinned bin; null keeps all rows", () => {
+    const rows = [
+      makeRow({ symbol: "LO", pos52w: 5 }),
+      makeRow({ symbol: "MID", pos52w: 45 }),
+      makeRow({ symbol: "EDGE", pos52w: 50 }),
+      makeRow({ symbol: "HI", pos52w: 100 }),
+    ];
+    expect(filterByPosBin(rows, null).map((r) => r.symbol)).toEqual(["LO", "MID", "EDGE", "HI"]);
+    expect(filterByPosBin(rows, 0).map((r) => r.symbol)).toEqual(["LO"]);
+    expect(filterByPosBin(rows, 4).map((r) => r.symbol)).toEqual(["MID"]);
+    expect(filterByPosBin(rows, 5).map((r) => r.symbol)).toEqual(["EDGE"]);
+    expect(filterByPosBin(rows, 9).map((r) => r.symbol)).toEqual(["HI"]);
+    expect(filterByPosBin(rows, 1)).toEqual([]);
+  });
+
+  test("posHistogram counts through the same binning (100 in the last bin)", () => {
+    const rows = [
+      makeRow({ symbol: "A", pos52w: 0 }),
+      makeRow({ symbol: "B", pos52w: 9.99 }),
+      makeRow({ symbol: "C", pos52w: 10 }),
+      makeRow({ symbol: "D", pos52w: 100 }),
+    ];
+    const hist = posHistogram(rows);
+    expect(hist.bins).toEqual([2, 1, 0, 0, 0, 0, 0, 0, 0, 1]);
+    expect(hist.total).toBe(4);
+    expect(posHistogram([])).toEqual({ bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], median: null, total: 0 });
   });
 });
 
