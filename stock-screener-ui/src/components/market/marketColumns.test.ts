@@ -561,8 +561,8 @@ describe("USD rows", () => {
   });
 });
 
-function renderSymbolCell(row: MarketRow): void {
-  const column = buildMarketColumns().find((candidate) => candidate.id === "symbol");
+function renderSymbolCell(row: MarketRow, handlers?: Parameters<typeof buildMarketColumns>[0]): void {
+  const column = buildMarketColumns(handlers).find((candidate) => candidate.id === "symbol");
   if (!column?.cell) throw new Error("symbol column has no cell renderer");
   render(() => column.cell!(cellArgs(row, column)));
 }
@@ -592,6 +592,28 @@ describe("F&O affordances follow the row's exchange", () => {
     renderSymbolCell({ ...ROW, symbol: "TATA", exchange: "BSE" });
     expect(screen.getByTestId("market-fno-TATA")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-options-TATA")).toBeInTheDocument();
+  });
+
+  // 390px: the badge overlaps ≥9-char symbol glyphs — gated like the other
+  // symbol-cell affordances (tv/chart/options already narrow-gated).
+  test("narrow layout hides the F&O and ETF badges in the symbol cell", () => {
+    renderSymbolCell(ROW, { narrow: true });
+    expect(screen.queryByTestId("market-fno-RELIANCE")).toBeNull();
+  });
+
+  test("narrow layout hides the ETF badge; wide keeps it", () => {
+    renderSymbolCell({ ...ROW, etf: true, fno: false }, { narrow: true });
+    expect(screen.queryByTestId("market-etf-RELIANCE")).toBeNull();
+    cleanup();
+    renderSymbolCell({ ...ROW, etf: true, fno: false });
+    expect(screen.getByTestId("market-etf-RELIANCE")).toBeInTheDocument();
+  });
+
+  test("the truncated SECTOR cell carries the full value as its title", () => {
+    const column = buildMarketColumns().find((candidate) => candidate.id === "sector");
+    if (!column?.cell) throw new Error("sector column has no cell renderer");
+    render(() => column.cell!(cellArgs(ROW, column)));
+    expect(screen.getByTestId("market-sector-RELIANCE")).toHaveAttribute("title", "Oil & Gas");
   });
 });
 
