@@ -3351,5 +3351,24 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("▲");
     expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 · \d{2}:\d{2}/);
   });
+
+  test("below 1024px the toolbar wraps instead of shrinking the fixed-width universe/search controls", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 1023px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-toolbar")).toBeInTheDocument());
+    // At 390px the fixed 120px universe select + 210px search + badges/actions
+    // exceed one row; wrapping keeps every control at readable width instead
+    // of flex-shrinking the select to a clipped "A".
+    expect(screen.getByTestId("market-toolbar")).toHaveClass("flex-wrap");
+  });
 });
 
