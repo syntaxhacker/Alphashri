@@ -69,6 +69,11 @@ export interface MarketMapViewProps {
    * is exactly one control on the page.
    */
   showSizeControl?: boolean;
+  /**
+   * Registers the legend node into the panel's status-bar legend slot (UX
+   * plan §8.3). Absent on direct renders, which keep the inline footer.
+   */
+  onLegend?: (node: JSX.Element | null) => void;
 }
 
 export const MARKET_VIEW_OPTIONS = [
@@ -155,6 +160,8 @@ export interface VisRenderProps {
   onSizeByChange?: (metric: MarketSizeMetric) => void;
   colorBy?: MarketSizeMetric;
   showSizeControl?: boolean;
+  /** Panel status-bar legend slot (see `MarketMapViewProps.onLegend`). */
+  onLegend?: (node: JSX.Element | null) => void;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
@@ -172,6 +179,13 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
 };
 
 const EMPTY: MarketRow[] = [];
+
+/**
+ * Top inset kept clear inside the treemap series so the panel's floating
+ * view pill (UX plan §8.4) never covers the first tile row's labels. The
+ * canvas rect stays full-height; only the tile drawable shrinks.
+ */
+export const TREEMAP_TOP_INSET_PX = 44;
 
 const TREEMAP_STYLE: StockTreemapStyle = {
   borderDark: palette.SURFACE,
@@ -252,6 +266,7 @@ function MarketTreemapCanvas(props: {
   colorMetric: MarketSizeMetric;
   metrics: MetricConfig[];
   onSymbolClick?: (symbol: string) => void;
+  onLegend?: (node: JSX.Element | null) => void;
   onSizeChange?: (width: number, height: number) => void;
   /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
   chartWidth?: number;
@@ -418,11 +433,16 @@ function MarketTreemapCanvas(props: {
       };
     });
 
-    const mainSeries = { ...props.built.series[0], levels: mainLevels, data: mainData };
+    const mainSeries = {
+      ...props.built.series[0],
+      top: TREEMAP_TOP_INSET_PX,
+      levels: mainLevels,
+      data: mainData,
+    };
     const logoSeries = {
       type: "treemap",
       sort: false,
-      top: 0,
+      top: TREEMAP_TOP_INSET_PX,
       left: 0,
       right: 0,
       bottom: 0,
@@ -491,6 +511,117 @@ function MarketTreemapCanvas(props: {
     chart = null;
   });
 
+  // The legend lives in the panel's status-bar slot when a slot is offered
+  // (UX plan §8.3); direct renders keep the inline footer below. One memo
+  // owns the node either way — its bindings update in place in both homes.
+  const legendNode = createMemo(() =>
+    props.stocks.length > 0 ? (
+      <Box
+        className="flex flex-wrap items-center gap-2 px-2 h-6 flex-shrink-0 overflow-hidden"
+        title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
+          colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
+        }`}
+        data-testid="market-map-legend"
+      >
+        <Text size="xs" fw={600} data-testid="market-map-color-label">
+          {colorConfig().label}
+        </Text>
+        <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
+          size: {sizeConfig().label}
+        </Text>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="hidden sm:inline"
+          title={MARKET_COLOR_SCALE_NOTE}
+          data-testid="market-map-color-direction"
+        >
+          {MARKET_COLOR_SCALE_NOTE}
+        </Text>
+        <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.colorMetric,
+                colorDomain().min,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {colorDomain().clampedLow ? "≤" : ""}
+            {safeFmt(colorConfig(), colorDomain().min)}
+          </Text>
+          <Box
+            className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
+            style={{ background: marketColorRampCss() }}
+          />
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.colorMetric,
+                colorDomain().max,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {safeFmt(colorConfig(), colorDomain().max)}
+            {colorDomain().clampedHigh ? "≥" : ""}
+          </Text>
+        </Box>
+        <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="hidden sm:inline"
+            title="saturates past bounds"
+            data-testid="market-map-color-clamp-note"
+          >
+            saturates past bounds
+          </Text>
+        </Show>
+        <Box
+          className="sm:hidden flex flex-wrap w-full h-auto gap-1"
+          data-testid="market-map-narrow-notes"
+        >
+          <Text
+            size="xs"
+            c="dimmed"
+            className="w-full"
+            data-testid="market-map-color-direction-narrow"
+          >
+            {MARKET_COLOR_SCALE_NOTE}
+          </Text>
+          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="w-full"
+              data-testid="market-map-color-clamp-note-narrow"
+            >
+              saturates past bounds
+            </Text>
+          </Show>
+        </Box>
+      </Box>
+    ) : null,
+  );
+  createEffect(() => {
+    props.onLegend?.(legendNode());
+  });
+  onCleanup(() => props.onLegend?.(null));
+
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
       <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }} data-testid="market-map-canvas-host">
@@ -512,110 +643,9 @@ function MarketTreemapCanvas(props: {
           </Box>
         </Show>
       </Box>
-      <Show when={props.stocks.length > 0}>
-        {/* Below sm the notes move into a compact two-line band inside the
-            legend; at sm and up they sit inline. The numeric range and the
-            scale semantics stay visible at both widths. */}
-        <Box
-          className="flex flex-wrap items-center gap-2 px-2 py-1 h-auto min-h-8 flex-shrink-0 border-t border-fin-border"
-          title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
-            colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
-          }`}
-          data-testid="market-map-legend"
-        >
-          <Text size="xs" fw={600} data-testid="market-map-color-label">
-            {colorConfig().label}
-          </Text>
-          <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
-            size: {sizeConfig().label}
-          </Text>
-          <Text
-            size="xs"
-            c="dimmed"
-            className="hidden sm:inline"
-            title={MARKET_COLOR_SCALE_NOTE}
-            data-testid="market-map-color-direction"
-          >
-            {MARKET_COLOR_SCALE_NOTE}
-          </Text>
-          <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.colorMetric,
-                  colorDomain().min,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {colorDomain().clampedLow ? "≤" : ""}
-              {safeFmt(colorConfig(), colorDomain().min)}
-            </Text>
-            <Box
-              className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
-              style={{ background: marketColorRampCss() }}
-            />
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.colorMetric,
-                  colorDomain().max,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {safeFmt(colorConfig(), colorDomain().max)}
-              {colorDomain().clampedHigh ? "≥" : ""}
-            </Text>
-          </Box>
-          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-            <Text
-              size="xs"
-              c="dimmed"
-              className="hidden sm:inline"
-              title="saturates past bounds"
-              data-testid="market-map-color-clamp-note"
-            >
-              saturates past bounds
-            </Text>
-          </Show>
-          <Box
-            className="sm:hidden flex flex-wrap w-full h-auto gap-1"
-            data-testid="market-map-narrow-notes"
-          >
-            <Text
-              size="xs"
-              c="dimmed"
-              className="w-full"
-              data-testid="market-map-color-direction-narrow"
-            >
-              {MARKET_COLOR_SCALE_NOTE}
-            </Text>
-            <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-              <Text
-                size="xs"
-                c="dimmed"
-                className="w-full"
-                data-testid="market-map-color-clamp-note-narrow"
-              >
-                saturates past bounds
-              </Text>
-            </Show>
-          </Box>
-        </Box>
-      </Show>
+      {/* Inline footer only when no status-bar slot was offered (direct
+          renders); the panel path registers `legendNode` into its slot. */}
+      <Show when={!props.onLegend}>{legendNode()}</Show>
     </Box>
   );
 }
@@ -708,14 +738,17 @@ export function MarketMapView(props: MarketMapViewProps) {
 
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-map-view">
-      <ToolbarRow
-        gap={8}
-        wrap={false}
-        clip
-        className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
-        data-testid="market-map-toolbar"
-      >
-        <Show when={props.showSizeControl !== false}>
+      {/* With the panel's Size control the row would hold only the tile
+          count — deleted; the count lives in the panel status bar now
+          (UX plan §8.3). Direct renders keep the row with its own select. */}
+      <Show when={props.showSizeControl !== false}>
+        <ToolbarRow
+          gap={8}
+          wrap={false}
+          clip
+          className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
+          data-testid="market-map-toolbar"
+        >
           <Select
             size="xs"
             w={128}
@@ -726,12 +759,12 @@ export function MarketMapView(props: MarketMapViewProps) {
             aria-label="Size the map by"
             data-testid="market-map-metric"
           />
-        </Show>
-        <Box className="flex-1 min-w-0" />
-        <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-count">
-          {tileCount()} stocks
-        </Text>
-      </ToolbarRow>
+          <Box className="flex-1 min-w-0" />
+          <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-count">
+            {tileCount()} stocks
+          </Text>
+        </ToolbarRow>
+      </Show>
       <MarketTreemapCanvas
         built={built()}
         stocks={stocks()}
@@ -739,6 +772,7 @@ export function MarketMapView(props: MarketMapViewProps) {
         colorMetric={colorMetric()}
         metrics={metrics()}
         onSymbolClick={props.onSymbolClick}
+        onLegend={props.onLegend}
         chartWidth={chartWidth()}
         chartHeight={chartHeight()}
         onSizeChange={(width, height) => {

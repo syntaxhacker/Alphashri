@@ -152,9 +152,9 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
     const legend = screen.getByTestId("market-map-legend");
     expect(legend.className).toContain("flex-wrap");
-    expect(legend.className).toContain("h-auto");
-    expect(legend.className).toContain("min-h-8");
-    expect(legend.className.split(/\s+/)).not.toContain("h-8");
+    // Status-bar slot contract (§8.3): fixed 24px row, no band growth.
+    expect(legend).toHaveClass("h-6");
+    expect(legend.className.split(/\s+/)).not.toContain("min-h-8");
     expect(legend.getAttribute("title")).toContain("size: Day Change");
     const sizeNote = screen.getByTestId("market-map-size-note");
     expect(sizeNote.className).toContain("hidden");

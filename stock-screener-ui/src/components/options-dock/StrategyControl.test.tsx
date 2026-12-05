@@ -247,6 +247,10 @@ describe("StrategyControl", () => {
     const condor = screen.getByTestId("options-strategy-iron_condor");
     expect(condor).toHaveAttribute("aria-disabled", "true");
     expect(condor).toHaveAttribute("title", "chain too narrow for this spread");
+    // The reason is legible at a glance, not hover-only, and the text is not
+    // dimmed below AA contrast by an opacity wash.
+    expect(condor).toHaveTextContent("chain too narrow for this spread");
+    expect(condor.className).not.toContain("opacity-60");
     // The simple preset still works on the same narrow chain.
     expect(screen.getByTestId("options-strategy-long_call")).not.toHaveAttribute("aria-disabled");
   });

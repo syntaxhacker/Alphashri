@@ -354,6 +354,11 @@ describe("OptionsWorkspaceContainer", () => {
     renderContainer();
 
     await waitFor(() => expect(screen.getByTestId("workspace-chain-error")).toHaveTextContent("Broker offline"));
+    // The long credential sentence must wrap at 390px on the cold panel too,
+    // not ellipsize behind WorkspaceState's single-line truncate.
+    expect(screen.getByTestId("workspace-chain-error").className).toContain("whitespace-normal");
+    // Retry stays pinned right regardless of message length.
+    expect(screen.getByTestId("workspace-chain-error").className).toContain("[&>span]:flex-1");
     fireEvent.click(screen.getByTestId("workspace-state-action"));
     await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
   });
@@ -377,6 +382,8 @@ describe("OptionsWorkspaceContainer", () => {
     expect(screen.getByTestId("workspace-chain-refresh-error").className).toContain(
       "whitespace-normal",
     );
+    // Retry stays pinned right regardless of message length.
+    expect(screen.getByTestId("workspace-chain-refresh-error").className).toContain("[&>span]:flex-1");
     // The working frame stays painted behind the inline notice (no blanking).
     expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument();
 

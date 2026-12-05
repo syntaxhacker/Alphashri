@@ -146,10 +146,10 @@ describe("buildMarketColumns", () => {
     );
 
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
   });
 
-  test("chart icon uses onChartOpen while symbol text keeps the single-arg onSymbolOpen", () => {
+  test("chart icon uses onChartOpen while symbol text forwards symbol + exchange to onSymbolOpen", () => {
     const onSymbolOpen = vi.fn();
     const onChartOpen = vi.fn();
     const symbolColumn = buildMarketColumns({ onSymbolOpen, onChartOpen }).find(
@@ -161,7 +161,7 @@ describe("buildMarketColumns", () => {
     render(() => cell(cellArgs(ROW, symbolColumn)));
 
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
 
     fireEvent.click(screen.getByTestId("market-chart-RELIANCE"));
     expect(onChartOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
@@ -179,10 +179,10 @@ describe("buildMarketColumns", () => {
     render(() => cell(cellArgs(ROW, symbolColumn)));
 
     // No onOpen override reaches SymbolLink, so its default dock handler renders
-    // the chart icon and the symbol text still uses the one-arg callback.
+    // the chart icon and the symbol text still uses onSymbolOpen directly.
     expect(screen.getByTestId("market-chart-RELIANCE")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
   });
 
   test("symbol body is in-app; ↗ is the TradingView link and neither bubbles to the row", async () => {

@@ -61,9 +61,9 @@ export interface MarketConfigValue {
   colorBy?: MarketSizeMetric;
   /**
    * Desktop filter-rail preference. `undefined` (absent on the wire) means
-   * "no choice saved yet" — the panel derives its default from the viewport
-   * instead of persisting that derivation. Only an explicit user toggle
-   * writes a boolean here.
+   * "no choice saved yet" — the panel defaults to a collapsed rail (main
+   * column first) instead of persisting that default. Only an explicit user
+   * toggle writes a boolean here.
    */
   railCollapsed?: boolean;
 }
@@ -155,7 +155,7 @@ export function defaultMarketConfig(
     // Keep colorBy in sync for wire compatibility with older builds
     colorBy: sizeBy,
     // Unset by default: an absent preference is what lets the panel apply
-    // its viewport-derived rail default. Only a real boolean is carried.
+    // its collapsed-by-default rail state. Only a real boolean is carried.
     ...(typeof overrides.railCollapsed === "boolean"
       ? { railCollapsed: overrides.railCollapsed }
       : {}),
@@ -293,7 +293,7 @@ export function serializeMarketConfig(value: MarketConfigValue): Record<string, 
     sizeBy: effectiveSizeBy,
     colorBy: effectiveSizeBy,
     // Written only when the user has actually chosen: omitting the key on an
-    // unset preference keeps the viewport auto-default out of the saved row.
+    // unset preference keeps the collapsed-by-default out of the saved row.
     ...(typeof value.railCollapsed === "boolean" ? { railCollapsed: value.railCollapsed } : {}),
   };
 }

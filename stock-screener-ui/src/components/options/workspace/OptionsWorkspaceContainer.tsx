@@ -614,6 +614,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
               actionLabel="Retry"
               onAction={() => void loadUnderlying()}
               data-testid="workspace-chain-error"
+              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
             />
           </Box>
         </Show>
@@ -625,7 +626,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
               actionLabel="Retry"
               onAction={() => void loadUnderlying()}
               data-testid="workspace-chain-refresh-error"
-              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words"
+              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words [&>span]:flex-1 [&>span]:min-w-0"
             />
           </Box>
         </Show>

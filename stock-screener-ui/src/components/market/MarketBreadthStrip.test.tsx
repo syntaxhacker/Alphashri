@@ -6,8 +6,13 @@ import { createSignal } from "solid-js";
 import type { MarketRow } from "../../types/marketScreener";
 import { formatTimeOnly } from "@/utils/ui-helpers";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { BREADTH_MIN_COVERAGE } from "./marketBreadth";
-import { MarketBreadthStrip } from "./MarketBreadthStrip";
+import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
+import {
+  MarketBreadthStrip,
+  breadthTitleSentence,
+  formatBreadthCluster,
+  formatBreadthStatus,
+} from "./MarketBreadthStrip";
 
 const AS_OF = "2026-11-22T09:41:00+05:30";
 
@@ -242,5 +247,54 @@ describe("MarketBreadthStrip", () => {
     expect(scroller).toHaveStyle({ "padding-right": "32px" });
     expect(scroller.parentElement).toHaveStyle({ "padding-right": "32px" });
     expect(scroller).toHaveClass("max-[899px]:gap-1");
+  });
+});
+
+describe("breadth cluster short forms (§8.3)", () => {
+  // UP: adv + new high (close 130 ≥ high 120); DOWN: dec + new low
+  // (close 75 ≤ low 75); FLAT: unch. Time renders in local zone.
+  const CLUSTER_ROWS: MarketRow[] = [
+    row("UP", { change: 2, close: 130, volume: 2000 }),
+    row("DOWN", { change: -1, close: 75, low52w: 75, volume: 1500 }),
+    row("FLAT", { change: 0 }),
+    row("ETF1", { etf: true, change: 9, close: 200 }),
+  ];
+  const time = formatTimeOnly(AS_OF);
+
+  test("full form names Adv/Dec/NewH/NewL/Med + time; compact drops Med to arrows", () => {
+    const b = computeMarketBreadth(CLUSTER_ROWS);
+    expect(formatBreadthCluster(b, AS_OF, "full")).toBe(
+      `Adv 1 · Dec 1 · NewH 1 · NewL 1 · Med +0.00% · ${time}`,
+    );
+    expect(formatBreadthCluster(b, AS_OF, "compact")).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
+    // Rows segment dropped: at 390px it truncates the time (measured).
+    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
+  });
+
+  test("title sentence carries Unch/Avg/placement/Rows + ETF exclusion (M15)", () => {
+    const title = breadthTitleSentence(computeMarketBreadth(CLUSTER_ROWS), AS_OF);
+    expect(title).toContain("Unchanged 1");
+    expect(title).toContain("Avg +0.33%");
+    expect(title).toContain("New highs 1");
+    expect(title).toContain("Rows 4 (1 ETFs excluded)");
+    expect(title).toContain(`as of ${time}`);
+  });
+
+  test("thin coverage reads as dashes in cluster forms, explained in the title", () => {
+    const thin = computeMarketBreadth([row("A", { change: null, high52w: null, low52w: null, volume: null })]);
+    expect(formatBreadthCluster(thin, AS_OF, "compact")).toContain("—▲");
+    expect(breadthTitleSentence(thin, AS_OF)).toContain("Low field coverage");
+  });
+
+  test("cluster variant renders one line under the preserved root testid", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip variant="cluster" form="compact" rows={CLUSTER_ROWS} asOf={AS_OF} />
+    ));
+    const root = screen.getByTestId("market-breadth");
+    expect(root).toHaveAttribute("role", "region");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+    expect(root.title).toContain("Unchanged 1");
+    // No strip stat testids in cluster form.
+    expect(screen.queryByTestId("market-breadth-advances")).toBeNull();
   });
 });

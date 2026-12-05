@@ -257,10 +257,11 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mockIsLiveUniverse.mockReturnValue(true);
-  // Default to a wide desktop viewport. happy-dom's own 1024px default sits
-  // inside the rail auto-collapse band (1024-1399px), so without this stub
-  // `isWide()` is false and the rail starts collapsed in every test. Suites
-  // that need narrow/phone viewports stub matchMedia again before rendering.
+  // Default to a wide desktop viewport (dock outlet / vis-toolbar queries).
+  // The rail itself now starts collapsed when no preference is saved, so the
+  // saved-config stub below pins `railCollapsed: false` to keep the rail
+  // open for the interaction tests. Suites that need narrow/phone viewports
+  // stub matchMedia again before rendering.
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("min-width: 1400px"),
     media: query,
@@ -294,13 +295,16 @@ beforeEach(() => {
     sectors: [],
   }));
 
-  // Default: nothing saved. Individual tests override with a saved payload.
+  // Default: a saved config pinning the rail open. With no saved preference
+  // the panel now defaults to a collapsed rail (main-column-first), which
+  // would unmount the controls most of this suite interacts with; tests for
+  // the unset/collapsed states override this stub explicitly.
   mockGetUserConfig.mockResolvedValue({
     scope: "market.filters",
     version: 1,
-    saved: false,
-    updated_at: null,
-    config: serializeMarketConfig(defaultMarketConfig()),
+    saved: true,
+    updated_at: "2026-11-15T09:41:22.192Z",
+    config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
   });
   mockPutUserConfig.mockImplementation(async (_scope, config) => ({
     scope: "market.filters",
@@ -586,6 +590,7 @@ describe("MarketScreenerPanel — non-blocking filters", () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
     const filterSpy = vi.spyOn(marketFilters, "filterOnlyMarketRows");
     renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     expect(screen.getByTestId("market-grid")).toBeInTheDocument();
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("496 / 496");
@@ -622,13 +627,14 @@ describe("MarketScreenerPanel — non-blocking filters", () => {
 describe("MarketScreenerPanel — the table owns sorting, the map only sizes", () => {
   test("the rail and the map both have no sort control; the Vis toolbar owns Size by", async () => {
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const rail = screen.getByTestId("market-filter-rail");
     expect(within(rail).queryByTestId("market-filter-sort")).toBeNull();
     expect(within(rail).getByTestId("market-filter-sector")).toBeInTheDocument();
 
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
-    expect(screen.getByTestId("market-map-toolbar").querySelectorAll("select")).toHaveLength(0);
+    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
     expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
     expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
@@ -757,6 +763,7 @@ describe("MarketScreenerPanel — keyboard follows the table sort", () => {
 describe("MarketScreenerPanel — views & presets", () => {
   test("a legacy initialView=movers falls back to the table with no Movers tab", async () => {
     r(() => <MarketScreenerPanel initialView={"movers" as never} />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     expect(screen.queryByTestId("screener-dashboard")).not.toBeInTheDocument();
     expect(screen.getByTestId("market-search")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-rail")).toBeInTheDocument();
@@ -922,7 +929,10 @@ describe("MarketScreenerPanel — views & presets", () => {
       version: 1,
       saved: true,
       updated_at: "2026-11-15T09:41:22.192Z",
-      config: serializeMarketConfig(defaultMarketConfig({ universe: "nifty500" })),
+      config: serializeMarketConfig({
+        ...defaultMarketConfig({ universe: "nifty500" }),
+        railCollapsed: false,
+      }),
     });
     mockUseMarketSnapshot.mockImplementation((universe) => {
       const base = hookResult();
@@ -996,29 +1006,26 @@ describe("MarketScreenerPanel — active-filter row layout stability", () => {
     await fireEvent.click(within(it).getByRole("checkbox"));
   }
 
-  test("the chip row stays mounted at a fixed 24px height as filters come and go", async () => {
+  test("chips render inline in the command bar; empty renders nothing", async () => {
     r(() => <MarketScreenerPanel />);
-    const row = screen.getByTestId("market-active-chips");
-    expect(row).toHaveClass("h-6");
-    expect(row).toHaveClass("overflow-x-auto");
-    expect(row).toHaveClass("whitespace-nowrap");
-    expect(row).not.toHaveClass("flex-wrap");
-    expect(screen.getByTestId("market-active-chips-empty")).toHaveTextContent("No filters");
-
-    await applySectorFilter();
-    expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
-    expect(screen.getByTestId("market-active-chips")).toBe(row);
-    expect(row).toHaveClass("h-6");
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    // §8.3 contract: no placeholder band at desktop width — the inline slot
+    // is unmounted while no filter is active (bar height never changes).
+    expect(screen.queryByTestId("market-active-chips")).not.toBeInTheDocument();
     expect(screen.queryByTestId("market-active-chips-empty")).not.toBeInTheDocument();
 
-    await fireEvent.click(screen.getByTestId("market-filter-chip-sector:IT"));
-    expect(screen.getByTestId("market-active-chips")).toBe(row);
-    expect(row).toHaveClass("h-6");
-    expect(screen.getByTestId("market-active-chips-empty")).toBeInTheDocument();
+    await applySectorFilter();
+    const chip = screen.getByTestId("market-filter-chip-sector:IT");
+    expect(chip).toBeInTheDocument();
+    expect(screen.getByTestId("market-toolbar").contains(chip)).toBe(true);
+
+    await fireEvent.click(chip);
+    expect(screen.queryByTestId("market-active-chips")).not.toBeInTheDocument();
   });
 
   test("the table region keeps flex-1 min-h-0 and is not remounted by filters", async () => {
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const table = screen.getByTestId("market-table-region");
     const tableClasses = table.className;
     expect(tableClasses).toContain("flex-1");
@@ -1065,6 +1072,7 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
 
   test("pinning a sector hides the SECTOR column; removing the chip restores it", async () => {
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     expect(screen.getByText("SECTOR")).toBeInTheDocument();
 
     const sectorSelect = screen.getByTestId("market-filter-sector");
@@ -1085,6 +1093,7 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
       hookResult({ rows: [row("RELIANCE", { sector: "IT" }), row("ONGC", { sector: "Energy" })] }),
     );
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     const sectorSelect = screen.getByTestId("market-filter-sector");
     await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
@@ -1094,14 +1103,17 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
     const energy = await screen.findByRole("option", { name: "Energy" });
     await fireEvent.click(within(energy).getByRole("checkbox"));
 
+    // Inline contract (§8.3): first sector chip + overflow; the second
+    // sector lives behind the overflow until the first is removed.
     expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByTestId("market-filter-chip-sector:IT"));
     await waitFor(() =>
-      expect(screen.queryByTestId("market-filter-chip-sector:IT")).toBeNull(),
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-sector:IT")).toBeNull();
     expect(screen.queryByText("SECTOR")).toBeNull();
   });
 });
@@ -1235,6 +1247,9 @@ describe("MarketScreenerPanel — saved filters", () => {
     return {
       ...serializeMarketConfig({
         ...defaultMarketConfig({ universe: "nifty500" }),
+        // Pin the rail open: unset now defaults to collapsed, and these
+        // tests interact with rail controls.
+        railCollapsed: false,
         filters: {
           ...defaultMarketConfig().filters,
           sectors: ["IT"],
@@ -1264,10 +1279,11 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     // The reset effect (:194-205) must not fire for the hydration write: with
     // a saved universe of nifty500 both restored filters survive.
+    // RSI chip is first inline; the sector chip sits behind the overflow.
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 50"),
     );
-    expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 50");
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
     // Only RELIANCE clears RSI 50 within IT, and it sorts first by rel-vol.
     expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
@@ -1288,7 +1304,9 @@ describe("MarketScreenerPanel — saved filters", () => {
     r(() => <MarketScreenerPanel />);
 
     await screen.findByTestId("market-map");
-    expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
+    // First inline chip (RSI) proves the saved filters hydrated in Vis too.
+    expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument();
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     // Back to Table before cleanup: happy-dom has no 2D canvas context, and the
     // treemap's animation frame errors on unmount if it is still mounted.
     const toggle = screen.getByTestId("market-view-toggle");
@@ -1301,7 +1319,7 @@ describe("MarketScreenerPanel — saved filters", () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
 
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument(),
     );
     // `table` renders too (hidden), so assert the toggle's pressed state.
     const toggle = screen.getByTestId("market-view-toggle");
@@ -1321,7 +1339,10 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     r(() => <MarketScreenerPanel />);
 
-    // User mutates before the config GET answers: the latch closes.
+    // User mutates before the config GET answers: the latch closes. The rail
+    // starts collapsed with no saved preference, so open it first — that
+    // click is itself a pre-GET mutation.
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
     const sectorSelect = screen.getByTestId("market-filter-sector");
     await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
     const energy = await screen.findByRole("option", { name: "Energy" });
@@ -1347,6 +1368,7 @@ describe("MarketScreenerPanel — saved filters", () => {
     mockPutUserConfig.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
 
     renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     const sectorSelect = screen.getByTestId("market-filter-sector");
     await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
@@ -1370,6 +1392,7 @@ describe("MarketScreenerPanel — saved filters", () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: SAVED_ROWS, total: SAVED_ROWS.length }));
 
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const sectorSelect = screen.getByTestId("market-filter-sector");
     await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
     const it = await screen.findByRole("option", { name: "IT" });
@@ -1469,7 +1492,8 @@ describe("MarketScreenerPanel — saved filters", () => {
       expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
       expect(universeSelect()).toHaveValue("nifty50");
       expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 60");
-      expect(screen.getByTestId("market-filter-chip-sma20")).toBeInTheDocument();
+      // SMA 20 is the second chip — behind the inline overflow (§8.3).
+      expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
       expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
       await new Promise((resolve) => setTimeout(resolve, 1200));
       expect(
@@ -1488,6 +1512,9 @@ describe("MarketScreenerPanel — saved filters", () => {
     r(() => <MarketScreenerPanel />);
 
     await waitFor(() => expect(mockGetUserConfig).toHaveBeenCalled());
+    // A 401 applies defaults, which carry no rail preference — the rail
+    // starts collapsed, so open it before using its controls.
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
     const sectorSelect = screen.getByTestId("market-filter-sector");
     await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
     const it = await screen.findByRole("option", { name: "IT" });
@@ -1832,6 +1859,7 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
 
     expect(screen.getByTestId("market-row-NIFTYBEES")).toBeInTheDocument();
     expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId("market-cap-etf"));
 
@@ -1851,6 +1879,9 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(mcapHeader()).toContain("MCAP $B");
     expect(screen.getByTestId("market-close-AAPL")).toHaveTextContent("$");
     expect(screen.getByTestId("market-mcap-AAPL")).toHaveTextContent("$");
+    // The universe switch raced hydration (autosave closed the latch), so
+    // open the rail explicitly before reading its currency label.
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
     expect(screen.getByTestId("market-filter-price")).toHaveTextContent("Price $");
   });
 
@@ -1858,6 +1889,7 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: US_ROWS, total: US_ROWS.length }));
     r(() => <MarketScreenerPanel />);
 
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     // F&O is India-only: set it while the toggle exists so entering USA must clear it.
     fireEvent.click(screen.getByTestId("market-filter-fno"));
     expect(screen.getByTestId("market-filter-chip-fno")).toBeInTheDocument();
@@ -1886,20 +1918,19 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     await fireEvent.click(within(toggle).getByText("Table"));
 
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-chip-price")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-chip-mcap")).toBeInTheDocument();
+    // Price/MCap chips sit behind the inline overflow (§8.3).
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
 
     await selectUniverse("All NSE");
 
     expect(mcapHeader()).toContain("MCAP ₹Cr");
     expect(screen.getByTestId("market-filter-fno")).toBeInTheDocument();
-    for (const key of ["capTier:large", "price", "mcap", "sector:IT", "fno"]) {
-      expect(screen.queryByTestId(`market-filter-chip-${key}`)).toBeNull();
-    }
-    // Unit-neutral conditions survive the switch.
-    for (const key of ["day", "rsi", "sma20"]) {
-      expect(screen.getByTestId(`market-filter-chip-${key}`)).toBeInTheDocument();
-    }
+    // Unit-bound chips are gone: Day % is now first inline (cap/price
+    // precede it in chip order), and exactly the three unit-neutral
+    // conditions survive (day + rsi + sma20 behind the overflow).
+    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(
       (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value,
@@ -1929,39 +1960,46 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
 
     r(() => <MarketScreenerPanel />);
 
+    // Cap-tier chip is first inline — the positive hydration signal.
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument(),
     );
     expect(mcapHeader()).toContain("MCAP $B");
-    expect(screen.getByTestId("market-filter-chip-mcap")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 50");
+    // MCap/RSI/sector chips sit behind the inline overflow (§8.3).
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us");
-    // The reset effect must not fire on a later tick either.
+    // The reset effect must not fire on a later tick either: all four
+    // restored filters still count after settling.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument();
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("4");
   });
 
   test("USA chips use $B and US tier thresholds; India chips stay byte-identical", async () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: US_ROWS, total: US_ROWS.length }));
     r(() => <MarketScreenerPanel />);
     await selectUniverse("USA");
+    // The universe switch raced hydration (autosave closed the latch), so
+    // open the rail explicitly before driving its controls.
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
 
     setNumber("market-filter-mcap-min", "10");
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
-    expect(screen.getByTestId("market-filter-chip-mcap")).toHaveTextContent(/^MCap ≥ 10 B$/);
+    // Cap chip is first inline; MCap sits behind the overflow (§8.3) — its
+    // $B unit is proven by the cap chip + count, the MCap gate by filtering.
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(
       /^Cap: Large 10–200B$/,
     );
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
 
     await selectUniverse("All NSE");
     setNumber("market-filter-mcap-min", "10");
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
-    expect(screen.getByTestId("market-filter-chip-mcap")).toHaveTextContent(/^MCap ≥ 10 Cr$/);
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(/^Cap: Large$/);
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
   });
 
@@ -2019,6 +2057,7 @@ describe("MarketScreenerPanel — cap-tier counts follow the loaded rows", () =>
       total: () => rows().length,
     }));
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     expect(rail().getByText("Large (2)")).toBeInTheDocument();
     expect(rail().getByText("Mid (1)")).toBeInTheDocument();
@@ -2045,6 +2084,9 @@ describe("MarketScreenerPanel — cap-tier counts follow the loaded rows", () =>
     r(() => <MarketScreenerPanel />);
 
     await selectUniverse("USA");
+    // The universe switch raced hydration (autosave closed the latch), so
+    // open the rail explicitly before reading its tier counts.
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
     setRows(US_TIER_ROWS);
     expect(rail().getByText("Large 10–200B (3)")).toBeInTheDocument();
 
@@ -2065,6 +2107,8 @@ describe("MarketScreenerPanel — F&O chip follows the universe's affordance", (
       updated_at: "2026-11-15T09:41:22.192Z",
       config: serializeMarketConfig({
         ...base,
+        // Pin the rail open so the F&O toggle assertion below can render.
+        railCollapsed: false,
         filters: { ...base.filters, fnoOnly: true, sectors: ["IT"] },
       }),
     };
@@ -2106,8 +2150,9 @@ describe("MarketScreenerPanel — F&O chip follows the universe's affordance", (
 
     r(() => <MarketScreenerPanel />);
 
+    // F&O chip precedes the sector chip in builder order — first inline.
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-fno")).toBeInTheDocument(),
     );
     expect(screen.getByTestId("market-filter-chip-fno")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-fno")).toBeInTheDocument();
@@ -2167,6 +2212,68 @@ describe("MarketScreenerPanel — chart icon routes by exchange", () => {
 
     fireEvent.click(screen.getByTestId("market-chart-RELIANCE"));
     expect(open).toHaveBeenCalledWith("RELIANCE");
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  function renderWithMockDock(open: SymbolDockApi["open"]) {
+    const dockValue: SymbolDockApi = {
+      preview: () => {},
+      endPreview: () => {},
+      open,
+      close: () => {},
+      pinned: false,
+      setOutlet: () => {},
+      symbol: () => null,
+      mode: () => "chart",
+    };
+    render(() => (
+      <UIProvider>
+        <SymbolDockContext.Provider value={dockValue}>
+          <MarketScreenerPanel />
+        </SymbolDockContext.Provider>
+      </UIProvider>
+    ));
+  }
+
+  test("row-body click forwards the US exchange to the dock", () => {
+    const open = vi.fn();
+    renderWithMockDock(open);
+    fireEvent.click(screen.getByTestId("market-row-AAPL"));
+    expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+  });
+
+  test("symbol-text click forwards the US exchange to the dock", () => {
+    const open = vi.fn();
+    renderWithMockDock(open);
+    fireEvent.click(screen.getByTestId("market-symbol-AAPL"));
+    expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+  });
+
+  test("row click below the 1200px dock gate still forwards exchange to dock.open", () => {
+    // Provider navigates instead of docking below 1200px (pinned in
+    // SymbolDockProvider.test.tsx); the panel contract is forwarding.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    const open = vi.fn();
+    renderWithMockDock(open);
+    fireEvent.click(screen.getByTestId("market-row-AAPL"));
+    expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+  });
+
+  test("an India row-body click keeps the dock path with its NSE exchange", () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult());
+    const open = vi.fn();
+    renderWithMockDock(open);
+    fireEvent.click(screen.getByTestId("market-row-RELIANCE"));
+    expect(open).toHaveBeenCalledWith("RELIANCE", "chart", "NSE");
     expect(routerMocks.navigate).not.toHaveBeenCalled();
   });
 });
@@ -2252,7 +2359,8 @@ describe("MarketScreenerPanel — embedded Value view", () => {
     fireEvent.click(screen.getByTestId("value-row-RELIANCE"));
 
     expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith("RELIANCE");
+    // Value rows carry no exchange into selectAndOpen — dock default path.
+    expect(open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
     expect(routerMocks.navigate).not.toHaveBeenCalled();
     expect(screen.queryByTestId("value-detail-RELIANCE")).not.toBeInTheDocument();
   });
@@ -2387,6 +2495,7 @@ describe("MarketScreenerPanel — embedded Value view", () => {
 
   test("switching back restores the Market table with its filters intact", async () => {
     r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("market-filter-above-sma200"));
     expect(screen.getByTestId("market-filter-chip-sma200")).toBeInTheDocument();
     const grid = screen.getByTestId("market-grid");
@@ -2671,7 +2780,7 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     expect(
       within(screen.getByTestId("market-vis-toolbar")).getByTestId("market-map-metric"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("market-map-toolbar").querySelectorAll("select")).toHaveLength(0);
+    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
 
     fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
     expect(sizeSelect().value).toBe("rsi");
@@ -2732,29 +2841,28 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(sizeSelect().value).not.toBe(DEFAULT_MARKET_SIZE_METRIC);
   });
 
-  test("the toolbar grows with its children and has no fixed row height", async () => {
+  test("the vis controls sit in the fixed-height pill, not a flow band", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
 
-    const toolbar = screen.getByTestId("market-vis-toolbar");
-    for (const cls of ["h-auto", "min-h-9", "py-1"]) expect(toolbar).toHaveClass(cls);
-    expect(toolbar.className).not.toMatch(/(?:^|\s)h-(?:9|10|\[[^\]]+\])(?:\s|$)/);
+    // §8.3 pill contract: the vis segment lives inside the 32px floating
+    // pill overlaid in main — zero layout height, never a band.
+    const pill = screen.getByTestId("market-view-pill");
+    expect(pill).toHaveClass("h-8");
+    expect(pill.contains(screen.getByTestId("market-vis-toolbar"))).toBe(true);
+    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
   });
 
-  test("the size band is not basis-full at sm and shares the selector's row", async () => {
+  test("the size band shares the pill row with the selector", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
 
+    // Pill contract (§8.3): selector cell and Size-by band are siblings in
+    // one scrollable row — no wrap-to-second-line basis machinery.
     const cell = screen.getByTestId("market-vis-selector-cell");
     const band = screen.getByTestId("market-vis-size-band");
-    expect(band).toHaveClass("sm:basis-auto");
-    expect(band).toHaveClass("sm:w-auto");
-    expect(band.classList.contains("basis-full")).toBe(true);
-    // A bare basis-full would keep the band on its own line at 1600px.
-    expect(band.className).toContain("sm:basis-auto");
-    // The cell's auto base would resolve to its inline width:100% and wrap the
-    // band anyway, so the sm base must be explicit.
-    expect(cell).toHaveClass("sm:basis-0");
+    expect(cell.parentElement).toBe(band.parentElement);
+    expect(band.classList.contains("basis-full")).toBe(false);
     expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
   });
 
@@ -2801,28 +2909,25 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     return screen.getByTestId("market-vis-toolbar");
   }
 
-  test("renders one viz selector and one Size by control, wrapping without a fixed row height", async () => {
+  test("renders one viz selector and one Size by control inside the scrollable pill", async () => {
     const toolbar = await openVisAt390();
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
-    // Wrapping (not clipping) is what keeps the controls from colliding on a
-    // phone; the fixed 36px row is what used to overlap mid-word labels.
-    expect(toolbar).toHaveClass("flex-wrap");
-    expect(toolbar).not.toHaveClass("flex-nowrap");
-    expect(toolbar).not.toHaveClass("h-9");
+    // Pill contract (§8.3): one fixed-height row that scrolls internally at
+    // phone width instead of wrapping into a second band line.
+    const pill = screen.getByTestId("market-view-pill");
+    expect(pill).toHaveClass("overflow-x-auto");
+    expect(pill).toHaveClass("h-8");
     expect(within(toolbar).queryByText("Visualization")).toBeNull();
     expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
 
-  test("the wide toolbar keeps its single row, helper label and one Size by control", async () => {
+  test("the wide pill keeps its single row, helper label and one Size by control", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
     expect(within(toolbar).getByText("Visualization")).toBeInTheDocument();
-    // The row grows with its children; a fixed h-9 painted the Size by band on
-    // top of the visualization below it at 1600px.
-    for (const cls of ["h-auto", "min-h-9", "py-1"]) expect(toolbar).toHaveClass(cls);
-    expect(toolbar.className).not.toMatch(/(?:^|\s)h-(?:9|10|\[[^\]]+\])(?:\s|$)/);
+    expect(screen.getByTestId("market-view-pill")).toHaveClass("h-8");
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
   });
@@ -2845,13 +2950,13 @@ describe("MarketScreenerPanel — Vis selector bounded cell", () => {
     expect(selector.parentElement?.parentElement).toBe(cell);
     expect(selector.parentElement).not.toBe(toolbar);
     expect(cell).toHaveClass("min-w-0");
-    expect(cell).toHaveClass("flex-1");
     // Pins the primitive's inline-flex wrapper to the cell instead of letting
     // its w-full track resolve to the sum of the min-w-max items.
     expect(cell).toHaveClass("[&>div]:w-full");
+    expect(cell).toHaveClass("[&>div]:max-w-full");
   });
 
-  test("Size by is a separate sm-gated band that cannot share the selector's row", async () => {
+  test("Size by is a separate band beside the selector inside the pill", async () => {
     const toolbar = await openVis();
     const cell = within(toolbar).getByTestId("market-vis-selector-cell");
     const band = within(toolbar).getByTestId("market-vis-size-band");
@@ -2859,15 +2964,10 @@ describe("MarketScreenerPanel — Vis selector bounded cell", () => {
     expect(band).not.toBe(cell);
     expect(band.contains(cell)).toBe(false);
     expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
-    // jsdom has no layout: the wrap is asserted from the gating classes.
-    // basis-full below sm forces the band onto its own line; sm:basis-auto
-    // lets it return to the selector's row on wider viewports. The cell needs
-    // sm:basis-0: its inline width:100% would otherwise stay the flex base and
-    // force the band onto a second line despite flex-1.
-    expect(cell).toHaveClass("basis-full");
-    expect(cell).toHaveClass("sm:basis-0");
-    expect(band).toHaveClass("basis-full");
-    expect(band).toHaveClass("sm:basis-auto");
+    // Pill contract (§8.3): cell and band share one scrollable row — the old
+    // basis-full second-line machinery is gone with the band.
+    expect(cell.classList.contains("basis-full")).toBe(false);
+    expect(band.classList.contains("basis-full")).toBe(false);
   });
 
   test("the bounded cell carries no fixed width or nowrap hack", async () => {
@@ -2899,29 +2999,35 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     );
   });
 
-  test("sits directly below the toolbar and above the view toggle, fixed-height", () => {
+  test("the breadth cluster sits inside the command bar; no standalone band at desktop width", () => {
     r(() => <MarketScreenerPanel />);
     const toolbar = screen.getByTestId("market-toolbar");
     const breadth = screen.getByTestId("market-breadth");
     const toggle = screen.getByTestId("market-view-toggle");
-    // The view toggle lives inside the toolbar; the strip is its next sibling.
-    expect(toolbar.contains(toggle)).toBe(true);
-    expect(toolbar.compareDocumentPosition(breadth) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(breadth.parentElement).toBe(toolbar.parentElement);
-    expect(breadth).toHaveClass("flex-shrink-0");
-    expect(screen.getByTestId("market-breadth-as-of")).toHaveTextContent("as of");
+    // §8.3: breadth is an inline cluster in the 40px command bar; the view
+    // toggle moved to the floating pill inside main.
+    expect(screen.getByTestId("market-command-bar").contains(breadth)).toBe(true);
+    expect(toolbar.contains(breadth)).toBe(true);
+    expect(screen.getByTestId("market-view-pill").contains(toggle)).toBe(true);
+    expect(breadth).toHaveAttribute("role", "region");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
+    // formatTimeOnly renders local time; assert the HH:MM shape, not a zone.
+    expect(screen.getByTestId("market-breadth-cluster-text").textContent).toMatch(/\d{2}:\d{2}/);
+    // Full detail stays one hover away (M15).
+    expect(breadth.title).toContain("Unchanged");
+    expect(breadth.title).toContain("Rows 4");
+    expect(breadth.title).toContain("1 ETFs excluded");
   });
 
   test("breadth is computed from the full snapshot even after a filter narrows the table", () => {
     r(() => <MarketScreenerPanel />);
-    expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("4 (1 ETF excluded)");
-    expect(screen.getByTestId("market-breadth-advances")).toHaveTextContent("1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
 
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "UP" } });
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 4");
-    expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("4 (1 ETF excluded)");
-    expect(screen.getByTestId("market-breadth-advances")).toHaveTextContent("1");
-    expect(screen.getByTestId("market-breadth-declines")).toHaveTextContent("1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
   });
 
   test("hidden in Deep Value like the chips row", async () => {
@@ -2933,20 +3039,15 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.queryByTestId("market-breadth")).not.toBeInTheDocument();
   });
 
-  test("hidden for the US universe but replaced by a same-box band", async () => {
+  test("hidden for the US universe but replaced by dimmed cluster text", async () => {
     r(() => <MarketScreenerPanel />);
-    const breadth = screen.getByTestId("market-breadth");
-    expect(breadth).toBeInTheDocument();
-    const bandParent = breadth.parentElement;
+    expect(screen.getByTestId("market-breadth")).toBeInTheDocument();
     chooseUniverse("USA");
     expect(screen.queryByTestId("market-breadth")).not.toBeInTheDocument();
-    // The placeholder keeps the strip's Paper box (and the flex gap), so the
-    // table top does not jump when the India-only breadth data disappears.
+    // Inside the command bar, no band whose height needs protecting (§8.3).
     const unavailable = screen.getByTestId("market-breadth-unavailable");
-    expect(unavailable.parentElement).toBe(bandParent);
-    for (const cls of breadth.className.split(/\s+/)) {
-      expect(unavailable).toHaveClass(cls);
-    }
+    expect(unavailable).toHaveTextContent("Breadth —");
+    expect(screen.getByTestId("market-command-bar").contains(unavailable)).toBe(true);
   });
 
   test("loading and empty states come from the snapshot hook", async () => {
@@ -2963,17 +3064,17 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     r(() => <MarketScreenerPanel />);
     // The empty state appears once config hydration releases the loading gate.
     await waitFor(() =>
-      expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent(
-        "No rows loaded — breadth unavailable",
-      ),
+      expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent("Breadth —"),
     );
   });
 });
 
-describe("MarketScreenerPanel — rail collapse persistence & viewport default", () => {
+describe("MarketScreenerPanel — rail collapse persistence & collapsed-by-default", () => {
   // Band stubs installed before render: `useMediaQuery` reads matchMedia at
   // hook init. Wide = min-width:1400 matches; mid = neither query matches
   // (the 1024-1399px band); both keep max-width:1023 false (desktop paths).
+  // The unset default is now collapsed at every desktop width; the bands
+  // here prove a saved preference still wins at both.
   function viewport(band: "wide" | "mid") {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: band === "wide" && query.includes("min-width: 1400px"),
@@ -3021,7 +3122,7 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
     expect(contentRowState()).toBe("collapsed");
   });
 
-  test("pref unset at 1280px (mid band) auto-collapses and never persists the auto-default", async () => {
+  test("pref unset at 1280px (mid band) starts collapsed and never persists the default", async () => {
     viewport("mid");
     savedWithRail(undefined);
     renderPanel();
@@ -3031,23 +3132,24 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(contentRowState()).toBe("collapsed");
 
-    // Let any debounced autosave from hydration fire: the viewport-derived
-    // default must not be written back as if it were a user preference.
+    // Let any debounced autosave from hydration fire: the collapsed-by-default
+    // must not be written back as if it were a user preference.
     await new Promise((resolve) => setTimeout(resolve, 1000));
     for (const put of marketPuts()) expect(put).not.toHaveProperty("railCollapsed");
   }, 10000);
 
-  test("pref unset at 1600px (wide) starts with the rail open", async () => {
+  test("pref unset at 1600px (wide) starts collapsed — main column first by default", async () => {
     viewport("wide");
     savedWithRail(undefined);
     renderPanel();
 
-    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
-    expect(toggle()).toHaveAttribute("aria-expanded", "true");
-    expect(contentRowState()).toBe("open");
+    await waitFor(() => expect(screen.getByTestId("market-breadth")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(contentRowState()).toBe("collapsed");
   });
 
-  test("a saved pinned-open preference wins over the mid-band auto-collapse", async () => {
+  test("a saved pinned-open preference wins over the collapsed-by-default at mid width", async () => {
     viewport("mid");
     savedWithRail(false);
     renderPanel();
@@ -3057,22 +3159,23 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
     expect(contentRowState()).toBe("open");
   });
 
-  test("toggling persists railCollapsed through the debounced PUT and survives a remount", async () => {
+  test("toggling open from the default persists railCollapsed:false and survives a remount", async () => {
     viewport("wide");
     savedWithRail(undefined);
     renderPanel();
-    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
 
     fireEvent.click(toggle());
-    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
-    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
 
     await waitFor(
       () =>
-        expect(marketPuts().some((put) => put.railCollapsed === true)).toBe(true),
+        expect(marketPuts().some((put) => put.railCollapsed === false)).toBe(true),
       { timeout: 4000 },
     );
-    const persisted = marketPuts().find((put) => put.railCollapsed === true)!;
+    const persisted = marketPuts().find((put) => put.railCollapsed === false)!;
 
     // Reload simulation: a fresh mount hydrates from the payload the PUT sent.
     cleanup();
@@ -3084,12 +3187,12 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
       config: persisted,
     });
     renderPanel();
-    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
-    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
-    expect(contentRowState()).toBe("collapsed");
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(contentRowState()).toBe("open");
   }, 10000);
 
-  test("toggling open from the auto-collapsed mid band pins the preference open", async () => {
+  test("toggling open from the collapsed-by-default at mid width pins the preference open", async () => {
     viewport("mid");
     savedWithRail(undefined);
     renderPanel();
@@ -3116,29 +3219,29 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
     );
     renderPanel();
 
-    // The rail starts open (wide, pref unset); the user collapses it while the
-    // GET is still in flight. The stale saved pref (open) must not win.
-    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    // The rail starts collapsed (pref unset); the user opens it while the
+    // GET is still in flight. The stale saved pref (collapsed) must not win.
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
     fireEvent.click(toggle());
-    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument();
 
     releaseConfig({
       scope: "market.filters",
       version: 1,
       saved: true,
       updated_at: "2026-11-15T09:41:22.192Z",
-      config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
+      config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: true }),
     });
     // Give hydration every chance to (incorrectly) apply, then re-assert.
     await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
-    expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    expect(contentRowState()).toBe("collapsed");
+    expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(contentRowState()).toBe("open");
   }, 10000);
 
   test("the in-rail collapse button pins collapsed and returns focus to the toolbar toggle", async () => {
     viewport("wide");
-    savedWithRail(undefined);
+    savedWithRail(false);
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
@@ -3152,5 +3255,92 @@ describe("MarketScreenerPanel — rail collapse persistence & viewport default",
       { timeout: 4000 },
     );
   }, 10000);
+});
+
+describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
+  test("desktop frame: command bar, pill and status bar testids and context", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    const commandBar = screen.getByTestId("market-command-bar");
+    expect(commandBar.contains(screen.getByTestId("market-toolbar"))).toBe(true);
+    expect(commandBar.contains(screen.getByTestId("market-breadth"))).toBe(true);
+    // View switching lives in the floating pill inside main.
+    expect(screen.getByTestId("market-view-pill").contains(screen.getByTestId("market-view-toggle"))).toBe(true);
+    expect(screen.getByTestId("market-main-column").contains(screen.getByTestId("market-view-pill"))).toBe(true);
+
+    expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("market-status-context")).toHaveTextContent("Table");
+    expect(screen.getByTestId("market-status-context")).toHaveTextContent("rows");
+    expect(screen.getByTestId("market-status-legend")).toBeInTheDocument();
+    // No standalone breadth band at desktop width: the strip root sits in the bar.
+    expect(screen.getByTestId("market-breadth").closest('[data-testid="market-command-bar"]')).not.toBeNull();
+  });
+
+  test("chips reachable with rail closed: first chip + overflow, overflow opens the rail", async () => {
+    // Unset preference → collapsed by default; open only to set filters.
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: false,
+      updated_at: null,
+      config: serializeMarketConfig(defaultMarketConfig()),
+    });
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-toggle")).toHaveAttribute("aria-expanded", "false"));
+
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("market-cap-mid"));
+    fireEvent.click(screen.getByTestId("market-filter-above-sma200"));
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
+    await waitFor(() => expect(screen.getByTestId("market-rail-toggle")).toHaveAttribute("aria-expanded", "false"));
+
+    // First chip (cap tier precedes SMA in builder order) + overflow, in the bar.
+    const firstChip = screen.getByTestId("market-filter-chip-capTier:mid");
+    expect(screen.getByTestId("market-toolbar").contains(firstChip)).toBe(true);
+    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-chips-overflow"));
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("market-rail-toggle")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("market-content-row")).toHaveAttribute("data-rail-state", "open");
+  });
+
+  test("heatmap legend registers into the status-bar slot, not a footer band", async () => {
+    renderPanel({ initialView: "vis" });
+    // Moved node: the legend lives under market-status-legend (§8.3), and
+    // nowhere else (no inline footer band remains).
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("market-status-legend").querySelector('[data-testid="market-map-legend"]'),
+      ).not.toBeNull(),
+    );
+    expect(screen.getAllByTestId("market-map-legend")).toHaveLength(1);
+    expect(screen.getByTestId("market-status-context")).toHaveTextContent("Heatmap");
+  });
+
+  test("below 1024px the stacked bands stay: breadth strip + chips row + status context", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 1023px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    renderPanel();
+
+    // Standalone strip (stat testids) below the toolbar, no inline cluster.
+    await waitFor(() => expect(screen.getByTestId("market-breadth-advances")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-breadth-cluster-text")).toBeNull();
+    // Chips band with its empty placeholder.
+    expect(screen.getByTestId("market-active-chips-empty")).toHaveTextContent("No filters");
+    // Status bar carries the breadth string below 1024px (§8.3).
+    expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("market-status-context")).toHaveTextContent("▲");
+  });
 });
 

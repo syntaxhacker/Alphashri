@@ -203,12 +203,16 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
+  // Pin the rail open: with no saved preference the panel defaults to a
+  // collapsed rail (main-column-first), which would unmount the controls
+  // the interaction tests drive. The collapse test below overrides this
+  // stub with an unset preference to assert that default.
   mockGetUserConfig.mockResolvedValue({
     scope: "market.filters",
     version: 1,
-    saved: false,
-    updated_at: null,
-    config: serializeMarketConfig(defaultMarketConfig()),
+    saved: true,
+    updated_at: "2026-11-15T09:41:22.192Z",
+    config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
   });
   mockPutUserConfig.mockImplementation(async (_scope, config) => ({
     scope: "market.filters",
@@ -276,13 +280,15 @@ describe("MarketScreenerPage", () => {
 
   test("switching universe keeps unit-neutral filters but clears search", async () => {
     r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const rsiInput = screen
       .getByTestId("market-filter-rsi-min")
       .querySelector("input") as HTMLInputElement;
     fireEvent.input(rsiInput, { target: { value: "58" } });
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "reliance" } });
+    // Search chip precedes RSI in builder order — first inline (§8.3).
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-search")).toBeInTheDocument(),
     );
     chooseUniverse("F&O");
     await waitFor(() => expect(mockUseMarketSnapshot.mock.calls.at(0)?.[0]()).toBe("nse_fo"));
@@ -297,6 +303,7 @@ describe("MarketScreenerPage", () => {
 
   test("RSI filter reduces the rows and updates the count + chip", async () => {
     r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const input = screen
       .getByTestId("market-filter-rsi-min")
       .querySelector("input") as HTMLInputElement;
@@ -312,6 +319,7 @@ describe("MarketScreenerPage", () => {
 
   test("cap tier + RSI combined filters narrow to zero rows and reset restores", async () => {
     r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const input = screen
       .getByTestId("market-filter-rsi-min")
       .querySelector("input") as HTMLInputElement;
@@ -352,13 +360,15 @@ describe("MarketScreenerPage", () => {
 
   test("reset button clears filters and search", async () => {
     r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const input = screen
       .getByTestId("market-filter-rsi-min")
       .querySelector("input") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "58" } });
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "reliance" } });
+    // Search chip precedes RSI in builder order — first inline (§8.3).
     await waitFor(() =>
-      expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument(),
+      expect(screen.getByTestId("market-filter-chip-search")).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByTestId("market-reset"));
     await waitFor(() =>
@@ -406,7 +416,26 @@ describe("MarketScreenerPage", () => {
   });
 
   test("rail collapse hides the rail panel", async () => {
+    // No saved preference: the rail starts collapsed by default (main column
+    // first) — the toggle is the way in.
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: false,
+      updated_at: null,
+      config: serializeMarketConfig(defaultMarketConfig()),
+    });
     r(() => <MarketScreenerPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-content-row")).toHaveAttribute(
+        "data-rail-state",
+        "collapsed",
+      ),
+    );
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-rail-toggle")).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(screen.getByTestId("market-rail-toggle"));
     expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-rail-collapse"));
     expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
