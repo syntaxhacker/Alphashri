@@ -250,6 +250,7 @@ def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     )
     payload.setdefault("payoff", {"spots": [], "expiry": []})
     payload.setdefault("breakevens", [])
+    payload.setdefault("legCandles", {})
     payload.setdefault("skipped", None)
     payload.setdefault("source", "")
     return payload

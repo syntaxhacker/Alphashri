@@ -29,6 +29,7 @@ from options_paper.replay_data import (
     FileChainProvider,
     SnapshotChainProvider,
     UpstoxChainProvider,
+    _bucket_bars,
     available_sessions,
 )
 
@@ -89,6 +90,20 @@ class FakeProvider:
             ltp, priced = b["px"].get((float(strike), opt), (0.0, False))
             out.append((b["t"], ltp, priced))
         return out
+
+    def premium_candles(self, underlying, expiry, strike, opt, from_ts, to_ts, interval_min=5):
+        lo = from_ts if from_ts.tzinfo else from_ts.replace(tzinfo=IST)
+        hi = to_ts if to_ts.tzinfo else to_ts.replace(tzinfo=IST)
+        lo, hi = lo.astimezone(IST), hi.astimezone(IST)
+        bars = []
+        for b in self.bars:
+            if not (lo <= b["t"] <= hi):
+                continue
+            ltp, priced = b["px"].get((float(strike), opt), (0.0, False))
+            if not priced or ltp is None or ltp <= 0:
+                continue
+            bars.append((b["t"], float(ltp), float(ltp), float(ltp), float(ltp)))
+        return _bucket_bars(bars, interval_min)
 
 
 def spread_bars(n=5, unpriced_at=None):
@@ -723,3 +738,97 @@ def test_file_session_remains_replayable(db, tmp_path, monkeypatch):
     assert row["source"] == "chain10s"
     assert row["frames"] >= 3
     assert row["expiry"] == "2026-12-08"
+
+
+# ---------------------------------------------------------------------------
+# Leg candles: real per-leg OHLC from the tape, no invented bars
+# ---------------------------------------------------------------------------
+def test_file_provider_candles_aggregate_true_ohlc_from_marks(tmp_path):
+    _write_chain_file(
+        tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl", spot=100.0, count=8
+    )
+    provider = FileChainProvider(root=tmp_path)
+    candles = provider.premium_candles("IRFC", EXPIRY, 100.0, "CE",
+                                      T0, T0 + timedelta(minutes=7))
+    # Buckets anchor on wall-clock 5-minute boundaries: the 09:15 bucket holds
+    # prints 09:15-09:19 and the 09:20 bucket the 09:20-09:24 prints.
+    assert candles == [
+        {"t": T0, "o": 8.0, "h": 12.0, "l": 8.0, "c": 12.0},
+        {"t": T0 + timedelta(minutes=5), "o": 13.0, "h": 15.0, "l": 13.0, "c": 15.0},
+    ]
+
+
+def test_file_provider_candles_skip_unpriced_and_empty_buckets(tmp_path):
+    path = tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl"
+    path.parent.mkdir(parents=True)
+    base = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
+    rows = [
+        {"t": (base + timedelta(minutes=0)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, 8.0, 0, 0, 100.0, 0, 0]]},
+        {"t": (base + timedelta(minutes=2)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, None, 0, 0, 100.0, 0, 0]]},
+        {"t": (base + timedelta(minutes=7)).isoformat(), "spot": 100.0, "expiry": EXPIRY,
+         "rows": [[100.0, 11.0, 0, 0, 100.0, 0, 0]]},
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    provider = FileChainProvider(root=tmp_path)
+    candles = provider.premium_candles("IRFC", EXPIRY, 100.0, "CE",
+                                      base, base + timedelta(minutes=7))
+    # The unpriced frame opens no bar and the empty buckets stay empty: only the
+    # two real prints become honest single/aggregated candles, nothing synthetic.
+    assert candles == [
+        {"t": base, "o": 8.0, "h": 8.0, "l": 8.0, "c": 8.0},
+        {"t": base + timedelta(minutes=5), "o": 11.0, "h": 11.0, "l": 11.0, "c": 11.0},
+    ]
+
+
+def test_replay_leg_candles_key_shape_and_end_bound():
+    bars = [(T0 + timedelta(minutes=i), 100.0, {
+        (100.0, "CE"): (8.0 + i, True), (110.0, "CE"): (3.0 + i / 2, True)}) for i in range(8)]
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+
+    r = build_replay(legs, T0, T0 + timedelta(minutes=6), FakeProvider(bars),
+                     lot_size=1, costs=False)
+    payload = r.as_dict()
+    assert set(payload["legCandles"]) == {"100-CE", "110-CE"}
+    for candles in payload["legCandles"].values():
+        assert len(candles) == 2
+        for candle in candles:
+            assert set(candle) == {"t", "o", "h", "l", "c"}
+    ce = payload["legCandles"]["100-CE"]
+    assert [c["t"] for c in ce] == [T0.isoformat(), (T0 + timedelta(minutes=5)).isoformat()]
+    assert ce[0]["o"] == 9.0 and ce[0]["h"] == 12.0 and ce[0]["l"] == 9.0 and ce[0]["c"] == 12.0
+    assert ce[1]["o"] == 13.0 and ce[1]["c"] == 14.0
+
+    bounded = build_replay(legs, T0, T0 + timedelta(minutes=2), FakeProvider(bars),
+                            lot_size=1, costs=False)
+    assert bounded.leg_candles["100-CE"] == [
+        {"t": T0.isoformat(), "o": 9.0, "h": 10.0, "l": 9.0, "c": 10.0}
+    ]
+
+
+def test_real_nifty_tape_sell_25700_ce_pe_has_real_5m_candles():
+    from options_paper.replay_data import FileChainProvider
+
+    provider = FileChainProvider()
+    legs = [
+        DatedLeg(action="SELL", opt="CE", strike=25700.0, lots=1, qty=65,
+                 underlying="NIFTY", expiry="2026-12-08"),
+        DatedLeg(action="SELL", opt="PE", strike=25700.0, lots=1, qty=65,
+                 underlying="NIFTY", expiry="2026-12-08"),
+    ]
+    r = build_replay(legs=legs, entry_ts=datetime(2026, 12, 4, 9, 15, tzinfo=IST),
+                     end_ts=datetime(2026, 12, 4, 15, 0, tzinfo=IST),
+                     provider=provider, lot_size=65, slippage_ticks=0.0, costs=False,
+                     underlying="NIFTY", expiry="2026-12-08")
+    assert r.skipped is None
+    assert set(r.leg_candles) == {"25700-CE", "25700-PE"}
+    for key in ("25700-CE", "25700-PE"):
+        candles = r.leg_candles[key]
+        assert candles
+        assert len(candles) == pytest.approx(70, abs=1)  # 09:15..15:00 buckets ~69 bars
+
+    ce = r.leg_candles["25700-CE"]
+    assert ce[0] == {"t": "2026-12-04T09:15:00+05:30", "o": 150.75, "h": 165.35, "l": 138.4, "c": 138.65}
+    pe = r.leg_candles["25700-PE"]
+    assert pe[0] == {"t": "2026-12-04T09:15:00+05:30", "o": 210.7, "h": 210.7, "l": 183.9, "c": 208.05}
