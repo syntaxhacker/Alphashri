@@ -35,7 +35,7 @@ export interface ContractChartSelection {
 /** The chips and the API enum must stay one list. */
 const INTERVALS: readonly ContractInterval[] = ["1m", "5m", "15m"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const EMPTY_TEXT = "No chain prints for this contract yet";
+const EMPTY_TEXT = "No recorded prints for this contract yet";
 
 function expiryLabel(expiry: string): string {
   const [year, month, day] = expiry.split("-").map(Number);

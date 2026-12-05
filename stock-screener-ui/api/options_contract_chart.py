@@ -1,16 +1,15 @@
-"""Premium candles for a single option contract, from real chain prints only.
+"""Premium candles for a single option contract, from real prints only.
 
 The chart is keyed by ``underlying/expiry/strike/side`` (``instrument_key`` is
 kept for compatibility/identity). The recorded 10-second chain tape
-(``FileChainProvider`` over the latest recorded sessions) is the only price
-source — the same tape the replay uses — aggregating only real priced prints
-into OHLC and skipping gaps. DB chain snapshots are deliberately not
-consulted: their stale flat rows on closed days hid the real tape. The Upstox
-contract-candle helpers below are retained solely for the feature-flagged
-``options_paper.replay_data.UpstoxChainProvider`` seam — this endpoint never
-calls them, so an instrument Upstox has no tape for still charts from the
-recorded chain. No chain prints means an honest empty series
-(``empty_reason: "no_chain_data"``), never a substitute series.
+(``FileChainProvider`` over the latest recorded sessions) is consulted first
+— the same tape the replay uses — aggregating only real priced prints into
+OHLC and skipping gaps. DB chain snapshots are deliberately not consulted:
+their stale flat rows on closed days hid the real tape. Contracts with no
+recorded tape at all (e.g. ULTRACEMCO) fall back to their real Upstox
+contract OHLC — still candles, never a line — via the V3 helpers below, which
+also serve ``options_paper.replay_data``'s feature-flagged seam. No prints
+anywhere means an honest empty series (``empty_reason: "no_chain_data"``).
 """
 
 import asyncio
@@ -20,7 +19,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, time as dt_time
+from datetime import date, datetime, time as dt_time, timedelta
 from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import quote
@@ -55,6 +54,12 @@ MAX_DAYS = 3
 #: walk every historical tape file on every request.
 FILE_SESSION_SCAN_MAX = 62
 
+#: One calendar week of Upstox history comfortably covers ``days`` sessions
+#: across a long weekend plus a holiday; the merge trims to the newest
+#: ``days`` sessions actually present, and always fetching it is what lets
+#: ``days=1`` return the latest session when intraday is empty (weekends).
+HISTORY_LOOKBACK_DAYS = 7
+
 #: Contract keys are exchange-scoped: only an NSE F&O key is a listed contract,
 #: and anything else (index keys, equities, path characters) is a caller error.
 INSTRUMENT_KEY_PATTERN = re.compile(r"^NSE_FO\|[A-Za-z0-9]+$")
@@ -75,6 +80,7 @@ INVALID_SIDE_DETAIL = "invalid_side"
 
 EMPTY_REASON_NO_CHAIN_DATA = "no_chain_data"
 SOURCE_CHAIN10S = "chain10s"
+SOURCE_UPSTOX = "upstox"
 
 CACHE_TTL_OPEN_SEC = 30.0
 CACHE_TTL_CLOSED_SEC = 300.0
@@ -148,9 +154,8 @@ def _number(value: Any) -> Optional[Union[int, float]]:
 
 
 # ---------------------------------------------------------------------------
-# Upstox V3 helpers — retained for options_paper.replay_data's
-# feature-flagged UpstoxChainProvider seam only. The contract-chart endpoint
-# below never calls them.
+# Upstox V3 helpers — used by this endpoint's tape-less fallback below and by
+# options_paper.replay_data's feature-flagged UpstoxChainProvider seam.
 # ---------------------------------------------------------------------------
 def _parse_candle(row: Any) -> Optional[tuple[datetime, str, dict]]:
     """``(bar time, session date, wire candle)`` or ``None`` for a bad row.
@@ -255,7 +260,7 @@ def _historical_url(instrument_key: str, unit: str, to_date: str, from_date: str
 
 
 # ---------------------------------------------------------------------------
-# Chain-only premium candles: the recorded 10s tape (FileChainProvider).
+# Premium candles: recorded 10s tape first, real Upstox OHLC as fallback.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class _ChainIdentity:
@@ -447,6 +452,31 @@ def _chain_candles(identity: Optional[_ChainIdentity], interval: str, days: int)
         return [], SOURCE_CHAIN10S
 
 
+async def _collect(instrument_key: str, interval: str, days: int) -> list[dict]:
+    """Real Upstox OHLC for one contract: 7 days of history plus intraday.
+
+    Both responses are newest-first and overlap on the running session, so
+    bars are deduplicated by timestamp (the later/intraday copy wins), sorted
+    ascending, and trimmed to the newest ``days`` sessions. History is always
+    fetched — even for ``days=1`` — so a closed/weekend day with an empty
+    intraday series still returns the latest session instead of nothing.
+    """
+    unit = INTERVAL_UNITS[interval]
+    today = _now().date()
+    from_date = (today - timedelta(days=HISTORY_LOOKBACK_DAYS)).isoformat()
+    rows: list[Any] = []
+    rows.extend(await _fetch_candles(_historical_url(instrument_key, unit, today.isoformat(), from_date)))
+    rows.extend(await _fetch_candles(_intraday_url(instrument_key, unit)))
+
+    by_ts: dict[datetime, dict] = {}
+    for row in rows:
+        parsed = _parse_candle(row)
+        if parsed is not None:
+            by_ts[parsed[0]] = parsed[2]
+    ordered = [by_ts[key] for key in sorted(by_ts)]
+    return _trim_to_sessions(ordered, days)
+
+
 def _response(
     instrument_key: str,
     interval: str,
@@ -473,9 +503,10 @@ def _response(
     description=(
         "Read-only OHLCV + open-interest series for the contract identified by "
         "`underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for "
-        "compatibility). Bars aggregate real chain prints only — from the "
-        "latest recorded 10-second chain sessions — "
-        "and are deduplicated and sorted ascending. No chain prints is a "
+        "compatibility). Bars aggregate real prints only — from the latest "
+        "recorded 10-second chain sessions when the leg was recorded, "
+        "otherwise from the contract's own Upstox OHLC (`source: \"upstox\"`) — "
+        "deduplicated and sorted ascending. No prints anywhere is a "
         "successful empty answer with `empty_reason: \"no_chain_data\"`."
     ),
     responses={
@@ -538,6 +569,17 @@ async def get_contract_chart(
             )
 
         candles, source = await asyncio.to_thread(_chain_candles, identity, interval, days)
+        if not candles and identity is not None:
+            # No recorded tape for this leg (most underlyings are never
+            # recorded): fall back to the contract's real Upstox OHLC. Any
+            # failure there falls through to the honest empty answer below.
+            try:
+                upstox_candles = await _collect(instrument_key, interval, days)
+            except Exception as exc:
+                log.warning("contract chart upstox fallback unavailable: %s: %s", type(exc).__name__, exc)
+                upstox_candles = []
+            if upstox_candles:
+                candles, source = upstox_candles, SOURCE_UPSTOX
         ttl = CACHE_TTL_OPEN_SEC if await asyncio.to_thread(_session_open) else CACHE_TTL_CLOSED_SEC
         empty_reason = None if candles else EMPTY_REASON_NO_CHAIN_DATA
         _cache[key] = {
