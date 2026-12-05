@@ -450,6 +450,70 @@ def test_file_provider_reads_recorded_jsonl(tmp_path):
     assert all(x[2] for x in series)
 
 
+def _write_chain_file(path, spot, start=T0, count=3):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"t": (start + timedelta(minutes=i)).isoformat(), "spot": spot + i,
+         "expiry": EXPIRY,
+         "rows": [[100.0, 8.0 + i, 10, 1, 2.0, 5, 0],
+                  [110.0, 3.0, 8, 1, 4.0, 6, 0]]}
+        for i in range(count)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+    )
+
+
+def test_file_provider_reads_flat_nifty_layout(tmp_path):
+    _write_chain_file(
+        tmp_path / "nifty_chain10s" / "2026-11-20.jsonl", spot=25000.0
+    )
+    provider = FileChainProvider(root=tmp_path)
+
+    quote = provider.chain_at("NIFTY", EXPIRY, T0 + timedelta(minutes=1))
+    assert quote is not None and quote.source == "file"
+    assert quote.spot == 25001.0
+    assert quote.premiums[(100.0, "CE")] == 9.0
+
+    sessions = available_sessions(
+        "NIFTY", root=tmp_path, session_factory=lambda: FakeSession([])
+    )
+    assert sessions == ["2026-11-20"]
+
+
+def test_file_provider_prefers_per_symbol_over_flat_nifty(tmp_path):
+    _write_chain_file(
+        tmp_path / "nifty_chain10s" / "2026-11-20.jsonl", spot=25000.0
+    )
+    _write_chain_file(
+        tmp_path / "options_chain10s" / "NIFTY" / "2026-11-20.jsonl",
+        spot=26000.0,
+    )
+    provider = FileChainProvider(root=tmp_path)
+
+    quote = provider.chain_at("NIFTY", EXPIRY, T0)
+    assert quote is not None
+    assert quote.spot == 26000.0
+
+
+def test_file_provider_session_stats_counts_distinct_frames(tmp_path):
+    path = tmp_path / "nifty_chain10s" / "2026-11-20.jsonl"
+    _write_chain_file(path, spot=25000.0)
+    # Duplicate the first timestamp: rows must not inflate the frame count.
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "t": T0.isoformat(), "spot": 25000.0, "expiry": EXPIRY,
+            "rows": [[100.0, 8.0, 10, 1, 2.0, 5, 0]],
+        }) + "\n")
+    provider = FileChainProvider(root=tmp_path)
+
+    frames, replayable = provider.session_stats(
+        "NIFTY", datetime(2026, 11, 20).date()
+    )
+    assert frames == 3
+    assert replayable is True
+
+
 def test_available_sessions_from_db_and_files(tmp_path):
     d = tmp_path / "options_chain10s" / "IRFC"
     d.mkdir(parents=True)

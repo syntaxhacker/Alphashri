@@ -2345,6 +2345,10 @@ components:
           default: 0
           title: Frames
           type: integer
+        replayable:
+          default: false
+          title: Replayable
+          type: boolean
         source:
           default: snapshot
           enum:
@@ -9351,6 +9355,17 @@ paths:
         schema:
           title: Position Id
           type: integer
+      - description: Optional ISO IST bound; frames and marks stop at or before it.
+        in: query
+        name: endTs
+        required: false
+        schema:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Optional ISO IST bound; frames and marks stop at or before it.
+          title: Endts
       responses:
         '200':
           content:

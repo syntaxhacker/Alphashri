@@ -147,6 +147,7 @@ class ReplaySessionOut(_Loose):
     date: str = ""
     source: Literal["snapshot", "chain10s", "upstox"] = "snapshot"
     frames: int = 0
+    replayable: bool = False
 
 
 class ReplaySessionListOut(_Loose):
