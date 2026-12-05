@@ -191,17 +191,17 @@ describe("ContractChartPanel states", () => {
   });
 
   test("keeps the previous chart dimmed while the next interval loads", async () => {
-    mockedFetch.mockImplementationOnce(async () => frame("1m"));
+    mockedFetch.mockImplementationOnce(async () => frame("5m"));
     renderPanel();
     await screen.findByTestId("contract-chart");
 
     mockedFetch.mockImplementationOnce(() => new Promise<never>(() => {}));
-    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
+    fireEvent.click(screen.getByTestId("contract-chart-interval-1m"));
 
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
     expect(screen.queryByTestId("contract-chart-loading")).toBeNull();
-    expect(screen.getByText("Loading 5m")).toBeInTheDocument();
+    expect(screen.getByText("Loading 1m")).toBeInTheDocument();
   });
 });
 
@@ -209,11 +209,11 @@ describe("ContractChartPanel fetching", () => {
   test("switching the interval issues exactly one request for that interval and aborts the old one", async () => {
     renderPanel();
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
+    await screen.findByTestId("contract-chart");
 
-    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
-
-    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
-    expect(mockedFetch.mock.calls[1][0]).toMatchObject({
+    // The 5m default aggregates the ~1 print/minute chain tape into real OHLC
+    // bodies; 1m and 15m stay selectable and each switch fetches its interval.
+    expect(mockedFetch.mock.calls[0][0]).toMatchObject({
       instrumentKey: SELECTION.instrumentKey,
       interval: "5m",
       days: 1,
@@ -222,12 +222,38 @@ describe("ContractChartPanel fetching", () => {
       strike: SELECTION.strike,
       side: SELECTION.side,
     });
-    expect(mockedFetch.mock.calls[0][0]).toMatchObject({
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-1m"));
+
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
+    expect(mockedFetch.mock.calls[1][0]).toMatchObject({
+      instrumentKey: SELECTION.instrumentKey,
+      interval: "1m",
+      days: 1,
       underlying: SELECTION.symbol,
       expiry: SELECTION.expiry,
       strike: SELECTION.strike,
       side: SELECTION.side,
     });
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-15m"));
+
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(3));
+    expect((mockedFetch.mock.calls[2][0] as { interval: string }).interval).toBe("15m");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
+
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(4));
+    expect((mockedFetch.mock.calls[3][0] as { interval: string }).interval).toBe("5m");
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "false");
 
     const firstInit = mockedFetch.mock.calls[0][1] as RequestInit;
     expect((firstInit.signal as AbortSignal).aborted).toBe(true);
@@ -240,7 +266,7 @@ describe("ContractChartPanel fetching", () => {
     fireEvent.click(screen.getByTestId("contract-chart-refresh"));
 
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
-    expect((mockedFetch.mock.calls[1][0] as { interval: string }).interval).toBe("1m");
+    expect((mockedFetch.mock.calls[1][0] as { interval: string }).interval).toBe("5m");
   });
 
   test("unmount aborts the in-flight request", async () => {
