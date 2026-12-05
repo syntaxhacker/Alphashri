@@ -1383,17 +1383,34 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
           <div className="flex min-h-0 min-w-0 flex-col gap-3">
 
-          {/* Right column, top: one candle panel per leg stacked to fill the
-              column. Each panel names its contract on the left and its
-              entry/exit prints on the right; markers on the chart carry the
-              same two prints. */}
+          {/* Right column, top: one candle panel per leg. With ≤2 legs the
+              panels fill the card; with 3+ legs they keep a real minimum
+              height and the grid scrolls inside the card instead of
+              squeezing every chart unreadable. Each panel names its
+              contract on the left and its entry/exit prints on the right;
+              markers on the chart carry the same two prints. */}
           <Paper
             data-testid="replay-leg-candles"
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-fin border border-fin-border-default bg-fin-surface max-[1279px]:flex-none"
           >
+            <Show when={(result()?.legs.length ?? 0) >= 3}>
+              <Text
+                size="xs"
+                c="dimmed"
+                className="shrink-0 px-3 pt-2 max-[1279px]:hidden"
+                data-testid="replay-leg-candles-scroll-hint"
+              >
+                Scroll for all legs
+              </Text>
+            </Show>
             <div
-              className="flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:flex-none"
+              className={`flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:flex-none ${
+                (result()?.legs.length ?? 0) >= 3 ? "overflow-y-auto max-[1279px]:overflow-visible" : ""
+              }`}
               data-testid="replay-leg-candles-grid"
+              role={(result()?.legs.length ?? 0) >= 3 ? "region" : undefined}
+              aria-label={(result()?.legs.length ?? 0) >= 3 ? "Leg candles, scroll for all legs" : undefined}
+              tabIndex={(result()?.legs.length ?? 0) >= 3 ? 0 : undefined}
             >
               <For each={result()!.legs}>
                 {(leg) => {
@@ -1402,7 +1419,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   const mark = () => legMark(candles(), exitClock());
                   return (
                     <div
-                      className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 max-[1279px]:flex-none max-[1279px]:min-h-56"
+                      className={`flex min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 ${
+                        (result()?.legs.length ?? 0) >= 3
+                          ? "shrink-0 min-h-[160px] max-[1279px]:min-h-56"
+                          : "min-h-0 flex-1 max-[1279px]:flex-none max-[1279px]:min-h-56"
+                      }`}
                       data-testid={`replay-leg-candle-${key}`}
                     >
                       <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">

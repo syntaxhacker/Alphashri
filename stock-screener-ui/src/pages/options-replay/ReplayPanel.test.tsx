@@ -845,8 +845,11 @@ describe("ReplayPanel", () => {
     const grid = await screen.findByTestId("replay-leg-candles-grid");
     // Stacked in the right column (one column at every width here), each
     // panel flexing to fill its share — never a side-by-side desktop row.
+    // Two legs keep the fill behavior: no internal multi-leg scroll region.
     expect(grid.className).toContain("flex-col");
     expect(grid.className).not.toContain("lg:grid-cols-2");
+    expect(grid.className).not.toContain("overflow-y-auto");
+    expect(screen.queryByTestId("replay-leg-candles-scroll-hint")).toBeNull();
 
     const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
     expect(panel).toHaveTextContent("82.5 CE · BUY");
@@ -883,6 +886,52 @@ describe("ReplayPanel", () => {
     expect(empty).toHaveTextContent("85 CE · SELL");
     expect(empty).toHaveTextContent("No priced candles");
     expect(within(empty).queryByTestId("mock-leg-chart")).toBeNull();
+    // Two-leg panels fill the card (flex-1), never the multi-leg min-height.
+    expect(panel.className).toContain("flex-1");
+    expect(panel.className).not.toContain("min-h-[160px]");
+  });
+
+  test("a 4-leg condor scrolls its leg candles inside the card at a real panel height", async () => {
+    const candle = (t: string, c: number) => ({ t, o: c, h: c + 0.2, l: c - 0.2, c });
+    preview.mockResolvedValueOnce({
+      ...replay,
+      expiry: "2026-12-29",
+      legs: [
+        { action: "BUY", opt: "PE", strike: 1400, lots: 1, qty: 65, entryPremium: 14 },
+        { action: "SELL", opt: "PE", strike: 1410, lots: 1, qty: 65, entryPremium: 16.35 },
+        { action: "SELL", opt: "CE", strike: 1430, lots: 1, qty: 65, entryPremium: 53.25 },
+        { action: "BUY", opt: "CE", strike: 1440, lots: 1, qty: 65, entryPremium: 46.8 },
+      ],
+      legCandles: {
+        "1400-PE": [candle("2026-11-17T09:15:00+05:30", 14), candle("2026-11-17T15:00:00+05:30", 13.65)],
+        "1410-PE": [candle("2026-11-17T09:15:00+05:30", 16.35), candle("2026-11-17T15:00:00+05:30", 16)],
+        "1430-CE": [candle("2026-11-17T09:15:00+05:30", 53.25), candle("2026-11-17T15:00:00+05:30", 45.95)],
+        "1440-CE": [candle("2026-11-17T09:15:00+05:30", 46.8), candle("2026-11-17T15:00:00+05:30", 40)],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const grid = await screen.findByTestId("replay-leg-candles-grid");
+    // Internal vertical scroll region on desktop widths only; the card
+    // itself stays in the right column above legs-at-playhead.
+    expect(grid.className).toContain("overflow-y-auto");
+    expect(grid.className).toContain("max-[1279px]:overflow-visible");
+    expect(grid).toHaveAttribute("aria-label", "Leg candles, scroll for all legs");
+    expect(screen.getByTestId("replay-leg-candles-scroll-hint")).toHaveTextContent("Scroll for all legs");
+    expect(screen.getByTestId("replay-leg-candles")).toContainElement(grid);
+
+    for (const key of ["1400-PE", "1410-PE", "1430-CE", "1440-CE"]) {
+      const panel = screen.getByTestId(`replay-leg-candle-${key}`);
+      expect(panel.className).toContain("min-h-[160px]");
+      expect(panel.className).toContain("shrink-0");
+      expect(panel.className).not.toContain("flex-1");
+      // Mobile floor is preserved for the page-scroll layout.
+      expect(panel.className).toContain("max-[1279px]:min-h-56");
+      expect(within(panel).getByTestId("mock-leg-chart")).toBeInTheDocument();
+    }
+    // Legs-at-playhead remains its own card below the candles.
+    expect(screen.getByTestId("replay-legs")).toBeInTheDocument();
   });
 
   test("390px keeps leg panels single-column without a fixed chart height", async () => {
