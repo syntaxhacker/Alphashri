@@ -30,12 +30,16 @@ import type { MarketRow } from "../../types/marketScreener";
 
 // ECharts cannot be inspected in happy-dom. Capture the option the primitive
 // receives so the tile weights (size/order) and fills (colour) can be asserted apart.
-const captured = vi.hoisted(() => ({ option: null as any }));
+const captured = vi.hoisted(() => ({
+  option: null as any,
+  calls: [] as Array<{ option: any; opts: any }>,
+}));
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
     init: () => ({
-      setOption: (option: any) => {
+      setOption: (option: any, opts?: any) => {
         captured.option = option;
+        captured.calls.push({ option, opts });
       },
       on: () => {},
       resize: () => {},
@@ -111,6 +115,7 @@ async function renderMap(jsx: () => unknown) {
 
 beforeEach(() => {
   captured.option = null;
+  captured.calls = [];
 });
 
 afterEach(cleanup);
@@ -924,4 +929,43 @@ describe("shared-code guard — NSE heatmap and sector treemap stay byte-identic
     expect(JSON.stringify(flat, replacer)).toBe(FLAT_BEFORE);
     expect(JSON.stringify(nested.option, replacer)).toBe(SECTOR_BEFORE);
   });
+});
+
+describe("MarketMapView — perf: merge updates and poll stability", () => {
+  test("metric switches apply via merge setOption (never notMerge)", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
+    const before = captured.calls.length;
+    choose("rsi");
+    await vi.waitFor(() => expect(metricLabel()).toBe("RSI"));
+    expect(captured.calls.length).toBeGreaterThan(before);
+    for (const call of captured.calls) {
+      expect(call.opts?.notMerge).not.toBe(true);
+    }
+  });
+
+  test("a poll tick with identical values triggers no setOption at all", async () => {
+    const initial = [row("A", 100, 55), row("B", 200, 65)];
+    const [rows, setRows] = createSignal(initial);
+    await renderMap(() => <MarketMapView rows={rows()} />);
+    // Let the idle logo flip land and settle every pending rebuild.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const settledCalls = captured.calls.length;
+    expect(settledCalls).toBeGreaterThan(0);
+
+    // Same values, fresh identities — the live poll shape.
+    setRows(initial.map((r) => ({ ...r })));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(captured.calls.length).toBe(settledCalls);
+  }, 10000);
+
+  test("a poll tick with changed values still rebuilds exactly via merge", async () => {
+    const [rows, setRows] = createSignal([row("A", 100, 55), row("B", 200, 65)]);
+    await renderMap(() => <MarketMapView rows={rows()} />);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const settledCalls = captured.calls.length;
+
+    setRows([row("A", 300, 55), { ...row("B", 200, 65), change: 9 }]);
+    await vi.waitFor(() => expect(captured.calls.length).toBeGreaterThan(settledCalls));
+    expect(tiles()[0]?.name).toBe("B");
+  }, 10000);
 });

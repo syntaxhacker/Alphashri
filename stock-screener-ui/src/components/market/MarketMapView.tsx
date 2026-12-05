@@ -276,6 +276,8 @@ function MarketTreemapCanvas(props: {
   let chart: any = null;
   let disposed = false;
   let resizeFrame = 0;
+  let sizeDebounce: ReturnType<typeof setTimeout> | undefined;
+  let lastRect: { width: number; height: number } | undefined;
   let observer: ResizeObserver | null = null;
 
   const [logosReady, setLogosReady] = createSignal(false);
@@ -294,8 +296,16 @@ function MarketTreemapCanvas(props: {
       idleTimer = undefined;
     }
   };
+  // Poll ticks deliver a fresh rows array with identical content; re-arming
+  // the idle flip on identity alone forced a second full option rebuild per
+  // poll. Guard by a cheap symbol+logoid signature so unchanged data keeps
+  // logos ready and triggers no rebuild at all.
+  let logoSignature = "";
   const scheduleLogos = () => {
     cancelIdle();
+    const signature = props.stocks.map((s) => `${s.symbol}:${s.logoid ?? ""}`).join("|");
+    if (signature === logoSignature && logosReady()) return;
+    logoSignature = signature;
     setLogosReady(false);
     const run = () => {
       idleHandle = undefined;
@@ -325,7 +335,88 @@ function MarketTreemapCanvas(props: {
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
 
+  // Logo ranking (top 24 by area + URLs) depends only on the built data —
+  // memoised per built identity so a metric/colours-only switch or a resize
+  // never re-sorts 3,602 tiles to rediscover the same badges.
+  const logoInfo = createMemo(() => {
+    const builtData = props.built.series[0].data;
+    const topLogoEntries = builtData
+      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+      .filter((entry) => hasLogo(entry.logoid))
+      .sort((a, b) => b.value - a.value || a.index - b.index)
+      .slice(0, 24);
+    const logoUrlMap = new Map<number, string>();
+    for (const entry of topLogoEntries) {
+      const tile = builtData[entry.index] as Record<string, unknown>;
+      if (tile.logoid) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+    }
+    return {
+      builtData,
+      topLogoIndices: topLogoEntries.map((entry) => entry.index),
+      largestLogoArea: topLogoEntries[0]?.value ?? 0,
+      totalTileArea: builtData.reduce((sum, tile) => sum + (Number(tile.value) || 0), 0),
+      logoUrlMap,
+    };
+  });
+  // The only chart-size effect on the option is the logo fit gate; keying
+  // the cache on its signature (not raw dims) lets a resize that changes no
+  // logo size skip the rebuild — chart.resize() alone re-lays-out correctly.
+  const logoGateSignature = (
+    info: ReturnType<typeof logoInfo>,
+    ready: boolean,
+    widthPx: number | undefined,
+    heightPx: number | undefined,
+  ): string => {
+    if (!ready) return "off";
+    return info.topLogoIndices
+      .map((index) => {
+        const tile = info.builtData[index] as Record<string, unknown>;
+        const mainLabelShown =
+          ((tile.label ?? {}) as { show?: unknown }).show !== false;
+        return (
+          tileLogoSizePx({
+            area: Number(tile.value) || 0,
+            largestLogoArea: info.largestLogoArea,
+            totalArea: info.totalTileArea,
+            widthPx,
+            heightPx,
+            mainLabelShown,
+          }) ?? 0
+        );
+      })
+      .join(",");
+  };
+
+  // Poll ticks rebuild `colorValues` (new Map, same values) and the outer
+  // builder already returns a cached reference for unchanged data; without
+  // this guard the option memo would still re-derive both series per poll.
+  // Keyed on the exact inputs the derivation reads, a hit returns the
+  // previous option reference so the setOption effect never fires.
+  let optionCache:
+    | {
+        built: unknown;
+        colorMetric: MarketSizeMetric;
+        metric: MarketSizeMetric;
+        ready: boolean;
+        gate: string;
+        value: ReturnType<typeof buildStockTreemapOption>;
+      }
+    | undefined;
   const option = createMemo(() => {
+    const builtNow = props.built;
+    const readyNow = logosReady();
+    const infoNow = logoInfo();
+    const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
+    if (
+      optionCache &&
+      optionCache.built === builtNow &&
+      optionCache.colorMetric === props.colorMetric &&
+      optionCache.metric === props.metric &&
+      optionCache.ready === readyNow &&
+      optionCache.gate === gateNow
+    ) {
+      return optionCache.value;
+    }
     const { min, max } = colorDomain();
     const mainData = props.built.series[0].data.map((datum) => {
       const raw = colorValues().get(String(datum.name));
@@ -378,20 +469,7 @@ function MarketTreemapCanvas(props: {
     // Recompute logo URLs from the sorted data (top 24 by area with logoids).
     // The 24 cap stays: the area/fit gate in tileLogoSizePx only ever hides
     // more of them, so the request bound cannot grow.
-    const builtData = props.built.series[0].data;
-    const topLogoEntries = builtData
-      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
-      .filter((entry) => hasLogo(entry.logoid))
-      .sort((a, b) => b.value - a.value || a.index - b.index)
-      .slice(0, 24);
-    const topLogoIndices = topLogoEntries.map((entry) => entry.index);
-    const largestLogoArea = topLogoEntries[0]?.value ?? 0;
-    const totalTileArea = builtData.reduce((sum, tile) => sum + (Number(tile.value) || 0), 0);
-    const logoUrlMap = new Map<number, string>();
-    for (const index of topLogoIndices) {
-      const tile = builtData[index] as Record<string, unknown>;
-      if (tile.logoid) logoUrlMap.set(index, logoUrl(String(tile.logoid)));
-    }
+    const { logoUrlMap, largestLogoArea, totalTileArea } = infoNow;
 
     const logoData = mainData.map((datum, index) => {
       const url = logoUrlMap.get(index);
@@ -436,6 +514,9 @@ function MarketTreemapCanvas(props: {
     const mainSeries = {
       ...props.built.series[0],
       top: TREEMAP_TOP_INSET_PX,
+      // Updates snap instead of animating: per-frame treemap relayout during
+      // a metric-switch animation was a chain of 50–150ms longtasks.
+      animationDurationUpdate: 0,
       levels: mainLevels,
       data: mainData,
     };
@@ -465,7 +546,17 @@ function MarketTreemapCanvas(props: {
     };
 
     const series = [mainSeries, logoSeries];
-    return { ...props.built, series };
+    const nextOption = { ...props.built, series };
+    optionCache = {
+      built: builtNow,
+      colorMetric: props.colorMetric,
+      metric: props.metric,
+      ready: readyNow,
+      gate: gateNow,
+      // Series levels widen past the builder's declared return type here.
+      value: nextOption as unknown as ReturnType<typeof buildStockTreemapOption>,
+    };
+    return nextOption;
   });
 
   const handleClick = (params: { name?: string }) => {
@@ -484,12 +575,23 @@ function MarketTreemapCanvas(props: {
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
-          if (!rect || rect.width <= 0 || rect.height <= 0 || resizeFrame) return;
-          props.onSizeChange?.(rect.width, rect.height);
-          resizeFrame = requestAnimationFrame(() => {
-            resizeFrame = 0;
-            chart?.resize();
-          });
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          // ECharts follows the box immediately (rAF-coalesced resize only);
+          // the size signals feeding label/logo gates update once the resize
+          // settles, so a drag rebuilds the option at most once per settle
+          // instead of per observer tick.
+          lastRect = { width: rect.width, height: rect.height };
+          if (!resizeFrame) {
+            resizeFrame = requestAnimationFrame(() => {
+              resizeFrame = 0;
+              chart?.resize();
+            });
+          }
+          if (sizeDebounce) clearTimeout(sizeDebounce);
+          sizeDebounce = setTimeout(() => {
+            sizeDebounce = undefined;
+            if (!disposed && lastRect) props.onSizeChange?.(lastRect.width, lastRect.height);
+          }, 150);
         });
         observer.observe(chartEl);
       }
@@ -498,12 +600,17 @@ function MarketTreemapCanvas(props: {
 
   createEffect(() => {
     const next = option();
-    chart?.setOption(next, { notMerge: true });
+    // Merge update + lazy render: series identity is stable ([main, logo]
+    // every time), so ECharts reuses its layout machinery instead of a full
+    // teardown per poll/metric change, and the layout/paint half of the
+    // work runs in the next frame instead of extending this task.
+    chart?.setOption(next, { lazyUpdate: true });
   });
 
   onCleanup(() => {
     cancelIdle();
     disposed = true;
+    if (sizeDebounce) clearTimeout(sizeDebounce);
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
     observer = null;
@@ -693,16 +800,41 @@ export function MarketMapView(props: MarketMapViewProps) {
   // Layout does not depend on the chart box; only the label gate does. Keeping
   // them in separate memos stops a canvas resize (or the first size report)
   // from re-running the full three-thousand-tile layout and colour pass.
-  const layout = createMemo(() =>
-    buildStockTreemapOption(
-      stocks(),
+  // Poll ticks deliver a fresh rows array with identical content; the
+  // builder's sort+passes over 3,602 rows must not re-run for that. Cache
+  // the built option by a signature of exactly what the builder reads
+  // (symbol/name/logoid + every metric value) plus metric/theme/currency.
+  let layoutCache:
+    | { key: string; option: ReturnType<typeof buildStockTreemapOption> }
+    | undefined;
+  const layout = createMemo(() => {
+    const rowsNow = stocks();
+    const metricList = metrics();
+    const key = [
       metric(),
-      metrics(),
+      colorScheme(),
+      props.currency ?? "",
+      rowsNow
+        .map(
+          (s) =>
+            `${s.symbol}:${s.name}:${s.logoid ?? ""}:${metricList
+              .map((m) => getRawMetricValue(s, m.value))
+              .join(",")}`,
+        )
+        .join("|"),
+    ].join("#");
+    if (layoutCache && layoutCache.key === key) return layoutCache.option;
+    const option = buildStockTreemapOption(
+      rowsNow,
+      metric(),
+      metricList,
       colorScheme() === "dark",
       TREEMAP_STYLE,
       "metric",
-    ),
-  );
+    );
+    layoutCache = { key, option };
+    return option;
+  });
   type TreemapOption = ReturnType<typeof layout>;
   let prevLayout: TreemapOption | undefined;
   let prevBuilt: TreemapOption | undefined;

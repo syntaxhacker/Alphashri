@@ -2913,10 +2913,11 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     const toolbar = await openVisAt390();
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
-    // Pill contract (§8.3): one fixed-height row that scrolls internally at
-    // phone width instead of wrapping into a second band line.
+    // Pill contract (§8.3): one fixed-height row; the segmented tracks own
+    // horizontal scrolling (single owner per track — no nested scrollers).
     const pill = screen.getByTestId("market-view-pill");
-    expect(pill).toHaveClass("overflow-x-auto");
+    expect(pill.className).not.toMatch(/overflow-x-(auto|scroll)/);
+    expect(screen.getByTestId("market-vis-selector")).toHaveClass("overflow-x-auto");
     expect(pill).toHaveClass("h-8");
     expect(within(toolbar).queryByText("Visualization")).toBeNull();
     expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
@@ -3268,6 +3269,10 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     // View switching lives in the floating pill inside main.
     expect(screen.getByTestId("market-view-pill").contains(screen.getByTestId("market-view-toggle"))).toBe(true);
     expect(screen.getByTestId("market-main-column").contains(screen.getByTestId("market-view-pill"))).toBe(true);
+    // Reserved band: main content is padded clear of the pill overlay so no
+    // renderer toolbar/control/data ever renders underneath it.
+    expect(screen.getByTestId("market-main-column")).toHaveClass("pt-11");
+    expect(screen.getByTestId("market-view-pill")).toHaveClass("absolute");
 
     expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("Table");
