@@ -1,26 +1,15 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { ActionIcon, Box, Button, Skeleton, Text, typeSize } from "@/ui";
-import * as palette from "@/ui/palette";
 import { IconArrowLeft, IconRefresh } from "@/components/common/Icons";
-import { formatNumber, formatNumberIN } from "@/utils/ui-helpers";
-import { formatChartTimestamp } from "@/utils/istChartTime";
-import { formatChartTimeLabel } from "@/utils/chart/time";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import {
   fetchContractCandles,
   type ContractCandle,
   type ContractCandles,
   type ContractInterval,
 } from "@/api/optionsContractChart";
-import { AnalyticsChartCore } from "../analytics/AnalyticsChartCore";
-import { useChartInk } from "../analytics/chartInk";
-import {
-  AXIS_LINE,
-  AXIS_SPLIT,
-  AXIS_TICK_OFF,
-  CHART_BASE,
-  CHART_LABEL_FONT_SIZE,
-  axisLabelInk,
-} from "../charts/chartDefaults";
+import { TradingViewChart } from "@/components/chart/TradingViewChart";
+import type { ReplayCandle } from "@/types/replay";
 
 export interface ContractChartSelection {
   instrumentKey: string;
@@ -48,221 +37,20 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
- * ECharts time axes hand the formatter epoch milliseconds. A `16 Nov 09:15`
- * tick is clipped at both grid edges (1600 and 390); every candle in a contract
- * chart is one intraday session, so the clock alone is the honest short form.
+ * Contract candles onto `TradingViewChart`'s candle contract (the same shape
+ * the replay leg panels feed it). OHLC is kept exact — wicks included — and
+ * volume defaults to 0 rather than being invented; timestamps stay ISO, which
+ * the chart engine parses itself.
  */
-function tickLabel(value: unknown): string {
-  const ms = Number(value);
-  return Number.isFinite(ms) ? formatChartTimeLabel(ms, "HM") : "";
-}
-
-function points(candles: readonly ContractCandle[], pick: (candle: ContractCandle) => number): [number, number][] {
-  return candles.map((candle) => [Date.parse(candle.timestamp), pick(candle)]);
-}
-
-export interface ContractChartOptionInput {
-  candles: readonly ContractCandle[];
-  ink: string;
-  showOi: boolean;
-}
-
-/**
- * Premium candlesticks on one time axis, with a volume grid underneath only
- * when the data actually carries volume. (The time axis, not a category axis,
- * is deliberate: an illiquid contract has missing minutes, and a category
- * axis would compress those gaps into an unbroken row of bodies.) ECharts
- * candlestick rows are `[time, open, close, low, high]`, so wicks come from
- * the real high/low. Chain prints publish no volume, so they chart as a
- * single full-height OHLC panel instead of reserving an empty volume band.
- */
-export function buildContractChartOption(input: ContractChartOptionInput): Record<string, unknown> {
-  const { candles, ink, showOi } = input;
-  const byTime = new Map<number, ContractCandle>();
-  for (const candle of candles) byTime.set(Date.parse(candle.timestamp), candle);
-
-  // A contract with no OI feed would otherwise draw a flat zero line, which
-  // reads as "open interest collapsed" rather than "not published".
-  const withOi = showOi && candles.some((candle) => candle.oi > 0);
-  // Same honesty for volume: an all-zero series would reserve a dead band
-  // under the candles (the recorded chain publishes no volume at all).
-  const withVolume = candles.some((candle) => candle.volume > 0);
-  const right = withOi ? 46 : 10;
-  const volume = candles.map((candle) => ({
-    value: [Date.parse(candle.timestamp), candle.volume] as [number, number],
-    itemStyle: {
-      color: palette.alpha(candle.close >= candle.open ? palette.POSITIVE : palette.NEGATIVE, 0.5),
-    },
+export function toTradingViewCandles(candles: readonly ContractCandle[]): ReplayCandle[] {
+  return candles.map((candle) => ({
+    time: candle.timestamp,
+    open: candle.open,
+    high: candle.high,
+    low: candle.low,
+    close: candle.close,
+    volume: candle.volume ?? 0,
   }));
-
-  const series: Record<string, unknown>[] = [
-    {
-      name: "Premium",
-      type: "candlestick",
-      xAxisIndex: 0,
-      yAxisIndex: 0,
-      data: candles.map(
-        (candle) =>
-          [Date.parse(candle.timestamp), candle.open, candle.close, candle.low, candle.high] as [
-            number,
-            number,
-            number,
-            number,
-            number,
-          ],
-      ),
-      itemStyle: {
-        color: palette.POSITIVE,
-        color0: palette.NEGATIVE,
-        borderColor: palette.POSITIVE,
-        borderColor0: palette.NEGATIVE,
-        borderWidth: 1,
-      },
-      barMaxWidth: 12,
-      z: 3,
-    },
-  ];
-  if (withVolume) {
-    series.push({
-      name: "Volume",
-      type: "bar",
-      xAxisIndex: 1,
-      yAxisIndex: 1,
-      data: volume,
-      barMaxWidth: 5,
-      z: 2,
-    });
-  }
-
-  const yAxis: Record<string, unknown>[] = [
-    {
-      type: "value",
-      gridIndex: 0,
-      scale: true,
-      axisLine: { show: false },
-      axisTick: AXIS_TICK_OFF,
-      axisLabel: axisLabelInk(ink),
-      splitLine: AXIS_SPLIT,
-    },
-  ];
-  if (withVolume) {
-    yAxis.push({
-      type: "value",
-      gridIndex: 1,
-      scale: false,
-      axisLine: { show: false },
-      axisTick: AXIS_TICK_OFF,
-      axisLabel: { show: false },
-      splitLine: { show: false },
-    });
-  }
-
-  if (withOi) {
-    series.push({
-      name: "OI",
-      type: "line",
-      xAxisIndex: 0,
-      yAxisIndex: withVolume ? 2 : 1,
-      data: points(candles, (candle) => candle.oi),
-      showSymbol: false,
-      connectNulls: false,
-      lineStyle: { width: 1, color: palette.INFO },
-      itemStyle: { color: palette.INFO },
-      z: 2,
-    });
-    yAxis.push({
-      type: "value",
-      gridIndex: 0,
-      position: "right",
-      scale: true,
-      axisLine: { show: false },
-      axisTick: AXIS_TICK_OFF,
-      axisLabel: { fontSize: CHART_LABEL_FONT_SIZE, color: palette.INFO, formatter: (value: number) => formatNumber(value) },
-      splitLine: { show: false },
-    });
-  }
-
-  return {
-    ...CHART_BASE,
-    // With volume: premium 60% over a second grid sitting directly under its
-    // ticks (78% left a ~160px dead band at both 1600 and 390). Without any
-    // volume to plot, the premium grid takes the full height instead.
-    grid: withVolume
-      ? [
-          { left: 4, right, top: 8, height: "60%", containLabel: true },
-          { left: 4, right, top: "62%", height: "30%", containLabel: true },
-        ]
-      : [{ left: 4, right, top: 8, bottom: 40, containLabel: true }],
-    axisPointer: { link: [{ xAxisIndex: "all" }] },
-    tooltip: {
-      trigger: "axis",
-      confine: true,
-      backgroundColor: palette.TOOLTIP_BG,
-      borderColor: palette.TOOLTIP_BORDER,
-      textStyle: { color: palette.TEXT, fontSize: CHART_LABEL_FONT_SIZE },
-      formatter: (params: unknown) => {
-        const list = (Array.isArray(params) ? params : [params]) as Array<{ axisValue?: unknown }>;
-        const candle = byTime.get(Number(list[0]?.axisValue));
-        if (!candle) return "";
-        const lines = [
-          formatChartTimestamp(candle.timestamp),
-          `O ${candle.open}  H ${candle.high}  L ${candle.low}  C ${candle.close}`,
-          `Vol ${formatNumber(candle.volume)}`,
-        ];
-        if (withOi) lines.push(`OI ${formatNumber(candle.oi)}`);
-        return lines.join("<br/>");
-      },
-    },
-    xAxis: [
-      {
-        type: "time",
-        gridIndex: 0,
-        axisLine: AXIS_LINE,
-        axisTick: AXIS_TICK_OFF,
-        // The premium candles need their own time reference: the previous labels
-        // lived ~160px below them under the volume grid. hideOverlap thins the
-        // ticks to a sparse set; the two edge labels are always cut at 390px.
-        axisLabel: {
-          ...axisLabelInk(ink),
-          hideOverlap: true,
-          formatter: tickLabel,
-          showMinLabel: false,
-          showMaxLabel: false,
-        },
-        splitLine: { show: false },
-        axisPointer: {
-          label: {
-            formatter: (params: unknown) =>
-              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
-          },
-        },
-      },
-      // The volume grid gets its own (label-less) time axis only when it
-      // exists; the premium grid owns the visible labels either way.
-      ...(withVolume
-        ? [
-            {
-              type: "time",
-              gridIndex: 1,
-              axisLine: AXIS_LINE,
-              axisTick: AXIS_TICK_OFF,
-              axisLabel: { show: false, formatter: tickLabel },
-              splitLine: { show: false },
-              axisPointer: {
-                label: {
-                  formatter: (params: unknown) =>
-                    tickLabel(
-                      typeof params === "object" && params != null ? (params as { value?: unknown }).value : params,
-                    ),
-                },
-              },
-            },
-          ]
-        : []),
-    ],
-    yAxis,
-    series,
-  };
 }
 
 function LoadingSkeleton() {
@@ -289,8 +77,6 @@ export function ContractChartPanel(props: {
   const [data, setData] = createSignal<ContractCandles | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
-  const [showOi, setShowOi] = createSignal(false);
-  const ink = useChartInk();
 
   let sequence = 0;
   let loadedKey = "";
@@ -344,19 +130,7 @@ export function ContractChartPanel(props: {
   );
 
   const candles = createMemo(() => data()?.candles ?? []);
-  // The OI toggle is only offered when the feed published OI; chain prints
-  // carry none, so the button would toggle a series that can never appear.
-  const hasOi = createMemo(() => candles().some((candle) => candle.oi > 0));
-  const option = createMemo(() =>
-    buildContractChartOption({ candles: candles(), ink: ink(), showOi: showOi() }),
-  );
-  const optionKey = createMemo(() => {
-    const frame = data();
-    if (!frame) return "empty";
-    const first = frame.candles[0]?.timestamp ?? "";
-    const last = frame.candles[frame.candles.length - 1]?.timestamp ?? "";
-    return `${frame.interval}|${frame.candles.length}|${first}|${last}|${showOi() ? 1 : 0}`;
-  });
+  const chartCandles = createMemo(() => toTradingViewCandles(candles()));
 
   const retry = () => setAttempt((value) => value + 1);
   const ltpText = () => (props.selection.ltp == null ? "—" : `₹${props.selection.ltp.toFixed(2)}`);
@@ -432,18 +206,6 @@ export function ContractChartPanel(props: {
               </Button>
             )}
           </For>
-          <Show when={hasOi()}>
-            <Button
-              size="xs"
-              variant={showOi() ? "light" : "subtle"}
-              color="info"
-              aria-pressed={showOi()}
-              data-testid="contract-chart-oi"
-              onClick={() => setShowOi((value) => !value)}
-            >
-              OI
-            </Button>
-          </Show>
         </Box>
       </Box>
 
@@ -488,13 +250,28 @@ export function ContractChartPanel(props: {
             className="relative flex min-h-0 flex-1 flex-col transition-opacity"
             style={{ opacity: loading() ? 0.55 : 1 }}
           >
-            <AnalyticsChartCore
-              option={option()}
-              optionKey={optionKey()}
-              empty={candles().length === 0}
-              emptyText={EMPTY_TEXT}
-              testId="contract-chart"
-            />
+            <Box className="flex min-h-0 flex-1 flex-col" data-testid="contract-chart">
+              <Show
+                when={candles().length > 0}
+                fallback={
+                  <Box
+                    className="flex min-h-0 flex-1 items-center justify-center px-3"
+                    data-testid="contract-chart-empty"
+                  >
+                    <Text size="xs" c="dimmed" className="text-center font-mono">
+                      {EMPTY_TEXT}
+                    </Text>
+                  </Box>
+                }
+              >
+                <TradingViewChart
+                  chartType="candles"
+                  candles={chartCandles()}
+                  leftOffsetBars={6}
+                  rightOffsetBars={6}
+                />
+              </Show>
+            </Box>
             <Show when={loading()}>
               <Box className="pointer-events-none absolute right-2 top-1">
                 <Text size="xs" c="dimmed" className="font-mono uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
