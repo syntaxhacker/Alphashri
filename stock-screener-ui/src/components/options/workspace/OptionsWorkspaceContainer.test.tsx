@@ -585,9 +585,9 @@ describe("OptionsWorkspaceContainer", () => {
     const metaClasses = meta.className.split(/\s+/);
     const selectorClasses = selectors.className.split(/\s+/);
 
-    expect(toolbarClasses).toContain("lg:flex-nowrap");
+    expect(toolbarClasses).toContain("xl:flex-nowrap");
     expect(toolbarClasses).not.toContain("overflow-hidden");
-    expect(metaClasses).toContain("lg:flex-nowrap");
+    expect(metaClasses).toContain("xl:flex-nowrap");
     expect(selectorClasses).toContain("lg:w-auto");
     expect(toolbar).toContainElement(meta);
     expect(toolbar).toContainElement(selectors);

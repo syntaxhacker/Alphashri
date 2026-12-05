@@ -30,6 +30,8 @@ export interface PayoffHeatmapProps {
   onSelectExpiry?: (expiry: string) => void;
   onSelectCell?: (strike: number, expiry: string) => void;
   height?: number;
+  /** Fill the flex parent instead of using the 420px default height. */
+  fill?: boolean;
   testIdPrefix?: string;
 }
 
@@ -218,8 +220,12 @@ export function PayoffHeatmap(props: PayoffHeatmapProps) {
   return (
     <Box
       data-testid={prefix() + "-heatmap"}
-      className="relative flex min-h-0 flex-col"
-      style={{ height: `${height()}px`, "min-height": `${height()}px` }}
+      className={`relative flex min-h-0 flex-col ${props.fill ? "flex-1" : ""}`}
+      style={
+        props.fill
+          ? undefined
+          : { height: `${height()}px`, "min-height": `${height()}px` }
+      }
     >
       <Flex
         data-testid={prefix() + "-legend"}

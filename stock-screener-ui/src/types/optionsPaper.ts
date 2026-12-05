@@ -119,6 +119,15 @@ export interface ReplayFrame {
   equity: number;
 }
 
+/** 5-minute real OHLC for one leg; gaps are omitted by the backend. */
+export interface ReplayLegCandle {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
 export interface OptionReplayResult {
   positionId: number | null;
   underlying: string;
@@ -126,6 +135,8 @@ export interface OptionReplayResult {
   source: OptionPaperSource;
   /** Echo of the requested close bound, when one was supplied. */
   endTs?: string | null;
+  /** Per-leg candles keyed like the marks: `${strike}-${CE|PE}`. */
+  legCandles?: Record<string, ReplayLegCandle[]>;
   frames: ReplayFrame[];
   legs: Array<{
     action: OptionAction;

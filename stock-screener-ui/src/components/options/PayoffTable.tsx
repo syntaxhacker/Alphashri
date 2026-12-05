@@ -48,6 +48,8 @@ export interface PayoffTableProps {
   onRangeChange?: (pct: number) => void;
   onViewChange?: (view: string) => void;
   height?: number;
+  /** The host already owns a shared range control (replay); hide the duplicate. */
+  showRangeSlider?: boolean;
   testIdPrefix?: string;
 }
 
@@ -328,21 +330,23 @@ export function PayoffTable(props: PayoffTableProps) {
         data-testid={`${prefix()}-controls`}
         className="shrink-0 items-center gap-4 border-b border-fin-border px-2 py-1"
       >
-        <Box className="w-[180px] shrink-0">
-          <Slider
-            testId={`${prefix()}-table-range`}
-            label="RANGE ±%"
-            min={1}
-            max={30}
-            step={1}
-            value={rangePercent()}
-            formatValue={(value) => `${value}%`}
-            onChange={(value) => {
-              setRangePercent(value);
-              props.onRangeChange?.(value / 100);
-            }}
-          />
-        </Box>
+        <Show when={props.showRangeSlider !== false}>
+          <Box className="w-[180px] shrink-0">
+            <Slider
+              testId={`${prefix()}-table-range`}
+              label="RANGE ±%"
+              min={1}
+              max={30}
+              step={1}
+              value={rangePercent()}
+              formatValue={(value) => `${value}%`}
+              onChange={(value) => {
+                setRangePercent(value);
+                props.onRangeChange?.(value / 100);
+              }}
+            />
+          </Box>
+        </Show>
         <Box className="w-[180px] shrink-0">
           <Slider
             testId={`${prefix()}-table-iv`}

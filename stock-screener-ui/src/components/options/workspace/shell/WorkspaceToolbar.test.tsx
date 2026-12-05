@@ -79,13 +79,13 @@ describe("WorkspaceToolbar", () => {
     const toolbar = screen.getByTestId("options-toolbar");
     const toolbarClasses = toolbar.className.split(/\s+/);
     expect(toolbarClasses).toContain("flex-wrap");
-    expect(toolbarClasses).toContain("lg:flex-nowrap");
+    expect(toolbarClasses).toContain("xl:flex-nowrap");
     expect(toolbarClasses).not.toContain("overflow-hidden");
 
     const meta = screen.getByTestId("options-toolbar-meta");
     const metaClasses = meta.className.split(/\s+/);
     expect(metaClasses).toContain("flex-wrap");
-    expect(metaClasses).toContain("lg:flex-nowrap");
+    expect(metaClasses).toContain("xl:flex-nowrap");
     expect(metaClasses).not.toContain("hidden");
     expect(meta).toContainElement(screen.getByTestId("options-toolbar-as-of"));
     expect(meta).toContainElement(screen.getByTestId("options-toolbar-expiry"));
@@ -117,8 +117,8 @@ describe("WorkspaceToolbar", () => {
       </WorkspaceToolbar>
     ));
 
-    expect(screen.getByTestId("options-toolbar").className.split(/\s+/)).toContain("lg:flex-nowrap");
-    expect(screen.getByTestId("options-toolbar-meta").className.split(/\s+/)).toContain("lg:flex-nowrap");
+    expect(screen.getByTestId("options-toolbar").className.split(/\s+/)).toContain("xl:flex-nowrap");
+    expect(screen.getByTestId("options-toolbar-meta").className.split(/\s+/)).toContain("xl:flex-nowrap");
     const selectorClasses = screen.getByTestId("options-toolbar-selectors").className.split(/\s+/);
     expect(selectorClasses).toContain("lg:w-auto");
     expect(selectorClasses).toContain("lg:shrink-0");

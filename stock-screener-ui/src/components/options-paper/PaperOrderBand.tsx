@@ -254,8 +254,11 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         </Box>
       }
     >
-      <ToolbarRow gap={12} data-testid="paper-order-controls">
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-type-field">
+      <Box
+        data-testid="paper-order-controls"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+      >
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-type-field">
           <Text size="xs" c="dimmed" className="uppercase">TYPE</Text>
           <Box className="flex h-[30px] min-w-0 items-center rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2">
             <Badge
@@ -270,7 +273,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             </Badge>
           </Box>
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-lots-field">
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-lots-field">
           <Text size="xs" c="dimmed" className="uppercase">LOTS</Text>
           <NumberInput
             size="sm"
@@ -284,7 +287,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Lots"
           />
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-slippage-field">
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-slippage-field">
           <Text size="xs" c="dimmed" className="uppercase">SLIP TICKS</Text>
           <NumberInput
             size="sm"
@@ -298,7 +301,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Slippage ticks"
           />
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-entry-field">
+        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-entry-field">
           <Text size="xs" c="dimmed" className="uppercase">ENTRY (IST)</Text>
           <TextInput
             type="time"
@@ -311,7 +314,7 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Replay entry time"
           />
         </Box>
-      </ToolbarRow>
+      </Box>
 
       <ToolbarRow
         gap={8}

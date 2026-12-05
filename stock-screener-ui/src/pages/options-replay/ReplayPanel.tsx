@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
-  ActionIcon, Alert, Badge, Box, Button, Paper, Select, Slider, Tab, Tabs, TabsList, TabsPanel, Text,
+  Alert, Badge, Box, Button, Paper, Select, Slider, Tab, Tabs, TabsList, TabsPanel, Text,
   TextInput, ToolbarRow, useMediaQuery, TYPE_CLASS, typeStyle,
 } from "@/ui";
 import { showNotification } from "@/ui/notifications";
@@ -11,6 +11,8 @@ import { PayoffHeatmap } from "@/components/options/PayoffHeatmap";
 import { PayoffTable } from "@/components/options/PayoffTable";
 import { PayoffWorkbench } from "@/components/options/PayoffWorkbench";
 import { formatExpiryLabel } from "@/components/options/payoffHeatmapOption";
+import { TradingViewChart } from "@/components/chart/TradingViewChart";
+import { legCandleKey, legCandleLabel, legMark, toChartCandles } from "./legCandles";
 import { createECharts } from "../report/echartsSolid";
 import {
   fetchReplayFrames,
@@ -791,12 +793,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const fullFrameText = () => `${framePosition()} at ${asOf() ?? "no priced frame"}`;
 
   const playControl = () => (
-    <ActionIcon
+    <Button
       size="sm"
       variant="light"
       color="primary"
       data-testid="replay-play"
-      className={buttonMotion()}
+      className={`shrink-0 ${buttonMotion()}`}
       aria-label={playing() ? "Pause replay" : "Play replay"}
       title={playing() ? "Pause replay (Space)" : "Play replay (Space)"}
       onClick={() => {
@@ -807,7 +809,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
       <Show when={playing()} fallback={<PlayGlyph />}>
         <PauseGlyph />
       </Show>
-    </ActionIcon>
+      <span className="ml-1">{playing() ? "Pause" : "Play"}</span>
+    </Button>
   );
 
   const speedControl = () => (
@@ -836,9 +839,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           setIndex(value);
         }}
         formatValue={(value) =>
-          isCompact()
-            ? `Frame ${Math.min(value + 1, frames().length)} of ${frames().length}`
-            : `Frame ${Math.min(value + 1, frames().length)} of ${frames().length} at ${frames()[value]?.t ?? "no priced frame"}`
+          `Frame ${Math.min(value + 1, frames().length)} of ${frames().length}`
         }
       />
     </Box>
@@ -866,11 +867,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
         onChange={(value) => {
           if (Number.isInteger(value) && value >= 0 && value < RANGE_STEPS.length) setRangeIndex(value);
         }}
-        formatValue={(value) =>
-          isCompact()
-            ? `±${RANGE_STEPS[value] ?? rangePct()}% spot range`
-            : `Plus minus ${RANGE_STEPS[value] ?? rangePct()} percent spot range`
-        }
+        formatValue={(value) => `±${RANGE_STEPS[value] ?? rangePct()}%`}
       />
     </Box>
   );
@@ -883,27 +880,26 @@ export function ReplayPanel(props: ReplayPanelProps) {
       <Text size="xs" className="font-mono tabular-nums shrink-0" data-testid="replay-iv-readout">
         {chainIv() === null ? "IV unavailable" : `${chainIv()!.toFixed(2)}% IV`}
       </Text>
-      <Show when={ivUnavailable()}>
-        <Badge size="xs" variant="outline" color="warning" data-testid="replay-table-intrinsic-badge">
-          INTRINSIC ONLY
-        </Badge>
-      </Show>
     </>
   );
 
   return (
     <div className="h-full min-h-0 w-full flex flex-col gap-2 overflow-hidden" data-testid="options-replay-panel">
       <ToolbarRow gap={16} data-testid="replay-meta" className="shrink-0 min-h-6">
-        <Badge
-          size="xs"
-          variant="outline"
-          color={hasStructure() ? "primary" : "neutral"}
-          className="truncate"
-          title={`Underlying · ${symbolLabel()}`}
-          data-testid="replay-symbol-chip"
-        >
-          {symbolLabel()}
-        </Badge>
+        {/* The error banner already names the failure; a second "no structure"
+            chip beside it is noise. */}
+        <Show when={hasStructure() || errorCopy() === null}>
+          <Badge
+            size="xs"
+            variant="outline"
+            color={hasStructure() ? "primary" : "neutral"}
+            className="truncate"
+            title={`Underlying · ${symbolLabel()}`}
+            data-testid="replay-symbol-chip"
+          >
+            {symbolLabel()}
+          </Badge>
+        </Show>
         <Show when={expiryLabel()}>
           <Badge size="xs" variant="outline" className="truncate" data-testid="replay-expiry-chip">
             {expiryLabel()}
@@ -1097,6 +1093,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
         }
       >
         <div className="flex-1 min-h-0 w-full flex flex-col gap-3 overflow-y-auto">
+          <Show when={isCompact()}>
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="replay-scroll-hint"
+              className="shrink-0 text-center"
+            >
+              Scroll — legs &amp; P&amp;L below
+            </Text>
+          </Show>
           <WorkstationPanel
             title="PLAYBACK"
             testId="replay-playback"
@@ -1174,14 +1180,6 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   {rangeReadouts()}
                 </ToolbarRow>
                 {rangeSliderControl()}
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  data-testid="replay-range-summary"
-                  className={flowTextClass()}
-                >
-                  {`Plus minus ${rangePct()} percent spot range`}
-                </Text>
               </div>
             </Show>
 
@@ -1190,7 +1188,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               onChange={(value) => {
                 if (value === "table" || value === "matrix" || value === "path" || value === "payoff") setViewTab(value);
               }}
-              className="flex-1 min-h-[440px] lg:min-h-0"
+              className="flex-1 min-h-0 flex flex-col"
               data-testid="replay-view-tabs"
             >
               <TabsList
@@ -1213,7 +1211,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </TabsList>
 
               <TabsPanel value="table" keepMounted className="flex-1 min-h-0" data-testid="replay-table-panel">
-                <div className="flex flex-col h-full min-h-[240px] min-w-0">
+                <div className="flex min-h-[320px] h-full flex-1 flex-col min-w-0">
                   {/* The payoff grid has a natural floor wider than 390px; give it a
                       scroll container instead of letting columns clip. */}
                   <div
@@ -1233,6 +1231,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         onSelectCell={selectCell}
                         onRangeChange={changeTableRange}
                         onViewChange={changeTableView}
+                        showRangeSlider={false}
                         testIdPrefix="replay-table"
                       />
                     </div>
@@ -1245,12 +1244,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 </div>
               </TabsPanel>
 
-              <TabsPanel value="matrix" keepMounted className="flex-1 min-h-0" data-testid="replay-matrix-panel">
-                <div className="flex flex-col h-full min-h-[240px] min-w-0 gap-2">
+              <TabsPanel value="matrix" keepMounted className="flex h-full min-h-0 flex-col" data-testid="replay-matrix-panel">
+                <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
                   <Text size="xs" c="dimmed" data-testid="replay-keyboard-hint" className="shrink-0">
                     Keyboard: arrow keys move the heatmap cell cursor, Enter selects and moves the playhead to that expiry.
                   </Text>
-                  <div className="flex-1 min-h-[240px] min-w-0 mb-4">
+                  <div className="flex-1 min-h-0 min-w-0">
                     <PayoffHeatmap
                       legs={matrixLegs()}
                       spot={spot()}
@@ -1265,7 +1264,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       }
                       onSelectExpiry={selectExpiry}
                       onSelectCell={selectCell}
-                      height={280}
+                      fill
                       testIdPrefix="replay-matrix"
                     />
                   </div>
@@ -1276,10 +1275,6 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 className="grid grid-cols-1 gap-4 flex-1 min-h-0 w-full"
                 style={{
                   display: viewTab() === "path" || viewTab() === "payoff" ? "grid" : "none",
-                  // A `flex-1` chart with a 320px min-height grew past the
-                  // overflow-hidden panel at 390 and lost its x-axis ticks. A
-                  // bounded box keeps the axes inside the visible band.
-                  "min-height": isCompact() ? "260px" : "240px",
                 }}
                 data-testid="replay-charts-grid"
               >
@@ -1289,12 +1284,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     <div
                       ref={pathChart.ref}
                       data-testid="replay-path-chart"
-                      className={`w-full min-w-0 ${isCompact() ? "h-[260px] shrink-0" : "min-h-[240px] flex-1"} ${panelMotion()}`}
+                      className={`w-full min-w-0 flex-1 min-h-[200px] ${panelMotion()}`}
                     />
                   </div>
                 </TabsPanel>
                 <TabsPanel value="payoff" keepMounted className="min-h-0" data-testid="replay-payoff-panel">
-                  <div className={`flex flex-col min-w-0 ${isCompact() ? "h-[360px] shrink-0" : "h-full min-h-0"} ${panelMotion()}`}>
+                  <div className={`flex min-h-0 flex-1 flex-col min-w-0 ${panelMotion()}`}>
                     <Text size="xs" fw={700} className="uppercase shrink-0">EXPIRY PAYOFF</Text>
                     <PayoffWorkbench
                       legs={workbenchLegs()}
@@ -1330,6 +1325,58 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <Text size="xs" c="dimmed" className={flowTextClass()} title={footnote()}>
               {footnote()}
             </Text>
+          </WorkstationPanel>
+
+          <WorkstationPanel title="LEG CANDLES" testId="replay-leg-candles" className="shrink-0">
+            <div
+              className="grid grid-cols-1 gap-3 lg:grid-cols-2"
+              data-testid="replay-leg-candles-grid"
+            >
+              <For each={result()!.legs}>
+                {(leg) => {
+                  const key = legCandleKey(leg.strike, leg.opt);
+                  const candles = () => result()?.legCandles?.[key] ?? [];
+                  const mark = () => legMark(candles(), exitClock());
+                  return (
+                    <div
+                      className="flex min-h-[220px] min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2"
+                      data-testid={`replay-leg-candle-${key}`}
+                    >
+                      <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                        <Text size="xs" fw={700} className="uppercase">
+                          {legCandleLabel(leg.strike, leg.opt, leg.action)}
+                        </Text>
+                        <Text size="xs" c="dimmed" className="font-mono tabular-nums">
+                          entry ₹{leg.entryPremium.toFixed(2)}
+                          {mark() ? ` · ${mark()!.clock} ₹${mark()!.value.toFixed(2)}` : " · no mark"}
+                        </Text>
+                      </div>
+                      <Show
+                        when={candles().length > 0}
+                        fallback={
+                          <div className="flex min-h-[160px] flex-1 items-center justify-center">
+                            <Text
+                              size="xs"
+                              c="dimmed"
+                              data-testid={`replay-leg-candle-empty-${key}`}
+                            >
+                              No priced candles
+                            </Text>
+                          </div>
+                        }
+                      >
+                        <div
+                          className="min-h-[160px] flex-1"
+                          data-testid={`replay-leg-candle-chart-${key}`}
+                        >
+                          <TradingViewChart chartType="candles" candles={toChartCandles(candles())} />
+                        </div>
+                      </Show>
+                    </div>
+                  );
+                }}
+              </For>
+            </div>
           </WorkstationPanel>
 
           <div className="w-full shrink-0">
