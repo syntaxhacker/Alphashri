@@ -93,6 +93,10 @@ vi.mock("@/components/chart/TradingViewChart", () => ({
       data-testid="mock-leg-chart"
       data-chart-type={String(props.chartType ?? "")}
       data-candles={Array.isArray(props.candles) ? props.candles.length : 0}
+      data-touch-markers={JSON.stringify(props.touchMarkers ?? [])}
+      data-mark-lines={JSON.stringify(props.markLines ?? [])}
+      data-hide-last-value-tag={String(props.hideLastValueTag ?? false)}
+      data-right-offset-bars={String(props.rightOffsetBars ?? "")}
     />
   ),
 }));
@@ -320,7 +324,7 @@ const ASOF_LAST_FRAME = "2026-11-17T09:49:00+05:30";
 
 function workbenchInr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
+  return `${value > 0 ? "+" : value < 0 ? "-" : ""}₹${formatNumberIN(Math.abs(value))}`;
 }
 
 // The DS Slider exposes keyboard on its max thumb; happy-dom has no track
@@ -387,13 +391,18 @@ describe("ReplayPanel", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
-  test("keeps the route shell fixed and gives the replay panel its own scrollport", () => {
+  test("desktop shell is viewport-fixed; below 1280px the page scrolls instead of trapping content", () => {
     render(() => <OptionsReplayPage />);
     const shell = screen.getByTestId("options-replay-page");
-    expect(shell).toHaveClass("h-full", "min-h-0", "flex", "flex-col", "overflow-hidden");
+    expect(shell).toHaveClass("h-full", "min-h-0", "flex", "flex-col");
+    expect(shell.className).toContain("overflow-y-auto");
+    expect(shell.className).toContain("min-[1280px]:overflow-hidden");
 
     const panel = screen.getByTestId("options-replay-panel");
-    expect(panel).toHaveClass("h-full", "min-h-0", "flex-col", "overflow-hidden");
+    expect(panel).toHaveClass("min-h-0", "flex-col");
+    expect(panel.className).toContain("min-[1280px]:h-full");
+    expect(panel.className).not.toContain("overflow-y-auto");
+    expect(panel.className).not.toContain("overflow-hidden");
   });
 
   test("empty header names the missing structure instead of an em-dash meta", () => {
@@ -403,7 +412,7 @@ describe("ReplayPanel", () => {
 
     const meta = screen.getByTestId("replay-meta");
     expect(meta).toHaveTextContent("NO STRUCTURE SELECTED");
-    expect(meta.style.gap).toBe("16px");
+    expect(meta.style.gap).toBe("12px");
     const symbol = screen.getByTestId("replay-symbol-chip");
     expect(symbol).toHaveTextContent("NO STRUCTURE SELECTED");
     expect(symbol.style.color).toBe("var(--ui-badge-muted-main)");
@@ -496,11 +505,11 @@ describe("ReplayPanel", () => {
 
     expect(preview).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
-    expect(screen.getByTestId("replay-total")).toHaveTextContent("-25");
+    expect(screen.getByTestId("replay-total")).toHaveTextContent("-₹25");
     expect(preview.mock.calls[0][0]).toMatchObject({ source: "replay", underlying: "IRFC" });
 
     moveSlider("replay-scrubber", "Home");
-    expect(screen.getByTestId("replay-total")).toHaveTextContent("-125");
+    expect(screen.getByTestId("replay-total")).toHaveTextContent("-₹125");
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
     expect(setChartOption).toHaveBeenCalled();
   });
@@ -542,38 +551,46 @@ describe("ReplayPanel", () => {
     expect(legValues.some((value) => value?.includes("→"))).toBe(true);
   });
 
-  test("chart containers grow into the viewport with a 240px floor and no height cap", async () => {
+  test("body is a two-column workbench on desktop and one stacked column below 1280px", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
     const panel = await screen.findByTestId("options-replay-panel");
-    expect(panel.className).toContain("h-full");
+    expect(panel.className).toContain("min-[1280px]:h-full");
     expect(panel.className).toContain("min-h-0");
     expect(panel.className).toContain("flex-col");
-    expect(panel.className).toContain("overflow-hidden");
+
+    const body = await screen.findByTestId("replay-body");
+    // Stacked natural-height column below 1280px; the filling grid exists
+    // only at desktop widths where the viewport can fill it.
+    expect(body.className).toContain("flex-col");
+    expect(body.className).toContain("min-[1280px]:grid");
+    expect(body.className).toContain("min-[1280px]:grid-cols-[minmax(0,1fr)_390px]");
+    expect(body.className).toContain("gap-3");
+    expect(body.className).toContain("min-[1280px]:flex-1");
+    expect(body.className).toContain("min-[1280px]:min-h-0");
+    expect(body.className).not.toContain("overflow-y-auto");
+    // Stacked cards must not flex-squeeze at mobile widths.
+    expect(screen.getByTestId("replay-chart-card").className).toContain("max-[1279px]:flex-none");
+    expect(screen.getByTestId("replay-leg-candles").className).toContain("max-[1279px]:flex-none");
+
+    // Leg candles live in the right column, above the fold with the chart.
+    const candles = screen.getByTestId("replay-leg-candles");
+    expect(body.contains(candles)).toBe(true);
+    expect(screen.getByTestId("replay-chart-card").contains(screen.getByTestId("replay-view-tabs"))).toBe(true);
 
     const path = await screen.findByTestId("replay-path-chart");
     expect(path.className).toContain("flex-1");
-    expect(path.className).toContain("min-h-[200px]");
+    expect(path.className).toContain("max-[1279px]:min-h-[240px]");
     expect(path.className).not.toContain("max-h-");
     expect(path.style.height).toBe("");
-    expect(path.parentElement?.className).toContain("min-h-0");
-
-    const grid = path.parentElement?.parentElement?.parentElement;
-    expect(grid?.className).toContain("grid-cols-1");
-    // One chart tab is visible at a time, so a second desktop column would
-    // leave half the panel empty beside the chart.
-    expect(grid?.className).not.toContain("lg:grid-cols-2");
-    expect(grid?.className).toContain("gap-4");
-    expect(grid?.className).toContain("flex-1");
-    expect(grid?.className).toContain("min-h-0");
 
     const workbench = screen.getByTestId("replay-payoff-workbench");
     expect(workbench).toBeInTheDocument();
     expect(screen.getByTestId("replay-payoff-chart")).toBeInTheDocument();
   });
 
-  test("pins controls at the top, legs at the bottom and keeps the KPI strip compact", async () => {
+  test("playback is a fixed transport strip, legs+P&L sit in the right column and the KPI strip is borderless cells", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
@@ -583,40 +600,44 @@ describe("ReplayPanel", () => {
     expect(controls.className).toContain("shrink-0");
 
     const playback = screen.getByTestId("replay-playback");
-    // Content-sized inside the scrollport: flex-1 shrank it to the viewport
-    // height and clipped the chart/KPI strip instead of scrolling to them.
+    // Two compact control rows only — no title row, no alert row, no floor
+    // that lets the card swallow the chart's height.
     expect(playback.className).toContain("shrink-0");
-    expect(playback.className).toContain("min-h-[260px]");
+    expect(playback.className).not.toContain("min-h-[260px]");
+    expect(playback).not.toHaveTextContent("PLAYBACK");
 
     const legs = screen.getByTestId("replay-legs");
     expect(legs.className).toContain("shrink-0");
     expect(screen.getByTestId("replay-actions").className).toContain("shrink-0");
 
-    const total = screen.getByTestId("replay-total");
-    const kpiGrid = total.closest("[class*='divide-x']") as HTMLElement | null;
-    expect(kpiGrid).not.toBeNull();
-    expect(kpiGrid!.className).toContain("w-full");
-    expect(kpiGrid!.style.gap).toBe("8px");
-    expect(total.parentElement?.parentElement?.parentElement?.className).toContain("shrink-0");
+    // The P&L stats ride inside the legs card as plain label-over-value
+    // cells under one divider — no bordered tiles, no divide-x.
+    const stats = screen.getByTestId("replay-pnl-stats");
+    expect(stats.className).toContain("grid-cols-2");
+    expect(stats.className).toContain("border-fin-border-subtle");
+    expect(screen.getByTestId("replay-total")).toBeInTheDocument();
+    expect(legs.contains(stats)).toBe(true);
 
     const meta = screen.getByTestId("replay-meta");
     expect(meta.className).toContain("items-center");
-    expect(meta.style.gap).toBe("16px");
+    expect(meta.style.gap).toBe("12px");
     expect(screen.getByTestId("replay-controls").style.gap).toBe("8px");
     expect(screen.getByTestId("replay-actions").style.gap).toBe("16px");
   });
 
-  test("section headers use label type with a compact vertical rhythm", async () => {
+  test("the one remaining section header uses label type with a compact vertical rhythm", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
-    const playback = await screen.findByTitle("PLAYBACK");
-    for (const heading of [playback, screen.getByTitle("LEGS AT PLAYHEAD")]) {
-      expect((heading as HTMLElement).style.fontSize).toBe(`${typeSize("label")}px`);
-      const bar = heading.parentElement!;
-      expect(bar.className).toContain("py-3");
-      expect(bar.className).not.toContain("h-6");
-    }
+    await screen.findByTestId("replay-playback");
+    const heading = screen.getByTitle("LEGS AT PLAYHEAD");
+    expect((heading as HTMLElement).style.fontSize).toBe(`${typeSize("label")}px`);
+    const bar = heading.parentElement!;
+    expect(bar.className).toContain("py-1.5");
+    expect(bar.className).not.toContain("h-6");
+    // Playback and leg-candle sections name themselves per-row instead.
+    expect(screen.queryByTitle("PLAYBACK")).toBeNull();
+    expect(screen.queryByTitle("LEG CANDLES")).toBeNull();
   });
 
   test("panel root uses the 8px grid gap, never the banned 6px", async () => {
@@ -627,26 +648,82 @@ describe("ReplayPanel", () => {
     expect(panel.className).not.toContain("gap-1.5");
   });
 
-  test("legs grid inside the bordered panel drops the divide borders", async () => {
+  test("legs at playhead are aligned rows: contract left, mark and P&L right", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-legs");
 
     const legs = screen.getByTestId("replay-legs");
-    const legsGrid = legs.querySelector("[class*='divide-x']") as HTMLElement | null;
-    expect(legsGrid).not.toBeNull();
-    expect(legsGrid!.className).toContain("[&>*]:border-l-0!");
+    expect(legs.querySelector("[class*='divide-x']")).toBeNull();
+    const rows = Array.from(legs.querySelectorAll("[title]"))
+      .filter((el) => (el.getAttribute("title") ?? "").includes("→"))
+      .map((el) => el.parentElement);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row?.className).toContain("justify-between");
+      expect(row?.textContent).toMatch(/BUY|SELL/);
+    }
   });
 
-  test("KPI strip goes 2-up at 390px so full values fit", async () => {
+  test("390px legs rows stack label over the full exact P&L — no ellipsis on the amount", async () => {
+    stubNarrowViewport();
+    preview.mockResolvedValueOnce({
+      ...replay,
+      expiry: "2026-12-08",
+      legs: [
+        { action: "SELL", opt: "CE", strike: 25700, lots: 1, qty: 65, entryPremium: 150.75 },
+        { action: "SELL", opt: "PE", strike: 25700, lots: 1, qty: 65, entryPremium: 210.7 },
+      ],
+      frames: [
+        {
+          t: "2026-12-04T15:00:00+05:30",
+          spot: 25744,
+          marks: { "25700-CE": 179.1, "25700-PE": 103.85 },
+          priced: true,
+          grossPnl: 5102.5,
+          netPnl: 5102.5,
+          netDebit: 0,
+          equity: 5102.5,
+        },
+      ],
+    });
+    // Pending entry day matches the fixture frame so the 15:00 exit bound
+    // (derived from the pending order) includes the 15:00 frame.
+    setPendingOrder({ ...request, entryTs: "2026-12-04T09:15:00+05:30" });
+    render(() => <ReplayPanel />);
+
+    const legs = await screen.findByTestId("replay-legs");
+    // The exact signed amounts from the mobile capture, paise intact.
+    expect(legs.textContent).toContain("150.75 → 179.10 mark · -₹1,842.75");
+    expect(legs.textContent).toContain("210.70 → 103.85 mark · +₹6,945.25");
+    expect(legs.textContent).not.toContain("...");
+    // Sign-first fin-app form everywhere: never `₹-…`.
+    expect(legs.textContent).not.toContain("₹-");
+    // Zero carries no sign: `₹0`; positive was asserted above (`+₹6,945.25`).
+    expect(screen.getByTestId("replay-realized")).toHaveTextContent("₹0");
+    expect(screen.getByTestId("replay-realized").textContent).not.toContain("₹-");
+    // Label stacks above the value at narrow widths; the value cannot
+    // ellipsise there (overflow visible + nowrap, left aligned full width).
+    const value = Array.from(legs.querySelectorAll("[title]")).find((el) =>
+      (el.getAttribute("title") ?? "").includes("-₹1,842.75"),
+    ) as HTMLElement;
+    expect(value).toBeTruthy();
+    expect(value.className).toContain("max-[639px]:whitespace-nowrap");
+    expect(value.className).toContain("max-[639px]:overflow-visible");
+    expect(value.className).toContain("max-[639px]:text-left");
+    expect(value.parentElement?.className).toContain("max-[639px]:flex-col");
+  });
+
+  test("KPI and P&L strips go 2-up at 390px so full values fit", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
     const total = await screen.findByTestId("replay-total");
-    const kpiGrid = total.closest("[class*='divide-x']") as HTMLElement | null;
-    expect(kpiGrid).not.toBeNull();
-    expect(kpiGrid!.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+    const workbenchStrip = screen.getByTestId("replay-matrix-kpis");
+    expect(workbenchStrip.className).toContain("grid-cols-2");
+    expect(workbenchStrip.className).toContain("min-[640px]:grid-cols-4");
+    expect(screen.getByTestId("replay-pnl-stats").className).toContain("grid-cols-2");
     expect((total.querySelector("[title]") as HTMLElement).style.textOverflow).toBe("");
   });
 
@@ -683,33 +760,40 @@ describe("ReplayPanel", () => {
     // The workbench is the default; no IV never auto-selects a secondary tab.
     expect(payoffTab).toHaveAttribute("aria-selected", "true");
     expect(tableTab).toHaveAttribute("aria-selected", "false");
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("grid");
+    // The payoff view fills the chart card; the tab names the view, so no
+    // second internal "EXPIRY PAYOFF"/"P&L PATH" label is printed.
+    expect(screen.getByTestId("replay-chart-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-charts-grid")).toBeNull();
+    expect(screen.getByTestId("replay-body")).toBeInTheDocument();
 
     // One KPI strip only, owned by the workbench — not a second one in playback.
     expect(screen.getAllByTestId("replay-matrix-kpis")).toHaveLength(1);
     expect(screen.getByTestId("replay-matrix-kpi-debit")).toBeInTheDocument();
 
+    // IV is a compact status in the playback row, not an amber alert band:
+    // the readout names the missing quote and the banner span completes the
+    // sentence with the full explanation as its tooltip.
     const bannerText = "No IV quote in the recorded chain — payoff shows intrinsic P&L only.";
-    expect(screen.getByTestId("replay-iv-banner")).toHaveTextContent(bannerText);
-    expect(screen.getAllByText(bannerText)).toHaveLength(1);
-    // One signal only: the banner, never a second standalone badge.
+    const banner = screen.getByTestId("replay-iv-banner");
+    expect(banner).toHaveTextContent("intrinsic P&L only");
+    expect(banner).toHaveAttribute("title", bannerText);
+    expect(banner.tagName).not.toBe("DIV");
     expect(screen.queryByTestId("replay-table-intrinsic-badge")).toBeNull();
 
     fireEvent.click(matrixTab);
     expect(matrixTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("none");
+    expect(payoffTab).toHaveAttribute("aria-selected", "false");
 
     fireEvent.click(tableTab);
     expect(tableTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("none");
 
     fireEvent.click(pathTab);
     expect(pathTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("grid");
+    expect(screen.getByTestId("replay-path-panel")).toBeInTheDocument();
 
     fireEvent.click(payoffTab);
     expect(payoffTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("grid");
+    expect(screen.getByTestId("replay-payoff-panel")).toBeInTheDocument();
   });
 
   test("KPI strip renders values from the payoff workbench model", async () => {
@@ -759,16 +843,41 @@ describe("ReplayPanel", () => {
     render(() => <ReplayPanel />);
 
     const grid = await screen.findByTestId("replay-leg-candles-grid");
-    expect(grid.className).toContain("grid-cols-1");
-    expect(grid.className).toContain("lg:grid-cols-2");
+    // Stacked in the right column (one column at every width here), each
+    // panel flexing to fill its share — never a side-by-side desktop row.
+    expect(grid.className).toContain("flex-col");
+    expect(grid.className).not.toContain("lg:grid-cols-2");
 
     const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
     expect(panel).toHaveTextContent("82.5 CE · BUY");
+    // Header legend carries the exact prints (dot-matched to the markers).
     expect(panel).toHaveTextContent("entry ₹4.80");
-    expect(panel).toHaveTextContent("15:00 candle ₹5.00");
+    expect(panel).toHaveTextContent("exit 15:00 ₹5.00");
     const chart = within(panel).getByTestId("mock-leg-chart");
     expect(chart).toHaveAttribute("data-chart-type", "candles");
     expect(chart).toHaveAttribute("data-candles", "2");
+    // Markers stay inside the canvas: short text on the bars, offsets on
+    // both edges, and no last-value tag colliding with the exit marker.
+    expect(chart).toHaveAttribute("data-hide-last-value-tag", "true");
+    expect(chart).toHaveAttribute("data-right-offset-bars", "6");
+    // Entry marker on the first candle, exit marker on the 15:00 candle.
+    const markers = JSON.parse(chart.getAttribute("data-touch-markers") ?? "[]") as Array<Record<string, unknown>>;
+    expect(markers).toHaveLength(2);
+    expect(markers[0]).toMatchObject({
+      time: "2026-11-17T09:15:00+05:30",
+      value: 4.8,
+      shape: "arrowUp",
+      position: "belowBar",
+      text: "BUY",
+    });
+    expect(markers[1]).toMatchObject({
+      time: "2026-11-17T15:00:00+05:30",
+      value: 5,
+      shape: "circle",
+      text: "EXIT",
+    });
+    // No per-leg SL/TP in today's payload, so no fabricated lines.
+    expect(chart.getAttribute("data-mark-lines")).toBe("[]");
 
     const empty = screen.getByTestId("replay-leg-candle-85-CE");
     expect(empty).toHaveTextContent("85 CE · SELL");
@@ -789,13 +898,21 @@ describe("ReplayPanel", () => {
     render(() => <ReplayPanel />);
 
     const grid = await screen.findByTestId("replay-leg-candles-grid");
-    expect(grid.className).toContain("grid-cols-1");
+    expect(grid.className).toContain("flex-col");
     for (const key of ["82.5-CE", "85-CE"]) {
       const panel = screen.getByTestId(`replay-leg-candle-${key}`);
       expect(panel.className).not.toMatch(/\bh-\[/);
+      expect(panel.className).toContain("max-[1279px]:min-h-56");
+      expect(panel.className).toContain("max-[1279px]:flex-none");
       expect(within(panel).getByTestId("mock-leg-chart")).toBeInTheDocument();
     }
-    expect(screen.getByTestId("replay-scroll-hint")).toHaveTextContent("Scroll");
+    // The stacked body and chart card keep natural heights at 390px.
+    expect(screen.getByTestId("replay-body").className).toContain("flex-col");
+    expect(screen.getByTestId("replay-chart-card").className).toContain("max-[1279px]:flex-none");
+    expect(screen.getByTestId("replay-leg-candles").className).toContain("max-[1279px]:flex-none");
+    // No inner scroll hint: below 1280px the page itself scrolls.
+    expect(screen.queryByTestId("replay-scroll-hint")).toBeNull();
+    expect(screen.getByTestId("options-replay-panel").className).not.toContain("overflow-y-auto");
   });
 
   test("range slider updates rangePct on the workbench, matrix and heatmap", async () => {
@@ -873,18 +990,16 @@ describe("ReplayPanel", () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("mock-table-view-pnl");
-    const grid = screen.getByTestId("replay-charts-grid");
 
     fireEvent.click(screen.getByTestId("mock-table-view-pnl"));
     expect(screen.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "true");
-    expect(grid.style.display).toBe("grid");
+    expect(screen.getByTestId("replay-path-panel")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("mock-table-view-contract"));
     expect(screen.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
 
     fireEvent.click(screen.getByTestId("mock-table-view-table"));
     expect(screen.getByTestId("replay-view-tab-table")).toHaveAttribute("aria-selected", "true");
-    expect(grid.style.display).toBe("none");
   });
 
   test("table receives recorded IV in decimal form and drops the intrinsic badge", async () => {
@@ -924,7 +1039,7 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-view-tab-matrix")).not.toHaveTextContent("INTRINSIC ONLY");
     expect(screen.queryByTestId("replay-iv-banner")).toBeNull();
     expect(screen.queryByTestId("replay-table-intrinsic-badge")).toBeNull();
-    expect(screen.getByTestId("replay-charts-grid").style.display).toBe("grid");
+    expect(screen.getByTestId("replay-payoff-panel")).toBeInTheDocument();
     expect(workbenchMocks.props.ivVolPoints).toBe(14.2);
   });
 
@@ -999,11 +1114,19 @@ describe("ReplayPanel", () => {
     render(() => <ReplayPanel />);
     const playback = await screen.findByTestId("replay-playback");
     expect(playback.className).toContain("border-fin-border-default");
+    expect(screen.getByTestId("replay-chart-card").className).toContain("border-fin-border-default");
 
-    const headerRule = playback.querySelector(".border-b") as HTMLElement;
+    const legs = screen.getByTestId("replay-legs");
+    const headerRule = legs.querySelector(".border-b") as HTMLElement;
     expect(headerRule.className).toContain("border-fin-border-subtle");
-    const kpiBox = screen.getByTestId("replay-matrix-kpi-breakevens").parentElement?.parentElement as HTMLElement;
-    expect(kpiBox.className).toContain("border-fin-border-subtle");
+    // span -> value text -> KPI cell -> strip: the strip's single top rule
+    // is the divider, and the cells themselves carry no border.
+    const kpiCell = screen.getByTestId("replay-matrix-kpi-breakevens").parentElement?.parentElement as HTMLElement;
+    expect(kpiCell.className).not.toContain("border-fin-border-subtle");
+    const kpiStrip = kpiCell.parentElement as HTMLElement;
+    expect(kpiStrip.className).toContain("border-fin-border-subtle");
+    expect(kpiStrip.className).toContain("border-t");
+    expect(screen.getByTestId("replay-pnl-stats").className).toContain("border-fin-border-subtle");
     const tablist = screen.getByTestId("replay-view-tablist");
     expect(tablist.style.borderBottomColor).toBe("var(--color-fin-border-subtle)");
   });
@@ -1068,7 +1191,7 @@ describe("ReplayPanel", () => {
     const note = await screen.findByTestId("replay-committed-note");
     await waitFor(() => expect(note).toHaveTextContent("expired"));
     expect(note).not.toHaveTextContent("open in the paper book until expiry");
-    expect(note).toHaveTextContent("₹-420.75");
+    expect(note).toHaveTextContent("-₹420.75");
     expect(screen.getByTestId("replay-commit-badge")).toHaveTextContent("COMMITTED · EXPIRED");
   });
 
@@ -1272,6 +1395,16 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-view-tab-matrix")).toHaveTextContent("PAYOFF MATRIX");
     expect(screen.getByTestId("replay-table-scroll-hint")).toHaveTextContent("Scroll sideways");
     expect(screen.getByTestId("replay-playhead")).toBeInTheDocument();
+    // Desktop frame readout sits directly beside the clock in one group at
+    // the row's right edge (the slider header is hidden on wide viewports).
+    const readout = screen.getByTestId("replay-scrubber-readout");
+    expect(readout).toHaveTextContent("Frame 2 of 2");
+    const clock = screen.getByTestId("replay-clock");
+    expect(readout.parentElement).toBe(clock.parentElement);
+    expect(
+      readout.compareDocumentPosition(clock) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByTestId("replay-scrubber").contains(readout)).toBe(false);
   });
 
   test("payoff-at-spot and summary placeholders explain the missing curve and range", async () => {
@@ -1357,33 +1490,40 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:49");
   });
 
-  test("chart grid fills its tab with a 200px floor while either chart tab is visible", async () => {
+  test("chart panels fill their tab while either chart tab is visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-charts-grid");
-    const grid = screen.getByTestId("replay-charts-grid");
-    expect(grid.style.minHeight).toBe("");
+    await screen.findByTestId("replay-chart-card");
+
+    const payoffPanel = screen.getByTestId("replay-payoff-panel");
+    expect(payoffPanel.className).toContain("flex-1");
+    expect(payoffPanel.className).toContain("min-h-0");
+    expect(screen.queryByTestId("replay-charts-grid")).toBeNull();
 
     fireEvent.click(screen.getByTestId("replay-view-tab-path"));
-    expect(grid.style.display).toBe("grid");
-    expect(grid.querySelector("[data-testid='replay-path-chart']")).not.toBeNull();
+    expect(screen.getByTestId("replay-path-panel").className).toContain("flex-1");
+    expect(screen.getByTestId("replay-path-chart")).toBeInTheDocument();
   });
 
-  test("390px lets both chart boxes flex with a 200px floor", async () => {
+  test("390px lets both chart boxes flex with a 240px floor", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-charts-grid");
+    await screen.findByTestId("replay-chart-card");
 
-    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("");
     const path = screen.getByTestId("replay-path-chart");
     expect(path.className).toContain("flex-1");
-    expect(path.className).toContain("min-h-[200px]");
+    expect(path.className).toContain("max-[1279px]:min-h-[240px]");
     expect(path.className).not.toContain("h-[260px]");
     const payoff = screen.getByTestId("replay-payoff-panel").firstElementChild?.className ?? "";
     expect(payoff).toContain("flex-1");
     expect(payoff).toContain("min-h-0");
     expect(payoff).not.toContain("h-[360px]");
+    // The payoff chart's workbench wrapper carries the same narrow floor
+    // (core root -> wrapper box).
+    expect(screen.getByTestId("replay-payoff-chart").parentElement?.parentElement?.className).toContain(
+      "max-[1279px]:min-h-[240px]",
+    );
   });
 
   test("chart options use readable labels, tinted areas and surfaced mark labels", () => {
@@ -1687,7 +1827,7 @@ describe("ReplayPanel data provenance", () => {
     preview.mockResolvedValueOnce(first);
     setPendingOrder(request);
     const firstView = render(() => <ReplayPanel />);
-    expect(await screen.findByTestId("replay-total")).toHaveTextContent("-125");
+    expect(await screen.findByTestId("replay-total")).toHaveTextContent("-₹125");
     firstView.unmount();
 
     const secondRequest = { ...request, entryTs: "2026-11-18T09:47:00+05:30" };
@@ -1700,6 +1840,6 @@ describe("ReplayPanel data provenance", () => {
     render(() => <ReplayPanel />);
 
     await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
-    expect(screen.getByTestId("replay-total")).toHaveTextContent("-25");
+    expect(screen.getByTestId("replay-total")).toHaveTextContent("-₹25");
   });
 });

@@ -18,32 +18,35 @@ export function OptionsReplayPage() {
 
   return (
     <div
-      className="flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden px-4"
+      className="flex h-full min-h-0 w-full flex-col gap-2 overflow-y-auto px-4 pb-2 min-[1280px]:overflow-hidden"
       data-testid="options-replay-page"
     >
       <header
-        className="flex w-full shrink-0 items-center justify-between gap-2 pt-1 max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
+        className="flex w-full shrink-0 items-baseline gap-3 pt-1 max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
         data-testid="options-replay-header"
       >
-        <div className="flex min-w-0 flex-col gap-2">
-          <Text size="lg" fw={700} data-testid="options-replay-title">
-            Options replay
-          </Text>
-          <Text
-            span
-            size="xs"
-            c="dimmed"
-            data-testid="options-replay-description"
-            title={DESCRIPTION}
-          >
-            {DESCRIPTION}
-          </Text>
-        </div>
+        <Text size="lg" fw={700} className="shrink-0" data-testid="options-replay-title">
+          Options replay
+        </Text>
+        {/* Inline with the title on wide screens only; below 1440px the
+            description would push the workbench down, so the title attr
+            keeps the full copy one hover away. */}
+        <Text
+          span
+          size="xs"
+          c="dimmed"
+          className="hidden min-w-0 truncate min-[1440px]:inline"
+          data-testid="options-replay-description"
+          title={DESCRIPTION}
+        >
+          {DESCRIPTION}
+        </Text>
       </header>
 
-      {/* The panel owns the only vertical scrollport (its playback/chart body);
-          the page shell stays fixed so the title never scrolls away. */}
-      <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden pb-1">
+      {/* Desktop: the shell is exactly viewport height and the panel's grid
+          fills it. Below 1280px the page itself scrolls (this root is the
+          scrollport) instead of trapping the stack in a hidden inner one. */}
+      <div className="flex min-h-0 w-full flex-col min-[1280px]:flex-1">
         {/* Keyed on the route id so /replay/1 → /replay/2 remounts and reloads. */}
         <Show keyed when={positionId() ?? -1}>
           {(id) => (
