@@ -569,3 +569,157 @@ def test_file_provider_rejects_path_traversal(tmp_path):
     for hostile in ("../secret", "..", "A/B", "A" * 40):
         with pytest.raises(ValueError):
             provider._path(hostile, datetime(2026, 11, 17).date())
+
+
+# ---------------------------------------------------------------------------
+# Composite premium_series: merge across providers, priority order, no dupes
+# ---------------------------------------------------------------------------
+class _ListProvider:
+    """Minimal provider returning a fixed series; ignores the window."""
+
+    def __init__(self, series, source):
+        self.series = list(series)
+        self.source = source
+
+    def chain_at(self, *a, **k):
+        return None
+
+    def premium_series(self, *a, **k):
+        return list(self.series)
+
+
+def _nifty_snap_row(ts, expiry, strike, side, ltp, spot=25700.0):
+    return SimpleNamespace(
+        ts=ts, underlying="NIFTY", expiry=expiry, strike=strike, side=side,
+        ltp=ltp, spot=spot,
+    )
+
+
+def test_composite_single_newer_snapshot_mark_merges_with_full_file_tape(tmp_path):
+    """A lone newer snapshot mark must not hide the recorded entry-session tape."""
+    expiry = "2026-12-08"
+    day = "2026-12-04"
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+    tape_rows = [
+        {"t": (base + timedelta(minutes=i)).isoformat(), "spot": 25700.0 + i,
+         "expiry": expiry,
+         "rows": [[25700.0, 100.0 + i, 0, 0, 100.0 + i, 0, 0]]}
+        for i in range(4)
+    ]
+    path.write_text(
+        "\n".join(json.dumps(r) for r in tape_rows) + "\n", encoding="utf-8"
+    )
+    file_provider = FileChainProvider(root=tmp_path)
+
+    # Snapshot has exactly one mark, on a NEWER day, same contract.
+    newer = base + timedelta(days=1, hours=10, minutes=3)
+    snapshot = SnapshotChainProvider(session_factory=lambda: FakeSession([
+        _nifty_snap_row(newer, expiry, 25700.0, "CE", 9.9),
+    ]))
+    composite = CompositeChainProvider([snapshot, file_provider])
+
+    hi = newer
+    series = composite.premium_series(
+        "NIFTY", expiry, 25700.0, "CE", base, hi
+    )
+    stamps = [t for t, _, _ in series]
+    assert stamps == sorted(stamps)
+    assert len(stamps) == len(set(stamps))
+    # full file tape preserved...
+    assert base in stamps
+    assert base + timedelta(minutes=1) in stamps
+    assert base + timedelta(minutes=2) in stamps
+    assert base + timedelta(minutes=3) in stamps
+    # ...and the snapshot still contributes its own newer mark
+    assert newer in stamps
+    assert series[-1][0] == newer and series[-1][1] == 9.9
+    assert composite.last_sources["premium_series"] == "snapshot+file"
+
+    # replayable: signal bar, next-bar fill, priced mark after the fill
+    replay = build_replay(
+        legs=[leg(action="SELL", opt="CE", strike=25700.0, qty=65,
+                  underlying="NIFTY", expiry=expiry)],
+        entry_ts=base, end_ts=base + timedelta(minutes=3),
+        provider=composite, lot_size=65, slippage_ticks=0.0, costs=False,
+        underlying="NIFTY", expiry=expiry,
+    )
+    assert replay.skipped is None
+    assert replay.fill_time == base + timedelta(minutes=1)
+
+
+def test_composite_duplicate_timestamp_prefers_earlier_provider():
+    """Same instant from two providers: the earlier provider's mark wins."""
+    t = T0
+    first = _ListProvider([(t, 8.0, True)], "snapshot")
+    second = _ListProvider(
+        [(t, 99.0, True), (t + timedelta(minutes=1), 9.0, True)], "file"
+    )
+    composite = CompositeChainProvider([first, second])
+    series = composite.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, T0 + timedelta(minutes=5)
+    )
+    assert series == [(t, 8.0, True), (t + timedelta(minutes=1), 9.0, True)]
+    # no duplicate timestamps; earlier provider's value kept on the collision
+    stamps = [s[0] for s in series]
+    assert len(stamps) == len(set(stamps))
+    assert 99.0 not in [s[1] for s in series]
+    assert composite.last_sources["premium_series"] == "snapshot+file"
+
+
+# ---------------------------------------------------------------------------
+# File session discovery: expiry from recorded rows, session stays replayable
+# ---------------------------------------------------------------------------
+def _write_file_session(root, underlying, day, expiry, strike=25700.0, count=4):
+    path = root / "options_chain10s" / underlying / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+    rows = [
+        {"t": (base + timedelta(minutes=i)).isoformat(), "spot": strike + i,
+         "expiry": expiry, "rows": [[strike, 100.0 + i, 0, 0, 100.0 + i, 0, 0]]}
+        for i in range(count)
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _patch_file_root(monkeypatch, service, root):
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=root),
+    )
+    monkeypatch.setattr(service, "available_sessions", lambda *a, **k: ["2026-12-04"])
+
+
+def test_file_session_discovery_exposes_file_expiry(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    sessions = service.replay_sessions(db)
+    row = next(
+        s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == "2026-12-04"
+    )
+    assert row["expiry"] == "2026-12-08"
+    # chain-at resolves the same expiry from the file rows, not an empty string
+    assert service.resolve_expiry(db, "NIFTY", "2026-12-04") == "2026-12-08"
+
+
+def test_file_session_remains_replayable(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    sessions = service.replay_sessions(db)
+    row = next(
+        s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == "2026-12-04"
+    )
+    assert row["replayable"] is True
+    assert row["source"] == "chain10s"
+    assert row["frames"] >= 3
+    assert row["expiry"] == "2026-12-08"
