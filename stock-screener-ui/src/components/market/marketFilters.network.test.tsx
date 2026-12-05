@@ -112,20 +112,6 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Default to a wide desktop viewport. happy-dom's own 1024px default sits
-  // inside the rail auto-collapse band (1024-1399px), so without this stub
-  // `isWide()` is false and the rail starts collapsed in every test. Suites
-  // that need narrow/phone viewports stub matchMedia again before rendering.
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("min-width: 1400px"),
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }));
   window.history.replaceState({}, "", "/");
   const refresh = vi.fn();
   mockUseMarketSnapshot.mockReturnValue({
@@ -161,12 +147,15 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
+  // Pin the rail open: with no saved preference the panel defaults to a
+  // collapsed rail (main-column-first), which would unmount the value-filter
+  // toggle these network tests drive.
   mockGetUserConfig.mockResolvedValue({
     scope: "market.filters",
     version: 1,
-    saved: false,
-    updated_at: null,
-    config: serializeMarketConfig(defaultMarketConfig()),
+    saved: true,
+    updated_at: "2026-11-15T09:41:22.192Z",
+    config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
   } as never);
   mockPutUserConfig.mockImplementation(async (_scope, config) => ({
     scope: "market.filters",
@@ -214,12 +203,13 @@ describe("value filters are local to the cached snapshot", () => {
       await waitFor(() => expect(mockLookupPatterns).toHaveBeenCalled());
       const snapshotCalls = mockUseMarketSnapshot.mock.calls.length;
 
-      expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("2");
+      // Desktop cluster form (§8.3 compact at this harness width): both advance.
+      expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("2▲");
       fireEvent.click(screen.getByTestId("market-value-toggle"));
       fireEvent.input(screen.getByTestId("market-filter-peMax-input"), { target: { value: "15" } });
 
       expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
-      expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("2");
+      expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("2▲");
       expect(mockUseMarketSnapshot.mock.calls).toHaveLength(snapshotCalls);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

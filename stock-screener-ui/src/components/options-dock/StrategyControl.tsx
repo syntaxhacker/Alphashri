@@ -250,11 +250,14 @@ export function StrategyControl() {
                         onClick={() => choose(preset.id)}
                         className={
                           reason() != null
-                            ? "w-full cursor-default border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text-muted opacity-60"
+                            ? "w-full cursor-default whitespace-nowrap border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text-muted"
                             : "w-full cursor-pointer border-0 bg-transparent px-2 py-1 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt"
                         }
                       >
                         {preset.name}
+                        <Show when={reason() != null}>
+                          <span className="text-fin-text-muted"> — {reason()}</span>
+                        </Show>
                       </Box>
                     );
                   }}

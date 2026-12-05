@@ -35,10 +35,22 @@ function AuthHeader(props: { subtitle: string }) {
   );
 }
 
+/**
+ * A dead API behind the proxy makes `Response.json()` throw its raw parser
+ * text ("Unexpected end of JSON input", "Failed to execute 'json' …"); that
+ * must never reach the form — show the retry guidance instead.
+ */
+function displayAuthError(message: string): string {
+  if (/Unexpected end of JSON input|Failed to execute 'json'|not valid JSON/.test(message)) {
+    return "The server could not be reached or returned an unexpected response. Please try again.";
+  }
+  return message;
+}
+
 function AuthError(props: { message: string; id?: string }) {
   return (
     <Alert color="error" variant="light" data-testid="auth-error" id={props.id}>
-      {props.message}
+      {displayAuthError(props.message)}
     </Alert>
   );
 }

@@ -99,8 +99,12 @@ function Week52Bar(props: { row: MarketRow }) {
 }
 
 export interface MarketColumnHandlers {
-  /** Open the in-app chart. The text opens in-app; ↗ stays TradingView. */
-  onSymbolOpen?: (symbol: string) => void;
+  /**
+   * Open the in-app chart. The text opens in-app; ↗ stays TradingView. The
+   * row's exchange travels with the symbol so US rows reach the US chart
+   * provider instead of an NSE fetch (same reason `onChartOpen` carries it).
+   */
+  onSymbolOpen?: (symbol: string, exchange?: string) => void;
   /**
    * Chart-icon destination override. The row's exchange travels with the symbol
    * so the host can pick a data provider. When absent, `SymbolLink` keeps its
@@ -270,7 +274,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
               showChart={!handlers.narrow}
               showCopy
               showOptions={!handlers.narrow && Boolean(r.fno) && !r.etf && hasIndianOptionsChain(r.exchange)}
-              onTextClick={(sym) => handlers.onSymbolOpen?.(sym)}
+              onTextClick={(sym) => handlers.onSymbolOpen?.(sym, r.exchange ?? undefined)}
               // Only override the chart icon when the host supplied a destination;
               // otherwise SymbolLink falls back to the app-wide dock.
               onOpen={
