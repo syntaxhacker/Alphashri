@@ -1,7 +1,7 @@
 {
   "feature": "viz-options-dock",
   "route": "/?tab=market (1600 dock) \u00b7 /screener/fno (390 dock) \u00b7 /options (IV skew SVG)",
-  "head": "46012de04e26709d62561b7864de4d9708986700",
+  "head": "d0d695b2159a8004f4c5d2fc9c1e8e490c468342",
   "viewports": [
     1600,
     390

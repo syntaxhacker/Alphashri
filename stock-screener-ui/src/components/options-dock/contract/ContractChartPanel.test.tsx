@@ -47,7 +47,7 @@ function frame(interval: ContractInterval = "1m"): ContractCandles {
       { timestamp: "2026-11-17T09:16:00+05:30", open: 3.4, high: 3.7, low: 3.3, close: 3.6, volume: 900, oi: 4700 },
       { timestamp: "2026-11-17T09:18:00+05:30", open: 3.6, high: 3.8, low: 3.5, close: 3.7, volume: 1500, oi: 4900 },
     ],
-    source: "upstox",
+    source: "chain10s",
     cached: false,
     emptyReason: null,
   };
@@ -88,7 +88,7 @@ describe("ContractChartPanel chrome", () => {
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
   });
 
-  test("renders the three interval labels and both chart controls", async () => {
+  test("renders the three interval labels and the OI toggle when OI is genuinely present", async () => {
     renderPanel();
     await screen.findByTestId("contract-chart");
 
@@ -97,6 +97,18 @@ describe("ContractChartPanel chrome", () => {
     expect(screen.getByTestId("contract-chart-interval-15m")).toHaveTextContent("15m");
     expect(screen.getByTestId("contract-chart-oi")).toHaveTextContent("OI");
     expect(screen.getByTestId("contract-chart-refresh")).toHaveAttribute("aria-label", "Refresh contract chart");
+  });
+
+  test("hides the OI toggle when every candle's OI is null (decoded 0)", async () => {
+    const chainCandles = frame().candles.map((candle) => ({ ...candle, volume: 0, oi: 0 }));
+    mockedFetch.mockResolvedValue({ ...frame(), candles: chainCandles, source: "chain10s" });
+    renderPanel();
+
+    await screen.findByTestId("contract-chart");
+
+    expect(screen.queryByTestId("contract-chart-oi")).toBeNull();
+    expect(screen.getByTestId("contract-chart-interval-1m")).toBeInTheDocument();
+    expect(screen.getByTestId("contract-chart-refresh")).toBeInTheDocument();
   });
 
   test("the panel exposes a region label built from the selection", async () => {
@@ -132,13 +144,34 @@ describe("ContractChartPanel states", () => {
   });
 
   test("renders the empty contract message when the candle list is empty", async () => {
-    mockedFetch.mockResolvedValue({ ...frame(), candles: [], emptyReason: "market_closed" });
+    mockedFetch.mockResolvedValue({ ...frame(), candles: [], emptyReason: "no_chain_data" });
     renderPanel();
 
     const empty = await screen.findByTestId("contract-chart-empty");
 
-    expect(empty).toHaveTextContent("No trades for this contract yet");
+    expect(empty).toHaveTextContent("No chain prints for this contract yet");
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
+  });
+
+  test("renders fallback chain candles as candlesticks on a single grid, never a premium line", async () => {
+    // Chain prints carry volume 0 / OI null (decoded to 0): one OHLC panel,
+    // no empty volume band and no dead OI toggle.
+    const chainCandles = frame().candles.map((candle) => ({ ...candle, volume: 0, oi: 0 }));
+    mockedFetch.mockResolvedValue({ ...frame(), candles: chainCandles, source: "chain10s" });
+    renderPanel();
+
+    await screen.findByTestId("contract-chart");
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    const painted = chartStub.setOption.mock.calls.at(-1)?.[0] as {
+      grid: Array<Record<string, unknown>>;
+      series: Array<Record<string, unknown>>;
+    };
+    const premium = painted.series.find((item) => item.name === "Premium");
+    expect(premium?.type).toBe("candlestick");
+    expect(painted.series.map((item) => item.type)).toEqual(["candlestick"]);
+    expect(painted.grid).toHaveLength(1);
+    expect(screen.queryByTestId("contract-chart-oi")).toBeNull();
+    expect(screen.queryByTestId("contract-chart-empty")).toBeNull();
   });
 
   test("renders the error state and Retry refetches", async () => {
@@ -184,6 +217,16 @@ describe("ContractChartPanel fetching", () => {
       instrumentKey: SELECTION.instrumentKey,
       interval: "5m",
       days: 1,
+      underlying: SELECTION.symbol,
+      expiry: SELECTION.expiry,
+      strike: SELECTION.strike,
+      side: SELECTION.side,
+    });
+    expect(mockedFetch.mock.calls[0][0]).toMatchObject({
+      underlying: SELECTION.symbol,
+      expiry: SELECTION.expiry,
+      strike: SELECTION.strike,
+      side: SELECTION.side,
     });
 
     const firstInit = mockedFetch.mock.calls[0][1] as RequestInit;
@@ -213,7 +256,7 @@ describe("ContractChartPanel fetching", () => {
 });
 
 describe("buildContractChartOption", () => {
-  test("uses two containLabel grids, 12px time labels and premium + volume series", () => {
+  test("uses two containLabel grids, 12px time labels and premium candlesticks + volume", () => {
     const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
     const grid = option.grid as Array<Record<string, unknown>>;
     const xAxis = option.xAxis as Array<Record<string, unknown>>;
@@ -224,12 +267,57 @@ describe("buildContractChartOption", () => {
     expect(xAxis).toHaveLength(2);
     expect((xAxis[0].axisLabel as Record<string, unknown>).fontSize).toBe(12);
     expect((xAxis[0].axisLabel as Record<string, unknown>).color).toBe(palette.CHART_MUTED);
-    expect(series.map((item) => item.type)).toEqual(["line", "bar"]);
+    expect(series.map((item) => item.type)).toEqual(["candlestick", "bar"]);
+    // ECharts candlestick rows are [time, open, close, low, high].
     expect(series[0].data).toEqual([
-      [Date.parse("2026-11-17T09:15:00+05:30"), 3.4],
-      [Date.parse("2026-11-17T09:16:00+05:30"), 3.6],
-      [Date.parse("2026-11-17T09:18:00+05:30"), 3.7],
+      [Date.parse("2026-11-17T09:15:00+05:30"), 3.2, 3.4, 3.1, 3.5],
+      [Date.parse("2026-11-17T09:16:00+05:30"), 3.4, 3.6, 3.3, 3.7],
+      [Date.parse("2026-11-17T09:18:00+05:30"), 3.6, 3.7, 3.5, 3.8],
     ]);
+    expect(series[0].itemStyle).toMatchObject({
+      color: palette.POSITIVE,
+      color0: palette.NEGATIVE,
+      borderColor: palette.POSITIVE,
+      borderColor0: palette.NEGATIVE,
+    });
+    expect(series[0].barMaxWidth).toBe(12);
+    expect(series.map((item) => item.type)).not.toContain("line");
+    expect(series[0]).not.toHaveProperty("lineStyle");
+    expect(series[0]).not.toHaveProperty("areaStyle");
+  });
+
+  test("zero-volume chain candles use a single full-height candlestick grid and no volume series", () => {
+    const chain = frame().candles.map((candle) => ({ ...candle, volume: 0, oi: 0 }));
+    const option = buildContractChartOption({ candles: chain, ink: palette.CHART_MUTED, showOi: true });
+    const grid = option.grid as Array<Record<string, unknown>>;
+    const xAxis = option.xAxis as Array<Record<string, unknown>>;
+    const yAxis = option.yAxis as Array<Record<string, unknown>>;
+    const series = option.series as Array<Record<string, unknown>>;
+
+    expect(grid).toHaveLength(1);
+    expect(grid[0]).toMatchObject({ left: 4, top: 8, bottom: 40, containLabel: true });
+    expect(xAxis).toHaveLength(1);
+    expect(yAxis).toHaveLength(1);
+    expect(series.map((item) => item.type)).toEqual(["candlestick"]);
+    expect(series.map((item) => item.name)).toEqual(["Premium"]);
+    expect(series[0].data).toEqual([
+      [Date.parse("2026-11-17T09:15:00+05:30"), 3.2, 3.4, 3.1, 3.5],
+      [Date.parse("2026-11-17T09:16:00+05:30"), 3.4, 3.6, 3.3, 3.7],
+      [Date.parse("2026-11-17T09:18:00+05:30"), 3.6, 3.7, 3.5, 3.8],
+    ]);
+  });
+
+  test("keeps the volume series and second grid when a candle carries volume", () => {
+    const withVolume = frame().candles.map((candle, index) => ({
+      ...candle,
+      volume: index === 1 ? candle.volume : 0,
+    }));
+    const option = buildContractChartOption({ candles: withVolume, ink: palette.CHART_MUTED, showOi: false });
+    const series = option.series as Array<Record<string, unknown>>;
+
+    expect(option.grid).toHaveLength(2);
+    expect(series.map((item) => item.type)).toEqual(["candlestick", "bar"]);
+    expect(series[1]).toMatchObject({ name: "Volume", xAxisIndex: 1, yAxisIndex: 1 });
   });
 
   test("formats time-axis ticks as clock-only labels so neither edge clips", () => {
@@ -295,5 +383,18 @@ describe("buildContractChartOption", () => {
 
     expect((option.series as unknown[]).length).toBe(2);
     expect((option.yAxis as unknown[]).length).toBe(2);
+  });
+
+  test("OI overlay reindexes onto the second y-axis when the volume grid is absent", () => {
+    const oiNoVolume = frame().candles.map((candle) => ({ ...candle, volume: 0 }));
+    const option = buildContractChartOption({ candles: oiNoVolume, ink: palette.CHART_MUTED, showOi: true });
+    const series = option.series as Array<Record<string, unknown>>;
+    const yAxis = option.yAxis as Array<Record<string, unknown>>;
+
+    expect(option.grid).toHaveLength(1);
+    expect(series.map((item) => item.type)).toEqual(["candlestick", "line"]);
+    expect(series[1]).toMatchObject({ name: "OI", yAxisIndex: 1 });
+    expect(yAxis).toHaveLength(2);
+    expect(yAxis[1]).toMatchObject({ position: "right", gridIndex: 0 });
   });
 });
