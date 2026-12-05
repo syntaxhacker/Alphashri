@@ -625,19 +625,22 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-actions").style.gap).toBe("16px");
   });
 
-  test("the one remaining section header uses label type with a compact vertical rhythm", async () => {
+  test("section headers use label type with a compact vertical rhythm", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
     await screen.findByTestId("replay-playback");
-    const heading = screen.getByTitle("LEGS AT PLAYHEAD");
-    expect((heading as HTMLElement).style.fontSize).toBe(`${typeSize("label")}px`);
-    const bar = heading.parentElement!;
-    expect(bar.className).toContain("py-1.5");
-    expect(bar.className).not.toContain("h-6");
-    // Playback and leg-candle sections name themselves per-row instead.
+    for (const title of ["LEGS AT PLAYHEAD", "LEG CANDLES"]) {
+      const heading = screen.getByTitle(title);
+      expect(heading).toBeInTheDocument();
+      expect((heading as HTMLElement).style.fontSize).toBe(`${typeSize("label")}px`);
+      const bar = heading.parentElement!;
+      expect(bar.className).toContain("py-1.5");
+      expect(bar.className).toContain("border-fin-border-subtle");
+      expect(bar.className).not.toContain("h-6");
+    }
+    // Playback names itself per-row instead of paying for a title row.
     expect(screen.queryByTitle("PLAYBACK")).toBeNull();
-    expect(screen.queryByTitle("LEG CANDLES")).toBeNull();
   });
 
   test("panel root uses the 8px grid gap, never the banned 6px", async () => {
@@ -850,6 +853,8 @@ describe("ReplayPanel", () => {
     expect(grid.className).not.toContain("lg:grid-cols-2");
     expect(grid.className).not.toContain("overflow-y-auto");
     expect(screen.queryByTestId("replay-leg-candles-scroll-hint")).toBeNull();
+    // The card title is present at every leg count (2-leg state here).
+    expect(screen.getByTitle("LEG CANDLES")).toBeInTheDocument();
 
     const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
     expect(panel).toHaveTextContent("82.5 CE · BUY");
@@ -920,6 +925,12 @@ describe("ReplayPanel", () => {
     expect(grid).toHaveAttribute("aria-label", "Leg candles, scroll for all legs");
     expect(screen.getByTestId("replay-leg-candles-scroll-hint")).toHaveTextContent("Scroll for all legs");
     expect(screen.getByTestId("replay-leg-candles")).toContainElement(grid);
+    // Title above the hint; hint exists only in this 3+ leg state.
+    expect(screen.getByTitle("LEG CANDLES")).toBeInTheDocument();
+    const candlesCard = screen.getByTestId("replay-leg-candles");
+    expect(
+      candlesCard.textContent!.indexOf("LEG CANDLES"),
+    ).toBeLessThan(candlesCard.textContent!.indexOf("Scroll for all legs"));
 
     for (const key of ["1400-PE", "1410-PE", "1430-CE", "1440-CE"]) {
       const panel = screen.getByTestId(`replay-leg-candle-${key}`);
