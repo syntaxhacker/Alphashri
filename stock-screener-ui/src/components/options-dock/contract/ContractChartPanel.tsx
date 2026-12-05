@@ -35,7 +35,7 @@ export interface ContractChartSelection {
 /** The chips and the API enum must stay one list. */
 const INTERVALS: readonly ContractInterval[] = ["1m", "5m", "15m"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const EMPTY_TEXT = "No trades for this contract yet";
+const EMPTY_TEXT = "No chain prints for this contract yet";
 
 function expiryLabel(expiry: string): string {
   const [year, month, day] = expiry.split("-").map(Number);
@@ -68,9 +68,13 @@ export interface ContractChartOptionInput {
 }
 
 /**
- * Premium line + volume bars on two grids, sharing one time axis. The time axis
- * (not a category axis) is deliberate: an illiquid contract has missing minutes,
- * and a category axis would compress those gaps into an unbroken line.
+ * Premium candlesticks on one time axis, with a volume grid underneath only
+ * when the data actually carries volume. (The time axis, not a category axis,
+ * is deliberate: an illiquid contract has missing minutes, and a category
+ * axis would compress those gaps into an unbroken row of bodies.) ECharts
+ * candlestick rows are `[time, open, close, low, high]`, so wicks come from
+ * the real high/low. Chain prints publish no volume, so they chart as a
+ * single full-height OHLC panel instead of reserving an empty volume band.
  */
 export function buildContractChartOption(input: ContractChartOptionInput): Record<string, unknown> {
   const { candles, ink, showOi } = input;
@@ -80,6 +84,9 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
   // A contract with no OI feed would otherwise draw a flat zero line, which
   // reads as "open interest collapsed" rather than "not published".
   const withOi = showOi && candles.some((candle) => candle.oi > 0);
+  // Same honesty for volume: an all-zero series would reserve a dead band
+  // under the candles (the recorded chain publishes no volume at all).
+  const withVolume = candles.some((candle) => candle.volume > 0);
   const right = withOi ? 46 : 10;
   const volume = candles.map((candle) => ({
     value: [Date.parse(candle.timestamp), candle.volume] as [number, number],
@@ -91,19 +98,32 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
   const series: Record<string, unknown>[] = [
     {
       name: "Premium",
-      type: "line",
+      type: "candlestick",
       xAxisIndex: 0,
       yAxisIndex: 0,
-      data: points(candles, (candle) => candle.close),
-      showSymbol: false,
-      smooth: false,
-      connectNulls: false,
-      lineStyle: { width: 1.5, color: palette.PRIMARY },
-      itemStyle: { color: palette.PRIMARY },
-      areaStyle: { color: palette.alpha(palette.PRIMARY, 0.08), origin: "start" },
+      data: candles.map(
+        (candle) =>
+          [Date.parse(candle.timestamp), candle.open, candle.close, candle.low, candle.high] as [
+            number,
+            number,
+            number,
+            number,
+            number,
+          ],
+      ),
+      itemStyle: {
+        color: palette.POSITIVE,
+        color0: palette.NEGATIVE,
+        borderColor: palette.POSITIVE,
+        borderColor0: palette.NEGATIVE,
+        borderWidth: 1,
+      },
+      barMaxWidth: 12,
       z: 3,
     },
-    {
+  ];
+  if (withVolume) {
+    series.push({
       name: "Volume",
       type: "bar",
       xAxisIndex: 1,
@@ -111,8 +131,8 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       data: volume,
       barMaxWidth: 5,
       z: 2,
-    },
-  ];
+    });
+  }
 
   const yAxis: Record<string, unknown>[] = [
     {
@@ -124,7 +144,9 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       axisLabel: axisLabelInk(ink),
       splitLine: AXIS_SPLIT,
     },
-    {
+  ];
+  if (withVolume) {
+    yAxis.push({
       type: "value",
       gridIndex: 1,
       scale: false,
@@ -132,15 +154,15 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
       axisTick: AXIS_TICK_OFF,
       axisLabel: { show: false },
       splitLine: { show: false },
-    },
-  ];
+    });
+  }
 
   if (withOi) {
     series.push({
       name: "OI",
       type: "line",
       xAxisIndex: 0,
-      yAxisIndex: 2,
+      yAxisIndex: withVolume ? 2 : 1,
       data: points(candles, (candle) => candle.oi),
       showSymbol: false,
       connectNulls: false,
@@ -162,12 +184,15 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
 
   return {
     ...CHART_BASE,
-    grid: [
-      { left: 4, right, top: 8, height: "60%", containLabel: true },
-      // 78% left a ~160px dead band between the premium ticks and the volume
-      // bars at both 1600 and 390. Sit the second grid directly under them.
-      { left: 4, right, top: "62%", height: "30%", containLabel: true },
-    ],
+    // With volume: premium 60% over a second grid sitting directly under its
+    // ticks (78% left a ~160px dead band at both 1600 and 390). Without any
+    // volume to plot, the premium grid takes the full height instead.
+    grid: withVolume
+      ? [
+          { left: 4, right, top: 8, height: "60%", containLabel: true },
+          { left: 4, right, top: "62%", height: "30%", containLabel: true },
+        ]
+      : [{ left: 4, right, top: 8, bottom: 40, containLabel: true }],
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
       trigger: "axis",
@@ -194,8 +219,8 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
         gridIndex: 0,
         axisLine: AXIS_LINE,
         axisTick: AXIS_TICK_OFF,
-        // The premium curve needs its own time reference: the previous labels
-        // lived ~160px below it under the volume grid. hideOverlap thins the
+        // The premium candles need their own time reference: the previous labels
+        // lived ~160px below them under the volume grid. hideOverlap thins the
         // ticks to a sparse set; the two edge labels are always cut at 390px.
         axisLabel: {
           ...axisLabelInk(ink),
@@ -212,22 +237,28 @@ export function buildContractChartOption(input: ContractChartOptionInput): Recor
           },
         },
       },
-      {
-        type: "time",
-        gridIndex: 1,
-        axisLine: AXIS_LINE,
-        axisTick: AXIS_TICK_OFF,
-        // One time axis per chart: the premium grid owns the visible labels,
-        // so a volume bar reads against the same ticks instead of a second row.
-        axisLabel: { show: false, formatter: tickLabel },
-        splitLine: { show: false },
-        axisPointer: {
-          label: {
-            formatter: (params: unknown) =>
-              tickLabel(typeof params === "object" && params != null ? (params as { value?: unknown }).value : params),
-          },
-        },
-      },
+      // The volume grid gets its own (label-less) time axis only when it
+      // exists; the premium grid owns the visible labels either way.
+      ...(withVolume
+        ? [
+            {
+              type: "time",
+              gridIndex: 1,
+              axisLine: AXIS_LINE,
+              axisTick: AXIS_TICK_OFF,
+              axisLabel: { show: false, formatter: tickLabel },
+              splitLine: { show: false },
+              axisPointer: {
+                label: {
+                  formatter: (params: unknown) =>
+                    tickLabel(
+                      typeof params === "object" && params != null ? (params as { value?: unknown }).value : params,
+                    ),
+                },
+              },
+            },
+          ]
+        : []),
     ],
     yAxis,
     series,
@@ -283,7 +314,15 @@ export function ContractChartPanel(props: {
     onCleanup(() => controller.abort());
 
     void fetchContractCandles(
-      { instrumentKey, interval: timeframe, days: 1 },
+      {
+        instrumentKey,
+        interval: timeframe,
+        days: 1,
+        underlying: props.selection.symbol,
+        expiry: props.selection.expiry,
+        strike: props.selection.strike,
+        side: props.selection.side,
+      },
       { signal: controller.signal },
     )
       .then((next) => {
@@ -305,6 +344,9 @@ export function ContractChartPanel(props: {
   );
 
   const candles = createMemo(() => data()?.candles ?? []);
+  // The OI toggle is only offered when the feed published OI; chain prints
+  // carry none, so the button would toggle a series that can never appear.
+  const hasOi = createMemo(() => candles().some((candle) => candle.oi > 0));
   const option = createMemo(() =>
     buildContractChartOption({ candles: candles(), ink: ink(), showOi: showOi() }),
   );
@@ -390,16 +432,18 @@ export function ContractChartPanel(props: {
               </Button>
             )}
           </For>
-          <Button
-            size="xs"
-            variant={showOi() ? "light" : "subtle"}
-            color="info"
-            aria-pressed={showOi()}
-            data-testid="contract-chart-oi"
-            onClick={() => setShowOi((value) => !value)}
-          >
-            OI
-          </Button>
+          <Show when={hasOi()}>
+            <Button
+              size="xs"
+              variant={showOi() ? "light" : "subtle"}
+              color="info"
+              aria-pressed={showOi()}
+              data-testid="contract-chart-oi"
+              onClick={() => setShowOi((value) => !value)}
+            >
+              OI
+            </Button>
+          </Show>
         </Box>
       </Box>
 
