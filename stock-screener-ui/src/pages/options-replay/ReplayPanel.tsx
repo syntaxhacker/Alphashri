@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   ActionIcon, Alert, Badge, Box, Button, Paper, Select, Slider, Tab, Tabs, TabsList, TabsPanel, Text,
-  ToolbarRow, useMediaQuery, TYPE_CLASS, typeStyle,
+  TextInput, ToolbarRow, useMediaQuery, TYPE_CLASS, typeStyle,
 } from "@/ui";
 import { showNotification } from "@/ui/notifications";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
@@ -14,6 +14,7 @@ import { formatExpiryLabel } from "@/components/options/payoffHeatmapOption";
 import { createECharts } from "../report/echartsSolid";
 import {
   fetchReplayFrames,
+  fetchReplaySessions,
   placeOptionPaperOrder,
   previewOptionPaperOrder,
 } from "@/api/optionsPaper";
@@ -31,6 +32,7 @@ import type {
   OptionReplayResult,
   ReplayCoverage,
   ReplayFrame,
+  ReplaySession,
 } from "@/types/optionsPaper";
 import { optionsReplayViewAt, payoffAtSpot } from "@/utils/optionsReplayView";
 import { SESSION_END_MIN, SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
@@ -43,6 +45,10 @@ export interface ReplayPanelProps {
   /** Route hints so a deep link still identifies the structure in the header. */
   hintUnderlying?: string;
   hintExpiry?: string;
+  /** Fixed close time from `?endTs=`, ISO-8601 with the IST offset. */
+  endTs?: string | null;
+  /** Standalone page: a symbol-only link becomes a replay launcher. */
+  enableLauncher?: boolean;
   onCommitted?: (id: number) => void;
 }
 
@@ -85,6 +91,28 @@ function clockOf(iso: string | null | undefined): string | null {
 
 function minuteOf(clock: string): number {
   return Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+}
+
+/** Exchange-local (IST) calendar day and clock for "today" defaults. */
+function istTodayKey(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(date);
+}
+
+function istNowClock(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+/** Default replay entry: the session open, never a hardcoded past instant. */
+const REPLAY_ENTRY_CLOCK = "09:15";
+const REPLAY_EXIT_CLOCK = "15:00";
+
+function isoAt(day: string, clock: string): string {
+  return `${day}T${clock}:00+05:30`;
 }
 
 /**
@@ -385,12 +413,83 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const symbolLabel = () =>
     structure()?.underlying || props.hintUnderlying || "NO STRUCTURE SELECTED";
   const expiryLabel = () => structure()?.expiry || props.hintExpiry || "";
-  const frames = () => result()?.frames ?? [];
+
+  /**
+   * Launcher context for a symbol-only deep link: which recorded sessions the
+   * replay could actually open. `null` means the lookup failed, `[]` means the
+   * symbol genuinely has nothing recorded yet.
+   */
+  const [launcherSessions] = createResource<ReplaySession[] | null, string | null>(
+    () =>
+      props.enableLauncher && !hasStructure()
+        ? props.hintUnderlying?.trim().toUpperCase() || null
+        : null,
+    async (underlying) => {
+      try {
+        const sessions = await fetchReplaySessions();
+        return sessions.filter((session) => session.underlying?.toUpperCase() === underlying);
+      } catch {
+        return null;
+      }
+    },
+  );
+  const lastRecordedSession = () => {
+    const rows = launcherSessions();
+    if (!rows || rows.length === 0) return null;
+    return [...rows].sort((a, b) => b.date.localeCompare(a.date))[0];
+  };
+  const launcherCopy = () => {
+    if (launcherSessions.loading) return "Checking recorded sessions…";
+    if (launcherSessions() === null) return "Recorded sessions are unavailable right now.";
+    const session = lastRecordedSession();
+    if (!session) return `No recorded replay session for ${symbolLabel()} yet.`;
+    return `Last recorded session: ${session.date} · expiry ${session.expiry} · ${session.frames} frames`;
+  };
+
+  /** The paper row behind the replay, when the book has loaded it. */
+  const heldPosition = () => {
+    const id = committedId() ?? result()?.positionId ?? props.positionId ?? null;
+    if (id == null) return null;
+    return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
+  };
+
+  /** User-picked close time; null follows `?endTs=` or the smart default. */
+  const [exitOverride, setExitOverride] = createSignal<string | null>(null);
+  const entryDay = () =>
+    (getOptionsPaperState().pendingOrder?.entryTs
+      ?? heldPosition()?.entryTs
+      ?? result()?.frames[0]?.t
+      ?? "").slice(0, 10);
+  // Backdated structures close at the 15:00 mark by default; today's follow
+  // the clock, so a future 15:00 is never silently assumed.
+  const defaultExitClock = () =>
+    entryDay() === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+  const exitClock = () => exitOverride() ?? clockOf(props.endTs) ?? defaultExitClock();
+  const exitDay = () =>
+    exitOverride()
+      ? entryDay() || istTodayKey()
+      : props.endTs?.slice(0, 10) || entryDay() || istTodayKey();
+  const endTsIso = () => isoAt(exitDay(), exitClock());
+
+  const rawFrames = () => result()?.frames ?? [];
+  const frames = () => {
+    const bound = endTsIso();
+    const list = rawFrames();
+    return bound ? list.filter((frame) => frame.t <= bound) : list;
+  };
+  /** Coverage of what is on screen: a local bound trims the unpriced tail. */
+  const coverage = (): ReplayCoverage | null => {
+    const base = result()?.coverage;
+    if (!base) return null;
+    const list = frames();
+    if (list.length === 0) return { ...base, frames: 0, first: null, last: null };
+    return { ...base, frames: list.length, first: list[0].t, last: list[list.length - 1].t };
+  };
   const asOf = () => frames()[Math.min(index(), Math.max(0, frames().length - 1))]?.t ?? null;
   const view = createMemo(() => optionsReplayViewAt(result(), asOf()));
   const spot = () => view().current?.spot ?? 0;
   const expiryValue = () => payoffAtSpot(result(), spot());
-  const gapCount = () => result()?.coverage.gaps ?? 0;
+  const gapCount = () => coverage()?.gaps ?? 0;
   /** A structure can load successfully while the frame builder returns nothing. */
   const missingFrames = () => result() !== null && frames().length === 0;
   const isCommitted = () => committedId() !== null || result()?.positionId != null;
@@ -447,6 +546,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   /** Request epoch: a retry (or unmount) invalidates an in-flight load. */
   let loadSeq = 0;
+  /** Effective bound of the last request (or cached preview), for the reload guard. */
+  let loadedEndTs: string | null = null;
 
   const loadReplay = () => {
     // The load writes to the same store it reads. A createEffect would cancel
@@ -457,12 +558,22 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (id == null && !pending) return;
     // `pending` is non-null here (the guard above returned otherwise), but TS
     // cannot correlate `id == null` with that narrowing across the two checks.
-    if (id == null && store.replay && samePreviewStructure(store.replay, pending ?? null)) {
+    // The cached preview is only valid for the default bound: a deep link or a
+    // user-picked close time must ask the API again.
+    if (
+      id == null &&
+      store.replay &&
+      samePreviewStructure(store.replay, pending ?? null) &&
+      exitOverride() === null &&
+      props.endTs == null
+    ) {
+      loadedEndTs = endTsIso();
       setReplayResult(store.replay);
       setIndex(Math.max(0, store.replay.frames.length - 1));
       return;
     }
     const seq = ++loadSeq;
+    loadedEndTs = endTsIso();
     setReplayLoading(true);
     setLoading(true);
     setReplayError(null);
@@ -470,11 +581,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setLocalError(null);
     setCommitBlocked(null);
     const task = id != null
-      ? fetchReplayFrames(id)
+      ? fetchReplayFrames(id, undefined, endTsIso())
       : previewOptionPaperOrder({
           ...pending!,
           source: "replay",
-          entryTs: pending!.entryTs ?? "2026-11-17T09:47:00+05:30",
+          entryTs: pending!.entryTs ?? isoAt(entryDay() || istTodayKey(), REPLAY_ENTRY_CLOCK),
+          endTs: endTsIso(),
         });
     task
       .then((next) => {
@@ -502,6 +614,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
   onMount(loadReplay);
   onCleanup(() => {
     loadSeq += 1;
+  });
+
+  // The paper book can arrive after the first request (a deep link mounts
+  // before positions load), which moves the effective bound. Frames are clamped
+  // locally, so a stale summary would otherwise describe a different bound than
+  // the coverage line. Reload once per distinct bound; the load is untracked so
+  // its own store writes cannot retrigger this effect.
+  createEffect(() => {
+    const bound = endTsIso();
+    if (loadedEndTs === null || bound === loadedEndTs) return;
+    untrack(() => loadReplay());
   });
 
   createEffect(() => {
@@ -563,17 +686,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
     commitBlocked() ?? (localError() ? COMMIT_ERROR_COPY : storeError() ? LOAD_ERROR_COPY : null);
   const skipped = () => result()?.skipped ?? null;
 
-  const istToday = () =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const expiryHasPassed = () => {
     const expiry = expiryLabel().slice(0, 10);
-    return /^\d{4}-\d{2}-\d{2}$/.test(expiry) && expiry < istToday();
-  };
-  /** The paper row behind the replay, when the book has loaded it. */
-  const heldPosition = () => {
-    const id = committedId() ?? result()?.positionId ?? null;
-    if (id == null) return null;
-    return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
+    return /^\d{4}-\d{2}-\d{2}$/.test(expiry) && expiry < istTodayKey();
   };
   /**
    * A position is no longer live when the book says expired/closed, when the
@@ -615,6 +730,34 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!state) return null;
     const outcome = closedOutcome();
     return `${state}${outcome ? ` · ${outcome}` : " without a priced close"}`;
+  };
+  const inr = (value: number) =>
+    `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  /** "If closed at 15:00" line from the backend close-bound summary. */
+  const exitSummary = (): string | null => {
+    const summary = result()?.summary;
+    if (!summary) return null;
+    const at = clockOf(summary.markAt) ?? exitClock();
+    if (summary.netIfClosed != null && Number.isFinite(summary.netIfClosed)) {
+      const costs =
+        summary.exitCosts != null && Number.isFinite(summary.exitCosts)
+          ? ` · exit costs ${inr(summary.exitCosts)}`
+          : "";
+      return `If closed at ${exitClock()} (mark ${at}) · net ${signed(summary.netIfClosed)}${costs}`;
+    }
+    // A preview has no close valuation yet: show the bounded mark honestly
+    // instead of inventing exit costs.
+    const last = frames().at(-1);
+    if (last) {
+      return `If closed at ${exitClock()} (mark ${clockOf(last.t)}) · mark ${signed(last.netPnl)} · exit costs after commit`;
+    }
+    return `If closed at ${exitClock()} · no priced mark`;
+  };
+  const exitApplicable = () => closedState() === null;
+  const changeExit = (value: string) => {
+    // The bound-change effect owns the request, so a no-op clock change does
+    // not refetch and a real one reloads exactly once.
+    setExitOverride(value || null);
   };
   const retry = () => {
     if (storeError() !== null) {
@@ -777,7 +920,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             {isCommitted()
               ? closedState()
                 ? `COMMITTED · ${closedState()!.toUpperCase()}`
-                : "COMMITTED · HOLD TO EXPIRY"
+                : `COMMITTED · VIEWING ${exitClock()} EXIT`
               : "PREVIEW"}
           </Badge>
           <Badge size="xs" variant="outline" data-testid="replay-source-badge">
@@ -793,8 +936,33 @@ export function ReplayPanel(props: ReplayPanelProps) {
           data-testid="replay-coverage"
           className={`shrink-0 font-mono tabular-nums ${flowTextClass()}`}
         >
-          {coverageLine(result()!.coverage)}
+          {coverageLine(coverage()!)}
         </Text>
+        <ToolbarRow gap={12} data-testid="replay-exit-row" className="shrink-0 flex-wrap items-center">
+          <Box className="flex shrink-0 items-center gap-1.5">
+            <Text size="xs" c="dimmed" className="uppercase" data-testid="replay-exit-label">
+              {closedState() ? "CLOSE AT" : "EXIT"}
+            </Text>
+            <TextInput
+              type="time"
+              size="xs"
+              w={96}
+              value={exitClock()}
+              onChange={changeExit}
+              disabled={!exitApplicable()}
+              data-testid="replay-exit-time"
+              aria-label="Replay exit time"
+            />
+          </Box>
+          <Text
+            size="xs"
+            c={closedState() ? "dimmed" : "primary"}
+            className="min-w-0 font-mono tabular-nums"
+            data-testid="replay-exit-summary"
+          >
+            {closedState() ? `Not applicable · ${closedCopy()}` : exitSummary()}
+          </Text>
+        </ToolbarRow>
       </Show>
 
       <Show when={errorCopy()}>
@@ -835,7 +1003,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
         >
           {closedState()
             ? `Position #${committedId() ?? result()!.positionId} ${closedCopy()}.`
-            : `Position #${committedId() ?? result()!.positionId} is open in the paper book until expiry.`}
+            : `Position #${committedId() ?? result()!.positionId} stays open in the book; this view prices an exit at ${exitClock()}.`}
         </Text>
       </Show>
       <Show when={loading()}>
@@ -856,23 +1024,48 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       : closedState() === "expired"
                         ? "Expired position"
                         : "No replay frames"
-                    : "No replay to show"
+                    : props.hintUnderlying
+                      ? `Replay ${symbolLabel()}`
+                      : "No replay to show"
                 }
                 description={missingFrames()
                   ? closedState()
                     ? "The recorded window is over, so there is no path left to replay."
                     : "No priced frames in this session."
-                  : "Open a structure in the Options Dock to see its payoff path here."}
+                  : props.hintUnderlying
+                    ? "Buy call, or build a structure in the Options Dock, then replay it here."
+                    : "Open a structure in the Options Dock to see its payoff path here."}
                 action={
-                  <Button
-                    size="sm"
-                    variant="filled"
-                    className={buttonMotion()}
-                    data-testid="replay-open-dock"
-                    onClick={() => navigate("/options")}
-                  >
-                    Open Options Dock
-                  </Button>
+                  <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
+                    <Button
+                      size="sm"
+                      variant="filled"
+                      className={buttonMotion()}
+                      data-testid="replay-open-dock"
+                      onClick={() =>
+                        navigate(
+                          props.hintUnderlying
+                            ? `/options?underlying=${encodeURIComponent(symbolLabel())}`
+                            : "/options",
+                        )
+                      }
+                    >
+                      Open Options Dock
+                    </Button>
+                    {/* An id-backed replay has one request to repeat; a bare
+                        deep link without a structure has nothing to retry. */}
+                    <Show when={props.positionId != null}>
+                      <Button
+                        size="sm"
+                        variant="default"
+                        className={buttonMotion()}
+                        data-testid="replay-empty-retry"
+                        onClick={loadReplay}
+                      >
+                        RETRY
+                      </Button>
+                    </Show>
+                  </ToolbarRow>
                 }
               />
               <Show when={missingFrames()}>
@@ -887,6 +1080,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       ? `${closedState() === "closed" ? "Closed" : "Expired"} · ${closedOutcome()}.`
                       : "Expired without a priced close."
                     : "No frames were returned — try another expiry or re-run the scan."}
+                </Text>
+              </Show>
+              <Show when={!missingFrames() && props.enableLauncher && props.hintUnderlying}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid="replay-launcher-session"
+                  className="shrink-0 text-center"
+                >
+                  {launcherCopy()}
                 </Text>
               </Show>
             </div>
@@ -1116,8 +1319,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 </Text>
               </div>
             </Show>
-            <Show when={projectedNote()}>
-              <Text size="xs" c="dimmed" data-testid="replay-projected-note" className={`${flowTextClass()} mt-4`}>
+            {/* Matrix-only disclosure: on the payoff/path tabs it would be an
+                out-of-flow row over the BE / MAX P/L strip. */}
+            <Show when={projectedNote() && (viewTab() === "table" || viewTab() === "matrix")}>
+              <Text size="xs" c="dimmed" data-testid="replay-projected-note" className={`${flowTextClass()} mt-2 shrink-0`}>
                 Projected expiries ({projectedLabels().join(", ")}) keep the structure's weekday; no prices are inferred.
               </Text>
             </Show>

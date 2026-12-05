@@ -30,6 +30,8 @@ export interface OptionPaperOrderRequest {
   source: OptionPaperSource;
   /** ISO timestamp, required when source is "replay". */
   entryTs?: string;
+  /** Optional close bound for the replay preview; the order endpoint ignores it. */
+  endTs?: string;
   legs: OptionPaperLegInput[];
   slippageTicks?: number;
   name?: string;
@@ -122,6 +124,8 @@ export interface OptionReplayResult {
   underlying: string;
   expiry: string;
   source: OptionPaperSource;
+  /** Echo of the requested close bound, when one was supplied. */
+  endTs?: string | null;
   frames: ReplayFrame[];
   legs: Array<{
     action: OptionAction;
@@ -138,6 +142,11 @@ export interface OptionReplayResult {
     total: number;
     maxDrawdown: number;
     costs: number;
+    /** Close-bound fields: present only when the request supplied `endTs`. */
+    closedAt?: string | null;
+    markAt?: string | null;
+    exitCosts?: number | null;
+    netIfClosed?: number | null;
   };
   coverage: ReplayCoverage;
   payoff: { spots: number[]; expiry: number[] };

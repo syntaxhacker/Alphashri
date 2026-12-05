@@ -161,6 +161,25 @@ describe("ScreenerTable", () => {
     expect(screen.getByTestId("stock-row-INFY")).toBeInTheDocument();
   });
 
+  it("opens replay options from the row action without triggering the row click", () => {
+    const onReplayOptions = vi.fn();
+    const onSymbolClick = vi.fn();
+    render(() => (
+      <UIProvider>
+        <ScreenerTable
+          {...defaultProps}
+          onSymbolClick={onSymbolClick}
+          onReplayOptions={onReplayOptions}
+        />
+      </UIProvider>
+    ));
+
+    fireEvent.click(screen.getByTestId("replay-options-RELIANCE"));
+
+    expect(onReplayOptions).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolClick).not.toHaveBeenCalled();
+  });
+
   it("renders header text for each column", () => {
     render(() => (
       <UIProvider>

@@ -8,6 +8,7 @@ import {
 } from "../config/colors";
 import { formatChartTimeLabel } from "@/utils/chart/time";
 import { currencyFor, type CurrencyCode } from "../config/currency";
+import { TZ_IST } from "@/config/constants";
 
 export function formatCurrency(
   amount: number | undefined | null,
@@ -113,6 +114,45 @@ export function formatDateTimeHuman(isoStr: string): string {
   } catch {
     return "-";
   }
+}
+
+/**
+ * Exchange-local chain timestamp: "05 Dec 2026, 12:18 PM IST", or
+ * "Today, 12:18 PM IST" when the instant falls on the current IST day.
+ * Unparseable input is returned verbatim so debugging is never hidden.
+ */
+export function formatChainAsOf(isoStr: string | null | undefined, now: Date = new Date()): string {
+  if (!isoStr) return "—";
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return isoStr;
+  const dayKey = (value: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ_IST,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(value);
+  const dateLabel =
+    dayKey(date) === dayKey(now)
+      ? "Today"
+      : new Intl.DateTimeFormat("en-GB", {
+          timeZone: TZ_IST,
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }).format(date);
+  // ICU may render a narrow no-break space before AM/PM; normalise it so the
+  // label is one predictable string.
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ_IST,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(date)
+    .replace(/\s/g, " ")
+    .toUpperCase();
+  return `${dateLabel}, ${timeLabel} IST`;
 }
 
 /**
