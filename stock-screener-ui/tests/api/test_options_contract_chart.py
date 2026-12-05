@@ -1,10 +1,11 @@
 """``GET /api/options/contract-chart`` — one contract's premium candles.
 
-The premium series comes from real chain prints only: the recorded
-10-second chain tape (``chain10s``) is the sole price source — DB snapshots
-are never consulted, so stale rows cannot become the premium series. No
-Upstox contract-candle call may feed this chart either, so the autouse
-fixture makes the token/candle seam fail loudly.
+The premium series comes from real prints only: the recorded 10-second
+chain tape (``chain10s``) is consulted first — DB snapshots are never
+consulted, so stale rows cannot become the premium series. Legs with no
+recorded tape fall back to their real Upstox contract OHLC
+(``source: "upstox"``); the autouse fixture makes the token/candle seam
+fail loudly unless a fallback test installs its own fake.
 """
 
 import json
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +34,30 @@ IDENTITY = {"underlying": UNDERLYING, "expiry": EXPIRY, "strike": STRIKE, "side"
 
 def _forbid_upstox(*_args, **_kwargs):
     raise AssertionError("contract chart must not call the Upstox candle path")
+
+
+def _upstox_bar(ts, o, h, l, c, v=1000, oi=50000):
+    return [ts, o, h, l, c, v, oi]
+
+
+def _install_upstox(monkeypatch, *, historical, intraday):
+    calls: list[str] = []
+
+    async def fake_fetch(url):
+        calls.append(url)
+        return intraday if "/intraday/" in url else historical
+
+    monkeypatch.setattr(occ, "_fetch_candles", fake_fetch)
+    return calls
+
+
+ULTRACEMCO = {
+    "instrument_key": "NSE_FO|148839",
+    "underlying": "ULTRACEMCO",
+    "expiry": "2026-12-29",
+    "strike": 14000,
+    "side": "CE",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -242,16 +267,100 @@ class TestRecordedTapeIsAuthoritative:
         assert all(c["c"] != 167.0 for c in body["candles"])
 
 
-class TestNoUpstoxPath:
-    def test_chart_never_collects_upstox_contract_candles(self, client, tmp_path):
+class TestTapeBeatsUpstox:
+    def test_recorded_tape_wins_and_upstox_is_never_called(self, client, tmp_path, monkeypatch):
+        calls = _install_upstox(
+            monkeypatch,
+            historical=[_upstox_bar("2026-12-04T09:15:00+05:30", 1.0, 1.0, 1.0, 1.0)],
+            intraday=[],
+        )
         _write_tape(tmp_path, "NIFTY", "2026-12-04", [(0, 175.4, 167.05)])
 
         body = _get(client, days=1).json()
 
-        # ``_fetch_candles``/token are rigged to raise in the fixture; reaching
-        # the tape at all proves the premium path never went near Upstox.
-        assert body["candles"]
-        assert not hasattr(occ, "_collect")
+        assert calls == []
+        assert body["source"] == "chain10s"
+        assert body["candles"][0]["c"] == 175.4
+
+
+class TestUpstoxFallback:
+    def test_no_tape_falls_back_to_real_upstox_ohlc(self, client, monkeypatch):
+        calls = _install_upstox(
+            monkeypatch,
+            historical=[
+                _upstox_bar("2026-12-04T09:25:00+05:30", 120.0, 125.0, 118.0, 124.0, v=5000, oi=90000),
+                _upstox_bar("2026-12-04T09:15:00+05:30", 100.0, 110.0, 95.0, 105.0, v=3000, oi=80000),
+                _upstox_bar("2026-12-03T09:15:00+05:30", 90.0, 92.0, 88.0, 91.0, v=1000, oi=70000),
+            ],
+            intraday=[
+                # The running-session copy of 09:15 wins the dedupe.
+                _upstox_bar("2026-12-04T09:15:00+05:30", 100.0, 112.0, 95.0, 111.0, v=3500, oi=81000),
+            ],
+        )
+
+        response = client.get(
+            "/api/options/contract-chart",
+            params={**ULTRACEMCO, "interval": "5m", "days": 1},
+        )
+        body = response.json()
+
+        assert response.status_code == 200
+        assert calls == [
+            "https://api.upstox.com/v3/historical-candle/NSE_FO%7C148839/minutes/5/2026-12-05/2026-11-28",
+            "https://api.upstox.com/v3/historical-candle/intraday/NSE_FO%7C148839/minutes/5",
+        ]
+        assert body["source"] == "upstox"
+        assert body["empty_reason"] is None
+        # days=1 keeps only the newest session (2026-12-04), ascending, OHLC intact.
+        assert body["candles"] == [
+            {
+                "t": "2026-12-04T09:15:00+05:30",
+                "o": 100.0,
+                "h": 112.0,
+                "l": 95.0,
+                "c": 111.0,
+                "v": 3500,
+                "oi": 81000,
+            },
+            {
+                "t": "2026-12-04T09:25:00+05:30",
+                "o": 120.0,
+                "h": 125.0,
+                "l": 118.0,
+                "c": 124.0,
+                "v": 5000,
+                "oi": 90000,
+            },
+        ]
+
+    def test_upstox_failure_falls_through_to_honest_empty(self, client, monkeypatch):
+        async def broken_fetch(url):
+            raise HTTPException(status_code=502, detail=occ.UNAVAILABLE_DETAIL)
+
+        monkeypatch.setattr(occ, "_fetch_candles", broken_fetch)
+
+        response = client.get(
+            "/api/options/contract-chart",
+            params={**ULTRACEMCO, "interval": "5m", "days": 1},
+        )
+        body = response.json()
+
+        assert response.status_code == 200
+        assert body["candles"] == []
+        assert body["empty_reason"] == "no_chain_data"
+        assert body["source"] == "chain10s"
+
+    def test_no_tape_and_no_upstox_rows_is_honest_empty(self, client, monkeypatch):
+        _install_upstox(monkeypatch, historical=[], intraday=[])
+
+        body = client.get(
+            "/api/options/contract-chart",
+            params={**ULTRACEMCO, "interval": "5m", "days": 1},
+        ).json()
+
+        assert body["candles"] == []
+        assert body["empty_reason"] == "no_chain_data"
+        assert body["source"] == "chain10s"
 
 
 class TestValidation:
