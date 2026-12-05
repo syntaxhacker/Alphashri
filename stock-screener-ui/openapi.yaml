@@ -9507,7 +9507,7 @@ paths:
       - options
   /api/options/contract-chart:
     get:
-      description: 'Read-only OHLCV + open-interest series for the contract identified by `underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for compatibility). Bars aggregate real chain prints only — from the latest recorded 10-second chain sessions — and are deduplicated and sorted ascending. No chain prints is a successful empty answer with `empty_reason: "no_chain_data"`.'
+      description: 'Read-only OHLCV + open-interest series for the contract identified by `underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for compatibility). Bars aggregate real prints only — from the latest recorded 10-second chain sessions when the leg was recorded, otherwise from the contract''s own Upstox OHLC (`source: "upstox"`) — deduplicated and sorted ascending. No prints anywhere is a successful empty answer with `empty_reason: "no_chain_data"`.'
       operationId: get_contract_chart_api_options_contract_chart_get
       parameters:
       - description: NSE F&O contract key from the option chain.
