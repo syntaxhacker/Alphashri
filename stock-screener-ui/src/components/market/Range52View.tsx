@@ -14,14 +14,14 @@ import {
   buildRange52QuadrantOption,
   dateWindowCounts,
   dateWindowForTouch,
-  distanceAbsPct,
   filterByDateWindow,
-  filterByPosBin,
   filterDistanceRows,
   formatPlainDate,
   freshnessLabel,
   mergeRange52Rows,
+  range52SortEntries,
   selectRange52Points,
+  sortRange52Entries,
   sideLastTouchDate,
   touchCoverage,
   type Range52DateWindow,
@@ -98,49 +98,29 @@ export const Range52View = (props: VisRenderProps) => {
   });
 
   const filtered = createMemo(() => filterDistanceRows(touchFiltered(), distance(), side()));
-  // The histogram pin composes on top of the timeline window and distance
-  // filter; the histogram itself always reads `filtered()` so pinning a bin
-  // does not collapse the other bins to zero.
-  const binFiltered = createMemo(() => filterByPosBin(filtered(), pinnedPosBin()));
-  createEffect(() => {
+  // Decorate once per (rows, side, window, distance) change: touch ordinal,
+  // distance and position bin are precomputed per row, so pinning a histogram
+  // bin below is a predicate over sortEntries — it never re-sorts or
+  // re-derives from raw rows. The histogram itself always reads `filtered()`
+  // so pinning a bin does not collapse the other bins to zero.
+  const sortEntries = createMemo(() => range52SortEntries(filtered(), side()));
+  const sortedEntries = createMemo(() =>
+    sortRange52Entries(sortEntries(), touchWindow() === "older30" || touchWindow() === "undated"),
+  );
+  const pinnedEntries = createMemo(() => {
     const bin = pinnedPosBin();
-    if (bin !== null && filterByPosBin(filtered(), bin).length === 0) {
+    const all = sortedEntries();
+    return bin === null ? all : all.filter((entry) => entry.posBin === bin);
+  });
+  createEffect(() => {
+    if (pinnedPosBin() !== null && pinnedEntries().length === 0) {
       setPinnedPosBin(null);
     }
   });
   const coverage = createMemo(() => touchCoverage(merged(), side()));
-  const sorted = createMemo(() => {
-    const rows = [...binFiltered()];
-    const window = touchWindow();
-    const nearestFirst = window === "older30" || window === "undated";
-    if (nearestFirst) {
-      rows.sort((a, b) => {
-        const av = distanceAbsPct(a, side());
-        const bv = distanceAbsPct(b, side());
-        if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
-        if (av === null) return 1;
-        if (bv === null) return -1;
-        if (av !== bv) return av - bv;
-        return a.symbol.localeCompare(b.symbol);
-      });
-      return rows;
-    }
-    rows.sort((a, b) => {
-      const aDate = sideLastTouchDate(a, side());
-      const bDate = sideLastTouchDate(b, side());
-      if ((aDate !== null) !== (bDate !== null)) return aDate !== null ? -1 : 1;
-      if (aDate !== null && bDate !== null && aDate !== bDate) return bDate.localeCompare(aDate);
-      const av = distanceAbsPct(a, side());
-      const bv = distanceAbsPct(b, side());
-      if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
-      if (av === null) return 1;
-      if (bv === null) return -1;
-      if (av !== bv) return av - bv;
-      return a.symbol.localeCompare(b.symbol);
-    });
-    return rows;
-  });
-  const visible = createMemo(() => sorted().slice(0, cap()));
+  const sorted = createMemo(() => pinnedEntries().map((entry) => entry.row));
+  const visibleEntries = createMemo(() => pinnedEntries().slice(0, cap()));
+  const visible = createMemo(() => visibleEntries().map((entry) => entry.row));
   const moreAvailable = createMemo(() => sorted().length > visible().length);
   const atCeiling = createMemo(() => cap() >= MAX_CEILING);
 
@@ -197,10 +177,10 @@ export const Range52View = (props: VisRenderProps) => {
     const sideName = side() === "high" ? "High" : "Low";
     const asOfCivil = asOfCivilDate(asOf());
     const groups = new Map<string, Range52Row[]>();
-    for (const row of visible()) {
-      const key = sideLastTouchDate(row, side()) ?? "undated";
+    for (const entry of visibleEntries()) {
+      const key = entry.touchDate ?? "undated";
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(row);
+      groups.get(key)!.push(entry.row);
     }
     const datedKeys = [...groups.keys()]
       .filter((key) => key !== "undated")
