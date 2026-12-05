@@ -201,22 +201,20 @@ function normalizeLegCandles(raw: unknown): Record<string, ReplayLegCandle[]> {
   const row = asRecord(raw);
   const out: Record<string, ReplayLegCandle[]> = {};
   for (const key of Object.keys(row)) {
-    const candles = arr(row[key])
-      .map((entry) => {
-        const candle = asRecord(entry);
-        return {
-          t: str(pick(candle, "t", "time", "ts")),
-          o: num(pick(candle, "o", "open")),
-          h: num(pick(candle, "h", "high")),
-          l: num(pick(candle, "l", "low")),
-          c: num(pick(candle, "c", "close")),
-        };
-      })
-      .filter(
-        (candle) =>
-          candle.t !== "" && [candle.o, candle.h, candle.l, candle.c].every(Number.isFinite),
-      )
-      .sort((a, b) => a.t.localeCompare(b.t));
+    const candles: ReplayLegCandle[] = [];
+    for (const entry of arr(row[key])) {
+      const candle = asRecord(entry);
+      const t = str(pick(candle, "t", "time", "ts"));
+      const o = nullableNum(pick(candle, "o", "open"));
+      const h = nullableNum(pick(candle, "h", "high"));
+      const l = nullableNum(pick(candle, "l", "low"));
+      const c = nullableNum(pick(candle, "c", "close"));
+      // An incomplete OHLC row is not a candle: drop it instead of turning a
+      // missing print into a zero-priced bar.
+      if (!t || o == null || h == null || l == null || c == null) continue;
+      candles.push({ t, o, h, l, c });
+    }
+    candles.sort((a, b) => a.t.localeCompare(b.t));
     if (candles.length > 0) out[key] = candles;
   }
   return out;
