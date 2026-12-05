@@ -132,6 +132,16 @@ def _carry_series(observations: Sequence[tuple[datetime, Optional[float]]]
     return out
 
 
+def _replayable_marks(marks: dict[datetime, bool]) -> bool:
+    """True when the engine has a fill bar and a priced mark after it."""
+    timestamps = sorted(marks)
+    if len(timestamps) < 3:
+        return False
+    return bool(marks[timestamps[1]]) and any(
+        marks[ts] for ts in timestamps[2:]
+    )
+
+
 def _quote(ts, spot, expiry, ladder, premiums, source, gaps) -> ChainQuote:
     return ChainQuote(t=_ist(ts), spot=float(spot or 0.0), expiry=str(expiry),
                       ladder=tuple(sorted(set(float(k) for k in ladder))),
@@ -237,7 +247,12 @@ def _snapshot_ts(row) -> datetime:
 # 2. Recorded 10-second chain files
 # ---------------------------------------------------------------------------
 class FileChainProvider:
-    """Read-only reader for ``experiments/data/options_chain10s/{SYM}/{date}.jsonl``."""
+    """Read-only reader for recorded 10-second chain files.
+
+    Two layouts exist: ``options_chain10s/{SYM}/{date}.jsonl`` for every
+    underlying and the flat ``nifty_chain10s/{date}.jsonl`` written by the
+    NIFTY recorder. The per-symbol file wins when both are present.
+    """
 
     source = "file"
     CE_LTP, PE_LTP = 1, 4
@@ -246,16 +261,29 @@ class FileChainProvider:
         self.root = Path(root) if root is not None else (
             Path(config.BASE_DIR) / "experiments" / "data")
 
+    def _paths(self, underlying: str, day: date) -> list[Path]:
+        symbol = safe_underlying(underlying)
+        paths = [
+            self.root / "options_chain10s" / symbol
+            / f"{day.isoformat()}.jsonl"
+        ]
+        if symbol == "NIFTY":
+            paths.append(
+                self.root / "nifty_chain10s" / f"{day.isoformat()}.jsonl"
+            )
+        for path in paths:
+            if not path.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError(f"invalid underlying {underlying!r}")
+        return paths
+
     def _path(self, underlying: str, day: date) -> Path:
-        path = (self.root / "options_chain10s" / safe_underlying(underlying)
-                / f"{day.isoformat()}.jsonl")
-        if not path.resolve().is_relative_to(self.root.resolve()):
-            raise ValueError(f"invalid underlying {underlying!r}")
-        return path
+        return self._paths(underlying, day)[0]
 
     def _read(self, underlying: str, day: date) -> list[dict]:
-        path = self._path(underlying, day)
-        if not path.is_file():
+        path = next(
+            (p for p in self._paths(underlying, day) if p.is_file()), None
+        )
+        if path is None:
             return []
         out = []
         with path.open("r", encoding="utf-8") as fh:
@@ -273,6 +301,28 @@ class FileChainProvider:
                                 "expiry": str(row.get("expiry") or ""),
                                 "rows": row.get("rows") or []})
         return out
+
+    def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
+        """Distinct frame count and whether the engine can replay the session.
+
+        The engine needs a signal bar, the next bar as the fill and a priced
+        mark after that fill; two timestamps are never enough.
+        """
+        by_ts: dict[datetime, bool] = {}
+        for row in self._read(underlying, day):
+            priced = False
+            for entry in row["rows"]:
+                if not isinstance(entry, (list, tuple)):
+                    continue
+                for idx in (self.CE_LTP, self.PE_LTP):
+                    px = _finite(entry[idx]) if len(entry) > idx else None
+                    if px is not None and px > 0:
+                        priced = True
+                        break
+                if priced:
+                    break
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
+        return len(by_ts), _replayable_marks(by_ts)
 
     def _recent_rows(self, underlying: str, target: datetime) -> list[dict]:
         day = _ist(target).date()
@@ -350,15 +400,19 @@ def _row_ts(row: dict) -> Optional[datetime]:
 def _file_sessions(root: Path, underlying: str) -> list[str]:
     if root is None:
         root = Path(config.BASE_DIR) / "experiments" / "data"
-    folder = Path(root) / "options_chain10s" / safe_underlying(underlying)
-    if not folder.is_dir():
-        return []
+    symbol = safe_underlying(underlying)
+    folders = [Path(root) / "options_chain10s" / symbol]
+    if symbol == "NIFTY":
+        folders.append(Path(root) / "nifty_chain10s")
     out = set()
-    for path in folder.glob("*.jsonl"):
-        try:
-            out.add(date.fromisoformat(path.stem).isoformat())
-        except ValueError:
+    for folder in folders:
+        if not folder.is_dir():
             continue
+        for path in folder.glob("*.jsonl"):
+            try:
+                out.add(date.fromisoformat(path.stem).isoformat())
+            except ValueError:
+                continue
     return sorted(out)
 
 

@@ -71,6 +71,23 @@ def _require_spot(spot, context: str) -> float:
     return value
 
 
+def _require_same_session(quote, ts: datetime, field: str, context: str) -> None:
+    """An entry-day chain must not be priced from a prior session's snapshot.
+
+    The providers deliberately allow a short lookback so a mark can carry
+    forward between prints. That is wrong for ATM resolution: the spot and
+    ladder must come from the requested entry session, otherwise a missing
+    snapshot silently turns into yesterday's strike selection.
+    """
+    quote_day = _as_ist(quote.t).date()
+    want_day = _as_ist(ts).date()
+    if quote_day != want_day:
+        raise OrderError(
+            f"{field}: stale prior-day chain for {context}: latest quote is "
+            f"{quote_day.isoformat()}, requested session {want_day.isoformat()}"
+        )
+
+
 def _r2(value: float) -> float:
     out = round(_finite(value), 2)
     return 0.0 if out == 0 else out
@@ -312,6 +329,9 @@ def _replay_pricing(
             f"entryTs: no chain snapshot for {underlying} {expiry} at "
             f"{_as_ist(entry_ts).isoformat()}"
         )
+    _require_same_session(
+        quote, entry_ts, "entryTs", f"{underlying} {expiry}"
+    )
 
     spot = _require_spot(
         quote.spot,
@@ -631,6 +651,9 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
                 f"entryTs: no chain snapshot for {underlying} {expiry} at "
                 f"{entry_ts.isoformat()}"
             )
+        _require_same_session(
+            quote, entry_ts, "entryTs", f"{underlying} {expiry}"
+        )
         spot = _require_spot(
             quote.spot, f"{underlying} {expiry} at {entry_ts.isoformat()}"
         )
@@ -693,25 +716,29 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
 # ---------------------------------------------------------------------------
 # Marks, P&L and projection
 # ---------------------------------------------------------------------------
-def _latest_snapshot(db, position, leg):
-    return (
-        db.query(OptionChainSnapshot)
-        .filter(
-            OptionChainSnapshot.underlying == position.underlying,
-            OptionChainSnapshot.expiry == position.expiry,
-            OptionChainSnapshot.strike == leg.strike,
-            OptionChainSnapshot.side == leg.opt_type,
-            OptionChainSnapshot.ltp.isnot(None),
-            OptionChainSnapshot.ltp > 0,
-        )
-        .order_by(OptionChainSnapshot.ts.desc())
-        .first()
+def _latest_snapshot(db, position, leg, as_of: datetime | None = None):
+    query = db.query(OptionChainSnapshot).filter(
+        OptionChainSnapshot.underlying == position.underlying,
+        OptionChainSnapshot.expiry == position.expiry,
+        OptionChainSnapshot.strike == leg.strike,
+        OptionChainSnapshot.side == leg.opt_type,
+        OptionChainSnapshot.ltp.isnot(None),
+        OptionChainSnapshot.ltp > 0,
     )
+    if as_of is not None:
+        query = query.filter(OptionChainSnapshot.ts <= _wall(as_of))
+    return query.order_by(OptionChainSnapshot.ts.desc()).first()
 
 
-def _mark_for(db, position, leg) -> tuple[float, str | None]:
-    """Mark the held contract from the chain — never the drifting ATM."""
-    row = _latest_snapshot(db, position, leg)
+def _mark_for(
+    db, position, leg, as_of: datetime | None = None
+) -> tuple[float, str | None]:
+    """Mark the held contract from the chain — never the drifting ATM.
+
+    ``as_of`` stops a backdated position from being marked with a print that
+    did not exist yet. A replay read or close passes its own bound.
+    """
+    row = _latest_snapshot(db, position, leg, as_of=as_of)
     if row is not None:
         premium = _finite(row.ltp)
         if premium > 0:
@@ -730,6 +757,7 @@ def _dte(position) -> int:
 
 def serialize_position(db, position) -> dict:
     """Model ``to_dict()`` plus legs, live marks, P&L and DTE."""
+    now = _now()
     base = position.to_dict()
     legs = []
     for leg in position.legs:
@@ -738,7 +766,7 @@ def serialize_position(db, position) -> dict:
             ts = _leg_entry_time(position, leg)
             row["entryTs"] = ts.isoformat() if ts else None
         if position.status == "open":
-            premium, mark_ts = _mark_for(db, position, leg)
+            premium, mark_ts = _mark_for(db, position, leg, as_of=now)
         else:
             premium = float(
                 leg.exit_premium if leg.exit_premium is not None
@@ -773,6 +801,7 @@ def serialize_position(db, position) -> dict:
             OptionChainSnapshot.underlying == position.underlying,
             OptionChainSnapshot.expiry == position.expiry,
             OptionChainSnapshot.spot.isnot(None),
+            OptionChainSnapshot.ts <= _wall(now),
         )
         .order_by(OptionChainSnapshot.ts.desc())
         .first()
@@ -850,19 +879,19 @@ def _book_trade(db, position, leg, entry_px, exit_px, cost, now, reason, notes,
     )
 
 
-def _expiry_intrinsic(db, position, leg) -> tuple[float, bool]:
+def _expiry_intrinsic(
+    db, position, leg, as_of: datetime | None = None
+) -> tuple[float, bool]:
     """Settlement value is intrinsic at expiry, not the last traded premium."""
-    spot_row = (
-        db.query(OptionChainSnapshot)
-        .filter(
-            OptionChainSnapshot.underlying == position.underlying,
-            OptionChainSnapshot.expiry == position.expiry,
-            OptionChainSnapshot.spot.isnot(None),
-            OptionChainSnapshot.spot > 0,
-        )
-        .order_by(OptionChainSnapshot.ts.desc())
-        .first()
+    query = db.query(OptionChainSnapshot).filter(
+        OptionChainSnapshot.underlying == position.underlying,
+        OptionChainSnapshot.expiry == position.expiry,
+        OptionChainSnapshot.spot.isnot(None),
+        OptionChainSnapshot.spot > 0,
     )
+    if as_of is not None:
+        query = query.filter(OptionChainSnapshot.ts <= _wall(as_of))
+    spot_row = query.order_by(OptionChainSnapshot.ts.desc()).first()
     if spot_row is None or not spot_row.spot or spot_row.spot <= 0:
         return 0.0, False
     value = structures.intrinsic(str(leg.opt_type).upper(), float(leg.strike),
@@ -901,7 +930,7 @@ def settle_expired(db, user_id: int | None = None) -> int:
             continue
         realized = 0.0
         for leg in position.legs:
-            exit_px, has_spot = _expiry_intrinsic(db, position, leg)
+            exit_px, has_spot = _expiry_intrinsic(db, position, leg, as_of=now)
             entry_px = _finite(leg.entry_premium)
             cost = option_round_trip_cost(
                 entry_px, exit_px, int(leg.qty),
@@ -960,7 +989,7 @@ def close_position(db, position, premiums: dict[str, float] | None) -> dict:
                 raise OrderError("premiums: an exit premium cannot be negative or non-finite")
             exit_px, _mark_ts = (
                 (override, now.isoformat()) if override is not None
-                else _mark_for(db, position, leg)
+                else _mark_for(db, position, leg, as_of=now)
             )
             exit_px = _finite(exit_px)
             entry_px = _finite(leg.entry_premium)
@@ -1003,8 +1032,55 @@ def close_position(db, position, premiums: dict[str, float] | None) -> dict:
 # ---------------------------------------------------------------------------
 # Replay readers and sessions
 # ---------------------------------------------------------------------------
-def replay_for_position(db, position) -> dict:
-    """Recompute frames from the stored legs; never raise on missing history."""
+def _closed_at_view(result: ReplayResult, end: datetime) -> dict:
+    """Summary for "close at the replay end" — additive to the open mark.
+
+    ``summary.total`` stays the open-position mark-to-market (entry costs
+    only). This view books the exit side too, using the same
+    ``option_round_trip_cost`` a real close uses, so a caller reading
+    "closed at 15:00" sees the charges it would actually pay.
+    """
+    frames = result.frames or []
+    if not frames:
+        return {}
+    last = frames[-1]
+    marks = list((last.get("marks") or {}).values())
+    exit_costs = 0.0
+    net_if_closed = 0.0
+    for leg, mark in zip(result.legs or [], marks):
+        qty = int(leg.get("qty") or 0)
+        if qty <= 0:
+            continue
+        entry_px = _finite(leg.get("entryPremium"))
+        exit_px = _finite(mark)
+        is_short = str(leg.get("action") or "").upper() == "SELL"
+        round_trip = option_round_trip_cost(
+            entry_px, exit_px, qty, is_short=is_short
+        )
+        entry_cost = option_entry_cost(entry_px, qty, is_short=is_short)
+        exit_costs += _finite(round_trip["costs"]) - _finite(entry_cost["costs"])
+        net_if_closed += _finite(round_trip["net_pnl"])
+    return {
+        "exitCosts": _r2(exit_costs),
+        "netIfClosed": _r2(net_if_closed),
+        "closedAt": end.isoformat(),
+        "markAt": last.get("t"),
+    }
+
+
+def replay_for_position(
+    db, position, end_ts: datetime | None = None
+) -> dict:
+    """Recompute frames from the stored legs.
+
+    Without ``end_ts`` missing history is reported via ``skipped`` (the
+    existing open-position behaviour). When supplied the grid and every mark
+    are clamped to ``t <= end_ts`` and the summary gains ``exitCosts`` /
+    ``netIfClosed`` / ``closedAt``; no mark at or before the bound is a 400,
+    never a future mark.
+    """
+    explicit_end = end_ts is not None
+    end = _as_ist(end_ts) if explicit_end else _now()
     legs = [
         ReplayLeg(
             action=leg.action, opt=leg.opt_type, strike=float(leg.strike),
@@ -1026,7 +1102,7 @@ def replay_for_position(db, position) -> dict:
         result = build_replay(
             legs=legs,
             entry_ts=_as_ist(position.entry_ts),
-            end_ts=_now(),
+            end_ts=end,
             provider=make_provider(db),
             lot_size=_lot_size(db, position.underlying),
             slippage_ticks=0.0,
@@ -1035,17 +1111,48 @@ def replay_for_position(db, position) -> dict:
             expiry=position.expiry,
         )
     except Exception as exc:
+        if explicit_end:
+            raise OrderError(
+                f"endTs: replay unavailable at or before {end.isoformat()} ({exc})"
+            ) from None
         logger.warning("replay %s unavailable: %s", position.id, exc)
         result = ReplayResult(
             underlying=position.underlying, expiry=position.expiry,
             entry_time=_as_ist(position.entry_ts), source=position.source,
             skipped=f"replay unavailable: {exc}",
         )
+    if explicit_end:
+        if result.skipped or not result.frames:
+            reason = result.skipped or "no frames"
+            raise OrderError(
+                f"endTs: no replay mark at or before {end.isoformat()} ({reason})"
+            )
+        payload = _shape_replay(result, position.id)
+        payload["endTs"] = end.isoformat()
+        payload["summary"].update(_closed_at_view(result, end))
+        return payload
     return _shape_replay(result, position.id)
 
 
+def _session_replayable(marks: dict[str, bool]) -> bool:
+    """The engine needs a fill bar plus a priced mark after that fill."""
+    timestamps = sorted(marks)
+    if len(timestamps) < 3:
+        return False
+    return bool(marks[timestamps[1]]) and any(
+        marks[ts] for ts in timestamps[2:]
+    )
+
+
 def replay_sessions(db) -> list[dict]:
-    """Underlying/date/expiry pickers from DB snapshots and recorded chains."""
+    """Underlying/date/expiry pickers from DB snapshots and recorded chains.
+
+    ``frames`` is the number of distinct timestamps in the session, not the
+    number of snapshot rows: one timestamp carries a full ladder, so row
+    counts overstate a session by an order of magnitude. Only sessions the
+    replay engine can actually fill and mark are advertised.
+    """
+    provider = FileChainProvider()
     underlyings = set()
     for (name,) in (
         db.query(OptionChainSnapshot.underlying)
@@ -1058,7 +1165,7 @@ def replay_sessions(db) -> list[dict]:
                 underlyings.add(safe_underlying(name))
             except ValueError:
                 continue
-    file_root = FileChainProvider().root / "options_chain10s"
+    file_root = provider.root / "options_chain10s"
     if file_root.is_dir():
         for child in file_root.iterdir():
             if child.is_dir():
@@ -1066,6 +1173,8 @@ def replay_sessions(db) -> list[dict]:
                     underlyings.add(safe_underlying(child.name))
                 except ValueError:
                     continue
+    if (provider.root / "nifty_chain10s").is_dir():
+        underlyings.add("NIFTY")
 
     sessions: list[dict] = []
     for underlying in sorted(underlyings)[:MAX_UNDERLYINGS]:
@@ -1077,18 +1186,34 @@ def replay_sessions(db) -> list[dict]:
             .all()
         )
         by_date: dict[str, set[str]] = {}
-        counts: dict[str, int] = {}
+        marks: dict[str, dict[str, bool]] = {}
         for row in rows:
             day = row.session_date or (_wall(row.ts).date().isoformat() if row.ts else "")
             if not day:
                 continue
             by_date.setdefault(day, set()).add(str(row.expiry or ""))
-            counts[day] = counts.get(day, 0) + 1
+            ts_key = row.ts.isoformat() if row.ts else ""
+            if ts_key:
+                priced = _finite(row.ltp) > 0
+                day_marks = marks.setdefault(day, {})
+                day_marks[ts_key] = day_marks.get(ts_key, False) or priced
 
         dates = available_sessions(
             underlying, session_factory=lambda: _BorrowedSession(db)
         )
         for day in dates:
+            if day in marks:
+                frames = len(marks[day])
+                replayable = _session_replayable(marks[day])
+            else:
+                try:
+                    frames, replayable = provider.session_stats(
+                        underlying, date.fromisoformat(day)
+                    )
+                except (TypeError, ValueError):
+                    frames, replayable = 0, False
+            if not replayable:
+                continue
             expiries = by_date.get(day) or {""}
             for expiry in sorted(expiries):
                 sessions.append({
@@ -1096,7 +1221,8 @@ def replay_sessions(db) -> list[dict]:
                     "expiry": expiry,
                     "date": day,
                     "source": "snapshot" if by_date.get(day) else "chain10s",
-                    "frames": counts.get(day, 0),
+                    "frames": frames,
+                    "replayable": True,
                 })
                 if len(sessions) >= MAX_SESSIONS:
                     return sessions
@@ -1165,6 +1291,9 @@ def chain_at(db, underlying: str, expiry: str, day: str, time: str) -> dict:
         raise OrderError(
             f"chain-at: no chain data for {underlying} {expiry} at {ts.isoformat()}"
         )
+    _require_same_session(
+        quote, ts, "date/time", f"{underlying} {expiry}"
+    )
     spot = _require_spot(quote.spot, f"{underlying} {expiry} at {ts.isoformat()}")
     oi_by_leg: dict[tuple[float, str], tuple[float, float]] = {}
     if quote is not None:
