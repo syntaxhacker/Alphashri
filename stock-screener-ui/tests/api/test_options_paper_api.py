@@ -381,6 +381,123 @@ def test_replay_frames_recomputed_for_position(auth_client, chain):
     assert replay["payoff"]["spots"]
 
 
+def test_replay_end_ts_clamps_frames_and_marks(auth_client, chain, db):
+    position = _place(auth_client, _replay_order())["position"]
+    db.add(OptionChainSnapshot(
+        ts=datetime.fromisoformat(f"{SESSION}T09:55:00"),
+        underlying=UNDERLYING, expiry=EXPIRY, strike=82.5, side="CE",
+        ltp=99.0, iv=20.0, oi=1500, volume=90, spot=200.0,
+        session_date=SESSION, quotes_live=False, iv_source="upstox",
+    ))
+    db.commit()
+
+    end = f"{SESSION}T09:49:00+05:30"
+    response = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": end}
+    )
+    assert response.status_code == 200, response.text
+    replay = response.json()
+    assert replay["endTs"] == end
+    assert replay["summary"]["closedAt"] == end
+    assert all(frame["t"] <= end for frame in replay["frames"])
+    assert replay["frames"][-1]["t"] <= end
+    # The 09:55 print is after the bound and must not leak into a mark.
+    assert replay["frames"][-1]["marks"]["82.5-CE"] == 2.5
+    assert replay["summary"]["total"] == replay["frames"][-1]["netPnl"]
+
+
+def test_replay_end_ts_before_first_mark_is_400(auth_client, chain):
+    position = _place(auth_client, _replay_order())["position"]
+    response = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}",
+        params={"endTs": f"{SESSION}T09:40:00+05:30"},
+    )
+    assert response.status_code == 400, response.text
+    assert "endts" in response.json()["detail"].lower()
+
+
+def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
+    position = _place(auth_client, _replay_order())["position"]
+    response = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}",
+        params={"endTs": f"{SESSION}T09:50:00+05:30"},
+    )
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert summary["exitCosts"] > 0
+    assert summary["netIfClosed"] == pytest.approx(
+        summary["total"] - summary["exitCosts"], abs=0.05
+    )
+    assert summary["netIfClosed"] < summary["total"]
+
+
+def test_marks_never_use_a_print_after_as_of(auth_client, chain, db):
+    position = _place(auth_client, _replay_order())["position"]
+    db.add(OptionChainSnapshot(
+        ts=datetime.fromisoformat("2026-11-22T10:05:00"),
+        underlying=UNDERLYING, expiry=EXPIRY, strike=82.5, side="CE",
+        ltp=99.0, iv=20.0, oi=1500, volume=90, spot=200.0,
+        session_date="2026-11-22", quotes_live=False, iv_source="upstox",
+    ))
+    db.commit()
+
+    rows = auth_client.get("/api/options-paper/positions?status=open").json()["positions"]
+    marked = next(leg for leg in rows[0]["legs"] if leg["strike"] == 82.5)
+    assert marked["markPremium"] == 2.5
+    assert rows[0]["markSpot"] == 83.0
+
+    closed = auth_client.post(
+        f"/api/options-paper/positions/{position['id']}/close", json={}
+    )
+    assert closed.status_code == 200, closed.text
+    leg = next(leg for leg in closed.json()["legs"] if leg["strike"] == 82.5)
+    assert leg["exitPremium"] == 2.5
+
+
+def test_replay_entry_on_missing_session_rejects_stale_chain(auth_client, chain, db):
+    response = auth_client.post(
+        "/api/options-paper/orders",
+        json=_order(
+            source="replay", entryTs="2026-11-18T09:47:00+05:30"
+        ),
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"].lower()
+    assert "stale prior-day chain" in detail
+    assert "session" in detail
+    assert db.query(OptionPaperPosition).count() == 0
+
+
+def test_replay_sessions_reports_distinct_frames(auth_client, chain):
+    sessions = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    row = next(
+        s for s in sessions
+        if s["underlying"] == UNDERLYING and s["date"] == SESSION
+        and s["expiry"] == EXPIRY
+    )
+    # Four timestamps carry a 2-strike x 2-side ladder (16 rows).
+    assert row["frames"] == 4
+    assert row["replayable"] is True
+
+
+def test_replay_sessions_omits_non_replayable_session(auth_client, db):
+    for offset in range(2):
+        ts = datetime.fromisoformat(f"{SESSION}T09:{47 + offset}:00")
+        for side, ltp in (("CE", 2.5), ("PE", 0.7)):
+            db.add(OptionChainSnapshot(
+                ts=ts, underlying=UNDERLYING, expiry=EXPIRY, strike=82.5,
+                side=side, ltp=ltp, iv=18.0, oi=1200, volume=80,
+                spot=83.0, session_date=SESSION, quotes_live=False,
+                iv_source="upstox",
+            ))
+    db.commit()
+
+    sessions = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    assert not any(
+        s["underlying"] == UNDERLYING and s["date"] == SESSION for s in sessions
+    )
+
+
 def test_chain_at_returns_tuple_legs(auth_client, chain):
     response = auth_client.get(
         "/api/options-paper/chain-at",
