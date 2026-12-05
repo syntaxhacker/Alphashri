@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
+  alpha,
   VIZ_BG,
   VIZ_GRID,
   VIZ_MUTED,
@@ -53,6 +54,11 @@ export const RSI_ADX_LOGO_SIZE_SMALL_NARROW = 10;
 export const RSI_ADX_LOGO_SIZE_MIN_NARROW = 8;
 const MIN_POINT_SIZE = 7;
 const MAX_POINT_SIZE = 26;
+/** Circles sit under the opaque logo overlay; a slight fade keeps both readable in the dense cluster. */
+export const RSI_ADX_CIRCLE_OPACITY = 0.85;
+export const RSI_ADX_SLIDER_HEIGHT = 18;
+/** Grid bottom leaves room for axis labels/name above the x-slider. */
+export const RSI_ADX_GRID_BOTTOM = 48;
 
 export const RSI_ADX_THRESHOLDS = [
   "RSI 50 · weak",
@@ -231,7 +237,52 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     animation: false,
     // containLabel reserves room for ticks; the offsets leave the axis names
     // (nameGap below) inside the canvas and keep the plot off the card edge.
-    grid: { left: 16, right: 36, top: 24, bottom: 24, containLabel: true },
+    // Bottom is deep enough that the x-slider below cannot cover axis labels.
+    grid: { left: 16, right: 36, top: 24, bottom: RSI_ADX_GRID_BOTTOM, containLabel: true },
+    // Built-in ECharts pan/zoom: wheel zooms, drag pans. animation:false above
+    // keeps zoom instant on poll/option updates — no tween, no extra library.
+    dataZoom: [
+      {
+        type: "inside",
+        xAxisIndex: 0,
+        zoomOnMouseWheel: true,
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+        preventDefaultMouseMove: true,
+      },
+      {
+        type: "inside",
+        yAxisIndex: 0,
+        zoomOnMouseWheel: true,
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+        preventDefaultMouseMove: true,
+      },
+      {
+        type: "slider",
+        xAxisIndex: 0,
+        height: RSI_ADX_SLIDER_HEIGHT,
+        bottom: 6,
+        showDetail: false,
+        brushSelect: false,
+        borderColor: VIZ_GRID,
+        fillerColor: alpha(VIZ_MUTED, 0.15),
+        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
+        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
+      },
+    ],
+    toolbox: {
+      right: 8,
+      top: 2,
+      itemSize: 14,
+      itemGap: 6,
+      feature: {
+        restore: {
+          title: "Reset view",
+          iconStyle: { borderColor: VIZ_MUTED },
+        },
+      },
+    },
     tooltip: {
       trigger: "item",
       backgroundColor: VIZ_PANEL,
@@ -278,6 +329,8 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       {
         type: "scatter",
         data,
+        itemStyle: { opacity: RSI_ADX_CIRCLE_OPACITY },
+        emphasis: { scale: 1.35, itemStyle: { opacity: 1 } },
         markLine: {
           silent: true,
           symbol: "none",
@@ -321,6 +374,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
         type: "scatter",
         data: logoData,
         z: 10,
+        emphasis: { scale: 1.25 },
       },
     ],
   };
@@ -333,6 +387,7 @@ function RsiAdxCanvas(props: {
   option: ReturnType<typeof buildRsiAdxOption>;
   onSymbolClick?: (symbol: string) => void;
   onWidthChange?: (width: number) => void;
+  onChartReady?: (chart: any) => void;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -353,6 +408,7 @@ function RsiAdxCanvas(props: {
       if (disposed || !lib || !chartEl) return;
       chart = lib.init(chartEl, undefined, { renderer: "canvas" });
       chart.setOption(props.option);
+      props.onChartReady?.(chart);
       if (props.onSymbolClick) chart.on("click", handleClick);
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver((entries) => {
@@ -380,6 +436,9 @@ function RsiAdxCanvas(props: {
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
     observer = null;
+    // Detach from the parent reset affordance before disposing, so a click
+    // can never dispatch restore on a dead instance.
+    props.onChartReady?.(null);
     chart?.dispose();
     chart = null;
   });
@@ -397,6 +456,11 @@ function RsiAdxCanvas(props: {
 
 export function RsiAdxScatterView(props: VisRenderProps) {
   const [narrow, setNarrow] = createSignal(false);
+  // Live chart instance handed up by RsiAdxCanvas; null before init / after dispose.
+  let chartInstance: any = null;
+  const resetView = () => {
+    chartInstance?.dispatchAction?.({ type: "restore" });
+  };
   const selection = createMemo(() => selectRsiAdxRows(props.rows ?? []));
   const option = createMemo(() => buildRsiAdxOption(selection().plotted, narrow()));
   const total = () => (props.rows ?? []).length;
@@ -410,6 +474,17 @@ export function RsiAdxScatterView(props: VisRenderProps) {
           RSI × ADX
         </Text>
         <Box className="flex-1 min-w-0" />
+        <button
+          type="button"
+          data-testid="rsi-adx-zoom-reset"
+          aria-label="Reset zoom"
+          title="Reset view"
+          onClick={resetView}
+          className="flex-shrink-0 whitespace-nowrap rounded-fin px-1 py-0.5 text-ui-micro cursor-pointer hover:bg-fin-surface-alt/60 focus-visible:outline-none focus-visible:ring-1"
+          style={{ color: VIZ_MUTED }}
+        >
+          Reset view
+        </button>
         <Text
           span
           size="xs"
@@ -451,6 +526,9 @@ export function RsiAdxScatterView(props: VisRenderProps) {
               option={option()}
               onSymbolClick={props.onSymbolClick}
               onWidthChange={(width) => setNarrow(width <= RSI_ADX_NARROW_WIDTH)}
+              onChartReady={(instance) => {
+                chartInstance = instance;
+              }}
             />
             {/* Squares are colour- and size-encoded, so identity needs a direct
                 label. A compact ranked list beside the plot avoids the label

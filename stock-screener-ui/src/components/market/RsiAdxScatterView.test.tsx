@@ -28,12 +28,16 @@ import {
 const captured = vi.hoisted(() => ({
   option: null as any,
   clickHandler: null as ((params: any) => void) | null,
+  actions: [] as any[],
 }));
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
     init: () => ({
       setOption: (option: any) => {
         captured.option = option;
+      },
+      dispatchAction: (action: any) => {
+        captured.actions.push(action);
       },
       on: (event: string, handler: (params: any) => void) => {
         if (event === "click") captured.clickHandler = handler;
@@ -120,6 +124,7 @@ const data = () => captured.option.series[0].data as any[];
 beforeEach(() => {
   captured.option = null;
   captured.clickHandler = null;
+  captured.actions = [];
 });
 afterEach(cleanup);
 
@@ -601,5 +606,45 @@ describe("RsiAdxScatterView — defect fixes F5 and F10", () => {
         expect(cell).toHaveClass("leading-4");
       }
     }
+  });
+});
+
+describe("RsiAdxScatterView — pan/zoom (ECharts dataZoom)", () => {
+  test("inside dataZoom covers both axes, slider covers only x slim, toolbox restore present, animation off", () => {
+    const built = buildRsiAdxOption(selectRsiAdxRows(fixture()).plotted);
+    expect(built.animation).toBe(false);
+    const zooms = built.dataZoom as any[];
+    const inside = zooms.filter((z) => z.type === "inside");
+    expect(inside.some((z) => z.xAxisIndex === 0 || (Array.isArray(z.xAxisIndex) && z.xAxisIndex.includes(0)))).toBe(true);
+    expect(inside.some((z) => z.yAxisIndex === 0 || (Array.isArray(z.yAxisIndex) && z.yAxisIndex.includes(0)))).toBe(true);
+    const sliders = zooms.filter((z) => z.type === "slider");
+    expect(sliders).toHaveLength(1);
+    expect(sliders[0].xAxisIndex === 0 || (Array.isArray(sliders[0].xAxisIndex) && sliders[0].xAxisIndex.includes(0))).toBe(true);
+    expect(sliders[0].yAxisIndex).toBeUndefined();
+    expect(sliders[0].height).toBeLessThanOrEqual(24);
+    expect(sliders[0].height).toBeGreaterThan(0);
+    expect(built.toolbox.feature.restore).toBeTruthy();
+    expect(built.toolbox.feature.restore.title).toBe("Reset view");
+    // Slider needs room below the grid so it cannot cover axis labels.
+    expect(built.grid.bottom).toBeGreaterThanOrEqual(40);
+  });
+
+  test("circles sit at reduced opacity and both series scale the hovered point on emphasis", () => {
+    const built = buildRsiAdxOption(selectRsiAdxRows(fixture()).plotted);
+    const [circles, logos] = built.series as any[];
+    const circleOpacity = circles.itemStyle?.opacity ?? circles.data[0]?.itemStyle?.opacity;
+    expect(circleOpacity).toBe(0.85);
+    expect(Number(circles.emphasis?.scale)).toBeGreaterThan(1);
+    expect(Number(logos.emphasis?.scale)).toBeGreaterThan(1);
+  });
+
+  test("Reset view button renders in the toolbar and dispatches restore on the chart", async () => {
+    await renderScatter(fixture());
+    const button = screen.getByTestId("rsi-adx-zoom-reset");
+    expect(button).toHaveTextContent("Reset view");
+    expect(button).toHaveAttribute("aria-label", "Reset zoom");
+    expect(screen.getByTestId("rsi-adx-toolbar")).toContainElement(button);
+    fireEvent.click(button);
+    expect(captured.actions).toEqual([{ type: "restore" }]);
   });
 });
