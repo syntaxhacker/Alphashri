@@ -59,7 +59,9 @@ export function buildLegGuides(legs: readonly WorkbenchLeg[]): PayoffGuide[] {
 
 function signedInr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
+  // Fin-app form: sign first, then ₹ (`-₹1,842.75`, `+₹6,945.25`, `₹0`).
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}₹${formatNumberIN(Math.abs(value))}`;
 }
 
 /**
@@ -90,12 +92,15 @@ function tone(value: number | null | undefined): string {
 }
 
 function KpiCell(props: { label: string; children: JSX.Element }) {
+  // Label over value, both left-aligned: the strip reads as one group under
+  // the chart instead of scattering each value to its cell's far edge. The
+  // strip's single top rule is the only divider treatment.
   return (
-    <Box className="flex min-w-0 flex-col gap-1 border-l border-fin-border-subtle px-2 py-2 first:border-l-0">
+    <Box className="flex min-w-0 flex-col gap-1 px-2 py-2 first:pl-0">
       <Text span className="uppercase tracking-[0.06em] text-fin-text-muted" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.label}
       </Text>
-      <Text span className="block w-full text-right font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }}>
+      <Text span className="block w-full font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }}>
         {props.children}
       </Text>
     </Box>
@@ -180,7 +185,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         </Tooltip>
       </Box>
 
-      <Box className="flex min-h-0 flex-1 flex-col" style={{ "min-height": "180px" }}>
+      <Box className="flex min-h-0 flex-1 flex-col max-[1279px]:min-h-[240px]">
         <PayoffChartCore
           legs={dockLegs()}
           spot={props.spot}
@@ -194,7 +199,10 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         />
       </Box>
 
-      <Box data-testid="replay-matrix-kpis" className="grid shrink-0 grid-cols-4 gap-2">
+      <Box
+        data-testid="replay-matrix-kpis"
+        className="grid shrink-0 grid-cols-2 gap-x-2 border-t border-fin-border-subtle pt-2 min-[640px]:grid-cols-4 min-[640px]:gap-x-0"
+      >
         <KpiCell label="BE">
           <span data-testid="replay-matrix-kpi-breakevens">{be()}</span>
         </KpiCell>
