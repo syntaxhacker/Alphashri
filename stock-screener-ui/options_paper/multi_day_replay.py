@@ -33,7 +33,7 @@ import config
 
 from . import structures
 from .costs import option_entry_cost
-from .replay_data import ChainProvider
+from .replay_data import _CANDLE_INTERVAL_MIN, ChainProvider
 
 IST = config.IST
 
@@ -41,6 +41,17 @@ IST = config.IST
 def _r2(value: float) -> float:
     out = round(float(value), 2)
     return 0.0 if out == 0 else out
+
+
+def _candle_payload(candle: dict) -> dict:
+    """JSON-safe ``{t, o, h, l, c}`` leg candle; the bucket start is the bar open."""
+    return {
+        "t": candle["t"].isoformat() if hasattr(candle.get("t"), "isoformat") else candle.get("t"),
+        "o": float(candle.get("o") or 0.0),
+        "h": float(candle.get("h") or 0.0),
+        "l": float(candle.get("l") or 0.0),
+        "c": float(candle.get("c") or 0.0),
+    }
 
 
 def _as_ist(ts: datetime) -> datetime:
@@ -102,6 +113,7 @@ class ReplayResult:
     total: float = 0.0
     coverage: dict = field(default_factory=dict)
     payoff: dict = field(default_factory=lambda: {"spots": [], "expiry": []})
+    leg_candles: dict = field(default_factory=dict)
     skipped: Optional[str] = None
     source: str = ""
 
@@ -120,6 +132,7 @@ class ReplayResult:
             "fillTime": self.fill_time.isoformat() if self.fill_time else None,
             "legs": self.legs,
             "frames": self.frames,
+            "legCandles": self.leg_candles,
             "path": self.path,
             "netDebit": _r2(self.net_debit),
             "maxProfit": _r2(self.max_profit),
@@ -283,6 +296,25 @@ def build_replay(
 
     net_debit = structures.net_entry_cost(entry_legs)
 
+    # True per-leg OHLC candles from the leg's own fill through the replay end;
+    # an unfillable/unpriced leg simply contributes no (fake) bars.
+    leg_candles: dict[str, list[dict]] = {}
+    candles_for = getattr(provider, "premium_candles", None)
+    for i, leg in enumerate(entry_legs):
+        fill_at = grid[fill_i[i]]
+        candles = []
+        if candles_for is not None:
+            try:
+                candles = candles_for(
+                    und, exp, float(leg.strike), str(leg.opt).upper(), fill_at, end,
+                    interval_min=_CANDLE_INTERVAL_MIN,
+                ) or []
+            except NotImplementedError:
+                candles = []
+        if not candles:
+            continue
+        leg_candles[_leg_key(leg)] = [_candle_payload(c) for c in candles]
+
     # Entry-side cost per leg, computed from that leg's own fill premium —
     # never from a later mark. Booked when the leg fills, not at frame zero.
     leg_costs = [
@@ -392,6 +424,7 @@ def build_replay(
                   "last": frames[-1]["t"] if frames else None,
                   "gaps": len(gap_list), "gapList": gap_list[:50]},
         payoff={"spots": spots, "expiry": payoff},
+        leg_candles=leg_candles,
         skipped=None, source=source,
     )
 
