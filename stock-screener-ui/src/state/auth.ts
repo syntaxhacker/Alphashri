@@ -1,6 +1,6 @@
 import { createSubscriber } from "./createSubscriber";
 
-import { apiErrorFromResponse, asApiError, isAbortError } from "@/api/apiError";
+import { ApiError, apiErrorFromResponse, asApiError, isAbortError } from "@/api/apiError";
 import { API_BASE } from "@/api/config";
 const TOKEN_KEY = "alphashri_token";
 const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
@@ -163,10 +163,26 @@ async function authenticateWithEndpoint(
       body: JSON.stringify(body),
     });
 
-    const data = await response.json();
-
+    // Check ok before parsing: a response body can be read only once, and the
+    // error branch must go through apiErrorFromResponse, which tolerates an
+    // unparseable body (a dead API behind the Vite proxy is a 502 with an
+    // empty body — its SyntaxError must never reach the login form).
     if (!response.ok) {
-      const error = data.detail || fallbackLabel;
+      const apiError = await apiErrorFromResponse(response, fallbackLabel);
+      // The bare fallback means the body carried no readable detail at all.
+      const error =
+        apiError.message === fallbackLabel
+          ? `${fallbackLabel} — the server could not be reached or returned an unexpected response. Please try again.`
+          : apiError.message;
+      updateState({ loading: false, error });
+      return { success: false, error };
+    }
+
+    let data: { access_token: string; refresh_token: string };
+    try {
+      data = await response.json();
+    } catch {
+      const error = `${fallbackLabel} — the server returned an unexpected response`;
       updateState({ loading: false, error });
       return { success: false, error };
     }
@@ -174,8 +190,17 @@ async function authenticateWithEndpoint(
     setTokens(data.access_token, data.refresh_token);
 
     const userResponse = await fetchWithAuth(`${API_BASE}/api/auth/me`);
+    let user: User | null = null;
     if (userResponse.ok) {
-      const user = await userResponse.json();
+      try {
+        user = await userResponse.json();
+      } catch {
+        // An unparseable /me body keeps the login: fall through to the
+        // stored-user branch below instead of flipping success to failure.
+        user = null;
+      }
+    }
+    if (user) {
       setStoredUser(user);
       updateState({
         isAuthenticated: true,
@@ -342,6 +367,20 @@ function refreshTokensOnce(): Promise<boolean> {
 
 export { fetchWithAuth };
 
+/**
+ * Parse an ok body once. An ok-but-empty/invalid body must surface as a human
+ * typed error, never the raw SyntaxError — `asApiError` would preserve that
+ * parser message verbatim, so the ApiError is built explicitly. A malformed
+ * success body is a server contract violation, hence kind "server".
+ */
+async function parseSuccessJson(response: Response): Promise<any> {
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError("Server returned an invalid response", response.status, null, "server");
+  }
+}
+
 /** Fetch JSON from an API endpoint with auth, throwing a typed ApiError on non-2xx. */
 export async function apiFetch(url: string, options?: RequestInit): Promise<any> {
   let response: Response;
@@ -354,7 +393,7 @@ export async function apiFetch(url: string, options?: RequestInit): Promise<any>
     throw asApiError(error, "Request failed");
   }
   if (!response.ok) throw await apiErrorFromResponse(response, "Request failed");
-  return response.json();
+  return parseSuccessJson(response);
 }
 
 /**
@@ -369,7 +408,7 @@ export async function fetchJsonWithAuth<T>(
 ): Promise<T> {
   const response = await fetchWithAuth(url, options);
   if (!response.ok) throw await apiErrorFromResponse(response, fallback);
-  return (await response.json()) as T;
+  return (await parseSuccessJson(response)) as T;
 }
 
 /** Build a shared typed error from a non-ok Response without another request. */

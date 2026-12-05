@@ -124,6 +124,51 @@ describe("apiFetch error path", () => {
     expect(err).toMatchObject({ status: 0, kind: "network", message: "socket gone" });
   });
 
+  it("throws a typed ApiError when an ok apiFetch body is not valid JSON", async () => {
+    const badBody = {
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+      text: async () => "",
+      headers: { get: () => null },
+    } as unknown as Response;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(badBody));
+
+    const err = await apiFetch("http://localhost/api/thing").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({
+      status: 200,
+      kind: "server",
+      message: "Server returned an invalid response",
+    });
+    expect((err as Error).message).not.toContain("Unexpected end of JSON input");
+  });
+
+  it("throws a typed ApiError when an ok fetchJsonWithAuth body is not valid JSON", async () => {
+    const badBody = {
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+      text: async () => "",
+      headers: { get: () => null },
+    } as unknown as Response;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(badBody));
+
+    const err = await fetchJsonWithAuth("http://localhost/api/thing").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({
+      status: 200,
+      kind: "server",
+      message: "Server returned an invalid response",
+    });
+  });
+
   it("passes an abort through unchanged instead of wrapping it", async () => {
     const abortError = new Error("The operation was aborted");
     abortError.name = "AbortError";
