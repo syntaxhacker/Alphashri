@@ -4,7 +4,7 @@ import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
 import { Range52ListItem } from "./Range52ListItem";
-import type { Range52Row } from "./range52Metrics";
+import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
 function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
   return {
@@ -76,7 +76,7 @@ function renderItem(row: Range52Row, side: "high" | "low" = "high", asOf: string
   container.style.width = "100%";
   container.style.minWidth = "320px";
   document.body.appendChild(container);
-  render(() => <Range52ListItem row={row} rowKey="0-TEST" side={side} extent={5} asOf={asOf} />, container);
+  render(() => <Range52ListItem row={row} display={range52RowDisplay(row, side, asOf)} rowKey="0-TEST" side={side} extent={5} />, container);
   return container;
 }
 

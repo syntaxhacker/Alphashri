@@ -27,8 +27,8 @@ import {
   type Range52DateWindow,
   type Range52Filter,
   type Range52Mode,
-  type Range52Row,
   type Range52Side,
+  type Range52SortEntry,
 } from "./range52Metrics";
 import { Range52QuadrantCanvas } from "./Range52QuadrantCanvas";
 import { Range52Histogram } from "./Range52Histogram";
@@ -103,7 +103,7 @@ export const Range52View = (props: VisRenderProps) => {
   // bin below is a predicate over sortEntries — it never re-sorts or
   // re-derives from raw rows. The histogram itself always reads `filtered()`
   // so pinning a bin does not collapse the other bins to zero.
-  const sortEntries = createMemo(() => range52SortEntries(filtered(), side()));
+  const sortEntries = createMemo(() => range52SortEntries(filtered(), side(), asOf()));
   const sortedEntries = createMemo(() =>
     sortRange52Entries(sortEntries(), touchWindow() === "older30" || touchWindow() === "undated"),
   );
@@ -176,11 +176,11 @@ export const Range52View = (props: VisRenderProps) => {
   const grouped = createMemo(() => {
     const sideName = side() === "high" ? "High" : "Low";
     const asOfCivil = asOfCivilDate(asOf());
-    const groups = new Map<string, Range52Row[]>();
+    const groups = new Map<string, Range52SortEntry[]>();
     for (const entry of visibleEntries()) {
       const key = entry.touchDate ?? "undated";
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(entry.row);
+      groups.get(key)!.push(entry);
     }
     const datedKeys = [...groups.keys()]
       .filter((key) => key !== "undated")
@@ -561,13 +561,13 @@ export const Range52View = (props: VisRenderProps) => {
                     </Text>
                   </ToolbarRow>
                   <For each={group.rows}>
-                    {(row, index) => (
+                    {(entry, index) => (
                       <Range52ListItem
-                        row={row}
-                        rowKey={`${index()}-${row.symbol}`}
+                        row={entry.row}
+                        display={entry.display}
+                        rowKey={`${index()}-${entry.symbol}`}
                         side={side()}
                         extent={extent()}
-                        asOf={asOf()}
                         onSymbolClick={props.onSymbolClick}
                       />
                     )}
