@@ -155,6 +155,23 @@ const escapeHtml = (value: string): string =>
     return escaped[ch] ?? ch;
   });
 
+/**
+ * Absolute logo hrefs, resolved once per (origin, logoid). The builder used
+ * to run `new URL(...)` for every logo point on every build — on the poll
+ * path that is hundreds of throwaway URL parses per tick for the same
+ * ~300 slugs. The cache is bounded by the universe's slug set.
+ */
+const logoHrefCache = new Map<string, string>();
+const resolveLogoHref = (logoid: string): string => {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const key = `${origin}|${logoid}`;
+  const cached = logoHrefCache.get(key);
+  if (cached !== undefined) return cached;
+  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
+  logoHrefCache.set(key, href);
+  return href;
+};
+
 export const RSI_ADX_NARROW_WIDTH = 480;
 /**
  * Narrow rail: 1px border + 4px top padding + 16px header + four 20px rows.
@@ -171,10 +188,6 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
   const eligible = (plotted ?? []).filter(hasIndicators);
   const maxCap = Math.max(0, ...eligible.map(capOf));
   const extent = Math.max(0.5, ...eligible.map((row) => Math.abs(finite(row.change))));
-  const logoHref = (logoid: string): string =>
-    typeof window !== "undefined"
-      ? new URL(logoUrl(logoid), window.location.origin).href
-      : logoUrl(logoid);
   // Series 1: every plotted row as a change-coloured circle. An image symbol
   // would discard that colour, so logos never replace a circle — they ride
   // in the overlay series below instead.
@@ -217,7 +230,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     return [
       {
         ...base,
-        symbol: "image://" + logoHref(row.logoid),
+        symbol: "image://" + resolveLogoHref(row.logoid),
         symbolSize: logoSizeForRank(index),
       },
     ];
@@ -329,6 +342,9 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     },
     series: [
       {
+        // Stable ids let poll updates merge-diff by series instead of
+        // rebuilding the whole chart (see RsiAdxCanvas setOption).
+        id: "rsi-adx-circles",
         type: "scatter",
         data,
         itemStyle: { opacity: RSI_ADX_CIRCLE_OPACITY },
@@ -373,6 +389,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
         // Logo overlay drawn above the circles (z): hovering a logo resolves
         // to this series' datum, so the shared item tooltip/click fires once
         // from whichever series is on top — no double trigger.
+        id: "rsi-adx-logos",
         type: "scatter",
         data: logoData,
         z: 10,
@@ -430,7 +447,10 @@ function RsiAdxCanvas(props: {
 
   createEffect(() => {
     const next = props.option;
-    chart?.setOption(next, { notMerge: true });
+    // Merge (not notMerge): stable series ids let ECharts diff the two
+    // series instead of tearing down and rebuilding both on every poll,
+    // and the user's dataZoom window survives poll ticks.
+    chart?.setOption(next);
   });
 
   onCleanup(() => {
@@ -464,7 +484,27 @@ export function RsiAdxScatterView(props: VisRenderProps) {
     chartInstance?.dispatchAction?.({ type: "restore" });
   };
   const selection = createMemo(() => selectRsiAdxRows(props.rows ?? []));
-  const option = createMemo(() => buildRsiAdxOption(selection().plotted, narrow()));
+  // Poll ticks arrive as fresh arrays/objects even when nothing changed.
+  // Rebuild the (600-point) option only when a plotted value actually
+  // differs; identical polls return the cached option reference, so the
+  // canvas effect below does not re-run setOption at all.
+  let optionCache: { signature: string; option: ReturnType<typeof buildRsiAdxOption> } | null =
+    null;
+  const option = createMemo(() => {
+    const plotted = selection().plotted;
+    const isNarrow = narrow();
+    const signature =
+      plotted
+        .map(
+          (row) =>
+            `${row.symbol}|${row.name ?? ""}|${row.logoid ?? ""}|${row.rsi}|${row.adx}|${row.change}|${row.marketCapCr}`,
+        )
+        .join("\n") + `|${isNarrow ? "narrow" : "wide"}`;
+    if (optionCache && optionCache.signature === signature) return optionCache.option;
+    const built = buildRsiAdxOption(plotted, isNarrow);
+    optionCache = { signature, option: built };
+    return built;
+  });
   const total = () => (props.rows ?? []).length;
   const countTitle = () =>
     `${selection().plotted.length} of ${total().toLocaleString()} eligible rows plotted (largest caps first)`;

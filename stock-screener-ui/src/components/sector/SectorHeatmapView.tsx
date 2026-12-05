@@ -25,6 +25,7 @@ import {
 } from "../../config/colors";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
+import { VIZ_TEXT } from "@/ui/palette";
 
 export type ViewMode = "sector" | "stock";
 
@@ -517,6 +518,14 @@ type StockLogoLabel = {
   position?: string;
   rich?: {
     logo?: { width?: number; height?: number; [key: string]: unknown };
+    badge?: {
+      width?: number;
+      height?: number;
+      fontSize?: number;
+      fontWeight?: number;
+      color?: string;
+      [key: string]: unknown;
+    };
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -539,17 +548,40 @@ function stockTileValue(datum: StockLogoDatum): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-function stockTileLogoUrl(datum: StockLogoDatum): string | null {
+/**
+ * Image badges exist only for rows with a valid stored logoid (or the
+ * builder's derived `logoUrl` for one). HeatmapStock carries no logoid
+ * (see api/heatmap.ts), so sector tiles fall through to text initials
+ * below instead of firing one symbol-endpoint request per tile — in this
+ * DB that endpoint has no mappings, so those ~500 requests all returned
+ * the same 312-byte initials placeholder the text now renders locally.
+ */
+function stockTileLogoImageUrl(datum: StockLogoDatum): string | null {
   if (typeof datum.logoUrl === "string" && datum.logoUrl.trim() !== "") return datum.logoUrl;
   if (hasLogo(datum.logoid)) return logoUrl(datum.logoid);
-  const name = typeof datum.name === "string" ? datum.name.trim() : "";
-  // HeatmapStock carries no logoid (see api/heatmap.ts), so the symbol
-  // endpoint — the same fallback the tooltip logo uses — is the badge source.
-  // It answers a placeholder initials SVG for unknown symbols, but rejects
-  // symbols outside [A-Za-z0-9.-] (M&M, NAM_INDIA, ...) with a 404; a badge
-  // that can never load is worse than no badge, so skip those tiles.
-  if (!name || !/^[A-Za-z0-9.-]+$/.test(name)) return null;
-  return symbolLogoUrl(name);
+  return null;
+}
+
+/** First two letters of the symbol (SymbolAvatar's initials rule); "" when none. */
+export function stockTileInitials(symbol: unknown): string {
+  const raw = typeof symbol === "string" ? symbol : "";
+  const letters = raw.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (letters) return letters.slice(0, 2);
+  return raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 2);
+}
+
+function stockTileBadgeFontSize(size: number): number {
+  return Math.max(1, Math.round(size * 0.55));
+}
+
+/**
+ * Initials ink sits directly on the tile fill, so it takes the same
+ * AA-checked ink as the tile text (sectorTileTextColor clears 4.5:1 at
+ * every stop of the ramp). VIZ_TEXT is only the no-fill fallback.
+ */
+function stockTileBadgeInk(datum: StockLogoDatum): string {
+  const fill = (datum.itemStyle as { color?: unknown } | undefined)?.color;
+  return typeof fill === "string" && fill.trim() !== "" ? sectorTileTextColor(fill) : VIZ_TEXT;
 }
 
 /**
@@ -570,10 +602,33 @@ export function buildStockLogoOverlaySeries(
   const data = mainData.map((datum) => {
     const { itemStyle: _itemStyle, label: _label, ...base } = datum;
     const size = logosReady ? stockTileLogoSize(stockTileValue(datum), maxValue) : null;
-    const url = size != null ? stockTileLogoUrl(datum) : null;
-    if (size == null || url == null) {
+    const imageUrl = size != null ? stockTileLogoImageUrl(datum) : null;
+    const initials = size != null && !imageUrl ? stockTileInitials(datum.name) : "";
+    if (size == null || (!imageUrl && !initials)) {
       return { ...base, logoBaseShow: false, label: { show: false } };
     }
+    if (imageUrl) {
+      return {
+        ...base,
+        logoBaseShow: true,
+        logoSize: size,
+        label: {
+          show: true,
+          position: "insideTop",
+          padding: 4,
+          formatter: "{logo|}",
+          rich: {
+            logo: {
+              backgroundColor: { image: imageUrl },
+              width: size,
+              height: size,
+            },
+          },
+        },
+      };
+    }
+    // No valid logoid: initials as rich text in the identical badge box —
+    // same tier geometry, zero network requests.
     return {
       ...base,
       logoBaseShow: true,
@@ -582,12 +637,16 @@ export function buildStockLogoOverlaySeries(
         show: true,
         position: "insideTop",
         padding: 4,
-        formatter: "{logo|}",
+        formatter: `{badge|${initials}}`,
         rich: {
-          logo: {
-            backgroundColor: { image: url },
+          badge: {
+            fontSize: stockTileBadgeFontSize(size),
+            fontWeight: 600,
+            color: stockTileBadgeInk(datum),
             width: size,
             height: size,
+            align: "center",
+            verticalAlign: "middle",
           },
         },
       },
@@ -656,11 +715,20 @@ export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean
       continue;
     }
     const logo = item.label?.rich?.logo;
+    const badge = item.label?.rich?.badge;
+    const badgeFontSize = stockTileBadgeFontSize(placement.size);
+    const logoStale =
+      logo != null && (logo.width !== placement.size || logo.height !== placement.size);
+    const badgeStale =
+      badge != null &&
+      (badge.width !== placement.size ||
+        badge.height !== placement.size ||
+        badge.fontSize !== badgeFontSize);
     if (
       item.label?.show !== true ||
       item.label?.position !== placement.position ||
-      logo?.width !== placement.size ||
-      logo?.height !== placement.size
+      logoStale ||
+      badgeStale
     ) {
       item.label = {
         ...item.label,
@@ -668,7 +736,19 @@ export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean
         position: placement.position,
         rich: {
           ...item.label?.rich,
-          logo: { ...logo, width: placement.size, height: placement.size },
+          ...(logo
+            ? { logo: { ...logo, width: placement.size, height: placement.size } }
+            : {}),
+          ...(badge
+            ? {
+                badge: {
+                  ...badge,
+                  width: placement.size,
+                  height: placement.size,
+                  fontSize: badgeFontSize,
+                },
+              }
+            : {}),
         },
       };
       changed = true;
