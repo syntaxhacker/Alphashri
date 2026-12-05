@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 
 import {
   fetchReplayFrames,
@@ -85,6 +85,18 @@ vi.mock("@/api/optionsPaper", () => ({
   placeOptionPaperOrder: vi.fn(),
   fetchReplaySessions: vi.fn().mockResolvedValue([]),
 }));
+// The leg panels use the one real chart engine; stub it so happy-dom never
+// tries to paint a canvas, and expose what it received for assertions.
+vi.mock("@/components/chart/TradingViewChart", () => ({
+  TradingViewChart: (props: Record<string, unknown>) => (
+    <div
+      data-testid="mock-leg-chart"
+      data-chart-type={String(props.chartType ?? "")}
+      data-candles={Array.isArray(props.candles) ? props.candles.length : 0}
+    />
+  ),
+}));
+
 vi.mock("@/components/options/PayoffHeatmap", async () => {
   const { createEffect } = await import("solid-js");
   return {
@@ -542,7 +554,7 @@ describe("ReplayPanel", () => {
 
     const path = await screen.findByTestId("replay-path-chart");
     expect(path.className).toContain("flex-1");
-    expect(path.className).toContain("min-h-[240px]");
+    expect(path.className).toContain("min-h-[200px]");
     expect(path.className).not.toContain("max-h-");
     expect(path.style.height).toBe("");
     expect(path.parentElement?.className).toContain("min-h-0");
@@ -678,7 +690,8 @@ describe("ReplayPanel", () => {
     const bannerText = "No IV quote in the recorded chain — payoff shows intrinsic P&L only.";
     expect(screen.getByTestId("replay-iv-banner")).toHaveTextContent(bannerText);
     expect(screen.getAllByText(bannerText)).toHaveLength(1);
-    expect(screen.getByTestId("replay-table-intrinsic-badge")).toHaveTextContent("INTRINSIC ONLY");
+    // One signal only: the banner, never a second standalone badge.
+    expect(screen.queryByTestId("replay-table-intrinsic-badge")).toBeNull();
 
     fireEvent.click(matrixTab);
     expect(matrixTab).toHaveAttribute("aria-selected", "true");
@@ -728,6 +741,59 @@ describe("ReplayPanel", () => {
     );
     expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("IV unavailable");
     expect(workbenchMocks.props.ivVolPoints).toBeNull();
+  });
+
+  test("renders one labelled candle panel per leg with an honest empty state", async () => {
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legCandles: {
+        "82.5-CE": [
+          { t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 },
+          { t: "2026-11-17T15:00:00+05:30", o: 4.9, h: 5.1, l: 4.8, c: 5 },
+        ],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const grid = await screen.findByTestId("replay-leg-candles-grid");
+    expect(grid.className).toContain("grid-cols-1");
+    expect(grid.className).toContain("lg:grid-cols-2");
+
+    const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
+    expect(panel).toHaveTextContent("82.5 CE · BUY");
+    expect(panel).toHaveTextContent("entry ₹4.80");
+    expect(panel).toHaveTextContent("15:00 ₹5.00");
+    const chart = within(panel).getByTestId("mock-leg-chart");
+    expect(chart).toHaveAttribute("data-chart-type", "candles");
+    expect(chart).toHaveAttribute("data-candles", "2");
+
+    const empty = screen.getByTestId("replay-leg-candle-85-CE");
+    expect(empty).toHaveTextContent("85 CE · SELL");
+    expect(empty).toHaveTextContent("No priced candles");
+    expect(within(empty).queryByTestId("mock-leg-chart")).toBeNull();
+  });
+
+  test("390px keeps leg panels single-column without a fixed chart height", async () => {
+    stubNarrowViewport();
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legCandles: {
+        "82.5-CE": [{ t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 }],
+        "85-CE": [{ t: "2026-11-17T09:15:00+05:30", o: 0.4, h: 0.5, l: 0.3, c: 0.45 }],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const grid = await screen.findByTestId("replay-leg-candles-grid");
+    expect(grid.className).toContain("grid-cols-1");
+    for (const key of ["82.5-CE", "85-CE"]) {
+      const panel = screen.getByTestId(`replay-leg-candle-${key}`);
+      expect(panel.className).not.toMatch(/\bh-\[/);
+      expect(within(panel).getByTestId("mock-leg-chart")).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("replay-scroll-hint")).toHaveTextContent("Scroll");
   });
 
   test("range slider updates rangePct on the workbench, matrix and heatmap", async () => {
@@ -1137,27 +1203,26 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
   });
 
-  test("390px stacks range controls and shows the complete range text with units", async () => {
+  test("390px stacks range controls and keeps one ±% readout", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-range-summary");
+    await screen.findByTestId("replay-range-controls");
 
     const range = screen.getByTestId("replay-range-controls");
     expect(range.className).toContain("flex-col");
     expect(range.className).toContain("gap-2");
     expect(screen.getByTestId("replay-range-controls-primary").className).toContain("flex-wrap");
 
-    const summary = screen.getByTestId("replay-range-summary");
-    expect(summary).toHaveTextContent("Plus minus 8 percent spot range");
-    expect(summary.className).toContain("whitespace-normal");
-    expect(summary.className).not.toContain("truncate");
+    // One readout per control: the duplicate mobile prose summary is gone.
+    expect(screen.queryByTestId("replay-range-summary")).toBeNull();
     expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
     expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("IV unavailable");
 
     moveSlider("replay-range-slider", "End");
-    expect(summary).toHaveTextContent("Plus minus 20 percent spot range");
     expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
   });
 
   test("390px introduces no full-width or hidden-masking layout classes", async () => {
@@ -1171,7 +1236,7 @@ describe("ReplayPanel", () => {
         expect(cls, `<${node.tagName} class="${cls}">`).not.toContain(banned);
       }
     }
-    for (const testId of ["replay-frame-timestamp", "replay-range-summary", "replay-cell-note"]) {
+    for (const testId of ["replay-frame-timestamp", "replay-cell-note"]) {
       const node = screen.queryByTestId(testId);
       if (node) expect(node.className).not.toContain("overflow-hidden");
     }
@@ -1248,7 +1313,7 @@ describe("ReplayPanel", () => {
     expect(scrubber.getAttribute("aria-valuetext") ?? "").toContain("Frame 2 of 2");
     const range = screen.getByTestId("replay-range-slider-max");
     expect(range).toHaveAttribute("aria-label", "Payoff matrix spot range maximum");
-    expect(range.getAttribute("aria-valuetext") ?? "").toContain("8 percent");
+    expect(range.getAttribute("aria-valuetext") ?? "").toContain("±8%");
 
     const play = screen.getByTestId("replay-play");
     expect(play).toHaveAttribute("aria-label", "Play replay");
@@ -1271,36 +1336,33 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:49");
   });
 
-  test("chart grid keeps a 240px floor while either chart tab is visible", async () => {
+  test("chart grid fills its tab with a 200px floor while either chart tab is visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-charts-grid");
     const grid = screen.getByTestId("replay-charts-grid");
-    expect(grid.style.minHeight).toBe("240px");
+    expect(grid.style.minHeight).toBe("");
 
     fireEvent.click(screen.getByTestId("replay-view-tab-path"));
     expect(grid.style.display).toBe("grid");
-    expect(grid.style.minHeight).toBe("240px");
     expect(grid.querySelector("[data-testid='replay-path-chart']")).not.toBeNull();
   });
 
-  test("390px bounds both chart boxes so the x-axis ticks stay inside the visible band", async () => {
+  test("390px lets both chart boxes flex with a 200px floor", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-charts-grid");
 
-    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("260px");
-    // A definite height (not flex-1 + a tall min-height) stops the canvas
-    // growing past the overflow-hidden playback panel and clipping its axis.
+    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("");
     const path = screen.getByTestId("replay-path-chart");
-    expect(path.className).toContain("h-[260px]");
-    expect(path.className).toContain("shrink-0");
-    expect(path.className).not.toContain("min-h-[320px]");
+    expect(path.className).toContain("flex-1");
+    expect(path.className).toContain("min-h-[200px]");
+    expect(path.className).not.toContain("h-[260px]");
     const payoff = screen.getByTestId("replay-payoff-panel").firstElementChild?.className ?? "";
-    expect(payoff).toContain("h-[360px]");
-    expect(payoff).toContain("shrink-0");
-    expect(payoff).not.toContain("min-h-[320px]");
+    expect(payoff).toContain("flex-1");
+    expect(payoff).toContain("min-h-0");
+    expect(payoff).not.toContain("h-[360px]");
   });
 
   test("chart options use readable labels, tinted areas and surfaced mark labels", () => {

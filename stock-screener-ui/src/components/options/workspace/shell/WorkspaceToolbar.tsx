@@ -34,7 +34,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
   return (
     <ToolbarRow
       data-testid={props["data-testid"] ?? "options-toolbar"}
-      className={`min-h-[30px] w-full flex-wrap px-2 lg:flex-nowrap ${props.className ?? ""}`}
+      className={`min-h-[30px] w-full flex-wrap px-2 xl:flex-nowrap ${props.className ?? ""}`}
       gap={8}
     >
       <Text
@@ -59,7 +59,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
       </Text>
       <Box
         data-testid="options-toolbar-meta"
-        className="flex min-w-0 flex-wrap items-center gap-1 lg:flex-nowrap"
+        className="flex min-w-0 flex-wrap items-center gap-1 xl:flex-nowrap"
       >
         <Box className="flex min-w-0 items-center gap-1">
           <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase">

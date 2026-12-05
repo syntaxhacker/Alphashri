@@ -20,6 +20,7 @@ import type {
   OptionType,
   ReplayCoverage,
   ReplayFrame,
+  ReplayLegCandle,
   ReplaySession,
 } from "../types/optionsPaper";
 import { API_BASE } from "./config";
@@ -191,6 +192,36 @@ function normalizeFrame(raw: unknown): ReplayFrame {
   };
 }
 
+/**
+ * Per-leg candles arrive keyed by contract (`25700-CE`) with short OHLC fields.
+ * Invalid points are dropped rather than zero-filled, and each series is sorted
+ * so the chart never sees a backwards time axis.
+ */
+function normalizeLegCandles(raw: unknown): Record<string, ReplayLegCandle[]> {
+  const row = asRecord(raw);
+  const out: Record<string, ReplayLegCandle[]> = {};
+  for (const key of Object.keys(row)) {
+    const candles = arr(row[key])
+      .map((entry) => {
+        const candle = asRecord(entry);
+        return {
+          t: str(pick(candle, "t", "time", "ts")),
+          o: num(pick(candle, "o", "open")),
+          h: num(pick(candle, "h", "high")),
+          l: num(pick(candle, "l", "low")),
+          c: num(pick(candle, "c", "close")),
+        };
+      })
+      .filter(
+        (candle) =>
+          candle.t !== "" && [candle.o, candle.h, candle.l, candle.c].every(Number.isFinite),
+      )
+      .sort((a, b) => a.t.localeCompare(b.t));
+    if (candles.length > 0) out[key] = candles;
+  }
+  return out;
+}
+
 export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
   const row = asRecord(raw);
   const payoff = asRecord(row.payoff);
@@ -203,6 +234,7 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
     expiry: str(row.expiry).slice(0, 10),
     source: source(pick(row, "source")),
     endTs: nullableStr(pick(row, "endTs", "end_ts")),
+    legCandles: normalizeLegCandles(pick(row, "legCandles", "leg_candles")),
     frames: arr(pick(row, "frames", "timeline")).map(normalizeFrame),
     legs: arr(row.legs).map((entry) => {
       const leg = asRecord(entry);

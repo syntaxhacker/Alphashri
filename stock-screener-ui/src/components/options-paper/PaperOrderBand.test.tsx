@@ -139,7 +139,8 @@ describe("PaperOrderBand", () => {
     expect(screen.getByTestId("paper-order-band").textContent).toContain("No real funds");
 
     const controls = screen.getByTestId("paper-order-controls");
-    expect(controls.style.gap).toBe("12px");
+    expect(controls.className).toContain("grid-cols-2");
+    expect(controls.className).toContain("sm:grid-cols-4");
     expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-1");
 
     const summary = screen.getByTestId("paper-order-summary");

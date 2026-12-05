@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Badge, Box, Button, Text, ToolbarRow, useMediaQuery, typeSize } from "@/ui";
 import {
   TanStackTable,
@@ -35,6 +35,9 @@ export function OptionPositionsPanel() {
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const positions = createMemo(() => state().positions);
   const isCompact = useMediaQuery("(max-width: 639px)");
+  // Conservative until measured: happy-dom and pre-layout frames keep the cue.
+  const [tableOverflows, setTableOverflows] = createSignal(true);
+  let tableWrapEl: HTMLDivElement | undefined;
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const selectedPosition = createMemo(
     () => positions().find((row) => row.id === state().selectedPositionId) ?? null,
@@ -52,6 +55,18 @@ export function OptionPositionsPanel() {
         setError(failure instanceof Error ? failure.message : String(failure));
       })
       .finally(() => setLoading(false));
+  });
+
+  onMount(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const scroller = tableWrapEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+      setTableOverflows(scroller ? scroller.scrollWidth > scroller.clientWidth + 2 : true);
+    };
+    const observer = new ResizeObserver(measure);
+    if (tableWrapEl) observer.observe(tableWrapEl);
+    measure();
+    onCleanup(() => observer.disconnect());
   });
 
   const positionColumns: TableColumnDef<OptionPaperPosition>[] = [
@@ -227,6 +242,7 @@ export function OptionPositionsPanel() {
       </Show>
 
       <Show when={positions().length > 0}>
+        <Show when={isCompact() && tableOverflows()}>
         <Box
           data-testid="option-positions-scroll-hint"
           className="flex shrink-0 items-center gap-2 self-start rounded-[4px] border border-fin-border-subtle bg-fin-surface-alt/60 px-2 py-1 sm:hidden"
@@ -236,9 +252,11 @@ export function OptionPositionsPanel() {
           </Text>
           <Text c="dimmed" className="text-ui-micro">Scroll horizontally for more columns</Text>
         </Box>
+        </Show>
         {/* The shared table writes dense cell metrics inline; override at the
             wrapper so this modal keeps 8/12px padding and a 12px number floor. */}
         <Box
+          ref={(el: HTMLDivElement) => { tableWrapEl = el; }}
           data-testid="option-positions-table-wrap"
           className="min-h-0 min-w-0 flex-1 [&_td]:px-3! [&_td]:py-2! [&_td]:text-xs! [&_th]:text-ui-micro!"
         >
