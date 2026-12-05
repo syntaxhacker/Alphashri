@@ -1405,3 +1405,76 @@ describe("height-aware label suppression", () => {
     }
   });
 });
+
+describe("degenerate treemap rows and formatters", () => {
+  test("shortTreemapSymbol survives a missing symbol instead of reading trim on undefined", () => {
+    expect(shortTreemapSymbol(null as unknown as string)).toBe("");
+    expect(shortTreemapSymbol(undefined as unknown as string)).toBe("");
+    expect(shortTreemapSymbol("  RELIANCE  ")).toBe("RELIAN");
+    expect(shortTreemapSymbol("BHARTIARTL")).toBe("BHARTI");
+  });
+
+  test("toTreemapRow survives a null row and a negative market cap", () => {
+    const out = toTreemapRow(null as unknown as MarketRow);
+    expect(out.symbol).toBe("");
+    expect(out.sector).toBe("—");
+    expect(out.market_cap).toBe(0);
+    expect(Number.isNaN(out.price)).toBe(true);
+    expect(out.rsi).toBeNull();
+    const peFmt = MARKET_METRICS.find((m) => m.value === "pe_ratio")!.fmt;
+    expect(peFmt(out.pe_ratio)).toBe("—");
+
+    expect(toTreemapRow({ ...base, marketCapCr: -5000 }).market_cap).toBe(0);
+    expect(
+      toTreemapRow({ ...base, currency: "USD", marketCapCr: null, marketCapUsdB: -3 }, "USD")
+        .market_cap,
+    ).toBe(0);
+    expect(toTreemapRow({ ...base, marketCapCr: 0 }).market_cap).toBe(0);
+  });
+
+  test("a missing-symbol tile tied on area does not crash the nested build or its narrow formatter", () => {
+    const rows = [
+      toTreemapRow({ ...base, symbol: undefined as unknown as string, change: 5 }),
+      toTreemapRow({ ...base, symbol: "AAA", change: 5 }),
+    ];
+    let built!: ReturnType<typeof buildSectorTreemapOption>;
+    expect(() => {
+      built = buildSectorTreemapOption(rows, "change_pct", MARKET_SIZE_METRICS, true, STYLE, {
+        width: 390,
+        height: 700,
+      });
+    }).not.toThrow();
+    expect(built.sectorCount).toBe(1);
+    expect(built.stockCount).toBe(2);
+    const children = built.option.series[0]!.data[0]!.children ?? [];
+    expect(children.map((child) => child.name)).toEqual(expect.arrayContaining(["", "AAA"]));
+    const blank = children.find((child) => child.name === "" || child.name === undefined);
+    const formatter = (blank?.label as { formatter?: () => string } | undefined)?.formatter;
+    expect(formatter?.()).toBe("");
+  });
+
+  test("labelPolicy survives a null rect by hiding the label", () => {
+    const policy = labelPolicy(
+      { symbol: "AAA", change: 1 },
+      null as unknown as Parameters<typeof labelPolicy>[1],
+    );
+    expect(policy.show).toBe(false);
+    expect(policy.symbol).toBe("AAA");
+    expect(policy.change).toBe("+1.0%");
+  });
+
+  test("colour domains survive null entries and an all-equal metric", () => {
+    const domain = marketColorDomain(
+      [null as unknown as HeatmapStock, toTreemapRow(base) as unknown as HeatmapStock],
+      "change_pct",
+    );
+    expect(domain).toEqual({ min: 1.25, max: 1.25, clampedLow: false, clampedHigh: false });
+    expect(marketTileColor("rsi", 58.2, 58.2, 58.2)).toBe(marketLerpRgb(50));
+    expect(robustColorBounds(null as unknown as number[], false)).toEqual({
+      low: Number.NEGATIVE_INFINITY,
+      high: Number.POSITIVE_INFINITY,
+    });
+    const options = marketMetricOptions();
+    expect(usableSizeMetrics([null as unknown as HeatmapStock], options)).toEqual(options);
+  });
+});

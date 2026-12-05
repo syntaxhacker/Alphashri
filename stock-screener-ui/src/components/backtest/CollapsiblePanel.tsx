@@ -32,6 +32,7 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
     >
       <button
         type="button"
+        data-testid={`panel-toggle-${props.id}`}
         onClick={props.onToggle}
         aria-expanded={props.open}
         aria-label={`${props.open ? "Collapse" : "Expand"} ${props.title}`}
@@ -79,7 +80,7 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
       </button>
       <Divider />
       <Show when={props.open}>
-        <div className="flex-1 min-h-0 min-w-0 overflow-auto flex flex-col">
+        <div data-testid={`panel-body-${props.id}`} className="flex-1 min-h-0 min-w-0 overflow-auto flex flex-col">
           {props.children}
         </div>
       </Show>

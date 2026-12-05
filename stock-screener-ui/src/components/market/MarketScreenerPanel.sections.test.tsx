@@ -57,7 +57,6 @@ vi.mock("./usePatternSummary", () => ({
   usePatternSummary: () => ({ summary: () => new Map(), loading: () => false }),
 }));
 
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/valueScan")>();
   return { ...actual, valueScan: vi.fn(async () => ({

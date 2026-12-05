@@ -23,10 +23,34 @@ import { formatSignedPct, pnlRampCss } from "./vis/visScale";
  * hue encodes the day change on the VIZ_SCALE_PNL diverging ramp. Reference
  * lines at RSI 50/70 and ADX 20/25 split the field into weak/trending/overbought
  * quadrants. The 300-largest names are plotted so a full universe stays legible.
+ * Every plotted valid logo draws as an overlay series above the circles
+ * (see the RSI_ADX_LOGO_* tiering below) so the change hue underneath is
+ * never lost.
  */
 
 export const MAX_RSI_ADX_POINTS = 300;
 export const RSI_ADX_FIXED_SIZE = 10;
+/**
+ * Logo overlay rule: EVERY plotted row with a valid logoid gets a logo
+ * point at every width — no rank cap (the plotted set itself is already
+ * capped at MAX_RSI_ADX_POINTS by selectRsiAdxRows). Density is managed
+ * only by rank-tiered symbol sizes: ranks 1–40 draw 18px, 41–150 draw
+ * 14px, 151+ draw 11px (below that a brand mark stops reading).
+ */
+export const RSI_ADX_LOGO_LARGE_LIMIT = 40;
+export const RSI_ADX_LOGO_MID_LIMIT = 150;
+export const RSI_ADX_LOGO_SIZE_LARGE = 18;
+export const RSI_ADX_LOGO_SIZE_SMALL = 14;
+export const RSI_ADX_LOGO_SIZE_MIN = 11;
+/**
+ * Narrow plots (<480px) keep every logo too, but at reduced tier sizes
+ * (14/10/8px): the 390px All-NSE cluster at desktop sizes is fully paved,
+ * while these tiers keep individual squares separated. Counts never change
+ * with width — only the drawn size does.
+ */
+export const RSI_ADX_LOGO_SIZE_LARGE_NARROW = 14;
+export const RSI_ADX_LOGO_SIZE_SMALL_NARROW = 10;
+export const RSI_ADX_LOGO_SIZE_MIN_NARROW = 8;
 const MIN_POINT_SIZE = 7;
 const MAX_POINT_SIZE = 26;
 
@@ -53,6 +77,8 @@ const capOf = (row: MarketRow): number => {
 };
 
 const hasIndicators = (row: MarketRow): boolean =>
+  typeof row?.symbol === "string" &&
+  row.symbol.trim() !== "" &&
   typeof row?.rsi === "number" &&
   Number.isFinite(row.rsi) &&
   typeof row?.adx === "number" &&
@@ -88,7 +114,10 @@ export function rsiAdxSize(cap: number | null | undefined, maxCap: number): numb
 export function selectRsiAdxRows(rows: MarketRow[], limit = MAX_RSI_ADX_POINTS) {
   const eligible = (rows ?? []).filter(hasIndicators);
   const plotted = [...eligible]
-    .sort((a, b) => capOf(b) - capOf(a) || a.symbol.localeCompare(b.symbol))
+    .sort(
+      (a, b) =>
+        capOf(b) - capOf(a) || String(a.symbol ?? "").localeCompare(String(b.symbol ?? "")),
+    )
     .slice(0, limit);
   return { eligible, plotted };
 }
@@ -102,14 +131,14 @@ interface RsiAdxPoint {
   value: [number, number];
   rsi: number;
   adx: number;
-  change: number;
+  change: number | null;
   cap: number | null;
   symbolSize: number;
   itemStyle: { color: string };
 }
 
 const escapeHtml = (value: string): string =>
-  value.replace(/[&<>"']/g, (ch) => {
+  String(value ?? "").replace(/[&<>"']/g, (ch) => {
     const escaped: Record<string, string> = {
       "&": "&amp;",
       "<": "&lt;",
@@ -133,31 +162,59 @@ export const RSI_ADX_NARROW_RAIL_PX = 101;
  * can hide a square, so the view renders them in a row outside the plot instead.
  */
 export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
-  const maxCap = Math.max(0, ...plotted.map(capOf));
-  const extent = Math.max(0.5, ...plotted.map((row) => Math.abs(finite(row.change))));
-  const data: RsiAdxPoint[] = plotted.map((row, index) => {
-    const change = finite(row.change);
+  const eligible = (plotted ?? []).filter(hasIndicators);
+  const maxCap = Math.max(0, ...eligible.map(capOf));
+  const extent = Math.max(0.5, ...eligible.map((row) => Math.abs(finite(row.change))));
+  const logoHref = (logoid: string): string =>
+    typeof window !== "undefined"
+      ? new URL(logoUrl(logoid), window.location.origin).href
+      : logoUrl(logoid);
+  // Series 1: every plotted row as a change-coloured circle. An image symbol
+  // would discard that colour, so logos never replace a circle — they ride
+  // in the overlay series below instead.
+  const data: RsiAdxPoint[] = eligible.map((row) => {
+    const change =
+      typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null;
     const cap = capOf(row) > 0 ? row.marketCapCr : null;
-    const isImagePoint = index < 40 && hasLogo(row.logoid);
-    const logoHref = isImagePoint
-      ? (typeof window !== "undefined"
-          ? new URL(logoUrl(row.logoid as string), window.location.origin).href
-          : logoUrl(row.logoid as string))
-      : "";
     return {
       name: row.symbol,
       sym: row.symbol,
-      symbol: isImagePoint ? "image://" + logoHref : "circle",
+      symbol: "circle",
       logoid: row.logoid ?? null,
-      company: row.name || displaySymbol(row.symbol),
+      company:
+        typeof row.name === "string" && row.name ? row.name : displaySymbol(row.symbol),
       value: [clamp(row.rsi!, 0, 100), clamp(row.adx!, 0, 100)],
       rsi: clamp(row.rsi!, 0, 100),
       adx: clamp(row.adx!, 0, 100),
       change,
       cap,
-      symbolSize: isImagePoint ? 18 : rsiAdxSize(cap, maxCap),
-      itemStyle: { color: rsiAdxColor(change, extent) },
+      symbolSize: rsiAdxSize(cap, maxCap),
+      itemStyle: { color: rsiAdxColor(change ?? 0, extent) },
     };
+  });
+  // Series 2 (overlay): a logo image for every plotted row with a valid
+  // logoid, same datum shape as series 1 — at every width, narrow included.
+  // Density is handled only by the rank size tiers, never by dropping rows.
+  const logoSizeForRank = (index: number): number => {
+    if (narrow) {
+      if (index < RSI_ADX_LOGO_LARGE_LIMIT) return RSI_ADX_LOGO_SIZE_LARGE_NARROW;
+      if (index < RSI_ADX_LOGO_MID_LIMIT) return RSI_ADX_LOGO_SIZE_SMALL_NARROW;
+      return RSI_ADX_LOGO_SIZE_MIN_NARROW;
+    }
+    if (index < RSI_ADX_LOGO_LARGE_LIMIT) return RSI_ADX_LOGO_SIZE_LARGE;
+    if (index < RSI_ADX_LOGO_MID_LIMIT) return RSI_ADX_LOGO_SIZE_SMALL;
+    return RSI_ADX_LOGO_SIZE_MIN;
+  };
+  const logoData: RsiAdxPoint[] = eligible.flatMap((row, index) => {
+    if (!hasLogo(row.logoid)) return [];
+    const base = data[index]!;
+    return [
+      {
+        ...base,
+        symbol: "image://" + logoHref(row.logoid),
+        symbolSize: logoSizeForRank(index),
+      },
+    ];
   });
   const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
   const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
@@ -188,8 +245,8 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
           : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
-          `<br/>RSI ${point.rsi.toFixed(1)} · ADX ${point.adx.toFixed(1)}` +
-          `<br/>Change ${formatSignedPct(point.change)} · cap ${point.cap === null ? "n/a" : `${point.cap.toLocaleString()} Cr`}`
+          `<br/>RSI ${Number.isFinite(point.rsi) ? point.rsi.toFixed(1) : "n/a"} · ADX ${Number.isFinite(point.adx) ? point.adx.toFixed(1) : "n/a"}` +
+          `<br/>Change ${formatSignedPct(point.change)} · cap ${point.cap === null || !Number.isFinite(point.cap) ? "n/a" : `${point.cap.toLocaleString()} Cr`}`
         );
       },
     },
@@ -256,6 +313,14 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
             },
           ],
         },
+      },
+      {
+        // Logo overlay drawn above the circles (z): hovering a logo resolves
+        // to this series' datum, so the shared item tooltip/click fires once
+        // from whichever series is on top — no double trigger.
+        type: "scatter",
+        data: logoData,
+        z: 10,
       },
     ],
   };
@@ -391,7 +456,7 @@ export function RsiAdxScatterView(props: VisRenderProps) {
                 label. A compact ranked list beside the plot avoids the label
                 collisions an in-canvas label pass would cause at 300 points. */}
             <Box
-              className="rsi-adx-ranks flex-none max-h-[101px] overflow-y-auto border-t px-2 pt-1 pb-0 min-[900px]:w-36 min-[900px]:max-h-none min-[900px]:pb-1 min-[900px]:border-t-0 min-[900px]:border-l"
+              className="rsi-adx-ranks flex-none max-h-[101px] overflow-y-auto border-t px-2 pt-1 pb-0 min-[900px]:w-48 min-[900px]:max-h-none min-[900px]:pb-1 min-[900px]:border-t-0 min-[900px]:border-l"
               style={{ "border-color": VIZ_GRID }}
               data-testid="rsi-adx-ranks"
             >
@@ -402,20 +467,22 @@ export function RsiAdxScatterView(props: VisRenderProps) {
                 {(point, index) => (
                   <button
                     type="button"
-                    className="flex w-full items-center gap-1 rounded-fin px-1 py-0.5 leading-4 text-left cursor-pointer hover:bg-fin-surface-alt/60 focus-visible:outline-none focus-visible:ring-1"
-                    title={`${displaySymbol(point.symbol)} · ${point.name} · RSI ${(point.rsi ?? 0).toFixed(1)} · ADX ${(point.adx ?? 0).toFixed(1)}`}
+                    className="flex w-full flex-row min-[900px]:flex-col items-baseline gap-1 min-[900px]:gap-0 rounded-fin px-1 py-0.5 leading-4 text-left cursor-pointer hover:bg-fin-surface-alt/60 focus-visible:outline-none focus-visible:ring-1"
+                    title={`${displaySymbol(point.symbol)} · ${typeof point.name === "string" && point.name ? point.name : displaySymbol(point.symbol)} · RSI ${(point.rsi ?? 0).toFixed(1)} · ADX ${(point.adx ?? 0).toFixed(1)}`}
                     onClick={() => props.onSymbolClick?.(point.symbol)}
                     data-testid={`rsi-adx-rank-${index()}`}
                   >
-                    <Text span size="xs" fw={600} c={VIZ_TEXT} className="font-mono tabular-nums leading-4">
-                      {index() + 1}
-                    </Text>
-                    <Text span size="xs" fw={600} c={VIZ_TEXT} className="font-mono tabular-nums leading-4">
-                      {displaySymbol(point.symbol)}
-                    </Text>
-                    <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums leading-4">
-                      RSI {(point.rsi ?? 0).toFixed(0)} · ADX {(point.adx ?? 0).toFixed(0)}
-                    </Text>
+                    <span className="flex min-w-0 items-baseline gap-1 leading-4 min-[900px]:w-full">
+                      <Text span size="xs" fw={600} c={VIZ_MUTED} className="w-6 shrink-0 text-right font-mono tabular-nums leading-4">
+                        {index() + 1}
+                      </Text>
+                      <Text span size="xs" fw={600} c={VIZ_TEXT} className="min-w-0 flex-1 truncate font-mono tabular-nums leading-4">
+                        {displaySymbol(point.symbol)}
+                      </Text>
+                    </span>
+                    <span className="leading-4 whitespace-nowrap pl-1 min-[900px]:pl-7">
+                      <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap font-mono tabular-nums leading-4">RSI {(point.rsi ?? 0).toFixed(0)} · ADX {(point.adx ?? 0).toFixed(0)}</Text>
+                    </span>
                   </button>
                 )}
               </For>

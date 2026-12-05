@@ -1,4 +1,4 @@
-import { Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { Match, Show, Suspense, Switch, createEffect, createMemo, lazy, onCleanup, onMount } from "solid-js";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
 import { Box, Stack, Paper, Tabs, Text, Select, Skeleton } from "@/ui";
 import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld } from "./icons";
@@ -86,23 +86,11 @@ interface ScreenerPageProps {
   onReplayOptions?: (symbol: string) => void;
   error?: string | null;
   warning?: string | null;
-  /** Market universe for the Dashboard view. Uncontrolled default is "nifty500". */
-  universe?: string;
-  onUniverseChange?: (universe: string) => void;
 }
-
-/** Market universes offered by the Dashboard view's universe selector. */
-export const DASHBOARD_UNIVERSES = [
-  { value: "nifty50", label: "Nifty 50" },
-  { value: "nifty500", label: "Nifty 500" },
-  { value: "NSE_EQ", label: "All NSE" },
-] as const;
-
-export const DEFAULT_DASHBOARD_UNIVERSE = "nifty500";
 
 /** Shared fallback for every lazy tab: same skeleton, one per boundary. */
 function PanelFallback() {
-  return <Box className="p-2"><Skeleton h={120} /><Skeleton h={200} className="mt-sm" /></Box>;
+  return <Box className="p-2" data-testid="screener-panel-fallback"><Skeleton h={120} /><Skeleton h={200} className="mt-sm" /></Box>;
 }
 
 function firstParam(value: string | string[] | undefined): string | null {
@@ -200,6 +188,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
         key === "view" ? normalizeMarketView(value)
         : key === "vis" ? normalizeVis(value)
         : value;
+      // Table is the default view and is never written to the URL (the panel
+      // writes `null` for it), so a canonical `table` — including a retired
+      // `?view=movers` — drops out instead of surviving as `view=table`.
+      if (key === "view" && canonical === "table") continue;
       query.append(key, canonical);
     }
     return query.toString();
@@ -229,11 +221,13 @@ export function ScreenerPage(props: ScreenerPageProps) {
     navigateToTab(legacyTabPath(legacy), searchForTab(legacy), undefined, { replace: true });
   });
 
-  // The Dashboard tab folded into Market as its `movers` view. It is reachable
-  // both as `?tab=dashboard` and as the path segment `/screener/dashboard`.
+  // The retired Dashboard tab (and the retired Market movers view) lands on
+  // the default Market table view; neither legacy spelling survives in the URL.
   createEffect(() => {
-    if (activeTab() !== "dashboard") return;
-    navigateToTab(legacyTabPath("market"), searchForTab("market"), { view: "movers" }, { replace: true });
+    if (activeTab() !== "dashboard" && firstParam(searchParams.view) !== "movers") return;
+    const query = new URLSearchParams(searchForTab("market"));
+    query.delete("view");
+    navigateToTab(legacyTabPath("market"), query.toString(), undefined, { replace: true });
   });
 
   // Deep Value folded into Market as its `value` view. Its id is retired from
@@ -263,19 +257,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
     props.screenerOptions.map((o) => ({ value: o.id, label: o.label })),
   );
 
-  // Symbols captured from a Dashboard "Open scan": the Market table narrows
-  // to exactly these names. Cleared when the user leaves the Market tab.
-  const [marketSymbols, setMarketSymbols] = createSignal<string[]>([]);
-
   const setActiveTab = (tab: string) => {
     if (tab === activeTab()) return;
-    if (tab !== "market") setMarketSymbols([]);
     navigateToTab(tabPath(tab), searchForTab(tab));
-  };
-
-  const handleOpenScan = (panelId: string, symbols: string[]) => {
-    setMarketSymbols(symbols);
-    navigateToTab(tabPath("market"), searchForTab("market"), { view: "table" }, { replace: true });
   };
 
   const handleCompare = () => {
@@ -320,9 +304,6 @@ export function ScreenerPage(props: ScreenerPageProps) {
               const vis = normalizeVis(v);
               setSearchParams({ vis: vis === DEFAULT_VIS_MODE ? null : vis }, { replace: true });
             }}
-            onOpenScan={handleOpenScan}
-            symbolAllowlist={marketSymbols()}
-            onClearSymbolAllowlist={() => setMarketSymbols([])}
           />
         </ErrorBoundary>
       </Suspense>
@@ -365,6 +346,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               </Text>
             </Show>
             <Tabs
+              data-testid="screener-tabs"
               value={activeTab()}
               onChange={(v) => {
                 if (v && v !== "screener") state.setSelectedSymbols([]);
@@ -405,7 +387,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               </Tabs.List>
             </Tabs>
           </Box>
-          <Box className="flex-shrink-0 flex items-center flex-nowrap ml-auto">
+          <Box className="flex-shrink-0 flex items-center flex-nowrap ml-auto" data-testid="screener-header-actions">
             <Show when={!isMarketTab() && !isFnoTab()}>
               <ScreenerHeader
                 status={props.status}
@@ -439,7 +421,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
               >
                 {/* Below 900px the results own the whole row; the rail stays
                     mounted (and keeps its testids) but is visually removed. */}
-                <Box className="flex max-[899px]:hidden">
+                <Box className="flex max-[899px]:hidden" data-testid="screener-group-performance-host">
                   <Suspense fallback={<Box className="p-1"><Skeleton h={24} /></Box>}>
                     <GroupPerformancePanel />
                   </Suspense>

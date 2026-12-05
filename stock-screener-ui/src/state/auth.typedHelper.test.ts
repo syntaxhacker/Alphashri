@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fetchWithAuth, fetchJsonWithAuth, toApiError } from "./auth";
-import { ApiError } from "../api/apiError";
+import { apiFetch, fetchWithAuth, fetchJsonWithAuth, setTokens, toApiError } from "./auth";
+import { ApiError, CREDENTIAL_MISSING_MESSAGE } from "../api/apiError";
 
 function response(ok: boolean, status: number, body: unknown): Response {
   return {
     ok,
     status,
     json: async () => body,
+    text: async () => JSON.stringify(body),
     headers: { get: () => null },
   } as unknown as Response;
 }
@@ -60,5 +61,79 @@ describe("auth typed helper (additive)", () => {
 
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 500, kind: "server", message: "boom" });
+  });
+});
+
+describe("apiFetch error path", () => {
+  it("throws a typed ApiError with plain-words message on a structured 503, never raw body text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        response(false, 503, {
+          detail: {
+            code: "upstox_credential_missing",
+            detail: "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+          },
+        }),
+      ),
+    );
+
+    const err = await apiFetch("http://localhost/api/options/underlying/NIFTY").catch(
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({
+      status: 503,
+      code: "upstox_credential_missing",
+      kind: "credential_missing",
+      message: CREDENTIAL_MISSING_MESSAGE,
+    });
+    expect((err as Error).message).not.toContain("upstox_credential_missing");
+    expect((err as Error).message).not.toContain("{");
+  });
+
+  it("still refreshes once and retries on 401, and the success payload is unchanged", async () => {
+    setTokens("valid-at", "refresh-1");
+    let dataCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("/api/auth/refresh")) {
+        return response(true, 200, { access_token: "new-at", refresh_token: "new-rt" });
+      }
+      dataCalls += 1;
+      return dataCalls === 1
+        ? response(false, 401, { detail: "Session expired" })
+        : response(true, 200, { hello: "world", n: 42 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("http://localhost/api/thing")).resolves.toEqual({
+      hello: "world",
+      n: 42,
+    });
+    expect(dataCalls).toBe(2);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/api/auth/refresh"))).toHaveLength(1);
+  });
+
+  it("throws a typed network ApiError when fetch itself rejects", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("socket gone")));
+
+    const err = await apiFetch("http://localhost/api/thing").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 0, kind: "network", message: "socket gone" });
+  });
+
+  it("passes an abort through unchanged instead of wrapping it", async () => {
+    const abortError = new Error("The operation was aborted");
+    abortError.name = "AbortError";
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortError));
+
+    const err = await apiFetch("http://localhost/api/thing", {
+      signal: new AbortController().signal,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBe(abortError);
+    expect(err).not.toBeInstanceOf(ApiError);
   });
 });

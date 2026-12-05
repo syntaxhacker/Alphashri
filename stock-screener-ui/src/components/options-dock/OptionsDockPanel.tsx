@@ -836,7 +836,9 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
           description={
             optionsDockState.error!.kind === "auth"
               ? "The options chain needs a live Upstox session."
-              : "Retry the chain, or reconnect your broker in Settings."
+              : optionsDockState.error!.kind === "credential_missing"
+                ? "This is a server setting, not a broker login — fix it there, then retry."
+                : "Retry the chain, or reconnect your broker in Settings."
           }
           action={
             <Button

@@ -60,7 +60,6 @@ vi.mock("./usePatternSummary", () => ({
   usePatternSummary: () => ({ summary: () => new Map(), loading: () => false }),
 }));
 
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", () => ({
   valueScan: vi.fn(async () => ({
     market: "india",
@@ -124,7 +123,7 @@ const rows: SectionScanRow[] = Array.from({ length: 4 }, (_, i) => ({
 }));
 
 const SCROLL_OWNER = /(?:^|\s)overflow-x-(?:auto|scroll)(?:\s|$)/;
-const TAB_LABELS = ["Table", "Vis", "Movers", "Deep Value", "Sections"];
+const TAB_LABELS = ["Table", "Vis", "Deep Value", "Sections"];
 
 afterEach(() => cleanup());
 

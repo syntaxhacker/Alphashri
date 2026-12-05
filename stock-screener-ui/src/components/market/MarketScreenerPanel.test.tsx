@@ -7,7 +7,6 @@ import { UIProvider } from "@/ui";
 import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } from "./MarketScreenerPanel";
 import { valueScan } from "../../api/valueScan";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
-import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import * as marketFilters from "./marketFilters";
 import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from "./useMarketConfig";
@@ -20,7 +19,6 @@ import {
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
-import type { ScreenerDashboardResponse } from "../../types/screenerDashboard";
 import { SymbolDockContext, type SymbolDockApi } from "../common/symbolDockContext";
 
 // useNavigate needs a Router; the converted suites mock it at the module edge.
@@ -38,10 +36,6 @@ const marketMocks = vi.hoisted(() => ({
 vi.mock("./useMarketSnapshotSolid", () => ({
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
-}));
-
-vi.mock("../../api/screenerDashboard", () => ({
-  fetchScreenerDashboard: vi.fn(),
 }));
 
 // The embedded Value view runs its own scan; keep it offline in this suite.
@@ -63,7 +57,6 @@ vi.mock("../../api/userConfigs", () => ({
   },
 }));
 
-const mockFetchDashboard = vi.mocked(fetchScreenerDashboard);
 const mockValueScan = vi.mocked(valueScan);
 const mockGetUserConfig = vi.mocked(getUserConfig);
 const mockPutUserConfig = vi.mocked(putUserConfig);
@@ -274,13 +267,6 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
-  mockFetchDashboard.mockResolvedValue({
-    sections: [],
-    universe: "nifty500",
-    as_of: new Date().toISOString(),
-    total: 0,
-  } as ScreenerDashboardResponse);
-
   mockValueScan.mockImplementation(async (filters) => ({
     market: filters?.market ?? "india",
     currency: filters?.market === "usa" ? "USD" : "INR",
@@ -754,37 +740,14 @@ describe("MarketScreenerPanel — keyboard follows the table sort", () => {
   });
 });
 
-describe("MarketScreenerPanel — Movers view", () => {
-  test("switching to Movers renders the dashboard and hides market search + filter rail", async () => {
-    r(() => <MarketScreenerPanel />);
+describe("MarketScreenerPanel — views & presets", () => {
+  test("a legacy initialView=movers falls back to the table with no Movers tab", async () => {
+    r(() => <MarketScreenerPanel initialView={"movers" as never} />);
     expect(screen.queryByTestId("screener-dashboard")).not.toBeInTheDocument();
     expect(screen.getByTestId("market-search")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-rail")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Movers" }));
-    await screen.findByTestId("screener-dashboard");
-
-    expect(screen.queryByTestId("market-search")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("market-filter-rail")).not.toBeInTheDocument();
-  });
-
-  test("onViewChange callback receives movers", async () => {
-    const onViewChange = vi.fn();
-    r(() => <MarketScreenerPanel onViewChange={onViewChange} />);
-    expect(onViewChange).not.toHaveBeenCalled();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Movers" }));
-    expect(onViewChange).toHaveBeenCalledWith("movers");
-    // Settle the lazy dashboard before cleanup disposes its Suspense.
-    await screen.findByTestId("screener-dashboard");
-  });
-
-  test("initialView=movers starts in Movers", async () => {
-    r(() => <MarketScreenerPanel initialView="movers" />);
-    expect(await screen.findByTestId("screener-dashboard")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-search")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("market-filter-rail")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-view-toggle")).toBeInTheDocument();
+    expect(screen.getByTestId("market-table-region")).not.toHaveClass("hidden");
+    expect(screen.queryByRole("button", { name: "Movers" })).not.toBeInTheDocument();
   });
 
   test("applying a mover preset switches to the table, applies its bounds and owns the order", async () => {
@@ -1009,23 +972,6 @@ describe("MarketScreenerPanel — Movers view", () => {
     expect(screen.getByTestId("market-sector-fullscreen-modal")).toBeInTheDocument();
   });
 
-  test("switching to Movers clears the search; Table comes back empty", async () => {
-    r(() => <MarketScreenerPanel />);
-    const search = screen.getByTestId("market-search") as HTMLInputElement;
-    fireEvent.input(search, { target: { value: "reliance" } });
-    expect(search.value).toBe("reliance");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Movers" }));
-    await screen.findByTestId("screener-dashboard");
-    expect(screen.queryByTestId("market-search")).not.toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Table" }));
-    expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("");
-    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Movers" }));
-    expect(await screen.findByTestId("screener-dashboard")).toBeInTheDocument();
-  });
 });
 
 describe("MarketScreenerPanel — active-filter row layout stability", () => {
@@ -1088,39 +1034,7 @@ describe("MarketScreenerPanel — active-filter row layout stability", () => {
   });
 });
 
-describe("MarketScreenerPanel — symbol allowlist", () => {
-  test("renders only allow-listed rows with a removable chip", () => {
-    const onClear = vi.fn();
-    r(() => <MarketScreenerPanel symbolAllowlist={["RELIANCE"]} onClearSymbolAllowlist={onClear} />);
-    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
-    const chip = screen.getByTestId("market-symbol-allowlist");
-    expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("Movers · 1 symbols ×");
-    fireEvent.click(chip);
-    expect(onClear).toHaveBeenCalled();
-  });
-
-  test("counts all allow-listed symbols in the chip", () => {
-    r(() => <MarketScreenerPanel symbolAllowlist={["RELIANCE", "MPHASIS"]} />);
-    expect(screen.getByTestId("market-symbol-allowlist")).toHaveTextContent(
-      "Movers · 2 symbols ×",
-    );
-  });
-
-  test("omits the chip when the list is empty or absent", () => {
-    r(() => <MarketScreenerPanel />);
-    expect(screen.queryByTestId("market-symbol-allowlist")).not.toBeInTheDocument();
-    r(() => <MarketScreenerPanel symbolAllowlist={[]} />);
-    expect(screen.queryByTestId("market-symbol-allowlist")).not.toBeInTheDocument();
-  });
-
-  test("changing the universe clears the symbol allowlist", async () => {
-    const onClear = vi.fn();
-    r(() => <MarketScreenerPanel symbolAllowlist={["RELIANCE"]} onClearSymbolAllowlist={onClear} />);
-    chooseUniverse("Nifty 500");
-    expect(onClear).toHaveBeenCalled();
-  });
+describe("MarketScreenerPanel — table mount & sector chips", () => {
 
   test("keeps the table mounted across a Map round-trip", async () => {
     r(() => <MarketScreenerPanel />);
@@ -2996,13 +2910,9 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.getByTestId("market-breadth-declines")).toHaveTextContent("1");
   });
 
-  test("hidden in Movers and Deep Value like the chips row", async () => {
+  test("hidden in Deep Value like the chips row", async () => {
     r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Movers" }));
-    await screen.findByTestId("screener-dashboard");
-    expect(screen.queryByTestId("market-breadth")).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Deep Value" }));
     await screen.findByTestId("market-value-region");

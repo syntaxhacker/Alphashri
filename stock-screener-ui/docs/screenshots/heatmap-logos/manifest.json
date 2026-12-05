@@ -1,0 +1,145 @@
+{
+  "feature": "heatmap-logos",
+  "route": "/screener?view=vis",
+  "routes": [
+    "/screener?view=vis",
+    "/sector#overview"
+  ],
+  "head": "020f95b99015846ccffa2a7b0b69dc29c1d8197f",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "heatmap-logos-market-cap-1600.png": "193a19e7a199c2b10318451e14a5157f55f0f237bdd7550c3e21a83b0d0ad798",
+    "heatmap-logos-market-cap-390.png": "b80b403932e9691ecdb75aa285fe10d0a9719e8c2f0ec838151601eeb64b76f3",
+    "heatmap-logos-market-default-1600.png": "0fee7f85207daf885311c1a8e259e418049bd4007441240af52d467fb85b81ef",
+    "heatmap-logos-market-default-390.png": "3a0bb920b34308c850c76c213b4320ebe58267f45fa7c3d047111264f8df0041",
+    "heatmap-logos-market-hover-1600.png": "079fba2b5b8c7d090082bc8d5b5325e2abb45e7bb68d9b162608d9b859b1b4b8",
+    "heatmap-logos-market-hover-390.png": "bb33ef1b406b0064cc25278e946899f088333c58a7d50ca491e4a4e945bd34d4",
+    "heatmap-logos-market-relvolume-1600.png": "dfadb4296a24f1493b0ebee12fac0240a0a2e3d630a2d80870510c00f6612472",
+    "heatmap-logos-market-relvolume-390.png": "c9360708827c7a002ecdc5ae07e5f26e4b4392ec0c7bdf249ae7e5e78b9c7098",
+    "heatmap-logos-sector-sectors-1600.png": "3f1ac5c76ce0b918d1ac72df949e69620fde069661574fdb8033be56aef7026d",
+    "heatmap-logos-sector-sectors-390.png": "cc5feabcfd666f733b9b26ea97068e49385480c2c69cb2c2c9233319144d974a",
+    "heatmap-logos-sector-stocks-all-1600.png": "0e769d78f6aea28eca662afdb3f8162fee1e188d0040ba0be4e74a8f90f4a46d",
+    "heatmap-logos-sector-stocks-all-390.png": "1bc1304c8ab48a476d6dce733082842a5dc8f1ad7c0e5c23c6e3c1386936aa30",
+    "heatmap-logos-sector-stocks-filtered-1600.png": "01607b6acd618f203ebd3fe932bf416e2ba507fa0b2cacf99cfd4e7aa9e50702",
+    "heatmap-logos-sector-stocks-filtered-390.png": "71e7f217a2b5550c7f0cfa80aac930109e10f8712ce58e00cdfc73621f541a6b",
+    "heatmap-logos-sector-stocks-hover-1600.png": "c8a4d4a51081b662516296f47a0ee46535f6faad4343fd3004e4743c36e75c5b",
+    "heatmap-logos-sector-stocks-hover-390.png": "c772bd3573b54bdea083261f6b3b34365ae8aa774e039feeea50f9e6fac611aa",
+    "heatmap-logos-sector-stocks-narrow-default-1600.png": "74eab3c6644baaf36f7aa6d43d33d35d9825737a26c9764c4a9e890f968d8384",
+    "heatmap-logos-sector-stocks-narrow-default-390.png": "3a217962c66ba5fb7a4584f28c6a2cf0bf41438fb3236e346c2cabdc54ba80bd",
+    "heatmap-logos-sector-stocks-picker-390.png": "febb93d15c8c36dd31b8d23c47328b5f32e9fe081f1a482a46347e392080442d",
+    "heatmap-logos-sector-stocks-loading-1600.png": "3a59dd28cd0318300aab2ae4bdb625ebe7b6b97b4bdbdfd30eb50fed7027e43e",
+    "heatmap-logos-sector-stocks-loading-390.png": "278beb27c2f88a5111437bb1c6e039727f7046a0c23b80db3f7f79d925b479b3",
+    "heatmap-logos-sector-stocks-error-1600.png": "48914cc3538ed9af25bc9e1590a12826963891af47ead4a4edb309d82edbaa44",
+    "heatmap-logos-sector-stocks-error-390.png": "f40e2cae1e4346100bcda58852fcc3b680bb2e0bf38d50981ea538de9d9a9f00",
+    "heatmap-logos-sector-stocks-empty-1600.png": "5c28c0ff2d9fd042e0ba43ea9a819adc5fedd1927f2651585181e6d87ba987e7",
+    "heatmap-logos-sector-stocks-empty-390.png": "8e33dad34911166224f1008d8e6d7d07abdd53265b952f920e8508b1d88d9349"
+  },
+  "states": [
+    {
+      "id": "market-default",
+      "files": {
+        "1600": "heatmap-logos-market-default-1600.png",
+        "390": "heatmap-logos-market-default-390.png"
+      },
+      "covers": "Market Vis Heatmap on the Nifty 50 universe sized by the default Day Change metric, with logo badges on the large tiles."
+    },
+    {
+      "id": "market-cap",
+      "files": {
+        "1600": "heatmap-logos-market-cap-1600.png",
+        "390": "heatmap-logos-market-cap-390.png"
+      },
+      "covers": "Market Vis Heatmap on the Nifty 50 universe with the size metric switched to Market Cap."
+    },
+    {
+      "id": "market-relvolume",
+      "files": {
+        "1600": "heatmap-logos-market-relvolume-1600.png",
+        "390": "heatmap-logos-market-relvolume-390.png"
+      },
+      "covers": "Market Vis Heatmap on the Nifty 50 universe with the size metric switched to Rel Volume."
+    },
+    {
+      "id": "market-hover",
+      "files": {
+        "1600": "heatmap-logos-market-hover-1600.png",
+        "390": "heatmap-logos-market-hover-390.png"
+      },
+      "covers": "Hovering the large HCLTECH tile in the Day Change Market heatmap, showing its logo tooltip with company, change, P/E, market cap, price and sector values."
+    },
+    {
+      "id": "sector-sectors",
+      "files": {
+        "1600": "heatmap-logos-sector-sectors-1600.png",
+        "390": "heatmap-logos-sector-sectors-390.png"
+      },
+      "covers": "Sector Overview in Visual mode showing the Sectors heatmap tiles and legend."
+    },
+    {
+      "id": "sector-stocks-all",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-all-1600.png",
+        "390": "heatmap-logos-sector-stocks-all-390.png"
+      },
+      "covers": "Sector Visual Stocks mode entered with All sectors selected, showing the all-sectors mosaic on desktop and the Finance narrow default on the 390 capture because explicit All sectors opens the picker there."
+    },
+    {
+      "id": "sector-stocks-filtered",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-filtered-1600.png",
+        "390": "heatmap-logos-sector-stocks-filtered-390.png"
+      },
+      "covers": "Sector Visual Stocks mode with the Finance sector filter selected, showing badge-and-text tiles on desktop."
+    },
+    {
+      "id": "sector-stocks-hover",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-hover-1600.png",
+        "390": "heatmap-logos-sector-stocks-hover-390.png"
+      },
+      "covers": "Hovering a stock tile in the Finance-filtered Sector Stocks heatmap, showing its logo tooltip with change, P/E, market cap, price and sector values."
+    },
+    {
+      "id": "sector-stocks-narrow-default",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-narrow-default-1600.png",
+        "390": "heatmap-logos-sector-stocks-narrow-default-390.png"
+      },
+      "covers": "Sector Stocks entered from All sectors on a narrow screen landing on the Finance default sector, shown at 390 and as the same ordinary Finance-filtered view at 1600."
+    },
+    {
+      "id": "sector-stocks-picker",
+      "files": {
+        "390": "heatmap-logos-sector-stocks-picker-390.png"
+      },
+      "covers": "The narrow-only explicit All sectors choice in Sector Stocks mode opening the Pick a sector prompt instead of the all-sectors mosaic at 390."
+    },
+    {
+      "id": "sector-stocks-loading",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-loading-1600.png",
+        "390": "heatmap-logos-sector-stocks-loading-390.png"
+      },
+      "covers": "Sector Overview Visual Stocks mode at /sector#overview with the /api/heatmap/pe fetch delayed by route interception, showing the loading overlay while the fetch is pending."
+    },
+    {
+      "id": "sector-stocks-error",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-error-1600.png",
+        "390": "heatmap-logos-sector-stocks-error-390.png"
+      },
+      "covers": "Sector Overview Visual Stocks mode at /sector#overview with the /api/heatmap/pe fetch aborted by route interception, showing the unavailable-stock-heatmap error overlay."
+    },
+    {
+      "id": "sector-stocks-empty",
+      "files": {
+        "1600": "heatmap-logos-sector-stocks-empty-1600.png",
+        "390": "heatmap-logos-sector-stocks-empty-390.png"
+      },
+      "covers": "Sector Overview Visual Stocks mode at /sector#overview with /api/heatmap/pe fulfilled as an empty stocks payload by route interception, showing the no-stocks-match empty overlay."
+    }
+  ]
+}

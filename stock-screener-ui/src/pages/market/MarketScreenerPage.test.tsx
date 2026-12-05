@@ -19,8 +19,6 @@ import { isLiveUniverse, useMarketSnapshotSolid } from "../../components/market/
 import type { MarketRow } from "../../types/marketScreener";
 import type { UseMarketSnapshotResult } from "../../components/market/useMarketSnapshotSolid";
 import { defaultMarketConfig, serializeMarketConfig } from "../../components/market/useMarketConfig";
-import type { ScreenerDashboardResponse } from "../../types/screenerDashboard";
-import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 
 const marketMocks = vi.hoisted(() => ({
@@ -41,8 +39,6 @@ vi.mock("../../api/patternLookup", () => ({
   lookupPatterns: mockLookupPatterns,
 }));
 
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
-const mockFetchDashboard = vi.mocked(fetchScreenerDashboard);
 
 vi.mock("../../api/userConfigs", () => ({
   getUserConfig: vi.fn(),
@@ -207,12 +203,6 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
-  mockFetchDashboard.mockResolvedValue({
-    sections: [],
-    universe: "nifty500",
-    as_of: new Date().toISOString(),
-    total: 0,
-  } as ScreenerDashboardResponse);
   mockGetUserConfig.mockResolvedValue({
     scope: "market.filters",
     version: 1,

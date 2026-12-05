@@ -135,6 +135,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -9644,7 +9645,14 @@ paths:
 
         ``{"symbol", "fyToken", "oi", "oich"}`` or 404 when the contract is not
 
-        on the Fyers chain. Never changes the ``/chain`` response shape.'
+        on the Fyers chain. Never changes the ``/chain`` response shape.
+
+
+        Malformed inputs are structured 400s (validated here, before any Fyers
+
+        call); a well-formed request with no matching contract is a structured
+
+        404. ``resolve_fyers_option_symbol`` logs upstream failures itself.'
       operationId: get_fyers_symbol_api_options_fyers_symbol_get
       parameters:
       - description: Underlying symbol, e.g. NIFTY

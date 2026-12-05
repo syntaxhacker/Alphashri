@@ -60,12 +60,12 @@ export function maState(close: number | null | undefined, ma: number | null | un
 
 export function toAlignmentRow(row: MarketRow): TrendAlignmentRow {
   const states = MA_PERIODS.map((period) =>
-    maState(row.close, row[`sma${period}` as "sma20" | "sma50" | "sma200"]),
+    maState(row?.close, row?.[`sma${period}` as "sma20" | "sma50" | "sma200"]),
   );
   const count = states.filter((state) => state === "above").length;
   return {
-    symbol: row.symbol,
-    change: finite(row.change),
+    symbol: typeof row?.symbol === "string" ? row.symbol : "",
+    change: finite(row?.change),
     states,
     count,
     label: `${count}/${MA_PERIODS.length}`,
@@ -76,23 +76,26 @@ export function toAlignmentRow(row: MarketRow): TrendAlignmentRow {
 /** Count desc, then 1D change desc; symbol breaks ties so the order is stable. */
 export function sortTrendRows(rows: TrendAlignmentRow[]): TrendAlignmentRow[] {
   const changeOf = (value: number | null) => (value === null ? Number.NEGATIVE_INFINITY : value);
-  return [...rows].sort(
+  return [...(rows ?? [])].sort(
     (a, b) =>
-      b.count - a.count || changeOf(b.change) - changeOf(a.change) || a.symbol.localeCompare(b.symbol),
+      b.count - a.count ||
+      changeOf(b.change) - changeOf(a.change) ||
+      String(a.symbol ?? "").localeCompare(String(b.symbol ?? "")),
   );
 }
 
 export function filterTrendRows(rows: TrendAlignmentRow[], filter: TrendFilter): TrendAlignmentRow[] {
+  const safe = rows ?? [];
   switch (filter) {
     case "3/3":
-      return rows.filter((row) => row.count === MA_PERIODS.length);
+      return safe.filter((row) => row.count === MA_PERIODS.length);
     case "2+":
-      return rows.filter((row) => row.count >= 2);
+      return safe.filter((row) => row.count >= 2);
     // "below 200" is the bearish leg: close at or under the 200-day average.
     case "below200":
-      return rows.filter((row) => row.states[MA_PERIODS.length - 1] === "below");
+      return safe.filter((row) => row.states[MA_PERIODS.length - 1] === "below");
     default:
-      return rows;
+      return safe;
   }
 }
 
@@ -118,7 +121,11 @@ export function TrendAlignmentView(props: VisRenderProps) {
   const [limit, setLimit] = createSignal(TREND_ROW_LIMIT);
 
   const aligned = createMemo(() =>
-    sortTrendRows((props.rows ?? EMPTY).map(toAlignmentRow).filter((row) => row.hasData)),
+    sortTrendRows(
+      (props.rows ?? EMPTY)
+        .map(toAlignmentRow)
+        .filter((row) => row.hasData && row.symbol.trim() !== ""),
+    ),
   );
   const filtered = createMemo(() => filterTrendRows(aligned(), filter()));
   const shown = createMemo(() => filtered().slice(0, limit()));

@@ -320,7 +320,8 @@ def test_other_universes_route_to_tickers(client, mock_tv, universe):
 def test_invalid_universe_400(client, mock_tv):
     resp = client.get("/api/market/snapshot?universe=forex")
     assert resp.status_code == 400
-    assert "unknown universe" in resp.json()["detail"]
+    assert resp.json()["detail"]["code"] == "invalid_universe"
+    assert "unknown universe" in resp.json()["detail"]["detail"]
 
 
 def _frontend_descriptor_ids() -> set[str]:
@@ -894,7 +895,8 @@ def test_symbols_filter_more_than_20_is_400(client, mock_tv):
     symbols = ",".join(f"S{i}" for i in range(21))
     resp = client.get(f"/api/market/snapshot?symbols={symbols}")
     assert resp.status_code == 400
-    assert "at most 20" in resp.json()["detail"]
+    assert resp.json()["detail"]["code"] == "too_many_symbols"
+    assert "at most 20" in resp.json()["detail"]["detail"]
     assert mock_tv.call_count == 0
 
 
@@ -982,6 +984,7 @@ def test_upstream_failure_502_without_cache(client, mock_tv, caplog):
         resp = client.get("/api/market/snapshot?limit=123")
     assert resp.status_code == 502
     assert resp.json()["detail"] == _MARKET_SOURCE_UNAVAILABLE_DETAIL
+    assert resp.json()["detail"]["code"] == "market_source_unavailable"
     # Fixed client detail; upstream text only in the server-side log.
     assert "TV scanner blew up secret" not in resp.text
     assert "market snapshot upstream failure" in caplog.text

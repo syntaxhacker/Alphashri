@@ -112,10 +112,10 @@ export function StrategyPerformance() {
     data() && data()!.total_trades > 0 ? ((totalWins() / data()!.total_trades) * 100).toFixed(1) : "0.0";
 
   return (
-    <Show when={data()} fallback={<Box className="p-2"><Text size="xs" c="dimmed">Loading…</Text></Box>}>
+    <Show when={data()} fallback={<Box data-testid="strategy-performance-loading" className="p-2"><Text size="xs" c="dimmed">Loading…</Text></Box>}>
       {(d) => (
-        <Paper radius="sm" p={0} className="flex h-full min-h-0 flex-col overflow-hidden">
-          <ToolbarRow gap={8} wrap={false} className="shrink-0 px-2" style={{ height: "28px", "border-bottom": "1px solid var(--color-fin-border)" }}>
+        <Paper data-testid="strategy-performance" radius="sm" p={0} className="flex h-full min-h-0 flex-col overflow-hidden">
+          <ToolbarRow data-testid="strategy-performance-header" gap={8} wrap={false} className="shrink-0 px-2" style={{ height: "28px", "border-bottom": "1px solid var(--color-fin-border)" }}>
             <Box w={4} h={16} style={{ "border-radius": "2px", "background-color": palette.INFO }} />
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "text-transform": "uppercase" }}>
               Strategy Performance
@@ -130,11 +130,12 @@ export function StrategyPerformance() {
               dense
               bare
               fillContainer
+              dataTestId="strategy-performance-table"
               emptyMessage="No strategy trades in this window"
             />
           </Box>
 
-          <Box className="flex shrink-0 items-center justify-between gap-4 px-2" style={{ height: "34px", "border-top": "1px solid var(--color-fin-border)" }}>
+          <Box data-testid="strategy-performance-footer" className="flex shrink-0 items-center justify-between gap-4 px-2" style={{ height: "34px", "border-top": "1px solid var(--color-fin-border)" }}>
             <Box className="flex items-center gap-4">
               <Box className="flex items-baseline gap-2">
                 <Text size="xs" c="dimmed">Total Trades</Text>

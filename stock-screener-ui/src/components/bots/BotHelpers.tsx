@@ -146,11 +146,11 @@ export function StrategyStatusCard(props: {
   return (
     <Card
       padding="xs"
-      data-testid="strategy-card"
+      data-testid={`strategy-card-${props.strategy.strategy_id}`}
       className="min-w-0"
     >
       <ToolbarRow gap={8} wrap={false} className="px-2" style={{ height: "24px", "border-bottom": "1px solid var(--color-fin-border)" }}>
-        <Text size="xs" fw={700} truncate data-testid="strategy-card-name">{props.strategy.strategy_name}</Text>
+        <Text size="xs" fw={700} truncate data-testid={`strategy-card-name-${props.strategy.strategy_id}`}>{props.strategy.strategy_name}</Text>
         <Badge className="ml-auto" color={props.strategy.status === "running" ? "success" : "secondary"} variant="filled" size="xs">
           {props.strategy.status}
         </Badge>

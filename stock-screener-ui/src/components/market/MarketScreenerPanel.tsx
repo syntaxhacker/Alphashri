@@ -94,10 +94,6 @@ import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 
-// Movers owns the whole dashboard module; keep it out of the Market chunk.
-const DashboardView = lazy(() =>
-  import("../screener/DashboardView").then((m) => ({ default: m.DashboardView })),
-);
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
   import("../value/ValuePanel").then((m) => ({ default: m.ValuePanel })),
@@ -132,43 +128,6 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
   const effectiveSizeBy = value.sizeBy ?? value.colorBy;
   const baselineSizeBy = baseline.sizeBy ?? baseline.colorBy;
   return effectiveSizeBy !== baselineSizeBy || key(value) !== key(baseline);
-}
-
-function MoversPanel(props: {
-  universe: string;
-  selectedSymbol: string | null;
-  onOpenSymbol: (symbol: string) => void;
-  onOpenScan?: (panelId: string, symbols: string[]) => void;
-}) {
-  let tree!: JSX.Element;
-  // Solid leaves its effect queue null when a Suspense is constructed outside a
-  // reactive root (a caller can build this element eagerly); batch seeds it.
-  batch(() => {
-    tree = (
-      <Suspense
-        fallback={
-          <Box
-            data-testid="market-movers-loading"
-            className="flex items-center justify-center gap-2 py-6 border border-fin-border rounded-sm bg-fin-surface"
-          >
-            <Loader size={14} />
-            <Text size="xs" c="dimmed">
-              Loading movers…
-            </Text>
-          </Box>
-        }
-      >
-        <DashboardView
-          embedded
-          universe={props.universe}
-          selectedSymbol={props.selectedSymbol}
-          onOpenSymbol={props.onOpenSymbol}
-          onOpenScan={props.onOpenScan}
-        />
-      </Suspense>
-    );
-  });
-  return tree;
 }
 
 /**
@@ -532,6 +491,7 @@ export function MarketGrid(props: {
   };
   return (
     <Box
+      data-testid="market-grid-host"
       data-market-narrow={props.narrow ? "true" : undefined}
       className="flex min-w-0 min-h-0 flex-1 flex-col"
     >
@@ -612,11 +572,6 @@ export interface MarketScreenerPanelProps {
   /** Vis tab selected by `?vis=`; unknown ids fall back to the registry default. */
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
-  onOpenScan?: (panelId: string, symbols: string[]) => void;
-  /** Symbols captured from a Dashboard "Open scan" — the table narrows to these names. */
-  symbolAllowlist?: string[] | null;
-  /** Clears the captured symbols (universe change / leaving the Market tab). */
-  onClearSymbolAllowlist?: () => void;
   /**
    * Wire layout override. `"columns"` (the default) requests `columns-v1`;
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
@@ -645,8 +600,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
   // Value is a view, not a separate page: every Market filter lives in this
   // component's signals, so switching back restores the table as it was.
-  const showMarketChrome = () =>
-    viewMode() !== "movers" && viewMode() !== "value" && !sectionsActive();
+  const showMarketChrome = () => viewMode() !== "value" && !sectionsActive();
   const [selectedSymbol, setSelectedSymbol] = createSignal<string | null>(null);
   const dock = useSymbolDock();
   const navigate = useNavigate();
@@ -829,9 +783,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       // bound whose unit or vocabulary belonged to the previous universe.
       setFilters((f) => resetUniverseSpecificFilters(f, u));
       setSearch("");
-      // A symbol allowlist belongs to the universe it was captured in — a
-      // universe switch would silently hide every row, so clear it.
-      props.onClearSymbolAllowlist?.();
     }
   });
 
@@ -860,12 +811,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // reconcile what changed, so no deferred copies are needed. Filter and sort
   // are separate memos: the sort re-runs only when the filtered set (or the
   // sort key) changes.
-  // The symbol allowlist (captured from a Dashboard "Open scan") narrows the
-  // snapshot to exactly those names — absent/empty leaves every row visible.
-  const allowlisted = createMemo(() => {
-    const list = props.symbolAllowlist;
-    return list && list.length > 0 ? new Set(list) : null;
-  });
   const filteredRows = createMemo(() => {
     const f = filters();
     return sortMarketRows(
@@ -875,7 +820,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         // Same predicate as the rail toggle and the chip builder: an F&O-less
         // universe has no `fno` rows, so an inherited flag must never filter.
         fnoOnly: f.fnoOnly && universeHasFno(universe()),
-      }).filter((row) => allowlisted() == null || allowlisted()!.has(row.symbol)),
+      }),
       f.sort,
     );
   });
@@ -1171,10 +1116,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     }
     setSectionsActive(false);
     setViewMode(mode);
-    // The market search is hidden in Movers; keeping a live filter there
-    // would silently shrink the table when the user comes back. Value leaves
-    // it alone so the table returns exactly as the user left it.
-    if (mode === "movers") setSearch("");
     props.onViewChange?.(mode);
   };
 
@@ -1431,7 +1372,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       <Show when={viewMode() !== "value" && !sectionsActive()}>
         <FilterStatusRow
           testId="market-active-chips"
-          hasFilters={chips().length > 0 || (props.symbolAllowlist?.length ?? 0) > 0}
+          hasFilters={chips().length > 0}
           className="flex-shrink-0"
         >
           <For each={chips()}>{(chip) => (
@@ -1449,25 +1390,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               <IconX size={12} />
             </Box>
           )}</For>
-          <Show when={props.symbolAllowlist && props.symbolAllowlist.length > 0}>
-            <Box
-              component="button"
-              type="button"
-              onClick={() => props.onClearSymbolAllowlist?.()}
-              aria-label="Clear symbol allowlist"
-              data-testid="market-symbol-allowlist"
-              className="inline-flex items-center gap-1 h-[22px] px-1.5 rounded-[11px] border border-fin-border bg-fin-surface text-fin-text text-ui-micro leading-none cursor-pointer hover:border-fin-primary hover:text-fin-primary"
-            >
-              <Text size="xs" className="leading-none">
-                Movers · {props.symbolAllowlist!.length} symbols ×
-              </Text>
-              <IconX size={12} />
-            </Box>
-          </Show>
         </FilterStatusRow>
       </Show>
 
-      <Box className="flex-1 min-h-0 flex gap-2 overflow-hidden">
+      <Box className="flex-1 min-h-0 flex gap-2 overflow-hidden" data-testid="market-content-row">
         <Show when={!isNarrow() && !railCollapsed() && showMarketChrome()}>
           <Box
             data-testid="market-rail-panel"
@@ -1485,7 +1411,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
 
-        <Box className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-main-column">
           {sectionsActive() ? (
             <SectionsView
               market={universe() === "us" ? "america" : "india"}
@@ -1516,15 +1442,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                   onApplyMarketPreset={applyPreset}
                 />
               </Suspense>
-            </Box>
-          ) : viewMode() === "movers" ? (
-            <Box className="flex-1 min-w-0 min-h-0 overflow-y-auto">
-              <MoversPanel
-                universe={universe()}
-                selectedSymbol={selectedSymbol()}
-                onOpenSymbol={selectAndOpen}
-                onOpenScan={props.onOpenScan}
-              />
             </Box>
           ) : (
             <Show

@@ -31,6 +31,7 @@ import {
   marketTileColor,
   marketTileTextColor,
   marketTreemapMetrics,
+  estimatedTileHeightPx,
   suppressTinyFlatLabels,
   toTreemapRow,
   type MarketSizeMetric,
@@ -73,7 +74,6 @@ export interface MarketMapViewProps {
 export const MARKET_VIEW_OPTIONS = [
   { value: "table", label: "Table" },
   { value: "vis", label: "Vis" },
-  { value: "movers", label: "Movers" },
   // Distinct from the rail's "Value filters": this view is the full Deep Value
   // panel (own universe selector, scores, sector summary), not a filter set.
   { value: "value", label: "Deep Value" },
@@ -82,9 +82,9 @@ export const MARKET_VIEW_OPTIONS = [
 export type MarketViewMode = (typeof MARKET_VIEW_OPTIONS)[number]["value"];
 
 const VIEW_IDS: ReadonlySet<string> = new Set(MARKET_VIEW_OPTIONS.map((o) => o.value));
-// Saved configs and old `?view=` links still carry the pre-rename id; normalize
+// Saved configs and old `?view=` links still carry retired ids; normalize
 // on read so nothing downstream ever has to know the legacy spelling.
-const LEGACY_VIEW_IDS: Readonly<Record<string, MarketViewMode>> = { map: "vis" };
+const LEGACY_VIEW_IDS: Readonly<Record<string, MarketViewMode>> = { map: "vis", movers: "table" };
 
 export function normalizeMarketView(raw: unknown): MarketViewMode {
   if (typeof raw !== "string") return "table";
@@ -184,6 +184,61 @@ const TREEMAP_STYLE: StockTreemapStyle = {
   sortTilesByValueDesc: true,
 };
 
+/** Smallest painted tile logo (the old fixed size elsewhere, e.g. SymbolAvatar). */
+export const TILE_LOGO_MIN_PX = 16;
+/** Largest painted tile logo, on the largest logo tile. */
+export const TILE_LOGO_MAX_PX = 36;
+/**
+ * Logo tiles whose side is below this fraction of the largest logo tile's side
+ * hide their logo (area below ~12% of that tile) — a badge that small reads as
+ * clutter, the same philosophy as the label gates in `marketTreemap.ts`.
+ */
+export const TILE_LOGO_MIN_SIDE_RATIO = 0.35;
+/** Offset of the top-centred logo from the tile's top edge. */
+export const TILE_LOGO_TOP_PADDING_PX = 6;
+const TILE_LOGO_TEXT_GAP_PX = 4;
+
+/**
+ * Logo size for one tile, or `null` to hide it.
+ *
+ * Size scales with the tile's side (∝ √area) relative to the largest logo
+ * tile, clamped to [MIN, MAX]. The main series label is centred (`inside`,
+ * two 14px lines), so its top edge sits at (side − textHeight)/2; the logo is
+ * top-centred at `TILE_LOGO_TOP_PADDING_PX`, so it is shrunk to fit above that
+ * edge (minus a gap) and hidden when even the minimum cannot fit without
+ * overlapping the text. `side` is the established √area proxy
+ * (`estimatedTileHeightPx`, fallback box when the canvas has not reported).
+ */
+export function tileLogoSizePx(input: {
+  area: number;
+  largestLogoArea: number;
+  totalArea?: number;
+  widthPx?: number;
+  heightPx?: number;
+  mainLabelShown?: boolean;
+}): number | null {
+  const { area, largestLogoArea, totalArea, widthPx, heightPx, mainLabelShown } = input;
+  if (!Number.isFinite(area) || !Number.isFinite(largestLogoArea) || area <= 0 || largestLogoArea <= 0) {
+    return null;
+  }
+  const sideRatio = Math.sqrt(area / largestLogoArea);
+  if (sideRatio < TILE_LOGO_MIN_SIDE_RATIO) return null;
+  let size = Math.min(
+    TILE_LOGO_MAX_PX,
+    Math.max(TILE_LOGO_MIN_PX, Math.round(TILE_LOGO_MAX_PX * sideRatio)),
+  );
+  if (totalArea != null && Number.isFinite(totalArea) && totalArea > 0) {
+    const side = estimatedTileHeightPx(area, totalArea, widthPx, heightPx);
+    const textHeightPx = mainLabelShown === false ? 0 : TREEMAP_STYLE.label.lineHeight * 2;
+    const availablePx = Math.floor(
+      (side - textHeightPx) / 2 - TILE_LOGO_TOP_PADDING_PX - TILE_LOGO_TEXT_GAP_PX,
+    );
+    if (availablePx < TILE_LOGO_MIN_PX) return null;
+    size = Math.min(size, availablePx);
+  }
+  return size;
+}
+
 /**
  * Owns the ECharts lifecycle. The shared builder owns area and tile order from
  * the size metric; this canvas repaints each fill from the colour metric's own
@@ -198,6 +253,9 @@ function MarketTreemapCanvas(props: {
   metrics: MetricConfig[];
   onSymbolClick?: (symbol: string) => void;
   onSizeChange?: (width: number, height: number) => void;
+  /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
+  chartWidth?: number;
+  chartHeight?: number;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -303,13 +361,17 @@ function MarketTreemapCanvas(props: {
     // Second series: transparent tiles with logo badges via ECharts rich text.
     // Matches the main series layout exactly so logos sit in the same tile positions.
     // Recompute logo URLs from the sorted data (top 24 by area with logoids).
+    // The 24 cap stays: the area/fit gate in tileLogoSizePx only ever hides
+    // more of them, so the request bound cannot grow.
     const builtData = props.built.series[0].data;
-    const topLogoIndices = builtData
+    const topLogoEntries = builtData
       .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
       .filter((entry) => hasLogo(entry.logoid))
       .sort((a, b) => b.value - a.value || a.index - b.index)
-      .slice(0, 24)
-      .map((entry) => entry.index);
+      .slice(0, 24);
+    const topLogoIndices = topLogoEntries.map((entry) => entry.index);
+    const largestLogoArea = topLogoEntries[0]?.value ?? 0;
+    const totalTileArea = builtData.reduce((sum, tile) => sum + (Number(tile.value) || 0), 0);
     const logoUrlMap = new Map<number, string>();
     for (const index of topLogoIndices) {
       const tile = builtData[index] as Record<string, unknown>;
@@ -322,19 +384,34 @@ function MarketTreemapCanvas(props: {
       // Use the exact same 2-element value array as main series for layout alignment.
       const value = base.value as [number, number];
       if (!logosReady() || !url) return { ...base, value, label: { show: false } };
+      const area = Array.isArray(value) ? Number(value[0]) || 0 : Number(value) || 0;
+      const mainLabelShown =
+        ((_label ?? {}) as { show?: unknown }).show !== false;
+      // Centred at the top and scaled to the tile (see tileLogoSizePx): the
+      // main label stays centred by the shared builder, and the fit gate keeps
+      // this badge in the band above it instead of over the symbol text.
+      const size = tileLogoSizePx({
+        area,
+        largestLogoArea,
+        totalArea: totalTileArea,
+        widthPx: props.chartWidth,
+        heightPx: props.chartHeight,
+        mainLabelShown,
+      });
+      if (size == null) return { ...base, value, label: { show: false } };
       return {
         ...base,
         value,
         label: {
           show: true,
-          position: "insideTopLeft",
-          padding: 4,
+          position: "insideTop",
+          padding: TILE_LOGO_TOP_PADDING_PX,
           formatter: "{logo|}",
           rich: {
             logo: {
               backgroundColor: { image: url },
-              width: 16,
-              height: 16,
+              width: size,
+              height: size,
             },
           },
         },
@@ -416,7 +493,7 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }}>
+      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }} data-testid="market-map-canvas-host">
         <div
           ref={(el) => (chartEl = el)}
           role="img"
@@ -662,6 +739,8 @@ export function MarketMapView(props: MarketMapViewProps) {
         colorMetric={colorMetric()}
         metrics={metrics()}
         onSymbolClick={props.onSymbolClick}
+        chartWidth={chartWidth()}
+        chartHeight={chartHeight()}
         onSizeChange={(width, height) => {
           if (chartWidth() !== width) setChartWidth(width);
           if (chartHeight() !== height) setChartHeight(height);

@@ -914,16 +914,23 @@ async def _nearest_expiry(symbol: str) -> str:
             listing = await get_expiries(symbol)
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
+        logger.warning("options report expiries fetch failed for %s", symbol, exc_info=True)
         raise HTTPException(
             status_code=502,
-            detail=f"expiries fetch failed for {symbol}: {e}",
+            detail={
+                "code": "upstream_unavailable",
+                "detail": f"Option expiries are temporarily unavailable for {symbol}. Retry shortly.",
+            },
         )
     expiries = (listing or {}).get("expiries") or []
     if not expiries:
         raise HTTPException(
             status_code=404,
-            detail=f"no option expiries for {symbol!r} — unknown underlying or no live listing",
+            detail={
+                "code": "no_expiries",
+                "detail": f"no option expiries for {symbol!r} — unknown underlying or no live listing",
+            },
         )
     return str(expiries[0].get("date") or "")
 
@@ -944,21 +951,42 @@ async def _build_core(symbol: str, expiry: str) -> dict:
                 )
             payload = await get_option_chain(symbol, expiry)
     except HTTPException as e:
-        # api.options wraps upstream errors as 500; surface them as 502 so the
-        # UI can tell "upstream unavailable" from a server bug. 429/400 pass
+        # api.options surfaces upstream errors structured (401 auth, 429 rate
+        # limit, 503 credential, 502 upstream); pass the actionable ones
         # through untouched (the handler serves a stale frame for 429).
-        if e.status_code in (400, 429):
+        # Anything else maps to a structured 502 so the UI can tell
+        # "upstream unavailable" from a server bug.
+        if e.status_code in (400, 401, 403, 429, 503):
             raise
-        raise HTTPException(status_code=502, detail=f"option chain fetch failed for {symbol}: {e.detail}")
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"option chain fetch failed for {symbol}: {e}")
+        logger.warning(
+            "options report chain fetch failed for %s: HTTP %s", symbol, e.status_code
+        )
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "upstream_unavailable",
+                "detail": f"Option chain fetch failed for {symbol}. Retry shortly.",
+            },
+        )
+    except Exception:
+        logger.warning("options report chain fetch failed for %s", symbol, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "upstream_unavailable",
+                "detail": f"Option chain fetch failed for {symbol}. Retry shortly.",
+            },
+        )
 
     chain = (payload or {}).get("chain") or []
     strikes = build_strikes(chain)
     if not strikes:
         raise HTTPException(
             status_code=502,
-            detail=f"empty option chain for {symbol} expiry {expiry}",
+            detail={
+                "code": "empty_option_chain",
+                "detail": f"empty option chain for {symbol} expiry {expiry}",
+            },
         )
 
     spot = _num((payload or {}).get("spot"))

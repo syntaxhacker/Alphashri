@@ -312,7 +312,9 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     const controller = new AbortController();
     chainController = controller;
     const seq = requestSeq;
-    setStatus("loading");
+    // A refresh must not blank a painted frame: loading only replaces the
+    // grid when there is nothing on screen yet.
+    if (frameRows().length === 0) setStatus("loading");
     setFailure("");
     try {
       const frame = await fetchChain(targetSymbol, targetExpiry, controller.signal);
@@ -324,6 +326,12 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setStatus("ready");
     } catch (error) {
       if (controller.signal.aborted || seq !== requestSeq) return;
+      if (frameRows().length > 0) {
+        // Keep the working data; the failure rides as an inline notice.
+        setFailure(errorText(error));
+        setStatus("ready");
+        return;
+      }
       setFrameRows([]);
       setFrameSpot(0);
       setFrameIv(null);
@@ -337,7 +345,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     metaController?.abort();
     const controller = new AbortController();
     metaController = controller;
-    setStatus("loading");
+    if (frameRows().length === 0) setStatus("loading");
     setFailure("");
     try {
       const info = await fetchUnderlying(symbol(), controller.signal);
@@ -355,6 +363,12 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       await loadChain();
     } catch (error) {
       if (controller.signal.aborted) return;
+      if (frameRows().length > 0) {
+        // Refresh failure: keep the painted frame and listing, notice only.
+        setFailure(errorText(error));
+        setStatus("ready");
+        return;
+      }
       setListing(null);
       setFailure(errorText(error));
       setStatus("error");
@@ -600,6 +614,18 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
               actionLabel="Retry"
               onAction={() => void loadUnderlying()}
               data-testid="workspace-chain-error"
+            />
+          </Box>
+        </Show>
+        <Show when={status() === "ready" && failure()}>
+          <Box className="border" style={{ "border-color": OPTIONS_BORDER }}>
+            <WorkspaceState
+              kind="error"
+              message={failure()}
+              actionLabel="Retry"
+              onAction={() => void loadUnderlying()}
+              data-testid="workspace-chain-refresh-error"
+              className="[&>span]:overflow-visible! [&>span]:whitespace-normal! [&>span]:break-words"
             />
           </Box>
         </Show>
