@@ -257,6 +257,20 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mockIsLiveUniverse.mockReturnValue(true);
+  // Default to a wide desktop viewport. happy-dom's own 1024px default sits
+  // inside the rail auto-collapse band (1024-1399px), so without this stub
+  // `isWide()` is false and the rail starts collapsed in every test. Suites
+  // that need narrow/phone viewports stub matchMedia again before rendering.
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("min-width: 1400px"),
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
   // The panel reads `?wire=` once at setup; a leftover value would leak.
   window.history.replaceState({}, "", "/");
   mockUseMarketSnapshot.mockReturnValue(hookResult());
@@ -2954,5 +2968,189 @@ describe("MarketScreenerPanel — market breadth strip", () => {
       ),
     );
   });
+});
+
+describe("MarketScreenerPanel — rail collapse persistence & viewport default", () => {
+  // Band stubs installed before render: `useMediaQuery` reads matchMedia at
+  // hook init. Wide = min-width:1400 matches; mid = neither query matches
+  // (the 1024-1399px band); both keep max-width:1023 false (desktop paths).
+  function viewport(band: "wide" | "mid") {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: band === "wide" && query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+
+  function savedWithRail(pref: boolean | undefined) {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: pref !== undefined,
+      updated_at: pref !== undefined ? "2026-11-15T09:41:22.192Z" : null,
+      config: serializeMarketConfig({
+        ...defaultMarketConfig(),
+        ...(pref !== undefined ? { railCollapsed: pref } : {}),
+      }),
+    });
+  }
+
+  const toggle = () => screen.getByTestId("market-rail-toggle");
+  const contentRowState = () =>
+    screen.getByTestId("market-content-row").getAttribute("data-rail-state");
+
+  function marketPuts(): Record<string, unknown>[] {
+    return mockPutUserConfig.mock.calls
+      .filter(([scope]) => scope === "market.filters")
+      .map(([, config]) => config as Record<string, unknown>);
+  }
+
+  test("a saved collapsed preference hides the rail on load at wide width", async () => {
+    viewport("wide");
+    savedWithRail(true);
+    renderPanel();
+
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    expect(contentRowState()).toBe("collapsed");
+  });
+
+  test("pref unset at 1280px (mid band) auto-collapses and never persists the auto-default", async () => {
+    viewport("mid");
+    savedWithRail(undefined);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-breadth")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(contentRowState()).toBe("collapsed");
+
+    // Let any debounced autosave from hydration fire: the viewport-derived
+    // default must not be written back as if it were a user preference.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    for (const put of marketPuts()) expect(put).not.toHaveProperty("railCollapsed");
+  }, 10000);
+
+  test("pref unset at 1600px (wide) starts with the rail open", async () => {
+    viewport("wide");
+    savedWithRail(undefined);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(contentRowState()).toBe("open");
+  });
+
+  test("a saved pinned-open preference wins over the mid-band auto-collapse", async () => {
+    viewport("mid");
+    savedWithRail(false);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(contentRowState()).toBe("open");
+  });
+
+  test("toggling persists railCollapsed through the debounced PUT and survives a remount", async () => {
+    viewport("wide");
+    savedWithRail(undefined);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+
+    await waitFor(
+      () =>
+        expect(marketPuts().some((put) => put.railCollapsed === true)).toBe(true),
+      { timeout: 4000 },
+    );
+    const persisted = marketPuts().find((put) => put.railCollapsed === true)!;
+
+    // Reload simulation: a fresh mount hydrates from the payload the PUT sent.
+    cleanup();
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: persisted,
+    });
+    renderPanel();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(contentRowState()).toBe("collapsed");
+  }, 10000);
+
+  test("toggling open from the auto-collapsed mid band pins the preference open", async () => {
+    viewport("mid");
+    savedWithRail(undefined);
+    renderPanel();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-expanded", "false"));
+
+    fireEvent.click(toggle());
+    expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument();
+    expect(contentRowState()).toBe("open");
+
+    await waitFor(
+      () =>
+        expect(marketPuts().some((put) => put.railCollapsed === false)).toBe(true),
+      { timeout: 4000 },
+    );
+  }, 10000);
+
+  test("a toggle made before the saved config arrives is not clobbered by hydration", async () => {
+    viewport("wide");
+    let releaseConfig: (value: unknown) => void = () => {};
+    mockGetUserConfig.mockReturnValue(
+      new Promise((resolve) => {
+        releaseConfig = resolve;
+      }),
+    );
+    renderPanel();
+
+    // The rail starts open (wide, pref unset); the user collapses it while the
+    // GET is still in flight. The stale saved pref (open) must not win.
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    fireEvent.click(toggle());
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+
+    releaseConfig({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
+    });
+    // Give hydration every chance to (incorrectly) apply, then re-assert.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(contentRowState()).toBe("collapsed");
+  }, 10000);
+
+  test("the in-rail collapse button pins collapsed and returns focus to the toolbar toggle", async () => {
+    viewport("wide");
+    savedWithRail(undefined);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("market-rail-collapse"));
+    expect(screen.queryByTestId("market-rail-panel")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(toggle());
+
+    await waitFor(
+      () =>
+        expect(marketPuts().some((put) => put.railCollapsed === true)).toBe(true),
+      { timeout: 4000 },
+    );
+  }, 10000);
 });
 

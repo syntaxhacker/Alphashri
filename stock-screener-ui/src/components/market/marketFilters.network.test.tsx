@@ -112,6 +112,20 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Default to a wide desktop viewport. happy-dom's own 1024px default sits
+  // inside the rail auto-collapse band (1024-1399px), so without this stub
+  // `isWide()` is false and the rail starts collapsed in every test. Suites
+  // that need narrow/phone viewports stub matchMedia again before rendering.
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("min-width: 1400px"),
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
   window.history.replaceState({}, "", "/");
   const refresh = vi.fn();
   mockUseMarketSnapshot.mockReturnValue({
