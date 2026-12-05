@@ -149,6 +149,18 @@ def get_db_logo(db: Session, logoid: str) -> Optional[StockLogo]:
     return db.query(StockLogo).filter(StockLogo.logoid == logoid).first()
 
 
+def _cached_logo_from_row(logoid: str, row: Optional[StockLogo]) -> Optional[Tuple[str, bytes]]:
+    """Normalize a stored logo row and promote it into the hot cache."""
+    if row is None or not row.bytes:
+        return None
+    content_type = row.content_type or "image/svg+xml"
+    if not content_type.lower().startswith("image/"):
+        content_type = "image/svg+xml"
+    result = (content_type, row.bytes)
+    put_cached(logoid, content_type, row.bytes)
+    return result
+
+
 def upsert_logo(
     db: Session,
     logoid: str,
@@ -268,13 +280,8 @@ def get_or_fetch_logo(
         return cached
 
     # DB.
-    row = get_db_logo(db, logoid)
-    if row is not None and row.bytes:
-        content_type = row.content_type or "image/svg+xml"
-        if not content_type.lower().startswith("image/"):
-            content_type = "image/svg+xml"
-        result = (content_type, row.bytes)
-        put_cached(logoid, content_type, row.bytes)
+    result = _cached_logo_from_row(logoid, get_db_logo(db, logoid))
+    if result is not None:
         return result
 
     lock = _get_fetch_lock(logoid)
@@ -283,13 +290,8 @@ def get_or_fetch_logo(
         cached = get_cached(logoid)
         if cached is not None:
             return cached
-        row = get_db_logo(db, logoid)
-        if row is not None and row.bytes:
-            content_type = row.content_type or "image/svg+xml"
-            if not content_type.lower().startswith("image/"):
-                content_type = "image/svg+xml"
-            result = (content_type, row.bytes)
-            put_cached(logoid, content_type, row.bytes)
+        result = _cached_logo_from_row(logoid, get_db_logo(db, logoid))
+        if result is not None:
             return result
 
         # Release the request's pooled connection before the slow remote fetch.
