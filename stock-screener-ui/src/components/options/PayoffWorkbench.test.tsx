@@ -56,7 +56,7 @@ function legs(): WorkbenchLeg[] {
 
 function inr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
+  return `${value > 0 ? "+" : value < 0 ? "-" : ""}₹${formatNumberIN(Math.abs(value))}`;
 }
 
 function renderWorkbench(overrides: Partial<Parameters<typeof PayoffWorkbench>[0]> = {}) {
@@ -148,7 +148,8 @@ describe("PayoffWorkbench credit/debit label", () => {
     await screen.findByTestId("replay-matrix-kpi-debit-label");
 
     expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET DEBIT");
-    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent("₹-");
+    // Sign first, then ₹: `-₹…`, never `₹-…`.
+    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent("-₹");
   });
 });
 
@@ -206,6 +207,22 @@ describe("PayoffWorkbench KPI strip", () => {
       "IV unavailable — intrinsic only",
     );
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+
+  test("KPI strip is left-aligned label-over-value, 2-up on narrow viewports and 4-up wider", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpis");
+
+    const strip = screen.getByTestId("replay-matrix-kpis");
+    expect(strip.className).toContain("grid-cols-2");
+    expect(strip.className).toContain("min-[640px]:grid-cols-4");
+    expect(strip.className).toContain("border-fin-border-subtle");
+    // Values sit under their labels at the cell's left edge — never pushed
+    // to the far right of a wide equal-width cell.
+    const beValue = screen.getByTestId("replay-matrix-kpi-breakevens").parentElement;
+    expect(beValue?.className).not.toContain("text-right");
+    const label = beValue?.previousElementSibling;
+    expect(label?.textContent).toBe("BE");
   });
 
   test("empty legs show placeholders rather than NaN or undefined", async () => {
