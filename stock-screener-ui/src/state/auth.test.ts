@@ -386,14 +386,95 @@ describe("login", () => {
     expect(result.error).toBe("Network error");
   });
 
-  it("login with generic error detail", async () => {
+  it("login surfaces the server message sentence when there is no detail field", async () => {
+    // Unified error contract (apiErrorFromResponse): a root `message` is the
+    // server's human sentence for non-ok bodies without a `detail` string.
     const mockFetch = vi
       .fn()
       .mockResolvedValueOnce(createMockFetchResponse({ message: "something" }, false, 500));
     vi.stubGlobal("fetch", mockFetch);
 
     const result = await login("test@example.com", "password");
-    expect(result.error).toBe("Login failed");
+    expect(result.error).toBe("something");
+  });
+
+  it("shows a human error, not the parser error, when a 502 has an empty body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+      }),
+    );
+
+    const result = await login("test@example.com", "password");
+    expect(result.success).toBe(false);
+    expect(result.error).not.toBe("Unexpected end of JSON input");
+    expect(result.error).toContain("try again");
+    expect(authState.error).toBe(result.error);
+    expect(authState.isAuthenticated).toBe(false);
+    expect(authState.loading).toBe(false);
+  });
+
+  it("shows the backend detail verbatim on a 401", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        createMockFetchResponse({ detail: "Invalid email or password" }, false, 401),
+      );
+    vi.stubGlobal("fetch", mockFetch);
+
+    const result = await login("test@example.com", "wrong");
+    expect(result).toEqual({ success: false, error: "Invalid email or password" });
+    expect(authState.error).toBe("Invalid email or password");
+  });
+
+  it("treats an ok login response with an empty body as a human failure and sets no tokens", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+      }),
+    );
+
+    const result = await login("test@example.com", "password");
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("unexpected response");
+    expect(result.error).not.toContain("Unexpected end of JSON input");
+    expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
+    expect(authState.isAuthenticated).toBe(false);
+  });
+
+  it("falls back to the stored user when /me returns an unparseable ok body", async () => {
+    setStoredUser(mockUser);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).includes("/api/auth/me")
+          ? {
+              ok: true,
+              status: 200,
+              json: async () => {
+                throw new SyntaxError("Unexpected end of JSON input");
+              },
+            }
+          : createMockFetchResponse(tokenResponse),
+      ),
+    );
+
+    const result = await login("test@example.com", "password");
+    expect(result.success).toBe(true);
+    expect(authState.isAuthenticated).toBe(true);
+    expect(authState.user).toEqual(mockUser);
+    expect(authState.error).toBeNull();
   });
 
   it("login falls back to stored user when /me fails", async () => {
