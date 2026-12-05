@@ -1,5 +1,6 @@
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { descriptorForCurrency } from "@/config/marketUniverses";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
@@ -267,11 +268,60 @@ export interface Range52SortEntry<T extends Range52Row = Range52Row> {
   touchMs: number | null;
   distanceAbs: number | null;
   posBin: number | null;
+  display: Range52RowDisplay;
+}
+
+/**
+ * Display-ready strings for one list row, computed ONCE during decoration so
+ * mounting 150 rows on a pin toggle does no currency-descriptor, Intl or
+ * formatter work. Byte-identical to the strings Range52ListItem used to
+ * compose per mount; `lowLabel`/`highLabel` are "" exactly when the row has
+ * no usable range (the n/a fallback renders instead).
+ */
+export interface Range52RowDisplay {
+  lowLabel: string;
+  highLabel: string;
+  distanceText: string;
+  recencyText: string;
+  rowTitle: string;
+  trackTitle: string;
+  dotPct: number | null;
+}
+
+export function range52RowDisplay(
+  row: Range52Row,
+  side: Range52Side,
+  asOf?: string | null,
+): Range52RowDisplay {
+  const descriptor = descriptorForCurrency(row.currency);
+  const fmt = (value: unknown): string =>
+    Number(value).toLocaleString(descriptor.priceLocale, { maximumFractionDigits: 0 });
+  const symbol = descriptor.currencySymbol;
+  const ranged = hasRange(row);
+  const change = finite(row.change)
+    ? `${row.change > 0 ? "+" : ""}${formatPct(row.change, 2)}`
+    : "n/a";
+  const distanceText = distancePlainText(row, side);
+  const position = positionText(row);
+  return {
+    lowLabel: ranged ? `L${symbol}${fmt(row.low52w)}` : "",
+    highLabel: ranged ? `H${symbol}${fmt(row.high52w)}` : "",
+    distanceText,
+    recencyText: selectedTouchStatement(row, side, asOf),
+    rowTitle:
+      `${displaySymbol(row.symbol)} · ${row.name} · change ${change} · ` +
+      `${distanceText} · position ${position} · ${touchTooltip(row)}`,
+    trackTitle:
+      `Low ${symbol}${fmt(row.low52w)} · High ${symbol}${fmt(row.high52w)} · ` +
+      `width ${rangeWidthText(row)} · pos ${position}`,
+    dotPct: dotOffsetPct(row),
+  };
 }
 
 export function range52SortEntries<T extends Range52Row>(
   rows: readonly T[],
   side: Range52Side,
+  asOf?: string | null,
 ): Range52SortEntry<T>[] {
   return (rows ?? []).map((row, index) => {
     const touchDate = sideLastTouchDate(row, side);
@@ -284,6 +334,7 @@ export function range52SortEntries<T extends Range52Row>(
       touchMs: touchMs !== null && Number.isFinite(touchMs) ? touchMs : null,
       distanceAbs: distanceAbsPct(row, side),
       posBin: posBinIndex(positionPct(row)),
+      display: range52RowDisplay(row, side, asOf),
     };
   });
 }

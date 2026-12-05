@@ -20,6 +20,7 @@ import {
   posBinIndex,
   posBinRange,
   posHistogram,
+  range52RowDisplay,
   range52SortEntries,
   sortRange52Entries,
   selectedTouchStatement,
@@ -685,6 +686,51 @@ describe("range52SortEntries / sortRange52Entries (decorated view sort)", () => 
     );
     expect(entries.map((e) => e.posBin)).toEqual([0, 9, 5]);
     expect(entries.filter((e) => e.posBin === 9).map((e) => e.symbol)).toEqual(["HI"]);
+  });
+});
+
+describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () => {
+  test("ranged INR row: labels, distance, recency and both titles byte-identical to the legacy ListItem composition", () => {
+    const row = makeRow({
+      symbol: "TEST", name: "Test Corp", close: 100, high52w: 120, low52w: 80, pos52w: 50, change: 1,
+      highDaysAgo: 5, highLastTouch: "2026-11-25", highTouches: 3,
+      lowDaysAgo: 171, lowLastTouch: "2026-03-23", lowTouches: 1, currency: "INR",
+    });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display.lowLabel).toBe("L₹80");
+    expect(display.highLabel).toBe("H₹120");
+    expect(display.distanceText).toBe("16.7% below high");
+    expect(display.recencyText).toBe("High touched 25 Nov");
+    expect(display.dotPct).toBe(50);
+    expect(display.trackTitle).toBe("Low ₹80 · High ₹120 · width 50% · pos 50%");
+    expect(display.rowTitle).toBe(
+      "TEST · Test Corp · change +1.00% · 16.7% below high · position 50% · " +
+      "H 5d · 2026-11-25 · 3 touches · L 171d · 2026-03-23 · 1 touches",
+    );
+  });
+
+  test("USD row uses the descriptor symbol + grouping (legacy descriptor calls, once)", () => {
+    const row = makeRow({ symbol: "US", currency: "USD", close: 1100, high52w: 1234, low52w: 1000, pos52w: 43 });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display.lowLabel).toBe("L$1,000");
+    expect(display.highLabel).toBe("H$1,234");
+    expect(display.trackTitle).toContain("Low $1,000 · High $1,234");
+  });
+
+  test("unranged row: empty labels, null dot, n/a distance — legacy n/a branch inputs", () => {
+    const row = makeRow({ symbol: "NONE", close: null, high52w: null, low52w: null, pos52w: null, highLastTouch: null });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display).toMatchObject({ lowLabel: "", highLabel: "", dotPct: null, distanceText: "n/a", recencyText: "No dated high touch" });
+    expect(display.trackTitle).toBe("Low ₹0 · High ₹0 · width n/a · pos n/a");
+  });
+
+  test("decorated entries carry the display computed for their side/as-of", () => {
+    const row = makeRow({ symbol: "TEST", close: 100, high52w: 120, low52w: 80, pos52w: 50, highLastTouch: "2026-11-25" });
+    const [entry] = range52SortEntries([row], "high", "2026-12-05");
+    expect(entry!.display.lowLabel).toBe("L₹80");
+    expect(entry!.display.recencyText).toBe("High touched 25 Nov");
+    const [lowEntry] = range52SortEntries([row], "low", "2026-12-05");
+    expect(lowEntry!.display.distanceText).toBe("25.0% above low");
   });
 });
 
