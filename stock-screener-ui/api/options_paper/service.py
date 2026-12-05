@@ -1214,8 +1214,15 @@ def replay_sessions(db) -> list[dict]:
                     frames, replayable = 0, False
             if not replayable:
                 continue
-            expiries = by_date.get(day) or {""}
-            for expiry in sorted(expiries):
+            expiries = {e for e in by_date.get(day, set()) if e}
+            if not expiries:
+                try:
+                    expiries = provider.session_expiries(
+                        underlying, date.fromisoformat(day)
+                    )
+                except (TypeError, ValueError):
+                    expiries = set()
+            for expiry in sorted(expiries or {""}):
                 sessions.append({
                     "underlying": underlying,
                     "expiry": expiry,
@@ -1263,6 +1270,14 @@ def resolve_expiry(db, underlying: str, day: str) -> str:
             or (_wall(ts).date().isoformat() if ts else "") == str(day)
         )
     }
+    if not expiries and day_date is not None:
+        # A recorded file session has no DB rows; its rows carry the expiry.
+        try:
+            expiries = FileChainProvider().session_expiries(
+                underlying, day_date
+            )
+        except (TypeError, ValueError):
+            expiries = set()
     return sorted(expiries)[0] if expiries else ""
 
 
