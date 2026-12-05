@@ -1,9 +1,11 @@
 """Premium candles for a single option contract, from real chain prints only.
 
 The chart is keyed by ``underlying/expiry/strike/side`` (``instrument_key`` is
-kept for compatibility/identity). ``SnapshotChainProvider`` is consulted first,
-then ``FileChainProvider`` over the latest recorded 10-second sessions; both
-aggregate only real priced prints into OHLC and skip gaps. The Upstox
+kept for compatibility/identity). The recorded 10-second chain tape
+(``FileChainProvider`` over the latest recorded sessions) is the only price
+source — the same tape the replay uses — aggregating only real priced prints
+into OHLC and skipping gaps. DB chain snapshots are deliberately not
+consulted: their stale flat rows on closed days hid the real tape. The Upstox
 contract-candle helpers below are retained solely for the feature-flagged
 ``options_paper.replay_data.UpstoxChainProvider`` seam — this endpoint never
 calls them, so an instrument Upstox has no tape for still charts from the
@@ -18,7 +20,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, time as dt_time, timedelta
+from datetime import date, datetime, time as dt_time
 from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import quote
@@ -30,11 +32,7 @@ from pydantic import BaseModel, Field
 import config
 from api._bounded_cache import BoundedTTLCache, prune_locks
 from api.options import get_upstox_token
-from options_paper.replay_data import (
-    FileChainProvider,
-    SnapshotChainProvider,
-    safe_underlying,
-)
+from options_paper.replay_data import FileChainProvider, safe_underlying
 from trading.utils import is_market_open
 
 router = APIRouter(prefix="/api/options", tags=["options"])
@@ -52,11 +50,6 @@ DEFAULT_INTERVAL = "1m"
 DEFAULT_DAYS = 2
 MIN_DAYS = 1
 MAX_DAYS = 3
-
-#: A snapshot window of two calendar weeks comfortably covers ``days``
-#: sessions across weekends/holidays; results are trimmed to the newest
-#: ``days`` session dates actually present.
-SNAPSHOT_LOOKBACK_DAYS = 14
 
 #: Bound the recorded-session scan so a contract that never printed cannot
 #: walk every historical tape file on every request.
@@ -81,7 +74,6 @@ INVALID_STRIKE_DETAIL = "invalid_strike"
 INVALID_SIDE_DETAIL = "invalid_side"
 
 EMPTY_REASON_NO_CHAIN_DATA = "no_chain_data"
-SOURCE_SNAPSHOT = "snapshot"
 SOURCE_CHAIN10S = "chain10s"
 
 CACHE_TTL_OPEN_SEC = 30.0
@@ -263,7 +255,7 @@ def _historical_url(instrument_key: str, unit: str, to_date: str, from_date: str
 
 
 # ---------------------------------------------------------------------------
-# Chain-only premium candles: SnapshotChainProvider, then FileChainProvider.
+# Chain-only premium candles: the recorded 10s tape (FileChainProvider).
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class _ChainIdentity:
@@ -401,13 +393,6 @@ def _trim_to_sessions(candles: list[dict], days: int) -> list[dict]:
     return [candle for candle in candles if candle["t"][:10] in keep]
 
 
-def _snapshot_candles(identity: _ChainIdentity, interval_min: int, days: int) -> list[dict]:
-    provider = SnapshotChainProvider()
-    hi = _now()
-    lo = hi - timedelta(days=SNAPSHOT_LOOKBACK_DAYS)
-    return _trim_to_sessions(_provider_candles(provider, identity, lo, hi, interval_min), days)
-
-
 def _recorded_sessions(root: Path, underlying: str) -> list[date]:
     """Newest-first recorded session dates for one underlying."""
     folders = [root / "options_chain10s" / underlying]
@@ -451,16 +436,10 @@ def _file_candles(identity: _ChainIdentity, interval_min: int, days: int) -> lis
 
 
 def _chain_candles(identity: Optional[_ChainIdentity], interval: str, days: int) -> tuple[list[dict], str]:
-    """Snapshot prints first, recorded tape second; empty means neither has data."""
+    """Recorded-tape prints only; empty means the tape has no data for the leg."""
     if identity is None:
         return [], SOURCE_CHAIN10S
     interval_min = int(INTERVAL_UNITS[interval])
-    try:
-        candles = _snapshot_candles(identity, interval_min, days)
-        if candles:
-            return candles, SOURCE_SNAPSHOT
-    except Exception as exc:
-        log.warning("contract chart snapshot provider unavailable: %s: %s", type(exc).__name__, exc)
     try:
         return _file_candles(identity, interval_min, days), SOURCE_CHAIN10S
     except Exception as exc:
@@ -494,8 +473,8 @@ def _response(
     description=(
         "Read-only OHLCV + open-interest series for the contract identified by "
         "`underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for "
-        "compatibility). Bars aggregate real chain prints only — DB chain "
-        "snapshots first, then the latest recorded 10-second chain sessions — "
+        "compatibility). Bars aggregate real chain prints only — from the "
+        "latest recorded 10-second chain sessions — "
         "and are deduplicated and sorted ascending. No chain prints is a "
         "successful empty answer with `empty_reason: \"no_chain_data\"`."
     ),
