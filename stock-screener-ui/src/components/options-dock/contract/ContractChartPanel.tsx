@@ -284,7 +284,7 @@ export function ContractChartPanel(props: {
   selection: ContractChartSelection;
   onBack: () => void;
 }) {
-  const [interval, setInterval] = createSignal<ContractInterval>("1m");
+  const [interval, setInterval] = createSignal<ContractInterval>("5m");
   const [attempt, setAttempt] = createSignal(0);
   const [data, setData] = createSignal<ContractCandles | null>(null);
   const [loading, setLoading] = createSignal(true);
