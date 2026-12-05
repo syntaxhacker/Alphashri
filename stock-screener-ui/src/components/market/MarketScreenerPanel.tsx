@@ -583,7 +583,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const [universe, setUniverse] = createSignal<MarketUniverse>(DEFAULT_MARKET_UNIVERSE);
   const [search, setSearch] = createSignal("");
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
-  const [railCollapsed, setRailCollapsed] = createSignal(false);
+  // The persisted rail preference. `undefined` means the user has never
+  // toggled the desktop rail: the effective state then derives from the
+  // viewport (see `railCollapsed` below) and that derivation is never
+  // written back as if it were a user choice.
+  const [railPref, setRailPref] = createSignal<boolean | undefined>(undefined);
+  // Set by any desktop toggle/collapse click. A toggle made while the saved
+  // config GET is still in flight must not be overwritten when it lands.
+  let railInteracted = false;
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [viewMode, setViewMode] = createSignal<MarketViewMode>(normalizeMarketView(props.initialView));
   // Sections is an overlay tab, not a MarketViewMode: the saved-config and URL
@@ -685,6 +692,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       if (hasPersistedMarketConfig(value)) {
         setSizeBy(value.sizeBy ?? value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
       }
+      // The saved rail preference applies only when one exists and the user
+      // has not already toggled this session: a stale GET must never undo a
+      // click that landed while hydration was in flight. `hasPersisted…`
+      // deliberately does not gate this — it compares filters/size only, so
+      // a config differing solely by railCollapsed would read unpersisted.
+      if (!railInteracted && value.railCollapsed !== undefined) {
+        setRailPref(value.railCollapsed);
+      }
     });
   };
   const savedConfig = useMarketConfig({
@@ -742,6 +757,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   };
   const isNarrow = useMediaQuery("(max-width: 1023px)");
   const isWide = useMediaQuery("(min-width: 1400px)");
+  // Effective desktop rail state: a saved/explicit preference wins at every
+  // width; with no preference the viewport decides — open at ≥1400px,
+  // collapsed across the 1024–1399px squeeze band. Below 1024px this is
+  // unused: the drawer path owns that range.
+  const railCollapsed = (): boolean => railPref() ?? !isWide();
   // Sub-900 results lead with the four metrics a row cannot be read without.
   const narrow = useMarketNarrow();
   // The Vis toolbar shares the treemap's narrow threshold: below it the helper
@@ -801,6 +821,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         // Write both `sizeBy` (new) and `colorBy` (legacy) for compatibility.
         sizeBy: sizeBy(),
         colorBy: sizeBy(),
+        // Only the explicit preference travels (undefined = unset, omitted
+        // from the wire by serialize) — never the viewport auto-default.
+        railCollapsed: railPref(),
       }),
       (value) => savedConfig.save({ ...value }),
       { defer: true },
@@ -940,8 +963,20 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (isNarrow()) {
       setDrawerOpen((open) => !open);
     } else {
-      setRailCollapsed((collapsed) => !collapsed);
+      // Toggling from the effective state pins an explicit preference: from
+      // auto-collapsed at mid widths this writes `false` (pinned open), and
+      // the autosave effect persists it — the click itself never saves.
+      railInteracted = true;
+      setRailPref(!railCollapsed());
     }
+  };
+
+  // In-rail collapse: the button unmounts with the rail, so hand focus back
+  // to the toolbar toggle (which stays mounted) like the drawer close does.
+  const handleCollapseRail = () => {
+    railInteracted = true;
+    setRailPref(true);
+    (toggleEl ?? document.querySelector<HTMLElement>('[data-testid="market-rail-toggle"]'))?.focus();
   };
 
   const closeDrawer = () => setDrawerOpen(false);
@@ -1393,7 +1428,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         </FilterStatusRow>
       </Show>
 
-      <Box className="flex-1 min-h-0 flex gap-2 overflow-hidden" data-testid="market-content-row">
+      <Box
+        className="flex-1 min-h-0 flex gap-2 overflow-hidden"
+        data-testid="market-content-row"
+        data-rail-state={isNarrow() ? "drawer" : railCollapsed() ? "collapsed" : "open"}
+      >
         <Show when={!isNarrow() && !railCollapsed() && showMarketChrome()}>
           <Box
             data-testid="market-rail-panel"
@@ -1405,7 +1444,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               sectors={sectors()}
               tierCounts={tierCounts()}
               currency={currency()}
-              onCollapse={isNarrow() ? () => setDrawerOpen(false) : () => setRailCollapsed(true)}
+              onCollapse={isNarrow() ? () => setDrawerOpen(false) : handleCollapseRail}
               collapseLabel={isNarrow() ? "Close filters" : "Collapse filters"}
             />
           </Box>
