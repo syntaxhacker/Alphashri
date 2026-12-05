@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -14,80 +14,13 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 
-from trading.week52_utils import calculate_52w_high
+from trading.week52.snapshot import build_52w_daily_snapshot
 
 console = Console()
 
 
 def fetch_daily_data(api, symbol: str, date_str: str | None = None):
-    if date_str:
-        to_date = date_str
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
-    else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
-
-    df = api.fetch_historical_data_v3(
-        symbol=symbol, unit="days", interval=1,
-        to_date=to_date, from_date=from_date,
-    )
-    if df is None or df.empty:
-        return None
-
-    closes = df["close"].tolist()
-    highs = df["high"].tolist()
-    lows = df["low"].tolist()
-    volumes = df["volume"].tolist() if "volume" in df.columns else []
-
-    high_52w = calculate_52w_high(highs, period=252, exclude_current=True) or 0.0
-
-    days_since_52w_high = 0
-    if high_52w > 0 and len(highs) >= 2:
-        past_highs = highs[:-1]
-        window = past_highs[-252:] if len(past_highs) >= 252 else past_highs
-        if len(window) >= 2:
-            reversed_window = list(reversed(window))
-            try:
-                days_since_52w_high = reversed_window.index(high_52w)
-            except ValueError:
-                pass
-
-    avg_volume_20d = 0.0
-    if len(volumes) >= 20:
-        avg_volume_20d = sum(volumes[-20:]) / 20
-
-    ma50 = 0.0
-    ma200 = 0.0
-    if len(closes) >= 50:
-        ma50 = sum(closes[-50:]) / 50
-    if len(closes) >= 200:
-        ma200 = sum(closes[-200:]) / 200
-
-    current_price = closes[-1]
-    try:
-        intraday = api.fetch_intraday_data_v3(symbol=symbol, interval="1")
-    except Exception:
-        intraday = None
-
-    if intraday is not None and not intraday.empty:
-        current_price = float(intraday["close"].iloc[-1])
-
-    return {
-        "current_price": current_price,
-        "high_52w": high_52w,
-        "days_since_52w_high": days_since_52w_high,
-        "daily_highs": highs,
-        "daily_closes": closes,
-        "daily_lows": lows,
-        "volume": volumes[-1] if volumes else 0,
-        "avg_volume_20d": avg_volume_20d,
-        "ma50": ma50,
-        "ma200": ma200,
-        "prev_high": highs[-2] if len(highs) >= 2 else highs[-1],
-        "prev_low": lows[-2] if len(lows) >= 2 else lows[-1],
-        "prev_close": closes[-2] if len(closes) >= 2 else closes[-1],
-        "df_length": len(df),
-    }
+    return build_52w_daily_snapshot(api, symbol, date_str, include_extras=True)
 
 
 def check_52w_chaser(md: dict) -> dict:

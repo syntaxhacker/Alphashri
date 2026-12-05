@@ -205,6 +205,20 @@ def _resolve_upstox_key(
     return None
 
 
+async def _fetch_yfinance_descriptor(
+    descriptor: SectorDescriptor,
+    start: date,
+    end: date,
+) -> Optional[Tuple[str, pd.DataFrame, str]]:
+    """Fetch a descriptor's yfinance history, gated on ``MIN_DAILY_ROWS``."""
+    if not descriptor.yf_symbol:
+        return None
+    frame = await _fetch_yfinance_history(descriptor.yf_symbol, start, end)
+    if frame is not None and len(frame) >= MIN_DAILY_ROWS:
+        return descriptor.display, frame, "yfinance"
+    return None
+
+
 async def _fetch_india_descriptor(
     descriptor: SectorDescriptor,
     api,
@@ -221,12 +235,7 @@ async def _fetch_india_descriptor(
                 if frame is not None and len(frame) >= MIN_DAILY_ROWS:
                     return descriptor.display, frame, "upstox"
 
-            if descriptor.yf_symbol:
-                frame = await _fetch_yfinance_history(
-                    descriptor.yf_symbol, start, end
-                )
-                if frame is not None and len(frame) >= MIN_DAILY_ROWS:
-                    return descriptor.display, frame, "yfinance"
+            return await _fetch_yfinance_descriptor(descriptor, start, end)
         except Exception:
             logger.warning(
                 "History fetch failed for %s", descriptor.display, exc_info=True
@@ -242,12 +251,7 @@ async def _fetch_us_descriptor(
 ) -> Optional[Tuple[str, pd.DataFrame, str]]:
     async with semaphore:
         try:
-            if descriptor.yf_symbol:
-                frame = await _fetch_yfinance_history(
-                    descriptor.yf_symbol, start, end
-                )
-                if frame is not None and len(frame) >= MIN_DAILY_ROWS:
-                    return descriptor.display, frame, "yfinance"
+            return await _fetch_yfinance_descriptor(descriptor, start, end)
         except Exception:
             logger.warning(
                 "History fetch failed for %s", descriptor.display, exc_info=True
