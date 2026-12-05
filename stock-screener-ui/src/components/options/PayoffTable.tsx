@@ -50,6 +50,13 @@ export interface PayoffTableProps {
   height?: number;
   /** The host already owns a shared range control (replay); hide the duplicate. */
   showRangeSlider?: boolean;
+  /** Fill the flex parent instead of using the 440px default height. */
+  fill?: boolean;
+  /** Hide the IV slider (hosts that already surface IV as a status). Default true. */
+  showIvSlider?: boolean;
+  /** Fade + arrow on the table body's cut right edge (below the STRIKES bar,
+   *  whose count/scroll labels must never sit under the fade). */
+  scrollFade?: boolean;
   testIdPrefix?: string;
 }
 
@@ -321,8 +328,12 @@ export function PayoffTable(props: PayoffTableProps) {
   return (
     <Box
       data-testid={`${prefix()}-table-panel`}
-      className="flex min-h-0 flex-col overflow-hidden border border-fin-border bg-fin-surface"
-      style={{ height: `${height()}px`, "min-height": `${height()}px` }}
+      className={`flex min-h-0 flex-col overflow-hidden border border-fin-border bg-fin-surface ${props.fill ? "h-full flex-1" : ""}`}
+      style={
+        props.fill
+          ? undefined
+          : { height: `${height()}px`, "min-height": `${height()}px` }
+      }
     >
       <style>{stickyCss()}</style>
 
@@ -347,6 +358,7 @@ export function PayoffTable(props: PayoffTableProps) {
             />
           </Box>
         </Show>
+        <Show when={props.showIvSlider !== false}>
         <Box className="w-[180px] shrink-0">
           <Slider
             testId={`${prefix()}-table-iv`}
@@ -359,6 +371,7 @@ export function PayoffTable(props: PayoffTableProps) {
             onChange={(value) => setIvPercent(value)}
           />
         </Box>
+        </Show>
       </Flex>
 
       <Flex
@@ -404,6 +417,24 @@ export function PayoffTable(props: PayoffTableProps) {
             getRowTestId={(row) => `${prefix()}-row-${row.strike}`}
             getRowStyle={() => ({ height: "27px", "vertical-align": "middle" })}
           />
+        </Show>
+        <Show when={props.scrollFade}>
+          <div
+            aria-hidden="true"
+            data-testid={`${prefix()}-table-scroll-fade`}
+            className="pointer-events-none absolute bottom-0 right-0 top-9 flex w-16 items-start justify-end pt-1 pr-1"
+            style={{
+              background: `linear-gradient(to left, ${palette.SURFACE} 35%, transparent 100%)`,
+              "box-shadow": `inset -18px 0 14px -14px ${palette.BORDER}`,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{ "font-size": `${typeSize("micro")}px`, color: palette.TEXT_MUTED }}
+            >
+              →
+            </span>
+          </div>
         </Show>
       </Box>
 
