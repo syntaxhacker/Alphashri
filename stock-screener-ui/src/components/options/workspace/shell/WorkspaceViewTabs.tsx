@@ -8,7 +8,7 @@ export const OPTIONS_VIEWS = ["build", "positions", "replay", "analytics"] as co
 const LABELS: Record<OptionsView, string> = {
   build: "Build",
   positions: "Positions",
-  replay: "Replay",
+  replay: "Options replay",
   analytics: "Analytics",
 };
 

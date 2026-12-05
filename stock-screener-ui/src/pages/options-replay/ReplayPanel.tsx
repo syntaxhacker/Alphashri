@@ -26,8 +26,14 @@ import {
   upsertPosition,
 } from "@/state/optionsPaper";
 import { optionsDockState } from "@/state/optionsDock";
-import type { OptionPaperOrderRequest, OptionReplayResult, ReplayFrame } from "@/types/optionsPaper";
+import type {
+  OptionPaperOrderRequest,
+  OptionReplayResult,
+  ReplayCoverage,
+  ReplayFrame,
+} from "@/types/optionsPaper";
 import { optionsReplayViewAt, payoffAtSpot } from "@/utils/optionsReplayView";
+import { SESSION_END_MIN, SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
 import { pathChartOption } from "./replayCharts";
 import { reducedMotionClass, transitionClass } from "./replayMotion";
@@ -69,6 +75,35 @@ function bottomViewToTab(view: string): ViewTab {
   if (key.includes("contractvalue") || key.includes("maxrisk")) return "payoff";
   if (key.includes("pnl")) return "path";
   return "table";
+}
+
+/** HH:MM of an ISO timestamp; the wire already carries the IST offset. */
+function clockOf(iso: string | null | undefined): string | null {
+  const match = iso ? /T(\d{2}:\d{2})/.exec(iso) : null;
+  return match ? match[1] : null;
+}
+
+function minuteOf(clock: string): number {
+  return Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+}
+
+/**
+ * One human line for the recorded window: the exact first/last times and gap
+ * count stay, while the ISO plumbing and the silent tail become a sentence.
+ */
+export function coverageLine(coverage: ReplayCoverage): string {
+  const first = clockOf(coverage.first);
+  const last = clockOf(coverage.last);
+  const gaps = `${coverage.gaps} gap${coverage.gaps === 1 ? "" : "s"}`;
+  if (!first || !last) return `No priced minutes recorded · ${gaps}.`;
+  const parts = [
+    `${first}–${last} priced`,
+    `${coverage.frames} of ${SESSION_MINUTES} minutes`,
+    gaps,
+  ];
+  if (minuteOf(first) > SESSION_START_MIN) parts.push(`no data before ${first}`);
+  if (minuteOf(last) < SESSION_END_MIN) parts.push(`no data after ${last}`);
+  return parts.join(" · ");
 }
 
 /** Accept both a step index (0-3) and a percentage (5/8/12/20, or 0.08). */
@@ -410,7 +445,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   const changeTableView = (view: string) => setViewTab(bottomViewToTab(view));
 
-  onMount(() => {
+  /** Request epoch: a retry (or unmount) invalidates an in-flight load. */
+  let loadSeq = 0;
+
+  const loadReplay = () => {
     // The load writes to the same store it reads. A createEffect would cancel
     // its own in-flight request when those writes invalidate its subscription.
     const store = getOptionsPaperState();
@@ -424,7 +462,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       setIndex(Math.max(0, store.replay.frames.length - 1));
       return;
     }
-    let alive = true;
+    const seq = ++loadSeq;
     setReplayLoading(true);
     setLoading(true);
     setReplayError(null);
@@ -440,7 +478,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
         });
     task
       .then((next) => {
-        if (!alive) return;
+        if (seq !== loadSeq) return;
         setReplay(next);
         setReplayResult(next);
         setIndex(Math.max(0, next.frames.length - 1));
@@ -448,20 +486,22 @@ export function ReplayPanel(props: ReplayPanelProps) {
         setPlaying(false);
       })
       .catch((error: unknown) => {
-        if (!alive) return;
+        if (seq !== loadSeq) return;
         const message = error instanceof Error ? error.message : String(error);
         setStoreError(message);
         setReplayError(message);
       })
       .finally(() => {
-        if (alive) {
+        if (seq === loadSeq) {
           setReplayLoading(false);
           setLoading(false);
         }
       });
-    onCleanup(() => {
-      alive = false;
-    });
+  };
+
+  onMount(loadReplay);
+  onCleanup(() => {
+    loadSeq += 1;
   });
 
   createEffect(() => {
@@ -522,6 +562,67 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const errorCopy = () =>
     commitBlocked() ?? (localError() ? COMMIT_ERROR_COPY : storeError() ? LOAD_ERROR_COPY : null);
   const skipped = () => result()?.skipped ?? null;
+
+  const istToday = () =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const expiryHasPassed = () => {
+    const expiry = expiryLabel().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(expiry) && expiry < istToday();
+  };
+  /** The paper row behind the replay, when the book has loaded it. */
+  const heldPosition = () => {
+    const id = committedId() ?? result()?.positionId ?? null;
+    if (id == null) return null;
+    return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
+  };
+  /**
+   * A position is no longer live when the book says expired/closed, when the
+   * recorded window already reached expiry, or when a committed structure has
+   * no frames left to replay and its expiry is behind us.
+   */
+  const closedState = (): "expired" | "closed" | null => {
+    const status = heldPosition()?.status ?? null;
+    if (status === "expired" || status === "closed") return status;
+    if (result() == null) return null;
+    if (/expir/i.test(result()!.skipped ?? "")) return "expired";
+    // A paper-book position (or a result carrying one) cannot still be live
+    // once its expiry date is behind us, even if the frames stopped early.
+    const known = committedId() !== null || result()!.positionId !== null;
+    if (known && expiryHasPassed()) return "expired";
+    if (frames().length === 0) return null;
+    const lastDay = frames().at(-1)!.t.slice(0, 10);
+    const expiryDay = expiryLabel().slice(0, 10);
+    return expiryDay && lastDay > expiryDay ? "expired" : null;
+  };
+  /** Realised/total P&L from the paper row first, then the replay summary. */
+  const closedOutcome = (): string | null => {
+    const held = heldPosition();
+    if (held) {
+      if (Number.isFinite(held.totalPnl)) return `total ${signed(held.totalPnl)}`;
+      if (Number.isFinite(held.realizedPnl)) return `realised ${signed(held.realizedPnl)}`;
+    }
+    const summary = result()?.summary;
+    if (summary) {
+      if (Number.isFinite(summary.realized) && summary.realized !== 0) {
+        return `realised ${signed(summary.realized)}`;
+      }
+      if (frames().length > 0 && Number.isFinite(summary.total)) return `total ${signed(summary.total)}`;
+    }
+    return null;
+  };
+  const closedCopy = () => {
+    const state = closedState();
+    if (!state) return null;
+    const outcome = closedOutcome();
+    return `${state}${outcome ? ` · ${outcome}` : " without a priced close"}`;
+  };
+  const retry = () => {
+    if (storeError() !== null) {
+      loadReplay();
+      return;
+    }
+    if (localError() !== null) void commit();
+  };
 
   // The playhead index flips the transform target; the CSS transition does the
   // rest. No timers, no text changes, no extra DOM nodes — tests read the same
@@ -673,7 +774,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
             className={`truncate ${stateMotion()}`}
             data-testid="replay-commit-badge"
           >
-            {isCommitted() ? "COMMITTED · HOLD TO EXPIRY" : "PREVIEW"}
+            {isCommitted()
+              ? closedState()
+                ? `COMMITTED · ${closedState()!.toUpperCase()}`
+                : "COMMITTED · HOLD TO EXPIRY"
+              : "PREVIEW"}
           </Badge>
           <Badge size="xs" variant="outline" data-testid="replay-source-badge">
             {result()?.source === "replay" ? "REPLAY" : "PAPER"}
@@ -681,10 +786,33 @@ export function ReplayPanel(props: ReplayPanelProps) {
         </Show>
       </ToolbarRow>
 
+      <Show when={result()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid="replay-coverage"
+          className={`shrink-0 font-mono tabular-nums ${flowTextClass()}`}
+        >
+          {coverageLine(result()!.coverage)}
+        </Text>
+      </Show>
+
       <Show when={errorCopy()}>
         <Alert color="error" data-testid="replay-error" className="shrink-0">
           <Text size="sm" title={errorDetail() ?? undefined}>{errorCopy()}</Text>
           <ErrorDetail detail={errorDetail()} />
+          <Show when={storeError() !== null || localError() !== null}>
+            <Button
+              size="xs"
+              variant="outline"
+              color="error"
+              className="mt-1"
+              data-testid="replay-retry"
+              onClick={retry}
+            >
+              RETRY
+            </Button>
+          </Show>
         </Alert>
       </Show>
       <Show when={skipped()}>
@@ -699,8 +827,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
         </Alert>
       </Show>
       <Show when={isCommitted()}>
-        <Text size="xs" c="positive" data-testid="replay-committed-note" className={`shrink-0 ${stateMotion()}`}>
-          Position #{committedId() ?? result()!.positionId} is open in the paper book until expiry.
+        <Text
+          size="xs"
+          c={closedState() ? "dimmed" : "positive"}
+          data-testid="replay-committed-note"
+          className={`shrink-0 ${stateMotion()}`}
+        >
+          {closedState()
+            ? `Position #${committedId() ?? result()!.positionId} ${closedCopy()}.`
+            : `Position #${committedId() ?? result()!.positionId} is open in the paper book until expiry.`}
         </Text>
       </Show>
       <Show when={loading()}>
@@ -714,9 +849,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <div className="flex flex-col items-center gap-2 max-w-[420px] py-8">
               <EmptyState
                 data-testid="replay-empty"
-                title={missingFrames() ? "No replay frames" : "No replay to show"}
+                title={
+                  missingFrames()
+                    ? closedState() === "closed"
+                      ? "Closed position"
+                      : closedState() === "expired"
+                        ? "Expired position"
+                        : "No replay frames"
+                    : "No replay to show"
+                }
                 description={missingFrames()
-                  ? "No priced frames in this session."
+                  ? closedState()
+                    ? "The recorded window is over, so there is no path left to replay."
+                    : "No priced frames in this session."
                   : "Open a structure in the Options Dock to see its payoff path here."}
                 action={
                   <Button
@@ -731,8 +876,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 }
               />
               <Show when={missingFrames()}>
-                <Text size="xs" c="warning" data-testid="replay-missing-frames" className="shrink-0 text-center">
-                  No frames were returned — try another expiry or re-run the scan.
+                <Text
+                  size="xs"
+                  c={closedState() ? "dimmed" : "warning"}
+                  data-testid={closedState() ? "replay-expired" : "replay-missing-frames"}
+                  className="shrink-0 text-center"
+                >
+                  {closedState()
+                    ? closedOutcome()
+                      ? `${closedState() === "closed" ? "Closed" : "Expired"} · ${closedOutcome()}.`
+                      : "Expired without a priced close."
+                    : "No frames were returned — try another expiry or re-run the scan."}
                 </Text>
               </Show>
             </div>

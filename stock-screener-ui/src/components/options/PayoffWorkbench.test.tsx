@@ -29,7 +29,13 @@ vi.mock("@/utils/optionsMath", async (importOriginal) => {
   };
 });
 
-import { PayoffWorkbench, buildLegGuides, toDockLegs, type WorkbenchLeg } from "./PayoffWorkbench";
+import {
+  PayoffWorkbench,
+  buildLegGuides,
+  expectedPnlInBounds,
+  toDockLegs,
+  type WorkbenchLeg,
+} from "./PayoffWorkbench";
 import { buildPayoff, formatPop } from "@/components/options-dock/PayoffChartCore";
 import { dteYearsBetween } from "@/utils/optionsMath";
 import { formatNumberIN } from "@/utils/ui-helpers";
@@ -116,6 +122,48 @@ describe("PayoffWorkbench structure", () => {
     const categories = ((chartStub.setOption.mock.calls.at(-1)?.[0] as any)?.xAxis?.data ?? []) as string[];
     expect(Number(categories[0])).toBeCloseTo(SPOT * 0.8, 0);
     expect(Number(categories.at(-1))).toBeCloseTo(SPOT * 1.2, 0);
+  });
+});
+
+describe("PayoffWorkbench credit/debit label", () => {
+  function straddle(action: "BUY" | "SELL"): WorkbenchLeg[] {
+    return [
+      { action, opt: "CE", strike: 24000, qty: 75, entryPremium: 120 },
+      { action, opt: "PE", strike: 24000, qty: 75, entryPremium: 100 },
+    ];
+  }
+
+  test("a sold straddle is a NET CREDIT, never a negative NET DEBIT", async () => {
+    renderWorkbench({ legs: straddle("SELL") });
+    await screen.findByTestId("replay-matrix-kpi-debit-label");
+
+    expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET CREDIT");
+    const value = screen.getByTestId("replay-matrix-kpi-debit").textContent ?? "";
+    expect(value).not.toMatch(/^-/);
+    expect(value).toContain("₹");
+  });
+
+  test("a bought straddle keeps the NET DEBIT label", async () => {
+    renderWorkbench({ legs: straddle("BUY") });
+    await screen.findByTestId("replay-matrix-kpi-debit-label");
+
+    expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET DEBIT");
+    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent("₹-");
+  });
+});
+
+describe("model E[P&L] guard", () => {
+  test("withholds an estimate that leaves the payoff bounds", () => {
+    // The audit's contradiction: +₹8,80,439 beside a ₹3,412.5 max profit.
+    expect(expectedPnlInBounds({ expectedPnl: 880439, maxProfit: 3412.5, maxLoss: -16500 })).toBe(false);
+    expect(expectedPnlInBounds({ expectedPnl: -20000, maxProfit: 3412.5, maxLoss: -16500 })).toBe(false);
+  });
+
+  test("keeps a plausible estimate, an unpriceable one and an unbounded side", () => {
+    expect(expectedPnlInBounds({ expectedPnl: 395, maxProfit: 3412.5, maxLoss: -16500 })).toBe(true);
+    expect(expectedPnlInBounds({ expectedPnl: Number.NaN, maxProfit: 1, maxLoss: -1 })).toBe(true);
+    expect(expectedPnlInBounds({ expectedPnl: 900, maxProfit: null, maxLoss: -16500 })).toBe(true);
+    expect(expectedPnlInBounds(null)).toBe(true);
   });
 });
 
