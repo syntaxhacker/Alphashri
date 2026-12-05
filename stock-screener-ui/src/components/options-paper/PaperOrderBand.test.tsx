@@ -123,7 +123,9 @@ describe("PaperOrderBand", () => {
   it("renders the order controls, quote and margin warning", () => {
     renderBand();
     expect(screen.getByTestId("paper-order-band")).toBeInTheDocument();
-    expect(screen.getByTestId("paper-order-type")).toBeInTheDocument();
+    expect(screen.getByTestId("paper-order-type")).toHaveTextContent("MARKET");
+    expect(screen.getByTestId("paper-order-type")).toHaveTextContent("LIVE LTP");
+    expect(screen.getByTestId("paper-order-type-source")).toHaveTextContent("· LIVE LTP");
     expect(screen.getByTestId("paper-order-lots")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-slippage")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-debit")).toHaveTextContent("NET DEBIT");
@@ -133,30 +135,43 @@ describe("PaperOrderBand", () => {
     expect(screen.getByTestId("paper-order-replay")).toBeInTheDocument();
   });
 
-  it("uses a spaced intro/controls/summary layout with full-width 34px actions", () => {
+  it("uses a compact weighted controls grid with unclipped TYPE and 30px right-aligned actions", () => {
     renderBand();
     expect(screen.getByTestId("dock-section-paper-order")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-band").textContent).toContain("No real funds");
 
     const controls = screen.getByTestId("paper-order-controls");
     expect(controls.className).toContain("grid-cols-2");
-    expect(controls.className).toContain("sm:grid-cols-4");
-    expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-1");
+    expect(controls.className).toContain("sm:grid-cols-[1.35fr_0.8fr_0.8fr_1fr]");
+    expect(controls.className).toContain("gap-2");
+    expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-0.5");
+
+    const typeField = screen.getByTestId("paper-order-type");
+    expect(typeField.className).toContain("h-[30px]");
+    expect(typeField.className).toContain("overflow-hidden");
+    expect(screen.getByTestId("paper-order-type-source").className).toContain("truncate");
 
     const summary = screen.getByTestId("paper-order-summary");
     expect(summary.style.gap).toBe("8px");
     expect(summary.className).toContain("border-fin-border-subtle");
+    expect(summary.className).toContain("pt-1");
     expect(screen.getByTestId("paper-order-debit").className).toContain("font-mono");
     expect(screen.getByTestId("paper-order-debit").className).toContain("tabular-nums");
     expect(screen.getByTestId("paper-order-margin-warning").style.fontSize).toBe("12px");
 
     const actions = screen.getByTestId("paper-order-actions");
-    expect(actions.style.gap).toBe("8px");
-    for (const id of ["paper-order-place", "paper-order-replay"]) {
-      const button = screen.getByTestId(id);
-      expect(button.className).toContain("h-[34px]");
-      expect(button.className).toContain("w-full");
-    }
+    expect(actions.className).toContain("justify-end");
+    expect(actions.className).toContain("gap-2");
+    const place = screen.getByTestId("paper-order-place");
+    expect(place.className).toContain("h-[30px]");
+    expect(place.className).not.toContain("w-full");
+    expect(place.className).toContain("sm:min-w-[170px]");
+    expect(place).toHaveTextContent("PLACE PAPER TRADE");
+    const replayButton = screen.getByTestId("paper-order-replay");
+    expect(replayButton.className).toContain("h-[30px]");
+    expect(replayButton.className).not.toContain("w-full");
+    expect(replayButton.className).toContain("sm:min-w-[160px]");
+    expect(replayButton).toHaveTextContent("REPLAY THIS STRUCTURE");
   });
 
   it("omits the margin warning for a buy-only structure", () => {
