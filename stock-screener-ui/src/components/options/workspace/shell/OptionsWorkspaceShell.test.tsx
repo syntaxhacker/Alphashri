@@ -130,6 +130,36 @@ describe("OptionsWorkspaceShell", () => {
     expect(right).toContainElement(screen.getByTestId("slot-right"));
   });
 
+  it("shows a mobile chain hint in Build that scrolls to the right slot", () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    renderShell();
+
+    const hint = screen.getByTestId("options-workspace-chain-hint");
+    const classes = hint.className.split(/\s+/);
+    expect(classes).toContain("order-0");
+    expect(classes).toContain("lg:hidden");
+    const link = screen.getByTestId("options-workspace-chain-link");
+    expect(link).toHaveTextContent("Option chain below");
+    expect(hint).toContainElement(link);
+
+    fireEvent.click(link);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    expect(document.getElementById("options-workspace-right-slot")).toBe(
+      screen.getByTestId("options-workspace-right-slot"),
+    );
+  });
+
+  it("hides the chain hint outside Build, where the right slot is hidden", () => {
+    renderShell(vi.fn(), "analytics");
+
+    expect(screen.queryByTestId("options-workspace-chain-hint")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("options-workspace-chain-link")).not.toBeInTheDocument();
+  });
+
   it("keeps one page-level scroller with the bottom slot outside it", () => {
     const { container } = renderShell();
     const root = screen.getByTestId("options-workspace-shell");
