@@ -149,7 +149,7 @@ describe("ContractChartPanel states", () => {
 
     const empty = await screen.findByTestId("contract-chart-empty");
 
-    expect(empty).toHaveTextContent("No chain prints for this contract yet");
+    expect(empty).toHaveTextContent("No recorded prints for this contract yet");
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
   });
 
