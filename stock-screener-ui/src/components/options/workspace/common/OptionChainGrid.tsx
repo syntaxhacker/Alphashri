@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, For, Show } from "solid-js";
 import { alpha, Box, Button, Text, ToolbarRow } from "@/ui";
 import {
   OPTIONS_ACCENT,
@@ -87,10 +87,52 @@ function quoteAriaLabel(strikeText: string, side: ChainSide, fieldLabel: string,
 const STRIKE_COL = "14%";
 const QUOTE_COL = "8.6%";
 
+// Percentages alone cannot guarantee a floor: in the ~543px desktop panel
+// each quote column was ~46px, so OI values such as 1,72,963 overlapped the
+// IV cell. The wide table therefore carries a 960px minimum width — 8.6% is
+// ~83px, ~75px after cell padding, enough for a 10-character OI at the 12px
+// mono floor — and scrolls sideways inside the panel. The narrow table gets
+// the same floor at 560px (15.6% is ~87px per quote column).
+
+/**
+ * Overflow state for a scrollport whose content has a fixed minimum width.
+ * Re-measures on scroll and on resize of the box or its content (the sector
+ * matrices' useScrollHint pattern), so the sideways hint tracks the panel
+ * width instead of a viewport breakpoint. A display:none box measures 0x0
+ * and correctly reports no overflow.
+ */
+function createScrollOverflow() {
+  const [node, setNode] = createSignal<HTMLElement>();
+  const [overflowing, setOverflowing] = createSignal(false);
+  createEffect(() => {
+    const element = node();
+    if (!element) return;
+    const measure = () => {
+      setOverflowing(element.scrollWidth > element.clientWidth + 2);
+    };
+    element.addEventListener("scroll", measure, { passive: true });
+    const resize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    resize?.observe(element);
+    const content = element.firstElementChild;
+    if (content) resize?.observe(content);
+    measure();
+    onCleanup(() => {
+      element.removeEventListener("scroll", measure);
+      resize?.disconnect();
+    });
+  });
+  return {
+    overflowing,
+    setRef: (element: HTMLDivElement) => setNode(element),
+  };
+}
+
 export function OptionChainGrid(props: OptionChainGridProps) {
   const testId = () => props["data-testid"] ?? "option-chain-grid";
   const [side, setSide] = createSignal<ChainSide>("CE");
   const [expanded, setExpanded] = createSignal(false);
+  const wideScroll = createScrollOverflow();
+  const narrowScroll = createScrollOverflow();
 
   const sorted = createMemo(() =>
     props.rows
@@ -196,11 +238,27 @@ export function OptionChainGrid(props: OptionChainGridProps) {
 
       <Box
         data-testid="chain-grid-wide"
-        role="group"
-        aria-label="CE and PE ladder by strike"
-        className="hidden min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto md:block"
+        className="hidden min-h-0 min-w-0 w-full max-w-full flex-1 flex-col md:flex"
       >
-        <table class="w-full max-w-full table-fixed border-collapse text-ui-micro">
+        <Show when={wideScroll.overflowing() && sorted().length > 0}>
+          <Box
+            data-testid="chain-wide-scroll-hint"
+            className="shrink-0 overflow-hidden border-b px-2 py-1 text-right"
+            style={{ "border-color": OPTIONS_BORDER }}
+          >
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="whitespace-nowrap font-mono text-ui-micro">
+              Scroll sideways for OI/IV →
+            </Text>
+          </Box>
+        </Show>
+        <div
+          ref={wideScroll.setRef}
+          data-testid="chain-wide-scroll"
+          role="group"
+          aria-label="CE and PE ladder by strike"
+          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto"
+        >
+          <table data-testid="chain-wide-table" class="w-full min-w-[960px] table-fixed border-collapse text-ui-micro">
           <colgroup>
             <col style={{ width: QUOTE_COL }} />
             <col style={{ width: QUOTE_COL }} />
@@ -298,14 +356,13 @@ export function OptionChainGrid(props: OptionChainGridProps) {
               )}
             </For>
           </tbody>
-        </table>
+          </table>
+        </div>
       </Box>
 
       <Box
         data-testid="chain-grid-narrow"
-        role="group"
-        aria-label={`${side()} ladder by strike`}
-        className="flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-auto md:hidden"
+        className="flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col md:hidden"
       >
         <ToolbarRow data-testid="chain-side-toggle" className="shrink-0 px-2" gap={8}>
           <For each={["CE", "PE"] as const}>
@@ -330,7 +387,25 @@ export function OptionChainGrid(props: OptionChainGridProps) {
             )}
           </For>
         </ToolbarRow>
-        <table class="w-full max-w-full table-fixed border-collapse text-ui-micro">
+        <Show when={narrowScroll.overflowing() && sorted().length > 0}>
+          <Box
+            data-testid="chain-narrow-scroll-hint"
+            className="shrink-0 overflow-hidden border-b px-2 py-1 text-right"
+            style={{ "border-color": OPTIONS_BORDER }}
+          >
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="whitespace-nowrap font-mono text-ui-micro">
+              Scroll sideways for OI/IV →
+            </Text>
+          </Box>
+        </Show>
+        <div
+          ref={narrowScroll.setRef}
+          data-testid="chain-narrow-scroll"
+          role="group"
+          aria-label={`${side()} ladder by strike`}
+          className="min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto"
+        >
+          <table data-testid="chain-narrow-table" class="w-full min-w-[560px] table-fixed border-collapse text-ui-micro">
           <colgroup>
             <col style={{ width: "22%" }} />
             <col style={{ width: "15.6%" }} />
@@ -389,7 +464,8 @@ export function OptionChainGrid(props: OptionChainGridProps) {
               )}
             </For>
           </tbody>
-        </table>
+          </table>
+        </div>
       </Box>
     </Box>
   );
