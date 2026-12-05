@@ -24,13 +24,15 @@ export interface PositionsColumnsOptions {
   onReplay: (event: MouseEvent, position: OptionPaperPosition) => void;
   close: (position: OptionPaperPosition) => void;
   closing: () => number | null;
+  /** Narrow viewport: keep the P&L and the action reachable without scrolling. */
+  compact?: boolean;
 }
 
 /** Column definitions only; the panel owns selection, filtering and fetching. */
 export function createPositionsColumns(
   options: PositionsColumnsOptions,
 ): TableColumnDef<OptionPaperPosition>[] {
-  return [
+  const columns: TableColumnDef<OptionPaperPosition>[] = [
     {
       id: "structure",
       header: "UNDERLYING / EXPIRY",
@@ -122,4 +124,8 @@ export function createPositionsColumns(
       ),
     },
   ];
+  if (!options.compact) return columns;
+  // At 390 every other column is a sideways scroll away, so the two the
+  // trader acts on (P&L, CLOSE/REPLAY) stay next to the underlying instead.
+  return columns.filter((column) => column.id === "structure" || column.id === "pnl" || column.id === "actions");
 }

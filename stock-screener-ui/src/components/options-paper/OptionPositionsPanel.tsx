@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Badge, Box, Button, Text, ToolbarRow, typeSize } from "@/ui";
+import { Badge, Box, Button, Text, ToolbarRow, useMediaQuery, typeSize } from "@/ui";
 import {
   TanStackTable,
   type TableColumnDef,
@@ -34,6 +34,7 @@ function legSummary(position: OptionPaperPosition): string {
 export function OptionPositionsPanel() {
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const positions = createMemo(() => state().positions);
+  const isCompact = useMediaQuery("(max-width: 639px)");
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const selectedPosition = createMemo(
     () => positions().find((row) => row.id === state().selectedPositionId) ?? null,
@@ -165,6 +166,14 @@ export function OptionPositionsPanel() {
     },
   ];
 
+  // At 390 the wide book keeps only the identity, status and P&L columns so
+  // the number the trader came for is never behind a sideways scroll.
+  const visibleColumns = () =>
+    isCompact()
+      ? positionColumns.filter((column) =>
+          ["structure", "status", "pnl"].includes(String(column.id)))
+      : positionColumns;
+
   return (
     <Box data-testid="option-positions-panel" className="flex min-h-0 min-w-0 flex-col">
       <Box
@@ -235,10 +244,11 @@ export function OptionPositionsPanel() {
         >
           <TanStackTable
             data={positions()}
-            columns={positionColumns}
+            columns={visibleColumns()}
             dataTestId="option-positions-table"
             ariaLabel="Option paper positions"
             bare
+            minTableWidth={isCompact() ? 300 : undefined}
             getRowTestId={(row) => `option-positions-row-${row.id}`}
             onRowClick={(row) => setSelectedPosition(row.id)}
             getRowClassName={(row) =>

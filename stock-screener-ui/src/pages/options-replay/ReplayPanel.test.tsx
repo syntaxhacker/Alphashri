@@ -11,6 +11,7 @@ import {
 import {
   resetOptionsPaper,
   setPendingOrder,
+  upsertPosition,
 } from "@/state/optionsPaper";
 import { setOptionsDockState } from "@/state/optionsDock";
 import type {
@@ -19,7 +20,7 @@ import type {
   OptionReplayResult,
 } from "@/types/optionsPaper";
 import { OptionsReplayPage } from "./OptionsReplayPage";
-import { projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
+import { coverageLine, projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
@@ -908,6 +909,115 @@ describe("ReplayPanel", () => {
 
     expect(await screen.findByTestId("replay-missing-frames")).toHaveTextContent("No frames were returned");
     expect(screen.getByTestId("replay-empty")).toHaveTextContent("No replay frames");
+  });
+
+  test("coverage reads as one human line with exact times, minute count and gaps", () => {
+    expect(
+      coverageLine({
+        frames: 4,
+        first: "2026-11-17T09:15:00+05:30",
+        last: "2026-11-17T10:30:00+05:30",
+        gaps: 0,
+      }),
+    ).toBe("09:15–10:30 priced · 4 of 375 minutes · 0 gaps · no data after 10:30");
+
+    expect(
+      coverageLine({
+        frames: 2,
+        first: "2026-11-17T09:20:00+05:30",
+        last: "2026-11-17T15:29:00+05:30",
+        gaps: 3,
+      }),
+    ).toBe("09:20–15:29 priced · 2 of 375 minutes · 3 gaps · no data before 09:20");
+
+    expect(coverageLine({ frames: 0, first: null, last: null, gaps: 0 })).toBe(
+      "No priced minutes recorded · 0 gaps.",
+    );
+  });
+
+  test("the playback header shows the coverage line, not raw ISO pair", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const coverage = await screen.findByTestId("replay-coverage");
+    expect(coverage).toHaveTextContent("09:48–09:49 priced · 2 of 375 minutes · 0 gaps");
+    expect(coverage.textContent).not.toContain("2026-11-17T");
+  });
+
+  test("an expired position reports its outcome instead of 'open until expiry'", async () => {
+    upsertPosition({
+      ...position,
+      id: 9,
+      status: "expired",
+      realizedPnl: -420.75,
+      totalPnl: -420.75,
+    });
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      summary: { ...replay.summary, realized: -420.75, total: -420.75 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const note = await screen.findByTestId("replay-committed-note");
+    await waitFor(() => expect(note).toHaveTextContent("expired"));
+    expect(note).not.toHaveTextContent("open in the paper book until expiry");
+    expect(note).toHaveTextContent("₹-420.75");
+    expect(screen.getByTestId("replay-commit-badge")).toHaveTextContent("COMMITTED · EXPIRED");
+  });
+
+  test("an expired position with no frames shows the settled result, not a retry hint", async () => {
+    upsertPosition({
+      ...position,
+      id: 9,
+      status: "expired",
+      realizedPnl: 120,
+      totalPnl: 120,
+    });
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0 },
+      summary: { ...replay.summary, realized: 120, total: 120 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const expired = await screen.findByTestId("replay-expired");
+    expect(expired).toHaveTextContent("Expired · total +₹120");
+    expect(screen.queryByTestId("replay-missing-frames")).toBeNull();
+    expect(screen.getByTestId("replay-empty")).toHaveTextContent("Expired position");
+  });
+
+  test("an expired position without an outcome says so honestly", async () => {
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      expiry: "2020-01-01",
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0 },
+      summary: { ...replay.summary, realized: 0, total: 0 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    expect(await screen.findByTestId("replay-expired")).toHaveTextContent(
+      "Expired without a priced close",
+    );
+  });
+
+  test("a failed load offers RETRY that re-runs the same replay request", async () => {
+    preview.mockRejectedValueOnce(new Error("HTTP 502 upstream connect ECONNRESET"));
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const retry = await screen.findByTestId("replay-retry");
+    preview.mockResolvedValueOnce(replay);
+    fireEvent.click(retry);
+
+    expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(preview.mock.calls[1][0]).toMatchObject({ source: "replay", underlying: "IRFC" });
+    expect(screen.queryByTestId("replay-error")).toBeNull();
   });
 
   test("a failed preview leads with human copy and demotes the API error to detail", async () => {

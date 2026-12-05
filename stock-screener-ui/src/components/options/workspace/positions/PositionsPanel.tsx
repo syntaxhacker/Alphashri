@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Box, Button, Text, ToolbarRow } from "@/ui";
+import { Box, Button, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { AddLegDialog } from "@/components/options-paper/AddLegDialog";
 import { closeOptionPaperPosition, fetchOptionPaperPositions } from "@/api/optionsPaper";
@@ -81,15 +81,19 @@ export function PositionsPanel(props: PositionsPanelProps) {
     }
   };
 
-  const columns = createPositionsColumns({
-    onReplay: (event, position) => {
-      if (!props.onReplay) return;
-      event.preventDefault();
-      props.onReplay(position);
-    },
-    close: (position) => void close(position),
-    closing,
-  });
+  const isCompact = useMediaQuery("(max-width: 639px)");
+  const columns = createMemo(() =>
+    createPositionsColumns({
+      onReplay: (event, position) => {
+        if (!props.onReplay) return;
+        event.preventDefault();
+        props.onReplay(position);
+      },
+      close: (position) => void close(position),
+      closing,
+      compact: isCompact(),
+    }),
+  );
 
   const message = () => localError() ?? state().error;
 
@@ -169,13 +173,14 @@ export function PositionsPanel(props: PositionsPanelProps) {
             data-testid="positions-scroll"
             className="min-h-0 min-w-0 w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
           >
-            <Box className="min-w-[520px] [&_td]:px-3! [&_td]:py-2! [&_th]:px-3! [&_th]:text-ui-micro! [&_th]:whitespace-normal! [&_th]:leading-tight">
+            <Box className={`${isCompact() ? "min-w-0" : "min-w-[520px]"} [&_td]:px-3! [&_td]:py-2! [&_th]:px-3! [&_th]:text-ui-micro! [&_th]:whitespace-normal! [&_th]:leading-tight`}>
               <TanStackTable
                 data={visible()}
-                columns={columns}
+                columns={columns()}
                 dataTestId="positions-table"
                 ariaLabel="Paper option positions"
                 bare
+                minTableWidth={isCompact() ? 320 : undefined}
                 getRowTestId={(row) => `positions-row-${row.id}`}
                 getRowClassName={(row) =>
                   selected()?.id === row.id ? "row-selected" : undefined
@@ -184,9 +189,11 @@ export function PositionsPanel(props: PositionsPanelProps) {
               />
             </Box>
           </Box>
-          <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0 sm:hidden" data-testid="positions-scroll-hint">
-            Scroll sideways for more columns
-          </Text>
+          <Show when={!isCompact()}>
+            <Text component="span" size="xs" c={OPTIONS_MUTED} className="shrink-0 sm:hidden" data-testid="positions-scroll-hint">
+              Scroll sideways for more columns
+            </Text>
+          </Show>
         </Show>
       </Box>
 

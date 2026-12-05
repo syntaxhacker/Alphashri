@@ -62,6 +62,24 @@ function signedInr(value: number | null | undefined): string {
   return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
 }
 
+/**
+ * A probability-weighted P&L can never leave the payoff's own [min, max] band.
+ * When it does the model inputs disagree with the curve (bad IV/DTE or a leg
+ * unit mismatch), so the tile is withheld instead of printing a false edge.
+ * A bounded side is `null` for unbounded payoffs and imposes no limit.
+ */
+export function expectedPnlInBounds(
+  snapshot: Pick<PayoffSnapshot, "expectedPnl" | "maxProfit" | "maxLoss"> | null,
+): boolean {
+  if (!snapshot) return true;
+  const { expectedPnl, maxProfit, maxLoss } = snapshot;
+  if (!Number.isFinite(expectedPnl)) return true;
+  // Half a rupee of slack absorbs the curve's 1e-6 money snap.
+  if (maxProfit != null && Number.isFinite(maxProfit) && expectedPnl > maxProfit + 0.5) return false;
+  if (maxLoss != null && Number.isFinite(maxLoss) && expectedPnl < maxLoss - 0.5) return false;
+  return true;
+}
+
 function beLabel(values: number[]): string {
   return values.length ? values.map((be) => `₹${formatNumberIN(be)}`).join(" / ") : "—";
 }
@@ -106,10 +124,15 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
     props.onSnapshot?.(next);
   };
 
+  // `netPremium` is credit-positive (sold legs collect), so the label must
+  // follow its sign: a sold straddle is a CREDIT, never a "NET DEBIT -₹…".
+  const isCredit = () => (snapshot()?.netPremium ?? 0) > 0;
+  const debitLabel = () => (isCredit() ? "NET CREDIT" : "NET DEBIT");
   const debit = () => signedInr(snapshot()?.netPremium ?? null);
   const maxLoss = () => signedInr(snapshot()?.maxLoss ?? null);
   const maxProfit = () => signedInr(snapshot()?.maxProfit ?? null);
-  const expected = () => signedInr(snapshot()?.expectedPnl ?? null);
+  const expectedInBounds = () => expectedPnlInBounds(snapshot());
+  const expected = () => (expectedInBounds() ? signedInr(snapshot()?.expectedPnl ?? null) : "—");
   const sigma = () => {
     const s = snapshot()?.sigma;
     return s != null && Number.isFinite(s) ? formatNumberIN(Math.round(s)) : "—";
@@ -118,7 +141,8 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
   const pop = () => formatPop(snapshot()?.pop ?? Number.NaN);
   const profitTone = () => tone(snapshot()?.maxProfit ?? null);
   const lossTone = () => tone(snapshot()?.maxLoss ?? null);
-  const expectedTone = () => tone(snapshot()?.expectedPnl ?? null);
+  const expectedTone = () =>
+    expectedInBounds() ? tone(snapshot()?.expectedPnl ?? null) : palette.TEXT_MUTED;
 
   return (
     <Box
@@ -127,8 +151,14 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
     >
       <Box className="flex shrink-0 items-baseline justify-between gap-2">
         <Box className="flex items-baseline gap-1.5">
-          <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
-            NET DEBIT
+          <Text
+            size="xs"
+            c="dimmed"
+            className="uppercase"
+            style={{ "font-size": `${typeSize("micro")}px` }}
+            data-testid="replay-matrix-kpi-debit-label"
+          >
+            {debitLabel()}
           </Text>
           <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-debit">
             {debit()}
@@ -174,7 +204,13 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
           <span data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
         </KpiCell>
         <KpiCell label="MODEL E[P&L]">
-          <span style={{ color: expectedTone() }}>{expected()}</span>
+          <span
+            data-testid="replay-matrix-kpi-expected"
+            title={expectedInBounds() ? undefined : "Model estimate is outside the payoff bounds — withheld."}
+            style={{ color: expectedTone() }}
+          >
+            {expected()}
+          </span>
         </KpiCell>
         <KpiCell label="±1σ">
           <span>{sigma()}</span>

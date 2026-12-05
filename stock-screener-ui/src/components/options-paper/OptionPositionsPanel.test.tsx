@@ -152,6 +152,31 @@ describe("OptionPositionsPanel", () => {
     expect(hint).toHaveTextContent("↔");
   });
 
+  it("keeps the P&L column on screen at 390px", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("max-width: 639px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    fetchMock.mockResolvedValueOnce([position(1)]);
+    renderPanel();
+
+    await screen.findByTestId("option-positions-row-1");
+    expect(screen.getByTestId("option-positions-table").style.minWidth).toBe("300px");
+    expect(screen.getByText("P&L")).toBeInTheDocument();
+    expect(screen.queryByText("LEGS")).toBeNull();
+    expect(screen.queryByText("MARK")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("opens the add-leg dialog for the selected position", async () => {
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();

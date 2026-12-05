@@ -20,7 +20,7 @@ const SLOTS = [
 const TABS: Array<[string, string, OptionsView]> = [
   ["options-view-tab-build", "Build", "build"],
   ["options-view-tab-positions", "Positions", "positions"],
-  ["options-view-tab-replay", "Replay", "replay"],
+  ["options-view-tab-replay", "Options replay", "replay"],
   ["options-view-tab-analytics", "Analytics", "analytics"],
 ];
 
