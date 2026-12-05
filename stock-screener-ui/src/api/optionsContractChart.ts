@@ -25,6 +25,10 @@ const DETAIL_MESSAGES: Record<string, string> = {
   invalid_instrument_key: "This contract key is not valid",
   invalid_interval: "That interval is not supported",
   invalid_days: "That history window is not supported",
+  invalid_underlying: "This contract's underlying is not valid",
+  invalid_expiry: "This contract's expiry is not valid",
+  invalid_strike: "This contract's strike is not valid",
+  invalid_side: "This contract's side is not valid",
 };
 
 export type ContractInterval = "1m" | "5m" | "15m";
@@ -51,10 +55,17 @@ export interface ContractCandles {
   emptyReason: string | null;
 }
 
+export type ContractSide = "CE" | "PE";
+
 export interface ContractChartParams {
   instrumentKey: string;
   interval: ContractInterval;
   days?: ContractDays;
+  /** Chain identity the premium series is keyed by; sent only when present. */
+  underlying?: string;
+  expiry?: string;
+  strike?: number;
+  side?: ContractSide;
 }
 
 export type ContractChartErrorKind = "auth" | "http" | "malformed" | "network" | "invalid";
@@ -210,6 +221,13 @@ export async function fetchContractCandles(
     interval: params.interval,
     days: String(params.days ?? 1),
   });
+  // The premium series is keyed by the chain identity, so send it whenever the
+  // caller has it; absent fields stay absent (the backend answers honestly
+  // empty rather than guessing a contract).
+  if (params.underlying?.trim()) query.set("underlying", params.underlying.trim());
+  if (params.expiry?.trim()) query.set("expiry", params.expiry.trim());
+  if (params.strike != null && Number.isFinite(params.strike)) query.set("strike", String(params.strike));
+  if (params.side) query.set("side", params.side);
 
   let response: Response;
   try {

@@ -1,17 +1,14 @@
-"""Premium candles for a single option contract.
+"""Premium candles for a single option contract, from real chain prints only.
 
-The option chain publishes a contract's ``instrument_key``; a contract chart
-needs that contract's own minute bars, and Upstox exposes candles per instrument
-rather than per underlying. Only traded minutes exist in the series, so a
-contract that has not printed yet answers an empty list — that is a valid
-answer (``empty_reason: "no_trades"``), not an error.
-
-Two upstream calls feed one response: ``/historical-candle/intraday/...`` for
-the running session and ``/historical-candle/...`` for the preceding sessions.
-The responses are newest-first and overlap on the current session, so bars are
-deduplicated by timestamp and sorted ascending before they leave this module.
-A failure on either call fails the request: a half-merged series would silently
-mislead the chart.
+The chart is keyed by ``underlying/expiry/strike/side`` (``instrument_key`` is
+kept for compatibility/identity). ``SnapshotChainProvider`` is consulted first,
+then ``FileChainProvider`` over the latest recorded 10-second sessions; both
+aggregate only real priced prints into OHLC and skip gaps. The Upstox
+contract-candle helpers below are retained solely for the feature-flagged
+``options_paper.replay_data.UpstoxChainProvider`` seam — this endpoint never
+calls them, so an instrument Upstox has no tape for still charts from the
+recorded chain. No chain prints means an honest empty series
+(``empty_reason: "no_chain_data"``), never a substitute series.
 """
 
 import asyncio
@@ -20,7 +17,9 @@ import math
 import re
 import threading
 import time
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time as dt_time, timedelta
+from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import quote
 
@@ -31,6 +30,11 @@ from pydantic import BaseModel, Field
 import config
 from api._bounded_cache import BoundedTTLCache, prune_locks
 from api.options import get_upstox_token
+from options_paper.replay_data import (
+    FileChainProvider,
+    SnapshotChainProvider,
+    safe_underlying,
+)
 from trading.utils import is_market_open
 
 router = APIRouter(prefix="/api/options", tags=["options"])
@@ -49,14 +53,19 @@ DEFAULT_DAYS = 2
 MIN_DAYS = 1
 MAX_DAYS = 3
 
-#: One calendar week comfortably covers ``days - 1`` prior sessions even across
-#: a long weekend plus a trading holiday; the merge trims to the requested
-#: session count, so the wider window costs no extra request.
-HISTORY_LOOKBACK_DAYS = 7
+#: A snapshot window of two calendar weeks comfortably covers ``days``
+#: sessions across weekends/holidays; results are trimmed to the newest
+#: ``days`` session dates actually present.
+SNAPSHOT_LOOKBACK_DAYS = 14
+
+#: Bound the recorded-session scan so a contract that never printed cannot
+#: walk every historical tape file on every request.
+FILE_SESSION_SCAN_MAX = 62
 
 #: Contract keys are exchange-scoped: only an NSE F&O key is a listed contract,
 #: and anything else (index keys, equities, path characters) is a caller error.
 INSTRUMENT_KEY_PATTERN = re.compile(r"^NSE_FO\|[A-Za-z0-9]+$")
+EXPIRY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 AUTH_REQUIRED_DETAIL = "upstox_auth_required"
 UNAVAILABLE_DETAIL = "options_contract_chart_unavailable"
@@ -66,6 +75,14 @@ RATE_LIMITED_DETAIL = "upstox_rate_limited"
 INVALID_INSTRUMENT_KEY_DETAIL = "invalid_instrument_key"
 INVALID_INTERVAL_DETAIL = "invalid_interval"
 INVALID_DAYS_DETAIL = "invalid_days"
+INVALID_UNDERLYING_DETAIL = "invalid_underlying"
+INVALID_EXPIRY_DETAIL = "invalid_expiry"
+INVALID_STRIKE_DETAIL = "invalid_strike"
+INVALID_SIDE_DETAIL = "invalid_side"
+
+EMPTY_REASON_NO_CHAIN_DATA = "no_chain_data"
+SOURCE_SNAPSHOT = "snapshot"
+SOURCE_CHAIN10S = "chain10s"
 
 CACHE_TTL_OPEN_SEC = 30.0
 CACHE_TTL_CLOSED_SEC = 300.0
@@ -86,11 +103,11 @@ class ContractChartResponse(BaseModel):
     instrument_key: str
     interval: str
     candles: list[ContractCandle] = Field(default_factory=list)
-    source: str = "upstox"
+    source: str = SOURCE_CHAIN10S
     cached: bool = False
     empty_reason: Optional[str] = Field(
         default=None,
-        description="`no_trades` when the contract simply has no prints in the window.",
+        description="`no_chain_data` when the recorded chain has no prints for the contract.",
     )
 
 
@@ -103,11 +120,11 @@ def _session_open() -> bool:
     return is_market_open(_now())
 
 
-_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
+_locks: dict[tuple, asyncio.Lock] = {}
 _locks_guard = threading.Lock()
 
 
-def _drop_lock(key: tuple[str, str, str]) -> None:
+def _drop_lock(key: tuple) -> None:
     """Release the guard for a cache key that was evicted/cleared."""
     lock = _locks.get(key)
     if lock is not None and not lock.locked():
@@ -121,7 +138,7 @@ _cache = BoundedTTLCache(
 )
 
 
-def _lock_for(key: tuple[str, str, str]) -> asyncio.Lock:
+def _lock_for(key: tuple) -> asyncio.Lock:
     with _locks_guard:
         lock = _locks.setdefault(key, asyncio.Lock())
         prune_locks(_locks, CACHE_MAX, keep=(key,))
@@ -138,6 +155,11 @@ def _number(value: Any) -> Optional[Union[int, float]]:
     return int(number) if number.is_integer() else number
 
 
+# ---------------------------------------------------------------------------
+# Upstox V3 helpers — retained for options_paper.replay_data's
+# feature-flagged UpstoxChainProvider seam only. The contract-chart endpoint
+# below never calls them.
+# ---------------------------------------------------------------------------
 def _parse_candle(row: Any) -> Optional[tuple[datetime, str, dict]]:
     """``(bar time, session date, wire candle)`` or ``None`` for a bad row.
 
@@ -172,20 +194,6 @@ def _parse_candle(row: Any) -> Optional[tuple[datetime, str, dict]]:
         "v": volume if volume is not None else 0,
         "oi": oi,
     }
-
-
-def _merge(rows: list[Any], days: int) -> list[dict]:
-    """Deduplicate by bar time, sort ascending, keep the newest ``days`` sessions."""
-    by_ts: dict[datetime, tuple[datetime, str, dict]] = {}
-    for row in rows:
-        parsed = _parse_candle(row)
-        if parsed is not None:
-            by_ts[parsed[0]] = parsed
-
-    ordered = [by_ts[key] for key in sorted(by_ts)]
-    sessions = sorted({item[1] for item in ordered})
-    keep = set(sessions[-days:])
-    return [item[2] for item in ordered if item[1] in keep]
 
 
 async def _get_json(url: str) -> Any:
@@ -254,19 +262,210 @@ def _historical_url(instrument_key: str, unit: str, to_date: str, from_date: str
     return f"{UPSTOX_V3_BASE}/historical-candle/{encoded}/minutes/{unit}/{to_date}/{from_date}"
 
 
-async def _collect(instrument_key: str, interval: str, days: int) -> list[dict]:
-    unit = INTERVAL_UNITS[interval]
-    rows: list[Any] = []
+# ---------------------------------------------------------------------------
+# Chain-only premium candles: SnapshotChainProvider, then FileChainProvider.
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _ChainIdentity:
+    underlying: str
+    expiry: str
+    strike: float
+    side: str
 
-    if days > MIN_DAYS:
-        today = _now().date()
-        from_date = (today - timedelta(days=HISTORY_LOOKBACK_DAYS)).isoformat()
-        rows.extend(await _fetch_candles(_historical_url(instrument_key, unit, today.isoformat(), from_date)))
 
-    # Intraday is appended last so a timestamp present in both responses keeps
-    # the running-session bar instead of the historical copy.
-    rows.extend(await _fetch_candles(_intraday_url(instrument_key, unit)))
-    return _merge(rows, days)
+def _validate_identity(
+    underlying: Optional[str],
+    expiry: Optional[str],
+    strike: Optional[float],
+    side: Optional[str],
+) -> Optional[_ChainIdentity]:
+    """Validate the optional chain identity; ``None`` when it is incomplete.
+
+    A present-but-invalid field is a 400 (the caller named a contract the
+    chain cannot hold); a missing field simply means there is no chain
+    identity to chart, which the endpoint answers honestly as empty.
+    """
+    clean_underlying: Optional[str] = None
+    clean_expiry: Optional[str] = None
+    clean_strike: Optional[float] = None
+    clean_side: Optional[str] = None
+
+    if underlying is not None:
+        try:
+            clean_underlying = safe_underlying(underlying)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_UNDERLYING_DETAIL)
+    if expiry is not None:
+        text = str(expiry).strip()
+        try:
+            if not EXPIRY_PATTERN.match(text):
+                raise ValueError(text)
+            clean_expiry = date.fromisoformat(text).isoformat()
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_EXPIRY_DETAIL)
+    if strike is not None:
+        clean_strike = _number(strike)
+        if clean_strike is None or clean_strike <= 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_STRIKE_DETAIL)
+        clean_strike = float(clean_strike)
+    if side is not None:
+        clean_side = str(side).strip().upper()
+        if clean_side not in ("CE", "PE"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_SIDE_DETAIL)
+
+    if clean_underlying is None or clean_expiry is None or clean_strike is None or clean_side is None:
+        return None
+    return _ChainIdentity(clean_underlying, clean_expiry, clean_strike, clean_side)
+
+
+def _wire_candle(row: Any) -> Optional[tuple[datetime, dict]]:
+    """Normalise one provider candle into ``(bar time, wire candle)``.
+
+    Providers return ``{"t", "o", "h", "l", "c"}`` dicts (sequence rows are
+    tolerated for injected fakes). A row without a positive finite OHLC is
+    dropped — never zero-filled into a fake bar. Premium candles from the
+    chain carry no volume/OI, so ``v`` is 0 and ``oi`` stays ``None`` unless
+    a provider actually publishes them.
+    """
+    ts: Optional[datetime] = None
+    values: Any = None
+    if isinstance(row, dict):
+        raw_t = row.get("t")
+        if isinstance(raw_t, datetime):
+            ts = raw_t
+        elif raw_t is not None:
+            try:
+                ts = datetime.fromisoformat(str(raw_t))
+            except ValueError:
+                return None
+        values = [row.get(k) for k in ("o", "h", "l", "c")]
+        volume = _number(row.get("v"))
+        oi = _number(row.get("oi"))
+    elif isinstance(row, (list, tuple)) and len(row) >= 5:
+        if isinstance(row[0], datetime):
+            ts = row[0]
+        else:
+            try:
+                ts = datetime.fromisoformat(str(row[0]))
+            except ValueError:
+                return None
+        values = list(row[1:5])
+        volume = _number(row[5]) if len(row) > 5 else 0
+        oi = _number(row[6]) if len(row) > 6 else None
+    else:
+        return None
+    if ts is None:
+        return None
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=config.IST)
+    ts = ts.astimezone(config.IST)
+    try:
+        o, h, l, c = (float(v) for v in values)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) and v > 0 for v in (o, h, l, c)) or h < l:
+        return None
+    return ts, {
+        "t": ts.isoformat(),
+        "o": o,
+        "h": h,
+        "l": l,
+        "c": c,
+        "v": volume if volume is not None else 0,
+        "oi": oi,
+    }
+
+
+def _normalized_candles(rows: Any) -> list[dict]:
+    by_ts: dict[datetime, dict] = {}
+    for row in rows or []:
+        parsed = _wire_candle(row)
+        if parsed is not None:
+            by_ts[parsed[0]] = parsed[1]
+    return [by_ts[key] for key in sorted(by_ts)]
+
+
+def _provider_candles(provider: Any, identity: _ChainIdentity,
+                      from_ts: datetime, to_ts: datetime, interval_min: int) -> list[dict]:
+    rows = provider.premium_candles(
+        identity.underlying, identity.expiry, identity.strike, identity.side,
+        from_ts, to_ts, interval_min,
+    )
+    return _normalized_candles(rows)
+
+
+def _trim_to_sessions(candles: list[dict], days: int) -> list[dict]:
+    """Keep only the newest ``days`` session dates actually present."""
+    sessions = sorted({candle["t"][:10] for candle in candles})
+    keep = set(sessions[-days:])
+    return [candle for candle in candles if candle["t"][:10] in keep]
+
+
+def _snapshot_candles(identity: _ChainIdentity, interval_min: int, days: int) -> list[dict]:
+    provider = SnapshotChainProvider()
+    hi = _now()
+    lo = hi - timedelta(days=SNAPSHOT_LOOKBACK_DAYS)
+    return _trim_to_sessions(_provider_candles(provider, identity, lo, hi, interval_min), days)
+
+
+def _recorded_sessions(root: Path, underlying: str) -> list[date]:
+    """Newest-first recorded session dates for one underlying."""
+    folders = [root / "options_chain10s" / underlying]
+    if underlying == "NIFTY":
+        folders.append(root / "nifty_chain10s")
+    days: set[date] = set()
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in folder.glob("*.jsonl"):
+            try:
+                days.add(date.fromisoformat(path.stem))
+            except ValueError:
+                continue
+    return sorted(days, reverse=True)
+
+
+def _file_candles(identity: _ChainIdentity, interval_min: int, days: int) -> list[dict]:
+    """Newest ``days`` recorded sessions that carry prints for this leg.
+
+    Scanning newest-first and stopping once ``days`` sessions with prints are
+    collected is what makes a closed/weekend ``days=1`` request fall back to
+    the latest recorded session instead of today's empty window.
+    """
+    provider = FileChainProvider(root=Path(config.BASE_DIR) / "experiments" / "data")
+    root = Path(getattr(provider, "root", Path(config.BASE_DIR) / "experiments" / "data"))
+    collected: list[dict] = []
+    sessions_with_prints = 0
+    for day in _recorded_sessions(root, identity.underlying)[:FILE_SESSION_SCAN_MAX]:
+        from_ts = datetime.combine(day, dt_time(9, 15), tzinfo=config.IST)
+        to_ts = datetime.combine(day, dt_time(15, 30), tzinfo=config.IST)
+        rows = _provider_candles(provider, identity, from_ts, to_ts, interval_min)
+        if not rows:
+            continue
+        collected.extend(rows)
+        sessions_with_prints += 1
+        if sessions_with_prints >= days:
+            break
+    collected.sort(key=lambda candle: candle["t"])
+    return _trim_to_sessions(collected, days)
+
+
+def _chain_candles(identity: Optional[_ChainIdentity], interval: str, days: int) -> tuple[list[dict], str]:
+    """Snapshot prints first, recorded tape second; empty means neither has data."""
+    if identity is None:
+        return [], SOURCE_CHAIN10S
+    interval_min = int(INTERVAL_UNITS[interval])
+    try:
+        candles = _snapshot_candles(identity, interval_min, days)
+        if candles:
+            return candles, SOURCE_SNAPSHOT
+    except Exception as exc:
+        log.warning("contract chart snapshot provider unavailable: %s: %s", type(exc).__name__, exc)
+    try:
+        return _file_candles(identity, interval_min, days), SOURCE_CHAIN10S
+    except Exception as exc:
+        log.warning("contract chart recorded-chain provider unavailable: %s: %s", type(exc).__name__, exc)
+        return [], SOURCE_CHAIN10S
 
 
 def _response(
@@ -276,12 +475,13 @@ def _response(
     *,
     cached: bool,
     empty_reason: Optional[str],
+    source: str,
 ) -> ContractChartResponse:
     return ContractChartResponse(
         instrument_key=instrument_key,
         interval=interval,
         candles=candles,
-        source="upstox",
+        source=source,
         cached=cached,
         empty_reason=empty_reason,
     )
@@ -292,23 +492,25 @@ def _response(
     response_model=ContractChartResponse,
     summary="Minute premium candles for one option contract",
     description=(
-        "Read-only OHLCV + open-interest series for the contract whose `instrument_key` "
-        "the option chain published (for example `NSE_FO|106407`). The current session "
-        "comes from Upstox's intraday endpoint and the prior `days - 1` sessions from the "
-        "historical one. Serialisation always deduplicates and sorts ascending; an empty "
-        "series is a successful answer with `empty_reason: \"no_trades\"`."
+        "Read-only OHLCV + open-interest series for the contract identified by "
+        "`underlying`/`expiry`/`strike`/`side` (`instrument_key` is kept for "
+        "compatibility). Bars aggregate real chain prints only — DB chain "
+        "snapshots first, then the latest recorded 10-second chain sessions — "
+        "and are deduplicated and sorted ascending. No chain prints is a "
+        "successful empty answer with `empty_reason: \"no_chain_data\"`."
     ),
     responses={
-        400: {"description": "Malformed instrument key, interval or `days`."},
-        401: {"description": "Upstox token missing, expired or rejected."},
-        502: {"description": "Upstox candle data unavailable."},
-        504: {"description": "Upstox candle request timed out."},
+        400: {"description": "Malformed instrument key, contract identity, interval or `days`."},
     },
 )
 async def get_contract_chart(
     instrument_key: str = Query(..., description="NSE F&O contract key from the option chain."),
     interval: str = Query(DEFAULT_INTERVAL, description="Bar size: `1m`, `5m` or `15m`."),
     days: int = Query(DEFAULT_DAYS, description="Sessions to return, today included (1-3)."),
+    underlying: Optional[str] = Query(None, description="Chain underlying, e.g. `NIFTY`."),
+    expiry: Optional[str] = Query(None, description="Contract expiry as `YYYY-MM-DD`."),
+    strike: Optional[float] = Query(None, description="Contract strike (finite, positive)."),
+    side: Optional[str] = Query(None, description="Contract side: `CE` or `PE`."),
 ):
     if not INSTRUMENT_KEY_PATTERN.match(instrument_key):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_INSTRUMENT_KEY_DETAIL)
@@ -316,10 +518,22 @@ async def get_contract_chart(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_INTERVAL_DETAIL)
     if not MIN_DAYS <= days <= MAX_DAYS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_DAYS_DETAIL)
+    identity = _validate_identity(underlying, expiry, strike, side)
 
     # The session date is part of the key: a cache entry built just before the
-    # 15:30 rollover must not serve the next session's first request.
-    key = (instrument_key, interval, _now().date().isoformat())
+    # 15:30 rollover must not serve the next session's first request. Identity
+    # and ``days`` are part of it too — different legs/sessions are different
+    # series.
+    key = (
+        instrument_key,
+        interval,
+        str(days),
+        identity.underlying if identity else "",
+        identity.expiry if identity else "",
+        repr(identity.strike) if identity else "",
+        identity.side if identity else "",
+        _now().date().isoformat(),
+    )
 
     cached = _cache.get(key)
     if cached is not None and time.monotonic() - cached["ts"] < cached["ttl"]:
@@ -329,6 +543,7 @@ async def get_contract_chart(
             cached["candles"],
             cached=True,
             empty_reason=cached["empty_reason"],
+            source=cached["source"],
         )
 
     async with _lock_for(key):
@@ -340,16 +555,18 @@ async def get_contract_chart(
                 cached["candles"],
                 cached=True,
                 empty_reason=cached["empty_reason"],
+                source=cached["source"],
             )
 
-        candles = await _collect(instrument_key, interval, days)
+        candles, source = await asyncio.to_thread(_chain_candles, identity, interval, days)
         ttl = CACHE_TTL_OPEN_SEC if await asyncio.to_thread(_session_open) else CACHE_TTL_CLOSED_SEC
-        empty_reason = None if candles else "no_trades"
+        empty_reason = None if candles else EMPTY_REASON_NO_CHAIN_DATA
         _cache[key] = {
             "ts": time.monotonic(),
             "ttl": ttl,
             "candles": candles,
             "empty_reason": empty_reason,
+            "source": source,
         }
         return _response(
             instrument_key,
@@ -357,4 +574,5 @@ async def get_contract_chart(
             candles,
             cached=False,
             empty_reason=empty_reason,
+            source=source,
         )
