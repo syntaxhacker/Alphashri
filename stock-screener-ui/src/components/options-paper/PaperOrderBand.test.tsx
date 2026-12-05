@@ -162,6 +162,14 @@ describe("PaperOrderBand", () => {
     const actions = screen.getByTestId("paper-order-actions");
     expect(actions.className).toContain("justify-end");
     expect(actions.className).toContain("gap-2");
+    // Mobile bottom-sheet: actions pin to the dock viewport bottom while the
+    // controls/summary scroll; desktop keeps the plain right-aligned row.
+    expect(actions.className).toContain("max-sm:sticky");
+    expect(actions.className).toContain("max-sm:bottom-0");
+    expect(actions.className).toContain("max-sm:z-10");
+    expect(actions.className).toContain("max-sm:border-t");
+    expect(actions.className).toContain("max-sm:border-fin-border-subtle");
+    expect(actions.className).toContain("max-sm:bg-fin-surface");
     const place = screen.getByTestId("paper-order-place");
     expect(place.className).toContain("h-[30px]");
     expect(place.className).not.toContain("w-full");

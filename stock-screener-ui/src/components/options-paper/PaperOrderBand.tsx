@@ -365,7 +365,10 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         )}
       </Show>
 
-      <Box className="flex justify-end gap-2" data-testid="paper-order-actions">
+      <Box
+        className="flex justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-3 max-sm:border-t max-sm:border-fin-border-subtle max-sm:bg-fin-surface max-sm:px-3 max-sm:py-1.5"
+        data-testid="paper-order-actions"
+      >
         <Button
           size="sm"
           variant="filled"
