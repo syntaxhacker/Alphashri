@@ -1229,7 +1229,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         data-testid="market-toolbar"
         className={
           isNarrow()
-            ? "flex items-center gap-2 px-2 py-2 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
+            ? "flex flex-wrap items-center gap-2 px-2 py-2 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
             : "flex items-center gap-2 px-2 h-10 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
         }
       >
