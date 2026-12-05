@@ -72,6 +72,12 @@ function nullableStr(value: unknown): string | null {
   return valueStr === "" ? null : valueStr;
 }
 
+function nullableNum(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = num(value, Number.NaN);
+  return Number.isFinite(n) ? n : null;
+}
+
 function arr(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -196,6 +202,7 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
     underlying: str(pick(row, "underlying", "symbol")),
     expiry: str(row.expiry).slice(0, 10),
     source: source(pick(row, "source")),
+    endTs: nullableStr(pick(row, "endTs", "end_ts")),
     frames: arr(pick(row, "frames", "timeline")).map(normalizeFrame),
     legs: arr(row.legs).map((entry) => {
       const leg = asRecord(entry);
@@ -215,6 +222,10 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
       total: num(pick(summary, "total")),
       maxDrawdown: num(pick(summary, "maxDrawdown", "max_drawdown")),
       costs: num(pick(summary, "costs", "costTotal", "cost_total")),
+      closedAt: nullableStr(pick(summary, "closedAt", "closed_at")),
+      markAt: nullableStr(pick(summary, "markAt", "mark_at")),
+      exitCosts: nullableNum(pick(summary, "exitCosts", "exit_costs")),
+      netIfClosed: nullableNum(pick(summary, "netIfClosed", "net_if_closed")),
     },
     coverage: normalizeCoverage(row.coverage),
     payoff: {
@@ -424,8 +435,17 @@ export async function fetchReplaySessions(signal?: AbortSignal): Promise<ReplayS
 export async function fetchReplayFrames(
   positionId: number,
   signal?: AbortSignal,
+  endTs?: string | null,
 ): Promise<OptionReplayResult> {
-  return get(`/replay/${positionId}`, "Failed to fetch replay frames", normalizeOptionReplayResult, signal);
+  // The API expects the camelCase query alias; an omitted bound keeps the
+  // legacy open-position behaviour.
+  const query = endTs ? `?${new URLSearchParams({ endTs }).toString()}` : "";
+  return get(
+    `/replay/${positionId}${query}`,
+    "Failed to fetch replay frames",
+    normalizeOptionReplayResult,
+    signal,
+  );
 }
 
 export async function fetchChainAt(

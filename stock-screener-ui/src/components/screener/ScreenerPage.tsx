@@ -83,6 +83,7 @@ interface ScreenerPageProps {
   touchedStocks: Stock[];
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   error?: string | null;
   warning?: string | null;
   /** Market universe for the Dashboard view. Uncontrolled default is "nifty500". */
@@ -467,6 +468,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                         onRefresh={props.onRefresh}
                         onSymbolClick={props.onSymbolClick}
                         onSymbolHover={props.onSymbolHover}
+                        onReplayOptions={props.onReplayOptions}
                         activeScreener={props.activeScreener}
                       />
                     </Suspense>

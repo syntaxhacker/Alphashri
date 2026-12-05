@@ -186,6 +186,31 @@ describe("options paper API client", () => {
     expect(result.skipped).toBeNull();
   });
 
+  test("fetchReplayFrames forwards endTs and normalizes the close-bound summary", async () => {
+    const endTs = "2026-11-17T15:00:00+05:30";
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        end_ts: endTs,
+        summary: {
+          ...replayPayload.summary,
+          closed_at: endTs,
+          mark_at: "2026-11-17T14:59:00+05:30",
+          exit_costs: 12.5,
+          net_if_closed: 340,
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7, undefined, endTs);
+
+    expect(mockedFetch.mock.calls[0][0]).toBe(`${BASE}/replay/7?endTs=${encodeURIComponent(endTs)}`);
+    expect(result.endTs).toBe(endTs);
+    expect(result.summary.netIfClosed).toBe(340);
+    expect(result.summary.exitCosts).toBe(12.5);
+    expect(result.summary.markAt).toBe("2026-11-17T14:59:00+05:30");
+  });
+
   test("addOptionPaperLeg posts a staggered leg with its own entry time", async () => {
     mockedFetch.mockResolvedValueOnce(ok(positionPayload));
     const result = await addOptionPaperLeg(7, {

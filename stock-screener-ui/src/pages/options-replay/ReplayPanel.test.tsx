@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 
 import {
   fetchReplayFrames,
+  fetchReplaySessions,
   placeOptionPaperOrder,
   previewOptionPaperOrder,
 } from "@/api/optionsPaper";
@@ -82,6 +83,7 @@ vi.mock("@/api/optionsPaper", () => ({
   previewOptionPaperOrder: vi.fn(),
   fetchReplayFrames: vi.fn(),
   placeOptionPaperOrder: vi.fn(),
+  fetchReplaySessions: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/components/options/PayoffHeatmap", async () => {
   const { createEffect } = await import("solid-js");
@@ -217,6 +219,7 @@ vi.mock("@/ui/notifications", () => ({ showNotification: matrixMocks.notify }));
 const preview = vi.mocked(previewOptionPaperOrder);
 const frames = vi.mocked(fetchReplayFrames);
 const place = vi.mocked(placeOptionPaperOrder);
+const replaySessions = vi.mocked(fetchReplaySessions);
 
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
@@ -414,6 +417,40 @@ describe("ReplayPanel", () => {
     expect(frames).not.toHaveBeenCalled();
   });
 
+  test("an underlying-only deep link becomes a replay launcher with the last session", async () => {
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "AXISBANK", expiry: "2026-12-11", date: "2026-12-04", source: "snapshot", frames: 42 },
+      { underlying: "AXISBANK", expiry: "2026-11-27", date: "2026-11-20", source: "snapshot", frames: 30 },
+      { underlying: "NIFTY", expiry: "2026-12-11", date: "2026-12-05", source: "snapshot", frames: 9 },
+    ]);
+    routerMocks.searchParams = { underlying: "AXISBANK" };
+    render(() => <OptionsReplayPage />);
+
+    const session = await screen.findByTestId("replay-launcher-session");
+    await waitFor(() => expect(session).toHaveTextContent("Last recorded session: 2026-12-04"));
+    expect(session).toHaveTextContent("expiry 2026-12-11");
+    const empty = screen.getByTestId("replay-empty");
+    expect(empty).toHaveTextContent("Replay AXISBANK");
+    expect(empty).toHaveTextContent("Buy call");
+    expect(empty).toHaveTextContent("Options Dock");
+
+    fireEvent.click(screen.getByTestId("replay-open-dock"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options?underlying=AXISBANK");
+  });
+
+  test("the launcher says honestly when the symbol has no recorded session", async () => {
+    replaySessions.mockResolvedValueOnce([]);
+    routerMocks.searchParams = { underlying: "AXISBANK" };
+    render(() => <OptionsReplayPage />);
+
+    const session = await screen.findByTestId("replay-launcher-session");
+    await waitFor(() =>
+      expect(session).toHaveTextContent("No recorded replay session for AXISBANK yet"),
+    );
+    // Still a usable path: the dock CTA stays.
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+  });
+
   test("hint props render as chips on ReplayPanel without an order", () => {
     render(() => <ReplayPanel hintUnderlying="IRFC" hintExpiry="2026-11-23" />);
 
@@ -474,7 +511,7 @@ describe("ReplayPanel", () => {
   test("loads an existing committed position by id", async () => {
     render(() => <ReplayPanel positionId={9} />);
     expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
-    expect(frames).toHaveBeenCalledWith(9);
+    expect(frames).toHaveBeenCalledWith(9, undefined, expect.stringContaining("T15:00:00+05:30"));
     expect(preview).not.toHaveBeenCalled();
   });
 
@@ -868,6 +905,7 @@ describe("ReplayPanel", () => {
   test("projects monthly expiries when the dock has no chain data", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-matrix-kpis");
 
     expect(screen.getByTestId("replay-projected-note")).toBeInTheDocument();
@@ -1166,11 +1204,24 @@ describe("ReplayPanel", () => {
   test("projected expiries are labelled individually in the projection note", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-projected-note");
 
     const note = screen.getByTestId("replay-projected-note");
     expect(note.textContent ?? "").toMatch(/2026-12-\d\d · projected/);
     expect(note).toHaveTextContent("no prices are inferred");
+  });
+
+  test("the projected-expiry note stays off the payoff and path tabs", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-matrix-kpis");
+
+    expect(screen.queryByTestId("replay-projected-note")).toBeNull();
+    fireEvent.click(screen.getByTestId("replay-view-tab-path"));
+    expect(screen.queryByTestId("replay-projected-note")).toBeNull();
+    fireEvent.click(screen.getByTestId("replay-view-tab-table"));
+    expect(await screen.findByTestId("replay-projected-note")).toBeInTheDocument();
   });
 
   test("tabs, sliders and the play control expose stable keyboard affordances", async () => {
@@ -1295,6 +1346,184 @@ describe("ReplayPanel", () => {
   });
 });
 
+describe("ReplayPanel exit-time controls", () => {
+  beforeEach(() => {
+    resetOptionsPaper();
+    vi.clearAllMocks();
+    setOptionsDockState("chain", null);
+    setOptionsDockState("expiries", []);
+    routerMocks.navigate.mockClear();
+    routerMocks.searchParams = {};
+    routerMocks.params = {};
+    preview.mockResolvedValue(replay);
+    frames.mockResolvedValue(replay);
+  });
+
+  test("a backdated position defaults to 15:00 and sends it as endTs", async () => {
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    upsertPosition({ ...position, id: 9, entryTs: "2026-11-17T09:15:00+05:30" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    await waitFor(() => expect(input).toHaveValue("15:00"));
+    expect(frames.mock.calls[0][2]).toBe("2026-11-17T15:00:00+05:30");
+  });
+
+  test("a deep link's endTs query fixes the close time", async () => {
+    routerMocks.params = { positionId: "4" };
+    routerMocks.searchParams = { endTs: "2026-12-04T15:00:00+05:30" };
+    render(() => <OptionsReplayPage />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    await waitFor(() => expect(input).toHaveValue("15:00"));
+    expect(frames).toHaveBeenCalledWith(4, undefined, "2026-12-04T15:00:00+05:30");
+  });
+
+  test("a 15:00 bound selected for today's position is still sent", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    upsertPosition({ ...position, id: 9, entryTs: `${today}T09:15:00+05:30` });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    fireEvent.input(input, { target: { value: "15:00" } });
+    await waitFor(() =>
+      expect(frames.mock.calls.at(-1)?.[2]).toBe(`${today}T15:00:00+05:30`),
+    );
+  });
+
+  test("the coverage line follows the bounded frames", async () => {
+    routerMocks.params = { positionId: "4" };
+    routerMocks.searchParams = { endTs: "2026-11-17T09:48:30+05:30" };
+    render(() => <OptionsReplayPage />);
+
+    const coverage = await screen.findByTestId("replay-coverage");
+    await waitFor(() =>
+      expect(coverage).toHaveTextContent("09:48–09:48 priced · 1 of 375 minutes"),
+    );
+  });
+
+  test("the close-bound summary shows net if closed and exit costs", async () => {
+    frames.mockResolvedValue({
+      ...replay,
+      positionId: 9,
+      // Far future so the open-position summary, not the expired note, renders.
+      expiry: "2030-01-01",
+      summary: {
+        ...replay.summary,
+        netIfClosed: 812.5,
+        exitCosts: 37.5,
+        closedAt: "2026-11-17T15:00:00+05:30",
+        markAt: "2026-11-17T14:59:00+05:30",
+      },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const summary = await screen.findByTestId("replay-exit-summary");
+    expect(summary).toHaveTextContent("If closed at 15:00");
+    expect(summary).toHaveTextContent("mark 14:59");
+    expect(summary).toHaveTextContent("net +₹812.5");
+    expect(summary).toHaveTextContent("exit costs ₹37.5");
+  });
+
+  test("a closed position disables the exit control and keeps its realised outcome", async () => {
+    upsertPosition({ ...position, id: 9, status: "closed", totalPnl: 500, realizedPnl: 500 });
+    render(() => <ReplayPanel positionId={9} />);
+
+    expect(await screen.findByTestId("replay-exit-time")).toBeDisabled();
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("Not applicable");
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("₹500");
+  });
+
+  test("the close summary reloads when the position book arrives after mount", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 2026-12-05 10:03 IST: the day after the 2026-12-04 replay session.
+    vi.setSystemTime(new Date("2026-12-05T04:33:00.000Z"));
+    try {
+      const sessionFrames = [
+        { ...replay.frames[0], t: "2026-12-04T09:15:00+05:30" },
+        { ...replay.frames[1], t: "2026-12-04T15:00:00+05:30" },
+      ];
+      const bounded = (netIfClosed: number, exitCosts: number, markAt: string): OptionReplayResult => ({
+        ...replay,
+        positionId: 4,
+        expiry: "2026-12-11",
+        frames: sessionFrames,
+        coverage: { frames: 2, first: sessionFrames[0].t, last: sessionFrames[1].t, gaps: 0 },
+        summary: {
+          ...replay.summary,
+          netIfClosed,
+          exitCosts,
+          closedAt: "2026-12-04T15:00:00+05:30",
+          markAt,
+        },
+      });
+      frames.mockImplementation(async (_id, _signal, endTs) =>
+        endTs === "2026-12-04T15:00:00+05:30"
+          ? bounded(4907.25, 79.19, "2026-12-04T15:00:00+05:30")
+          : bounded(5050.31, 79.13, "2026-12-05T10:03:00+05:30"));
+
+      render(() => <ReplayPanel positionId={4} />);
+      await waitFor(() => expect(frames).toHaveBeenCalled());
+      // Mounted before the book: the first bound falls back to today.
+      expect(frames.mock.calls[0][2]).toBe("2026-12-05T15:00:00+05:30");
+
+      upsertPosition({
+        ...position,
+        id: 4,
+        expiry: "2026-12-11",
+        entryTs: "2026-12-04T09:15:00+05:30",
+      });
+
+      await waitFor(() =>
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-04T15:00:00+05:30"),
+      );
+      const summary = await screen.findByTestId("replay-exit-summary");
+      await waitFor(() => expect(summary).toHaveTextContent("net +₹4,907.25"));
+      expect(summary).toHaveTextContent("exit costs ₹79.19");
+      expect(summary).toHaveTextContent("mark 15:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a bounded committed view prices an exit without claiming the position is held", async () => {
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const badge = await screen.findByTestId("replay-commit-badge");
+    await waitFor(() => expect(badge).toHaveTextContent("COMMITTED · VIEWING 15:00 EXIT"));
+    const note = screen.getByTestId("replay-committed-note");
+    expect(note).toHaveTextContent("stays open in the book");
+    expect(note).toHaveTextContent("prices an exit at 15:00");
+    expect(note).not.toHaveTextContent("until expiry");
+    expect(badge).not.toHaveTextContent("HOLD TO EXPIRY");
+  });
+
+  test("the page subtitle does not promise holding to expiry", () => {
+    render(() => <OptionsReplayPage />);
+    const description = screen.getByTestId("options-replay-description");
+    expect(description).toHaveTextContent("price an exit");
+    expect(description).not.toHaveTextContent("until expiry");
+  });
+
+  test("an id-backed empty replay keeps a RETRY action beside the dock CTA", async () => {
+    frames.mockResolvedValue({
+      ...replay,
+      positionId: 9,
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0, first: null, last: null },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const retry = await screen.findByTestId("replay-empty-retry");
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+    const before = frames.mock.calls.length;
+    fireEvent.click(retry);
+    await waitFor(() => expect(frames.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
 describe("ReplayPanel data provenance", () => {
   beforeEach(() => {
     resetOptionsPaper();
@@ -1347,6 +1576,7 @@ describe("ReplayPanel data provenance", () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-matrix-kpis");
     const expiries = matrixMocks.heatmapProps.expiries as string[];
     expect(expiries).toHaveLength(3);

@@ -331,6 +331,15 @@ describe("OptionsWorkspaceContainer", () => {
     expect(mocks.fetchChain).toHaveBeenCalledTimes(1);
   });
 
+  it("offers a one-click replay path once the structure has legs", async () => {
+    renderContainer(storeWithLegs());
+    await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("workspace-replay-cta"));
+
+    expect(screen.getByTestId("workspace-replay")).toBeInTheDocument();
+  });
+
   it("shows one loading surface while the chain is in flight", async () => {
     mocks.fetchChain.mockImplementationOnce(() => new Promise(() => undefined));
     renderContainer();
@@ -597,7 +606,11 @@ describe("OptionsWorkspaceContainer", () => {
 
     expect(within(expiry).getByRole("combobox")).toHaveValue(EXPIRY);
     expect(screen.getByTestId("options-toolbar-expiry")).toHaveTextContent(EXPIRY);
-    expect(screen.getByTestId("options-toolbar-as-of")).toHaveTextContent("2026-11-27T09:15:00+05:30");
+    const asOf = screen.getByTestId("options-toolbar-as-of");
+    // Human label in the row, exact ISO kept for debugging in the tooltip.
+    expect(asOf).toHaveTextContent("IST");
+    expect(asOf).not.toHaveTextContent("2026-11-27T09:15:00+05:30");
+    expect(asOf).toHaveAttribute("title", "2026-11-27T09:15:00+05:30");
 
     if (width < 1024) {
       expect(toolbarClasses).toContain("flex-wrap");
@@ -664,14 +677,14 @@ describe("OptionsWorkspaceContainer", () => {
       underlying: "NIFTY",
       expiry: EXPIRY,
       source: "replay",
-      entryTs: "2026-11-17T09:47:00+05:30",
+      entryTs: "2026-11-17T09:15:00+05:30",
       legs: [{ action: "BUY", opt: "CE", strike: 25000, lots: 1, instrumentKey: "ce" }],
       atmIv: 15,
     });
     expect(mocks.fetchReplaySessions).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByTestId("options-replay-panel")).toBeInTheDocument());
     expect(mocks.previewReplay).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "replay", entryTs: "2026-11-17T09:47:00+05:30" }),
+      expect.objectContaining({ source: "replay", entryTs: "2026-11-17T09:15:00+05:30" }),
     );
   });
 
@@ -813,7 +826,7 @@ describe("OptionsWorkspaceContainer", () => {
       underlying: "NIFTY",
       expiry: EXPIRY,
       source: "replay",
-      entryTs: "2026-11-17T09:47:00+05:30",
+      entryTs: "2026-11-17T09:15:00+05:30",
       legs: [{ action: "BUY", opt: "CE", strike: 25000, lots: 1, instrumentKey: "ce" }],
       atmIv: 15,
     };
