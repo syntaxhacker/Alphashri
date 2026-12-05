@@ -254,27 +254,33 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         </Box>
       }
     >
+      <Box className="-my-1 flex min-w-0 flex-col gap-2">
       <Box
         data-testid="paper-order-controls"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-[1.35fr_0.8fr_0.8fr_1fr]"
       >
-        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-type-field">
-          <Text size="xs" c="dimmed" className="uppercase">TYPE</Text>
-          <Box className="flex h-[30px] min-w-0 items-center rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2">
-            <Badge
-              size="sm"
-              variant="outline"
-              color="info"
-              style={{ "font-size": `${typeSize("micro")}px`, height: "20px" }}
-              data-testid="paper-order-type"
-              title="Paper orders fill at the live chain LTP plus the slippage ticks below."
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-type-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">TYPE</Text>
+          <Box
+            className="flex h-[30px] min-w-0 items-center gap-1.5 overflow-hidden rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2"
+            data-testid="paper-order-type"
+            title="Paper orders fill at the live chain LTP plus the slippage ticks below."
+          >
+            <Text size="xs" fw={700} className="shrink-0 whitespace-nowrap leading-none">
+              MARKET
+            </Text>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="min-w-0 truncate whitespace-nowrap leading-none"
+              data-testid="paper-order-type-source"
             >
-              MARKET · LIVE LTP
-            </Badge>
+               {" · LIVE LTP"}
+            </Text>
           </Box>
         </Box>
-        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-lots-field">
-          <Text size="xs" c="dimmed" className="uppercase">LOTS</Text>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-lots-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">LOTS</Text>
           <NumberInput
             size="sm"
             w="100%"
@@ -287,8 +293,8 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Lots"
           />
         </Box>
-        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-slippage-field">
-          <Text size="xs" c="dimmed" className="uppercase">SLIP TICKS</Text>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-slippage-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">SLIP TICKS</Text>
           <NumberInput
             size="sm"
             w="100%"
@@ -301,8 +307,8 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Slippage ticks"
           />
         </Box>
-        <Box className="flex min-w-0 flex-col gap-1" data-testid="paper-order-entry-field">
-          <Text size="xs" c="dimmed" className="uppercase">ENTRY (IST)</Text>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-entry-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">ENTRY (IST)</Text>
           <TextInput
             type="time"
             size="sm"
@@ -318,14 +324,14 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
 
       <ToolbarRow
         gap={8}
-        className="mt-2 border-t border-fin-border-subtle pt-2"
+        className="border-t border-fin-border-subtle pt-1"
         data-testid="paper-order-summary"
       >
-        <Text size="xs" c="dimmed" className="font-mono tabular-nums" data-testid="paper-order-debit">
+        <Text size="xs" c="dimmed" className="whitespace-nowrap font-mono tabular-nums" data-testid="paper-order-debit">
           {estimate().debit >= 0 ? "NET DEBIT " : "NET CREDIT "}
           {formatCurrencyCompact(Math.abs(estimate().debit))}
         </Text>
-        <Text size="xs" c="dimmed" className="font-mono tabular-nums" data-testid="paper-order-costs">
+        <Text size="xs" c="dimmed" className="whitespace-nowrap font-mono tabular-nums" data-testid="paper-order-costs">
           ENTRY COSTS {formatCurrencyCompact(estimate().costs)}
         </Text>
         <Show when={hasShort()}>
@@ -359,12 +365,11 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         )}
       </Show>
 
-      <ToolbarRow gap={8} wrap={false} className="mt-1" data-testid="paper-order-actions">
+      <Box className="flex justify-end gap-2" data-testid="paper-order-actions">
         <Button
-          size="md"
-          fullWidth
+          size="sm"
           variant="filled"
-          className={`min-w-0 flex-1 ${transitionClass("button")} ${reducedMotionClass()}`}
+          className={`min-w-0 flex-1 max-sm:text-xs sm:min-w-[170px] sm:flex-none ${transitionClass("button")} ${reducedMotionClass()}`}
           disabled={loading()}
           onClick={() => void place()}
           data-testid="paper-order-place"
@@ -372,17 +377,17 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
           PLACE PAPER TRADE
         </Button>
         <Button
-          size="md"
-          fullWidth
+          size="sm"
           variant="default"
-          className={`min-w-0 flex-1 ${transitionClass("button")} ${reducedMotionClass()}`}
+          className={`min-w-0 flex-1 max-sm:text-xs sm:min-w-[160px] sm:flex-none ${transitionClass("button")} ${reducedMotionClass()}`}
           disabled={loading()}
           onClick={() => void replay()}
           data-testid="paper-order-replay"
         >
           REPLAY THIS STRUCTURE
         </Button>
-      </ToolbarRow>
+      </Box>
+      </Box>
     </DockSection>
   );
 }
