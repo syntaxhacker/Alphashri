@@ -283,14 +283,14 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
                   : undefined
               }
             />
-            {r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
+            {!handlers.narrow && r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
               <Box className={BADGE_WRAP_CLASS}>
                 <Badge size="xs" variant="light" color="info" data-testid={`market-fno-${r.symbol}`}>
                   F&O
                 </Badge>
               </Box>
             ) : null}
-            {r.etf ? (
+            {!handlers.narrow && r.etf ? (
               <Box className={BADGE_WRAP_CLASS}>
                 <Badge
                   size="xs"
@@ -337,7 +337,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
       cell: ({ row }) => {
         const r = row.original;
         return r.sector ? (
-          <Text size="xs" truncate data-testid={`market-sector-${r.symbol}`} className={SECTOR_TEXT_CLASS}>
+          <Text size="xs" truncate title={r.sector} data-testid={`market-sector-${r.symbol}`} className={SECTOR_TEXT_CLASS}>
             {r.sector}
           </Text>
         ) : (
