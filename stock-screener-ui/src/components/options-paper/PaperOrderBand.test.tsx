@@ -139,7 +139,8 @@ describe("PaperOrderBand", () => {
     expect(screen.getByTestId("paper-order-band").textContent).toContain("No real funds");
 
     const controls = screen.getByTestId("paper-order-controls");
-    expect(controls.style.gap).toBe("12px");
+    expect(controls.className).toContain("grid-cols-2");
+    expect(controls.className).toContain("sm:grid-cols-4");
     expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-1");
 
     const summary = screen.getByTestId("paper-order-summary");
@@ -212,7 +213,7 @@ describe("PaperOrderBand", () => {
     await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
     const request = previewMock.mock.calls[0][0];
     expect(request).toMatchObject({ source: "replay", underlying: "RELIANCE" });
-    expect(request.entryTs).toMatch(/T09:47:00\+05:30$/);
+    expect(request.entryTs).toMatch(/T09:15:00\+05:30$/);
     await waitFor(() =>
       expect(routerMocks.navigate).toHaveBeenCalledWith(
         "/options/replay?underlying=RELIANCE&expiry=2026-11-26",
@@ -230,8 +231,24 @@ describe("PaperOrderBand", () => {
 
     await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
     // Naive five-session date is 2026-11-16; the only recording is 2026-11-17.
-    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T09:47:00+05:30");
+    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T09:15:00+05:30");
     await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalled());
+  });
+
+  it("lets the ticket override the replay entry time on the chosen session", async () => {
+    pinClock();
+    sessionsMock.mockResolvedValueOnce([
+      { underlying: "RELIANCE", expiry: "2026-11-26", date: "2026-11-17", source: "snapshot", frames: 20 },
+    ]);
+    renderBand();
+
+    const entry = screen.getByTestId("paper-order-entry-time");
+    expect(entry).toHaveValue("09:15");
+    fireEvent.input(entry, { target: { value: "10:05" } });
+    fireEvent.click(screen.getByTestId("paper-order-replay"));
+
+    await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
+    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T10:05:00+05:30");
   });
 
   it("blocks a doomed preview with actionable guidance when no chain is recorded", async () => {

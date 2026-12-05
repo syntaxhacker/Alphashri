@@ -7,6 +7,7 @@ import {
   formatPercentage,
   formatPnl,
   formatSignedPnl,
+  formatChainAsOf,
   formatDateTimeHuman,
   formatDateTimeCompact,
   formatTradeTime,
@@ -139,6 +140,27 @@ describe("formatPercentage", () => {
     expect(formatPercentage(-3.2, 2, false)).toBe("-3.20%");
     expect(formatPercentage(5.567, 1)).toBe("+5.6%");
     expect(formatPercentage(5.567, 3)).toBe("+5.567%");
+  });
+});
+
+describe("formatChainAsOf", () => {
+  const instant = "2026-12-05T12:18:17.585883+05:30";
+
+  test("renders a human IST label with the day when it is not today", () => {
+    expect(formatChainAsOf(instant, new Date("2026-12-06T09:00:00+05:30"))).toBe(
+      "05 Dec 2026, 12:18 PM IST",
+    );
+  });
+
+  test("collapses the current IST day to Today", () => {
+    expect(formatChainAsOf(instant, new Date("2026-12-05T23:00:00+05:30"))).toBe(
+      "Today, 12:18 PM IST",
+    );
+  });
+
+  test("keeps missing and unparseable input honest", () => {
+    expect(formatChainAsOf(null)).toBe("—");
+    expect(formatChainAsOf("not-a-date")).toBe("not-a-date");
   });
 });
 

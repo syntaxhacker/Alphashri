@@ -12,6 +12,7 @@ vi.mock("@/ui", async () => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 const baseProps = {
@@ -35,8 +36,14 @@ describe("PositioningHeader", () => {
   });
 
   test("shows timestamp when provided", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-13T10:00:00+05:30"));
     render(() => <PositioningHeader {...baseProps} />);
     expect(screen.getByTestId("positioning-timestamp")).toHaveTextContent(
+      "12 Oct 2026, 02:30 PM IST",
+    );
+    expect(screen.getByTestId("positioning-timestamp")).toHaveAttribute(
+      "title",
       "2026-10-12T14:30:00+05:30",
     );
   });

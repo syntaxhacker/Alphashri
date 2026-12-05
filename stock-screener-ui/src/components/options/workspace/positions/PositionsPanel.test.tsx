@@ -72,7 +72,10 @@ beforeEach(() => {
   fetchMock.mockResolvedValue([]);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("PositionsPanel", () => {
   it("renders one empty line when the book has no open positions", async () => {
@@ -123,6 +126,30 @@ describe("PositionsPanel", () => {
     await waitFor(() => expect(closeMock).toHaveBeenCalledWith(7));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(getOptionsPaperState().positions[0].status).toBe("closed");
+  });
+
+  it("keeps P&L and the replay/close action on screen at 390px", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("max-width: 639px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    renderWithProviders(() => <PositionsPanel positions={[position(7)]} />);
+
+    expect(screen.getByTestId("positions-table").style.minWidth).toBe("320px");
+    expect(screen.getByTestId("positions-replay-7")).toBeInTheDocument();
+    expect(screen.getByTestId("positions-close-7")).toBeInTheDocument();
+    expect(screen.queryByText("LEGS")).toBeNull();
+    expect(screen.queryByText("NET DEBIT")).toBeNull();
+    expect(screen.queryByTestId("positions-scroll-hint")).toBeNull();
   });
 
   it.each([1600, 390])("keeps a bounded scroll class contract at %ipx", (width) => {

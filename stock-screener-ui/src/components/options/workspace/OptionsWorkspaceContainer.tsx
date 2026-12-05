@@ -56,7 +56,7 @@ const OrderTicket = lazy(() => import("./order/OrderTicket").then((m) => ({ defa
 const UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY"] as const;
 const DEFAULT_LOT_SIZE = 75;
 const DEFAULT_TICK_SIZE = 0.05;
-const REPLAY_ENTRY_TIME = "09:47:00+05:30";
+const REPLAY_ENTRY_TIME = "09:15:00+05:30";
 
 type ChainStatus = "loading" | "ready" | "error";
 type ReplayLookupStatus = "loading" | "ready" | "empty";
@@ -569,6 +569,18 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
           onChange={(value) => changeExpiry(value)}
         />
       </Box>
+      {/* Once a structure exists the replay path is one click, not a hunt
+          through the dock ticket. */}
+      <Show when={legs().length > 0 && store.state().view !== "replay"}>
+        <Button
+          size="xs"
+          variant="subtle"
+          data-testid="workspace-replay-cta"
+          onClick={() => store.setView("replay")}
+        >
+          Replay this structure
+        </Button>
+      </Show>
     </WorkspaceToolbar>
   );
 

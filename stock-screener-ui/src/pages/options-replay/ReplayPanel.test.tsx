@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 
 import {
   fetchReplayFrames,
+  fetchReplaySessions,
   placeOptionPaperOrder,
   previewOptionPaperOrder,
 } from "@/api/optionsPaper";
 import {
   resetOptionsPaper,
   setPendingOrder,
+  upsertPosition,
 } from "@/state/optionsPaper";
 import { setOptionsDockState } from "@/state/optionsDock";
 import type {
@@ -19,7 +21,7 @@ import type {
   OptionReplayResult,
 } from "@/types/optionsPaper";
 import { OptionsReplayPage } from "./OptionsReplayPage";
-import { projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
+import { coverageLine, projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
@@ -81,7 +83,20 @@ vi.mock("@/api/optionsPaper", () => ({
   previewOptionPaperOrder: vi.fn(),
   fetchReplayFrames: vi.fn(),
   placeOptionPaperOrder: vi.fn(),
+  fetchReplaySessions: vi.fn().mockResolvedValue([]),
 }));
+// The leg panels use the one real chart engine; stub it so happy-dom never
+// tries to paint a canvas, and expose what it received for assertions.
+vi.mock("@/components/chart/TradingViewChart", () => ({
+  TradingViewChart: (props: Record<string, unknown>) => (
+    <div
+      data-testid="mock-leg-chart"
+      data-chart-type={String(props.chartType ?? "")}
+      data-candles={Array.isArray(props.candles) ? props.candles.length : 0}
+    />
+  ),
+}));
+
 vi.mock("@/components/options/PayoffHeatmap", async () => {
   const { createEffect } = await import("solid-js");
   return {
@@ -216,6 +231,7 @@ vi.mock("@/ui/notifications", () => ({ showNotification: matrixMocks.notify }));
 const preview = vi.mocked(previewOptionPaperOrder);
 const frames = vi.mocked(fetchReplayFrames);
 const place = vi.mocked(placeOptionPaperOrder);
+const replaySessions = vi.mocked(fetchReplaySessions);
 
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
@@ -413,6 +429,40 @@ describe("ReplayPanel", () => {
     expect(frames).not.toHaveBeenCalled();
   });
 
+  test("an underlying-only deep link becomes a replay launcher with the last session", async () => {
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "AXISBANK", expiry: "2026-12-11", date: "2026-12-04", source: "snapshot", frames: 42 },
+      { underlying: "AXISBANK", expiry: "2026-11-27", date: "2026-11-20", source: "snapshot", frames: 30 },
+      { underlying: "NIFTY", expiry: "2026-12-11", date: "2026-12-05", source: "snapshot", frames: 9 },
+    ]);
+    routerMocks.searchParams = { underlying: "AXISBANK" };
+    render(() => <OptionsReplayPage />);
+
+    const session = await screen.findByTestId("replay-launcher-session");
+    await waitFor(() => expect(session).toHaveTextContent("Last recorded session: 2026-12-04"));
+    expect(session).toHaveTextContent("expiry 2026-12-11");
+    const empty = screen.getByTestId("replay-empty");
+    expect(empty).toHaveTextContent("Replay AXISBANK");
+    expect(empty).toHaveTextContent("Buy call");
+    expect(empty).toHaveTextContent("Options Dock");
+
+    fireEvent.click(screen.getByTestId("replay-open-dock"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options?underlying=AXISBANK");
+  });
+
+  test("the launcher says honestly when the symbol has no recorded session", async () => {
+    replaySessions.mockResolvedValueOnce([]);
+    routerMocks.searchParams = { underlying: "AXISBANK" };
+    render(() => <OptionsReplayPage />);
+
+    const session = await screen.findByTestId("replay-launcher-session");
+    await waitFor(() =>
+      expect(session).toHaveTextContent("No recorded replay session for AXISBANK yet"),
+    );
+    // Still a usable path: the dock CTA stays.
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+  });
+
   test("hint props render as chips on ReplayPanel without an order", () => {
     render(() => <ReplayPanel hintUnderlying="IRFC" hintExpiry="2026-11-23" />);
 
@@ -473,7 +523,7 @@ describe("ReplayPanel", () => {
   test("loads an existing committed position by id", async () => {
     render(() => <ReplayPanel positionId={9} />);
     expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
-    expect(frames).toHaveBeenCalledWith(9);
+    expect(frames).toHaveBeenCalledWith(9, undefined, expect.stringContaining("T15:00:00+05:30"));
     expect(preview).not.toHaveBeenCalled();
   });
 
@@ -504,7 +554,7 @@ describe("ReplayPanel", () => {
 
     const path = await screen.findByTestId("replay-path-chart");
     expect(path.className).toContain("flex-1");
-    expect(path.className).toContain("min-h-[240px]");
+    expect(path.className).toContain("min-h-[200px]");
     expect(path.className).not.toContain("max-h-");
     expect(path.style.height).toBe("");
     expect(path.parentElement?.className).toContain("min-h-0");
@@ -533,7 +583,9 @@ describe("ReplayPanel", () => {
     expect(controls.className).toContain("shrink-0");
 
     const playback = screen.getByTestId("replay-playback");
-    expect(playback.className).toContain("flex-1");
+    // Content-sized inside the scrollport: flex-1 shrank it to the viewport
+    // height and clipped the chart/KPI strip instead of scrolling to them.
+    expect(playback.className).toContain("shrink-0");
     expect(playback.className).toContain("min-h-[260px]");
 
     const legs = screen.getByTestId("replay-legs");
@@ -640,7 +692,8 @@ describe("ReplayPanel", () => {
     const bannerText = "No IV quote in the recorded chain — payoff shows intrinsic P&L only.";
     expect(screen.getByTestId("replay-iv-banner")).toHaveTextContent(bannerText);
     expect(screen.getAllByText(bannerText)).toHaveLength(1);
-    expect(screen.getByTestId("replay-table-intrinsic-badge")).toHaveTextContent("INTRINSIC ONLY");
+    // One signal only: the banner, never a second standalone badge.
+    expect(screen.queryByTestId("replay-table-intrinsic-badge")).toBeNull();
 
     fireEvent.click(matrixTab);
     expect(matrixTab).toHaveAttribute("aria-selected", "true");
@@ -692,6 +745,59 @@ describe("ReplayPanel", () => {
     expect(workbenchMocks.props.ivVolPoints).toBeNull();
   });
 
+  test("renders one labelled candle panel per leg with an honest empty state", async () => {
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legCandles: {
+        "82.5-CE": [
+          { t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 },
+          { t: "2026-11-17T15:00:00+05:30", o: 4.9, h: 5.1, l: 4.8, c: 5 },
+        ],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const grid = await screen.findByTestId("replay-leg-candles-grid");
+    expect(grid.className).toContain("grid-cols-1");
+    expect(grid.className).toContain("lg:grid-cols-2");
+
+    const panel = screen.getByTestId("replay-leg-candle-82.5-CE");
+    expect(panel).toHaveTextContent("82.5 CE · BUY");
+    expect(panel).toHaveTextContent("entry ₹4.80");
+    expect(panel).toHaveTextContent("15:00 candle ₹5.00");
+    const chart = within(panel).getByTestId("mock-leg-chart");
+    expect(chart).toHaveAttribute("data-chart-type", "candles");
+    expect(chart).toHaveAttribute("data-candles", "2");
+
+    const empty = screen.getByTestId("replay-leg-candle-85-CE");
+    expect(empty).toHaveTextContent("85 CE · SELL");
+    expect(empty).toHaveTextContent("No priced candles");
+    expect(within(empty).queryByTestId("mock-leg-chart")).toBeNull();
+  });
+
+  test("390px keeps leg panels single-column without a fixed chart height", async () => {
+    stubNarrowViewport();
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legCandles: {
+        "82.5-CE": [{ t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 }],
+        "85-CE": [{ t: "2026-11-17T09:15:00+05:30", o: 0.4, h: 0.5, l: 0.3, c: 0.45 }],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const grid = await screen.findByTestId("replay-leg-candles-grid");
+    expect(grid.className).toContain("grid-cols-1");
+    for (const key of ["82.5-CE", "85-CE"]) {
+      const panel = screen.getByTestId(`replay-leg-candle-${key}`);
+      expect(panel.className).not.toMatch(/\bh-\[/);
+      expect(within(panel).getByTestId("mock-leg-chart")).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("replay-scroll-hint")).toHaveTextContent("Scroll");
+  });
+
   test("range slider updates rangePct on the workbench, matrix and heatmap", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -699,11 +805,11 @@ describe("ReplayPanel", () => {
 
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.08);
     expect(workbenchMocks.props.rangePct).toBe(8);
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
 
     moveSlider("replay-range-slider", "End");
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.2);
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
     await waitFor(() => expect(workbenchMocks.props.rangePct).toBe(20));
   });
 
@@ -741,7 +847,7 @@ describe("ReplayPanel", () => {
     expect(slider).toHaveAttribute("aria-valuenow", "1");
 
     fireEvent.click(screen.getByTestId("mock-table-range"));
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
     expect(slider).toHaveAttribute("aria-valuenow", "3");
     expect(matrixMocks.heatmapProps.rangePct).toBe(0.2);
     expect(tableMocks.props.rangePct).toBe(0.2);
@@ -867,6 +973,7 @@ describe("ReplayPanel", () => {
   test("projects monthly expiries when the dock has no chain data", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-matrix-kpis");
 
     expect(screen.getByTestId("replay-projected-note")).toBeInTheDocument();
@@ -908,6 +1015,124 @@ describe("ReplayPanel", () => {
 
     expect(await screen.findByTestId("replay-missing-frames")).toHaveTextContent("No frames were returned");
     expect(screen.getByTestId("replay-empty")).toHaveTextContent("No replay frames");
+  });
+
+  test("coverage reads as one human line with exact times, minute count and gaps", () => {
+    expect(
+      coverageLine({
+        frames: 4,
+        first: "2026-11-17T09:15:00+05:30",
+        last: "2026-11-17T10:30:00+05:30",
+        gaps: 0,
+      }),
+    ).toBe("09:15–10:30 priced · 4 of 375 minutes · 0 gaps · no data after 10:30");
+
+    expect(
+      coverageLine({
+        frames: 2,
+        first: "2026-11-17T09:20:00+05:30",
+        last: "2026-11-17T15:29:00+05:30",
+        gaps: 3,
+      }),
+    ).toBe("09:20–15:29 priced · 2 of 375 minutes · 3 gaps · no data before 09:20");
+
+    expect(coverageLine({ frames: 0, first: null, last: null, gaps: 0 })).toBe(
+      "No priced minutes recorded · 0 gaps.",
+    );
+  });
+
+  test("the playback header shows the coverage line, not raw ISO pair", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const coverage = await screen.findByTestId("replay-coverage");
+    expect(coverage).toHaveTextContent("09:48–09:49 priced · 2 of 375 minutes · 0 gaps");
+    expect(coverage.textContent).not.toContain("2026-11-17T");
+  });
+
+  test("an expired position reports its outcome instead of 'open until expiry'", async () => {
+    upsertPosition({
+      ...position,
+      id: 9,
+      status: "expired",
+      realizedPnl: -420.75,
+      totalPnl: -420.75,
+    });
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      summary: { ...replay.summary, realized: -420.75, total: -420.75 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const note = await screen.findByTestId("replay-committed-note");
+    await waitFor(() => expect(note).toHaveTextContent("expired"));
+    expect(note).not.toHaveTextContent("open in the paper book until expiry");
+    expect(note).toHaveTextContent("₹-420.75");
+    expect(screen.getByTestId("replay-commit-badge")).toHaveTextContent("COMMITTED · EXPIRED");
+  });
+
+  test("an expired position with no frames shows the settled result, not a retry hint", async () => {
+    upsertPosition({
+      ...position,
+      id: 9,
+      status: "expired",
+      realizedPnl: 120,
+      totalPnl: 120,
+    });
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0 },
+      summary: { ...replay.summary, realized: 120, total: 120 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const expired = await screen.findByTestId("replay-expired");
+    expect(expired).toHaveTextContent("Expired · total +₹120");
+    expect(screen.queryByTestId("replay-missing-frames")).toBeNull();
+    expect(screen.getByTestId("replay-empty")).toHaveTextContent("Expired position");
+  });
+
+  test("an expired position without an outcome says so honestly", async () => {
+    frames.mockResolvedValueOnce({
+      ...replay,
+      positionId: 9,
+      expiry: "2020-01-01",
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0 },
+      summary: { ...replay.summary, realized: 0, total: 0 },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    expect(await screen.findByTestId("replay-expired")).toHaveTextContent(
+      "Expired without a priced close",
+    );
+  });
+
+  test("a failed load offers RETRY that re-runs the same replay request", async () => {
+    preview.mockRejectedValueOnce(new Error("HTTP 502 upstream connect ECONNRESET"));
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const retry = await screen.findByTestId("replay-retry");
+    preview.mockResolvedValueOnce(replay);
+    fireEvent.click(retry);
+
+    expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(preview.mock.calls[1][0]).toMatchObject({ source: "replay", underlying: "IRFC" });
+    expect(screen.queryByTestId("replay-error")).toBeNull();
+  });
+
+  test("a failed id-backed load shows exactly one RETRY", async () => {
+    frames.mockRejectedValue(new Error("HTTP 502 upstream connect ECONNRESET"));
+    setPendingOrder(request);
+    render(() => <ReplayPanel positionId={4} />);
+
+    expect(await screen.findByTestId("replay-retry")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-empty-retry")).toBeNull();
   });
 
   test("a failed preview leads with human copy and demotes the API error to detail", async () => {
@@ -978,38 +1203,47 @@ describe("ReplayPanel", () => {
     }
 
     const stamp = screen.getByTestId("replay-frame-timestamp");
+    // Exactly one visible frame readout: the slider header. The line under
+    // the scrubber shows only the friendly clock; the full frame+ISO caption
+    // is sr-only.
+    expect(screen.getByTestId("replay-scrubber-readout")).toHaveTextContent("Frame 2 of 2");
+    expect(stamp.textContent?.trim().startsWith("09:49 IST")).toBe(true);
     expect(stamp).toHaveTextContent(`Frame 2 of 2 at ${ASOF_LAST_FRAME}`);
+    expect(stamp.querySelector(".sr-only")).not.toBeNull();
     expect(stamp.className).toContain("whitespace-normal");
     expect(stamp.className).toContain("break-words");
     expect(stamp.className).not.toContain("truncate");
     expect(screen.getByTestId("replay-scrubber-max").getAttribute("aria-valuetext")).toContain("Frame 2 of 2");
 
     moveSlider("replay-scrubber", "Home");
+    expect(stamp.textContent?.trim().startsWith("09:48 IST")).toBe(true);
     expect(stamp).toHaveTextContent("Frame 1 of 2 at 2026-11-17T09:48:00+05:30");
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:48");
   });
 
-  test("390px stacks range controls and shows the complete range text with units", async () => {
+  test("390px stacks range controls and keeps one ±% readout", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-range-summary");
+    await screen.findByTestId("replay-range-controls");
 
     const range = screen.getByTestId("replay-range-controls");
     expect(range.className).toContain("flex-col");
     expect(range.className).toContain("gap-2");
     expect(screen.getByTestId("replay-range-controls-primary").className).toContain("flex-wrap");
 
-    const summary = screen.getByTestId("replay-range-summary");
-    expect(summary).toHaveTextContent("Plus minus 8 percent spot range");
-    expect(summary.className).toContain("whitespace-normal");
-    expect(summary.className).not.toContain("truncate");
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±8%");
+    // One readout per control: the duplicate mobile prose summary and the
+    // external ±% label are gone — the slider header is the only readout.
+    expect(screen.queryByTestId("replay-range-summary")).toBeNull();
+    expect(screen.queryByTestId("replay-range-label")).toBeNull();
+    expect(screen.getAllByText("±8%")).toHaveLength(1);
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±8%");
     expect(screen.getByTestId("replay-iv-readout")).toHaveTextContent("IV unavailable");
 
     moveSlider("replay-range-slider", "End");
-    expect(summary).toHaveTextContent("Plus minus 20 percent spot range");
-    expect(screen.getByTestId("replay-range-label")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
+    expect(screen.getByTestId("replay-range-slider-readout")).toHaveTextContent("±20%");
   });
 
   test("390px introduces no full-width or hidden-masking layout classes", async () => {
@@ -1023,7 +1257,7 @@ describe("ReplayPanel", () => {
         expect(cls, `<${node.tagName} class="${cls}">`).not.toContain(banned);
       }
     }
-    for (const testId of ["replay-frame-timestamp", "replay-range-summary", "replay-cell-note"]) {
+    for (const testId of ["replay-frame-timestamp", "replay-cell-note"]) {
       const node = screen.queryByTestId(testId);
       if (node) expect(node.className).not.toContain("overflow-hidden");
     }
@@ -1056,11 +1290,24 @@ describe("ReplayPanel", () => {
   test("projected expiries are labelled individually in the projection note", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-projected-note");
 
     const note = screen.getByTestId("replay-projected-note");
     expect(note.textContent ?? "").toMatch(/2026-12-\d\d · projected/);
     expect(note).toHaveTextContent("no prices are inferred");
+  });
+
+  test("the projected-expiry note stays off the payoff and path tabs", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-matrix-kpis");
+
+    expect(screen.queryByTestId("replay-projected-note")).toBeNull();
+    fireEvent.click(screen.getByTestId("replay-view-tab-path"));
+    expect(screen.queryByTestId("replay-projected-note")).toBeNull();
+    fireEvent.click(screen.getByTestId("replay-view-tab-table"));
+    expect(await screen.findByTestId("replay-projected-note")).toBeInTheDocument();
   });
 
   test("tabs, sliders and the play control expose stable keyboard affordances", async () => {
@@ -1086,8 +1333,8 @@ describe("ReplayPanel", () => {
     expect(scrubber).toHaveAttribute("aria-label", "Replay playhead maximum");
     expect(scrubber.getAttribute("aria-valuetext") ?? "").toContain("Frame 2 of 2");
     const range = screen.getByTestId("replay-range-slider-max");
-    expect(range).toHaveAttribute("aria-label", "Payoff matrix spot range maximum");
-    expect(range.getAttribute("aria-valuetext") ?? "").toContain("8 percent");
+    expect(range).toHaveAttribute("aria-label", "SPOT RANGE maximum");
+    expect(range.getAttribute("aria-valuetext") ?? "").toContain("±8%");
 
     const play = screen.getByTestId("replay-play");
     expect(play).toHaveAttribute("aria-label", "Play replay");
@@ -1110,36 +1357,33 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("2026-11-17 09:49");
   });
 
-  test("chart grid keeps a 240px floor while either chart tab is visible", async () => {
+  test("chart grid fills its tab with a 200px floor while either chart tab is visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-charts-grid");
     const grid = screen.getByTestId("replay-charts-grid");
-    expect(grid.style.minHeight).toBe("240px");
+    expect(grid.style.minHeight).toBe("");
 
     fireEvent.click(screen.getByTestId("replay-view-tab-path"));
     expect(grid.style.display).toBe("grid");
-    expect(grid.style.minHeight).toBe("240px");
     expect(grid.querySelector("[data-testid='replay-path-chart']")).not.toBeNull();
   });
 
-  test("390px bounds both chart boxes so the x-axis ticks stay inside the visible band", async () => {
+  test("390px lets both chart boxes flex with a 200px floor", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-charts-grid");
 
-    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("260px");
-    // A definite height (not flex-1 + a tall min-height) stops the canvas
-    // growing past the overflow-hidden playback panel and clipping its axis.
+    expect(screen.getByTestId("replay-charts-grid").style.minHeight).toBe("");
     const path = screen.getByTestId("replay-path-chart");
-    expect(path.className).toContain("h-[260px]");
-    expect(path.className).toContain("shrink-0");
-    expect(path.className).not.toContain("min-h-[320px]");
+    expect(path.className).toContain("flex-1");
+    expect(path.className).toContain("min-h-[200px]");
+    expect(path.className).not.toContain("h-[260px]");
     const payoff = screen.getByTestId("replay-payoff-panel").firstElementChild?.className ?? "";
-    expect(payoff).toContain("h-[360px]");
-    expect(payoff).toContain("shrink-0");
-    expect(payoff).not.toContain("min-h-[320px]");
+    expect(payoff).toContain("flex-1");
+    expect(payoff).toContain("min-h-0");
+    expect(payoff).not.toContain("h-[360px]");
   });
 
   test("chart options use readable labels, tinted areas and surfaced mark labels", () => {
@@ -1182,6 +1426,184 @@ describe("ReplayPanel", () => {
     expect(narrow.xAxis.axisLabel.hideOverlap).toBe(false);
     expect(wide.xAxis.axisLabel.formatter(replay.frames[1].t)).toBe("11-17 09:49");
     expect(narrow.xAxis.axisLabel.formatter(replay.frames[1].t)).toBe("09:49");
+  });
+});
+
+describe("ReplayPanel exit-time controls", () => {
+  beforeEach(() => {
+    resetOptionsPaper();
+    vi.clearAllMocks();
+    setOptionsDockState("chain", null);
+    setOptionsDockState("expiries", []);
+    routerMocks.navigate.mockClear();
+    routerMocks.searchParams = {};
+    routerMocks.params = {};
+    preview.mockResolvedValue(replay);
+    frames.mockResolvedValue(replay);
+  });
+
+  test("a backdated position defaults to 15:00 and sends it as endTs", async () => {
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    upsertPosition({ ...position, id: 9, entryTs: "2026-11-17T09:15:00+05:30" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    await waitFor(() => expect(input).toHaveValue("15:00"));
+    expect(frames.mock.calls[0][2]).toBe("2026-11-17T15:00:00+05:30");
+  });
+
+  test("a deep link's endTs query fixes the close time", async () => {
+    routerMocks.params = { positionId: "4" };
+    routerMocks.searchParams = { endTs: "2026-12-04T15:00:00+05:30" };
+    render(() => <OptionsReplayPage />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    await waitFor(() => expect(input).toHaveValue("15:00"));
+    expect(frames).toHaveBeenCalledWith(4, undefined, "2026-12-04T15:00:00+05:30");
+  });
+
+  test("a 15:00 bound selected for today's position is still sent", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    upsertPosition({ ...position, id: 9, entryTs: `${today}T09:15:00+05:30` });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    fireEvent.input(input, { target: { value: "15:00" } });
+    await waitFor(() =>
+      expect(frames.mock.calls.at(-1)?.[2]).toBe(`${today}T15:00:00+05:30`),
+    );
+  });
+
+  test("the coverage line follows the bounded frames", async () => {
+    routerMocks.params = { positionId: "4" };
+    routerMocks.searchParams = { endTs: "2026-11-17T09:48:30+05:30" };
+    render(() => <OptionsReplayPage />);
+
+    const coverage = await screen.findByTestId("replay-coverage");
+    await waitFor(() =>
+      expect(coverage).toHaveTextContent("09:48–09:48 priced · 1 of 375 minutes"),
+    );
+  });
+
+  test("the close-bound summary shows net if closed and exit costs", async () => {
+    frames.mockResolvedValue({
+      ...replay,
+      positionId: 9,
+      // Far future so the open-position summary, not the expired note, renders.
+      expiry: "2030-01-01",
+      summary: {
+        ...replay.summary,
+        netIfClosed: 812.5,
+        exitCosts: 37.5,
+        closedAt: "2026-11-17T15:00:00+05:30",
+        markAt: "2026-11-17T14:59:00+05:30",
+      },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const summary = await screen.findByTestId("replay-exit-summary");
+    expect(summary).toHaveTextContent("If closed at 15:00");
+    expect(summary).toHaveTextContent("mark 14:59");
+    expect(summary).toHaveTextContent("net +₹812.5");
+    expect(summary).toHaveTextContent("exit costs ₹37.5");
+  });
+
+  test("a closed position disables the exit control and keeps its realised outcome", async () => {
+    upsertPosition({ ...position, id: 9, status: "closed", totalPnl: 500, realizedPnl: 500 });
+    render(() => <ReplayPanel positionId={9} />);
+
+    expect(await screen.findByTestId("replay-exit-time")).toBeDisabled();
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("Not applicable");
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("₹500");
+  });
+
+  test("the close summary reloads when the position book arrives after mount", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 2026-12-05 10:03 IST: the day after the 2026-12-04 replay session.
+    vi.setSystemTime(new Date("2026-12-05T04:33:00.000Z"));
+    try {
+      const sessionFrames = [
+        { ...replay.frames[0], t: "2026-12-04T09:15:00+05:30" },
+        { ...replay.frames[1], t: "2026-12-04T15:00:00+05:30" },
+      ];
+      const bounded = (netIfClosed: number, exitCosts: number, markAt: string): OptionReplayResult => ({
+        ...replay,
+        positionId: 4,
+        expiry: "2026-12-11",
+        frames: sessionFrames,
+        coverage: { frames: 2, first: sessionFrames[0].t, last: sessionFrames[1].t, gaps: 0 },
+        summary: {
+          ...replay.summary,
+          netIfClosed,
+          exitCosts,
+          closedAt: "2026-12-04T15:00:00+05:30",
+          markAt,
+        },
+      });
+      frames.mockImplementation(async (_id, _signal, endTs) =>
+        endTs === "2026-12-04T15:00:00+05:30"
+          ? bounded(4907.25, 79.19, "2026-12-04T15:00:00+05:30")
+          : bounded(5050.31, 79.13, "2026-12-05T10:03:00+05:30"));
+
+      render(() => <ReplayPanel positionId={4} />);
+      await waitFor(() => expect(frames).toHaveBeenCalled());
+      // Mounted before the book: the first bound falls back to today.
+      expect(frames.mock.calls[0][2]).toBe("2026-12-05T15:00:00+05:30");
+
+      upsertPosition({
+        ...position,
+        id: 4,
+        expiry: "2026-12-11",
+        entryTs: "2026-12-04T09:15:00+05:30",
+      });
+
+      await waitFor(() =>
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-04T15:00:00+05:30"),
+      );
+      const summary = await screen.findByTestId("replay-exit-summary");
+      await waitFor(() => expect(summary).toHaveTextContent("net +₹4,907.25"));
+      expect(summary).toHaveTextContent("exit costs ₹79.19");
+      expect(summary).toHaveTextContent("mark 15:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a bounded committed view prices an exit without claiming the position is held", async () => {
+    frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const badge = await screen.findByTestId("replay-commit-badge");
+    await waitFor(() => expect(badge).toHaveTextContent("COMMITTED · VIEWING 15:00 EXIT"));
+    const note = screen.getByTestId("replay-committed-note");
+    expect(note).toHaveTextContent("stays open in the book");
+    expect(note).toHaveTextContent("prices an exit at 15:00");
+    expect(note).not.toHaveTextContent("until expiry");
+    expect(badge).not.toHaveTextContent("HOLD TO EXPIRY");
+  });
+
+  test("the page subtitle does not promise holding to expiry", () => {
+    render(() => <OptionsReplayPage />);
+    const description = screen.getByTestId("options-replay-description");
+    expect(description).toHaveTextContent("price an exit");
+    expect(description).not.toHaveTextContent("until expiry");
+  });
+
+  test("an id-backed empty replay keeps a RETRY action beside the dock CTA", async () => {
+    frames.mockResolvedValue({
+      ...replay,
+      positionId: 9,
+      frames: [],
+      coverage: { ...replay.coverage, frames: 0, first: null, last: null },
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const retry = await screen.findByTestId("replay-empty-retry");
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+    const before = frames.mock.calls.length;
+    fireEvent.click(retry);
+    await waitFor(() => expect(frames.mock.calls.length).toBeGreaterThan(before));
   });
 });
 
@@ -1237,6 +1659,7 @@ describe("ReplayPanel data provenance", () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
 
+    fireEvent.click(await screen.findByTestId("replay-view-tab-matrix"));
     await screen.findByTestId("replay-matrix-kpis");
     const expiries = matrixMocks.heatmapProps.expiries as string[];
     expect(expiries).toHaveLength(3);
