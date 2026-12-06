@@ -823,6 +823,40 @@ function FullscreenTV(props: {
         />
       </Box>
       <SRZoneSummary zones={visibleZones()} market={props.market} />
+      {/* Painted candles stay authoritative: a failed refresh must not blank the
+          chart, but the stale frame has to be visibly labelled. */}
+      <Show when={props.candles.length > 0 && props.chartError}>
+        <Box
+          data-testid="chart-error-banner"
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <span
+            aria-hidden="true"
+            class="size-1.5 shrink-0 rounded-full"
+            style={{ "background-color": WARNING }}
+          />
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="chart-error-banner-reason"
+            className="font-mono text-ui-micro opacity-80"
+          >
+            {props.chartError}
+          </Text>
+          <Show when={props.chartNote}>
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="chart-error-banner-note"
+              className="min-w-0 text-ui-micro opacity-70"
+            >
+              {props.chartNote}
+            </Text>
+          </Show>
+        </Box>
+      </Show>
       <Box className="relative flex min-h-0 flex-1">
         <PatternTradingViewChart
           hit={props.hit}

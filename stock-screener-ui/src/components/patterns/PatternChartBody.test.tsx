@@ -287,6 +287,24 @@ describe("PatternChartBody", () => {
     expect(screen.queryByText("No chart data")).toBeNull();
   });
 
+  test("painted candles keep the chart and surface a chart error banner", () => {
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        chartError="request_failed"
+        chartNote="Could not refresh IRCON 1D."
+      />
+    ));
+    const banner = screen.getByTestId("chart-error-banner");
+    expect(banner).toHaveTextContent("request_failed");
+    expect(banner).toHaveTextContent("Could not refresh IRCON 1D.");
+    // The painted frame stays: only the empty-candles state owns "No chart data".
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
+    expect(screen.queryByText("No chart data")).toBeNull();
+    expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
+  });
+
   test("fullscreen panel puts badges on the pattern row, not the symbol/age row", () => {
     // The panel is ~274px wide at 1600. A longer date+age label plus two
     // shrink-0 badges in the same row collapsed the symbol to 0px and drew the
