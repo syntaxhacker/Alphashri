@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-lib
 
 import {
   fetchChainAt,
+  fetchOptionPaperPositions,
   fetchReplayFrames,
   fetchReplaySessions,
   placeOptionPaperOrder,
@@ -86,6 +87,7 @@ vi.mock("@/api/optionsPaper", () => ({
   placeOptionPaperOrder: vi.fn(),
   fetchReplaySessions: vi.fn().mockResolvedValue([]),
   fetchChainAt: vi.fn(),
+  fetchOptionPaperPositions: vi.fn().mockResolvedValue([]),
 }));
 // The leg panels use the one real chart engine; stub it so happy-dom never
 // tries to paint a canvas, and expose what it received for assertions.
@@ -241,6 +243,7 @@ const frames = vi.mocked(fetchReplayFrames);
 const place = vi.mocked(placeOptionPaperOrder);
 const replaySessions = vi.mocked(fetchReplaySessions);
 const chainAt = vi.mocked(fetchChainAt);
+const fetchPositions = vi.mocked(fetchOptionPaperPositions);
 
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
@@ -1971,6 +1974,76 @@ describe("ReplayPanel exit-time controls", () => {
     expect(frames.mock.calls[0][2]).toBe("2026-11-17T15:00:00+05:30");
   });
 
+  // 2026-12-06 14:00 IST under the fake clock: after the 13:16 fill frame,
+  // before the blind 15:00 close the backend used to reject.
+  const TODAY_NOW_ISO = "2026-12-06T14:00:00+05:30";
+  const todayFrames = [
+    { ...replay.frames[0], t: "2026-12-06T12:15:00+05:30" },
+    { ...replay.frames[1], t: "2026-12-06T13:16:00+05:30" },
+    { ...replay.frames[1], t: "2026-12-06T14:00:00+05:30" },
+  ];
+  const todayReplay = {
+    ...replay,
+    positionId: 1,
+    expiry: "2030-01-01",
+    frames: todayFrames,
+    coverage: { frames: 3, first: todayFrames[0].t, last: todayFrames[2].t, gaps: 0 },
+  };
+
+  test("a same-day deep link loads the book first and bounds by now-clock, not blind 15:00", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T08:30:00.000Z")); // 14:00 IST
+    try {
+      fetchPositions.mockResolvedValueOnce([
+        { ...position, id: 1, entryTs: "2026-12-06T12:15:00+05:30" },
+      ]);
+      frames.mockResolvedValue(todayReplay);
+      render(() => <ReplayPanel positionId={1} />);
+
+      await screen.findByTestId("replay-play");
+      expect(fetchPositions).toHaveBeenCalledWith("all");
+      expect(frames.mock.calls[0][2]).toBe(TODAY_NOW_ISO);
+      expect(frames.mock.calls[0][2]).not.toBe("2026-12-06T15:00:00+05:30");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("when the book loader fails the bound still falls back to now-clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T08:30:00.000Z")); // 14:00 IST
+    try {
+      fetchPositions.mockRejectedValueOnce(new Error("book down"));
+      frames.mockResolvedValue(todayReplay);
+      render(() => <ReplayPanel positionId={1} />);
+
+      await screen.findByTestId("replay-play");
+      expect(frames.mock.calls.at(-1)?.[2]).toBe(TODAY_NOW_ISO);
+      expect(screen.queryByTestId("replay-error")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a backdated entry arriving via the book loader still defaults to 15:00", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T08:30:00.000Z")); // today 14:00 IST
+    try {
+      fetchPositions.mockResolvedValueOnce([
+        { ...position, id: 1, entryTs: "2026-12-05T12:15:00+05:30" },
+      ]);
+      frames.mockResolvedValue({ ...replay, positionId: 1, expiry: "2030-01-01" });
+      render(() => <ReplayPanel positionId={1} />);
+
+      await waitFor(() =>
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-05T15:00:00+05:30"),
+      );
+      expect(await screen.findByTestId("replay-exit-time")).toHaveValue("15:00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a deep link's endTs query fixes the close time", async () => {
     routerMocks.params = { positionId: "4" };
     routerMocks.searchParams = { endTs: "2026-12-04T15:00:00+05:30" };
@@ -2069,8 +2142,9 @@ describe("ReplayPanel exit-time controls", () => {
 
       render(() => <ReplayPanel positionId={4} />);
       await waitFor(() => expect(frames).toHaveBeenCalled());
-      // Mounted before the book: the first bound falls back to today.
-      expect(frames.mock.calls[0][2]).toBe("2026-12-05T15:00:00+05:30");
+      // Mounted before the book: the first bound falls back to today's
+      // now-clock (10:03 under the fake clock), never a blind 15:00.
+      expect(frames.mock.calls[0][2]).toBe("2026-12-05T10:03:00+05:30");
 
       upsertPosition({
         ...position,

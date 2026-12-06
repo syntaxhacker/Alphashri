@@ -24,6 +24,7 @@ import {
 import { createECharts } from "../report/echartsSolid";
 import {
   fetchChainAt,
+  fetchOptionPaperPositions,
   fetchReplayFrames,
   fetchReplaySessions,
   placeOptionPaperOrder,
@@ -32,6 +33,7 @@ import {
 import {
   getOptionsPaperState,
   setPendingOrder,
+  setPositions,
   setReplay,
   setReplayError,
   setReplayLoading,
@@ -588,9 +590,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
       ?? result()?.frames[0]?.t
       ?? "").slice(0, 10);
   // Backdated structures close at the 15:00 mark by default; today's follow
-  // the clock, so a future 15:00 is never silently assumed.
-  const defaultExitClock = () =>
-    entryDay() === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+  // the clock, so a future 15:00 is never silently assumed. An unknown entry
+  // day (the positions book has not landed yet) follows today's clock too:
+  // a blind 15:00 bound can end before the fill mark exists and the backend
+  // rejects it, while now-clock is after any same-day fill.
+  const defaultExitClock = () => {
+    const day = entryDay();
+    return day === "" || day === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+  };
   const exitClock = () => exitOverride() ?? clockOf(props.endTs) ?? defaultExitClock();
   const exitDay = () =>
     exitOverride()
@@ -820,7 +827,35 @@ export function ReplayPanel(props: ReplayPanelProps) {
   /** Exact entryTs the preview was loaded with; commit reuses it verbatim. */
   let previewEntryTs: string | null = null;
 
+  /**
+   * The id-backed path needs the held position's entry day before the first
+   * bound is computed (a blind bound can precede the fill mark and 400), and
+   * nothing on this page loads the book — so load it here, once per mount,
+   * with the same loader the positions panels use. A failed/absent book
+   * resolves anyway: `loadReplayNow` then proceeds on the now-clock fallback
+   * bound instead of blocking the replay.
+   */
+  let positionsLoadPromise: Promise<void> | null = null;
+  let disposed = false;
+  const ensurePositionsLoaded = (): Promise<void> => {
+    if (heldPosition() !== null) return Promise.resolve();
+    positionsLoadPromise ??= fetchOptionPaperPositions("all")
+      .then((rows) => setPositions(rows))
+      .catch(() => undefined);
+    return positionsLoadPromise;
+  };
   const loadReplay = () => {
+    if (props.positionId != null && heldPosition() === null) {
+      setLoading(true);
+      void ensurePositionsLoaded().then(() => {
+        if (!disposed) loadReplayNow();
+      });
+      return;
+    }
+    loadReplayNow();
+  };
+
+  const loadReplayNow = () => {
     // The load writes to the same store it reads. A createEffect would cancel
     // its own in-flight request when those writes invalidate its subscription.
     const store = getOptionsPaperState();
@@ -896,6 +931,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   onMount(loadReplay);
   onCleanup(() => {
+    disposed = true;
     loadSeq += 1;
   });
 
