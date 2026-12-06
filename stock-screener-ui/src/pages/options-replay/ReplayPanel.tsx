@@ -716,7 +716,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
    * the session day and clipped at the playhead in `toSpotChartCandles`.
    * (Below `spot`/`asOf` because the memo evaluates immediately.)
    */
-  const SPOT_FETCH_TIMEOUT_MS = 15_000;
+  const SPOT_FETCH_TIMEOUT_MS = 10_000;
   const [spotActivated, setSpotActivated] = createSignal(false);
   const [spotRetry, setSpotRetry] = createSignal(0);
   const spotSessionDate = () => entryDay() || frames()[0]?.t.slice(0, 10) || "";
@@ -730,7 +730,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     async (key) => {
       if (!key) return null;
       // The preview endpoint can hang ~30s before answering empty; race it
-      // against 15s so the error + Retry state arrives promptly instead.
+      // against 10s so the error + Retry state arrives promptly instead.
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeout = new Promise<never>((_, reject) => {
@@ -1925,13 +1925,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         <Button
                           size="sm"
                           variant="light"
-                          className="flex w-full shrink-0 flex-col items-start justify-start whitespace-normal text-left"
+                          className="flex w-full shrink-0 flex-col items-start justify-start whitespace-normal text-left py-2 min-h-[52px]"
+                          style={{ height: "auto" }}
                           data-testid={sessionTestId(session)}
                           disabled={openingSession() !== null}
                           onClick={() => void openSession(session)}
                         >
-                          <span>{sessionRowLine1(session)}</span>
-                          <span className="text-ui-micro text-fin-text-muted">
+                          <span className="block w-full whitespace-normal break-words text-left">
+                            {sessionRowLine1(session)}
+                          </span>
+                          <span className="block w-full whitespace-normal break-words text-left text-ui-micro text-fin-text-muted">
                             {openingSession() === sessionKeyOf(session)
                               ? `${SESSION_ROW_LINE2} · opening…`
                               : SESSION_ROW_LINE2}

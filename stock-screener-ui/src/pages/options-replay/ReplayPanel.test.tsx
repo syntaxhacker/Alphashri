@@ -507,11 +507,24 @@ describe("ReplayPanel", () => {
     expect(session.className).toContain("items-start");
     expect(session.className).toContain("text-left");
     expect(session.className).toContain("whitespace-normal");
+    // Inline height:auto overrides the sm box's fixed 30px height; py-2 +
+    // min-h-[52px] give both lines room with no vertical overflow.
+    expect((session as HTMLElement).style.height).toBe("auto");
+    expect(session.className).toContain("py-2");
+    expect(session.className).toContain("min-h-[52px]");
     expect(session).toHaveTextContent(
       `▶ AXISBANK · recorded ${fmtDay("2026-12-04")} · expiry ${fmtDay("2026-12-11")} · 42 chain snapshots recorded that day · recorded chain snapshots`,
     );
     expect(session).toHaveTextContent("Replay as a buy call at the 09:15 ATM strike");
     expect(session.querySelectorAll("span")).toHaveLength(2);
+    // Each line wraps inside the pill instead of inheriting nowrap.
+    for (const span of Array.from(session.querySelectorAll("span"))) {
+      expect(span.className).toContain("block");
+      expect(span.className).toContain("w-full");
+      expect(span.className).toContain("whitespace-normal");
+      expect(span.className).toContain("break-words");
+      expect(span.className).toContain("text-left");
+    }
     expect(session.querySelectorAll("span")[1]?.className).toContain("text-fin-text-muted");
     expect(screen.getByTestId("replay-launcher-session-AXISBANK-2026-11-27")).toHaveTextContent(
       "30 chain snapshots recorded that day",
@@ -2150,7 +2163,7 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-spot-error")).toBeNull();
   });
 
-  test("a spot fetch that never settles times out at 15s into the error state (meta throughout)", async () => {
+  test("a spot fetch that never settles times out at 10s into the error state (meta throughout)", async () => {
     fetchSpot.mockReturnValue(new Promise(() => {}));
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -2165,7 +2178,12 @@ describe("ReplayPanel", () => {
       expect(within(panel).getByTestId("replay-spot-loading")).toBeInTheDocument();
       expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent("5-minute candles");
 
-      vi.advanceTimersByTime(15_000);
+      // Still loading just before the bound; error lands at 10s.
+      vi.advanceTimersByTime(9_999);
+      expect(within(panel).getByTestId("replay-spot-loading")).toBeInTheDocument();
+      expect(screen.queryByTestId("replay-spot-error")).toBeNull();
+
+      vi.advanceTimersByTime(1);
       for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
 
       expect(within(panel).getByTestId("replay-spot-error")).toBeInTheDocument();
