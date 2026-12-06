@@ -729,15 +729,9 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
         </Box>
       );
     }
-    return (
-      <ReplayWorkspace
-        underlying={symbol()}
-        expiry={expiry()}
-        greeks={
-          <RiskStrip store={store} spot={spot()} iv={iv()} asOf={asOf()} greeksByLeg={greeksByLeg} />
-        }
-      />
-    );
+    // No static greeks strip here: ReplayPanel's playhead-driven KPIs are the
+    // replay source of truth, and the build-spot RiskStrip would duplicate them.
+    return <ReplayWorkspace underlying={symbol()} expiry={expiry()} />;
   };
 
   return (
