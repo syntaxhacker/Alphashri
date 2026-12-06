@@ -267,6 +267,7 @@ export const STORY_SUMMARY: PatternSummary = {
   patterns: 312,
   in_view: 48,
   confirmed: 19,
+  forming: 0,
   bullish: 29,
   bearish: 14,
   data_through: "2026-09-30",
