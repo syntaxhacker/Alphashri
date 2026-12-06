@@ -647,3 +647,105 @@ describe("last-value tag option on the candle series", () => {
     ).toBe(applied);
   });
 });
+
+describe("TradingViewChart disposal", () => {
+  // Minimal capturing ResizeObserver: the fit observer and the overlay-redraw
+  // observer both construct one; instances are told apart by observed target.
+  class CapturingRO {
+    static instances: CapturingRO[] = [];
+    readonly targets: Element[] = [];
+    readonly callback: (entries: unknown[], observer: unknown) => void;
+    disconnects = 0;
+    constructor(callback: (entries: unknown[], observer: unknown) => void) {
+      this.callback = callback;
+      CapturingRO.instances.push(this);
+    }
+    observe(target: Element) {
+      this.targets.push(target);
+    }
+    unobserve() {}
+    disconnect() {
+      this.disconnects += 1;
+      this.targets.length = 0;
+    }
+    emit(width: number, height: number) {
+      this.callback([{ contentRect: { width, height } }], this);
+    }
+  }
+
+  const sizeCalls = (chart: any) =>
+    chart.applyOptions.mock.calls.filter(
+      ([opts]: any[]) =>
+        opts && typeof opts.width === "number" && typeof opts.height === "number",
+    );
+
+  test("removes the chart exactly once on a normal unmount", () => {
+    const { unmount } = render(() => <TradingViewChart candles={CANDLES} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    unmount();
+    expect(chart.remove).toHaveBeenCalledTimes(1);
+  });
+
+  test("unmount does not throw when remove() reports the chart already disposed, and sibling cleanups still run", () => {
+    vi.stubGlobal("ResizeObserver", CapturingRO);
+    CapturingRO.instances = [];
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+    try {
+      const { unmount } = render(() => <TradingViewChart candles={CANDLES} />);
+      const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+      const fit = CapturingRO.instances.find((ro) =>
+        ro.targets.some((el) => el.getAttribute("data-testid") === "tradingview-chart"),
+      );
+      expect(fit).toBeTruthy();
+      fit!.emit(800, 420);
+      expect(sizeCalls(chart)).toHaveLength(1);
+
+      chart.remove.mockImplementationOnce(() => {
+        throw new Error("Object is disposed");
+      });
+      expect(() => unmount()).not.toThrow();
+      expect(chart.remove).toHaveBeenCalledTimes(1);
+      expect(fit!.disconnects).toBeGreaterThan(0);
+
+      // Queued fit-observer delivery after disposal must not reach the chart.
+      fit!.emit(1024, 500);
+      expect(sizeCalls(chart)).toHaveLength(1);
+
+      // The overlay redraw cleanup (separate effect) must have removed its
+      // window listener: a post-unmount resize schedules no frame.
+      rafSpy.mockClear();
+      window.dispatchEvent(new Event("resize"));
+      expect(rafSpy).not.toHaveBeenCalled();
+    } finally {
+      rafSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("imperative handle is inert after a throwing remove()", () => {
+    let handle: any = null;
+    const { unmount } = render(() => (
+      <TradingViewChart candles={CANDLES} ref={(h: any) => { handle = h; }} />
+    ));
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const ts = {
+      subscribeVisibleLogicalRangeChange: vi.fn(),
+      unsubscribeVisibleLogicalRangeChange: vi.fn(),
+      fitContent: vi.fn(),
+      setVisibleLogicalRange: vi.fn(),
+      setVisibleRange: vi.fn(),
+      timeToCoordinate: vi.fn(() => null),
+      height: vi.fn(() => 0),
+    };
+    chart.timeScale.mockImplementation(() => ts);
+    chart.remove.mockImplementationOnce(() => {
+      throw new Error("Object is disposed");
+    });
+    expect(() => unmount()).not.toThrow();
+    expect(handle.getChart()).toBeNull();
+    handle.fitContent();
+    handle.zoomToIndexRange(0, 1, CANDLES.length);
+    expect(ts.fitContent).not.toHaveBeenCalled();
+    expect(ts.setVisibleLogicalRange).not.toHaveBeenCalled();
+  });
+});
