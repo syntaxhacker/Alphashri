@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { OptionReplayResult } from "@/types/optionsPaper";
 import { TYPE_SCALE } from "@/ui/typography";
-import { pathChartOption, payoffChartOption } from "./replayCharts";
+import { pathChartOption, payoffChartOption, toSpotChartCandles } from "./replayCharts";
 
 const result: OptionReplayResult = {
   positionId: 1,
@@ -172,5 +172,93 @@ describe("options replay charts", () => {
       expect(sizes.length).toBeGreaterThan(0);
       for (const size of sizes) expect(scale).toContain(size);
     }
+  });
+});
+
+describe("toSpotChartCandles", () => {
+  const candle = (time: string, close: number) => ({
+    time,
+    date: time.slice(0, 10),
+    time_str: time.slice(11, 16),
+    open: close - 1,
+    high: close + 1,
+    low: close - 2,
+    close,
+    volume: 100,
+  });
+
+  test("passes naive preview times through and clips at the playhead minute", () => {
+    const rows = [
+      candle("2026-11-17T09:15", 82.5),
+      candle("2026-11-17T09:20", 83),
+      candle("2026-11-17T09:25", 83.4),
+    ];
+    expect(toSpotChartCandles(rows, "2026-11-17T09:20:00+05:30", "2026-11-17")).toEqual({
+      date: "2026-11-17",
+      candles: [
+        { time: "2026-11-17T09:15", open: 81.5, high: 83.5, low: 80.5, close: 82.5, volume: 100 },
+        { time: "2026-11-17T09:20", open: 82, high: 84, low: 81, close: 83, volume: 100 },
+      ],
+    });
+  });
+
+  test("accepts a whole preview payload and filters to the session day", () => {
+    const rows = [candle("2026-11-16T15:25", 80), candle("2026-11-17T09:15", 82.5)];
+    const payload = { candles: rows } as Parameters<typeof toSpotChartCandles>[0];
+    const sessionDay = toSpotChartCandles(payload, null, "2026-11-17");
+    expect(sessionDay.date).toBe("2026-11-17");
+    expect(sessionDay.candles.map((row) => row.time)).toEqual(["2026-11-17T09:15"]);
+    const unfiltered = toSpotChartCandles(payload, null);
+    expect(unfiltered.date).toBeNull();
+    expect(unfiltered.candles.map((row) => row.time)).toEqual([
+      "2026-11-16T15:25",
+      "2026-11-17T09:15",
+    ]);
+  });
+
+  test("drops invalid rows, sorts ascending, and tolerates missing input", () => {
+    const rows = [
+      candle("2026-11-17T09:20", 83),
+      { ...candle("2026-11-17T09:15", Number.NaN) },
+      candle("2026-11-17T09:10", 82),
+    ];
+    const result = toSpotChartCandles(rows, null, "2026-11-17");
+    expect(result.date).toBe("2026-11-17");
+    expect(result.candles.map((row) => row.time)).toEqual([
+      "2026-11-17T09:10",
+      "2026-11-17T09:20",
+    ]);
+    expect(toSpotChartCandles(null, "2026-11-17T09:20:00+05:30")).toEqual({ candles: [], date: null });
+    expect(toSpotChartCandles(undefined, null)).toEqual({ candles: [], date: null });
+    // Before the first candle: no candles, but the chosen date still reports.
+    expect(toSpotChartCandles(rows, "2026-11-17T09:00:00+05:30", "2026-11-17")).toEqual({
+      candles: [],
+      date: "2026-11-17",
+    });
+  });
+
+  test("a non-trading session date falls back to the prior trading day, clipped by clock", () => {
+    const rows = [
+      candle("2026-12-03T12:10", 81),
+      candle("2026-12-04T09:15", 82),
+      candle("2026-12-04T12:10", 83),
+      candle("2026-12-04T12:15", 83.2),
+      candle("2026-12-04T12:20", 83.4),
+    ];
+    const result = toSpotChartCandles(rows, "2026-12-06T12:15:00+05:30", "2026-12-06");
+    expect(result.date).toBe("2026-12-04");
+    expect(result.candles.map((row) => row.time)).toEqual([
+      "2026-12-04T09:15",
+      "2026-12-04T12:10",
+      "2026-12-04T12:15",
+    ]);
+  });
+
+  test("all candles after the session date choose no date and return nothing", () => {
+    const rows = [candle("2026-12-07T09:15", 84), candle("2026-12-08T09:15", 85)];
+    expect(toSpotChartCandles(rows, "2026-12-06T12:15:00+05:30", "2026-12-06")).toEqual({
+      candles: [],
+      date: null,
+    });
   });
 });

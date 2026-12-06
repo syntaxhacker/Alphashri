@@ -1,6 +1,8 @@
 import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import type { OptionReplayResult, ReplayFrame } from "@/types/optionsPaper";
+import type { ChartPreviewData, PreviewCandle } from "@/api/chartPreview";
+import type { ReplayCandle } from "@/types/replay";
 
 /**
  * ECharts option keys are camelCase — a kebab `font-size` / `width` is silently
@@ -389,4 +391,65 @@ export function payoffChartOption(
       },
     ],
   };
+}
+
+/**
+ * Map chart-preview candles onto the replay chart contract for the SPOT tab.
+ * Preview times are naive `YYYY-MM-DDTHH:MM` strings; they pass through
+ * unchanged because TradingViewChart pins naive times to IST
+ * (`toEpochSeconds`, src/utils/chart/time.ts) — the same passthrough
+ * BacktestChart uses. All comparisons use the first 16 chars
+ * (`YYYY-MM-DDTHH:MM`) on both sides, so an ISO `asOf` with offset and a
+ * naive candle time compare as wall-clock strings.
+ *
+ * Chosen date: the session date when the payload has candles that day;
+ * otherwise the latest candle date strictly before it (a non-trading
+ * session date — e.g. Sunday — makes the endpoint return the prior trading
+ * day's candles); otherwise `null` with no candles. Clipping follows the
+ * chosen date: same-day (or later) uses the full datetime bound, an earlier
+ * fallback day clips by time-of-day so intraday progression is preserved.
+ * With no session date, every valid row is kept (datetime-clipped) and the
+ * chosen date is `null`.
+ */
+export function toSpotChartCandles(
+  preview: ChartPreviewData | readonly PreviewCandle[] | null | undefined,
+  asOf: string | null | undefined,
+  sessionDate?: string | null,
+): { candles: ReplayCandle[]; date: string | null } {
+  const rows: readonly PreviewCandle[] = Array.isArray(preview) ? preview : (preview?.candles ?? []);
+  const valid = rows
+    .filter(
+      (candle) =>
+        candle &&
+        typeof candle.time === "string" &&
+        candle.time.length >= 16 &&
+        [candle.open, candle.high, candle.low, candle.close].every((value) => Number.isFinite(value)),
+    )
+    .map((candle) => ({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      volume: Number.isFinite(candle.volume) ? candle.volume : 0,
+    }))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+
+  const day = sessionDate || null;
+  let date: string | null = null;
+  let pool = valid;
+  if (day) {
+    const dates = [...new Set(valid.map((candle) => candle.time.slice(0, 10)))].sort();
+    date = dates.includes(day) ? day : ([...dates].reverse().find((candidate) => candidate < day) ?? null);
+    if (!date) return { candles: [], date: null };
+    pool = valid.filter((candle) => candle.time.slice(0, 10) === date);
+  }
+
+  if (!asOf) return { candles: pool, date };
+  const asOfDay = asOf.slice(0, 10);
+  const candles =
+    date !== null && date < asOfDay
+      ? pool.filter((candle) => candle.time.slice(11, 16) <= asOf.slice(11, 16))
+      : pool.filter((candle) => candle.time.slice(0, 16) <= asOf.slice(0, 16));
+  return { candles, date };
 }

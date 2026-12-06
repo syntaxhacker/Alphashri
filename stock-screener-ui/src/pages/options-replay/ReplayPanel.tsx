@@ -51,7 +51,8 @@ import { frameAnyActive, optionsReplayViewAt, payoffAtSpot } from "@/utils/optio
 import { buildPreset } from "@/utils/optionsStrategies";
 import { SESSION_END_MIN, SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
-import { pathChartOption } from "./replayCharts";
+import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
+import { pathChartOption, toSpotChartCandles } from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 
 export interface ReplayPanelProps {
@@ -87,7 +88,7 @@ function signed(value: number): string {
   })}`;
 }
 
-type ViewTab = "table" | "matrix" | "path" | "payoff";
+type ViewTab = "table" | "matrix" | "path" | "payoff" | "spot";
 
 const RANGE_STEPS = [5, 8, 12, 20] as const;
 const DEFAULT_RANGE_INDEX = 1;
@@ -636,6 +637,58 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const asOf = () => frames()[Math.min(index(), Math.max(0, frames().length - 1))]?.t ?? null;
   const view = createMemo(() => optionsReplayViewAt(result(), asOf()));
   const spot = () => view().current?.spot ?? 0;
+
+  /**
+   * SPOT tab data: fetched lazily on first activation, then refetched only
+   * when the underlying/session date changes (or RETRY bumps the key). The
+   * preview endpoint walks back from today, so the session date becomes a
+   * days-back window via `previewDaysForDate`; candles are then filtered to
+   * the session day and clipped at the playhead in `toSpotChartCandles`.
+   * (Below `spot`/`asOf` because the memo evaluates immediately.)
+   */
+  const [spotActivated, setSpotActivated] = createSignal(false);
+  const [spotRetry, setSpotRetry] = createSignal(0);
+  const spotSessionDate = () => entryDay() || frames()[0]?.t.slice(0, 10) || "";
+  const [spotData] = createResource(
+    () => {
+      if (!spotActivated()) return false;
+      const underlying = structure()?.underlying ?? "";
+      const date = spotSessionDate();
+      return underlying && date ? { underlying, date, retry: spotRetry() } : false;
+    },
+    async (key) => {
+      if (!key) return null;
+      try {
+        return await fetchChartPreview(key.underlying, 5, previewDaysForDate(key.date));
+      } catch {
+        return null;
+      }
+    },
+  );
+  const spotChart = createMemo(() =>
+    toSpotChartCandles(spotData(), asOf(), spotSessionDate() || null),
+  );
+  const spotCandles = createMemo(() => spotChart().candles);
+  const spotUnavailable = (): boolean => {
+    if (!spotActivated() || spotData.loading) return false;
+    const data = spotData();
+    return !data || Boolean(data.error) || (data.candles?.length ?? 0) === 0;
+  };
+  const spotMarkers = () => {
+    const rows = spotCandles();
+    if (rows.length === 0) return [];
+    return [
+      {
+        time: rows[rows.length - 1]!.time,
+        value: spot(),
+        shape: "circle" as const,
+        text: "PLAYHEAD",
+        color: palette.PRIMARY,
+      },
+    ];
+  };
+  const spotMetaText = () =>
+    `${symbolLabel()} · ${spotChart().date ?? spotSessionDate()} · 5m · playhead ${clockOf(asOf()) ?? "—"}`;
   const expiryValue = () => payoffAtSpot(result(), spot());
   const gapCount = () => coverage()?.gaps ?? 0;
   /** A structure can load successfully while the frame builder returns nothing. */
@@ -1780,7 +1833,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <Tabs
               value={viewTab()}
               onChange={(value) => {
-                if (value === "table" || value === "matrix" || value === "path" || value === "payoff") setViewTab(value);
+                if (value === "table" || value === "matrix" || value === "path" || value === "payoff" || value === "spot") {
+                  setViewTab(value);
+                  if (value === "spot") setSpotActivated(true);
+                }
               }}
               className="flex flex-1 min-h-0 flex-col max-[1279px]:flex-none"
               data-testid="replay-view-tabs"
@@ -1795,6 +1851,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 </Tab>
                 <Tab value="path" data-testid="replay-view-tab-path" className="shrink-0 whitespace-nowrap">
                   {isNarrow() ? "PATH" : "P&L PATH"}
+                </Tab>
+                <Tab value="spot" data-testid="replay-view-tab-spot" className="shrink-0 whitespace-nowrap">
+                  {isNarrow() ? "SPOT" : "SPOT CHART"}
                 </Tab>
                 <Tab value="table" data-testid="replay-view-tab-table" className="shrink-0 whitespace-nowrap">
                   {isNarrow() ? "TABLE" : `ADVANCED · TABLE${ivUnavailable() ? " · INTRINSIC ONLY" : ""}`}
@@ -1879,6 +1938,71 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   data-testid="replay-path-chart"
                   className="min-h-0 w-full min-w-0 flex-1 p-2 max-[1279px]:min-h-[240px]"
                 />
+              </TabsPanel>
+              <TabsPanel value="spot" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-spot-panel">
+                <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 max-[1279px]:min-h-[240px]">
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    data-testid="replay-spot-meta"
+                    className="shrink-0 font-mono tabular-nums"
+                  >
+                    {spotMetaText()}
+                  </Text>
+                  <Show
+                    when={spotUnavailable()}
+                    fallback={(
+                      <Show
+                        when={spotData.loading}
+                        fallback={(
+                          <Show
+                            when={spotCandles().length > 0}
+                            fallback={(
+                              <div className="flex flex-1 items-center justify-center">
+                                <Text size="xs" c="dimmed" data-testid="replay-spot-empty">
+                                  No spot candles at or before the playhead yet.
+                                </Text>
+                              </div>
+                            )}
+                          >
+                            <div
+                              className="min-h-0 flex-1 max-[1279px]:min-h-44"
+                              data-testid="replay-spot-chart"
+                            >
+                              <TradingViewChart
+                                chartType="candles"
+                                candles={spotCandles()}
+                                touchMarkers={spotMarkers()}
+                                hideLastValueTag
+                              />
+                            </div>
+                          </Show>
+                        )}
+                      >
+                        <div className="flex flex-1 items-center justify-center">
+                          <InlineLoader data-testid="replay-spot-loading" />
+                        </div>
+                      </Show>
+                    )}
+                  >
+                    <div
+                      className="flex flex-1 flex-col items-center justify-center gap-2"
+                      data-testid="replay-spot-error"
+                    >
+                      <Text size="xs" c="dimmed" className="text-center">
+                        Spot chart unavailable for this session — candles could not be loaded.
+                      </Text>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        data-testid="replay-spot-retry"
+                        onClick={() => setSpotRetry((count) => count + 1)}
+                      >
+                        RETRY
+                      </Button>
+                    </div>
+                  </Show>
+                </div>
               </TabsPanel>
               <TabsPanel value="payoff" keepMounted className="flex flex-1 min-h-0 flex-col p-2" data-testid="replay-payoff-panel">
                 <PayoffWorkbench

@@ -11,6 +11,7 @@ import {
   placeOptionPaperOrder,
   previewOptionPaperOrder,
 } from "@/api/optionsPaper";
+import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
 import {
   resetOptionsPaper,
   setPendingOrder,
@@ -89,6 +90,12 @@ vi.mock("@/api/optionsPaper", () => ({
   fetchChainAt: vi.fn(),
   fetchOptionPaperPositions: vi.fn().mockResolvedValue([]),
 }));
+// Real previewDaysForDate passthrough (the panel's days-back window is the
+// production computation); only the fetch is stubbed.
+vi.mock("@/api/chartPreview", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/chartPreview")>();
+  return { ...actual, fetchChartPreview: vi.fn() };
+});
 // The leg panels use the one real chart engine; stub it so happy-dom never
 // tries to paint a canvas, and expose what it received for assertions.
 vi.mock("@/components/chart/TradingViewChart", () => ({
@@ -244,6 +251,7 @@ const place = vi.mocked(placeOptionPaperOrder);
 const replaySessions = vi.mocked(fetchReplaySessions);
 const chainAt = vi.mocked(fetchChainAt);
 const fetchPositions = vi.mocked(fetchOptionPaperPositions);
+const fetchSpot = vi.mocked(fetchChartPreview);
 
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
@@ -309,6 +317,24 @@ const chainSnapshot = {
     { strike: 25600, ceLtp: 182.5, peLtp: 11.2, ceOi: 1200, peOi: 9800 },
     { strike: 25700, ceLtp: 121.4, peLtp: 58.9, ceOi: 2400, peOi: 8600 },
     { strike: 25800, ceLtp: 68.3, peLtp: 139.6, ceOi: 3100, peOi: 7200 },
+  ],
+};
+
+// Chart-preview fixture for the SPOT tab (naive IST wall-clock times, as the
+// endpoint returns them). Playhead 09:49 clips to the 09:15 + 09:45 candles;
+// the prior-day row must be session-filtered out.
+const spotPreview = {
+  symbol: "IRFC",
+  timeframe: 5,
+  total_candles: 5,
+  orb_zones: [],
+  pivot_levels: [],
+  candles: [
+    { time: "2026-11-16T15:25", date: "2026-11-16", time_str: "15:25", open: 81.9, high: 82.1, low: 81.8, close: 82.0, volume: 500 },
+    { time: "2026-11-17T09:15", date: "2026-11-17", time_str: "09:15", open: 82.4, high: 82.6, low: 82.3, close: 82.5, volume: 900 },
+    { time: "2026-11-17T09:45", date: "2026-11-17", time_str: "09:45", open: 82.7, high: 83.0, low: 82.6, close: 82.9, volume: 700 },
+    { time: "2026-11-17T09:50", date: "2026-11-17", time_str: "09:50", open: 82.9, high: 83.2, low: 82.8, close: 83.1, volume: 650 },
+    { time: "2026-11-17T09:55", date: "2026-11-17", time_str: "09:55", open: 83.1, high: 83.3, low: 83.0, close: 83.2, volume: 600 },
   ],
 };
 
@@ -388,6 +414,7 @@ describe("ReplayPanel", () => {
     routerMocks.params = {};
     preview.mockResolvedValue(replay);
     chainAt.mockResolvedValue(chainSnapshot);
+    fetchSpot.mockResolvedValue(spotPreview);
     frames.mockResolvedValue(replay);
     place.mockResolvedValue({ dryRun: false, position, replay: null });
   });
@@ -1651,7 +1678,7 @@ describe("ReplayPanel", () => {
     const tablist = screen.getByTestId("replay-view-tablist");
     expect(tablist.className).toContain("overflow-x-auto");
     for (const testId of [
-      "replay-view-tab-payoff", "replay-view-tab-path", "replay-view-tab-table", "replay-view-tab-matrix",
+      "replay-view-tab-payoff", "replay-view-tab-path", "replay-view-tab-spot", "replay-view-tab-table", "replay-view-tab-matrix",
     ]) {
       const tab = screen.getByTestId(testId);
       expect(tab.className).toContain("whitespace-nowrap");
@@ -1817,6 +1844,116 @@ describe("ReplayPanel", () => {
     expect(await screen.findByTestId("replay-projected-note")).toBeInTheDocument();
   });
 
+  test("spot chart fetch is lazy: nothing loads until the SPOT tab opens", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    expect(fetchSpot).not.toHaveBeenCalled();
+    expect(screen.getByTestId("replay-spot-panel")).toBeInTheDocument();
+  });
+
+  test("opening SPOT fetches the session-day 5m candles and clips them at the playhead", async () => {
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    fireEvent.click(screen.getByTestId("replay-view-tab-spot"));
+
+    const panel = screen.getByTestId("replay-spot-panel");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "2"));
+    expect(fetchSpot).toHaveBeenCalledWith("IRFC", 5, previewDaysForDate("2026-11-17"));
+    expect(chart).toHaveAttribute("data-chart-type", "candles");
+    expect(chart).toHaveAttribute("data-hide-last-value-tag", "true");
+    const markers = JSON.parse(chart.getAttribute("data-touch-markers") ?? "[]") as Array<Record<string, unknown>>;
+    expect(markers).toEqual([
+      { time: "2026-11-17T09:45", value: 83, shape: "circle", text: "PLAYHEAD", color: palette.PRIMARY },
+    ]);
+    expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent(
+      "IRFC · 2026-11-17 · 5m · playhead 09:49",
+    );
+  });
+
+  test("scrubbing the playhead earlier reduces the clipped spot set and moves the marker", async () => {
+    preview.mockResolvedValueOnce({
+      ...replay,
+      frames: [
+        { ...replay.frames[0], t: "2026-11-17T09:44:00+05:30" },
+        { ...replay.frames[1], t: "2026-11-17T09:49:00+05:30" },
+      ],
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    fireEvent.click(screen.getByTestId("replay-view-tab-spot"));
+    const panel = screen.getByTestId("replay-spot-panel");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "2"));
+
+    moveSlider("replay-scrubber", "Home");
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "1"));
+    const markers = JSON.parse(chart.getAttribute("data-touch-markers") ?? "[]") as Array<Record<string, unknown>>;
+    expect(markers[0]).toMatchObject({ time: "2026-11-17T09:15", text: "PLAYHEAD" });
+    expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent("playhead 09:44");
+  });
+
+  test("a failed spot fetch shows the error block and RETRY refetches", async () => {
+    fetchSpot.mockResolvedValueOnce(null);
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    fireEvent.click(screen.getByTestId("replay-view-tab-spot"));
+    const error = await screen.findByTestId("replay-spot-error");
+    expect(error).toHaveTextContent(
+      "Spot chart unavailable for this session — candles could not be loaded.",
+    );
+
+    fireEvent.click(screen.getByTestId("replay-spot-retry"));
+    const panel = screen.getByTestId("replay-spot-panel");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "2"));
+    expect(fetchSpot).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("replay-spot-error")).toBeNull();
+  });
+
+  test("a Sunday session falls back to Friday candles and the meta names Friday", async () => {
+    preview.mockResolvedValueOnce({
+      ...replay,
+      frames: [
+        { ...replay.frames[0], t: "2026-12-06T12:15:00+05:30" },
+        { ...replay.frames[1], t: "2026-12-06T13:16:00+05:30" },
+      ],
+    });
+    fetchSpot.mockResolvedValueOnce({
+      ...spotPreview,
+      symbol: "IRFC",
+      candles: [
+        { time: "2026-12-04T09:15", date: "2026-12-04", time_str: "09:15", open: 82.4, high: 82.6, low: 82.3, close: 82.5, volume: 900 },
+        { time: "2026-12-04T12:10", date: "2026-12-04", time_str: "12:10", open: 82.8, high: 83.0, low: 82.7, close: 82.9, volume: 700 },
+        { time: "2026-12-04T13:20", date: "2026-12-04", time_str: "13:20", open: 83.0, high: 83.2, low: 82.9, close: 83.1, volume: 650 },
+      ],
+    });
+    setPendingOrder({ ...request, entryTs: "2026-12-06T12:15:00+05:30" });
+    render(() => <ReplayPanel endTs="2026-12-06T15:00:00+05:30" />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    fireEvent.click(screen.getByTestId("replay-view-tab-spot"));
+
+    const panel = screen.getByTestId("replay-spot-panel");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    // Friday candles up to the 13:16 Sunday playhead clock; 13:20 excluded.
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "2"));
+    const markers = JSON.parse(chart.getAttribute("data-touch-markers") ?? "[]") as Array<Record<string, unknown>>;
+    expect(markers[0]).toMatchObject({ time: "2026-12-04T12:10", text: "PLAYHEAD" });
+    expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent(
+      "IRFC · 2026-12-04 · 5m · playhead 13:16",
+    );
+    expect(fetchSpot).toHaveBeenCalledWith("IRFC", 5, previewDaysForDate("2026-12-06"));
+  });
+
   test("tabs, sliders and the play control expose stable keyboard affordances", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -1826,6 +1963,7 @@ describe("ReplayPanel", () => {
       ["replay-view-tab-table", "TABLE"],
       ["replay-view-tab-matrix", "PAYOFF MATRIX"],
       ["replay-view-tab-path", "P&L PATH"],
+      ["replay-view-tab-spot", "SPOT CHART"],
       ["replay-view-tab-payoff", "EXPIRY PAYOFF"],
     ] as const;
     for (const [testId, name] of tabs) {
