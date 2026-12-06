@@ -310,7 +310,7 @@ export function NumberInput(props: UINumberInputProps) {
           />
           {showSteppers() && (
             <div
-              className="absolute flex flex-col gap-[2px]"
+              className="absolute flex flex-col gap-0.5"
               data-testid={stepperTestId}
               data-part="number-steppers"
               style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_GUTTER - 4}px` }}

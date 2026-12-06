@@ -24,7 +24,7 @@ interface RegisterFormProps {
 
 function AuthHeader(props: { subtitle: string }) {
   return (
-    <Stack gap={4} data-testid="auth-header">
+    <Stack gap="xs" data-testid="auth-header">
       <Text size="xl" fw={700}>
         Alphashri
       </Text>

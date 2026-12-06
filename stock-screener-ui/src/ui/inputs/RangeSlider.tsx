@@ -287,7 +287,7 @@ export function RangeSlider(props: RangeSliderProps) {
           </span>
         </div>
       </Show>
-      <div class="relative flex items-center h-[20px] px-[6px]" data-testid={props.testId ? `${props.testId}-track` : undefined} ref={trackRef()}>
+      <div class="relative flex items-center h-[20px] px-1.5" data-testid={props.testId ? `${props.testId}-track` : undefined} ref={trackRef()}>
         <div class="relative w-full h-[4px] rounded-full bg-fin-surface-alt">
           <div class="absolute h-full rounded-full bg-fin-primary/70" style={fill()} />
         </div>
