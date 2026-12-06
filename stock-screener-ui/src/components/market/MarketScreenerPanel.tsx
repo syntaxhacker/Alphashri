@@ -1270,7 +1270,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             style={dockCompact() ? undefined : { "max-width": "210px" }}
           >
             <TextInput
-              placeholder="Search symbol or name…"
+              placeholder={isWide() ? "Search symbol or name…" : "Search symbol…"}
               size="xs"
               h={28}
               w="100%"

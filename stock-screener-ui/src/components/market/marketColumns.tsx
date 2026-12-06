@@ -252,7 +252,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "symbol",
       header: "SYMBOL",
-      size: 205,
+      size: 195,
       accessorFn: (r) => r.symbol,
       meta: { align: "left" },
       cell: ({ row }) => {
@@ -309,8 +309,9 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "name",
       header: "NAME",
-      // No size: the auto column absorbs table slack in fixed layout, so
-      // the table fills its container edge-to-edge at wide widths.
+      // Fixed floor: as the auto column this got crushed to ~21px at 1280
+      // (remainder after sized columns); PATTERNS is the auto absorber now.
+      size: 140,
       accessorFn: (r) => r.name,
       meta: { align: "left" },
       cell: ({ row }) => {
@@ -332,7 +333,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "sector",
       header: "SECTOR",
-      size: 80,
+      size: 64,
       accessorFn: (r) => r.sector ?? "",
       meta: { align: "left" },
       cell: ({ row }) => {
@@ -349,7 +350,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "close",
       header: "LTP",
-      size: 70,
+      size: 64,
       accessorFn: (r) => r.close,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -374,7 +375,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "day_change",
       header: "DAY %",
-      size: 60,
+      size: 54,
       accessorFn: (r) => r.change,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -406,7 +407,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "perf_w",
       header: "1W %",
-      size: 54,
+      size: 48,
       accessorFn: (r) => r.perfW,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -423,7 +424,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "perf_1m",
       header: "1M %",
-      size: 54,
+      size: 48,
       accessorFn: (r) => r.perf1m,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -440,7 +441,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "pos_52w",
       header: "52W",
-      size: 62,
+      size: 56,
       accessorFn: (r) => r.pos52w,
       meta: { align: "center" },
       cell: ({ row }) => <Week52Bar row={row.original} />,
@@ -448,7 +449,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "rsi",
       header: "RSI",
-      size: 42,
+      size: 40,
       accessorFn: (r) => r.rsi,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -465,7 +466,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "adx",
       header: "ADX",
-      size: 42,
+      size: 40,
       accessorFn: (r) => r.adx,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -482,7 +483,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "relative_volume",
       header: "RELVOL",
-      size: 56,
+      size: 52,
       accessorFn: (r) => r.relativeVolume,
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -499,7 +500,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "market_cap_cr",
       header: `MCAP ${headerDescriptor.currencySymbol}${headerDescriptor.capUnit}`,
-      size: 76,
+      size: 68,
       accessorFn: (r) => marketCapOf(r),
       meta: { align: "right" },
       cell: ({ row }) => {
@@ -520,7 +521,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "cap_tier",
       header: "CAP",
-      size: 52,
+      size: 48,
       accessorFn: (r) => r.capTier ?? "",
       meta: { align: "center" },
       cell: ({ row }) => {
@@ -543,7 +544,8 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "patterns",
       header: "PATTERNS",
-      size: 104,
+      // No size: the auto column absorbs table slack in fixed layout so the
+      // table fills its container edge-to-edge at wide widths.
       // No `accessorFn` + no sorting on purpose. The value arrives per visible
       // window, so a sort would (a) rank every not-yet-loaded row as 0, and
       // (b) reorder rows under the cursor the moment the lookup lands.
