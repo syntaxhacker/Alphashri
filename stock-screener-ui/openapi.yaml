@@ -1507,6 +1507,12 @@ components:
           default: false
           title: Dry Run
           type: boolean
+        end_ts:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: End Ts
         entry_ts:
           anyOf:
           - format: date-time
@@ -1754,6 +1760,11 @@ components:
           - type: string
           - type: 'null'
           title: Skipped
+        skippedCode:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Skippedcode
         source:
           default: ''
           title: Source
