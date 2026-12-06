@@ -11,13 +11,29 @@ export interface PatternPresetsProps {
   applyFilters: (filters: Partial<PatternFilters>) => void;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** localStorage is user-writable; reject rows that cannot satisfy the chip contract. */
+function isPatternPreset(value: unknown): value is PatternPreset {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.name === "string" &&
+    value.name.length > 0 &&
+    isRecord(value.filters)
+  );
+}
+
 function readSavedPresets(): PatternPreset[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(PATTERN_PRESETS_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PatternPreset[]) : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(isPatternPreset) : [];
   } catch {
     return [];
   }
@@ -44,7 +60,20 @@ function sameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/**
+ * A preset is a filter state, not a universe. Applying one preserves the
+ * current symbol scope in `applyDraftPreset`, so storing it here would only
+ * promise a restore the apply path ignores.
+ */
+function snapshotFilters(filters: PatternFilters): Partial<PatternFilters> {
+  const snapshot = JSON.parse(JSON.stringify(filters)) as Partial<PatternFilters>;
+  delete snapshot.symbol;
+  delete snapshot.symbols;
+  return snapshot;
+}
+
 function presetIsActive(current: PatternFilters, patch: Partial<PatternFilters>): boolean {
+  if (!patch || typeof patch !== "object") return false;
   return (Object.keys(patch) as Array<keyof PatternFilters>).every((key) =>
     sameValue(current[key], patch[key]),
   );
@@ -70,7 +99,7 @@ export function PatternPresets(props: PatternPresetsProps) {
   const handleSave = (): void => {
     const trimmed = name().trim();
     if (!trimmed) return;
-    const snapshot = JSON.parse(JSON.stringify(props.filters)) as PatternFilters;
+    const snapshot = snapshotFilters(props.filters);
     const preset: PatternPreset = { id: newPresetId(), name: trimmed, filters: snapshot };
     persist([...saved(), preset]);
     setName("");
@@ -167,10 +196,10 @@ export function PatternPresets(props: PatternPresetsProps) {
       </Show>
 
       <Show when={naming()} fallback={
-        <Tooltip label="Save current filters as a preset">
+        <Tooltip label="Save current filters as a preset (symbol scope excluded)">
           <button
             type="button"
-            aria-label="Save current filters as a preset"
+            aria-label="Save current filters as a preset (symbol scope excluded)"
             onClick={() => setNaming(true)}
             data-testid="patterns-preset-save"
             className={`${ICON_BUTTON_CLASS} size-7 self-start`}
