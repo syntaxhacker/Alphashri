@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe("replayMotion presets", () => {
-  const kinds: ReplayMotionKind[] = ["playhead", "tile", "panel", "button", "state"];
+  const kinds: ReplayMotionKind[] = ["playhead", "tile", "button", "state"];
 
   test.each(kinds)("%s animates transform/opacity only and is reduced-motion safe", (kind) => {
     const cls = transitionClass(kind);
@@ -49,6 +49,14 @@ describe("replayMotion presets", () => {
 
   test("unknown kinds fall back to an empty string", () => {
     expect(transitionClass("unknown" as ReplayMotionKind)).toBe("");
+    // The panel parity preset is gone: payoff/path panels must not shimmer.
+    expect(transitionClass("panel" as ReplayMotionKind)).toBe("");
+  });
+
+  test.each(kinds)("%s returns an empty string under reduced motion", (kind) => {
+    stubReducedMotion(true);
+    expect(transitionClass(kind)).toBe("");
+    expect(reducedMotionClass()).toBe("");
   });
 
   test("the playhead accent is a palette token, not a hardcoded colour", () => {

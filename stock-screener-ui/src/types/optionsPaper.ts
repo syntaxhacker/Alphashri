@@ -104,6 +104,8 @@ export interface ReplayCoverage {
   first: string | null;
   last: string | null;
   gaps: number;
+  /** Unpriced-after-fill frame times, when the backend carries them. */
+  gapList?: string[];
 }
 
 export interface ReplayFrame {
@@ -133,6 +135,12 @@ export interface OptionReplayResult {
   underlying: string;
   expiry: string;
   source: OptionPaperSource;
+  /** Raw provider source as sent by the backend (e.g. snapshot/file), never remapped. */
+  rawSource?: string | null;
+  /** Requested/signal entry time of the replay, when the backend carries it. */
+  entryTime?: string | null;
+  /** First fill time across legs, when the backend carries it. */
+  fillTime?: string | null;
   /** Echo of the requested close bound, when one was supplied. */
   endTs?: string | null;
   /** Per-leg candles keyed like the marks: `${strike}-${CE|PE}`. */
@@ -145,6 +153,8 @@ export interface OptionReplayResult {
     lots: number;
     qty: number;
     entryPremium: number;
+    entryTime?: string | null;
+    fillTime?: string | null;
   }>;
   netDebit: number;
   summary: {
