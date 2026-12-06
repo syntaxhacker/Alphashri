@@ -177,6 +177,9 @@ def _candle_bucket_start(ts, interval_min: int = _CANDLE_INTERVAL_MIN) -> dateti
 def _bucket_bars(bars: Sequence[tuple], interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
     """Bucket real ``(t, o, h, l, c)`` bars into OHLC candles.
 
+    Grouping is by the floored ``interval_min`` bucket start, but the emitted
+    ``t`` is the first print in the bucket (the chronologically earliest bar
+    fed into it), never the floored start at which no print may exist.
     ``open`` is the first bar's open of the window, ``high``/``low`` the window
     extremes and ``close`` the last bar's close; windows without a bar are
     skipped, never fabricated.
@@ -186,7 +189,7 @@ def _bucket_bars(bars: Sequence[tuple], interval_min: int = _CANDLE_INTERVAL_MIN
         start = _candle_bucket_start(t, interval_min)
         bucket = buckets.get(start)
         if bucket is None:
-            buckets[start] = {"t": start, "o": o, "h": h, "l": l, "c": c}
+            buckets[start] = {"t": _ist(t), "o": o, "h": h, "l": l, "c": c}
             continue
         bucket["h"] = max(bucket["h"], h)
         bucket["l"] = min(bucket["l"], l)
@@ -920,7 +923,10 @@ class CompositeChainProvider:
 
         Same precedence contract as :meth:`premium_series`: the earlier provider
         wins a duplicate bucket, later ones only add buckets nobody else saw.
-        No price is invented and no bucket is fabricated.
+        Buckets are keyed by their floored start (a candle's ``t`` is its first
+        print, so providers serving one bucket rarely share a label); the
+        winning candle keeps its own ``t``. No price is invented and no bucket
+        is fabricated.
         """
         merged: dict[datetime, dict] = {}
         contributed: list[str] = []
@@ -941,7 +947,9 @@ class CompositeChainProvider:
             if source not in contributed:
                 contributed.append(source)
             for candle in candles:
-                start = candle["t"]
+                raw_t = candle["t"]
+                start = (_candle_bucket_start(raw_t, interval_min)
+                         if isinstance(raw_t, datetime) else raw_t)
                 if start in merged:
                     continue
                 merged[start] = candle
