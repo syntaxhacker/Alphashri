@@ -8,7 +8,7 @@
  * holds still. No data is invented between polls.
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
-import { Box, Chip, SegmentedControl, Text } from "@/ui";
+import { Box, Chip, SegmentedControl, Text, typeSize } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { loadEcharts } from "@/utils/loadEcharts";
@@ -300,7 +300,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
   };
   return {
     backgroundColor: "transparent",
-    textStyle: { color: VIZ_TEXT, fontFamily: "ui-monospace, monospace", fontSize: 12 },
+    textStyle: { color: VIZ_TEXT, fontFamily: "ui-monospace, monospace", fontSize: typeSize("micro") },
     aria: {
       enabled: true,
       label: {
@@ -317,7 +317,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       confine: true,
       backgroundColor: VIZ_PANEL,
       borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: 12 },
+      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
       formatter: (params: { data?: (typeof data)[number] }) => {
         const d = params?.data;
         if (!d) return "";
@@ -332,7 +332,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       axisLabel: {
         show: !opts.narrow,
         color: VIZ_MUTED,
-        fontSize: 12,
+        fontSize: typeSize("micro"),
         formatter: (value: number) =>
           frame.metric === "turnover"
             ? formatCurrencyCompact(value, opts.currency ?? "INR")
@@ -350,7 +350,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       max: Math.max(0, frame.displayed.length - 1),
       axisLabel: {
         color: VIZ_TEXT,
-        fontSize: 12,
+        fontSize: typeSize("micro"),
         formatter: (value: string) => displaySymbol(value),
       },
       animationDuration: 0,
@@ -367,7 +367,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
         label: {
           show: true,
           position: "right",
-          fontSize: 12,
+          fontSize: typeSize("micro"),
           fontFamily: "ui-monospace, monospace",
           color: VIZ_TEXT,
           valueAnimation: animated,
