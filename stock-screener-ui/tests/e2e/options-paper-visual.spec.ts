@@ -801,7 +801,12 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto("/options/replay?underlying=AXISBANK");
       await expect(page.getByTestId("replay-empty")).toContainText("Replay AXISBANK");
-      await expect(page.getByTestId("replay-launcher-session")).toContainText("2026-12-04");
+      // Recorded sessions render as clickable rows (hint filters to AXISBANK);
+      // the old dead-text testid only exists in the no-rows fallback.
+      const sessionRow = page.getByTestId("replay-launcher-session-AXISBANK-2026-12-11");
+      await expect(sessionRow).toBeVisible();
+      await expect(sessionRow).toContainText("AXISBANK · expiry 2026-12-11 · 2026-12-04 · 42 frames");
+      await expect(page.getByTestId("replay-launcher-session")).toHaveCount(0);
       await expect(page.getByTestId("replay-open-dock")).toBeVisible();
       await capture(page, "replay-launcher-axisbank", viewport);
       await noHorizontalOverflow(page, viewport);

@@ -23,6 +23,7 @@ import {
 } from "./legCandles";
 import { createECharts } from "../report/echartsSolid";
 import {
+  fetchChainAt,
   fetchReplayFrames,
   fetchReplaySessions,
   placeOptionPaperOrder,
@@ -45,6 +46,7 @@ import type {
   ReplaySession,
 } from "@/types/optionsPaper";
 import { frameAnyActive, optionsReplayViewAt, payoffAtSpot } from "@/utils/optionsReplayView";
+import { buildPreset } from "@/utils/optionsStrategies";
 import { SESSION_END_MIN, SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
 import { pathChartOption } from "./replayCharts";
@@ -216,6 +218,9 @@ const CHART_ERROR_COPY =
   "The P&L chart couldn't be drawn. The payoff figures below are still current.";
 /** Full explanation behind the compact IV status in the playback row. */
 const IV_BANNER_TEXT = "No IV quote in the recorded chain — payoff shows intrinsic P&L only.";
+/** Inline launcher failure: the session never became a pending structure. */
+const LAUNCHER_ERROR_COPY =
+  "Couldn't open this recorded session with a default buy call — open the Options Dock to build a structure instead.";
 
 interface MatrixExpiry {
   date: string;
@@ -470,35 +475,102 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const expiryLabel = () => structure()?.expiry || props.hintExpiry || "";
 
   /**
-   * Launcher context for a symbol-only deep link: which recorded sessions the
-   * replay could actually open. `null` means the lookup failed, `[]` means the
-   * symbol genuinely has nothing recorded yet.
+   * Launcher context: which recorded sessions the replay could open. `null`
+   * means the lookup failed, `[]` means nothing is recorded yet. The key is
+   * the hinted underlying, or "" for every session on the plain page.
    */
   const [launcherSessions] = createResource<ReplaySession[] | null, string | null>(
     () =>
       props.enableLauncher && !hasStructure()
-        ? props.hintUnderlying?.trim().toUpperCase() || null
+        ? props.hintUnderlying?.trim().toUpperCase() ?? ""
         : null,
-    async (underlying) => {
+    async (hint) => {
       try {
         const sessions = await fetchReplaySessions();
-        return sessions.filter((session) => session.underlying?.toUpperCase() === underlying);
+        const rows = hint
+          ? sessions.filter((session) => session.underlying?.toUpperCase() === hint)
+          : sessions;
+        return [...rows].sort((a, b) => b.date.localeCompare(a.date));
       } catch {
         return null;
       }
     },
   );
-  const lastRecordedSession = () => {
+  const launcherRows = (): ReplaySession[] => {
     const rows = launcherSessions();
-    if (!rows || rows.length === 0) return null;
-    return [...rows].sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!rows) return [];
+    return [...rows].sort((a, b) => b.date.localeCompare(a.date));
   };
+  const lastRecordedSession = () => launcherRows()[0] ?? null;
   const launcherCopy = () => {
     if (launcherSessions.loading) return "Checking recorded sessions…";
     if (launcherSessions() === null) return "Recorded sessions are unavailable right now.";
     const session = lastRecordedSession();
-    if (!session) return `No recorded replay session for ${symbolLabel()} yet.`;
+    if (!session) {
+      return props.hintUnderlying
+        ? `No recorded replay session for ${symbolLabel()} yet.`
+        : "No recorded replay sessions yet.";
+    }
     return `Last recorded session: ${session.date} · expiry ${session.expiry} · ${session.frames} frames`;
+  };
+  const [openingSession, setOpeningSession] = createSignal<string | null>(null);
+  const [launcherError, setLauncherError] = createSignal<string | null>(null);
+  const sessionKeyOf = (session: ReplaySession) =>
+    `${session.underlying}|${session.date}|${session.expiry}`;
+  const sessionTestId = (session: ReplaySession) => {
+    const clean = (value: string) => value.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return `replay-launcher-session-${clean(session.underlying)}-${clean(session.expiry || session.date)}`;
+  };
+  const sessionRowText = (session: ReplaySession) =>
+    `${session.underlying} · expiry ${session.expiry} · ${session.date} · ${session.frames} frames${session.source ? ` · ${session.source}` : ""}`;
+  /**
+   * Open a recorded session as a default ATM buy call: chain snapshot at the
+   * session open → preset legs → pending order (the workspace seeder's shape)
+   * → the existing preview path in `loadReplay`.
+   */
+  const openSession = async (session: ReplaySession) => {
+    if (openingSession() !== null) return;
+    setOpeningSession(sessionKeyOf(session));
+    setLauncherError(null);
+    try {
+      const snapshot = await fetchChainAt(session.underlying, session.date, REPLAY_ENTRY_CLOCK);
+      // The recorded snapshot carries no lot size or instrument keys (wire
+      // rows are strike/ceLtp/ceOi/ceVol/peLtp/peOi/peVol): the preset only
+      // picks the ATM strike here, and the server resolves qty from
+      // strike+expiry exactly as on the workspace-seeded replay path.
+      const rows = snapshot.legs.map((leg) => ({
+        strike: leg.strike,
+        ce: { ltp: leg.ceLtp, oi: leg.ceOi, iv: null },
+        pe: { ltp: leg.peLtp, oi: leg.peOi, iv: null },
+      }));
+      const dockMatches = optionsDockState.symbol?.toUpperCase() === session.underlying.toUpperCase();
+      const dockLotSize = dockMatches
+        ? optionsDockState.expiries.find((entry) => entry.date === session.expiry)?.lotSize
+        : undefined;
+      const built = buildPreset("long_call", {
+        spot: snapshot.spot,
+        rows,
+        lotSize: dockLotSize && dockLotSize > 0 ? dockLotSize : 1,
+      });
+      if (!built || built.length === 0) throw new Error("no default buy call for this snapshot");
+      setPendingOrder({
+        underlying: session.underlying,
+        expiry: session.expiry || snapshot.expiry,
+        source: "replay",
+        entryTs: isoAt(session.date, REPLAY_ENTRY_CLOCK),
+        legs: built.map((leg) => ({
+          action: leg.side === "sell" ? "SELL" : "BUY",
+          opt: leg.type,
+          strike: leg.strike,
+          lots: Math.max(1, leg.lots),
+        })),
+      });
+      loadReplay();
+    } catch {
+      setLauncherError(LAUNCHER_ERROR_COPY);
+    } finally {
+      setOpeningSession(null);
+    }
   };
 
   /** The paper row behind the replay, when the book has loaded it. */
@@ -1475,8 +1547,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     ? "The recorded window is over, so there is no path left to replay."
                     : "No priced frames in this session."
                   : props.hintUnderlying
-                    ? "Buy call, or build a structure in the Options Dock, then replay it here."
-                    : "Open a structure in the Options Dock to see its payoff path here."}
+                    ? "Pick a recorded session to replay a default buy call, or build a structure in the Options Dock."
+                    : props.enableLauncher
+                      ? "Pick a recorded session to replay a default buy call, or open a structure in the Options Dock to see its payoff path here."
+                      : "Open a structure in the Options Dock to see its payoff path here."}
                 action={
                   <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
                     <Button
@@ -1528,15 +1602,52 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     : "No frames were returned — try another expiry or re-run the scan."}
                 </Text>
               </Show>
-              <Show when={!missingFrames() && props.enableLauncher && props.hintUnderlying}>
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  data-testid="replay-launcher-session"
-                  className="shrink-0 text-center"
+              <Show when={!missingFrames() && props.enableLauncher}>
+                <Show
+                  when={launcherRows().length > 0}
+                  fallback={(
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      data-testid="replay-launcher-session"
+                      className="shrink-0 text-center"
+                    >
+                      {launcherCopy()}
+                    </Text>
+                  )}
                 >
-                  {launcherCopy()}
-                </Text>
+                  <div
+                    data-testid="replay-launcher-list"
+                    className="flex max-h-56 w-full flex-col gap-1 overflow-y-auto"
+                  >
+                    <For each={launcherRows()}>
+                      {(session) => (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full shrink-0 justify-start"
+                          data-testid={sessionTestId(session)}
+                          disabled={openingSession() !== null}
+                          onClick={() => void openSession(session)}
+                        >
+                          {openingSession() === sessionKeyOf(session)
+                            ? `${sessionRowText(session)} · opening…`
+                            : sessionRowText(session)}
+                        </Button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={launcherError()}>
+                  <Text
+                    size="xs"
+                    c="warning"
+                    data-testid="replay-launcher-error"
+                    className="shrink-0 text-center whitespace-normal break-words"
+                  >
+                    {launcherError()}
+                  </Text>
+                </Show>
               </Show>
             </div>
           </Box>
