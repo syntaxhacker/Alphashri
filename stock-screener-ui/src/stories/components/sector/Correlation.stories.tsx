@@ -106,7 +106,7 @@ export const MatrixMissingCell: Story = {
     docs: {
       description: {
         story:
-          "A null pair renders an em dash cell labelled no data, distinct from a genuine 0% " +
+          "A missing (NaN) pair renders an em dash cell labelled no data, distinct from a genuine 0% " +
           "reading.",
       },
     },
@@ -120,8 +120,8 @@ export const MatrixMissingCell: Story = {
         >
           <CorrelationMatrixBoard
             matrix={[
-              [1, null, 0.42],
-              [null, 1, 0.61],
+              [1, Number.NaN, 0.42],
+              [Number.NaN, 1, 0.61],
               [0.42, 0.61, 1],
             ]}
             symbols={["NIFTY BANK", "NIFTY IT", "NIFTY AUTO"]}
