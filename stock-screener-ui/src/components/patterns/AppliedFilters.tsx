@@ -100,6 +100,18 @@ export function buildAppliedFilterChips(
       nextValue: null,
     });
   }
+  if (filters.sequence) {
+    const parts: string[] = [];
+    if (filters.sequence_gap_days != null) parts.push(`gap ${filters.sequence_gap_days}d`);
+    if (filters.sequence_max_bars != null) parts.push(`last ≤ ${filters.sequence_max_bars} bars`);
+    chips.push({
+      id: "sequence",
+      group: "Sequence",
+      label: parts.length > 0 ? `In order · ${parts.join(" · ")}` : "In order",
+      key: "sequence",
+      nextValue: false,
+    });
+  }
   if (filters.min_rr != null) {
     chips.push({
       id: "min_rr",
