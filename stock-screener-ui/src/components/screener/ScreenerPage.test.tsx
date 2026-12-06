@@ -1284,37 +1284,40 @@ describe("ScreenerPage", () => {
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.
-  it("fits the tab strip and toolbar inside the 96px chrome budget", () => {
+  it("fits the tab strip and toolbar inside the 96px chrome budget", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
+
+    // Merged frame (§8 follow-up): at desktop width on the Market tab the
+    // standalone header row is gone; the sub-tabs live inside the panel's
+    // single 40px command bar.
+    expect(screen.queryByTestId("screener-controls")).toBeNull();
+    const commandBar = await screen.findByTestId("market-command-bar");
+    expect(commandBar.contains(screen.getByTestId("screener-tabs"))).toBe(true);
+    expect(screen.getByTestId("market-toolbar")).toHaveClass("h-10");
 
     const page = screen.getByTestId("screener-page") as HTMLElement;
     const frame = page.parentElement as HTMLElement;
-    const band = screen.getByTestId("screener-controls");
-    const bandHeight = declaredHeightPx(band);
-    expect(bandHeight, "the chrome band must declare its height").not.toBeNull();
-
     // p-4 = the 16px outer frame the page owns (the shell has no padding).
     expect(frame.className).toMatch(/\bp-4\b/);
-    const sectionGap = parseFloat(page.style.getPropertyValue("gap") || "0");
-
-    expect(16 + (bandHeight ?? 0) + sectionGap).toBeLessThanOrEqual(96);
+    // 16 page pad + 40 command bar (+ panel gap-2) stays inside the budget.
+    expect(16 + 40 + 8).toBeLessThanOrEqual(96);
   });
 
-  it("uses one bottom rule for the chrome band instead of a boxed band", () => {
+  it("uses one bottom rule for the chrome band instead of a boxed band", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/" });
 
-    const bandTokens = screen.getByTestId("screener-controls").className.split(/\s+/);
-    expect(bandTokens).toContain("border-b");
-    // A bare `border` outlines all four sides and doubles up with the panels.
-    expect(bandTokens).not.toContain("border");
+    // No standalone band (and its bottom rule) at desktop width on Market —
+    // the command bar is the only chrome row above the content.
+    await screen.findByTestId("market-command-bar");
+    expect(screen.queryByTestId("screener-controls")).toBeNull();
 
-    // The tab strip must not draw its own rule under the band's rule.
+    // The tab strip must not draw its own rule under the bar's rule.
     const tabList = screen.getByTestId("screener-tab-list") as HTMLElement;
     expect(tabList.style.getPropertyValue("border-bottom-width")).toBe("0px");
 

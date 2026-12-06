@@ -48,7 +48,7 @@ const timeText = (asOf: string | null | undefined): string =>
  * widths, the compact arrow form below it. Pure over the same
  * `computeMarketBreadth` output the strip renders — no second computation.
  */
-export type BreadthClusterForm = "full" | "compact";
+export type BreadthClusterForm = "full" | "compact" | "counts";
 
 export function formatBreadthCluster(
   b: MarketBreadth,
@@ -56,6 +56,9 @@ export function formatBreadthCluster(
   form: BreadthClusterForm,
 ): string {
   const time = timeText(asOf);
+  if (form === "counts") {
+    return `${countText(b.advances)}▲ ${countText(b.declines)}▼`;
+  }
   if (form === "compact") {
     return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${time}`;
   }

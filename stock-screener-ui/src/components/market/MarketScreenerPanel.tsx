@@ -583,6 +583,12 @@ export interface MarketScreenerPanelProps {
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
    */
   wireFormat?: "columns" | "json";
+  /**
+   * Screener sub-tabs supplied by the shell; rendered as the left segment
+   * of the command bar at ≥1024px (the shell hides its own header row
+   * there). Below 1024px the shell header row owns them instead.
+   */
+  headerTabs?: JSX.Element;
 }
 
 export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
@@ -772,6 +778,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // explicit toggle writes a preference (see the autosave payload below).
   // Below 1024px this is unused: the drawer path owns that range.
   const railCollapsed = (): boolean => railPref() ?? true;
+  // Dock-open compact command bar: the dock outlet/rail shrinks the panel
+  // width (fixed rail below 1400px), so the bar sheds segments in ladder
+  // order (count pill → breadth segments → stale badge → reset label)
+  // instead of clipping controls mid-number/mid-word.
+  const dockOpen = (): boolean => dock.symbol?.() != null;
+  const dockCompact = (): boolean => dockOpen() && !isWide();
   // Sub-900 results lead with the four metrics a row cannot be read without.
   const narrow = useMarketNarrow();
   // The Vis toolbar shares the treemap's narrow threshold: below it the helper
@@ -1233,28 +1245,42 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             : "flex items-center gap-2 px-2 h-10 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
         }
       >
-        <Select
-          value={universe()}
-          onChange={(v) => v && setUniverse(v as MarketUniverse)}
-          data={UNIVERSE_OPTIONS}
-          size="xs"
-          h={28}
-          w={120}
-          aria-label="Market universe"
-          data-testid="market-universe-select"
-        />
-        <Show when={showMarketChrome()}>
-          <TextInput
-            placeholder="Search symbol or name…"
+        {/* Screener sub-tabs merged into the command bar at ≥1024px; the
+            shell hides its own header row there on the Market tab. */}
+        <Show when={!isNarrow()}>
+          <Box className={`min-w-0 flex-shrink${dockCompact() ? " max-w-[140px]" : ""}`}>
+            {props.headerTabs}
+          </Box>
+        </Show>
+        <Box className="flex-shrink-0">
+          <Select
+            value={universe()}
+            onChange={(v) => v && setUniverse(v as MarketUniverse)}
+            data={UNIVERSE_OPTIONS}
             size="xs"
             h={28}
-            w={210}
-            value={search()}
-            onChange={(value: string) => setSearch(value)}
-            leftSection={<IconSearch size={12} />}
-            aria-label="Search symbols"
-            data-testid="market-search"
+            w={120}
+            aria-label="Market universe"
+            data-testid="market-universe-select"
           />
+        </Box>
+        <Show when={showMarketChrome()}>
+          <Box
+            className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
+            style={dockCompact() ? undefined : { "max-width": "210px" }}
+          >
+            <TextInput
+              placeholder="Search symbol or name…"
+              size="xs"
+              h={28}
+              w="100%"
+              value={search()}
+              onChange={(value: string) => setSearch(value)}
+              leftSection={<IconSearch size={12} />}
+              aria-label="Search symbols"
+              data-testid="market-search"
+            />
+          </Box>
         </Show>
         {/* The toolbar sits directly under the tab strip: a default "top"
             tooltip renders above the viewport and is clipped. */}
@@ -1270,7 +1296,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             </Badge>
           </Tooltip>
         </Show>
-        <Show when={stale() && viewMode() !== "value" && !sectionsActive()}>
+        <Show when={stale() && !dockCompact() && viewMode() !== "value" && !sectionsActive()}>
           <Tooltip
             position="bottom"
             multiline
@@ -1289,7 +1315,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             truncate
             title={`${formatNumberIN(matchCount())} of ${formatNumberIN(rows().length)} loaded rows match (universe total ${formatNumberIN(total())})`}
             data-testid="market-result-count"
-            className={`font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
+            className={`${dockOpen() ? "hidden " : ""}font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
           >
             {formatNumberIN(matchCount())} / {formatNumberIN(rows().length)}
           </Text>
@@ -1312,7 +1338,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           >
             <MarketBreadthStrip
               variant="cluster"
-              form={isWide() ? "full" : "compact"}
+              form={
+                dockOpen()
+                  ? isWide()
+                    ? "compact"
+                    : "counts"
+                  : isWide()
+                    ? "full"
+                    : "compact"
+              }
               rows={rows()}
               asOf={asOf()}
               isLoading={isLoading() || waitingForConfig()}
@@ -1436,7 +1470,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             onClick={resetFilters}
             data-testid="market-reset"
           >
-            Reset
+            <span class={dockCompact() ? "hidden" : undefined}>Reset</span>
           </Button>
         </Show>
       </Paper>
@@ -1804,14 +1838,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           {statusContextText()}
         </Text>
         <Box className="flex-1 min-w-0" />
-        <Show when={!isNarrow() && !visLegend() && viewMode() === "table" && !sectionsActive() && showMarketChrome()}>
+        <Show when={!isNarrow() && !dockCompact() && !visLegend() && viewMode() === "table" && !sectionsActive() && showMarketChrome()}>
           <Text size="xs" c="dimmed" className="flex-shrink-0 whitespace-nowrap">
             {sortSummaryText()}
           </Text>
         </Show>
         <Box
           data-testid="market-status-legend"
-          className={`min-w-0 items-center ${isNarrow() ? "hidden" : "flex"}`}
+          className={`min-w-0 items-center ${isNarrow() || dockCompact() ? "hidden" : "flex"}`}
         >
           {visLegend()}
         </Box>
