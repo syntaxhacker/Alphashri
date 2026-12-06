@@ -162,6 +162,42 @@ describe("buildAppliedFilterChips", () => {
     expect(chip?.key).toBe("max_52w_gap");
   });
 
+  test("builds an In order sequence chip with a terse gap/bars suffix", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({
+        sequence: true,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        min_avg_volume_10d: null,
+      }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      {
+        id: "sequence",
+        group: "Sequence",
+        label: "In order · gap 5d · last ≤ 3 bars",
+        key: "sequence",
+        nextValue: false,
+      },
+    ]);
+  });
+
+  test("labels a bare sequence chip without suffix and omits it when off", () => {
+    expect(
+      buildAppliedFilterChips(
+        makeFilters({ sequence: true, sequence_gap_days: null, min_avg_volume_10d: null }),
+        PATTERNS,
+      ),
+    ).toMatchObject([{ id: "sequence", label: "In order", nextValue: false }]);
+    expect(
+      buildAppliedFilterChips(
+        makeFilters({ sequence: false, sequence_gap_days: 5, min_avg_volume_10d: null }),
+        PATTERNS,
+      ),
+    ).toEqual([]);
+  });
+
   test("builds a range-pos chip that resets to null", () => {
     const chips = buildAppliedFilterChips(
       makeFilters({ min_range_pos: 80, min_avg_volume_10d: null }),
@@ -418,6 +454,23 @@ describe("AppliedFilters", () => {
       ) as Element,
     );
     expect(setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("removing the In order chip toggles sequence off", () => {
+    const setFilter = vi.fn();
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ sequence: true, sequence_gap_days: 5 })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />);
+    expect(screen.getByText("Sequence: In order · gap 5d")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-sequence").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("sequence", false);
   });
 
   test("removing the range-pos chip clears it", () => {
