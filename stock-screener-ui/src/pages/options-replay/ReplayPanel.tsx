@@ -464,8 +464,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const [scrubPaused, setScrubPaused] = createSignal(false);
   const [speed, setSpeed] = createSignal(1);
   let speedUserChanged = false;
+  /** True while the frame-count default (≠1×) is in effect untouched. */
+  const [speedAutoApplied, setSpeedAutoApplied] = createSignal(false);
   const applyDefaultSpeed = (frameCount: number) => {
-    if (!speedUserChanged) setSpeed(defaultSpeedForFrameCount(frameCount));
+    if (speedUserChanged) return;
+    const next = defaultSpeedForFrameCount(frameCount);
+    setSpeed(next);
+    setSpeedAutoApplied(next !== 1);
   };
   /** Raw transport detail; never rendered as the primary message. */
   const [localError, setLocalError] = createSignal<string | null>(null);
@@ -562,7 +567,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     return session.source || "recorded chain snapshots";
   };
   const sessionRowLine1 = (session: ReplaySession) =>
-    `▶ ${session.underlying} · recorded ${fmtDay(session.date)} · expiry ${fmtDay(session.expiry)} · ${session.frames} chain snapshots recorded that day · ${sourceGloss(session)}${
+    `▶ ${session.underlying} · recorded ${fmtDay(session.date)} · expiry ${fmtDay(session.expiry)} · ${session.frames} chain snapshots recorded that day${session.source === "snapshot" ? "" : ` · ${sourceGloss(session)}`}${
       session.usableFrames != null && session.usableFrames !== session.frames
         ? ` · ${session.usableFrames} usable for this expiry`
         : ""
@@ -718,6 +723,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
    */
   const SPOT_FETCH_TIMEOUT_MS = 10_000;
   const [spotActivated, setSpotActivated] = createSignal(false);
+  const [spotTimedOut, setSpotTimedOut] = createSignal(false);
   const [spotRetry, setSpotRetry] = createSignal(0);
   const spotSessionDate = () => entryDay() || frames()[0]?.t.slice(0, 10) || "";
   const [spotData] = createResource(
@@ -729,18 +735,21 @@ export function ReplayPanel(props: ReplayPanelProps) {
     },
     async (key) => {
       if (!key) return null;
+      setSpotTimedOut(false);
       // The preview endpoint can hang ~30s before answering empty; race it
       // against 10s so the error + Retry state arrives promptly instead.
+      // The timeout rejection carries a marker so the panel can say so.
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("spot preview timed out")), SPOT_FETCH_TIMEOUT_MS);
+          timer = setTimeout(() => reject(new Error("spot-fetch-timeout")), SPOT_FETCH_TIMEOUT_MS);
         });
         return await Promise.race([
           fetchChartPreview(key.underlying, 5, previewDaysForDate(key.date)),
           timeout,
         ]);
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message === "spot-fetch-timeout") setSpotTimedOut(true);
         return null;
       } finally {
         if (timer) clearTimeout(timer);
@@ -888,7 +897,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     const isEntryFrame = result()?.entryTime != null && result()!.entryTime === cur.t;
     if (!(isFirst || isEntryFrame) || anyLegActiveAtPlayhead()) return "";
     const fillClock = fillClockOverall();
-    return fillClock ? ` · signal frame — entry fills ${fillClock}` : "";
+    return fillClock ? ` · not yet entered — entry at ${fillClock}` : "";
   };
   const reconcileText = (): string | null => {
     const cur = view().current;
@@ -1455,23 +1464,39 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   const speedControl = () => (
-    <Box className="flex shrink-0 items-center gap-1.5">
-      <Text size="xs" c="dimmed" className="shrink-0">
-        Speed
-      </Text>
-      <Select
-        data-testid="replay-speed"
-        size="xs"
-        w={84}
-        value={String(speed())}
-        onChange={(value) => {
-          if (!value) return;
-          speedUserChanged = true;
-          setSpeed(Number(value));
-        }}
-        data={SPEEDS.map((value) => ({ value: String(value), label: `${value}×` }))}
-        aria-label="Replay speed"
-      />
+    <Box className="flex shrink-0 flex-col gap-1">
+      <Box className="flex shrink-0 items-center gap-1.5">
+        <Text size="xs" c="dimmed" className="shrink-0">
+          Speed
+        </Text>
+        <Select
+          data-testid="replay-speed"
+          size="xs"
+          w={84}
+          value={String(speed())}
+          onChange={(value) => {
+            if (!value) return;
+            speedUserChanged = true;
+            setSpeedAutoApplied(false);
+            setSpeed(Number(value));
+          }}
+          data={SPEEDS.map((value) => ({
+            value: String(value),
+            label: value === 1 ? "1× slow" : value === 15 ? "15× fast" : `${value}×`,
+          }))}
+          aria-label="Replay speed"
+        />
+      </Box>
+      <Show when={speedAutoApplied()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid="replay-speed-auto-note"
+          className="shrink-0 whitespace-normal break-words"
+        >
+          {`Set to ${speed()}× automatically for this long recording — change anytime.`}
+        </Text>
+      </Show>
     </Box>
   );
 
@@ -1619,6 +1644,43 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const emptyCopySuppressed = () =>
     errorCopy() !== null || (!missingFrames() && launcherRows().length > 0);
 
+  // Launcher rows come FIRST in the empty state (heading + list), with the
+  // divider + Dock button below them; in every other empty state the Dock
+  // button stays in the EmptyState action. The two sites are mutually
+  // exclusive, so the shared testids never duplicate in the DOM.
+  const launcherRowsCase = () =>
+    !missingFrames() && props.enableLauncher && launcherRows().length > 0;
+  const dockButton = () => (
+    <Button
+      size="sm"
+      variant={!missingFrames() && launcherRows().length > 0 ? "outline" : "filled"}
+      className={buttonMotion()}
+      data-testid="replay-open-dock"
+      onClick={() =>
+        navigate(
+          props.hintUnderlying
+            ? `/options?underlying=${encodeURIComponent(symbolLabel())}`
+            : "/options",
+        )
+      }
+    >
+      Build a structure in the Options Dock
+    </Button>
+  );
+  const emptyRetryButton = () => (
+    <Button
+      size="sm"
+      variant="default"
+      className={buttonMotion()}
+      data-testid="replay-empty-retry"
+      onClick={loadReplay}
+    >
+      Retry
+    </Button>
+  );
+  const emptyRetryVisible = () =>
+    props.positionId != null && storeError() === null && localError() === null;
+
   return (
     // Bottom padding clears the sticky commit bar (~62px incl. py-2) on
     // <1280px: this root is the scrollport's last flow content, so at max
@@ -1696,6 +1758,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
               aria-label="Replay exit time"
               {...({ lang: "en-GB" } as Record<string, string>)}
             />
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 font-mono tabular-nums"
+              data-testid="replay-exit-echo"
+              title="Exit time (24-hour clock)"
+            >
+              {exitClock()}
+            </Text>
             <Text size="xs" c="dimmed" className="shrink-0">
               IST
             </Text>
@@ -1806,6 +1877,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
         fallback={
           <Box className="flex-1 min-h-0 w-full flex items-center justify-center">
             <div className="flex flex-col items-center gap-2 max-w-[420px] py-8">
+              {/* With launcher rows the heading + list lead and the Dock
+                  follows below them; the EmptyState shell (glyph included)
+                  would otherwise sit above the heading, so it yields. */}
+              <Show when={!launcherRowsCase()}>
               <EmptyState
                 data-testid="replay-empty"
                 title={emptyCopySuppressed()
@@ -1832,52 +1907,22 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       : "Open a structure in the Options Dock to see its payoff path here."}
                 action={
                   <div className="flex flex-col items-center gap-2">
-                    <Show when={!missingFrames() && launcherRows().length > 0 && errorCopy() === null}>
-                      <Text size="xs" c="dimmed" data-testid="replay-launcher-divider" className="shrink-0">
-                        2 · Or build your own structure
-                      </Text>
+                    {/* Launcher rows case: heading/list render first (below in
+                        DOM order after this suppressed EmptyState), and the
+                        divider + Dock render there instead — see
+                        launcherRowsCase. A load error already offers Retry
+                        above, so the Dock CTA hides instead of duplicating;
+                        an id-backed retry likewise shows only once. */}
+                    <Show when={!launcherRowsCase()}>
+                      <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
+                        <Show when={errorCopy() === null}>{dockButton()}</Show>
+                        <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
+                      </ToolbarRow>
                     </Show>
-                    <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
-                      {/* With launcher rows the Dock is the second path, so it
-                          steps down to outline; with no rows it stays the
-                          filled primary. A load error already offers Retry
-                          above, so the Dock CTA hides instead of duplicating. */}
-                      <Show when={errorCopy() === null}>
-                        <Button
-                          size="sm"
-                          variant={!missingFrames() && launcherRows().length > 0 ? "outline" : "filled"}
-                          className={buttonMotion()}
-                          data-testid="replay-open-dock"
-                          onClick={() =>
-                            navigate(
-                              props.hintUnderlying
-                                ? `/options?underlying=${encodeURIComponent(symbolLabel())}`
-                                : "/options",
-                            )
-                          }
-                        >
-                          Build a structure in the Options Dock
-                        </Button>
-                      </Show>
-                      {/* An id-backed replay has one request to repeat; a bare
-                          deep link without a structure has nothing to retry.
-                          When the error banner already offers Retry, this
-                          second one is hidden so only one retry shows. */}
-                      <Show when={props.positionId != null && storeError() === null && localError() === null}>
-                        <Button
-                          size="sm"
-                          variant="default"
-                          className={buttonMotion()}
-                          data-testid="replay-empty-retry"
-                          onClick={loadReplay}
-                        >
-                          Retry
-                        </Button>
-                      </Show>
-                    </ToolbarRow>
                   </div>
                 }
               />
+              </Show>
               <Show when={missingFrames()}>
                 <Text
                   size="xs"
@@ -1983,6 +2028,20 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   >
                     {launcherError()}
                   </Text>
+                </Show>
+                {/* Second step, below the list: divider + Dock (and any
+                    id-backed retry). Hidden with a load error, whose banner
+                    already offers Retry. */}
+                <Show when={launcherRows().length > 0}>
+                  <Show when={errorCopy() === null}>
+                    <Text size="xs" c="dimmed" data-testid="replay-launcher-divider" className="shrink-0">
+                      2 · Or build your own structure
+                    </Text>
+                  </Show>
+                  <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
+                    <Show when={errorCopy() === null}>{dockButton()}</Show>
+                    <Show when={emptyRetryVisible()}>{emptyRetryButton()}</Show>
+                  </ToolbarRow>
                 </Show>
               </Show>
             </div>
@@ -2185,7 +2244,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               {/* The tabs already name these views — no second internal label. */}
               <TabsPanel value="path" keepMounted className="flex flex-1 min-h-0 flex-col" data-testid="replay-path-panel">
                 <Text size="xs" c="dimmed" data-testid="replay-path-legend" className="shrink-0 px-2 pt-2">
-                  Shaded = profit/loss · dashed = before entry fill
+                  Shaded = profit/loss · dashed = before entry fill · pale = rest of the day
                 </Text>
                 <div
                   ref={pathChart.ref}
@@ -2247,8 +2306,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
                           </Show>
                         )}
                       >
-                        <div className="flex flex-1 items-center justify-center">
+                        <div className="flex flex-1 items-center justify-center gap-2">
                           <InlineLoader data-testid="replay-spot-loading" />
+                          <Text size="xs" c="dimmed" data-testid="replay-spot-loading-label">
+                            Loading spot candles…
+                          </Text>
                         </div>
                       </Show>
                     )}
@@ -2258,7 +2320,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       data-testid="replay-spot-error"
                     >
                       <Text size="xs" c="dimmed" className="text-center">
-                        Spot chart unavailable for this session — candles could not be loaded.
+                        {spotTimedOut()
+                          ? "Spot chart didn't load in time — press Retry. The rest of this replay is unaffected."
+                          : "Spot chart unavailable for this session — candles could not be loaded."}
                       </Text>
                       <Button
                         size="xs"
@@ -2274,7 +2338,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </TabsPanel>
               <TabsPanel value="payoff" keepMounted className="flex flex-1 min-h-0 flex-col gap-2 p-2" data-testid="replay-payoff-panel">
                 <Text size="xs" c="dimmed" data-testid="replay-payoff-static-note" className="shrink-0 whitespace-normal break-words">
-                  Payoff if held to expiry — this curve barely moves during the day. Watching time pass? Use P&L PATH.
+                  Payoff if held to expiry — this curve barely moves during the day. Watching time pass? Use the Profit/loss over time tab.
                 </Text>
                 <PayoffWorkbench
                   legs={workbenchLegs()}

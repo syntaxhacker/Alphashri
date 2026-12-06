@@ -49,16 +49,19 @@ function numericFontSizes(value: unknown, out: number[] = []): number[] {
 }
 
 describe("options replay charts", () => {
-  test("path option keeps the playhead on the net P&L series only", () => {
+  test("path option keeps the replay-time guide on the net P&L series only", () => {
     const option = pathChartOption(result, "2026-11-17T09:48:00+05:30");
     const rows = series(option);
     expect(rows).toHaveLength(3);
     expect(rows[1].data).toEqual([["2026-11-17T09:48:00+05:30", -125]]);
-    expect((rows[2].markLine as { data: unknown[] }).data).toHaveLength(1);
+    const guide = (rows[2].markLine as { data: Array<{ label?: { formatter?: string } }> }).data;
+    expect(guide).toHaveLength(1);
+    // The pill text is the HH:MM timestamp, never the word PLAYHEAD.
+    expect(guide[0].label?.formatter).toBe("09:48");
     expect(pathChartOption(null, null)).toBeDefined();
   });
 
-  test("compact path reserves a right gutter so the PLAYHEAD pill stays inside", () => {
+  test("compact path reserves a right gutter so the timestamp pill stays inside", () => {
     const compact = pathChartOption(result, "2026-11-17T09:48:00+05:30", true) as {
       grid: { right: string };
     };
@@ -77,9 +80,22 @@ describe("options replay charts", () => {
     const marks = (rows[2].markLine as { data: Array<{ label?: { formatter?: string } }> }).data;
     expect(marks.map((mark) => mark.label?.formatter).filter(Boolean)).toEqual([
       "SPOT",
-      "₹84.9",
+      "Break-even 84.9",
     ]);
     expect(payoffChartOption(null, 0)).toBeDefined();
+  });
+
+  test("payoff spot values are plain en-IN points — no ₹ and no k abbreviation", () => {
+    const option = payoffChartOption(result, 25744) as unknown as {
+      tooltip: { formatter: (raw: unknown) => string };
+      xAxis: { axisLabel: { formatter: (value: number) => string } };
+    };
+    const tip = option.tooltip.formatter({ value: [25744, -900] });
+    expect(tip).toContain("Underlying 25,744");
+    expect(tip).not.toContain("₹25");
+    expect(tip).not.toContain("25.7k");
+    expect(option.xAxis.axisLabel.formatter(25744)).toBe("25,744");
+    expect(option.xAxis.axisLabel.formatter(82.5)).toBe("82.5");
   });
 
   test("pre-fill frames get a dashed hollow series and state tooltips", () => {
@@ -133,13 +149,17 @@ describe("options replay charts", () => {
 
     const tip = (t: string, value: number) =>
       option.tooltip.formatter([{ seriesName: "net P&L", axisValue: t, value: [t, value] }]);
-    expect(tip("2026-11-17T09:48:00+05:30", 0)).toContain("· pre-fill");
-    expect(tip("2026-11-17T09:48:00+05:30", 0)).not.toContain("premium move");
+    expect(tip("2026-11-17T09:48:00+05:30", 0)).toContain("Profit/loss at recorded prices");
+    expect(tip("2026-11-17T09:48:00+05:30", 0)).toContain("· before entry");
+    expect(tip("2026-11-17T09:48:00+05:30", 0)).not.toContain("Premium move");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain("· priced");
     expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
-      "· premium move ₹0 − entry charges ₹90 (booked 09:49)",
+      "Premium move ₹0 − entry charges booked at 09:49 ₹90",
     );
-    expect(tip("2026-11-17T09:50:00+05:30", -80)).toContain("· carried");
+    expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
+      "After entry charges only — exit charges not included.",
+    );
+    expect(tip("2026-11-17T09:50:00+05:30", -80)).toContain("· last price carried forward");
   });
 
   test("playhead marker clamps to the displayed frames at or before it", () => {
@@ -160,6 +180,44 @@ describe("options replay charts", () => {
     };
     expect(before.series[2].markPoint).toBeUndefined();
     expect(before.series[2].markLine).toBeUndefined();
+  });
+
+  test("path option fades frames after the playhead into a pale future series", () => {
+    const three: OptionReplayResult = {
+      ...result,
+      frames: [
+        { ...result.frames[0], t: "2026-11-17T09:48:00+05:30", netPnl: -125 },
+        { ...result.frames[0], t: "2026-11-17T09:49:00+05:30", netPnl: -25 },
+        { ...result.frames[0], t: "2026-11-17T09:50:00+05:30", netPnl: 75 },
+      ],
+    };
+    const option = pathChartOption(three, "2026-11-17T09:49:00+05:30") as unknown as {
+      series: Array<Record<string, unknown>>;
+    };
+    const byName = (name: string) => option.series.find((row) => row.name === name)!;
+    const nonNull = (row: Record<string, unknown>) =>
+      (row.data as unknown[]).filter((point) => point !== null);
+
+    // Solid path stops at the playhead; pale future shares the boundary point.
+    expect(nonNull(byName("net P&L"))).toEqual([
+      ["2026-11-17T09:48:00+05:30", -125],
+      ["2026-11-17T09:49:00+05:30", -25],
+    ]);
+    expect(nonNull(byName("future"))).toEqual([
+      ["2026-11-17T09:49:00+05:30", -25],
+      ["2026-11-17T09:50:00+05:30", 75],
+    ]);
+    expect((byName("future").lineStyle as { opacity?: number }).opacity).toBe(0.35);
+    expect(nonNull(byName("profit-future"))).toHaveLength(2);
+    expect(nonNull(byName("loss-future"))).toHaveLength(2);
+    expect(nonNull(byName("loss"))).toHaveLength(2);
+
+    // Playhead at the last frame: no future series at all.
+    const atEnd = pathChartOption(three, "2026-11-17T09:50:00+05:30") as unknown as {
+      series: Array<Record<string, unknown>>;
+    };
+    expect(atEnd.series.map((row) => row.name)).not.toContain("future");
+    expect(atEnd.series).toHaveLength(3);
   });
 
   test("every numeric chart font size comes from the type scale", () => {

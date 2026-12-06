@@ -513,7 +513,7 @@ describe("ReplayPanel", () => {
     expect(session.className).toContain("py-2");
     expect(session.className).toContain("min-h-[52px]");
     expect(session).toHaveTextContent(
-      `▶ AXISBANK · recorded ${fmtDay("2026-12-04")} · expiry ${fmtDay("2026-12-11")} · 42 chain snapshots recorded that day · recorded chain snapshots`,
+      `▶ AXISBANK · recorded ${fmtDay("2026-12-04")} · expiry ${fmtDay("2026-12-11")} · 42 chain snapshots recorded that day`,
     );
     expect(session).toHaveTextContent("Replay as a buy call at the 09:15 ATM strike");
     expect(session.querySelectorAll("span")).toHaveLength(2);
@@ -535,12 +535,14 @@ describe("ReplayPanel", () => {
     expect(list.className).toContain("max-h-56");
     expect(list.className).toContain("overflow-y-auto");
     // Step hierarchy: 1 · heading over the rows, 2 · divider over the demoted
-    // Dock button; the empty state's own title is suppressed so nothing repeats.
-    expect(screen.getByTestId("replay-launcher-heading")).toHaveTextContent("1 · Pick a recorded day");
+    // Dock button; the EmptyState shell yields entirely so nothing repeats.
+    const heading = screen.getByTestId("replay-launcher-heading");
+    expect(heading).toHaveTextContent("1 · Pick a recorded day");
     expect(screen.getByTestId("replay-launcher-divider")).toHaveTextContent("2 · Or build your own structure");
-    const empty = screen.getByTestId("replay-empty");
-    expect(empty).not.toHaveTextContent("Replay AXISBANK");
+    expect(screen.queryByTestId("replay-empty")).toBeNull();
     const dock = screen.getByTestId("replay-open-dock");
+    expect(heading.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(session.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(dock).toHaveTextContent("Build a structure in the Options Dock");
     expect(dock.className).toContain("bg-transparent");
 
@@ -631,10 +633,9 @@ describe("ReplayPanel", () => {
     const row = await screen.findByTestId("replay-launcher-session-NIFTY-2026-12-08");
     expect(row).not.toBeDisabled();
     expect(screen.getByTestId("replay-launcher-heading")).toHaveTextContent("Pick a different recording:");
-    // Single panel: no empty-state title repetition and no second Dock CTA —
+    // Single panel: no empty-state shell at all and no second Dock CTA —
     // the banner's one Retry is the only recovery button besides the rows.
-    const empty = screen.getByTestId("replay-empty");
-    expect(empty).not.toHaveTextContent("No replay to show");
+    expect(screen.queryByTestId("replay-empty")).toBeNull();
     expect(screen.queryByTestId("replay-open-dock")).toBeNull();
     expect(screen.getByTestId("replay-retry")).toHaveTextContent("Retry");
     expect(screen.queryByTestId("replay-empty-retry")).toBeNull();
@@ -1088,10 +1089,10 @@ describe("ReplayPanel", () => {
     expect(tableTab).toHaveAttribute("aria-selected", "false");
     // The payoff panel carries its static-curve banner at the top.
     expect(screen.getByTestId("replay-payoff-static-note")).toHaveTextContent(
-      "Payoff if held to expiry — this curve barely moves during the day. Watching time pass? Use P&L PATH.",
+      "Payoff if held to expiry — this curve barely moves during the day. Watching time pass? Use the Profit/loss over time tab.",
     );
     expect(screen.getByTestId("replay-path-legend")).toHaveTextContent(
-      "Shaded = profit/loss · dashed = before entry fill",
+      "Shaded = profit/loss · dashed = before entry fill · pale = rest of the day",
     );
     expect(screen.getByTestId("replay-chart-card")).toBeInTheDocument();
     expect(screen.queryByTestId("replay-charts-grid")).toBeNull();
@@ -2176,6 +2177,9 @@ describe("ReplayPanel", () => {
       await Promise.resolve();
       const panel = screen.getByTestId("replay-spot-panel");
       expect(within(panel).getByTestId("replay-spot-loading")).toBeInTheDocument();
+      expect(within(panel).getByTestId("replay-spot-loading-label")).toHaveTextContent(
+        "Loading spot candles…",
+      );
       expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent("5-minute candles");
 
       // Still loading just before the bound; error lands at 10s.
@@ -2186,7 +2190,9 @@ describe("ReplayPanel", () => {
       vi.advanceTimersByTime(1);
       for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
 
-      expect(within(panel).getByTestId("replay-spot-error")).toBeInTheDocument();
+      expect(within(panel).getByTestId("replay-spot-error")).toHaveTextContent(
+        "Spot chart didn't load in time — press Retry. The rest of this replay is unaffected.",
+      );
       expect(within(panel).getByTestId("replay-spot-retry")).toBeInTheDocument();
       expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent("5-minute candles");
       expect(fetchSpot).toHaveBeenCalledTimes(1);
@@ -2443,6 +2449,10 @@ describe("ReplayPanel exit-time controls", () => {
       "Sets the last moment counted and the “If closed at…” line below. It does not move the replay time.",
     );
     expect(input).toHaveAttribute("lang", "en-GB");
+    // The read-only 24h echo mirrors the settled exit clock beside the pill.
+    expect(screen.getByTestId("replay-exit-echo")).toHaveTextContent("09:49");
+    fireEvent.input(input, { target: { value: "14:00" } });
+    await waitFor(() => expect(screen.getByTestId("replay-exit-echo")).toHaveTextContent("14:00"));
   });
 
   // 2026-12-06 14:00 IST under the fake clock: after the 13:16 fill frame,
@@ -2671,6 +2681,10 @@ describe("ReplayPanel exit-time controls", () => {
     );
     expect(description).not.toHaveTextContent("until expiry");
     expect(description.className).toContain("min-[900px]:inline");
+    // Below 900px the short subhead carries the instruction inline instead.
+    const subhead = screen.getByTestId("options-replay-subhead");
+    expect(subhead).toHaveTextContent("Pretend-trade a past day · press Play · save to paper book");
+    expect(subhead.className).toContain("min-[900px]:hidden");
   });
 
   test("an id-backed empty replay keeps a RETRY action beside the dock CTA", async () => {
@@ -2985,7 +2999,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(total).toHaveTextContent("—");
     expect(total.querySelector("[title]")).toHaveAttribute("title", "No leg has filled at this replay time.");
     expect(screen.getByTestId("replay-unrealized")).toHaveTextContent("—");
-    expect(screen.getByTestId("replay-clock")).toHaveTextContent("signal frame — entry fills 13:16");
+    expect(screen.getByTestId("replay-clock")).toHaveTextContent("not yet entered — entry at 13:16");
     expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent(
       "Not filled yet — entry charges are booked at the 13:16 fill.",
     );
@@ -3303,7 +3317,9 @@ describe("ReplayPanel transport and playhead clipping", () => {
     const labels = Array.from(speedCombobox().querySelectorAll("option")).map((option) =>
       option.textContent?.trim(),
     );
-    expect(labels).toEqual(["1×", "5×", "15×"]);
+    expect(labels).toEqual(["1× slow", "5×", "15× fast"]);
+    // 1× default: no auto-speed note (only shown when auto-applied ≠ 1×).
+    expect(screen.queryByTestId("replay-speed-auto-note")).toBeNull();
   });
 
   test("13–60 frames default to 5× and more than 60 to 15×", async () => {
@@ -3312,6 +3328,12 @@ describe("ReplayPanel transport and playhead clipping", () => {
     const twenty = render(() => <ReplayPanel />);
     await screen.findByTestId("replay-total");
     expect(speedCombobox().value).toBe("5");
+    expect(screen.getByTestId("replay-speed-auto-note")).toHaveTextContent(
+      "Set to 5× automatically for this long recording — change anytime.",
+    );
+    await chooseSpeed("15×");
+    expect(speedCombobox().value).toBe("15");
+    expect(screen.queryByTestId("replay-speed-auto-note")).toBeNull();
     twenty.unmount();
 
     // A cached preview for the same structure would be reused without a
