@@ -9,7 +9,8 @@
  *   symbol), from, to, sort, symbol (a lone `symbol=` is the singular symbol filter; repeated
  *   `symbol=` values are the multi-symbol filter), q.
  *   Compact comma-separated forms are also accepted on parse: `symbols=a,b`,
- *   `patterns=a,b`, `families=a,b`, `directions=a,b`, `statuses=a,b`.
+ *   `patterns=a,b`, `families=a,b`, `directions=a,b`, `statuses=a,b`,
+ *   `setup=armed,breakout`.
  *
  * Reads the URL once on mount (so a bookmarked view is restored) and writes
  * non-default state back on change. After hydration it also adopts later URL
@@ -150,6 +151,14 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (direction.length > 0) filters.direction = direction;
   const status = multiParam(params, "status", "statuses");
   if (status.length > 0) filters.status = status;
+  const setup: string[] = [];
+  for (const raw of params.getAll("setup")) {
+    for (const part of raw.split(",")) {
+      const value = part.trim().toLowerCase();
+      if (value && !setup.includes(value)) setup.push(value);
+    }
+  }
+  if (setup.length > 0) filters.display_statuses = setup;
 
   const quality = params.get("quality");
   if (quality) filters.quality = quality;
@@ -270,6 +279,9 @@ export function buildPatternParams(state: PatternUrlState): URLSearchParams {
   for (const id of filters.family ?? []) params.append("family", id);
   for (const id of filters.direction ?? []) params.append("direction", id);
   for (const id of filters.status ?? []) params.append("status", id);
+  if ((filters.display_statuses ?? []).length > 0) {
+    params.set("setup", filters.display_statuses!.join(","));
+  }
 
   if (filters.quality) params.set("quality", filters.quality);
   if (filters.formed_within_bars != null) {
@@ -316,6 +328,7 @@ const PATTERN_PARAM_KEYS = new Set([
   "family",
   "direction",
   "status",
+  "setup",
   "quality",
   "within",
   "volume_confirmed",

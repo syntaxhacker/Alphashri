@@ -16,7 +16,7 @@ export type UiTone = (typeof UI_TONES)[number];
 
 /** Per-tone roles each component paints with. */
 export const BUTTON_TONE_SUFFIXES = ["bg", "text", "wash", "wash-hover"] as const;
-export const BADGE_TONE_SUFFIXES = ["main", "wash"] as const;
+export const BADGE_TONE_SUFFIXES = ["main", "wash", "text"] as const;
 export const ALERT_TONE_SUFFIXES = ["main", "wash", "wash-border"] as const;
 
 /** Roles shared by every tone (one declaration, not one per tone). */

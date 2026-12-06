@@ -91,7 +91,10 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             <PatternGrid
               hits={m.filteredLatest()}
               onSelect={m.openChartHit}
-              onExpand={m.openFromCard}
+              onExpand={(hit) => {
+                m.openFromCard(hit);
+                m.setChartMaximized(true);
+              }}
               onShowMembers={m.changeMembers}
               activeHit={m.fullscreen()?.hit ?? null}
               onSymbolPreview={m.requestSymbolPreview}

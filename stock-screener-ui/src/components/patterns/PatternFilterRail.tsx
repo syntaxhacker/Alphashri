@@ -193,6 +193,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
   const selectedPatterns = () => asArray(props.filters.pattern_id);
   const selectedDirections = () => asArray(props.filters.direction);
   const selectedStatuses = () => asArray(props.filters.status);
+  const selectedSetupStates = () => asArray(props.filters.display_statuses);
   const formedWithin = () => props.filters.formed_within_bars ?? null;
   const minBaseDays = () => props.filters.min_base_days ?? null;
   const sort = () => props.filters.sort ?? "confidence";
@@ -473,6 +474,44 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           size="xs"
           placeholder={
             selectedStatuses().length ? `${selectedStatuses().length} selected` : "Any status"
+          }
+          clearable
+          hideTags
+        />
+      </Box>
+    </Section>
+  );
+
+  const setupStateSection = (
+    <Section
+      title="Setup state"
+      info={
+        <InfoTip
+          title="Setup state"
+          items={[
+            {
+              label: "Consolidation bases only",
+              description:
+                "ARMED inside the box, BREAKOUT just above trigger, EXTENDED >5% above, INVALID below the box.",
+            },
+          ]}
+          testId="patterns-setup-state-info"
+        />
+      }
+    >
+      <Box data-testid="patterns-setup-state-select">
+        <MultiSelect
+          data={["armed", "breakout", "extended", "invalid"].map((state) => ({
+            value: state,
+            label: state.charAt(0).toUpperCase() + state.slice(1),
+          }))}
+          value={selectedSetupStates()}
+          onChange={(vals) => props.setFilter("display_statuses", vals)}
+          size="xs"
+          placeholder={
+            selectedSetupStates().length
+              ? `${selectedSetupStates().length} selected`
+              : "Any setup state"
           }
           clearable
           hideTags
@@ -823,6 +862,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
       <Box className="flex min-w-0 flex-col gap-1">
         {directionSection}
         {statusSection}
+        {setupStateSection}
         {qualitySection}
       </Box>
       <Divider />
@@ -866,6 +906,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               {familySection}
               {directionSection}
               {statusSection}
+              {setupStateSection}
               {qualitySection}
               {sortSection}
               {historySection}

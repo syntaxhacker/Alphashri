@@ -38,6 +38,7 @@ const PATTERN_PARAM_KEYS = [
   "family",
   "direction",
   "status",
+  "setup",
   "quality",
   "within",
   "volume_confirmed",
@@ -96,6 +97,8 @@ function buildParamsObject(
   next.family = (filters.family?.length ?? 0) > 0 ? [...filters.family!] : null;
   next.direction = (filters.direction?.length ?? 0) > 0 ? [...filters.direction!] : null;
   next.status = (filters.status?.length ?? 0) > 0 ? [...filters.status!] : null;
+  next.setup =
+    (filters.display_statuses?.length ?? 0) > 0 ? filters.display_statuses!.join(",") : null;
 
   next.quality = filters.quality || null;
   next.within = filters.formed_within_bars != null ? String(filters.formed_within_bars) : null;

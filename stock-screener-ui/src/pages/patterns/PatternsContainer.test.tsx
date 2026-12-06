@@ -213,6 +213,22 @@ describe("PatternsContainer", () => {
     expect(vi.mocked(applyFilters)).not.toHaveBeenCalled();
   });
 
+  test("writes the setup-state filter as a comma list", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: { ...state.filters, display_statuses: ["armed", "breakout"] },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("setup=armed%2Cbreakout");
+  });
+
   test("popstate adopts back/forward URL state", async () => {
     mockGetState.mockReturnValue(makeState());
     renderContainer();

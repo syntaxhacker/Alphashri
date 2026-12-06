@@ -380,6 +380,12 @@ export interface PatternFilters {
   pattern_id: string[];
   direction: string[];
   status: string[];
+  /**
+   * Derived card-pill setup state (`armed|breakout|extended|invalid`, empty =
+   * any). RESULT-LEVEL, CLIENT-ONLY: applied in `passesResultFilters`, never
+   * sent to `/results`/`/summary`. Matches `displayStatusForHit` exactly.
+   */
+  display_statuses?: string[];
   quality: string | null;
   formed_within_bars: number | null;
   volume_confirmed: boolean | null;

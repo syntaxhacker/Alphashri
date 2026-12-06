@@ -98,19 +98,26 @@
   --ui-button-neutral-surface: var(--color-fin-surface);
   --ui-button-neutral-surface-alt: var(--color-fin-surface-alt);
 
-  /* Badge — one tone ink carries text, outline, dot and the inverted fill. */
+  /* Badge — `main` carries outline/dot/fill; `text` is the light-variant ink
+     chosen per tone so it clears 4.5:1 on that tone's 12% wash. */
   --ui-badge-primary-main: var(--color-fin-primary);
   --ui-badge-primary-wash: color-mix(in srgb, var(--color-fin-primary) 12%, transparent);
+  --ui-badge-primary-text: #f2c884;
   --ui-badge-positive-main: var(--color-fin-positive);
   --ui-badge-positive-wash: color-mix(in srgb, var(--color-fin-positive) 12%, transparent);
+  --ui-badge-positive-text: #5eaa82;
   --ui-badge-negative-main: var(--color-fin-negative);
   --ui-badge-negative-wash: color-mix(in srgb, var(--color-fin-negative) 12%, transparent);
+  --ui-badge-negative-text: #e88a91;
   --ui-badge-warning-main: var(--color-fin-warning);
   --ui-badge-warning-wash: color-mix(in srgb, var(--color-fin-warning) 12%, transparent);
+  --ui-badge-warning-text: #d4c48a;
   --ui-badge-info-main: var(--color-fin-info);
   --ui-badge-info-wash: color-mix(in srgb, var(--color-fin-info) 12%, transparent);
+  --ui-badge-info-text: #86a0c1;
   --ui-badge-muted-main: var(--color-fin-text-muted);
   --ui-badge-muted-wash: color-mix(in srgb, var(--color-fin-text-muted) 12%, transparent);
+  --ui-badge-muted-text: #c4c4c4;
   --ui-badge-filled-ink: var(--color-fin-bg);
 
   /* Alert — tone ink plus the light variant's fill and hairline. */
@@ -199,6 +206,21 @@
     outline: 2px solid var(--color-fin-text);
     outline-offset: 1px;
   }
+}
+
+/*
+ * Badge light-variant ink. The dark component-token tier (`:root` above) is
+ * unlayered, so a layered override loses no matter how specific it is — the
+ * light inks have to live outside `@layer base` too. Inside the layer they
+ * were dead and light pills inherited the dark ink (as low as 2.0:1).
+ */
+:root[data-color-scheme="light"] {
+  --ui-badge-primary-text: #8a5204;
+  --ui-badge-positive-text: #12724a;
+  --ui-badge-negative-text: #b3261e;
+  --ui-badge-warning-text: #7a560d;
+  --ui-badge-info-text: #1f5fa8;
+  --ui-badge-muted-text: #5b6472;
 }
 
 /* Brief background flash for numeric cells whose value just changed.
