@@ -1,6 +1,8 @@
 # Bar race in Live (Market → Vis) — plan
 
-Status: PLANNING only. No implementation authorised by this doc.
+Status: WIRED (prototype built + registered in `VIS_OPTIONS`/`VIS_RENDERERS`
+as `race`, scope derived `"universe"`; Storybook story exists). Dataset-encode
+variant deferred — see §7 risk 1 update.
 User brief: "we need it so in live we can see which is moving faster like rel vol
 such increase etc — plan which is good while in live", component reference:
 ECharts `bar-race-country`
@@ -291,12 +293,22 @@ a −5% name for the wrong reason. `abs()` + signed label/colour keeps the
   a closed market must be a still picture, not a perpetual subtle redraw.
 - **Reset, don't tween, on context change:** universe switch, metric
   change, or top-N change applies the new frame with durations 0 and clears
-  the previous frame (frame key = `universe + metric + topN`). Cross-
-  universe racing would animate one market's names into another's — a lie.
-  (Universe is not in `VisRenderProps`; track it via the rows' identity/
-  symbol-set discontinuity: if the eligible symbol set overlaps the
-  previous frame by <50%, treat as context reset. State this heuristic in
-  code and test it.)
+  the previous frame (frame key = `metric + topN`). Cross-universe racing
+  would animate one market's names into another's — a lie. Universe is not
+  in `VisRenderProps`, so implemented reset signals are: (a) pool overlap —
+  if the new candidate pool overlaps the previous pool by <50%, drop
+  hysteresis/deltas/categories and snap (`contextReset` on the frame);
+  (b) `props.currency` change (INR↔USD) with the same treatment. Both are
+  unit-tested (pool-overlap pure tests + currency-flip component test).
+- **Bounded category prune (implemented):** stable axis categories are
+  first-seen order with a consecutive-absence counter per symbol. A symbol
+  absent from the candidate pool for **K=3 consecutive frames** is dropped,
+  but only from the trailing suffix of the order — suffix-only pruning
+  never shifts surviving indices (bar identities) and pruned symbols are
+  outside today's pool, hence never displayed, so displayed order is
+  untouched. Middle-order stale symbols are retained (`-` value); growth
+  is thereby bounded by the universe size within a context and resets on
+  any context reset above.
 - **Membership hysteresis (anti-thrash at the fold):** an incumbent in the
   displayed top-N is retained while a challenger outside fails to beat the
   lowest incumbent by the margin — `relvol`/`turnover`: challenger must
@@ -496,6 +508,13 @@ chrome, not pixels.
    (the pool) with values, never a bare top-20 array, or identity breaks.
    Mitigated by the L1 spike gate with B as fallback — do not discover
    this in L2.
+   **Spike outcome (prototype):** the `dataset`+`encode:{y:'symbol'}`
+   variant renders blank on the app's modular ECharts build —
+   `DatasetComponent` is not registered in `src/utils/echartsRegistration.ts`.
+   The shipped form is series-data + stable first-seen `yAxis.data` with
+   `-` for absent symbols (suffix-pruned per §4.4), which renders settled
+   frames correctly in Storybook and in the app. Dataset-encode remains
+   deferred pending a registration change (outside this lane's ownership).
 2. **Poll jitter/thrash:** at the open and around news, relVol ranks can
    swap every poll; 1.6 s tweens + 3.4 s hold + fold hysteresis (§4.4)
    bound the visual churn, but if L3 shows continuous crossing, lengthen

@@ -37,6 +37,12 @@ export const RACE_TOP_N_OPTIONS: ReadonlyArray<{ value: string; label: string }>
 /** Tween budget inside one poll period; the rest of the period is a hold. */
 export const RACE_TWEEN_MS = 1600;
 export const RACE_REORDER_MS = 600;
+/**
+ * Category prune horizon: a symbol absent from the candidate pool for this
+ * many consecutive frames is dropped — but only from the trailing suffix of
+ * the stable order, so surviving indices (bar identities) never shift.
+ */
+export const RACE_CATEGORY_PRUNE_MISSES = 3;
 
 /** Indexed by metric because the units (×, pp, %) differ. */
 const HYSTERESIS_MARGIN: Record<RaceMetricId, (challenger: number, incumbent: number) => boolean> = {
@@ -75,12 +81,18 @@ export interface RaceFrame {
    * frame (e.g. pool order) breaks bar identity mid-race.
    */
   categories: string[];
+  /** Consecutive frames each category has been absent from the pool. */
+  categoryMisses: ReadonlyMap<string, number>;
+  /** True when this frame starts a new context (universe jump): snap, no tween. */
+  contextReset: boolean;
 }
 
 type RacePrev = {
   symbols: string[];
   ranks: ReadonlyMap<string, number>;
   categories?: string[];
+  poolSymbols?: string[];
+  categoryMisses?: ReadonlyMap<string, number>;
 } | null;
 
 export function raceSortValue(row: MarketRow, metric: RaceMetricId): number | null {
@@ -139,11 +151,24 @@ export function selectRaceFrame(
   const pool = eligible.slice(0, Math.min(eligible.length, n * 2));
   const bySymbol = new Map(pool.map((e) => [e.symbol, e]));
 
+  // Universe jump: the new pool barely overlaps the previous one, so this
+  // is a different race entirely — drop hysteresis, deltas and categories.
+  let effectivePrev = prev;
+  let contextReset = false;
+  if (prev && prev.poolSymbols && prev.poolSymbols.length > 0 && pool.length > 0) {
+    const prevPool = new Set(prev.poolSymbols);
+    const overlap = pool.filter((e) => prevPool.has(e.symbol)).length;
+    if (overlap < 0.5 * Math.min(pool.length, prev.poolSymbols.length)) {
+      effectivePrev = null;
+      contextReset = true;
+    }
+  }
+
   let displayedSymbols = pool.slice(0, n).map((e) => e.symbol);
-  if (prev && prev.symbols.length > 0 && displayedSymbols.length > 0) {
-    const prevSet = new Set(prev.symbols);
+  if (effectivePrev && effectivePrev.symbols.length > 0 && displayedSymbols.length > 0) {
+    const prevSet = new Set(effectivePrev.symbols);
     const beats = HYSTERESIS_MARGIN[metric];
-    for (const incumbentSymbol of prev.symbols) {
+    for (const incumbentSymbol of effectivePrev.symbols) {
       if (displayedSymbols.includes(incumbentSymbol)) continue;
       const incumbent = bySymbol.get(incumbentSymbol);
       if (!incumbent) continue;
@@ -170,20 +195,37 @@ export function selectRaceFrame(
     .sort((a, b) => b.sortValue - a.sortValue || a.symbol.localeCompare(b.symbol))
     .map((e, i) => {
       const rank = i + 1;
-      const prevRank = prev?.ranks.get(e.symbol) ?? null;
+      const prevRank = effectivePrev?.ranks.get(e.symbol) ?? null;
       return { ...e, rank, delta: prevRank === null ? null : prevRank - rank };
     });
   const rankedBySymbol = new Map(displayed.map((e) => [e.symbol, e]));
   const finalPool = pool.map((e) => rankedBySymbol.get(e.symbol) ?? e);
-  const categories = [...(prev?.categories ?? [])];
+  // Stable categories with bounded growth: count consecutive absences,
+  // then drop only the trailing suffix that has been absent >= K frames.
+  // Pruned symbols are outside today's pool, hence never displayed, so
+  // displayed order is untouched; suffix-only keeps every surviving
+  // category at its previous index (bar identity preserved).
+  const prevMisses = effectivePrev?.categoryMisses;
+  const categoryMisses = new Map<string, number>();
+  for (const c of effectivePrev?.categories ?? []) {
+    categoryMisses.set(c, bySymbol.has(c) ? 0 : (prevMisses?.get(c) ?? 0) + 1);
+  }
+  const categories = [...(effectivePrev?.categories ?? [])];
+  while (
+    categories.length > 0 &&
+    (categoryMisses.get(categories[categories.length - 1]!) ?? 0) >= RACE_CATEGORY_PRUNE_MISSES
+  ) {
+    categoryMisses.delete(categories.pop()!);
+  }
   const seenCategory = new Set(categories);
   for (const e of finalPool) {
     if (!seenCategory.has(e.symbol)) {
       categories.push(e.symbol);
       seenCategory.add(e.symbol);
+      categoryMisses.set(e.symbol, 0);
     }
   }
-  return { metric, topN: n, pool: finalPool, displayed, categories };
+  return { metric, topN: n, pool: finalPool, displayed, categories, categoryMisses, contextReset };
 }
 
 /** 1-based displayed rank of a symbol in a frame, or null when not displayed. */
@@ -207,7 +249,7 @@ export interface BarRaceOptionOpts {
 
 /** Pure ECharts option builder (bar-race-country shape); unit-tested. */
 export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): Record<string, unknown> {
-  const animated = opts.animate && !opts.reducedMotion;
+  const animated = opts.animate && !opts.reducedMotion && !frame.contextReset;
   const extent = Math.max(1, ...frame.pool.map((e) => Math.abs(e.change ?? 0)));
   // Data aligns to the stable category slots; symbols seen in earlier
   // frames but outside today's pool carry '-' (no bar) at their old slot.
@@ -423,6 +465,9 @@ export function BarRaceView(props: BarRaceViewProps) {
 
   let appliedKey = "";
   let appliedSignature = "";
+  // VisRenderProps carries no universe id; currency + pool overlap are the
+  // available context signals (see selectRaceFrame for the overlap reset).
+  let lastCurrency = props.currency;
 
   const applyFrame = (frame: RaceFrame) => {
     const key = `${frame.metric}:${frame.topN}`;
@@ -430,7 +475,7 @@ export function BarRaceView(props: BarRaceViewProps) {
     const sameFrame = signature === appliedSignature && key === appliedKey;
     // First frame / context switch (metric, top-N, universe jump) snaps;
     // a settled poll-to-poll transition tweens.
-    setAnimateNext(!sameFrame && key === appliedKey && appliedKey !== "");
+    setAnimateNext(!sameFrame && key === appliedKey && appliedKey !== "" && !frame.contextReset);
     appliedKey = key;
     appliedSignature = signature;
     setPending(null);
@@ -444,17 +489,27 @@ export function BarRaceView(props: BarRaceViewProps) {
     const rows = props.rows ?? [];
     const m = metric();
     const n = Number(topN());
+    const currency = props.currency;
+    const currencyChanged = lastCurrency !== currency;
+    lastCurrency = currency;
     const prevFrame = untrack(() => pending() ?? applied());
     const prev: RacePrev =
-      prevFrame && prevFrame.metric === m && prevFrame.topN === n
+      !currencyChanged && prevFrame && prevFrame.metric === m && prevFrame.topN === n
         ? {
             symbols: prevFrame.displayed.map((e) => e.symbol),
             ranks: new Map(prevFrame.displayed.map((e) => [e.symbol, e.rank ?? 0])),
             categories: prevFrame.categories,
+            poolSymbols: prevFrame.pool.map((e) => e.symbol),
+            categoryMisses: prevFrame.categoryMisses,
           }
         : null;
     const frame = selectRaceFrame(rows, m, n, prev);
-    if (untrack(paused)) {
+    if (currencyChanged) frame.contextReset = true;
+    // Explicit context switches (metric / top-N / universe) are user
+    // commands, not poll frames: they apply immediately even while held.
+    const contextSwitch =
+      frame.contextReset || !prevFrame || prevFrame.metric !== m || prevFrame.topN !== n;
+    if (!contextSwitch && untrack(paused)) {
       setPending(frame);
     } else {
       applyFrame(frame);
@@ -483,12 +538,26 @@ export function BarRaceView(props: BarRaceViewProps) {
   });
 
   const empty = createMemo(() => applied() !== null && applied()!.pool.length === 0);
+  // Legend/SR list describe the APPLIED frame: while held, the metric
+  // signal may already have moved on, and formatting old entries with the
+  // new metric's formatter would print nonsense (turnover as %).
+  const appliedMetric = () => applied()?.metric ?? metric();
   const legendText = () =>
-    `colour = day change · raced metric: ${RACE_METRICS.find((m) => m.value === metric())?.label ?? metric()} · top ${applied()?.displayed.length ?? Number(topN())} of ${applied()?.pool.length ?? 0}`;
+    `colour = day change · raced metric: ${RACE_METRICS.find((m) => m.value === appliedMetric())?.label ?? appliedMetric()} · top ${applied()?.displayed.length ?? Number(topN())} of ${applied()?.pool.length ?? 0}`;
+
+  let groupEl: HTMLDivElement | undefined;
+  const onFocusOut = (e: FocusEvent) => {
+    // Moving focus between controls inside the panel must not release
+    // (and re-acquire) the hold mid-interaction.
+    const next = e.relatedTarget as Node | null;
+    if (next && groupEl?.contains(next)) return;
+    setHoverPause(false);
+  };
 
   return (
     <VisFrame testId="race-view">
       <Box
+        ref={(el: HTMLDivElement) => (groupEl = el)}
         className="flex-1 min-w-0 min-h-0 flex flex-col outline-none"
         tabIndex={0}
         role="group"
@@ -496,7 +565,7 @@ export function BarRaceView(props: BarRaceViewProps) {
         onMouseEnter={() => setHoverPause(true)}
         onMouseLeave={() => setHoverPause(false)}
         onFocusIn={() => setHoverPause(true)}
-        onFocusOut={() => setHoverPause(false)}
+        onFocusOut={onFocusOut}
         data-race-paused={paused() ? "true" : "false"}
       >
         <Box
@@ -557,7 +626,7 @@ export function BarRaceView(props: BarRaceViewProps) {
           <For each={applied()?.displayed ?? []}>
             {(entry) => (
               <li data-testid={`race-bar-${entry.symbol}`} data-symbol={entry.symbol} data-rank={entry.rank ?? undefined}>
-                {entry.rank}. {displaySymbol(entry.symbol)} {formatRaceValue(entry.value, metric(), entry.currency)}
+                {entry.rank}. {displaySymbol(entry.symbol)} {formatRaceValue(entry.value, appliedMetric(), entry.currency)}
                 {entry.delta === null || entry.delta === 0
                   ? ""
                   : entry.delta > 0

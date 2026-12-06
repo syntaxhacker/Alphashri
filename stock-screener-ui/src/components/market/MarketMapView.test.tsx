@@ -671,7 +671,7 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all eleven modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all twelve modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "sector",
@@ -682,6 +682,7 @@ describe("visualization registry", () => {
       "rsiadx",
       "trend",
       "relvol",
+      "race",
       "sectorperiod",
       "corrmatrix",
     ]);
@@ -695,6 +696,7 @@ describe("visualization registry", () => {
       "RSI × ADX",
       "Trend alignment",
       "Relative volume",
+      "Bar race",
       "Sector × period",
       "Correlation",
     ]);
@@ -712,6 +714,7 @@ describe("visualization registry", () => {
       "rsiadx",
       "trend",
       "relvol",
+      "race",
       "sectorperiod",
       "corrmatrix",
     ] as const) {
