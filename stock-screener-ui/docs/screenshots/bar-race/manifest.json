@@ -1,7 +1,7 @@
 {
   "feature": "bar-race",
   "route": "/screener?view=vis&vis=race",
-  "head": "bcd2f3282b02522a0dda04b5fe13a9ee1ceffcb9",
+  "head": "0c78e58a884696274d64360b557264318e1e0c3d",
   "viewports": [1600, 390],
   "sha256": {
     "bar-race-relvol-1600.png": "40a2b5d11d4e57e98af7185552de52fd6d05416aa16ee3b457cf04dcbae0e584",
