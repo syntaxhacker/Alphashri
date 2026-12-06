@@ -181,10 +181,9 @@ function hasAnyActiveLeg(frame: ReplayFrame, fillIso?: string | null): boolean {
 }
 
 /**
- * One human line for the recorded window. A dense 1-minute grid keeps the
- * minute/gap reading; anything sparser is named for what it is — recorded
- * snapshots — because "N of 375 minutes · 0 gaps" would claim a continuity
- * the recording never had.
+ * One terse line for the recorded window: range + price count (+ shortfall
+ * counts only when present). A sparse grid is named snapshots, a dense one
+ * 1-minute prices — never a continuity claim the recording never had.
  */
 export function coverageLine(
   coverage: ReplayCoverage,
@@ -202,20 +201,12 @@ export function coverageLine(
     const unpricedAfterFill = list
       ? list.filter((frame) => frame.priced === false && hasAnyActiveLeg(frame)).length
       : coverage.gaps;
-    const parts = [
-      `${range} IST`,
-      `${n} snapshot${n === 1 ? "" : "s"} in this replay`,
-    ];
-    if (unpricedAfterFill > 0) {
-      parts.push(
-        `${unpricedAfterFill} after entry had no price for a leg (last recorded price kept)`,
-      );
-    }
-    parts.push(`recording runs ${first} to ${last}`);
+    const parts = [`${range} IST`, `${n} snapshot${n === 1 ? "" : "s"}`];
+    if (unpricedAfterFill > 0) parts.push(`${unpricedAfterFill} unpriced`);
     return parts.join(" · ");
   }
-  const parts = [`${range} IST`, `${coverage.frames} one-minute prices priced`];
-  if (coverage.gaps > 0) parts.push(`${coverage.gaps} minutes missing a leg price`);
+  const parts = [`${range} IST`, `${coverage.frames} 1m prices`];
+  if (coverage.gaps > 0) parts.push(`${coverage.gaps} missing`);
   return parts.join(" · ");
 }
 
@@ -832,7 +823,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!noActiveFillWithinBound()) return null;
     const fillClock = fillClockOverall();
     if (!fillClock) return null;
-    return `Exit bound ${exitClock()} is before the ${fillClock} fill — no post-fill mark exists in this bound; extend the bound to replay.`;
+    return `Exit time is before the fill (${fillClock}) — no P&L yet.`;
   };
   /** Spot and every leg mark identical across all displayed frames. */
   const flatFrames = (): boolean => {
@@ -847,48 +838,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
       return first !== undefined && list.every((frame) => frame.marks[key] === first);
     });
   };
-  const timelineText = (): string | null => {
-    const r = result();
-    if (!r) return null;
-    const segments: string[] = [];
-    const requested = clockOf(r.entryTime);
-    if (requested) segments.push(`Entry asked for ${requested} IST`);
-    const sorted = sortedRawFrames();
-    const firstFrame = sorted[0];
-    const firstClock = firstFrame ? clockOf(firstFrame.t) : null;
-    if (firstClock) {
-      const multiDay = sorted.length > 1 && sorted[sorted.length - 1].t.slice(0, 10) !== firstFrame.t.slice(0, 10);
-      const firstLabel = multiDay ? `${fmtDay(firstFrame.t.slice(0, 10))}, ${firstClock}` : firstClock;
-      segments.push(`first recorded snapshot ${firstLabel} (entry signal)`);
-    }
-    const fillClock = fillClockOverall();
-    if (fillClock) {
-      segments.push(`filled at the next snapshot, ${fillClock}`);
-      const prints = r.legs
-        .map((leg) => `${leg.strike.toLocaleString("en-IN")} ${leg.opt} ₹${leg.entryPremium.toFixed(2)}`)
-        .join(" · ");
-      if (prints) segments[segments.length - 1] = `${segments[segments.length - 1]}: ${prints}`;
-    }
-    const candleTimes = Object.values(r.legCandles ?? {}).flatMap((rows) => rows.map((row) => row.t));
-    if (fillClock && candleTimes.length > 0) {
-      segments.push(`first 5-minute candle starts with the ${fillClock} price`);
-    }
-    return segments.length > 0 ? `${segments.join(" → ")}.` : null;
-  };
   const snapshotNoteText = (): string | null => {
     const list = frames();
-    if (list.length === 0) return null;
-    const median = medianGapMinutes(list);
-    const flat = flatFrames();
-    if (!((median !== null && median > 5) || list.length < 10 || flat)) return null;
-    const clocks = list.map((frame) => clockOf(frame.t)).filter((clock): clock is string => clock !== null);
-    const first = clocks[0] ?? "";
-    const last = clocks[clocks.length - 1] ?? first;
-    const range = first === last ? first : `${first}–${last}`;
-    const sentence = `Snapshot replay: ${list.length} recorded option-chain snapshots (${range} IST). Prices are shown exactly as recorded — nothing is filled in between snapshots.`;
-    return flat
-      ? `${sentence} The underlying price and every leg premium are identical in all ${list.length} snapshots shown.`
-      : sentence;
+    if (list.length === 0 || !flatFrames()) return null;
+    return `Recorded prices unchanged across all ${list.length} snapshots.`;
   };
   const playheadSignalSuffix = (): string => {
     const cur = view().current;
@@ -904,23 +857,33 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!cur) return null;
     const fillClock = fillClockOverall();
     if (!anyLegActiveAtPlayhead()) {
-      return fillClock
-        ? `Not filled yet — entry charges are booked at the ${fillClock} fill.`
-        : "Not filled yet — entry charges are booked at the fill.";
+      return fillClock ? `Charges book at fill ${fillClock}` : "Charges book at fill";
     }
     const gross = cur.grossPnl;
     const chargesBooked = gross - cur.netPnl;
-    const bookedSegment = fillClock
-      ? `entry charges booked at the ${fillClock} fill ${money2(chargesBooked)}`
-      : `entry charges booked ${money2(chargesBooked)}`;
-    return `Premium move ${money2(gross)} − ${bookedSegment} = profit/loss ${money2(cur.netPnl)}`;
+    return `Gross ${money2(gross)} − charges ${money2(chargesBooked)} = ${money2(cur.netPnl)}`;
   };
   /**
    * The commit bar's caption: what saving actually books, above the button.
    * The bound-before-fill variant outranks the flat variant because the
-   * button is disabled then — its explanation must say how to fix it.
+   * button is disabled then — its explanation must say how to fix it. The
+   * visible line is terse; per-leg fill detail lives in the title tooltip.
    */
   const commitCaption = (): string => {
+    const r = result();
+    if (!r) return "No live order is placed.";
+    const fillClock = fillClockOverall();
+    if (noActiveFillWithinBound() && fillClock) {
+      return `Exit time is before the fill (${fillClock}) — move it later to save.`;
+    }
+    if (flatFrames()) {
+      return `Prices never changed in these snapshots — books recorded ${fillClock ? `${fillClock} prices` : "prices"}.`;
+    }
+    return fillClock
+      ? `Books recorded fills at ${fillClock} — not live prices.`
+      : "Books recorded fills — not live prices.";
+  };
+  const commitCaptionTitle = (): string => {
     const r = result();
     if (!r) return "No live order is placed.";
     const fillClock = fillClockOverall();
@@ -952,8 +915,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const footnote = () => {
     const cur = view().current ?? frames().at(-1) ?? null;
     const booked = cur ? cur.grossPnl - cur.netPnl : 0;
-    const at = clockOf(cur?.t) ?? clockOf(asOf()) ?? exitClock();
-    return `Expiry payoff = intrinsic value at expiry, before entry charges. Profit/loss during the day is marked at the latest recorded premium, minus entry charges booked so far. At ${at}: entry charges booked ${money2(booked)} of ${money2(result()!.summary.costs)} total.`;
+    return `Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (${money2(booked)} of ${money2(result()!.summary.costs)}).`;
   };
 
   const expiries = createMemo(() => matrixExpiries(expiryLabel(), symbolLabel()));
@@ -1279,38 +1241,45 @@ export function ReplayPanel(props: ReplayPanelProps) {
   };
   const inr = (value: number) =>
     `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  /** Short bound warnings appended to the exit line only when true. */
+  const exitWarnSuffix = (boundClock: string, lastClock: string | null): string => {
+    const parts: string[] = [];
+    if (lastClock && minuteOf(boundClock) > minuteOf(lastClock)) parts.push("after last recording");
+    const sessionEndMin = SESSION_START_MIN + SESSION_MINUTES;
+    if (minuteOf(boundClock) < SESSION_START_MIN || minuteOf(boundClock) > sessionEndMin) {
+      parts.push("after session");
+    }
+    return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
+  };
   /** "If closed at 15:00" line from the backend close-bound summary. */
   const exitSummary = (): string | null => {
     const summary = result()?.summary;
     if (!summary) return null;
-    const at = clockOf(summary.markAt) ?? exitClock();
+    const boundClock = exitClock();
+    const warn = exitWarnSuffix(boundClock, clockOf(frames().at(-1)?.t));
     if (summary.netIfClosed != null && Number.isFinite(summary.netIfClosed)) {
       const costs =
         summary.exitCosts != null && Number.isFinite(summary.exitCosts)
           ? ` · exit costs ${inr(summary.exitCosts)}`
           : "";
-      return `If closed at ${exitClock()} (mark ${at}) · net ${signed(summary.netIfClosed)}${costs}`;
+      return `If closed at ${boundClock} · net ${signed(summary.netIfClosed)}${costs}${warn}`;
     }
     // A preview has no close valuation yet: show the bounded last frame
     // honestly instead of inventing exit costs.
     const last = frames().at(-1);
     if (last) {
-      const lastClock = clockOf(last.t) ?? "";
-      const boundClock = exitClock();
       const gross = Number.isFinite(last.grossPnl) ? last.grossPnl : 0;
       const booked = gross - (Number.isFinite(last.netPnl) ? last.netPnl : 0);
-      const warnings: string[] = [];
-      if (lastClock && minuteOf(boundClock) > minuteOf(lastClock)) {
-        warnings.push(`after last recorded frame ${lastClock}`);
-      }
-      const sessionEndMin = SESSION_START_MIN + SESSION_MINUTES;
-      if (minuteOf(boundClock) < SESSION_START_MIN || minuteOf(boundClock) > sessionEndMin) {
-        warnings.push("outside the 09:15–15:30 session");
-      }
-      const warn = warnings.length > 0 ? ` · ${warnings.join(" · ")}` : "";
-      return `Exit bound ${boundClock} — last recorded frame ${lastClock}: premium move ${money2(gross)} − entry charges ${money2(booked)}; exit charges not included${warn}.`;
+      return `If closed at ${boundClock} · premium move ${money2(gross)} − entry charges ${money2(booked)}; exit charges not included${warn}`;
     }
     return `If closed at ${exitClock()} · no priced mark`;
+  };
+  /** Mark time lives in the tooltip; the visible line stays one short line. */
+  const exitSummaryTitle = (): string | undefined => {
+    const text = exitSummary();
+    if (!text) return undefined;
+    const mark = clockOf(result()?.summary?.markAt);
+    return mark ? `Mark ${mark} · ${text}` : text;
   };
   /** Exit bound past the last recorded frame (or past 15:30) — the summary warns. */
   const exitBeyondRecorded = (): boolean => {
@@ -1394,7 +1363,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   /** The one visible narration line under the transport controls. */
   const transportStatusText = (): string => {
     if (playing()) {
-      return "Playing recording — expiry payoff won't move; watch P&L path and legs";
+      return "Playing recording";
     }
     if (atLastFrame()) return "Ended — press Replay to watch again";
     if (scrubPaused() || index() > 0) {
@@ -1745,7 +1714,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           <Box className="flex min-w-0 flex-col gap-1" data-testid="replay-exit-row">
             <Box className="flex min-w-0 flex-wrap items-center gap-1.5">
             <Text size="xs" c="dimmed" data-testid="replay-exit-label">
-              Value the position at
+              Value at
             </Text>
             <TextInput
               type="time"
@@ -1760,63 +1729,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
             />
             <Text
               size="xs"
-              c="dimmed"
-              className="shrink-0 font-mono tabular-nums"
-              data-testid="replay-exit-echo"
-              title="Exit time (24-hour clock)"
-            >
-              {exitClock()}
-            </Text>
-            <Text size="xs" c="dimmed" className="shrink-0">
-              IST
-            </Text>
-            <Text
-              size="xs"
               c={closedState() ? "dimmed" : exitBeyondRecorded() ? "warning" : "primary"}
               className={`font-mono tabular-nums ${isCompact() ? "basis-full min-w-0 whitespace-normal break-words" : "min-w-0 whitespace-normal break-words"}`}
               data-testid="replay-exit-summary"
-              title={closedState() ? `Not applicable · ${closedCopy()}` : exitSummary() ?? undefined}
+              title={closedState() ? `Not applicable · ${closedCopy()}` : exitSummaryTitle()}
             >
               {closedState() ? `Not applicable · ${closedCopy()}` : exitSummary()}
             </Text>
             </Box>
-            <Text size="xs" c="dimmed" data-testid="replay-exit-helper" className="shrink-0 whitespace-normal break-words">
-              Sets the last moment counted and the “If closed at…” line below. It does not move the replay time.
-            </Text>
           </Box>
-        </Show>
-        <Show when={isCommitted()}>
-          {/* The COMMITTED badge already says this on small screens, so the
-              prose note is desktop-only and truncates instead of wrapping. */}
-          <Text
-            size="xs"
-            c={closedState() ? "dimmed" : "positive"}
-            data-testid="replay-committed-note"
-            className={`min-w-0 flex-1 truncate max-[639px]:hidden ${stateMotion()}`}
-            title={
-              closedState()
-                ? `Position #${committedId() ?? result()!.positionId} ${closedCopy()}.`
-                : `Position #${committedId() ?? result()!.positionId} stays open in the book; this view prices an exit at ${exitClock()}.`
-            }
-          >
-            {closedState()
-              ? `Position #${committedId() ?? result()!.positionId} ${closedCopy()}.`
-              : `Position #${committedId() ?? result()!.positionId} stays open in the book; this view prices an exit at ${exitClock()}.`}
-          </Text>
         </Show>
       </ToolbarRow>
 
       <Show when={result()}>
-        <Show when={timelineText()}>
-          <Text
-            size="xs"
-            c="dimmed"
-            data-testid="replay-timeline"
-            className="shrink-0 font-mono tabular-nums whitespace-normal break-words"
-          >
-            {timelineText()}
-          </Text>
-        </Show>
         <Show when={snapshotNoteText()}>
           <Text
             size="xs"
@@ -2427,15 +2352,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   const flatMessage = () => {
                     const rows = candles();
                     if (rows.length === 1) {
-                      return `Only one recorded candle (${rows[0]!.t.slice(11, 16)} IST) — one candle can't show movement.`;
+                      return `1 candle at ${rows[0]!.t.slice(11, 16)} — no movement yet`;
                     }
                     const first = rows[0]?.t.slice(11, 16) ?? "";
                     const last = rows[rows.length - 1]?.t.slice(11, 16) ?? first;
                     const span = first === last ? first : `${first}–${last}`;
-                    const afterHours = minuteOf(last) > minuteOf("15:30")
-                      ? " Candles after 15:30 are recorded after-hours prices."
-                      : "";
-                    return `No price movement in the ${rows.length} 5-minute candles shown (${span} IST) — this leg stayed at ₹${(rows[0]?.c ?? 0).toFixed(2)}.${afterHours}`;
+                    return `Flat at ₹${(rows[0]?.c ?? 0).toFixed(2)} · ${rows.length} candles ${span}`;
                   };
                   const fillClock = () => clockOf(fillIsoForLeg(leg, key));
                   // Flat and empty legs collapse to auto height — no flex-1 /
@@ -2608,6 +2530,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 c="dimmed"
                 data-testid="replay-pnl-reconcile"
                 className="shrink-0 font-mono tabular-nums whitespace-normal break-words"
+                title={fillClockOverall() ? `Entry charges booked at the ${fillClockOverall()} fill` : undefined}
               >
                 {reconcileText()}
               </Text>
@@ -2681,6 +2604,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 c="dimmed"
                 data-testid="replay-commit-caption"
                 className="mb-2 block whitespace-normal break-words"
+                title={commitCaptionTitle()}
               >
                 {commitCaption()}
               </Text>
