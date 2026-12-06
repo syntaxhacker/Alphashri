@@ -3,11 +3,10 @@
   "route": "/screener",
   "routes": ["/screener?view=vis", "/screener"],
   "head": "b71a6e11642f0dc37ddc5dbc37e3ffc21070fffa",
-  "viewports": [1600, 390, 1280],
+  "viewports": [1600, 390],
   "sha256": {
     "market-frame-table-1600.png": "264579bfe80312f29484a7f1d4deea1ab88a04b6196fd2d9252f9262301acf78",
-    "market-frame-table-390.png": "da6f359bf77df1aa3a3cdded24492125cb42c88d7ac2ea0b9b339f8e21069b6d",
-    "market-frame-dockopen-1280.png": "c46520cd02e938ca1c3ea80bc23fdd4ac013796320f1c548475f151f534b8997"
+    "market-frame-table-390.png": "da6f359bf77df1aa3a3cdded24492125cb42c88d7ac2ea0b9b339f8e21069b6d"
   },
   "states": [
     {
@@ -19,11 +18,6 @@
       "id": "table-390",
       "files": { "390": "market-frame-table-390.png" },
       "covers": "Market Table view at 390x844: wrapped command bar, single-line F&O tab, compact breadth, footer single-line with full text in title."
-    },
-    {
-      "id": "dockopen-1280",
-      "files": { "1280": "market-frame-dockopen-1280.png" },
-      "covers": "Market Table at 1280x800 with right chart dock open: compact command ladder (count hidden, counts-only breadth), NAME readable at rest, status bar unclipped."
     }
   ]
 }
