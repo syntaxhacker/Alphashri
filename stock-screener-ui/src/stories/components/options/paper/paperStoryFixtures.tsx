@@ -99,6 +99,12 @@ export const STORY_ORDER_LEGS: OrderLegInput[] = [
   { side: "sell", type: "CE", strike: 24500, premium: 68.2, lots: 1, lotSize: 75 },
 ];
 
+/** Synthetic future at spot: buy 24,350 CE @142.5, sell 24,350 PE @121.3, one lot. */
+export const STORY_SYNTHETIC_ORDER_LEGS: OrderLegInput[] = [
+  { side: "buy", type: "CE", strike: 24350, premium: 142.5, lots: 1, lotSize: 75 },
+  { side: "sell", type: "PE", strike: 24350, premium: 121.3, lots: 1, lotSize: 75 },
+];
+
 /**
  * Scope a `window.fetch` stub to the paper positions GET only, so a story
  * mounting `OptionPositionsPanel` (which fetches on mount with no injection

@@ -19,6 +19,7 @@ import {
   type PaperOrderRequest,
 } from "@/components/options-paper/optionOrder.spec";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
+import { uncoveredShortCount } from "@/utils/optionsRisk";
 import { WorkspacePanel } from "../common/WorkspacePanel";
 import { WorkspaceState } from "../common/WorkspaceState";
 
@@ -115,24 +116,11 @@ export function OrderTicket(props: OrderTicketProps) {
   };
 
   /**
-   * A short leg is only genuinely naked when no long of the same option type
-   * brackets its unbounded side: a short call is capped by a long call at or
-   * below its strike, a short put by a long put at or above its strike. Those
-   * covered (defined-risk) spreads do not attract naked-short margin, so the
-   * warning must never fire for them.
+   * Shared structural rule (see optionsRisk): a same-right long caps the tail
+   * on either side of the short, so credit verticals whose long sits beyond
+   * the short are covered exactly like debit verticals.
    */
-  const nakedShorts = createMemo(() =>
-    legs().filter(
-      (short) =>
-        short.side === "sell" &&
-        !legs().some(
-          (long) =>
-            long.side === "buy" &&
-            long.right === short.right &&
-            (short.right === "C" ? long.strike <= short.strike : long.strike >= short.strike),
-        ),
-    ),
-  );
+  const uncoveredShorts = createMemo(() => uncoveredShortCount(legs()));
 
   /** Ticket lots scale every leg; a leg's own qty keeps ratio strategies honest. */
   const legLots = (leg: OptionLeg): number =>
@@ -323,9 +311,9 @@ export function OrderTicket(props: OrderTicketProps) {
           </Text>
         </ToolbarRow>
 
-        <Show when={nakedShorts().length > 0}>
+        <Show when={uncoveredShorts() > 0}>
           <Text component="span" size="xs" c={OPTIONS_WARN} data-testid="order-margin-warning" className="break-words">
-            Margin required — {nakedShorts().length} SELL {nakedShorts().length === 1 ? "leg is" : "legs are"} not defined-risk.
+            Margin required — {uncoveredShorts()} SELL {uncoveredShorts() === 1 ? "leg is" : "legs are"} not defined-risk.
           </Text>
         </Show>
 
