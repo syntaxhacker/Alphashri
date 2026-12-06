@@ -1963,7 +1963,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   </Text>
                   <div
                     data-testid="replay-launcher-list"
-                    className="flex max-h-56 w-full flex-col gap-1 overflow-y-auto"
+                    className="flex max-h-56 min-h-0 w-full shrink-0 flex-col gap-1 overflow-y-auto pr-1"
                   >
                     <For each={launcherRows()}>
                       {(session) => (
@@ -2034,7 +2034,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     already offers Retry. */}
                 <Show when={launcherRows().length > 0}>
                   <Show when={errorCopy() === null}>
-                    <Text size="xs" c="dimmed" data-testid="replay-launcher-divider" className="shrink-0">
+                    <Text size="xs" c="dimmed" data-testid="replay-launcher-divider" className="mt-1 shrink-0">
                       2 · Or build your own structure
                     </Text>
                   </Show>

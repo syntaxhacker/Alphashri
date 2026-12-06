@@ -106,6 +106,12 @@ export interface ReplayCoverage {
   gaps: number;
   /** Unpriced-after-fill frame times, when the backend carries them. */
   gapList?: string[];
+  /** Expected one-minute frames for the window, when the backend sends it. */
+  expectedFrames?: number | null;
+  /** Recording cadence in seconds, when the backend sends it. */
+  cadenceSec?: number | null;
+  /** Distinct recording days in the window, when the backend sends it. */
+  distinctDays?: number | null;
 }
 
 export interface ReplayFrame {
@@ -175,6 +181,8 @@ export interface OptionReplayResult {
   maxProfit: number;
   maxLoss: number;
   skipped: string | null;
+  /** Machine code behind `skipped` (e.g. `no_fill_bar`), when the backend sends it. */
+  skippedCode?: string | null;
 }
 
 export interface ReplaySession {
@@ -183,6 +191,10 @@ export interface ReplaySession {
   date: string;
   source: "snapshot" | "chain10s" | "upstox";
   frames: number;
+  /** Frames usable for this expiry (backend); absent on older payloads. */
+  usableFrames?: number;
+  firstTs?: string | null;
+  lastTs?: string | null;
 }
 
 export interface ChainSnapshotLeg {

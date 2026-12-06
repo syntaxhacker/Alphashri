@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe("replayMotion presets", () => {
-  const kinds: ReplayMotionKind[] = ["playhead", "tile", "button", "state"];
+  const kinds: ReplayMotionKind[] = ["playhead", "tile", "button", "state", "flow"];
 
   test.each(kinds)("%s animates transform/opacity only and is reduced-motion safe", (kind) => {
     const cls = transitionClass(kind);
@@ -38,6 +38,14 @@ describe("replayMotion presets", () => {
     expect(cls).toMatch(/duration-\d+/);
     expect(cls).not.toMatch(/\b(w-|h-|m-|p-|top-|left-|gap-)/);
     expect(cls).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+  });
+
+  test("flow preset is a one-shot pulse, gated for reduced motion", () => {
+    const cls = transitionClass("flow");
+    expect(cls).toContain("[animation:flash-chg_600ms_ease-out]");
+    expect(cls).toContain("motion-reduce:animate-none");
+    expect(cls).not.toContain("animate-pulse");
+    expect(cls).not.toContain("infinite");
   });
 
   test("button preset adds hover/active feedback without layout shift", () => {
