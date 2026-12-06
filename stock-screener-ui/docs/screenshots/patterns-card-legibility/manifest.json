@@ -1,7 +1,7 @@
 {
   "feature": "patterns-card-legibility",
   "route": "/patterns",
-  "head": "368fa16c8ad465076c920e85a94a68c7285a67be",
+  "head": "c708b55448e23df5963b1ed9a569fa12d1e20968",
   "viewports": [
     1600,
     390
@@ -19,7 +19,9 @@
     "patterns-card-legibility-clicked-card-dark-1600.png": "c5cf4a28f9178444abc92a1bce1ae18924126e90f9cb357151e863d6bb36f4dd",
     "patterns-card-legibility-fullscreen-dark-1600.png": "1c419e28eca8d2b797f39fc58163bd823facb1726cf910bb38a18b5b9c3db82b",
     "patterns-card-legibility-fullscreen-dark-390.png": "d67f8052d9a722c16479e018c3b9d01a46ebbce6ac443d757d3a6a437cb77685",
-    "patterns-card-legibility-empty-light-1600.png": "2be4ece020d27e672e079fdef56610f0e2e045e92c0d8ab16736d8d6249c3512"
+    "patterns-card-legibility-empty-light-1600.png": "2be4ece020d27e672e079fdef56610f0e2e045e92c0d8ab16736d8d6249c3512",
+    "patterns-card-legibility-error-state-dark-1600.png": "bd84ecc6f033dc3caf3edb8884a150e7e4aa01a3dcc1c4b2ae1e8041f2868739",
+    "patterns-card-legibility-chart-error-banner-dark-1600.png": "9066690bb2896ac555ec2fac01b0a9e1be9f669c6fac2e432f41254f806ea6de"
   },
   "states": [
     {
@@ -124,6 +126,22 @@
         "1600": "patterns-card-legibility-empty-light-1600.png"
       },
       "covers": "Empty state (setup=invalid) in light theme on painted page background.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-error-state-dark",
+      "files": {
+        "1600": "patterns-card-legibility-error-state-dark-1600.png"
+      },
+      "covers": "Loop delta: failed results load renders dedicated error state with Retry, no generic empty copy.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-chart-error-banner-dark",
+      "files": {
+        "1600": "patterns-card-legibility-chart-error-banner-dark-1600.png"
+      },
+      "covers": "Loop delta: failed chart refresh keeps painted candles under a non-blocking error banner.",
       "mock": false
     }
   ],
