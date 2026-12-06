@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { OptionReplayResult } from "@/types/optionsPaper";
 import { TYPE_SCALE } from "@/ui/typography";
-import { pathChartOption, payoffChartOption, toSpotChartCandles } from "./replayCharts";
+import { pathChartOption, payoffChartOption, spotFallbackCandles, toSpotChartCandles } from "./replayCharts";
 
 const result: OptionReplayResult = {
   positionId: 1,
@@ -318,5 +318,43 @@ describe("toSpotChartCandles", () => {
       candles: [],
       date: null,
     });
+  });
+});
+
+describe("spotFallbackCandles", () => {
+  test("clips at the playhead minute and maps spots flat with zero volume", () => {
+    const frames = [
+      { t: "2026-11-17T09:15:00+05:30", spot: 82.5 },
+      { t: "2026-11-17T09:20:00+05:30", spot: 83 },
+      { t: "2026-11-17T09:25:00+05:30", spot: 83.4 },
+    ];
+    expect(spotFallbackCandles(frames, "2026-11-17T09:20:00+05:30")).toEqual([
+      { time: "2026-11-17T09:15:00+05:30", open: 82.5, high: 82.5, low: 82.5, close: 82.5, volume: 0 },
+      { time: "2026-11-17T09:20:00+05:30", open: 83, high: 83, low: 83, close: 83, volume: 0 },
+    ]);
+  });
+
+  test("drops non-finite spots, sorts ascending, and keeps identical spots", () => {
+    const frames = [
+      { t: "2026-11-17T09:20:00+05:30", spot: 83 },
+      { t: "2026-11-17T09:15:00+05:30", spot: Number.NaN },
+      { t: "2026-11-17T09:10:00+05:30", spot: 83 },
+    ];
+    expect(spotFallbackCandles(frames, null).map((row) => row.time)).toEqual([
+      "2026-11-17T09:10:00+05:30",
+      "2026-11-17T09:20:00+05:30",
+    ]);
+    expect(
+      spotFallbackCandles(
+        [
+          { t: "2026-11-17T09:15:00+05:30", spot: 82.5 },
+          { t: "2026-11-17T09:20:00+05:30", spot: 82.5 },
+        ],
+        null,
+      ),
+    ).toHaveLength(2);
+    expect(spotFallbackCandles(null, "2026-11-17T09:20:00+05:30")).toEqual([]);
+    expect(spotFallbackCandles(undefined, null)).toEqual([]);
+    expect(spotFallbackCandles(frames, "2026-11-17T09:00:00+05:30")).toEqual([]);
   });
 });

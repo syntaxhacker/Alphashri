@@ -481,6 +481,38 @@ export function payoffChartOption(
  * With no session date, every valid row is kept (datetime-clipped) and the
  * chosen date is `null`.
  */
+/**
+ * Spot fallback line from replay frames themselves (recorded underlying
+ * spots), used when chart-preview candles are unavailable. Frames are
+ * clipped at the playhead minute; non-finite spots are dropped — never
+ * fabricated. Identical spots stay (an honest flat line).
+ */
+export function spotFallbackCandles(
+  frames: readonly { t: string; spot: number }[] | null | undefined,
+  asOf: string | null | undefined,
+): ReplayCandle[] {
+  if (!frames) return [];
+  const bound = asOf ? asOf.slice(0, 16) : null;
+  return frames
+    .filter(
+      (frame) =>
+        frame &&
+        typeof frame.t === "string" &&
+        frame.t.length >= 16 &&
+        Number.isFinite(frame.spot) &&
+        (bound === null || frame.t.slice(0, 16) <= bound),
+    )
+    .map((frame) => ({
+      time: frame.t,
+      open: frame.spot,
+      high: frame.spot,
+      low: frame.spot,
+      close: frame.spot,
+      volume: 0,
+    }))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
 export function toSpotChartCandles(
   preview: ChartPreviewData | readonly PreviewCandle[] | null | undefined,
   asOf: string | null | undefined,
