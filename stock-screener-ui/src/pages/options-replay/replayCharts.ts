@@ -56,6 +56,12 @@ function inr(value: number): string {
   return `${value < 0 ? "-" : ""}₹${body}`;
 }
 
+/** Underlying points: plain en-IN numbers — never ₹, never the k abbreviation. */
+function pts(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  return value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
 interface TooltipFrame {
   t?: string;
   priced?: boolean;
@@ -67,19 +73,31 @@ interface TooltipFrame {
 /** Axis-trigger tooltip: names the figure instead of dumping a raw series key. */
 export function replayPathTooltipHtml(raw: unknown, frame?: TooltipFrame | null, fillIso?: string | null): string {
   const list = Array.isArray(raw) ? raw : [raw];
-  const point = (list.find((p) => (p as { seriesName?: string })?.seriesName === "net P&L") ?? list[0]) as
-    | { axisValue?: unknown; value?: unknown }
-    | undefined;
+  // Past/future split: at a future stamp the solid series carries null, so
+  // prefer whichever named series has a finite value at this axis position.
+  const finiteValueOf = (entry: unknown): number | null => {
+    const value = (entry as { value?: unknown } | undefined)?.value;
+    return finite(Array.isArray(value) ? value[1] : value);
+  };
+  const named = list.find((p) => (p as { seriesName?: string })?.seriesName === "net P&L");
+  const point = ((finiteValueOf(named) !== null ? named : list.find((p) => finiteValueOf(p) !== null)) ??
+    named ??
+    list[0]) as { axisValue?: unknown; value?: unknown } | undefined;
   const stamp = typeof point?.axisValue === "string" ? point.axisValue : "";
-  const when = stamp ? `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}` : "playhead";
+  const when = stamp ? `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}` : "—";
   const value = finite(Array.isArray(point?.value) ? point.value[1] : point?.value);
   const pnl = value === null ? "no frame at this time" : inr(value);
   const activeValues = frame?.active ? Object.values(frame.active) : [];
   const anyActive = activeValues.length > 0 ? activeValues.some((entry) => entry === true) : null;
-  const state = activeValues.length > 0 && !anyActive ? "pre-fill" : frame?.priced === false ? "carried" : "priced";
+  const state =
+    activeValues.length > 0 && !anyActive
+      ? "before entry"
+      : frame?.priced === false
+        ? "last price carried forward"
+        : "priced";
   const lines = [
     `<div style="font-weight:600">${escapeHtml(when)}</div>`,
-    `<div>Mark-to-market P&amp;L <b>${pnl}</b> · ${state}</div>`,
+    `<div>Profit/loss at recorded prices <b>${pnl}</b> · ${state}</div>`,
   ];
   const atOrAfterFill =
     frame != null &&
@@ -90,11 +108,11 @@ export function replayPathTooltipHtml(raw: unknown, frame?: TooltipFrame | null,
     if (gross !== null && net !== null) {
       const bookedClock = fillIso ? fillIso.slice(11, 16) : "";
       lines.push(
-        `<div> · premium move ${inr(gross)} − entry charges ${inr(gross - net)}${bookedClock ? ` (booked ${bookedClock})` : ""}</div>`,
+        `<div>Premium move ${inr(gross)} − entry charges booked at ${bookedClock} ${inr(gross - net)}</div>`,
       );
     }
   }
-  lines.push(`<div style="color:${palette.CHART_MUTED}">net of entry charges only</div>`);
+  lines.push(`<div style="color:${palette.CHART_MUTED}">After entry charges only — exit charges not included.</div>`);
   return lines.join("");
 }
 
@@ -105,7 +123,7 @@ export function replayPayoffTooltipHtml(raw: unknown): string {
   const spot = finite(row[0]);
   const pnl = finite(row[1]);
   return [
-    `<div style="font-weight:600">Spot ${spot === null ? "—" : inr(spot)}</div>`,
+    `<div style="font-weight:600">Underlying ${spot === null ? "—" : pts(spot)}</div>`,
     `<div>Expiry payoff <b>${pnl === null ? "—" : inr(pnl)}</b></div>`,
     `<div style="color:${palette.CHART_MUTED}">intrinsic value at expiry · gross of costs</div>`,
   ].join("");
@@ -125,6 +143,23 @@ export function pathChartOption(
   // playhead past the bound must never mark a frame the panel is not showing.
   const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
   const active = eligible.at(-1) ?? null;
+  // Future fade: frames after the playhead render pale (rest of the day) in
+  // separate series; the boundary point is shared so the pale line connects
+  // to the solid path. No future frames -> series unchanged.
+  const isFutureT = (t: string) => active !== null && t > active[0];
+  const hasFuture = points.some(([t]) => isFutureT(t));
+  const pastPoints = hasFuture ? points.map((point) => (isFutureT(point[0]) ? null : point)) : points;
+  const futurePoints = hasFuture
+    ? points.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const pastPositive = hasFuture ? positive.map((point) => (isFutureT(point[0]) ? null : point)) : positive;
+  const pastNegative = hasFuture ? negative.map((point) => (isFutureT(point[0]) ? null : point)) : negative;
+  const futurePositive = hasFuture
+    ? positive.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const futureNegative = hasFuture
+    ? negative.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
   const isPreFill = (frame: ReplayFrame): boolean => {
     const values = frame.active ? Object.values(frame.active) : [];
     return values.length > 0 && !values.some((entry) => entry === true);
@@ -199,7 +234,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         silent: true,
-        data: positive,
+        data: pastPositive,
         lineStyle: { opacity: 0 },
         areaStyle: { color: PROFIT_AREA_TINT },
       },
@@ -208,7 +243,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         silent: true,
-        data: negative,
+        data: pastNegative,
         lineStyle: { opacity: 0 },
         areaStyle: { color: LOSS_AREA_TINT },
       },
@@ -217,7 +252,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         z: 3,
-        data: points,
+        data: pastPoints,
         lineStyle: { color: palette.PRIMARY, width: 2 },
         ...(active
           ? {
@@ -247,7 +282,7 @@ export function pathChartOption(
                   lineStyle: { color: palette.TERM_SPOT, type: "dotted", width: 1 },
                   label: {
                     ...markLabel,
-                    formatter: "PLAYHEAD",
+                    formatter: active[0].length >= 16 ? active[0].slice(11, 16) : active[0],
                     color: palette.TERM_SPOT,
                     // At the right edge the default end caption spills past the
                     // canvas; read it leftwards from the guide instead.
@@ -260,6 +295,41 @@ export function pathChartOption(
             }
           : undefined,
       },
+      // Future segment (after the playhead): same hues at low opacity, in
+      // separate series so the solid path ends exactly at the playhead.
+      ...(hasFuture
+        ? [
+            {
+              name: "profit-future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 2,
+              data: futurePositive,
+              lineStyle: { opacity: 0 },
+              areaStyle: { color: palette.alpha(palette.POSITIVE, 0.07) },
+            },
+            {
+              name: "loss-future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 2,
+              data: futureNegative,
+              lineStyle: { opacity: 0 },
+              areaStyle: { color: palette.alpha(palette.NEGATIVE, 0.07) },
+            },
+            {
+              name: "future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 3,
+              data: futurePoints,
+              lineStyle: { color: palette.PRIMARY, width: 2, opacity: 0.35 },
+            },
+          ]
+        : []),
       // Pre-fill frames are drawn apart from the held path: dashed with hollow
       // markers, so a not-yet-filled segment never reads as a live line.
       ...(anyPreFill
@@ -307,7 +377,7 @@ export function payoffChartOption(
   const beLines = (result?.breakevens ?? []).map((value) => ({
     xAxis: value,
     lineStyle: { color: palette.CHART_AVG_ENTRY, type: "dashed", width: 1 },
-    label: { ...markLabel, formatter: inr(value), color: palette.CHART_AVG_ENTRY },
+    label: { ...markLabel, formatter: `Break-even ${pts(value)}`, color: palette.CHART_AVG_ENTRY },
   }));
 
   const spotValue = finite(spot);
@@ -336,7 +406,7 @@ export function payoffChartOption(
     xAxis: {
       type: "value",
       scale: true,
-      axisLabel: { ...axisLabel, formatter: (value: number) => inr(value) },
+      axisLabel: { ...axisLabel, formatter: (value: number) => pts(value) },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
     },
     yAxis: {
