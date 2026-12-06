@@ -94,11 +94,11 @@ export const TICK_BARS: Bar[] = Array.from({ length: 30 }, (_, i) => ({
 
 export const TICK_TRADES: TickTrade[] = [
   {
-    time: TICK_T0 + 600, exit_time: TICK_T0 + 2400, side: "LONG", kind: "vwap-orb",
+    time: TICK_T0 + 600, exit_time: TICK_T0 + 2400, side: "LONG", kind: "inv",
     entry: 2872, sl: 2844, tp: 2888, exit: 2888, result: "TP", pnl: 16, rr: 0.57,
   },
   {
-    time: TICK_T0 + 7200, exit_time: TICK_T0 + 9000, side: "SHORT", kind: "vwap-orb",
+    time: TICK_T0 + 7200, exit_time: TICK_T0 + 9000, side: "SHORT", kind: "inv",
     entry: 2892, sl: 2922, tp: 2862, exit: 0, result: "TP", pnl: 0, rr: 0,
   },
 ];
