@@ -43,6 +43,25 @@ function mockTextResponse(text: string): Response {
   } as Response;
 }
 
+/** Response double carrying an ETag header; a 304 carries the tag and an empty body. */
+function mockEtagResponse(status: number, etag: string, text = ""): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "etag" ? etag : null),
+    },
+    text: () => Promise.resolve(text),
+    json: () => Promise.resolve(text ? JSON.parse(text) : {}),
+  } as Response;
+}
+
+/** The If-None-Match the client sent on mock call `index`, regardless of header container shape. */
+function sentIfNoneMatch(index: number): string | null {
+  const init = mockFetchWithAuth.mock.calls[index][1] as RequestInit | undefined;
+  return new Headers(init?.headers).get("If-None-Match");
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
@@ -862,6 +881,117 @@ describe("fetchMarketSnapshot unchanged-payload short-circuit", () => {
 
     mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
     expect(await fetchMarketSnapshot(params)).toBe(first);
+  });
+});
+
+describe("fetchMarketSnapshot ETag / 304 revalidation", () => {
+  // Fresh limit key per test: the module-level cache is shared across this file.
+  const payload = {
+    as_of: "2026-11-06T15:30:00+05:30",
+    universe: "nifty500",
+    total: 1,
+    update_mode: "cached",
+    rows: [{ symbol: "RELIANCE", close: 2946 }],
+  };
+
+  test("200 + ETag is stored; next call sends If-None-Match and a 304 returns the same reference without parsing", async () => {
+    const text = JSON.stringify(payload);
+    const params = { universe: "nifty500" as const, limit: 9201 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(200, '"aaa"', text));
+    const parseSpy = vi.spyOn(JSON, "parse");
+    try {
+      const first = await fetchMarketSnapshot(params);
+      expect(sentIfNoneMatch(0)).toBeNull();
+      const parsesAfterFirst = parseSpy.mock.calls.length;
+
+      const controller = new AbortController();
+      mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(304, '"aaa"'));
+      const second = await fetchMarketSnapshot(params, {
+        signal: controller.signal,
+        headers: { "X-Custom": "keep-me" },
+      });
+
+      expect(sentIfNoneMatch(1)).toBe('"aaa"');
+      // Caller headers and signal ride along untouched.
+      const init = mockFetchWithAuth.mock.calls[1][1] as RequestInit;
+      expect(new Headers(init.headers).get("X-Custom")).toBe("keep-me");
+      expect(init).toMatchObject({ signal: controller.signal });
+      expect(second).toBe(first);
+      expect(parseSpy.mock.calls.length).toBe(parsesAfterFirst);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  test("force never sends If-None-Match and its 200 replaces the stored etag", async () => {
+    const text = JSON.stringify(payload);
+    const params = { universe: "nifty500" as const, limit: 9202 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(200, '"aaa"', text));
+    const first = await fetchMarketSnapshot(params);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(200, '"bbb"', text));
+    const forced = await fetchMarketSnapshot({ ...params, force: true });
+    expect(sentIfNoneMatch(1)).toBeNull();
+    expect(forced).not.toBe(first);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(304, '"bbb"'));
+    const third = await fetchMarketSnapshot(params);
+    expect(sentIfNoneMatch(2)).toBe('"bbb"');
+    expect(third).toBe(forced);
+  });
+
+  test("a changed etag on a 200 parses fresh and replaces the stored tag", async () => {
+    const params = { universe: "nifty500" as const, limit: 9203 };
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockEtagResponse(200, '"aaa"', JSON.stringify(payload)),
+    );
+    const first = await fetchMarketSnapshot(params);
+
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockEtagResponse(
+        200,
+        '"bbb"',
+        JSON.stringify({ ...payload, rows: [{ symbol: "TCS", close: 3100 }] }),
+      ),
+    );
+    const second = await fetchMarketSnapshot(params);
+    expect(sentIfNoneMatch(1)).toBe('"aaa"');
+    expect(second).not.toBe(first);
+    expect(second.rows[0].symbol).toBe("TCS");
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(304, '"bbb"'));
+    expect(await fetchMarketSnapshot(params)).toBe(second);
+    expect(sentIfNoneMatch(2)).toBe('"bbb"');
+  });
+
+  test("a 304 with no cached entry is a typed invalid-response error, not a crash", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(304, '"ghost"'));
+    const error = await fetchMarketSnapshot({ universe: "nifty500", limit: 9204 }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toMatch(/invalid response/);
+  });
+
+  test("an error response stores no etag: the next call sends no If-None-Match", async () => {
+    const params = { universe: "nifty500" as const, limit: 9205 };
+    mockFetchWithAuth.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "snapshot down" }), {
+        status: 503,
+        headers: { ETag: '"err-tag"' },
+      }),
+    );
+    await expect(fetchMarketSnapshot(params)).rejects.toThrow("snapshot down");
+
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockEtagResponse(200, '"ccc"', JSON.stringify(payload)),
+    );
+    const first = await fetchMarketSnapshot(params);
+    expect(sentIfNoneMatch(1)).toBeNull();
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockEtagResponse(304, '"ccc"'));
+    expect(await fetchMarketSnapshot(params)).toBe(first);
+    expect(sentIfNoneMatch(2)).toBe('"ccc"');
   });
 });
 
