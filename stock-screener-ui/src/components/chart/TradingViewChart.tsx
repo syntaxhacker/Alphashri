@@ -481,6 +481,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
   let rafId: number | null = null;
   /** Last container size pushed to the engine; duplicate observations are inert. */
   let lastFitSize: string | null = null;
+  // Set first in the creation cleanup (reset on recreate) so queued observer,
+  // resize/range and imperative-handle calls never reach a removed chart.
+  let disposed = false;
   let lastFitTime: string | undefined;
   const [ready, setReady] = createSignal(false);
 
@@ -523,6 +526,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
       handleScale: true,
     });
     chart = created;
+    disposed = false;
 
     const createdCandle = chartType() === "line"
       ? created.addSeries(LineSeries, {
@@ -569,7 +573,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (typeof ResizeObserver !== "undefined") {
       const applyFit = (observed: { width: number; height: number } | undefined) => {
         const currentChart = chart;
-        if (!currentChart) return;
+        if (!currentChart || disposed) return;
         const size =
           chartSizeFromRect(observed) ?? chartSizeFromRect(el.getBoundingClientRect());
         if (!size) return;
@@ -584,10 +588,16 @@ export function TradingViewChart(props: TradingViewChartProps) {
     }
 
     onCleanup(() => {
+      disposed = true;
       setReady(false);
       fitObserver?.disconnect();
       lastFitSize = null;
-      created.remove();
+      try {
+        created.remove();
+      } catch {
+        /* Chart already disposed (e.g. portal/outlet teardown ran this
+           cleanup twice); lightweight-charts remove() is not idempotent. */
+      }
       chart = null;
       candleSeries = null;
       volumeSeries = null;
@@ -611,7 +621,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
   // Height updates without recreate (fixed-height mode only)
   createEffect(() => {
     const h = props.height;
-    if (h != null) chart?.applyOptions({ height: h });
+    if (h != null && !disposed) chart?.applyOptions({ height: h });
   });
 
   // The report flips this from its matchMedia listener without recreating the
@@ -691,18 +701,20 @@ export function TradingViewChart(props: TradingViewChartProps) {
   });
 
   const handle: TradingViewChartHandle = {
-    getChart: () => chart,
-    getCandleSeries: () => candleSeries,
-    fitContent: () => chart?.timeScale().fitContent(),
+    getChart: () => (disposed ? null : chart),
+    getCandleSeries: () => (disposed ? null : candleSeries),
+    fitContent: () => {
+      if (!disposed) chart?.timeScale().fitContent();
+    },
     zoomToIndexRange: (startIdx: number, endIdx: number, total?: number) => {
-      if (!chart) return;
+      if (!chart || disposed) return;
       const lastIdx = total != null && total > 0 ? total - 1 : endIdx + 1;
       const from = Math.max(0, startIdx) - 0.5;
       const to = Math.min(lastIdx, endIdx) + 0.5;
       chart.timeScale().setVisibleLogicalRange({ from, to });
     },
     zoomToTimeRange: (fromTime: string, toTime: string) => {
-      if (!chart) return;
+      if (!chart || disposed) return;
       const from = toEpochSeconds(fromTime);
       const to = toEpochSeconds(toTime);
       if (!Number.isFinite(from) || !Number.isFinite(to)) {
@@ -1015,6 +1027,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
   });
 
   const drawEntryLabels = () => {
+    if (disposed) return;
     const canvas = overlayRef;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -1209,6 +1222,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const currentChart = chart;
     if (!currentChart) return;
     const onRedraw = () => {
+      if (disposed) return;
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         rafId = null;
@@ -1245,7 +1259,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
   createEffect(() => {
     const candles = props.candles;
     const t = candles.length ? candles[0]?.time : undefined;
-    if (t !== undefined && t !== lastFitTime) {
+    if (t !== undefined && t !== lastFitTime && !disposed) {
       lastFitTime = t;
       chart?.timeScale().fitContent();
       const leftOffset = props.leftOffsetBars ?? 0;
