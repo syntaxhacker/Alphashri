@@ -149,7 +149,8 @@ function istNowClock(date: Date = new Date()): string {
 
 /** Default replay entry: the session open, never a hardcoded past instant. */
 const REPLAY_ENTRY_CLOCK = "09:15";
-const REPLAY_EXIT_CLOCK = "15:00";
+/** Pre-result bound for a known past entry day (see defaultExitClock). */
+const REPLAY_PAST_EXIT_CLOCK = "23:59";
 
 function isoAt(day: string, clock: string): string {
   return `${day}T${clock}:00+05:30`;
@@ -648,19 +649,22 @@ export function ReplayPanel(props: ReplayPanelProps) {
       ?? heldPosition()?.entryTs
       ?? result()?.frames[0]?.t
       ?? "").slice(0, 10);
-  // Before any result exists, backdated structures close at the 15:00 mark
-  // and today's follow the clock, so a future 15:00 is never silently
-  // assumed (an unknown entry day follows today's clock too: a blind 15:00
-  // bound can end before the fill mark exists and the backend rejects it).
-  // Once a result exists, the default bound is the last recorded frame
-  // itself: reloading with that frame's own clock returns the same last
-  // frame, so the bound is a fixed point rather than a reload loop.
+  // Before any result exists there is no last-frame settle yet: today and
+  // unknown entry days follow the clock, while a known PAST entry day uses
+  // end-of-day 23:59. A 15:00 bound was unsafe pre-result: on sparse past
+  // recordings it can end at (or before) the fill frame, and gross P&L needs
+  // a frame strictly after fill — the backend rejects the whole request, so
+  // no result ever arrives to settle from. 23:59 is a superset bound: the
+  // first fetch returns the day's post-fill marks. Once a result exists, the
+  // default bound is the last recorded frame itself: reloading with that
+  // frame's own clock returns the same last frame, so the bound is a fixed
+  // point rather than a reload loop.
   const lastFrameIso = () => result()?.frames.at(-1)?.t ?? null;
   const defaultExitClock = () => {
     const lastClock = clockOf(lastFrameIso());
     if (lastClock) return lastClock;
     const day = entryDay();
-    return day === "" || day === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+    return day === "" || day === istTodayKey() ? istNowClock() : REPLAY_PAST_EXIT_CLOCK;
   };
   const exitClock = () => exitOverride() ?? clockOf(props.endTs) ?? defaultExitClock();
   const exitDay = () => {
