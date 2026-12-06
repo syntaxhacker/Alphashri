@@ -195,6 +195,12 @@ def test_live_order_writes_no_db_on_dry_run(auth_client, monkeypatch, db):
     assert first["replay"] is not None
     assert first["replay"]["frames"] == []
     assert first["replay"]["source"] == "live"
+    assert first["replay"]["coverage"]["expectedFrames"] is None
+    assert first["replay"]["coverage"]["cadenceSec"] is None
+    assert first["replay"]["coverage"]["distinctDays"] == 0
+    assert first["replay"]["coverage"]["marketState"] is None
+    assert first["replay"]["coverage"]["source"] == "live"
+    assert first["replay"]["skippedCode"] is None
     assert db.query(OptionPaperPosition).count() == 0
     assert db.query(OptionPaperLeg).count() == 0
 
@@ -440,6 +446,56 @@ def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
         summary["total"] - summary["exitCosts"], abs=0.05
     )
     assert summary["netIfClosed"] < summary["total"]
+    assert summary["markPriced"] is True
+    assert summary["markAt"] == f"{SESSION}T09:50:00+05:30"
+
+
+def test_order_request_parses_end_ts_camel_and_snake():
+    from api.options_paper.schemas import OptionPaperOrderRequest
+
+    base = _replay_order()
+    camel = OptionPaperOrderRequest(**{**base, "endTs": "2026-11-17T09:49:00+05:30"})
+    snake = OptionPaperOrderRequest(
+        **{**base, "end_ts": "2026-11-17T09:49:00+05:30"})
+    assert camel.end_ts.isoformat() == "2026-11-17T09:49:00+05:30"
+    assert snake.end_ts == camel.end_ts
+    assert OptionPaperOrderRequest(**base).end_ts is None
+
+
+def test_preview_end_ts_bounds_frames_and_carries_closed_view(auth_client, chain, db):
+    unbounded = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    assert len(unbounded["frames"]) == 4
+    assert unbounded["summary"]["markAt"] == unbounded["frames"][-1]["t"]
+    assert unbounded["summary"]["markAt"].startswith(f"{SESSION}T09:50")
+
+    end = f"{SESSION}T09:49:00+05:30"
+    result = _place(auth_client, _replay_order(dryRun=True, endTs=end))
+    replay = result["replay"]
+    assert result["dryRun"] is True
+    assert replay["endTs"] == end
+    assert len(replay["frames"]) == 3
+    assert all(frame["t"] <= end for frame in replay["frames"])
+    assert replay["frames"][-1]["t"].startswith(f"{SESSION}T09:49")
+
+    summary = replay["summary"]
+    assert summary["closedAt"] == end
+    assert summary["markAt"] == replay["frames"][-1]["t"]
+    assert summary["markPriced"] is True
+    assert summary["exitCosts"] > 0
+    assert summary["netIfClosed"] == pytest.approx(
+        summary["total"] - summary["exitCosts"], abs=0.05
+    )
+    assert summary["netIfClosed"] < summary["total"]
+
+    coverage = replay["coverage"]
+    assert coverage["frames"] == 3
+    assert coverage["expectedFrames"] == 3
+    assert coverage["cadenceSec"] == 60
+    assert coverage["distinctDays"] == 1
+    assert coverage["marketState"] == "open"
+    assert "snapshot" in coverage["source"]
+    assert replay["skippedCode"] is None
+    assert db.query(OptionPaperPosition).count() == 0
 
 
 def test_marks_never_use_a_print_after_as_of(auth_client, chain, db):
