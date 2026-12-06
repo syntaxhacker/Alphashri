@@ -965,3 +965,80 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     expect(api.fullscreen()?.candles).toEqual([]);
   });
 });
+
+describe("usePatternFullscreen (page) failure surfacing", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("a failed as-of fetch restores the previous live frame and surfaces the error", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      const options = opts as { asOf?: string } | undefined;
+      if (options?.asOf) throw new Error("replay down");
+      return chartPayload([makeHit(1, "2026-11-13")]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    const previousFrame = api.fullscreen();
+    expect(previousFrame?.asOf).toBeNull();
+    expect(previousFrame?.candles).toHaveLength(1);
+
+    api.changeFullscreenAsOf("2026-11-10", null);
+    expect(api.fullscreen()?.asOf).toBe("2026-11-10");
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+
+    // The failed replay must not claim the historical frame or drop the live
+    // chart that is still on screen.
+    expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.fromDate).toBeNull();
+    expect(api.fullscreen()?.candles).toEqual(previousFrame?.candles);
+    expect(api.fullscreen()?.hit?.id).toBe(previousFrame?.hit?.id);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a failed refresh with painted candles surfaces chartError and keeps the frame", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      const options = opts as { refresh?: boolean } | undefined;
+      if (options?.refresh) throw new Error("refresh down");
+      return chartPayload([makeHit(1, "2026-11-13")]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+
+    api.refreshSymbolChart();
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+    expect(api.fullscreen()?.chartNote).toContain("Could not load candles");
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a failed card open surfaces chartError instead of silently stopping", async () => {
+    vi.mocked(fetchSymbolChart).mockRejectedValue(new Error("chart down"));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(makeHit(1, "2026-11-13"));
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+    expect(api.fullscreen()?.chartNote).toContain("Could not load chart");
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+});

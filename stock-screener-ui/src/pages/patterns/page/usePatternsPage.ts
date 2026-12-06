@@ -6,6 +6,7 @@ import { lastNHitsPerTimeframe, type PatternMatrixRow } from "@/components/patte
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
 import { usePatternMatrix } from "../patternMatrix";
 import {
@@ -76,8 +77,10 @@ export function usePatternsPage(props: PatternsPageProps) {
     selectFullscreenHit,
     closeFullscreen,
   } = usePatternFullscreen({
-    timeframe: timeframe(),
-    lookbackBars: lookbackBars(),
+    // Accessors, not snapshots: Bars/TF changes after mount must reach the
+    // next card open, hover preview and as-of fetch.
+    timeframe: () => timeframe(),
+    lookbackBars: () => lookbackBars(),
     // Universe/timeframe/chart-option identity only — filter edits (search,
     // direction…) must not close the open chart. Changing the lookback produces
     // a different payload, so it is a scope change.
@@ -96,6 +99,11 @@ export function usePatternsPage(props: PatternsPageProps) {
   const fullscreenRef = { current: (fullscreen()) };
   createEffect(() => {
     fullscreenRef.current = fullscreen();
+  });
+  // A chart closed by something other than the maximize toggle (resolution
+  // change, 404, scope change) must not leave the next open stuck in modal.
+  createEffect(() => {
+    if (!fullscreen()) setChartMaximized(false);
   });
   const clearPreviewTimers = () => {
     if (previewTimerRef.current) {
@@ -120,7 +128,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       // click on the hover preview pins it rather than being a no-op.
       openFromCard(hit);
     };
-  const chartViewProps = mergeProps(() => ({
+  const chartViewProps: Omit<PatternFullscreenViewProps, "opened" | "onClose"> = mergeProps(() => ({
     symbol: fullscreen()?.symbol ?? null,
     hit: fullscreen()?.hit ?? null,
     hits: fullscreen()?.hits ?? [],
@@ -133,6 +141,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     timeframes: timeframes(),
     onTimeframeChange: changeFullscreenTimeframe,
     loading: fullscreen()?.loading ?? false,
+    patternsLoading: fullscreen()?.patternsLoading ?? false,
     asOf: fullscreen()?.asOf ?? null,
     fromDate: fullscreen()?.fromDate ?? null,
     onAsOfChange: changeFullscreenAsOf,
@@ -349,6 +358,9 @@ export function usePatternsPage(props: PatternsPageProps) {
         ? dockSequence().findIndex((hit) => fullscreenDedupeKey(hit) === activeHitKey())
         : -1);
   const stepChart = (delta: number) => {
+      // Stepping pins a chart: any hover preview still queued for the previous
+      // symbol must not replace it when its debounce fires.
+      clearPreviewTimers();
       const sequence = dockSequence();
       const next = stepIndex(sequence.length, activeIndex(), delta);
       const hit = sequence[next];
@@ -363,6 +375,9 @@ export function usePatternsPage(props: PatternsPageProps) {
       if (!canPreview() || fullscreen()?.pinned) return;
       if (previewTimerRef.current) window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = window.setTimeout(() => {
+        // The chart may have been pinned by a click/step while this preview
+        // was waiting out its debounce.
+        if (!canPreview() || fullscreen()?.pinned) return;
         previewFromSymbol(symbol);
       }, 300);
     };
@@ -421,13 +436,17 @@ export function usePatternsPage(props: PatternsPageProps) {
         event.preventDefault();
         stepChart(-1);
       } else if (event.key === "Escape") {
+        // The maximized chart renders the Modal, which owns Escape in its own
+        // capture handler (and only un-maximizes). Let it finish; closing here
+        // as well would take the dock down with the modal.
+        if (document.querySelector('[data-testid="patterns-fullscreen-modal"]')) return;
         event.preventDefault();
         if (chartMaximized()) setChartMaximized(false);
         else closeChart();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   });
 
   createEffect(() => {
@@ -438,13 +457,17 @@ export function usePatternsPage(props: PatternsPageProps) {
 
   const prevTabRef = { current: (activeTab()) };
   createEffect(() => {
-    if (prevTabRef.current === "scan" && activeTab() !== "scan" && fullscreen()) {
-      batch(() => {
-        setChartMaximized(false);
-        closeFullscreen();
-      });
-    }
-    prevTabRef.current = activeTab();
+    const tab = activeTab();
+    if (prevTabRef.current === tab) return;
+    prevTabRef.current = tab;
+    // A chart belongs to the tab that opened it: any tab change closes it,
+    // including Scan → Watch and Watch → Scan, so a watch chart cannot survive
+    // into the Scan dock.
+    if (!fullscreen()) return;
+    batch(() => {
+      setChartMaximized(false);
+      closeFullscreen();
+    });
   });
 
   return {
