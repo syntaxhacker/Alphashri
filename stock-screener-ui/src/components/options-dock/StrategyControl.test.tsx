@@ -168,7 +168,7 @@ describe("StrategyControl", () => {
     expect(trigger).toHaveAttribute("aria-label", "Option strategy");
   });
 
-  test("the description carries its full text as a title when truncated to one line", async () => {
+  test("the description and preset name carry their full text as a title when truncated to one line", async () => {
     open("NIFTY");
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
@@ -178,6 +178,11 @@ describe("StrategyControl", () => {
     expect(description.className).toContain("truncate");
     expect(description.getAttribute("title")).toBe(description.textContent);
     expect(description.getAttribute("title")!.length).toBeGreaterThan(10);
+
+    const nameSpan = screen.getByTestId("options-strategy").querySelector("span");
+    expect(nameSpan?.className).toContain("truncate");
+    expect(nameSpan?.textContent).toBe("Bull call spread");
+    expect(nameSpan?.getAttribute("title")).toBe(nameSpan?.textContent);
   });
 
   test("selecting a bullish preset builds one or two legs and shows the risk badge", async () => {

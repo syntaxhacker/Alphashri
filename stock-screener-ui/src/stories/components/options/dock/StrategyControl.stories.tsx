@@ -62,6 +62,49 @@ export const SelectedPreset: Story = {
   },
 };
 
+export const SelectedSyntheticFuture: Story = {
+  name: "Strategy · long synthetic future selected",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The long synthetic future applied through setStrategy: buy the ATM call and sell the ATM put at " +
+          "24,150. The undefined-risk badge and its stop-loss description show — the payoff is a future's, " +
+          "with no cap on either side.",
+      },
+    },
+  },
+  render: () => {
+    seedDockWithPreset("long_synthetic_future");
+    return solidStory(() => (
+      <Specimen width={480} height={160}>
+        <StrategyControl />
+      </Specimen>
+    ));
+  },
+};
+
+export const SelectedBullPutCreditSpread: Story = {
+  name: "Strategy · bull put credit spread selected",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The bull put credit spread applied through setStrategy: sell the ATM put at 24,150 and buy the put " +
+          "two strikes lower at 24,050. The defined-risk badge and its capped-profit/capped-loss description show.",
+      },
+    },
+  },
+  render: () => {
+    seedDockWithPreset("bull_put_credit_spread");
+    return solidStory(() => (
+      <Specimen width={480} height={160}>
+        <StrategyControl />
+      </Specimen>
+    ));
+  },
+};
+
 export const UnavailableNarrowChain: Story = {
   name: "Strategy · unavailable on a narrow chain",
   parameters: {

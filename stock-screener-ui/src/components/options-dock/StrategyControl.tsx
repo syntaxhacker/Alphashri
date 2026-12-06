@@ -173,7 +173,9 @@ export function StrategyControl() {
           className="inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1 border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
           style={{ "border-radius": "4px" }}
         >
-          <span className="min-w-0 truncate">{active()?.name ?? "No strategy"}</span>
+          <span className="min-w-0 truncate" title={active()?.name ?? undefined}>
+            {active()?.name ?? "No strategy"}
+          </span>
           <span aria-hidden="true" className="shrink-0 text-fin-text-muted">
             {open() ? "▴" : "▾"}
           </span>
