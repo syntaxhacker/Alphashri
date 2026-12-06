@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 
 import {
+  fetchChainAt,
   fetchReplayFrames,
   fetchReplaySessions,
   placeOptionPaperOrder,
@@ -84,6 +85,7 @@ vi.mock("@/api/optionsPaper", () => ({
   fetchReplayFrames: vi.fn(),
   placeOptionPaperOrder: vi.fn(),
   fetchReplaySessions: vi.fn().mockResolvedValue([]),
+  fetchChainAt: vi.fn(),
 }));
 // The leg panels use the one real chart engine; stub it so happy-dom never
 // tries to paint a canvas, and expose what it received for assertions.
@@ -238,6 +240,7 @@ const preview = vi.mocked(previewOptionPaperOrder);
 const frames = vi.mocked(fetchReplayFrames);
 const place = vi.mocked(placeOptionPaperOrder);
 const replaySessions = vi.mocked(fetchReplaySessions);
+const chainAt = vi.mocked(fetchChainAt);
 
 const request: OptionPaperOrderRequest = {
   underlying: "IRFC",
@@ -289,6 +292,21 @@ const replay: OptionReplayResult = {
   maxProfit: 2600,
   maxLoss: 2400,
   skipped: null,
+};
+
+// Normalized chain-at snapshot (wire rows already mapped by the API layer):
+// spot 25744 makes 25700 the ATM strike for the default buy call.
+const chainSnapshot = {
+  t: "2026-12-08T09:15:00+05:30",
+  spot: 25744,
+  expiry: "2026-12-08",
+  source: "snapshot",
+  gaps: 0,
+  legs: [
+    { strike: 25600, ceLtp: 182.5, peLtp: 11.2, ceOi: 1200, peOi: 9800 },
+    { strike: 25700, ceLtp: 121.4, peLtp: 58.9, ceOi: 2400, peOi: 8600 },
+    { strike: 25800, ceLtp: 68.3, peLtp: 139.6, ceOi: 3100, peOi: 7200 },
+  ],
 };
 
 const position: OptionPaperPosition = {
@@ -366,6 +384,7 @@ describe("ReplayPanel", () => {
     routerMocks.searchParams = {};
     routerMocks.params = {};
     preview.mockResolvedValue(replay);
+    chainAt.mockResolvedValue(chainSnapshot);
     frames.mockResolvedValue(replay);
     place.mockResolvedValue({ dryRun: false, position, replay: null });
   });
@@ -450,16 +469,103 @@ describe("ReplayPanel", () => {
     routerMocks.searchParams = { underlying: "AXISBANK" };
     render(() => <OptionsReplayPage />);
 
-    const session = await screen.findByTestId("replay-launcher-session");
-    await waitFor(() => expect(session).toHaveTextContent("Last recorded session: 2026-12-04"));
-    expect(session).toHaveTextContent("expiry 2026-12-11");
+    // Sessions render as clickable rows (date desc); the dead-text line is gone.
+    const session = await screen.findByTestId("replay-launcher-session-AXISBANK-2026-12-11");
+    expect(session.tagName).toBe("BUTTON");
+    expect(session).toHaveTextContent("AXISBANK · expiry 2026-12-11 · 2026-12-04 · 42 frames");
+    expect(screen.getByTestId("replay-launcher-session-AXISBANK-2026-11-27")).toHaveTextContent(
+      "2026-11-20 · 30 frames",
+    );
+    expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
+    expect(screen.queryByTestId("replay-launcher-session-NIFTY-2026-12-11")).toBeNull();
+    const list = screen.getByTestId("replay-launcher-list");
+    expect(list.className).toContain("max-h-56");
+    expect(list.className).toContain("overflow-y-auto");
     const empty = screen.getByTestId("replay-empty");
     expect(empty).toHaveTextContent("Replay AXISBANK");
-    expect(empty).toHaveTextContent("Buy call");
+    expect(empty).toHaveTextContent("default buy call");
     expect(empty).toHaveTextContent("Options Dock");
 
     fireEvent.click(screen.getByTestId("replay-open-dock"));
     expect(routerMocks.navigate).toHaveBeenCalledWith("/options?underlying=AXISBANK");
+  });
+
+  test("clicking a session row opens a default ATM buy call replay for that date", async () => {
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "NIFTY", expiry: "2026-12-08", date: "2026-12-08", source: "snapshot", frames: 6 },
+    ]);
+    routerMocks.searchParams = { underlying: "NIFTY", expiry: "2026-12-08" };
+    render(() => <OptionsReplayPage />);
+
+    const row = await screen.findByTestId("replay-launcher-session-NIFTY-2026-12-08");
+    expect(row).toHaveTextContent("NIFTY · expiry 2026-12-08 · 2026-12-08 · 6 frames");
+    fireEvent.click(row);
+
+    // The panel leaves the empty state on the existing preview path.
+    await screen.findByTestId("replay-playback");
+    expect(chainAt).toHaveBeenCalledTimes(1);
+    expect(chainAt).toHaveBeenCalledWith("NIFTY", "2026-12-08", "09:15");
+    const previewArg = preview.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(previewArg).toMatchObject({
+      underlying: "NIFTY",
+      expiry: "2026-12-08",
+      source: "replay",
+      entryTs: "2026-12-08T09:15:00+05:30",
+      legs: [{ action: "BUY", opt: "CE", strike: 25700, lots: 1 }],
+    });
+    expect(screen.queryByTestId("replay-empty")).toBeNull();
+  });
+
+  test("without a hint the launcher lists every recorded session, newest first", async () => {
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "IRFC", expiry: "2026-11-23", date: "2026-11-17", source: "snapshot", frames: 20 },
+      { underlying: "NIFTY", expiry: "2026-12-08", date: "2026-12-08", source: "snapshot", frames: 6 },
+      { underlying: "RELIANCE", expiry: "2026-12-11", date: "2026-12-01", source: "chain10s", frames: 9 },
+    ]);
+    render(() => <ReplayPanel enableLauncher />);
+
+    const list = await screen.findByTestId("replay-launcher-list");
+    const rows = Array.from(list.querySelectorAll("button"));
+    expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([
+      "replay-launcher-session-NIFTY-2026-12-08",
+      "replay-launcher-session-RELIANCE-2026-12-11",
+      "replay-launcher-session-IRFC-2026-11-23",
+    ]);
+    expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+  });
+
+  test("a failed chain lookup shows the inline launcher error and keeps the dock CTA", async () => {
+    chainAt.mockRejectedValueOnce(new Error("no chain snapshot"));
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "NIFTY", expiry: "2026-12-08", date: "2026-12-08", source: "snapshot", frames: 6 },
+    ]);
+    routerMocks.searchParams = { underlying: "NIFTY", expiry: "2026-12-08" };
+    render(() => <OptionsReplayPage />);
+
+    fireEvent.click(await screen.findByTestId("replay-launcher-session-NIFTY-2026-12-08"));
+
+    expect(await screen.findByTestId("replay-launcher-error")).toHaveTextContent(
+      "Couldn't open this recorded session with a default buy call — open the Options Dock to build a structure instead.",
+    );
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+    expect(screen.getByTestId("replay-launcher-session-NIFTY-2026-12-08")).not.toBeDisabled();
+    expect(preview).not.toHaveBeenCalled();
+  });
+
+  test("an unbuildable default structure shows the same inline launcher error", async () => {
+    chainAt.mockResolvedValueOnce({ ...chainSnapshot, legs: [] });
+    replaySessions.mockResolvedValueOnce([
+      { underlying: "NIFTY", expiry: "2026-12-08", date: "2026-12-08", source: "snapshot", frames: 6 },
+    ]);
+    routerMocks.searchParams = { underlying: "NIFTY", expiry: "2026-12-08" };
+    render(() => <OptionsReplayPage />);
+
+    fireEvent.click(await screen.findByTestId("replay-launcher-session-NIFTY-2026-12-08"));
+
+    expect(await screen.findByTestId("replay-launcher-error")).toBeInTheDocument();
+    expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
+    expect(preview).not.toHaveBeenCalled();
   });
 
   test("the launcher says honestly when the symbol has no recorded session", async () => {
