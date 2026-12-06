@@ -79,6 +79,10 @@ export function FilterModal(props: { model: FilterModalModel }) {
   });
 
   const onScrollKeyDown = (event: KeyboardEvent) => {
+    // A focused control (Select, input, combobox) owns its arrow keys: those
+    // events bubble out of the rail but must not also scroll the dialog. Only
+    // the region itself scrolls when it is the event target.
+    if (event.defaultPrevented || event.target !== event.currentTarget) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const region = event.currentTarget as HTMLElement;
     region.scrollTop += event.key === "ArrowDown" ? SCROLL_STEP_PX : -SCROLL_STEP_PX;

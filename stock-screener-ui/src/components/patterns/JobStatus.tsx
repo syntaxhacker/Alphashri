@@ -58,7 +58,14 @@ export function JobStatus(props: JobStatusProps) {
 
   return (
     <Box data-testid="patterns-job-status" className="flex min-w-[200px] max-w-[320px] flex-col gap-1">
-      <Text size="xs" c="dimmed" truncate>
+      <Text
+        size="xs"
+        c="dimmed"
+        truncate
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {view().message}
       </Text>
       {view().showBar ? (
