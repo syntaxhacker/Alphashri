@@ -31,7 +31,7 @@ type Story = StoryObj;
 
 function makeModel(opts: {
   open: () => boolean;
-  setOpen: (value: boolean) => void;
+  setOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   dirty: boolean;
   draftFilters: PatternFilters;
   onEvent: (message: string) => void;
