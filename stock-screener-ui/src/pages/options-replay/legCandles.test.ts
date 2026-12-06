@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  clipLegCandlesAtPlayhead,
+  isFlatLegSeries,
   legCandleKey,
   legCandleLabel,
   legCandleMarkLines,
@@ -43,6 +45,62 @@ describe("leg candles", () => {
     expect(legExitCandle(candles, "14:59")?.t).toBe("2026-12-04T14:55:00+05:30");
     expect(legExitCandle([], "15:00")).toBeNull();
     expect(legExitCandle(undefined)).toBeNull();
+  });
+
+  test("no candle at or before the exit clock means no exit candle", () => {
+    expect(legExitCandle(candles, "09:14")).toBeNull();
+    expect(legMark(candles, "09:14")).toBeNull();
+    const markers = legCandleMarkers({ action: "SELL", entryPremium: 10 }, candles, "09:14");
+    expect(markers).toHaveLength(1);
+    expect(markers[0].text).toBe("SELL");
+  });
+});
+
+describe("isFlatLegSeries", () => {
+  const flat = (t: string, price: number): ReplayLegCandle => ({ t, o: price, h: price, l: price, c: price });
+
+  test("a multi-candle zero-range series is flat", () => {
+    expect(
+      isFlatLegSeries([
+        flat("2026-12-08T13:15:00+05:30", 113.75),
+        flat("2026-12-08T17:20:00+05:30", 113.75),
+      ]),
+    ).toBe(true);
+  });
+
+  test("a single zero-range candle is flat", () => {
+    expect(isFlatLegSeries([flat("2026-12-08T13:15:00+05:30", 113.75)])).toBe(true);
+  });
+
+  test("a moving series is not flat, even when only the wick moves", () => {
+    expect(isFlatLegSeries(candles)).toBe(false);
+    expect(
+      isFlatLegSeries([
+        flat("2026-12-08T13:15:00+05:30", 113.75),
+        { t: "2026-12-08T17:20:00+05:30", o: 113.75, h: 114, l: 113.75, c: 113.75 },
+      ]),
+    ).toBe(false);
+    expect(
+      isFlatLegSeries([
+        flat("2026-12-08T13:15:00+05:30", 113.75),
+        flat("2026-12-08T17:20:00+05:30", 114),
+      ]),
+    ).toBe(false);
+  });
+
+  test("empty and missing series are not flat", () => {
+    expect(isFlatLegSeries([])).toBe(false);
+    expect(isFlatLegSeries(undefined)).toBe(false);
+  });
+
+  test("a non-finite price is not flat", () => {
+    expect(isFlatLegSeries([flat("2026-12-08T13:15:00+05:30", Number.NaN)])).toBe(false);
+    expect(
+      isFlatLegSeries([
+        flat("2026-12-08T13:15:00+05:30", 113.75),
+        { t: "2026-12-08T17:20:00+05:30", o: 113.75, h: Number.POSITIVE_INFINITY, l: 113.75, c: 113.75 },
+      ]),
+    ).toBe(false);
   });
 });
 
@@ -89,6 +147,65 @@ describe("leg candle markers", () => {
   test("the exit marker follows the exit clock and the candle's actual close", () => {
     const markers = legCandleMarkers({ action: "SELL", entryPremium: 10 }, candles, "14:59");
     expect(markers[1]).toMatchObject({ time: candles[1].t, value: 128, text: "EXIT" });
+  });
+
+  test("clipping keeps only candles at or before the playhead", () => {
+    expect(clipLegCandlesAtPlayhead(candles, "2026-12-04T14:55:00+05:30")).toEqual(candles.slice(0, 2));
+    expect(clipLegCandlesAtPlayhead(candles, "2026-12-04T09:14:00+05:30")).toEqual([]);
+    expect(clipLegCandlesAtPlayhead(candles, null)).toEqual(candles);
+    expect(clipLegCandlesAtPlayhead(undefined, "2026-12-04T14:55:00+05:30")).toEqual([]);
+  });
+
+  test("before the exit candle the EXIT marker is suppressed and a textless playhead dot rides the last clipped close", () => {
+    const markers = legCandleMarkers(
+      { action: "BUY", entryPremium: 120 },
+      candles,
+      "15:00",
+      "2026-12-04T14:55:00+05:30",
+    );
+    expect(markers).toHaveLength(2);
+    expect(markers[0]).toMatchObject({ text: "BUY", time: candles[0].t });
+    expect(markers[1]).toMatchObject({
+      time: candles[1].t,
+      value: 128,
+      shape: "circle",
+      color: palette.PRIMARY,
+      text: "",
+    });
+    expect(markers.some((marker) => marker.text === "EXIT")).toBe(false);
+  });
+
+  test("at or after the exit candle the EXIT marker returns", () => {
+    const markers = legCandleMarkers(
+      { action: "BUY", entryPremium: 120 },
+      candles,
+      "15:00",
+      "2026-12-04T15:00:00+05:30",
+    );
+    expect(markers).toHaveLength(2);
+    expect(markers[1]).toMatchObject({ text: "EXIT", time: candles[2].t, value: 129.5 });
+  });
+
+  test("a playhead before the first candle produces no markers", () => {
+    expect(
+      legCandleMarkers({ action: "BUY", entryPremium: 120 }, candles, "15:00", "2026-12-04T09:14:00+05:30"),
+    ).toEqual([]);
+  });
+
+  test("entry and exit coalesce when the exit close matches the entry premium", () => {
+    const buy = legCandleMarkers({ action: "BUY", entryPremium: 129.504 }, candles, "15:00");
+    expect(buy).toHaveLength(1);
+    expect(buy[0]).toMatchObject({ text: "BUY → EXIT ₹129.50 Δ0", time: candles[2].t, value: 129.5 });
+    const sell = legCandleMarkers({ action: "SELL", entryPremium: 129.496 }, candles, "15:00");
+    expect(sell).toHaveLength(1);
+    expect(sell[0].text).toBe("SELL → EXIT ₹129.50 Δ0");
+  });
+
+  test("entry and exit coalesce on a shared candle even when prices differ", () => {
+    const single = [candles[0]];
+    const markers = legCandleMarkers({ action: "SELL", entryPremium: 999 }, single, "15:00");
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({ text: "SELL → EXIT ₹124.00 Δ0", time: candles[0].t, value: 124 });
   });
 
   test("an empty leg produces no markers and no lines", () => {

@@ -29,9 +29,39 @@ export function toChartCandles(candles: readonly ReplayLegCandle[] | undefined):
 }
 
 /**
+ * Candles at or before the playhead. Frame times and candle times share the
+ * ISO `+05:30` wire format, so string comparison is chronological here —
+ * future candles are absent, never dimmed.
+ */
+export function clipLegCandlesAtPlayhead(
+  candles: readonly ReplayLegCandle[] | undefined,
+  asOf: string | null | undefined,
+): ReplayLegCandle[] {
+  const rows = candles ?? [];
+  if (!asOf) return [...rows];
+  return rows.filter((candle) => candle.t <= asOf);
+}
+
+/**
+ * A series the engine cannot honestly draw as candles: at least one row, and
+ * every o/h/l/c finite and equal to a single price (zero range throughout).
+ */
+export function isFlatLegSeries(candles: readonly ReplayLegCandle[] | undefined): boolean {
+  const rows = candles ?? [];
+  if (rows.length === 0) return false;
+  const price = rows[0].o;
+  if (!Number.isFinite(price)) return false;
+  return rows.every((candle) =>
+    [candle.o, candle.h, candle.l, candle.c].every((value) => Number.isFinite(value) && value === price),
+  );
+}
+
+/**
  * The candle the exit is priced at: the last one at or before the exit clock.
  * Its real timestamp stays attached, so a series that stops early never
- * claims a 15:00 print it does not have.
+ * claims a 15:00 print it does not have. When no candle sits at or before the
+ * exit clock there is no exit candle — the first candle is never relabelled
+ * as one.
  */
 export function legExitCandle(
   candles: readonly ReplayLegCandle[] | undefined,
@@ -39,7 +69,7 @@ export function legExitCandle(
 ): ReplayLegCandle | null {
   const rows = candles ?? [];
   if (rows.length === 0) return null;
-  return [...rows].reverse().find((candle) => candle.t.slice(11, 16) <= exitClock) ?? rows[0];
+  return [...rows].reverse().find((candle) => candle.t.slice(11, 16) <= exitClock) ?? null;
 }
 
 /** `{clock, value}` of {@link legExitCandle} — the header's candle readout. */
@@ -83,29 +113,68 @@ function inr(value: number): string {
  * label clips at both canvas edges. The exact prices live in the panel
  * header legend instead. A leg with no candles produces no markers — the
  * panel shows its honest empty state.
+ *
+ * `asOf` is optional for backward compatibility with three-argument callers.
+ * When supplied, the exit marker is suppressed until the playhead reaches the
+ * exit candle and a textless playhead dot marks the last clipped candle's
+ * close instead. Entry and exit coalesce into one marker when they print the
+ * same price (within half a paise) or share a candle, so the two labels never
+ * collide on one bar.
  */
 export function legCandleMarkers(
   leg: LegMarkerLeg,
   candles: readonly ReplayLegCandle[] | undefined,
   exitClock = "15:00",
+  asOf?: string | null,
 ): LegCandleMarker[] {
   const rows = candles ?? [];
   if (rows.length === 0) return [];
+  const clipped = clipLegCandlesAtPlayhead(rows, asOf);
+  if (clipped.length === 0) return [];
   const isBuy = leg.action.toUpperCase() !== "SELL";
-  const markers: LegCandleMarker[] = [
-    {
-      time: rows[0].t,
-      value: leg.entryPremium,
-      shape: isBuy ? "arrowUp" : "arrowDown",
-      color: isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL,
-      position: isBuy ? "belowBar" : "aboveBar",
-      text: leg.action.toUpperCase() === "SELL" ? "SELL" : "BUY",
-      size: 1,
-    },
-  ];
+  const side = isBuy ? "BUY" : "SELL";
+  const entry: LegCandleMarker = {
+    time: rows[0].t,
+    value: leg.entryPremium,
+    shape: isBuy ? "arrowUp" : "arrowDown",
+    color: isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL,
+    position: isBuy ? "belowBar" : "aboveBar",
+    text: side,
+    size: 1,
+  };
   const exit = legExitCandle(rows, exitClock);
-  if (exit) {
-    markers.push({
+  if (!exit) return [entry];
+  if (asOf && asOf < exit.t) {
+    const last = clipped[clipped.length - 1];
+    return [
+      entry,
+      {
+        time: last.t,
+        value: last.c,
+        shape: "circle",
+        color: palette.PRIMARY,
+        position: isBuy ? "aboveBar" : "belowBar",
+        text: "",
+        size: 1,
+      },
+    ];
+  }
+  if (Math.abs(leg.entryPremium - exit.c) < 0.005 || exit.t === rows[0].t) {
+    return [
+      {
+        time: exit.t,
+        value: exit.c,
+        shape: entry.shape,
+        color: entry.color,
+        position: entry.position,
+        text: `${side} → EXIT ₹${exit.c.toFixed(2)} Δ0`,
+        size: 1,
+      },
+    ];
+  }
+  return [
+    entry,
+    {
       time: exit.t,
       value: exit.c,
       shape: "circle",
@@ -113,9 +182,8 @@ export function legCandleMarkers(
       position: isBuy ? "aboveBar" : "belowBar",
       text: "EXIT",
       size: 1,
-    });
-  }
-  return markers;
+    },
+  ];
 }
 
 /**
