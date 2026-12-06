@@ -23,6 +23,7 @@ import {
   type ViewMode,
 } from "./SectorHeatmapView";
 import { VIZ_TEXT } from "@/ui/palette";
+import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import type { HeatmapStock } from "../../api/heatmap";
 import type { SectorItem } from "../../types/sector";
@@ -572,7 +573,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     expect(data[0].label?.position).toBe("insideTop");
     expect(data[0].label?.formatter).toBe("{logo|}");
     expect(data[0].label?.rich?.logo).toEqual({
-      backgroundColor: { image: "/api/logos/big-co.svg" },
+      backgroundColor: { image: logoUrl("big-co") },
       width: 36,
       height: 36,
     });
@@ -661,7 +662,7 @@ describe("SectorHeatmapView stock logo badges", () => {
     );
     const data = series.data as unknown as LogoDatum[];
     expect(data[0].label?.formatter).toBe("{logo|}");
-    expect(data[0].label?.rich?.logo?.backgroundColor?.image).toBe("/api/logos/has-id-co.svg");
+    expect(data[0].label?.rich?.logo?.backgroundColor?.image).toBe(logoUrl("has-id-co"));
     expect(data[0].label?.rich?.badge).toBeUndefined();
     expect(data[1].label?.rich?.logo?.backgroundColor?.image).toBe("/api/logos/stored-co.svg");
     expect(data[1].label?.rich?.badge).toBeUndefined();
@@ -842,7 +843,7 @@ describe("SectorHeatmapView stock logo badges", () => {
 
     const ready = chartOptions().find((opt) => opt.series.length === 2)!;
     const html = ready.tooltip?.formatter?.({ data: ready.series[0].data?.[0] });
-    expect(html).toContain('<img src="/api/logos/symbol/TCS.svg"');
+    expect(html).toContain(`<img src="${symbolLogoUrl("TCS")}"`);
   });
 
   test("sector mode is unchanged: a single series and no logo overlay", async () => {
