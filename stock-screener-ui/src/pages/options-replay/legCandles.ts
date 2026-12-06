@@ -8,9 +8,10 @@ export function legCandleKey(strike: number, opt: string): string {
   return `${strike}-${opt}`;
 }
 
-/** `25700 CE · SELL` — the panel header names both the contract and the side. */
-export function legCandleLabel(strike: number, opt: string, action: string): string {
-  return `${strike.toLocaleString("en-IN")} ${opt} · ${action.toUpperCase()}`;
+/** `25,700 CE · SELL · 1 lot` — the panel header names contract, side and size. */
+export function legCandleLabel(strike: number, opt: string, action: string, lots = 1): string {
+  const count = Number.isFinite(lots) && lots > 0 ? lots : 1;
+  return `${strike.toLocaleString("en-IN")} ${opt} · ${action.toUpperCase()} · ${count} lot${count === 1 ? "" : "s"}`;
 }
 
 /**
@@ -109,9 +110,9 @@ function inr(value: number): string {
  * Entry + exit markers pinned to real candles: the entry rides the first
  * recorded candle (no fill time exists in the payload, so none is invented);
  * the exit rides the exit-clock candle. Marker text stays short (`BUY` /
- * `SELL` / `EXIT`) because the engine centers it on the bar — a long price
- * label clips at both canvas edges. The exact prices live in the panel
- * header legend instead. A leg with no candles produces no markers — the
+ * `SELL`, `₹{price} at {clock}`) because the engine centers it on the bar —
+ * a long price label clips at both canvas edges. The exact prints live in
+ * the panel header legend instead. A leg with no candles produces no markers — the
  * panel shows its honest empty state.
  *
  * `asOf` is optional for backward compatibility with three-argument callers.
@@ -167,7 +168,7 @@ export function legCandleMarkers(
         shape: entry.shape,
         color: entry.color,
         position: entry.position,
-        text: `${side} → EXIT ₹${exit.c.toFixed(2)} Δ0`,
+        text: `${side} → close ₹${exit.c.toFixed(2)} (no change)`,
         size: 1,
       },
     ];
@@ -180,7 +181,7 @@ export function legCandleMarkers(
       shape: "circle",
       color: palette.TV_EXIT_OTHER,
       position: isBuy ? "aboveBar" : "belowBar",
-      text: "EXIT",
+      text: `₹${exit.c.toFixed(2)} at ${exitClock}`,
       size: 1,
     },
   ];

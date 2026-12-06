@@ -532,8 +532,14 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-launcher-session")).toBeNull();
     expect(screen.queryByTestId("replay-launcher-session-NIFTY-2026-12-11")).toBeNull();
     const list = screen.getByTestId("replay-launcher-list");
+    // Clipping is effective: capped height + scroll + shrinkable flex item,
+    // so rows can never spill over the divider heading below the list.
     expect(list.className).toContain("max-h-56");
     expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("min-h-0");
+    expect(list.className).toContain("shrink-0");
+    expect(session.className).toContain("shrink-0");
+    expect(screen.getByTestId("replay-launcher-divider").className).toContain("mt-1");
     // Step hierarchy: 1 · heading over the rows, 2 · divider over the demoted
     // Dock button; the EmptyState shell yields entirely so nothing repeats.
     const heading = screen.getByTestId("replay-launcher-heading");

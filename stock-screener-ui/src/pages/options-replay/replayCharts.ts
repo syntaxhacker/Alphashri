@@ -137,8 +137,8 @@ export function pathChartOption(
 ): Record<string, unknown> {
   const frames: ReplayFrame[] = result?.frames ?? [];
   const points: Array<[string, number]> = frames.map((frame) => [frame.t, finite(frame.netPnl) ?? 0]);
-  const positive = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
-  const negative = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
+  const positive: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
+  const negative: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
   // The playhead marker clamps to the displayed frames at or before it: a
   // playhead past the bound must never mark a frame the panel is not showing.
   const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
@@ -486,7 +486,11 @@ export function toSpotChartCandles(
   asOf: string | null | undefined,
   sessionDate?: string | null,
 ): { candles: ReplayCandle[]; date: string | null } {
-  const rows: readonly PreviewCandle[] = Array.isArray(preview) ? preview : (preview?.candles ?? []);
+  const rows: readonly PreviewCandle[] = Array.isArray(preview)
+    ? preview
+    : preview && "candles" in preview
+      ? preview.candles
+      : [];
   const valid = rows
     .filter(
       (candle) =>

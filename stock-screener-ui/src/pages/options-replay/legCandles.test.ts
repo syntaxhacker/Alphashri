@@ -22,7 +22,10 @@ const candles: ReplayLegCandle[] = [
 describe("leg candles", () => {
   test("keys and labels match the replay marks contract", () => {
     expect(legCandleKey(25700, "CE")).toBe("25700-CE");
-    expect(legCandleLabel(25700, "CE", "SELL")).toBe("25,700 CE · SELL");
+    // Backward-compatible default is one lot; explicit lots pluralise.
+    expect(legCandleLabel(25700, "CE", "SELL")).toBe("25,700 CE · SELL · 1 lot");
+    expect(legCandleLabel(25700, "CE", "SELL", 2)).toBe("25,700 CE · SELL · 2 lots");
+    expect(legCandleLabel(82.5, "PE", "BUY", 3)).toBe("82.5 PE · BUY · 3 lots");
   });
 
   test("maps backend OHLC onto the chart candle shape without inventing volume", () => {
@@ -124,7 +127,7 @@ describe("leg candle markers", () => {
         shape: "circle",
         color: palette.TV_EXIT_OTHER,
         position: "belowBar",
-        text: "EXIT",
+        text: "₹129.50 at 15:00",
         size: 1,
       },
     ]);
@@ -141,12 +144,12 @@ describe("leg candle markers", () => {
     });
     const sell = legCandleMarkers({ action: "SELL", entryPremium: 4.8 }, candles, "15:00");
     expect(sell[0]).toMatchObject({ shape: "arrowDown", position: "aboveBar", text: "SELL" });
-    expect(sell[1]).toMatchObject({ position: "belowBar", text: "EXIT" });
+    expect(sell[1]).toMatchObject({ position: "belowBar", text: "₹129.50 at 15:00" });
   });
 
   test("the exit marker follows the exit clock and the candle's actual close", () => {
     const markers = legCandleMarkers({ action: "SELL", entryPremium: 10 }, candles, "14:59");
-    expect(markers[1]).toMatchObject({ time: candles[1].t, value: 128, text: "EXIT" });
+    expect(markers[1]).toMatchObject({ time: candles[1].t, value: 128, text: "₹128.00 at 14:59" });
   });
 
   test("clipping keeps only candles at or before the playhead", () => {
@@ -172,10 +175,10 @@ describe("leg candle markers", () => {
       color: palette.PRIMARY,
       text: "",
     });
-    expect(markers.some((marker) => marker.text === "EXIT")).toBe(false);
+    expect(markers.some((marker) => marker.text?.startsWith("₹"))).toBe(false);
   });
 
-  test("at or after the exit candle the EXIT marker returns", () => {
+  test("at or after the exit candle the priced exit marker returns", () => {
     const markers = legCandleMarkers(
       { action: "BUY", entryPremium: 120 },
       candles,
@@ -183,7 +186,7 @@ describe("leg candle markers", () => {
       "2026-12-04T15:00:00+05:30",
     );
     expect(markers).toHaveLength(2);
-    expect(markers[1]).toMatchObject({ text: "EXIT", time: candles[2].t, value: 129.5 });
+    expect(markers[1]).toMatchObject({ text: "₹129.50 at 15:00", time: candles[2].t, value: 129.5 });
   });
 
   test("a playhead before the first candle produces no markers", () => {
@@ -195,17 +198,17 @@ describe("leg candle markers", () => {
   test("entry and exit coalesce when the exit close matches the entry premium", () => {
     const buy = legCandleMarkers({ action: "BUY", entryPremium: 129.504 }, candles, "15:00");
     expect(buy).toHaveLength(1);
-    expect(buy[0]).toMatchObject({ text: "BUY → EXIT ₹129.50 Δ0", time: candles[2].t, value: 129.5 });
+    expect(buy[0]).toMatchObject({ text: "BUY → close ₹129.50 (no change)", time: candles[2].t, value: 129.5 });
     const sell = legCandleMarkers({ action: "SELL", entryPremium: 129.496 }, candles, "15:00");
     expect(sell).toHaveLength(1);
-    expect(sell[0].text).toBe("SELL → EXIT ₹129.50 Δ0");
+    expect(sell[0].text).toBe("SELL → close ₹129.50 (no change)");
   });
 
   test("entry and exit coalesce on a shared candle even when prices differ", () => {
     const single = [candles[0]];
     const markers = legCandleMarkers({ action: "SELL", entryPremium: 999 }, single, "15:00");
     expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({ text: "SELL → EXIT ₹124.00 Δ0", time: candles[0].t, value: 124 });
+    expect(markers[0]).toMatchObject({ text: "SELL → close ₹124.00 (no change)", time: candles[0].t, value: 124 });
   });
 
   test("an empty leg produces no markers and no lines", () => {

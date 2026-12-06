@@ -176,6 +176,9 @@ function normalizeCoverage(raw: unknown): ReplayCoverage {
     last: nullableStr(pick(row, "last", "last_t")),
     gaps: num(row.gaps),
     gapList,
+    expectedFrames: nullableNum(pick(row, "expectedFrames", "expected_frames")),
+    cadenceSec: nullableNum(pick(row, "cadenceSec", "cadence_sec")),
+    distinctDays: nullableNum(pick(row, "distinctDays", "distinct_days")),
   };
 }
 
@@ -283,6 +286,7 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
     maxProfit: num(pick(row, "maxProfit", "max_profit")),
     maxLoss: num(pick(row, "maxLoss", "max_loss")),
     skipped: nullableStr(row.skipped),
+    skippedCode: nullableStr(pick(row, "skippedCode", "skipped_code")),
   };
 }
 
@@ -314,6 +318,9 @@ function normalizeReplaySession(raw: unknown): ReplaySession {
         : "snapshot";
     })(),
     frames: num(pick(row, "frames", "count")),
+    usableFrames: nullableNum(pick(row, "usableFrames", "usable_frames")) ?? undefined,
+    firstTs: nullableStr(pick(row, "firstTs", "first_ts")),
+    lastTs: nullableStr(pick(row, "lastTs", "last_ts")),
   };
 }
 
