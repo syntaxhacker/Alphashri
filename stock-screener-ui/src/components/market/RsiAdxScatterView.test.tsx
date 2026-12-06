@@ -208,7 +208,11 @@ describe("RsiAdxScatterView — option layout", () => {
   test("the grid contains axis labels and leaves room for the axis names", () => {
     const grid = option().grid;
     expect(grid.containLabel).toBe(true);
-    expect(grid.right).toBeGreaterThanOrEqual(16);
+    // Pixel-perfect pass: right inset 36→12 to reclaim dead space at the
+    // plot's right edge. Verified live at 1600 (rsi-inset-check-1600.png):
+    // containLabel expands padding for the "100" tick + ADX markLine labels,
+    // so nothing clips at 12 — the ≤8px dead-space target for canvas edges.
+    expect(grid.right).toBe(12);
     expect(grid.top).toBeGreaterThanOrEqual(20);
     expect(grid.bottom).toBeGreaterThanOrEqual(20);
     expect(option().xAxis.name).toBe("RSI");
