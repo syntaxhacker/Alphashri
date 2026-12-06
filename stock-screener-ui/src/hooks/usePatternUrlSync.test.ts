@@ -193,6 +193,15 @@ describe("parsePatternParams", () => {
     expect(parsed.filters.status).toEqual(["confirmed", "forming"]);
   });
 
+  it("parses the comma-separated setup= state list", () => {
+    const parsed = parsePatternParams(new URLSearchParams("setup=armed,breakout"));
+    expect(parsed.filters.display_statuses).toEqual(["armed", "breakout"]);
+    expect(
+      parsePatternParams(new URLSearchParams("setup=Armed,INVALID")).filters.display_statuses,
+    ).toEqual(["armed", "invalid"]);
+    expect(parsePatternParams(new URLSearchParams("setup=")).filters.display_statuses).toBeUndefined();
+  });
+
   it("maps volume_confirmed=false and min_rr", () => {
     const parsed = parsePatternParams(
       new URLSearchParams("volume_confirmed=false&min_rr=2"),
@@ -351,6 +360,25 @@ describe("buildPatternParams", () => {
     expect(
       buildPatternParams({ universe: "", timeframe: "1D", lookbackBars: 250, filters: { ...DEFAULT_PATTERN_FILTERS } }).get("lookback"),
     ).toBe("250");
+  });
+
+  it("round-trips setup= as a comma list and omits it when empty", () => {
+    const params = buildPatternParams({
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null,
+      filters: { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed", "breakout"] },
+    });
+    expect(params.get("setup")).toBe("armed,breakout");
+    expect(parsePatternParams(params).filters.display_statuses).toEqual(["armed", "breakout"]);
+
+    const empty = buildPatternParams({
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null,
+      filters: { ...DEFAULT_PATTERN_FILTERS, display_statuses: [] },
+    });
+    expect(empty.has("setup")).toBe(false);
   });
 
   it("serializes non-default selection and repeated symbols", () => {

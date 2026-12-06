@@ -22,10 +22,11 @@ from api.logo_store import (
     TRADINGVIEW_LOGO_URL,
     fetch_remote_logo,
     is_valid_logoid,
+    placeholder_svg,
     upsert_logo,
     upsert_symbol_logo,
 )
-from db.database import Base
+from db.database import Base, SQLALCHEMY_DATABASE_URL
 from db.models import StockLogo, StockSymbolLogo  # noqa: F401
 
 try:
@@ -34,7 +35,18 @@ except Exception:  # pragma: no cover
     scan_frame = None
 
 LOGOID_RE = re.compile(r"^[A-Za-z0-9-]+$")
-SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-]+$")
+SYMBOL_RE = re.compile(r"^[A-Za-z0-9.&\-]+$")
+_USERINFO_RE = re.compile(r"(://[^/@\s]+):[^/@\s]*@")
+
+
+def resolve_database_url() -> str:
+    """Target the same DB the API reads unless DATABASE_URL overrides it."""
+    return os.environ.get("DATABASE_URL") or SQLALCHEMY_DATABASE_URL
+
+
+def _redact_database_url(url: str) -> str:
+    """Hide password userinfo before printing a non-sqlite URL."""
+    return _USERINFO_RE.sub(r"\1:***@", url)
 
 
 def _normalize_symbol(value: Any) -> str:
@@ -103,7 +115,7 @@ def collect_logoids(*, limit: int | None = None, symbols: list[str] | None = Non
     return out
 
 
-def process_one(logoid: str, engine, refresh: bool) -> str:
+def process_one(logoid: str, engine, refresh: bool, *, symbol: str | None = None) -> str:
     """Return one of: stored, cached, missing, failed."""
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db = SessionLocal()
@@ -120,6 +132,24 @@ def process_one(logoid: str, engine, refresh: bool) -> str:
     except Exception:
         return "failed"
     if not fetched:
+        # Mirror get_or_fetch_logo: persist a failed placeholder so the next
+        # run/request does not re-hit TradingView for a known 404.
+        db = SessionLocal()
+        try:
+            upsert_logo(
+                db,
+                logoid,
+                symbol=symbol,
+                content_type="image/svg+xml",
+                data=placeholder_svg(logoid).encode("utf-8"),
+                source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
+                status="failed",
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
         return "missing"
     content_type, data = fetched
     db = SessionLocal()
@@ -127,6 +157,7 @@ def process_one(logoid: str, engine, refresh: bool) -> str:
         upsert_logo(
             db,
             logoid,
+            symbol=symbol,
             content_type=content_type,
             data=data,
             source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
@@ -143,16 +174,20 @@ def process_one(logoid: str, engine, refresh: bool) -> str:
 
 def run_sync(*, limit: int | None = None, symbols: list[str] | None = None,
              refresh: bool = False, concurrency: int = 8) -> dict[str, int]:
-    database_url = os.getenv("DATABASE_URL", "sqlite:///./alphashri.db")
+    database_url = resolve_database_url()
+    print(f"sync target: {_redact_database_url(database_url)}")
     engine = create_engine(database_url)
     Base.metadata.create_all(bind=engine)
 
     pairs = collect_symbol_logo_pairs(limit=limit, symbols=symbols)
-    # Upsert every mapping first.
+    # Upsert every mapping first; remember the first symbol seen per logoid so
+    # stock_logo rows can carry a symbol instead of leaving it NULL.
+    symbol_by_logoid: dict[str, str] = {}
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db = SessionLocal()
     try:
         for symbol, logoid in pairs:
+            symbol_by_logoid.setdefault(logoid, symbol)
             upsert_symbol_logo(db, symbol, logoid)
         db.commit()
     finally:
@@ -169,7 +204,10 @@ def run_sync(*, limit: int | None = None, symbols: list[str] | None = None,
               "total": len(unique_logoids), "mappings": len(pairs)}
 
     with ThreadPoolExecutor(max_workers=concurrency) as ex:
-        futures = {ex.submit(process_one, lg, engine, refresh): lg for lg in unique_logoids}
+        futures = {
+            ex.submit(process_one, lg, engine, refresh, symbol=symbol_by_logoid.get(lg)): lg
+            for lg in unique_logoids
+        }
         for fut in as_completed(futures):
             status = fut.result()
             counts[status] = counts.get(status, 0) + 1

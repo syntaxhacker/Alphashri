@@ -253,6 +253,12 @@ def test_results_and_summary(cp_client):
     assert data["total"] == 2
     assert data["data_through"] == "2026-09-26"
     assert all(item["symbol"] in ("IRCON", "TCS") for item in data["items"])
+    # breakout_score is a ranking signal the list BO column / Breakout≥ filter
+    # consume; only the price-level risk fields stay stripped.
+    for item in data["items"]:
+        assert item["breakout_score"] == pytest.approx(49.6)
+        for key in ("breakout_level", "target", "stop", "rr"):
+            assert key not in item
     assert data["summary"]["confirmed"] == 2
 
     summary = cp_client.get("/api/chart-patterns/summary", params={"job_id": "cpj_res"})
@@ -2151,8 +2157,11 @@ def test_symbol_chart_without_detect_patterns_returns_stored_hits(cp_client, mon
     assert stored["id"] is not None
     assert stored["source"] == "stored"
     # Risk sizing is the trader's job — it is stripped from chart hits too.
+    # breakout_score survives because it drives ranking, not position sizing.
+    assert "breakout_score" in stored
     for key in cp_api._RISK_FIELDS:
         assert key not in stored
+    assert set(cp_api._RISK_FIELDS) == {"breakout_level", "target", "stop", "rr"}
     # A successful network-path chart now carries the same freshness keys as a
     # cache serve; only the optional expected_as_of may additionally appear.
     assert set(body) - {"expected_as_of"} == {

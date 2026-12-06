@@ -41,6 +41,45 @@ function fullscreenChartCacheKey(
   return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}`;
 }
 
+type CachedSymbolChart = { chart: SymbolChartPayload; ts: number };
+
+/**
+ * Shared across hook instances: opening a card from a fresh page/mount (or
+ * re-opening the same frame) must paint the frame the previous chart already
+ * fetched, not drop back to the skeleton.
+ */
+const symbolChartCache = new Map<string, CachedSymbolChart>();
+const SYMBOL_CHART_CACHE_MAX = 200;
+
+function readCachedSymbolChart(key: string): SymbolChartPayload | null {
+  const cached = symbolChartCache.get(key);
+  if (!cached) return null;
+  if (Date.now() - cached.ts < SYMBOL_CHART_CACHE_MS) return cached.chart;
+  symbolChartCache.delete(key);
+  return null;
+}
+
+function writeCachedSymbolChart(key: string, chart: SymbolChartPayload): void {
+  const now = Date.now();
+  symbolChartCache.set(key, { chart, ts: now });
+  if (symbolChartCache.size <= SYMBOL_CHART_CACHE_MAX) return;
+  // Module-level and long-lived, unlike the old per-hook map: drop expired
+  // entries, then the oldest insertions if the TTL has not caught up.
+  for (const [cachedKey, entry] of symbolChartCache) {
+    if (now - entry.ts >= SYMBOL_CHART_CACHE_MS) symbolChartCache.delete(cachedKey);
+  }
+  while (symbolChartCache.size > SYMBOL_CHART_CACHE_MAX) {
+    const oldest = symbolChartCache.keys().next().value;
+    if (oldest === undefined) break;
+    symbolChartCache.delete(oldest);
+  }
+}
+
+/** Test-only: module-wide cache must not leak between cases. */
+export function __resetFullscreenChartCacheForTests(): void {
+  symbolChartCache.clear();
+}
+
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const istDayFmt = new Intl.DateTimeFormat("en-CA", {
   timeZone: TZ_IST,
@@ -239,8 +278,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     return newestHit(hits);
   };
 
-  // Symbol-chart response cache (`symbol|tf|l` = candles, `symbol|tf|p` = patterns).
-  const symbolChartCache = new Map<string, { chart: SymbolChartPayload; ts: number }>();
+  // Symbol-chart responses live in the module-level cache above (`symbol|tf|l`
+  // = candles, `symbol|tf|p` = patterns) so every hook instance shares one
+  // warm frame.
 
   // Poll the live quote every 15s while the fullscreen panel is open. One
   // interval at most per hook instance, superseded on load/timeframe/as-of
@@ -293,20 +333,50 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   };
 
   const openFromCard = (hit: PatternHitDTO) => {
+    const identity = fullscreenHitIdentity(hit);
+    const current = fullscreen();
+    // A click on the hit that is already open (typically an unpinned hover
+    // preview) is a pin, not a refetch: the chart is already resolved.
+    if (current?.hit && fullscreenHitIdentity(current.hit) === identity) {
+      if (!current.pinned) {
+        setFullscreen((prev) => (prev ? { ...prev, pinned: true } : prev));
+      }
+      return;
+    }
     selectedHit = null;
     const token = chartRequest + 1;
     chartRequest = token;
-    const identity = fullscreenHitIdentity(hit);
     const stored = hit.id != null;
+    const cacheOptions = args.lookbackBars != null ? { lookbackBars: args.lookbackBars } : {};
+    const cachePhase = stored ? "l" : "p";
+    const cacheKey = fullscreenChartCacheKey(hit.symbol, hit.timeframe, cachePhase, cacheOptions);
+    const alternateKey = fullscreenChartCacheKey(
+      hit.symbol,
+      hit.timeframe,
+      stored ? "p" : "l",
+      cacheOptions,
+    );
+    const cached =
+      readCachedSymbolChart(cacheKey) ?? readCachedSymbolChart(alternateKey);
+    const seedFrame = cached?.candles?.length ? cached : null;
+    const hitCandles = hit.candles?.length ? hit.candles : null;
+    const sameFrame =
+      !!current && current.symbol === hit.symbol && current.timeframe === hit.timeframe;
+    const seedCandles = seedFrame
+      ? seedFrame.candles
+      : hitCandles ?? (sameFrame ? current!.candles : []);
     setFullscreen({
       symbol: hit.symbol,
       hit,
       hits: [hit],
       timeframe: hit.timeframe,
-      candles: hit.candles ?? [],
+      candles: seedCandles,
       overlays: [],
-      indicators: null,
-      srZones: [],
+      ...(seedFrame
+        ? chartIndicators(seedFrame)
+        : !hitCandles && sameFrame
+          ? { indicators: current!.indicators, srZones: current!.srZones }
+          : { indicators: null, srZones: [] }),
       loading: true,
       asOf: null,
       fromDate: null,
@@ -324,12 +394,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       : Promise.resolve(hit);
     const chartPromise = fetchSymbolChart(hit.symbol, hit.timeframe, {
       detectPatterns: !stored,
-      ...(args.lookbackBars != null ? { lookbackBars: args.lookbackBars } : {}),
+      ...cacheOptions,
     });
 
     void Promise.all([fullHit, chartPromise])
       .then(([full, chart]) => {
         if (chartRequest !== token) return;
+        writeCachedSymbolChart(cacheKey, chart);
         const fetched = chart.hits ?? [];
         const resolved = stored
           ? (full ?? hit)
@@ -420,6 +491,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       refresh?: boolean;
     },
     preserveCurrentHit = false,
+    clearCandlesOnError = false,
   ) => {
     const baseOpts: Record<string, unknown> = {
       ...(extra.lookbackBars != null ? { lookbackBars: extra.lookbackBars } : {}),
@@ -457,6 +529,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
               loading: false,
               chartError: "request_failed",
               chartNote: `Could not load candles for ${symbol} ${tf}.`,
+              ...(clearCandlesOnError
+                ? { candles: [], overlays: [], indicators: null, srZones: [] }
+                : {}),
             }
           : prev,
       );
@@ -517,15 +592,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           : prev,
       );
       const key = fullscreenChartCacheKey(symbol, tf, "p", extra);
-      const cached = symbolChartCache.get(key);
-      if (cached && Date.now() - cached.ts < SYMBOL_CHART_CACHE_MS) {
-        applyPatterns(cached.chart);
-        return;
-      }
+      const cached = readCachedSymbolChart(key);
+      // Paint the warm frame immediately, then revalidate in the background.
+      if (cached) applyPatterns(cached);
       try {
         const chart = await fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
         if (chartRequest !== token) return;
-        symbolChartCache.set(key, { chart, ts: Date.now() });
+        writeCachedSymbolChart(key, chart);
         applyPatterns(chart);
       } catch (err) {
         applyPatternsError(err);
@@ -534,23 +607,22 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
 
     const phase1 = async () => {
       const key = fullscreenChartCacheKey(symbol, tf, "l", extra);
-      const cached = symbolChartCache.get(key);
-      if (cached && Date.now() - cached.ts < SYMBOL_CHART_CACHE_MS) {
-        applyCandles(cached.chart);
-        if (detectPatterns) await phase2();
-        return;
-      }
+      const cached = readCachedSymbolChart(key);
+      // Paint the warm frame immediately, then revalidate in the background.
+      if (cached) applyCandles(cached);
       try {
         const chart = await fetchSymbolChart(symbol, tf, {
           detectPatterns: false,
           ...baseOpts,
         });
         if (chartRequest !== token) return;
-        symbolChartCache.set(key, { chart, ts: Date.now() });
+        writeCachedSymbolChart(key, chart);
         applyCandles(chart);
         if (detectPatterns) await phase2();
       } catch (err) {
-        applyCandlesError(err);
+        // A failed revalidation must not replace a frame that is already painted.
+        if (!cached) applyCandlesError(err);
+        else if (detectPatterns) await phase2();
       }
     };
 
@@ -601,15 +673,43 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const startedAt = performance.now();
     // A new load always supersedes the previous poll: one interval at most.
     stopLivePoll();
+    const current = fullscreen();
+    // Keep a painted frame for the same symbol+timeframe, and prefer a warm
+    // cached frame for the requested one, so a reload never shows the skeleton
+    // over data that is already available.
+    const sameFrame = !!current && current.symbol === symbol && current.timeframe === tf;
+    const cacheOptions = {
+      lookbackBars: args.lookbackBars,
+      asOf: replay?.asOf ?? undefined,
+      fromDate: replay?.fromDate ?? undefined,
+    };
+    const cached = refresh
+      ? null
+      : readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
+        readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
+    const cachedFrame = cached?.candles?.length ? cached : null;
+    const seedCandles = cachedFrame?.candles
+      ? cachedFrame.candles
+      : sameFrame
+        ? current!.candles
+        : [];
     setFullscreen({
       symbol,
-      hit: keepHit,
-      hits: [],
+      hit: keepHit ?? (sameFrame ? current!.hit : null),
+      hits: sameFrame ? current!.hits : [],
       timeframe: tf,
-      candles: [],
+      candles: seedCandles,
       overlays: [],
-      indicators: null,
-      srZones: [],
+      indicators: cachedFrame
+        ? cachedFrame.indicators ?? null
+        : sameFrame
+          ? current!.indicators
+          : null,
+      srZones: cachedFrame
+        ? cachedFrame.sr_zones ?? []
+        : sameFrame
+          ? current!.srZones
+          : [],
       loading: true,
       detectPatterns,
       asOf: replay?.asOf ?? null,
@@ -678,18 +778,41 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const keptHit = current.hit
       ? keptHits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(current.hit!)) ?? null
       : null;
+    const detectPatterns = current.detectPatterns !== false;
+    const cacheOptions = {
+      lookbackBars: args.lookbackBars,
+      asOf: asOf ?? undefined,
+      fromDate: fromDate ?? undefined,
+    };
+    const cached =
+      readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
+      readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
+    const cachedHits = cached
+      ? sortHitsNewest(retainHitsForTimeframe(cached.hits ?? [], tf))
+      : [];
+    const cachedFrame = cached?.candles?.length ? cached : null;
     stopLivePoll();
     setFullscreen((prev) =>
       prev
         ? {
             ...prev,
             timeframe: tf,
-            hit: keptHit,
-            hits: keptHits,
-            candles: [],
+            hit: keptHit ?? (cachedHits.length ? newestHit(cachedHits) : null),
+            hits: cachedHits.length ? cachedHits : keptHits,
+            // Seed the new frame from cache; otherwise keep the painted series
+            // until the new one lands (the skeleton stays confined to the chart).
+            candles: cached ? cached.candles ?? [] : prev.candles,
             overlays: [],
-            indicators: null,
-            srZones: [],
+            indicators: cachedFrame
+              ? cachedFrame.indicators ?? null
+              : cached
+                ? null
+                : prev.indicators,
+            srZones: cachedFrame
+              ? cachedFrame.sr_zones ?? []
+              : cached
+                ? []
+                : prev.srZones,
             loading: true,
             patternsLoading: undefined,
             chartError: null,
@@ -702,11 +825,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           }
         : prev,
     );
-    void runTwoPhase(symbol, tf, token, current.detectPatterns !== false, startedAt, {
+    void runTwoPhase(symbol, tf, token, detectPatterns, startedAt, {
       lookbackBars: args.lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
-    });
+    }, false, true);
     if (asOf == null) startLivePoll(symbol, token);
   };
 
@@ -735,7 +858,19 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     })
-      .then((chart) => applySymbolChart(chart, symbol, tf, token, { asOf, fromDate }))
+      .then((chart) => {
+        if (chartRequest === token) {
+          writeCachedSymbolChart(
+            fullscreenChartCacheKey(symbol, tf, "p", {
+              lookbackBars: args.lookbackBars,
+              asOf,
+              fromDate,
+            }),
+            chart,
+          );
+        }
+        applySymbolChart(chart, symbol, tf, token, { asOf, fromDate });
+      })
       .catch(() => applySymbolChartError(symbol, tf, token, { asOf, fromDate }));
     // Returning to live restarts the quote fetch/poll when the session is open;
     // historical frames never poll.

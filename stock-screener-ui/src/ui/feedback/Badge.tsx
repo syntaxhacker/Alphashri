@@ -20,6 +20,7 @@ import type { UIBadgeProps } from "../types";
  */
 const toneMain = (color: UIBadgeProps["color"]) => componentTokenVar(`ui-badge-${badgeTone(color)}-main`);
 const toneWash = (color: UIBadgeProps["color"]) => componentTokenVar(`ui-badge-${badgeTone(color)}-wash`);
+const toneText = (color: UIBadgeProps["color"]) => componentTokenVar(`ui-badge-${badgeTone(color)}-text`);
 const FILLED_INK = componentTokenVar("ui-badge-filled-ink");
 
 function resolveColor(color: UIBadgeProps["color"]): string {
@@ -73,12 +74,18 @@ export function Badge(props: UIBadgeProps) {
   const main = resolveColor(known.color);
   // Filled badges invert the same tone: text, outline, dot and fill share one
   // component token. A raw caller colour has no token pairing, so its ink still
-  // goes through the contrast helper.
+  // goes through the contrast helper. Named light badges must also use their
+  // tone's ink token: pickTextColor cannot parse a `var()` wash and collapsed
+  // every named tone onto palette.TEXT (the off-white regression).
   const fill = main;
   const filledInk = (): string =>
     isCustomColor(known.color) ? pickTextColor(fill, palette.TEXT, palette.BG) : FILLED_INK;
   const wash = (): string =>
     isCustomColor(known.color) ? palette.alpha(fill, 0.12) : toneWash(known.color);
+  const lightInk = (): string =>
+    isCustomColor(known.color)
+      ? pickTextColor(wash(), main, palette.TEXT)
+      : toneText(known.color);
   const isFilled = known.variant === "filled" || known.variant === "white";
   const isOutline = known.variant === "outline";
   const isDot = known.variant === "dot";
@@ -134,7 +141,7 @@ export function Badge(props: UIBadgeProps) {
           ? filledInk()
           : isOutline || isDot
             ? main
-            : pickTextColor(wash(), main, palette.TEXT),
+            : lightInk(),
         ...known.style,
       }}
       onClick={(e) => known.onClick?.(e)}

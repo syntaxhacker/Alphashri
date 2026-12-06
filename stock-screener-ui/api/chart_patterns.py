@@ -55,8 +55,9 @@ router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
 
 # Risk sizing (stop/target/breakout/RR) is the trader's job, not the pattern
 # engine's. The DB keeps the columns for the watch trigger, but the API never
-# exposes them to the chart/scan.
-_RISK_FIELDS = ("breakout_level", "target", "stop", "rr", "breakout_score")
+# exposes them to the chart/scan. ``breakout_score`` is a ranking signal (not a
+# level), so the list's BO column and Breakout≥ rail filter depend on it.
+_RISK_FIELDS = ("breakout_level", "target", "stop", "rr")
 
 
 def _strip_risk_fields(items) -> None:

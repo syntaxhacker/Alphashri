@@ -269,6 +269,41 @@ describe("contrast — narrow-viewport scroll cues and focus rings", () => {
   });
 });
 
+describe("contrast — Badge light-variant ink on its 12% wash", () => {
+  type BadgeInk = readonly [tone: string, anchor: string, ink: string, wash: string];
+
+  // Washes are `color-mix(in srgb, <anchor> 12%, transparent)` composited over
+  // the theme surface; the ink is the `--ui-badge-<tone>-text` token value.
+  const DARK: readonly BadgeInk[] = [
+    ["primary", PRIMARY, "#F2C884", "#2b251e"],
+    ["positive", POSITIVE, "#5EAA82", "#162725"],
+    ["negative", NEGATIVE, "#E88A91", "#2c1f25"],
+    ["warning", WARNING, "#D4C48A", "#29251e"],
+    ["info", INFO, "#86A0C1", "#1a2533"],
+    ["muted", TEXT_MUTED, "#C4C4C4", "#23262b"],
+  ];
+  const LIGHT: readonly BadgeInk[] = [
+    ["primary", "#9A5D05", "#8A5204", "#f3ece1"],
+    ["positive", "#12724A", "#12724A", "#e3eee9"],
+    ["negative", "#B3261E", "#B3261E", "#f6e5e4"],
+    ["warning", "#7A560D", "#7A560D", "#efebe2"],
+    ["info", "#1F5FA8", "#1F5FA8", "#e4ecf5"],
+    ["muted", "#5B6472", "#5B6472", "#ebecee"],
+  ];
+  const cases = [
+    ...DARK.map(([tone, anchor, ink, wash]) => ({ theme: "dark", tone, anchor, ink, wash, surface: SURFACE })),
+    ...LIGHT.map(([tone, anchor, ink, wash]) => ({ theme: "light", tone, anchor, ink, wash, surface: "#FFFFFF" })),
+  ];
+
+  it.each(cases)("$theme $tone ink clears AA on the derived wash", ({ anchor, ink, wash, surface }) => {
+    expect(compositeOver(anchor, surface, 0.12)).toBe(wash);
+    const ratio = contrastRatio(ink, wash);
+    expect(ratio, `${ink} on ${wash} = ${ratio.toFixed(2)}:1, need >= ${AA_TEXT}:1`).toBeGreaterThanOrEqual(
+      AA_TEXT,
+    );
+  });
+});
+
 describe("contrast — hostile input never throws", () => {
   const bad = [undefined, null, 42, {}, Number.NaN] as unknown as string[];
 

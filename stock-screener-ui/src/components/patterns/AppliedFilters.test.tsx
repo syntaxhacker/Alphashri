@@ -71,6 +71,24 @@ describe("buildAppliedFilterChips", () => {
     expect(chips[2].nextValue).toEqual([]);
   });
 
+  test("builds setup-state chips with readable labels and drop-one nextValue", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({ display_statuses: ["armed", "breakout"], min_avg_volume_10d: null }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      { id: "display_statuses:armed", group: "Setup", label: "Armed", key: "display_statuses" },
+      {
+        id: "display_statuses:breakout",
+        group: "Setup",
+        label: "Breakout",
+        key: "display_statuses",
+      },
+    ]);
+    expect(chips[0].nextValue).toEqual(["breakout"]);
+    expect(chips[1].nextValue).toEqual(["armed"]);
+  });
+
   test("falls back to title case for unknown family and pattern ids", () => {
     const chips = buildAppliedFilterChips(
       makeFilters({
@@ -339,6 +357,22 @@ describe("AppliedFilters", () => {
       ) as Element,
     );
     expect(setFilter).toHaveBeenCalledWith("status", ["forming"]);
+  });
+
+  test("removing a setup-state chip drops only that value", () => {
+    const setFilter = vi.fn();
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ display_statuses: ["armed", "breakout"] })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />);
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-display_statuses:armed").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("display_statuses", ["breakout"]);
   });
 
   test.each([

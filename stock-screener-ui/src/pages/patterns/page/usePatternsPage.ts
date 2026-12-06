@@ -10,7 +10,6 @@ import type { PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
 import { usePatternMatrix } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
-  fullscreenHitIdentity,
   usePatternFullscreen,
 } from "../patternsFullscreen";
 import {
@@ -116,14 +115,9 @@ export function usePatternsPage(props: PatternsPageProps) {
   });
   const openChartHit = (hit: PatternHitDTO | null) => {
       if (!hit) return;
-      const current = fullscreen();
-      if (
-        current?.hit &&
-        fullscreenHitIdentity(current.hit) === fullscreenHitIdentity(hit)
-      ) {
-        return;
-      }
       clearPreviewTimers();
+      // `openFromCard` pins an already-open hit instead of refetching, so a
+      // click on the hover preview pins it rather than being a no-op.
       openFromCard(hit);
     };
   const chartViewProps = mergeProps(() => ({

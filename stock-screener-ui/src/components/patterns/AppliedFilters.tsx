@@ -64,6 +64,15 @@ export function buildAppliedFilterChips(
       nextValue: (filters.status ?? []).filter((x) => x !== v),
     }),
   );
+  (filters.display_statuses ?? []).forEach((v) =>
+    chips.push({
+      id: `display_statuses:${v}`,
+      group: "Setup",
+      label: titleCase(v),
+      key: "display_statuses",
+      nextValue: (filters.display_statuses ?? []).filter((x) => x !== v),
+    }),
+  );
   if (filters.quality) {
     chips.push({
       id: `quality:${filters.quality}`,

@@ -19,6 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
+import { patternAgeLabel } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -372,31 +373,41 @@ function FullscreenPanel(props: {
       className="flex h-full min-w-0 flex-col overflow-y-auto"
     >
       <Box className="flex flex-col gap-3 px-3 py-3">
-        <Box className="flex items-start justify-between gap-2">
-          <Box className="flex min-w-0 flex-col gap-1">
-            <Box className="flex items-baseline gap-2">
-              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
-              <SymbolTvLink
-                symbol={props.hit.symbol}
-                testId="patterns-chart-symbol-link"
-                className="min-w-0"
-              >
-                <Text fw={700} className="truncate text-ui-body leading-none">
-                  {props.hit.symbol}
-                </Text>
-              </SymbolTvLink>
-              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro">
-                {props.hit.timeframe} · {props.hit.bars_ago} bar
-                {props.hit.bars_ago === 1 ? "" : "s"} ago
+        <Box className="flex flex-col gap-1">
+          <Box data-testid="patterns-panel-identity" className="flex items-baseline gap-2">
+            <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
+            <SymbolTvLink
+              symbol={props.hit.symbol}
+              testId="patterns-chart-symbol-link"
+              className="min-w-0 flex-1"
+            >
+              <Text fw={700} className="truncate text-ui-body leading-none">
+                {props.hit.symbol}
               </Text>
-            </Box>
-            <Text size="xs" c="dimmed" className="truncate text-ui-micro">
-              {props.hit.pattern_name}
+            </SymbolTvLink>
+            {/* The date anchor + relative age must stay whole; it used to sit
+                in the same row as two shrink-0 badges and got pushed under
+                them, collapsing the symbol to zero width. */}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 whitespace-nowrap text-ui-micro"
+              data-testid="patterns-panel-age"
+            >
+              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
             </Text>
           </Box>
-          <Box className="flex flex-shrink-0 items-center gap-1">
-            <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
-            <QualityBadge quality={props.hit.quality} />
+          <Box
+            data-testid="patterns-panel-meta"
+            className="flex min-w-0 items-center justify-between gap-1"
+          >
+            <Text size="xs" c="dimmed" className="min-w-0 truncate text-ui-micro">
+              {props.hit.pattern_name}
+            </Text>
+            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
+              <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
+              <QualityBadge quality={props.hit.quality} />
+            </Box>
           </Box>
         </Box>
 

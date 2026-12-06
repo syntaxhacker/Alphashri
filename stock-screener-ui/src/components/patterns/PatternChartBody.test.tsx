@@ -276,7 +276,7 @@ describe("PatternChartBody", () => {
     const panel = screen.getByTestId("patterns-fullscreen-panel");
     expect(panel).toBeInTheDocument();
     expect(screen.getAllByText("IRCON").length).toBeGreaterThan(0);
-    expect(screen.getByText(/2 bars ago/)).toBeInTheDocument();
+    expect(screen.getByText(/26 Sep · 2d ago/)).toBeInTheDocument();
     
     expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("Confirmed");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
@@ -285,6 +285,20 @@ describe("PatternChartBody", () => {
     expect(screen.getByText("Breakout above ₹112.60 on volume")).toBeInTheDocument();
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
     expect(screen.queryByText("No chart data")).toBeNull();
+  });
+
+  test("fullscreen panel puts badges on the pattern row, not the symbol/age row", () => {
+    // The panel is ~274px wide at 1600. A longer date+age label plus two
+    // shrink-0 badges in the same row collapsed the symbol to 0px and drew the
+    // age under the badges; the badges belong on the second row.
+    render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
+    const identity = screen.getByTestId("patterns-panel-identity");
+    const meta = screen.getByTestId("patterns-panel-meta");
+    const badges = screen.getByTestId("patterns-panel-badges");
+    expect(within(identity).getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
+    expect(within(identity).queryByTestId("patterns-status-confirmed")).toBeNull();
+    expect(meta).toContainElement(badges);
+    expect(within(badges).getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
 
   test("fullscreen panel symbol links to TradingView", () => {

@@ -31,6 +31,11 @@ describe("PatternsPage empty and error states", () => {
     expect(empty).toHaveTextContent("No patterns match the current filters.");
     expect(empty).not.toHaveTextContent("patterns()");
     expect(empty).not.toHaveTextContent("filters()");
+    // The page and results surface own their background: the app shell's inline
+    // BG is dark even in light mode, so a sparse/empty result list must not
+    // expose it under light-theme muted text.
+    expect(screen.getByTestId("patterns-page")).toHaveClass("bg-fin-bg");
+    expect(screen.getByTestId("patterns-results-surface")).toHaveClass("bg-fin-bg");
   });
 
   test("shows empty state with refresh action", async () => {

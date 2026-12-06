@@ -8,7 +8,6 @@ import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
-import { PATTERN_CONFIRMED, PATTERN_FAILED } from "@/ui/palette";
 import { formatChartPrice } from "./chartFormat";
 import { patternDisplayStatus } from "./patternDisplayStatus";
 import {
@@ -18,8 +17,10 @@ import {
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
+  patternAgeLabel,
+  patternAgeTooltip,
 } from "./patternFormat";
-import { changeChartColor, qualityLabel as qualityLabelFor } from "./patternTone";
+import { changeTextTone, directionGlyph, qualityLabel as qualityLabelFor } from "./patternTone";
 import { triggerLevels } from "./triggerDistance";
 import { PatternMiniChart } from "./PatternMiniChart";
 
@@ -42,7 +43,7 @@ const STATUS_BADGE_COLOR: Record<string, string> = {
   neutral: "default",
 };
 
-function Metric(props: { label: string; value: string }) {
+function Metric(props: { label: string; value: string; testId?: string }) {
   return (
     <Box className="flex min-w-0 flex-1 items-center justify-between gap-2 px-1.5">
       <Text size="xs" c="dimmed" fw={600} truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}>
@@ -52,6 +53,7 @@ function Metric(props: { label: string; value: string }) {
         size="xs"
         fw={600}
         truncate
+        data-testid={props.testId}
         className="font-mono tabular-nums"
         style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
       >
@@ -67,7 +69,7 @@ export function PatternCard(props: PatternCardProps) {
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
   const changePct = createMemo(() => hitChangePct(hit()));
-  const barsLabel = () => `${hit().bars_ago} ${hit().timeframe} candle${hit().bars_ago === 1 ? "" : "s"} ago`;
+  const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
   const isConsolidation = createMemo(() => hit().pattern_id === "consolidation" || baseDays() > 0);
   const missingCandles = () => (hit().candles ?? []).length === 0;
@@ -146,9 +148,24 @@ export function PatternCard(props: PatternCardProps) {
             />
             </Box>
             <Box className="flex min-w-0 items-center justify-between gap-1">
-              <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
-                {hit().pattern_name}
-              </Text>
+              <Box className="flex min-w-0 items-center gap-1">
+                <Text
+                  component="span"
+                  data-testid={`patterns-card-direction-${hit().symbol}`}
+                  title={direction().label}
+                  aria-label={direction().label}
+                  c={direction().tone}
+                  fw={700}
+                  size="xs"
+                  className="shrink-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+                >
+                  {direction().glyph}
+                </Text>
+                <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+                  {hit().pattern_name}
+                </Text>
+              </Box>
               <Tooltip label={qualityInfo()?.description ?? quality()} position="left" withArrow>
                 <Text
                   data-testid={`patterns-quality-${qualityKey() || "unknown"}`}
@@ -174,9 +191,16 @@ export function PatternCard(props: PatternCardProps) {
                 {display().label}
               </Badge>
             </Tooltip>
-            <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1, "white-space": "nowrap" }}>
-              {barsLabel()}
-            </Text>
+            <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
+              <Text
+                data-testid={`patterns-card-age-${hit().symbol}`}
+                size="xs"
+                c="dimmed"
+                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1, "white-space": "nowrap" }}
+              >
+                {patternAgeLabel(hit())}
+              </Text>
+            </Tooltip>
           </Box>
         </Box>
 
@@ -191,11 +215,11 @@ export function PatternCard(props: PatternCardProps) {
           </Text>
           <Text
             size="xs"
+            c={changeTextTone(changePct())}
             className="font-mono tabular-nums"
             style={{
               "font-size": `${typeSize("micro")}px`,
               "line-height": 1.1,
-              color: changeChartColor(changePct()),
             }}
           >
             {formatPercentage(changePct(), 2)}
@@ -294,8 +318,9 @@ export function PatternCard(props: PatternCardProps) {
                 size="xs"
                 fw={600}
                 truncate
+                c="success"
                 className="font-mono tabular-nums"
-                style={{ "font-size": `${typeSize("micro")}px`, color: PATTERN_CONFIRMED }}
+                style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↑ {bounds()?.hi != null ? formatChartPrice(bounds()!.hi!) : "—"}
               </Text>
@@ -303,8 +328,9 @@ export function PatternCard(props: PatternCardProps) {
                 size="xs"
                 fw={600}
                 truncate
+                c="error"
                 className="font-mono tabular-nums"
-                style={{ "font-size": `${typeSize("micro")}px`, color: PATTERN_FAILED }}
+                style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↓ {bounds()?.lo != null ? formatChartPrice(bounds()!.lo!) : "—"}
               </Text>
@@ -343,7 +369,13 @@ export function PatternCard(props: PatternCardProps) {
 
         <Box className="flex h-[18px] min-w-0 items-center bg-fin-surface-alt">
           <Metric label="Score" value={formatScore(hit().confidence)} />
-          <Metric label="Pos" value={formatRangePos(hit().range_pos)} />
+          <Metric
+            label="Pos"
+            testId={`patterns-card-pos-${hit().symbol}`}
+            // range_pos only exists for consolidation boxes; legacy/reversal
+            // rows store 0.0 and must not read as "at the bottom of a base".
+            value={isConsolidation() ? formatRangePos(hit().range_pos) : "—"}
+          />
           <Show when={canShowMembers()}>
             <Box className="flex shrink-0 items-center pr-1.5">
               <button
