@@ -549,6 +549,11 @@ describe("ReplayPanel", () => {
     const dock = screen.getByTestId("replay-open-dock");
     expect(heading.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(session.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Divider renders after the (clipping) list in flow — never over a row.
+    expect(
+      list.compareDocumentPosition(screen.getByTestId("replay-launcher-divider")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(dock).toHaveTextContent("Build a structure in the Options Dock");
     expect(dock.className).toContain("bg-transparent");
 
@@ -2432,14 +2437,14 @@ describe("ReplayPanel exit-time controls", () => {
     frames.mockResolvedValue(replay);
   });
 
-  test("a backdated position starts at 15:00, then defaults to the last recorded frame", async () => {
+  test("a backdated position starts at end-of-day, then defaults to the last recorded frame", async () => {
     frames.mockResolvedValue({ ...replay, expiry: "2030-01-01" });
     upsertPosition({ ...position, id: 9, entryTs: "2026-11-17T09:15:00+05:30" });
     render(() => <ReplayPanel positionId={9} />);
 
     const input = await screen.findByTestId("replay-exit-time");
-    // The pre-result heuristic bound goes out first…
-    await waitFor(() => expect(frames.mock.calls[0][2]).toBe("2026-11-17T15:00:00+05:30"));
+    // The pre-result superset bound (23:59) goes out first…
+    await waitFor(() => expect(frames.mock.calls[0][2]).toBe("2026-11-17T23:59:00+05:30"));
     // …then the default settles on the last recorded frame (09:49) and stays
     // there: one reload to that bound, no loop.
     await waitFor(() => expect(input).toHaveValue("09:49"));
@@ -2515,14 +2520,57 @@ describe("ReplayPanel exit-time controls", () => {
       frames.mockResolvedValue({ ...replay, positionId: 1, expiry: "2030-01-01" });
       render(() => <ReplayPanel positionId={1} />);
 
-      // Pre-result bound follows the book (backdated → 15:00 on the entry
-      // day); once frames exist the default is their last clock (09:49).
+      // Pre-result bound follows the book (backdated → end-of-entry-day
+      // 23:59); once frames exist the default is their last clock (09:49).
       await waitFor(() =>
-        expect(frames.mock.calls.some((call) => call[2] === "2026-12-05T15:00:00+05:30")).toBe(true),
+        expect(frames.mock.calls.some((call) => call[2] === "2026-12-05T23:59:00+05:30")).toBe(true),
       );
       await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("09:49"));
       await waitFor(() =>
         expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-11-17T09:49:00+05:30"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a past-day sparse recording opens via the 23:59 superset bound (no post-fill rejection)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T08:30:00.000Z")); // today 14:00 IST; entry yesterday
+    try {
+      const sparse = {
+        ...replay,
+        positionId: 1,
+        expiry: "2030-01-01",
+        frames: [
+          { ...replay.frames[0], t: "2026-12-05T12:15:00+05:30" },
+          { ...replay.frames[1], t: "2026-12-05T13:16:00+05:30" },
+          { ...replay.frames[1], t: "2026-12-05T17:22:00+05:30" },
+        ],
+        coverage: {
+          frames: 3,
+          first: "2026-12-05T12:15:00+05:30",
+          last: "2026-12-05T17:22:00+05:30",
+          gaps: 0,
+        },
+      };
+      // Backend contract: a bound with no frame strictly after the 13:16
+      // fill is rejected (the old blind 15:00 risked exactly this shape).
+      frames.mockImplementation(async (_id: number, _signal: unknown, endTs?: string | null) => {
+        if (!endTs || endTs <= "2026-12-05T13:16:00+05:30") {
+          throw new Error("endTs: no replay mark at or before bound (no marks after entry)");
+        }
+        return sparse;
+      });
+      upsertPosition({ ...position, id: 1, entryTs: "2026-12-05T12:15:00+05:30" });
+      render(() => <ReplayPanel positionId={1} />);
+
+      await screen.findByTestId("replay-play");
+      expect(frames.mock.calls[0][2]).toBe("2026-12-05T23:59:00+05:30");
+      expect(screen.queryByTestId("replay-error")).toBeNull();
+      // Settles onto the last recorded frame clock (fixed point, no loop).
+      await waitFor(() =>
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-05T17:22:00+05:30"),
       );
     } finally {
       vi.useRealTimers();
