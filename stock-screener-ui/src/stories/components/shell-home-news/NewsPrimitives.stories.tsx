@@ -70,7 +70,7 @@ export const ImpactScoreTiers: Story = {
         >
           <Stack gap="md">
             <Specimen label="Full form" detail="Paper card with progress bar and tier label.">
-              <Group gap="md" align="start">
+              <Group gap="md" align="flex-start">
                 <ImpactScore score={8} />
                 <ImpactScore score={5} />
                 <ImpactScore score={2} />

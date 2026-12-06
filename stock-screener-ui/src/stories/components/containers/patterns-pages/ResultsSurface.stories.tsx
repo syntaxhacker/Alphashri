@@ -117,7 +117,7 @@ export const LoadedErrorAndBanner: Story = {
               </Specimen>
               <Specimen label="Matrix error alert" detail="Only shown for the matrix view.">
                 <ResultsSurface
-                  model={makeSurfaceModel({ view: "matrix", matrixError: "Matrix unavailable for this universe." })}
+                  model={makeSurfaceModel({ view: "matrix", matrixError: "Matrix unavailable for this universe." }, onEvent)}
                   results={makeResultsSlot()}
                 />
               </Specimen>
