@@ -1981,6 +1981,42 @@ describe("ReplayPanel", () => {
     expect(screen.queryByTestId("replay-clock")).toBeNull();
   });
 
+  test("scrubber ticks label every frame at five frames on desktop, first/mid/last compact", async () => {
+    const fiveFrames = {
+      ...replay,
+      frames: [0, 1, 2, 3, 4].map((i) => ({
+        ...replay.frames[0],
+        t: `2026-11-17T09:${String(48 + i).padStart(2, "0")}:00+05:30`,
+      })),
+      coverage: {
+        frames: 5,
+        first: "2026-11-17T09:48:00+05:30",
+        last: "2026-11-17T09:52:00+05:30",
+        gaps: 0,
+      },
+    };
+    preview.mockResolvedValueOnce(fiveFrames);
+    setPendingOrder(request);
+    const wide = render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-total");
+    const wideLabels = Array.from(
+      screen.getByTestId("replay-scrubber-ticks").querySelectorAll("span"),
+    ).map((el) => el.textContent);
+    expect(wideLabels).toEqual(["09:48", "09:49", "09:50", "09:51", "09:52"]);
+    wide.unmount();
+
+    resetOptionsPaper();
+    stubNarrowViewport();
+    setPendingOrder(request);
+    preview.mockResolvedValueOnce(fiveFrames);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-total");
+    const compactLabels = Array.from(
+      screen.getByTestId("replay-scrubber-ticks").querySelectorAll("span"),
+    ).map((el) => el.textContent);
+    expect(compactLabels).toEqual(["09:48", "09:50", "09:52"]);
+  });
+
   test("390px stacks range controls and keeps one ±% readout", async () => {
     stubNarrowViewport();
     setPendingOrder(request);
@@ -2149,8 +2185,36 @@ describe("ReplayPanel", () => {
     expect(within(panel).getByTestId("replay-spot-meta")).toHaveTextContent("replay time 09:49");
   });
 
-  test("a failed spot fetch shows the error block and RETRY refetches", async () => {
+  test("a failed spot fetch falls back to recorded frame spots as a line chart", async () => {
     fetchSpot.mockResolvedValueOnce(null);
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-payoff-workbench");
+
+    fireEvent.click(screen.getByTestId("replay-view-tab-spot"));
+    moveSlider("replay-scrubber", "End");
+    const panel = screen.getByTestId("replay-spot-panel");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    await waitFor(() => expect(chart).toHaveAttribute("data-candles", "2"));
+    expect(chart).toHaveAttribute("data-chart-type", "line");
+    const markers = JSON.parse(chart.getAttribute("data-touch-markers") ?? "[]") as Array<Record<string, unknown>>;
+    expect(markers).toEqual([
+      { time: "2026-11-17T09:49:00+05:30", value: 83, shape: "circle", text: "09:49", color: palette.PRIMARY },
+    ]);
+    expect(within(panel).getByTestId("replay-spot-fallback-note")).toHaveTextContent(
+      "Showing recorded underlying snapshots — spot candles unavailable.",
+    );
+    expect(screen.queryByTestId("replay-spot-error")).toBeNull();
+    expect(screen.queryByTestId("replay-spot-retry")).toBeNull();
+    expect(screen.getByTestId("replay-spot-meta")).toHaveTextContent("5-minute candles");
+  });
+
+  test("a failed spot fetch with no usable frame spots shows the error block and RETRY refetches", async () => {
+    fetchSpot.mockResolvedValueOnce(null);
+    preview.mockResolvedValueOnce({
+      ...replay,
+      frames: replay.frames.map((frame) => ({ ...frame, spot: Number.NaN })),
+    });
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-payoff-workbench");
@@ -2173,6 +2237,11 @@ describe("ReplayPanel", () => {
 
   test("a spot fetch that never settles times out at 10s into the error state (meta throughout)", async () => {
     fetchSpot.mockReturnValue(new Promise(() => {}));
+    // No finite frame spots either, so the fallback line cannot rescue it.
+    preview.mockResolvedValueOnce({
+      ...replay,
+      frames: replay.frames.map((frame) => ({ ...frame, spot: Number.NaN })),
+    });
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     await screen.findByTestId("replay-payoff-workbench");

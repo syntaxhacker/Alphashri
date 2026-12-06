@@ -53,7 +53,7 @@ import { SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
 import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
 import { IconChartBar } from "@/ui/icons";
-import { pathChartOption, toSpotChartCandles } from "./replayCharts";
+import { pathChartOption, spotFallbackCandles as toFallbackCandles, toSpotChartCandles } from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 
 export interface ReplayPanelProps {
@@ -760,8 +760,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
     const data = spotData();
     return !data || Boolean(data.error) || (data.candles?.length ?? 0) === 0;
   };
-  const spotMarkers = () => {
-    const rows = spotCandles();
+  const spotFallbackCandles = createMemo(() => toFallbackCandles(frames(), asOf()));
+  const spotFallbackUsable = (): boolean =>
+    spotUnavailable() && spotFallbackCandles().length > 0;
+  const playheadMarkerFor = (rows: readonly { time: string }[]) => {
     if (rows.length === 0) return [];
     const lastTime = rows[rows.length - 1]!.time;
     return [
@@ -774,9 +776,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
       },
     ];
   };
+  const spotMarkers = () => playheadMarkerFor(spotCandles());
+  const spotFallbackMarkers = () => playheadMarkerFor(spotFallbackCandles());
   const spotMetaText = () =>
     `${symbolLabel()} · ${fmtDay(spotChart().date ?? spotSessionDate())} · 5-minute candles · replay time ${clockOf(asOf()) ?? "—"}`;
   const spotFallbackNote = (): string | null => {
+    if (spotFallbackUsable()) {
+      return "Showing recorded underlying snapshots — spot candles unavailable.";
+    }
     const chosen = spotChart().date;
     const session = spotSessionDate();
     if (!chosen || !session || chosen === session) return null;
@@ -1407,11 +1414,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const scrubberTickLabels = (): string[] => {
     const list = frames();
     if (list.length === 0 || list.length > 12) return [];
+    const clockAt = (i: number) => clockOf(list[i]!.t) ?? list[i]!.t;
+    // Sparse recordings (≤8 frames): every frame's clock on desktop so the
+    // few recorded moments are all visible; compact keeps first/mid/last.
+    if (list.length <= 8 && !isCompact()) {
+      const labels = list.map((_frame, i) => clockAt(i)).filter((label) => label.length > 0);
+      return labels.filter((label, i) => i === 0 || label !== labels[i - 1]);
+    }
     const mid = Math.floor((list.length - 1) / 2);
     const indices = [...new Set([0, mid, list.length - 1])];
-    return indices
-      .map((tick) => clockOf(list[tick].t) ?? list[tick].t)
-      .filter((label) => label.length > 0);
+    return indices.map((tick) => clockAt(tick)).filter((label) => label.length > 0);
   };
 
   const playControl = () => (
@@ -2197,8 +2209,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     </Text>
                   </Show>
                   <Show
-                    when={spotUnavailable()}
+                    when={spotFallbackUsable()}
                     fallback={(
+                      <Show
+                        when={spotUnavailable()}
+                        fallback={(
                       <Show
                         when={spotData.loading}
                         fallback={(
@@ -2261,6 +2276,20 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       >
                         Retry
                       </Button>
+                    </div>
+                      </Show>
+                    )}
+                  >
+                    <div
+                      className="min-h-0 flex-1 max-[1279px]:min-h-44"
+                      data-testid="replay-spot-chart"
+                    >
+                      <TradingViewChart
+                        chartType="line"
+                        candles={spotFallbackCandles()}
+                        touchMarkers={spotFallbackMarkers()}
+                        hideLastValueTag
+                      />
                     </div>
                   </Show>
                 </div>
