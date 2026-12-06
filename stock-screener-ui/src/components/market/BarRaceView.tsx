@@ -1,11 +1,11 @@
 /**
- * PROTOTYPE (not yet registered in VIS_OPTIONS): Market → Vis "Bar race".
+ * Market → Vis "Bar race" (registered after Relative volume).
  * ECharts bar-race form (apache/echarts-examples `bar-race-country`):
  * horizontal bars, `realtimeSort`, inverse category axis capped at the
  * displayed top-N, counting value labels. Design: docs/BAR_RACE_LIVE_PLAN.md
- * approach A, spike-gated. Frame = one settled poll snapshot (5 s in the app;
- * the story ticks faster); the tween plays inside the poll period, then the
- * frame holds still. No data is invented between polls.
+ * approach A. Frame = one settled poll snapshot (5 s in the app; the story
+ * ticks faster); the tween plays inside the poll period, then the frame
+ * holds still. No data is invented between polls.
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { Box, Chip, SegmentedControl, Text } from "@/ui";
