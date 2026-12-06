@@ -43,6 +43,13 @@ export function isLiveUniverse(u: MarketUniverse): boolean {
   return u === "us" ? isUsMarketOpen() : isMarketOpenNow();
 }
 
+function documentHidden(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    (document.hidden === true || document.visibilityState === "hidden")
+  );
+}
+
 /**
  * Solid-native port of src/hooks/useMarketSnapshot (still on React).
  * Restores the last snapshot from sessionStorage synchronously on mount so the
@@ -105,6 +112,12 @@ export function useMarketSnapshotSolid(
       const live = isLiveUniverse(u);
       timer = window.setTimeout(() => {
         if (disposed || !enabled()) return;
+        // A hidden tab needs no fresh scan; re-arm so returning to the tab can
+        // catch up via the visibility handler below instead of a stale tick.
+        if (documentHidden()) {
+          arm();
+          return;
+        }
         // A closed market cannot change, so there is nothing to fetch. This
         // timer exists only to catch a reopening: re-arming re-reads the clock.
         if (!live) {
@@ -128,9 +141,29 @@ export function useMarketSnapshotSolid(
       }, live ? MARKET_LIVE_POLL_MS : MARKET_CLOSED_POLL_MS);
     };
     arm();
+    // Pause-on-hidden with a catch-up fetch on visible (the usePolling /
+    // OptionChain pattern): a hidden tab clears the timer, and becoming
+    // visible fetches at once for a live session, then re-arms. A closed
+    // market still never fetches — visibility only re-arms its re-check.
+    const onVisibilityChange = () => {
+      if (disposed || !enabled()) return;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+      if (documentHidden()) return;
+      if (isLiveUniverse(u) && !isLoading()) refresh();
+      arm();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     onCleanup(() => {
       disposed = true;
       if (timer !== undefined) window.clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     });
   });
 

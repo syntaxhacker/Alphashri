@@ -29,6 +29,17 @@ function mockResponse(ok: boolean, body: unknown, status = 200): Response {
     ok,
     status,
     json: () => Promise.resolve(body),
+    text: () => Promise.resolve(typeof body === "string" ? body : JSON.stringify(body)),
+  } as Response;
+}
+
+/** Single-use-body double: the client must read `text()` once and never `json()` on an ok snapshot. */
+function mockTextResponse(text: string): Response {
+  return {
+    ok: true,
+    status: 200,
+    text: () => Promise.resolve(text),
+    json: () => Promise.reject(new Error("json() must not be called on an ok snapshot")),
   } as Response;
 }
 
@@ -712,6 +723,145 @@ describe("fetchMarketSnapshot", () => {
     await expect(fetchMarketSnapshot({ format: "columns" })).rejects.toThrow(
       /column "close" has 1 values, expected 2/,
     );
+  });
+});
+
+describe("fetchMarketSnapshot unchanged-payload short-circuit", () => {
+  // Module-level cache is shared across this file, so each test takes its own
+  // limit/universe key — the key is part of the contract under test.
+  const plainPayload = {
+    as_of: "2026-11-06T15:30:00+05:30",
+    universe: "nifty500",
+    total: 1,
+    update_mode: "cached",
+    rows: [{ symbol: "RELIANCE", close: 2946 }],
+  };
+
+  test("identical plain text returns the same object reference and skips JSON.parse", async () => {
+    const text = JSON.stringify(plainPayload);
+    const params = { universe: "nifty500" as const, limit: 9101 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const parseSpy = vi.spyOn(JSON, "parse");
+    try {
+      const first = await fetchMarketSnapshot(params);
+      const parsesAfterFirst = parseSpy.mock.calls.length;
+      expect(parsesAfterFirst).toBeGreaterThan(0);
+
+      mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+      const second = await fetchMarketSnapshot(params);
+
+      expect(mockFetchWithAuth).toHaveBeenCalledTimes(2); // network still happens (hash needs the body)
+      expect(second).toBe(first);
+      expect(second.rows).toBe(first.rows);
+      expect(parseSpy.mock.calls.length).toBe(parsesAfterFirst);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  test("identical columnar text returns the same object reference", async () => {
+    const text = JSON.stringify({
+      format: "columns-v1",
+      meta: { total: 1, update_mode: "streaming", universe: "us" },
+      fields: ["symbol", "close"],
+      columns: { symbol: ["AAPL"], close: [189.5] },
+    });
+    const params = { universe: "us" as const, limit: 9102, format: "columns" as const };
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const first = await fetchMarketSnapshot(params);
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const second = await fetchMarketSnapshot(params);
+    expect(second).toBe(first);
+    expect(second.rows[0].close).toBe(189.5);
+  });
+
+  test("changed text parses fresh and returns a new reference", async () => {
+    const params = { universe: "nifty500" as const, limit: 9103 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(JSON.stringify(plainPayload)));
+    const first = await fetchMarketSnapshot(params);
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockTextResponse(
+        JSON.stringify({ ...plainPayload, rows: [{ symbol: "TCS", close: 3100 }] }),
+      ),
+    );
+    const second = await fetchMarketSnapshot(params);
+    expect(second).not.toBe(first);
+    expect(second.rows[0].symbol).toBe("TCS");
+  });
+
+  test("force bypasses the cache read but updates the cached entry", async () => {
+    const text = JSON.stringify(plainPayload);
+    const params = { universe: "nifty50" as const, limit: 9104 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const first = await fetchMarketSnapshot(params);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const forced = await fetchMarketSnapshot({ ...params, force: true });
+    expect(forced).not.toBe(first);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const third = await fetchMarketSnapshot(params);
+    expect(third).toBe(forced);
+  });
+
+  test("different universes and limits are cached separately", async () => {
+    const text = JSON.stringify(plainPayload);
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const india = await fetchMarketSnapshot({ universe: "nifty500", limit: 9105 });
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const otherUniverse = await fetchMarketSnapshot({ universe: "nifty50", limit: 9105 });
+    expect(otherUniverse).not.toBe(india);
+    expect(otherUniverse.rows).toEqual(india.rows);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const otherLimit = await fetchMarketSnapshot({ universe: "nifty500", limit: 9106 });
+    expect(otherLimit).not.toBe(india);
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    expect(await fetchMarketSnapshot({ universe: "nifty500", limit: 9105 })).toBe(india);
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    expect(await fetchMarketSnapshot({ universe: "nifty50", limit: 9105 })).toBe(otherUniverse);
+  });
+
+  test("error responses are never cached and never evict a good entry", async () => {
+    const text = JSON.stringify(plainPayload);
+    const params = { universe: "nifty500" as const, limit: 9107 };
+    // Real single-use Response: the detail must survive because !ok is routed to
+    // apiErrorFromResponse BEFORE the body is read as text.
+    mockFetchWithAuth.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "bad universe" }), { status: 400 }),
+    );
+    await expect(fetchMarketSnapshot(params)).rejects.toThrow("bad universe");
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const first = await fetchMarketSnapshot(params);
+    expect(first.rows[0].symbol).toBe("RELIANCE");
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockResponse(false, { detail: "down" }, 503));
+    await expect(fetchMarketSnapshot(params)).rejects.toThrow("down");
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    expect(await fetchMarketSnapshot(params)).toBe(first);
+    expect(mockFetchWithAuth).toHaveBeenCalledTimes(4);
+  });
+
+  test("an aborted fetch propagates and does not poison the cache", async () => {
+    const text = JSON.stringify(plainPayload);
+    const params = { universe: "nifty500" as const, limit: 9108 };
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    const first = await fetchMarketSnapshot(params);
+
+    const abortError = new Error("The operation was aborted");
+    abortError.name = "AbortError";
+    const controller = new AbortController();
+    mockFetchWithAuth.mockRejectedValueOnce(abortError);
+    await expect(fetchMarketSnapshot(params, { signal: controller.signal })).rejects.toBe(
+      abortError,
+    );
+    expect(mockFetchWithAuth.mock.calls[1][1]).toMatchObject({ signal: controller.signal });
+
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse(text));
+    expect(await fetchMarketSnapshot(params)).toBe(first);
   });
 });
 
