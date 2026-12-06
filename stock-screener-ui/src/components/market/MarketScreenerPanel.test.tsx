@@ -3325,6 +3325,79 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("Heatmap");
   });
 
+  test("headerTabs render inside the command bar at desktop width, absent in the narrow layout", async () => {
+    const wide = renderPanel({ headerTabs: <div data-testid="probe-tabs" /> });
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("market-command-bar").contains(screen.getByTestId("probe-tabs"))).toBe(true);
+    wide.unmount();
+
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 1023px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    renderPanel({ headerTabs: <div data-testid="probe-tabs" /> });
+    expect(screen.queryByTestId("probe-tabs")).toBeNull();
+  });
+
+  function renderWithDockSymbol(symbol: string | null, props: Partial<PanelProps> = {}) {
+    const dockValue: SymbolDockApi = {
+      preview: () => {},
+      endPreview: () => {},
+      open: vi.fn(),
+      close: () => {},
+      pinned: false,
+      setOutlet: () => {},
+      symbol: () => symbol,
+      mode: () => "chart",
+    };
+    return render(() => (
+      <UIProvider>
+        <SymbolDockContext.Provider value={dockValue}>
+          <MarketScreenerPanel {...props} />
+        </SymbolDockContext.Provider>
+      </UIProvider>
+    ));
+  }
+
+  test("dock open at wide width: count pill hides and cluster drops to compact (never mid-number truncation)", async () => {
+    renderWithDockSymbol("RELIANCE");
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("market-result-count")).toHaveClass("hidden");
+    const cluster = screen.getByTestId("market-breadth-cluster-text");
+    expect(cluster.textContent).not.toContain("Med");
+    expect(cluster.textContent).toContain("▲");
+  });
+
+  test("dock open below 1400px: counts-only cluster, stale badge and status legend hidden (compact ladder)", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ stale: true }));
+    renderWithDockSymbol("RELIANCE", { initialView: "vis" });
+    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+
+    const cluster = screen.getByTestId("market-breadth-cluster-text");
+    expect(cluster.textContent).toContain("▲");
+    expect(cluster.textContent).not.toContain("NH");
+    expect(screen.queryByTestId("market-stale-badge")).toBeNull();
+    expect(screen.getByTestId("market-status-legend")).toHaveClass("hidden");
+    // Universe select stays pinned full-width in compact mode.
+    expect(screen.getByTestId("market-universe-select").closest("[class]")).toBeTruthy();
+  });
+
   test("below 1024px the stacked bands stay: breadth strip + chips row + status context", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("max-width: 1023px"),

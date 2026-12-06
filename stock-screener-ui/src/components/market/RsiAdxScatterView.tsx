@@ -251,7 +251,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
     // containLabel reserves room for ticks; the offsets leave the axis names
     // (nameGap below) inside the canvas and keep the plot off the card edge.
     // Bottom is deep enough that the x-slider below cannot cover axis labels.
-    grid: { left: 16, right: 36, top: 24, bottom: RSI_ADX_GRID_BOTTOM, containLabel: true },
+    grid: { left: 16, right: 12, top: 24, bottom: RSI_ADX_GRID_BOTTOM, containLabel: true },
     // Built-in ECharts pan/zoom: wheel zooms, drag pans. animation:false above
     // keeps zoom instant on poll/option updates — no tween, no extra library.
     dataZoom: [

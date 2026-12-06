@@ -1,6 +1,6 @@
 import { Match, Show, Suspense, Switch, createEffect, createMemo, lazy, onCleanup, onMount } from "solid-js";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
-import { Box, Stack, Paper, Tabs, Text, Select, Skeleton } from "@/ui";
+import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "@/ui";
 import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld } from "./icons";
 import * as state from "../../state";
 import { ScreenerHeader } from "./ScreenerHeader";
@@ -168,6 +168,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
+  // ≥1024px on the Market tab the sub-tabs render inside the panel's command
+  // bar instead of this header row (one 40px bar, not two stacked rows).
+  const isNarrow1024 = useMediaQuery("(max-width: 1023px)");
 
   const ownedByAnotherTab = (tab: string, key: string) =>
     Object.entries(TAB_OWNED_PARAMS).some(([owner, keys]) => owner !== tab && keys.includes(key));
@@ -285,6 +288,55 @@ export function ScreenerPage(props: ScreenerPageProps) {
   // Market is both the default tab and the transient state while a legacy
   // `?tab=dashboard` URL converges on the path form, so one component serves
   // the explicit Match and the Switch fallback.
+  // One tab strip, two homes: this header row below 1024px / on other tabs,
+  // the Market panel's command bar at ≥1024px on the Market tab. The gates
+  // are complementary, so exactly one instance is ever mounted.
+  const ScreenerTabs = () => (
+    <Tabs
+      data-testid="screener-tabs"
+      value={activeTab()}
+      onChange={(v) => {
+        if (v && v !== "screener") state.setSelectedSymbols([]);
+        if (v) setActiveTab(v);
+      }}
+      className="flex-1 min-w-0 overflow-x-auto"
+    >
+      <Tabs.List
+        data-testid="screener-tab-list"
+        className="flex-1 min-w-0"
+        style={{ "border-bottom-width": "0px", "min-height": "26px" }}
+      >
+        <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
+          <span class="whitespace-nowrap">Screener</span>
+        </Tabs.Tab>
+        <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
+          <span class="whitespace-nowrap">
+            F&O <span class="hidden min-[640px]:inline">(India)</span>
+          </span>
+        </Tabs.Tab>
+        {/* `onFocus` is not on `UITabProps` (shared type) but `Tab`
+            forwards unknown props to the DOM, so the focus path still
+            warms the chunk instead of silently disappearing. */}
+        <Tabs.Tab
+          value="market"
+          leftSection={<IconWorld size={14} />}
+          data-testid="tab-market"
+          style={TAB_STRIP_STYLE}
+          onMouseEnter={() => void prefetchMarketTab()}
+          {...({ onFocus: () => void prefetchMarketTab() } as Record<string, unknown>)}
+        >
+          <span class="whitespace-nowrap">Market</span>
+        </Tabs.Tab>
+        <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
+          <span class="whitespace-nowrap">Correlation</span>
+        </Tabs.Tab>
+        <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
+          <span class="whitespace-nowrap">Config</span>
+        </Tabs.Tab>
+      </Tabs.List>
+    </Tabs>
+  );
+
   const MarketPanel = () => (
     <div
       data-testid="market-tab-panel"
@@ -294,6 +346,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
       <Suspense fallback={<PanelFallback />}>
         <ErrorBoundary label="Market screener">
           <MarketTab
+            headerTabs={<ScreenerTabs />}
             initialView={marketView()}
             onViewChange={(v) => {
               const view = normalizeMarketView(v);
@@ -313,6 +366,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
   return (
     <Box className="h-full min-h-0 w-full flex flex-col overflow-hidden p-4">
       <Stack id="screener-main" data-testid="screener-page" gap={12} className="min-h-0 w-full flex-1 overflow-hidden">
+        {/* Hidden at ≥1024px on the Market tab: the panel command bar owns
+            the tab segment there (single 40px top bar). */}
+        <Show when={!isMarketTab() || isNarrow1024()}>
         <Paper
           radius={0}
           data-testid="screener-controls"
@@ -345,49 +401,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 Market
               </Text>
             </Show>
-            <Tabs
-              data-testid="screener-tabs"
-              value={activeTab()}
-              onChange={(v) => {
-                if (v && v !== "screener") state.setSelectedSymbols([]);
-                if (v) setActiveTab(v);
-              }}
-              className="flex-1 min-w-0 overflow-x-auto"
-            >
-              <Tabs.List
-                data-testid="screener-tab-list"
-                className="flex-1 min-w-0"
-                style={{ "border-bottom-width": "0px", "min-height": "26px" }}
-              >
-                <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
-                  <span class="whitespace-nowrap">Screener</span>
-                </Tabs.Tab>
-                <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
-                  <span class="whitespace-nowrap">
-                    F&O <span class="hidden min-[640px]:inline">(India)</span>
-                  </span>
-                </Tabs.Tab>
-                {/* `onFocus` is not on `UITabProps` (shared type) but `Tab`
-                    forwards unknown props to the DOM, so the focus path still
-                    warms the chunk instead of silently disappearing. */}
-                <Tabs.Tab
-                  value="market"
-                  leftSection={<IconWorld size={14} />}
-                  data-testid="tab-market"
-                  style={TAB_STRIP_STYLE}
-                  onMouseEnter={() => void prefetchMarketTab()}
-                  {...({ onFocus: () => void prefetchMarketTab() } as Record<string, unknown>)}
-                >
-                  <span class="whitespace-nowrap">Market</span>
-                </Tabs.Tab>
-                <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
-                  <span class="whitespace-nowrap">Correlation</span>
-                </Tabs.Tab>
-                <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
-                  <span class="whitespace-nowrap">Config</span>
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs>
+            <ScreenerTabs />
           </Box>
           <Box className="flex-shrink-0 flex items-center flex-nowrap ml-auto" data-testid="screener-header-actions">
             <Show when={!isMarketTab() && !isFnoTab()}>
@@ -407,6 +421,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             </Show>
           </Box>
         </Paper>
+        </Show>
         <Box
           id="screener-content"
           data-testid="screener-content"

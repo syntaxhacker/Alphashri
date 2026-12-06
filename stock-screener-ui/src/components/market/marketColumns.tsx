@@ -309,7 +309,8 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
     {
       id: "name",
       header: "NAME",
-      size: 110,
+      // No size: the auto column absorbs table slack in fixed layout, so
+      // the table fills its container edge-to-edge at wide widths.
       accessorFn: (r) => r.name,
       meta: { align: "left" },
       cell: ({ row }) => {
