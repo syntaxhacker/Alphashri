@@ -878,6 +878,71 @@ def test_file_session_remains_replayable(db, tmp_path, monkeypatch):
     assert row["expiry"] == "2026-12-08"
 
 
+def test_file_session_usable_frames_are_per_expiry(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    day = "2026-12-04"
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+
+    def frame(minutes, expiry, priced):
+        px = 100.0 if priced else 0.0
+        return {
+            "t": (base + timedelta(minutes=minutes)).isoformat(),
+            "spot": 25700.0, "expiry": expiry,
+            "rows": [[25700.0, px, 0, 0, px, 0, 0]],
+        }
+
+    expiry_a, expiry_b, expiry_c = "2026-12-08", "2026-12-15", "2026-12-22"
+    rows = (
+        [frame(i, expiry_a, True) for i in range(4)]
+        + [frame(1, expiry_b, True), frame(3, expiry_b, True),
+           frame(4, expiry_b, False)]
+        + [frame(0, expiry_c, False), frame(2, expiry_c, False)]
+    )
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    _patch_file_root(monkeypatch, service, tmp_path)
+
+    usable = FileChainProvider(root=tmp_path).session_usable_by_expiry(
+        "NIFTY", datetime(2026, 12, 4).date()
+    )
+    assert usable[expiry_a] == [base + timedelta(minutes=i) for i in range(4)]
+    assert usable[expiry_b] == [
+        base + timedelta(minutes=1), base + timedelta(minutes=3)
+    ]
+    assert expiry_c not in usable
+
+    sessions = service.replay_sessions(db)
+    by_expiry = {
+        s["expiry"]: s for s in sessions
+        if s["underlying"] == "NIFTY" and s["date"] == day
+    }
+    # `frames` stays pooled across expiries: five distinct timestamps that day.
+    assert by_expiry[expiry_a]["frames"] == 5
+    assert by_expiry[expiry_a]["usableFrames"] == 4
+    assert by_expiry[expiry_a]["firstTs"] == (base).isoformat()
+    assert by_expiry[expiry_a]["lastTs"] == (
+        base + timedelta(minutes=3)
+    ).isoformat()
+
+    assert by_expiry[expiry_b]["frames"] == 5
+    assert by_expiry[expiry_b]["usableFrames"] == 2
+    assert by_expiry[expiry_b]["firstTs"] == (
+        base + timedelta(minutes=1)
+    ).isoformat()
+    assert by_expiry[expiry_b]["lastTs"] == (
+        base + timedelta(minutes=3)
+    ).isoformat()
+
+    assert by_expiry[expiry_c]["frames"] == 5
+    assert by_expiry[expiry_c]["usableFrames"] == 0
+    assert by_expiry[expiry_c]["firstTs"] is None
+    assert by_expiry[expiry_c]["lastTs"] is None
+
+
 # ---------------------------------------------------------------------------
 # Leg candles: real per-leg OHLC from the tape, no invented bars
 # ---------------------------------------------------------------------------

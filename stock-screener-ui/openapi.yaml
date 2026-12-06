@@ -2361,10 +2361,20 @@ components:
           default: ''
           title: Expiry
           type: string
+        firstTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Firstts
         frames:
           default: 0
           title: Frames
           type: integer
+        lastTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastts
         replayable:
           default: false
           title: Replayable
@@ -2381,6 +2391,10 @@ components:
           default: ''
           title: Underlying
           type: string
+        usableFrames:
+          default: 0
+          title: Usableframes
+          type: integer
       title: ReplaySessionOut
       type: object
     ResetRequest:

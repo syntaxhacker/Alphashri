@@ -155,6 +155,9 @@ class ReplaySessionOut(_Loose):
     date: str = ""
     source: Literal["snapshot", "chain10s", "upstox"] = "snapshot"
     frames: int = 0
+    usableFrames: int = 0
+    firstTs: str | None = None
+    lastTs: str | None = None
     replayable: bool = False
 
 
