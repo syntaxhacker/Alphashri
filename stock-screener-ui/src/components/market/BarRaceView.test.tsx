@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { batch, createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import type { MarketRow } from "@/types/marketScreener";
 import {
@@ -147,6 +147,8 @@ describe("selectRaceFrame — hysteresis and deltas", () => {
     symbols: frame.displayed.map((e) => e.symbol),
     ranks: new Map(frame.displayed.map((e) => [e.symbol, e.rank ?? 0])),
     categories: frame.categories,
+    poolSymbols: frame.pool.map((e) => e.symbol),
+    categoryMisses: frame.categoryMisses,
   });
 
   test("incumbent at the fold is retained when challenger is within the 3% margin", () => {
@@ -195,6 +197,41 @@ describe("selectRaceFrame — hysteresis and deltas", () => {
     expect(grown.categories).toEqual(["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]);
   });
 
+  test("trailing category absent for K=3 frames is pruned; displayed order untouched", () => {
+    const withoutE = () => fixture().filter((r) => r.symbol !== "EEE");
+    const f1 = selectRaceFrame(fixture(), "relvol", 20);
+    const f2 = selectRaceFrame(withoutE(), "relvol", 20, prevOf(f1));
+    expect(f2.categories).toContain("EEE"); // miss 1: retained
+    const f3 = selectRaceFrame(withoutE(), "relvol", 20, prevOf(f2));
+    expect(f3.categories).toContain("EEE"); // miss 2: retained
+    const f4 = selectRaceFrame(withoutE(), "relvol", 20, prevOf(f3));
+    expect(f4.categories).toEqual(["AAA", "BBB", "CCC", "DDD"]); // miss 3: pruned (tail)
+    expect(f4.displayed.map((e) => e.symbol)).toEqual(["AAA", "BBB", "CCC", "DDD"]);
+  });
+
+  test("stale middle category is NOT pruned (suffix-only keeps indices stable)", () => {
+    const withoutC = () => fixture().filter((r) => r.symbol !== "CCC");
+    let frame = selectRaceFrame(fixture(), "relvol", 20);
+    for (let i = 0; i < 3; i++) frame = selectRaceFrame(withoutC(), "relvol", 20, prevOf(frame));
+    expect(frame.categories).toContain("CCC"); // absent 3 frames but mid-order: retained
+    expect(frame.categoryMisses.get("CCC")).toBe(3);
+  });
+
+  test("universe jump (pool overlap <50%) resets categories, deltas and context", () => {
+    const before = selectRaceFrame(fixture(), "relvol", 20);
+    const next = selectRaceFrame(
+      [row("X1", { relativeVolume: 3 }), row("X2", { relativeVolume: 2 })],
+      "relvol",
+      20,
+      prevOf(before),
+    );
+    expect(next.contextReset).toBe(true);
+    expect(next.categories).toEqual(["X1", "X2"]);
+    expect(next.displayed.every((e) => e.delta === null)).toBe(true);
+    const same = selectRaceFrame(fixture(), "relvol", 20, prevOf(before));
+    expect(same.contextReset).toBe(false);
+  });
+
   test("delta reports places gained/lost vs previous displayed rank", () => {
     const before = selectRaceFrame(fixture(), "relvol", 20);
     const next = selectRaceFrame(
@@ -237,6 +274,20 @@ describe("buildBarRaceOption", () => {
     expect(
       option.series[0].label.formatter({ value: datum.value - 1, data: datum }),
     ).toContain("4.0×");
+  });
+
+  test("context-reset frame snaps even when animation is requested", () => {
+    const before = selectRaceFrame(fixture(), "relvol", 20);
+    const frame = selectRaceFrame([row("X1", { relativeVolume: 3 })], "relvol", 20, {
+      symbols: before.displayed.map((e) => e.symbol),
+      ranks: new Map(before.displayed.map((e) => [e.symbol, e.rank ?? 0])),
+      categories: before.categories,
+      poolSymbols: before.pool.map((e) => e.symbol),
+      categoryMisses: before.categoryMisses,
+    });
+    expect(frame.contextReset).toBe(true);
+    const option: any = buildBarRaceOption(frame, { animate: true, reducedMotion: false });
+    expect(option).toMatchObject({ animation: false, animationDurationUpdate: 0 });
   });
 
   test("narrow layout hides x-axis ticks (bar labels carry values)", () => {
@@ -312,6 +363,45 @@ describe("BarRaceView — composed render", () => {
     await waitFor(() => expect(screen.queryByTestId("race-held")).not.toBeInTheDocument());
     fireEvent.focusIn(group);
     await waitFor(() => expect(screen.getByTestId("race-held")).toBeInTheDocument());
+    // Focus moving between controls inside the panel must not release the hold.
+    fireEvent.focusOut(group, { relatedTarget: screen.getByTestId("race-pause-toggle") });
+    expect(screen.getByTestId("race-held")).toBeInTheDocument();
+    // Focus leaving the panel entirely releases it.
+    fireEvent.focusOut(group, { relatedTarget: document.body });
+    await waitFor(() => expect(screen.queryByTestId("race-held")).not.toBeInTheDocument());
+  });
+
+  test("metric switch applies immediately even while held (context switch, not a poll)", async () => {
+    await renderRace(fixture());
+    fireEvent.click(screen.getByTestId("race-pause-toggle"));
+    await waitFor(() => expect(screen.getByTestId("race-held")).toBeInTheDocument());
+    fireEvent.click(within(screen.getByTestId("race-metric-select")).getByText("Day change"));
+    // Day-change leader by |change| is CCC (-4%); the held relvol frame is replaced.
+    await waitFor(() => expect(screen.getByTestId("race-bar-CCC")).toHaveTextContent("-4.00%"));
+    expect(screen.getByTestId("race-held")).toBeInTheDocument();
+  });
+
+  test("currency change (universe context) snaps instead of tweening", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>(fixture());
+    const [currency, setCurrency] = createSignal<"INR" | "USD">("INR");
+    render(() => (
+      <UIProvider>
+        <BarRaceView rows={rows()} currency={currency()} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(captured.option).toBeTruthy());
+    // Ordinary poll-to-poll transition tweens (values change, same universe).
+    setRows(fixture().map((r) => (r.symbol === "AAA" ? { ...r, relativeVolume: 1 } : r.symbol === "EEE" ? { ...r, relativeVolume: 5 } : r)));
+    await waitFor(() => expect(captured.option.animation).toBe(true));
+    const callsBefore = captured.calls.length;
+    // Universe context change (currency flip + new rows) must snap.
+    batch(() => {
+      setCurrency("USD");
+      setRows([row("ZZZ", { relativeVolume: 9, currency: "USD" }), row("YYY", { relativeVolume: 8, currency: "USD" })]);
+    });
+    await waitFor(() => expect(captured.calls.length).toBeGreaterThan(callsBefore));
+    expect(captured.option.animation).toBe(false);
+    expect(captured.option.animationDurationUpdate).toBe(0);
   });
 
   test("a new poll while held is buffered and applied on resume", async () => {

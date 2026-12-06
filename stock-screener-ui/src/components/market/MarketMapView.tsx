@@ -46,6 +46,7 @@ import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RsiAdxScatterView } from "./RsiAdxScatterView";
 import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
+import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
@@ -112,6 +113,7 @@ export const VIS_OPTIONS = [
   { value: "rsiadx", label: "RSI × ADX" },
   { value: "trend", label: "Trend alignment" },
   { value: "relvol", label: "Relative volume" },
+  { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
 ] as const;
@@ -174,6 +176,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   rsiadx: (props) => <RsiAdxScatterView {...props} />,
   trend: (props) => <TrendAlignmentView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
+  race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
 };
