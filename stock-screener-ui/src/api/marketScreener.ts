@@ -439,33 +439,100 @@ function isPlainSnapshotPayload(payload: unknown): payload is RawMarketSnapshot 
   return isRecord(payload) && Array.isArray(payload.rows);
 }
 
+/**
+ * Last successful result per request URL, keyed by hash of the raw body.
+ * Polls re-download the same multi-MB body while nothing changed; returning
+ * the previous object (same reference) lets consumers' memos and Solid
+ * signals see an unchanged identity instead of re-parsing and re-shaping
+ * ~3,600 rows on every tick.
+ */
+const MARKET_SNAPSHOT_PAYLOAD_CACHE_MAX = 8;
+interface CachedSnapshotPayload {
+  hash: number;
+  length: number;
+  result: MarketSnapshot;
+}
+const snapshotPayloadCache = new Map<string, CachedSnapshotPayload>();
+
+/** FNV-1a over the URL key and body — cheap enough per poll, never crypto. Length is stored beside it. */
+function hashSnapshotText(cacheKey: string, text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < cacheKey.length; i += 1) {
+    hash ^= cacheKey.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  hash ^= 0;
+  hash = Math.imul(hash, 0x01000193);
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function cacheSnapshotPayload(
+  cacheKey: string,
+  hash: number,
+  length: number,
+  result: MarketSnapshot,
+): void {
+  snapshotPayloadCache.delete(cacheKey);
+  snapshotPayloadCache.set(cacheKey, { hash, length, result });
+  while (snapshotPayloadCache.size > MARKET_SNAPSHOT_PAYLOAD_CACHE_MAX) {
+    const oldest = snapshotPayloadCache.keys().next().value;
+    if (oldest === undefined) break;
+    snapshotPayloadCache.delete(oldest);
+  }
+}
+
 export async function fetchMarketSnapshot(
   params: MarketSnapshotParams = {},
   init?: RequestInit,
 ): Promise<MarketSnapshot> {
-  const response = await fetchWithAuth(buildMarketSnapshotUrl(params), init);
+  const url = buildMarketSnapshotUrl(params);
+  // `force` is a bypass, not part of the identity: a forced refresh must update
+  // the entry the next unforced poll reads.
+  const cacheKey = params.force ? buildMarketSnapshotUrl({ ...params, force: false }) : url;
+  const response = await fetchWithAuth(url, init);
+  // Ordering: !ok must delegate BEFORE the body is consumed here —
+  // apiErrorFromResponse reads it itself, and a Response body is single-use.
   if (!response.ok) {
     throw await apiErrorFromResponse(response, `Market snapshot failed (HTTP ${response.status})`);
   }
-  const payload = (await response.json()) as unknown;
+  const text = await response.text();
+  const hash = hashSnapshotText(cacheKey, text);
+  if (!params.force) {
+    const cached = snapshotPayloadCache.get(cacheKey);
+    if (cached && cached.hash === hash && cached.length === text.length) {
+      return cached.result;
+    }
+  }
+  const payload = JSON.parse(text) as unknown;
+  let result: MarketSnapshot;
   // A columnar body is decoded even when the caller did not ask for it — mapping
   // it as plain rows would yield an empty table.
-  if (isColumnarPayload(payload)) return decodeColumnarSnapshot(payload);
-  // A `format=columns` request may still be answered by a backend (or a mock)
-  // that only speaks the plain envelope; that is the documented JSON fallback,
-  // not a broken payload. Anything else routed here is left to the decoder so
-  // it fails with the precise malformed-columnar reason.
-  if (params.format === "columns" && !isPlainSnapshotPayload(payload)) {
-    return decodeColumnarSnapshot(payload);
+  if (isColumnarPayload(payload)) {
+    result = decodeColumnarSnapshot(payload);
+  } else if (params.format === "columns" && !isPlainSnapshotPayload(payload)) {
+    // A `format=columns` request may still be answered by a backend (or a mock)
+    // that only speaks the plain envelope; that is the documented JSON fallback,
+    // not a broken payload. Anything else routed here is left to the decoder so
+    // it fails with the precise malformed-columnar reason.
+    result = decodeColumnarSnapshot(payload);
+  } else {
+    // A 200 without either envelope used to map to an empty snapshot, so a proxy
+    // error page or a truncated body rendered as "no rows for this universe".
+    if (!isPlainSnapshotPayload(payload)) {
+      console.error(
+        `[api] Market snapshot returned no rows array (universe=${params.universe ?? DEFAULT_MARKET_UNIVERSE}, status=${response.status})`,
+      );
+    }
+    result = mapMarketSnapshot(payload as RawMarketSnapshot);
   }
-  // A 200 without either envelope used to map to an empty snapshot, so a proxy
-  // error page or a truncated body rendered as "no rows for this universe".
-  if (!isPlainSnapshotPayload(payload)) {
-    console.error(
-      `[api] Market snapshot returned no rows array (universe=${params.universe ?? DEFAULT_MARKET_UNIVERSE}, status=${response.status})`,
-    );
-  }
-  return mapMarketSnapshot(payload as RawMarketSnapshot);
+  // Reached only on a fully-shaped success: errors and aborts never cache and
+  // never evict the previous good entry for this key.
+  cacheSnapshotPayload(cacheKey, hash, text.length, result);
+  return result;
 }
 
 
