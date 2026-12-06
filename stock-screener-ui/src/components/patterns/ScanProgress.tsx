@@ -195,6 +195,20 @@ export function ReusedScanNotice(props: ReusedScanNoticeProps) {
   );
 }
 
+function LiveScanSummary(props: { text: string }) {
+  return (
+    <span
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="patterns-scan-progress-live"
+    >
+      {props.text}
+    </span>
+  );
+}
+
 export function ScanProgress(props: ScanProgressProps) {
   const status = createMemo(() => props.job?.status ?? null);
   const queued = createMemo(() => status() === "queued" || (!props.scanning && status() === "queued"));
@@ -207,6 +221,18 @@ export function ScanProgress(props: ScanProgressProps) {
   const position = createMemo(() => props.job?.queue_position ?? null);
   const countText = createMemo(() => (total() > 0 ? `${done()} / ${total()} stocks` : "starting…"));
   const eta = createMemo(() => etaLabel(props.job));
+  // One spoken summary for every variant. The progressbar keeps its label but
+  // never becomes the live region itself (that would announce every tick of a
+  // value that is already described here).
+  const liveText = createMemo(() => {
+    if (queued() && !running()) {
+      return `Queued${combo() ? ` — ${combo()}` : ""}${
+        position() != null ? ` (position ${position()})` : ""
+      }`;
+    }
+    const progress = total() > 0 ? `${done()} of ${total()} stocks, ${pct()}%` : "starting";
+    return `Scanning${combo() ? ` ${combo()}` : ""} · ${progress}${eta() ? ` · ${eta()}` : ""}`;
+  });
 
   if (reused()) {
     return <ReusedScanNotice job={props.job!} onForceRefresh={props.onForceRefresh} />;
@@ -219,6 +245,7 @@ export function ScanProgress(props: ScanProgressProps) {
         data-testid="patterns-scan-progress"
         className="mx-auto flex max-w-[460px] flex-col items-center gap-2"
       >
+        <LiveScanSummary text={liveText()} />
         <Text size="sm" fw={600}>
           Queued{combo() ? ` — ${combo()}` : ""}
           {position() != null ? ` (position ${position()})` : ""}
@@ -236,6 +263,7 @@ export function ScanProgress(props: ScanProgressProps) {
         data-testid="patterns-scan-progress"
         className="flex min-w-0 items-center gap-4 rounded-fin border border-fin-border bg-fin-surface p-2"
       >
+        <LiveScanSummary text={liveText()} />
         <Text size="xs" fw={700} style={{ "white-space": "nowrap" }}>
           Scanning{combo() ? ` ${combo()}` : ""}…
         </Text>
@@ -253,6 +281,7 @@ export function ScanProgress(props: ScanProgressProps) {
   if (props.variant === "inline") {
     return (
       <Box data-testid="patterns-scan-progress" className="flex min-w-[180px] flex-col gap-1">
+        <LiveScanSummary text={liveText()} />
         <Text size="xs" c="dimmed" truncate>
           Scanning{combo() ? ` ${combo()}` : ""} · {countText()}
           {eta() ? ` · ${eta()}` : ""}
@@ -267,6 +296,7 @@ export function ScanProgress(props: ScanProgressProps) {
       data-testid="patterns-scan-progress"
       className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3 rounded-fin border border-fin-border bg-fin-surface px-6 py-4"
     >
+      <LiveScanSummary text={liveText()} />
       <Text size="sm" fw={700}>
         Scanning{combo() ? ` ${combo()}` : ""}…
       </Text>

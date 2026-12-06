@@ -192,4 +192,24 @@ describe("JobStatus", () => {
     setJob({ ...JOB, done: 400 });
     expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scanning 400/500");
   });
+
+  test("the message is a polite atomic live region that announces status transitions", () => {
+    const [job, setJob] = createSignal<JobDTO | null>(null);
+    const [scanning, setScanning] = createSignal(false);
+    render(() => <JobStatus job={job()} queuePosition={null} scanning={scanning()} />);
+
+    const live = screen.getByRole("status");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveAttribute("aria-atomic", "true");
+    expect(live).toHaveTextContent("Idle");
+
+    setJob(JOB);
+    setScanning(true);
+    expect(live).toHaveTextContent("Scanning 210/500");
+
+    setJob({ ...JOB, status: "completed", data_through: "2026-09-30" });
+    setScanning(false);
+    expect(live).toHaveTextContent("Last scan complete");
+    expect(live).toHaveTextContent("through 2026-09-30");
+  });
 });
