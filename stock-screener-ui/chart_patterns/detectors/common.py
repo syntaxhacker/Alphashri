@@ -6,6 +6,7 @@ and register themselves into :data:`DETECTORS` via :func:`register`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -680,9 +681,10 @@ def _optional_float(value) -> float | None:
     if value is None:
         return None
     try:
-        return float(value)
+        out = float(value)
     except (TypeError, ValueError):
         return None
+    return out if math.isfinite(out) else None
 
 
 def make_hit(
