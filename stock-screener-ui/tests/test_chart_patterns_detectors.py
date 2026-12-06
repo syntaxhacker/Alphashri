@@ -17,6 +17,7 @@ from chart_patterns.detectors.common import (
     PATTERN_CATALOG,
     classify_status,
     compute_levels,
+    make_hit,
     score_quality,
 )
 
@@ -472,3 +473,26 @@ def test_poly_curvature_sign():
     down = [130 - 0.02 * (i - 20) ** 2 for i in range(40)]
     _, coeffs_down = F.polyfit_values(down, degree=2)
     assert F.curvature_sign(coeffs_down) == -1
+
+
+def _make_hit_with_ranges(range_pct, range_pos):
+    df = frame(np.linspace(100.0, 110.0, 80))
+    return make_hit(
+        "double_bottom", df,
+        start_pos=5, end_pos=70, breakout_level=110.0, opposite_extreme=95.0,
+        pattern_height=10.0, touches=2, r2=0.9, volume_confirmed=True,
+        range_pct=range_pct, range_pos=range_pos,
+    )
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), "nan", "inf"])
+def test_make_hit_rejects_non_finite_range_fields(value):
+    hit = _make_hit_with_ranges(value, value)
+    assert hit.range_pct is None
+    assert hit.range_pos is None
+
+
+def test_make_hit_keeps_finite_range_fields():
+    hit = _make_hit_with_ranges(12.3456, 42.0)
+    assert hit.range_pct == pytest.approx(12.346)
+    assert hit.range_pos == pytest.approx(42.0)
