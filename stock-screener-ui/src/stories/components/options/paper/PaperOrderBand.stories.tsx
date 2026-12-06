@@ -5,7 +5,7 @@ import { solidStory } from "@/stories/solidStory";
 // RouterFallback is the workspace lane's no-op navigator; PaperOrderBand calls
 // useNavigate() only after a replay preview, which no story drives.
 import { RouterFallback } from "../workspace/workspaceStoryFixtures";
-import { PaperSpecimen, STORY_ORDER_LEGS } from "./paperStoryFixtures";
+import { PaperSpecimen, STORY_ORDER_LEGS, STORY_SYNTHETIC_ORDER_LEGS } from "./paperStoryFixtures";
 
 const meta: Meta = {
   title: "Options/Paper/Paper Order Band",
@@ -18,7 +18,8 @@ const meta: Meta = {
           "replay entry time, with the net debit/credit and estimated entry costs (₹30 per leg " +
           "plus 0.15% STT on sold premium). Fixture: NIFTY 24DEC bull call spread — buy 24,350 " +
           "CE @142.5, sell 24,500 CE @68.2, lot 75, spot 24,350. A short leg raises the " +
-          "defined-risk margin warning; the buy-only story omits it. Placing is never driven to " +
+          "defined-risk margin warning; the synthetic-future story raises the undefined-risk " +
+          "warning instead, and the buy-only story omits it. Placing is never driven to " +
           "the API in a story — the empty-legs ticket only surfaces its inline validation; the " +
           "posting and replay flows are covered by the component tests.",
       },
@@ -51,6 +52,10 @@ function renderBand(legs: readonly OrderLegInput[]) {
 
 export const DebitSpreadWithShortLeg: Story = {
   render: () => renderBand(STORY_ORDER_LEGS),
+};
+
+export const SyntheticUndefinedRisk: Story = {
+  render: () => renderBand(STORY_SYNTHETIC_ORDER_LEGS),
 };
 
 export const BuyOnly: Story = {
