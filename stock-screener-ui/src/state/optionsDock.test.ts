@@ -685,6 +685,32 @@ describe("strategy presets", () => {
     expect(optionsDockState.legs[1].premium).toBeCloseTo(114.4, 6);
   });
 
+  it("builds the synthetic-future and credit-spread presets from the frame", async () => {
+    open("NIFTY");
+    await flush();
+
+    setStrategy("long_synthetic_future");
+    expect(optionsDockState.activePreset).toBe("long_synthetic_future");
+    expect(optionsDockState.presetUnavailable).toBe(false);
+    expect(optionsDockState.legs).toHaveLength(2);
+    // Chips sort sell→buy: the sold put first, then the bought call, one strike.
+    expect(optionsDockState.legs[0]).toMatchObject({ side: "sell", type: "PE", strike: 24000, fromPreset: true });
+    expect(optionsDockState.legs[1]).toMatchObject({ side: "buy", type: "CE", strike: 24000, fromPreset: true });
+
+    // Two listed strikes compress the bear call credit spread to one step.
+    setStrategy("bear_call_credit_spread");
+    expect(optionsDockState.legs).toHaveLength(2);
+    expect(
+      optionsDockState.legs.map((leg) => `${leg.side} ${leg.type} ${leg.strike}`).sort(),
+    ).toEqual(["buy CE 24100", "sell CE 24000"]);
+
+    // The ATM put sits on the chain floor, so the bull put has no lower wing.
+    setStrategy("bull_put_credit_spread");
+    expect(optionsDockState.activePreset).toBe("bull_put_credit_spread");
+    expect(optionsDockState.presetUnavailable).toBe(true);
+    expect(optionsDockState.legs).toEqual([]);
+  });
+
   it("costs no request — the preset prices from the in-memory frame", async () => {
     open("NIFTY");
     await flush();

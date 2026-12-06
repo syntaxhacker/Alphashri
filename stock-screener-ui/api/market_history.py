@@ -60,6 +60,9 @@ def build_upstox_client():
     try:
         token = get_upstox_token()
     except Exception:
+        # Includes the missing-credential case: logged here, then every
+        # descriptor falls back to yfinance in _fetch_india_descriptor.
+        logger.warning("Upstox client unavailable; using yfinance fallback", exc_info=True)
         return None
     # The analytics token is the only credential; key/secret may be empty.
     api = UpstoxAPI(

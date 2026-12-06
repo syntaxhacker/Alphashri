@@ -48,22 +48,24 @@ export function NiftyPressureDesk(props: NiftyPressureDeskProps) {
             <div
               class="grid grid-cols-1 min-[900px]:grid-cols-[minmax(330px,1.05fr)_minmax(290px,0.9fr)_minmax(320px,1fr)] min-[900px]:gap-x-3 gap-y-3 items-stretch min-h-0"
             >
-              <div class="min-w-0 flex">
+              <div data-testid="pressure-desk-flow" class="min-w-0 flex">
                 <FlowPlane payload={props.walls!} selectedKey={sel().key} onSelect={setSelectedKey} />
               </div>
               {/* Left padding + left border only apply at the md breakpoint */}
               <div
+                data-testid="pressure-desk-detail"
                 class="min-w-0 min-[900px]:pl-3 min-[900px]:border-l min-[900px]:border-fin-border"
               >
                 <WallRead wall={sel()} payload={props.walls!} />
               </div>
               <div
+                data-testid="pressure-desk-wall-list"
                 class="min-w-0 min-[900px]:pl-3 min-[900px]:border-l min-[900px]:border-fin-border"
               >
                 <WallList walls={allWalls()} selectedKey={sel().key} spot={props.walls!.spot} onSelect={setSelectedKey} />
               </div>
             </div>
-            <div class="mt-2 pt-[6px] border-t border-fin-border min-w-0" style={{ "border-top": `1px solid ${BORDER}`, "min-width": "0" }}>
+            <div data-testid="pressure-desk-table-section" class="mt-2 pt-[6px] border-t border-fin-border min-w-0" style={{ "border-top": `1px solid ${BORDER}`, "min-width": "0" }}>
               <div class="flex items-baseline justify-between gap-2 flex-wrap">
                 <PanelTitle>Current minute · full values</PanelTitle>
                 <div class="font-mono text-ui-micro text-fin-text-muted">% vs 5 / 15 / 30m</div>

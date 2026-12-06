@@ -164,7 +164,7 @@ export function WallRead(props: WallReadProps) {
   const short = () => isShortGamma(props.payload.spot, props.payload.flip);
 
   return (
-    <div class="min-w-0 flex flex-col h-full">
+    <div data-testid="pressure-read" class="min-w-0 flex flex-col h-full">
       <PanelTitle>Selected wall</PanelTitle>
       <div class="flex items-center flex-wrap gap-1.5">
         <SideMark side={props.wall.side} size={9} />

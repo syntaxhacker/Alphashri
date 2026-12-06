@@ -146,10 +146,10 @@ describe("buildMarketColumns", () => {
     );
 
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
   });
 
-  test("chart icon uses onChartOpen while symbol text keeps the single-arg onSymbolOpen", () => {
+  test("chart icon uses onChartOpen while symbol text forwards symbol + exchange to onSymbolOpen", () => {
     const onSymbolOpen = vi.fn();
     const onChartOpen = vi.fn();
     const symbolColumn = buildMarketColumns({ onSymbolOpen, onChartOpen }).find(
@@ -161,7 +161,7 @@ describe("buildMarketColumns", () => {
     render(() => cell(cellArgs(ROW, symbolColumn)));
 
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
 
     fireEvent.click(screen.getByTestId("market-chart-RELIANCE"));
     expect(onChartOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
@@ -179,10 +179,10 @@ describe("buildMarketColumns", () => {
     render(() => cell(cellArgs(ROW, symbolColumn)));
 
     // No onOpen override reaches SymbolLink, so its default dock handler renders
-    // the chart icon and the symbol text still uses the one-arg callback.
+    // the chart icon and the symbol text still uses onSymbolOpen directly.
     expect(screen.getByTestId("market-chart-RELIANCE")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-symbol-RELIANCE"));
-    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE");
+    expect(onSymbolOpen).toHaveBeenCalledWith("RELIANCE", "NSE");
   });
 
   test("symbol body is in-app; ↗ is the TradingView link and neither bubbles to the row", async () => {
@@ -491,12 +491,19 @@ describe("PATTERNS column", () => {
     expect(column?.enableSorting).toBe(false);
   });
 
-  test("the column is sized and centred like every other badge column", () => {
+  test("the column is centred like every other badge column and absorbs table slack", () => {
     const column = buildMarketColumns().find((c) => c.id === "patterns");
 
     expect(column?.header).toBe("PATTERNS");
-    expect(column?.size).toBe(104);
+    // No size: auto column takes the fixed-layout remainder so the table
+    // fills its container; NAME carries the fixed floor instead.
+    expect(column?.size).toBeUndefined();
     expect(column?.meta?.align).toBe("center");
+  });
+
+  test("NAME carries a 140px floor so it cannot be crushed at 1280px", () => {
+    const column = buildMarketColumns().find((c) => c.id === "name");
+    expect(column?.size).toBe(140);
   });
 });
 
@@ -561,8 +568,8 @@ describe("USD rows", () => {
   });
 });
 
-function renderSymbolCell(row: MarketRow): void {
-  const column = buildMarketColumns().find((candidate) => candidate.id === "symbol");
+function renderSymbolCell(row: MarketRow, handlers?: Parameters<typeof buildMarketColumns>[0]): void {
+  const column = buildMarketColumns(handlers).find((candidate) => candidate.id === "symbol");
   if (!column?.cell) throw new Error("symbol column has no cell renderer");
   render(() => column.cell!(cellArgs(row, column)));
 }
@@ -592,6 +599,28 @@ describe("F&O affordances follow the row's exchange", () => {
     renderSymbolCell({ ...ROW, symbol: "TATA", exchange: "BSE" });
     expect(screen.getByTestId("market-fno-TATA")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-options-TATA")).toBeInTheDocument();
+  });
+
+  // 390px: the badge overlaps ≥9-char symbol glyphs — gated like the other
+  // symbol-cell affordances (tv/chart/options already narrow-gated).
+  test("narrow layout hides the F&O and ETF badges in the symbol cell", () => {
+    renderSymbolCell(ROW, { narrow: true });
+    expect(screen.queryByTestId("market-fno-RELIANCE")).toBeNull();
+  });
+
+  test("narrow layout hides the ETF badge; wide keeps it", () => {
+    renderSymbolCell({ ...ROW, etf: true, fno: false }, { narrow: true });
+    expect(screen.queryByTestId("market-etf-RELIANCE")).toBeNull();
+    cleanup();
+    renderSymbolCell({ ...ROW, etf: true, fno: false });
+    expect(screen.getByTestId("market-etf-RELIANCE")).toBeInTheDocument();
+  });
+
+  test("the truncated SECTOR cell carries the full value as its title", () => {
+    const column = buildMarketColumns().find((candidate) => candidate.id === "sector");
+    if (!column?.cell) throw new Error("sector column has no cell renderer");
+    render(() => column.cell!(cellArgs(ROW, column)));
+    expect(screen.getByTestId("market-sector-RELIANCE")).toHaveAttribute("title", "Oil & Gas");
   });
 });
 

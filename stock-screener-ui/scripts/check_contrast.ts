@@ -30,6 +30,9 @@ import {
   TEXT,
   TEXT_MUTED,
   WARNING,
+  VIZ_PANEL,
+  VIZ_SCALE_PNL,
+  VIZ_TEXT,
 } from "../src/ui/palette";
 import { compositeOver, contrastRatio, pickTextColor } from "../src/utils/contrast";
 
@@ -91,6 +94,24 @@ const baseChecks: Check[] = [
     bg: OI_PUT,
     min: 4.5,
   },
+  // Range52Histogram bins paint every stop on VIZ_PANEL as a graphic (>=3:1).
+  ...VIZ_SCALE_PNL.map((stop, index) => ({
+    label: `Range52 hist bin stop ${index} / VIZ_PANEL`,
+    fg: stop,
+    bg: VIZ_PANEL,
+    min: 3,
+  })),
+  // SectorPeriod cells dim every stop over VIZ_PANEL (alpha 0.30 centre →
+  // 0.65 extremes) behind the single VIZ_TEXT ink; register both envelope
+  // corners per stop. Raw-stop graphic pairs are the histogram block above.
+  ...VIZ_SCALE_PNL.flatMap((stop, index) =>
+    [0.3, 0.65].map((alphaValue) => ({
+      label: `SectorPeriod stop ${index} dimmed @${alphaValue} ink`,
+      fg: VIZ_TEXT,
+      bg: compositeOver(stop, VIZ_PANEL, alphaValue),
+      min: 4.5,
+    })),
+  ),
 ];
 
 const matrix: Check[] = [];

@@ -12,6 +12,8 @@ import { PayoffWorkbench } from "@/components/options/PayoffWorkbench";
 import { formatExpiryLabel } from "@/components/options/payoffHeatmapOption";
 import { TradingViewChart } from "@/components/chart/TradingViewChart";
 import {
+  clipLegCandlesAtPlayhead,
+  isFlatLegSeries,
   legCandleKey,
   legCandleLabel,
   legCandleMarkLines,
@@ -21,6 +23,8 @@ import {
 } from "./legCandles";
 import { createECharts } from "../report/echartsSolid";
 import {
+  fetchChainAt,
+  fetchOptionPaperPositions,
   fetchReplayFrames,
   fetchReplaySessions,
   placeOptionPaperOrder,
@@ -29,6 +33,7 @@ import {
 import {
   getOptionsPaperState,
   setPendingOrder,
+  setPositions,
   setReplay,
   setReplayError,
   setReplayLoading,
@@ -42,11 +47,12 @@ import type {
   ReplayFrame,
   ReplaySession,
 } from "@/types/optionsPaper";
-import { optionsReplayViewAt, payoffAtSpot } from "@/utils/optionsReplayView";
+import { frameAnyActive, optionsReplayViewAt, payoffAtSpot } from "@/utils/optionsReplayView";
+import { buildPreset } from "@/utils/optionsStrategies";
 import { SESSION_END_MIN, SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
 import { pathChartOption } from "./replayCharts";
-import { reducedMotionClass, transitionClass } from "./replayMotion";
+import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 
 export interface ReplayPanelProps {
   positionId?: number | null;
@@ -60,7 +66,12 @@ export interface ReplayPanelProps {
   onCommitted?: (id: number) => void;
 }
 
-const SPEEDS = [1, 5, 15, 60];
+const SPEEDS = [1, 5, 15];
+
+/** Initial speed by recording size; a manual pick is never overridden. */
+function defaultSpeedForFrameCount(count: number): number {
+  return count <= 12 ? 1 : count <= 60 ? 5 : 15;
+}
 
 function tone(value: number): string {
   return value > 0 ? palette.POSITIVE : value < 0 ? palette.NEGATIVE : palette.TEXT_MUTED;
@@ -126,20 +137,57 @@ function isoAt(day: string, clock: string): string {
   return `${day}T${clock}:00+05:30`;
 }
 
+/** ₹ with two decimals, sign first (`-₹90.00`, `₹0.00`) — never `₹-…`. */
+function money2(value: number): string {
+  return value < 0 ? `-₹${Math.abs(value).toFixed(2)}` : `₹${value.toFixed(2)}`;
+}
+
+/** Median gap between consecutive frames, in minutes; null below two frames. */
+export function medianGapMinutes(frameList: readonly ReplayFrame[]): number | null {
+  if (frameList.length < 2) return null;
+  const times = frameList
+    .map((frame) => Date.parse(frame.t))
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
+  if (times.length < 2) return null;
+  const gaps = times.slice(1).map((value, index) => (value - times[index]!) / 60000).sort((a, b) => a - b);
+  const mid = Math.floor(gaps.length / 2);
+  return gaps.length % 2 === 1 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
+}
+
+function hasAnyActiveLeg(frame: ReplayFrame, fillIso?: string | null): boolean {
+  const known = frameAnyActive(frame);
+  if (known !== null) return known;
+  if (fillIso) return frame.t >= fillIso;
+  return true;
+}
+
 /**
- * One human line for the recorded window: the exact first/last times and gap
- * count stay, while the ISO plumbing and the silent tail become a sentence.
+ * One human line for the recorded window. A dense 1-minute grid keeps the
+ * minute/gap reading; anything sparser is named for what it is — recorded
+ * snapshots — because "N of 375 minutes · 0 gaps" would claim a continuity
+ * the recording never had.
  */
-export function coverageLine(coverage: ReplayCoverage): string {
+export function coverageLine(
+  coverage: ReplayCoverage,
+  displayedFrames?: readonly ReplayFrame[],
+): string {
   const first = clockOf(coverage.first);
   const last = clockOf(coverage.last);
   const gaps = `${coverage.gaps} gap${coverage.gaps === 1 ? "" : "s"}`;
   if (!first || !last) return `No priced minutes recorded · ${gaps}.`;
-  const parts = [
-    `${first}–${last} priced`,
-    `${coverage.frames} of ${SESSION_MINUTES} minutes`,
-    gaps,
-  ];
+  const range = first === last ? first : `${first}–${last}`;
+  const list = displayedFrames ?? null;
+  const n = list ? list.length : coverage.frames;
+  const median = list ? medianGapMinutes(list) : null;
+  const snapshot = list ? n < 20 || (median !== null && median > 2) : n < 20;
+  if (snapshot) {
+    const unpricedAfterFill = list
+      ? list.filter((frame) => frame.priced === false && hasAnyActiveLeg(frame)).length
+      : coverage.gaps;
+    return `${range} · ${n} recorded snapshots · ${unpricedAfterFill} unpriced-after-fill frames · no recording before ${first} or after ${last}`;
+  }
+  const parts = [`${range} priced`, `${coverage.frames} of ${SESSION_MINUTES} minutes`, gaps];
   if (minuteOf(first) > SESSION_START_MIN) parts.push(`no data before ${first}`);
   if (minuteOf(last) < SESSION_END_MIN) parts.push(`no data after ${last}`);
   return parts.join(" · ");
@@ -172,6 +220,9 @@ const CHART_ERROR_COPY =
   "The P&L chart couldn't be drawn. The payoff figures below are still current.";
 /** Full explanation behind the compact IV status in the playback row. */
 const IV_BANNER_TEXT = "No IV quote in the recorded chain — payoff shows intrinsic P&L only.";
+/** Inline launcher failure: the session never became a pending structure. */
+const LAUNCHER_ERROR_COPY =
+  "Couldn't open this recorded session with a default buy call — open the Options Dock to build a structure instead.";
 
 interface MatrixExpiry {
   date: string;
@@ -380,7 +431,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const [storeError, setStoreError] = createSignal<string | null>(null);
   const [index, setIndex] = createSignal(0);
   const [playing, setPlaying] = createSignal(false);
-  const [speed, setSpeed] = createSignal(15);
+  const [speed, setSpeed] = createSignal(1);
+  let speedUserChanged = false;
+  const applyDefaultSpeed = (frameCount: number) => {
+    if (!speedUserChanged) setSpeed(defaultSpeedForFrameCount(frameCount));
+  };
   /** Raw transport detail; never rendered as the primary message. */
   const [localError, setLocalError] = createSignal<string | null>(null);
   const [commitBlocked, setCommitBlocked] = createSignal<string | null>(null);
@@ -422,35 +477,102 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const expiryLabel = () => structure()?.expiry || props.hintExpiry || "";
 
   /**
-   * Launcher context for a symbol-only deep link: which recorded sessions the
-   * replay could actually open. `null` means the lookup failed, `[]` means the
-   * symbol genuinely has nothing recorded yet.
+   * Launcher context: which recorded sessions the replay could open. `null`
+   * means the lookup failed, `[]` means nothing is recorded yet. The key is
+   * the hinted underlying, or "" for every session on the plain page.
    */
   const [launcherSessions] = createResource<ReplaySession[] | null, string | null>(
     () =>
       props.enableLauncher && !hasStructure()
-        ? props.hintUnderlying?.trim().toUpperCase() || null
+        ? props.hintUnderlying?.trim().toUpperCase() ?? ""
         : null,
-    async (underlying) => {
+    async (hint) => {
       try {
         const sessions = await fetchReplaySessions();
-        return sessions.filter((session) => session.underlying?.toUpperCase() === underlying);
+        const rows = hint
+          ? sessions.filter((session) => session.underlying?.toUpperCase() === hint)
+          : sessions;
+        return [...rows].sort((a, b) => b.date.localeCompare(a.date));
       } catch {
         return null;
       }
     },
   );
-  const lastRecordedSession = () => {
+  const launcherRows = (): ReplaySession[] => {
     const rows = launcherSessions();
-    if (!rows || rows.length === 0) return null;
-    return [...rows].sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!rows) return [];
+    return [...rows].sort((a, b) => b.date.localeCompare(a.date));
   };
+  const lastRecordedSession = () => launcherRows()[0] ?? null;
   const launcherCopy = () => {
     if (launcherSessions.loading) return "Checking recorded sessions…";
     if (launcherSessions() === null) return "Recorded sessions are unavailable right now.";
     const session = lastRecordedSession();
-    if (!session) return `No recorded replay session for ${symbolLabel()} yet.`;
+    if (!session) {
+      return props.hintUnderlying
+        ? `No recorded replay session for ${symbolLabel()} yet.`
+        : "No recorded replay sessions yet.";
+    }
     return `Last recorded session: ${session.date} · expiry ${session.expiry} · ${session.frames} frames`;
+  };
+  const [openingSession, setOpeningSession] = createSignal<string | null>(null);
+  const [launcherError, setLauncherError] = createSignal<string | null>(null);
+  const sessionKeyOf = (session: ReplaySession) =>
+    `${session.underlying}|${session.date}|${session.expiry}`;
+  const sessionTestId = (session: ReplaySession) => {
+    const clean = (value: string) => value.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return `replay-launcher-session-${clean(session.underlying)}-${clean(session.expiry || session.date)}`;
+  };
+  const sessionRowText = (session: ReplaySession) =>
+    `${session.underlying} · expiry ${session.expiry} · ${session.date} · ${session.frames} frames${session.source ? ` · ${session.source}` : ""}`;
+  /**
+   * Open a recorded session as a default ATM buy call: chain snapshot at the
+   * session open → preset legs → pending order (the workspace seeder's shape)
+   * → the existing preview path in `loadReplay`.
+   */
+  const openSession = async (session: ReplaySession) => {
+    if (openingSession() !== null) return;
+    setOpeningSession(sessionKeyOf(session));
+    setLauncherError(null);
+    try {
+      const snapshot = await fetchChainAt(session.underlying, session.date, REPLAY_ENTRY_CLOCK);
+      // The recorded snapshot carries no lot size or instrument keys (wire
+      // rows are strike/ceLtp/ceOi/ceVol/peLtp/peOi/peVol): the preset only
+      // picks the ATM strike here, and the server resolves qty from
+      // strike+expiry exactly as on the workspace-seeded replay path.
+      const rows = snapshot.legs.map((leg) => ({
+        strike: leg.strike,
+        ce: { ltp: leg.ceLtp, oi: leg.ceOi, iv: null },
+        pe: { ltp: leg.peLtp, oi: leg.peOi, iv: null },
+      }));
+      const dockMatches = optionsDockState.symbol?.toUpperCase() === session.underlying.toUpperCase();
+      const dockLotSize = dockMatches
+        ? optionsDockState.expiries.find((entry) => entry.date === session.expiry)?.lotSize
+        : undefined;
+      const built = buildPreset("long_call", {
+        spot: snapshot.spot,
+        rows,
+        lotSize: dockLotSize && dockLotSize > 0 ? dockLotSize : 1,
+      });
+      if (!built || built.length === 0) throw new Error("no default buy call for this snapshot");
+      setPendingOrder({
+        underlying: session.underlying,
+        expiry: session.expiry || snapshot.expiry,
+        source: "replay",
+        entryTs: isoAt(session.date, REPLAY_ENTRY_CLOCK),
+        legs: built.map((leg) => ({
+          action: leg.side === "sell" ? "SELL" : "BUY",
+          opt: leg.type,
+          strike: leg.strike,
+          lots: Math.max(1, leg.lots),
+        })),
+      });
+      loadReplay();
+    } catch {
+      setLauncherError(LAUNCHER_ERROR_COPY);
+    } finally {
+      setOpeningSession(null);
+    }
   };
 
   /** The paper row behind the replay, when the book has loaded it. */
@@ -468,9 +590,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
       ?? result()?.frames[0]?.t
       ?? "").slice(0, 10);
   // Backdated structures close at the 15:00 mark by default; today's follow
-  // the clock, so a future 15:00 is never silently assumed.
-  const defaultExitClock = () =>
-    entryDay() === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+  // the clock, so a future 15:00 is never silently assumed. An unknown entry
+  // day (the positions book has not landed yet) follows today's clock too:
+  // a blind 15:00 bound can end before the fill mark exists and the backend
+  // rejects it, while now-clock is after any same-day fill.
+  const defaultExitClock = () => {
+    const day = entryDay();
+    return day === "" || day === istTodayKey() ? istNowClock() : REPLAY_EXIT_CLOCK;
+  };
   const exitClock = () => exitOverride() ?? clockOf(props.endTs) ?? defaultExitClock();
   const exitDay = () =>
     exitOverride()
@@ -490,7 +617,21 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!base) return null;
     const list = frames();
     if (list.length === 0) return { ...base, frames: 0, first: null, last: null };
-    return { ...base, frames: list.length, first: list[0].t, last: list[list.length - 1].t };
+    // When the bound trims the payload, the backend gap count no longer
+    // describes this window — recompute it from the displayed frames.
+    const trimmed = list.length !== base.frames;
+    const fillIso = result()?.fillTime ?? null;
+    const localGaps = list
+      .filter((frame) => frame.priced === false && hasAnyActiveLeg(frame, fillIso))
+      .map((frame) => frame.t);
+    return {
+      ...base,
+      frames: list.length,
+      first: list[0].t,
+      last: list[list.length - 1].t,
+      gaps: trimmed ? localGaps.length : base.gaps,
+      gapList: trimmed ? localGaps : (base.gapList ?? []),
+    };
   };
   const asOf = () => frames()[Math.min(index(), Math.max(0, frames().length - 1))]?.t ?? null;
   const view = createMemo(() => optionsReplayViewAt(result(), asOf()));
@@ -501,8 +642,136 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const missingFrames = () => result() !== null && frames().length === 0;
   const isCommitted = () => committedId() !== null || result()?.positionId != null;
   const statusColor = () => (isCommitted() ? "positive" : "warning");
-  const footnote = () =>
-    `Expiry payoff is intrinsic value at expiry (gross of costs). The path and P&L above are mark-to-market net of entry charges only. Entry costs ₹${result()!.summary.costs.toFixed(2)}.`;
+
+  const sortedRawFrames = () =>
+    [...rawFrames()].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+  const legKeyOf = (leg: OptionReplayResult["legs"][number]) => `${leg.strike}-${leg.opt}`;
+  const firstActiveFrame = (key?: string | null) =>
+    sortedRawFrames().find((frame) =>
+      key ? frame.active?.[key] === true : frameAnyActive(frame) === true,
+    ) ?? null;
+  const fillIsoOverall = () => result()?.fillTime ?? firstActiveFrame()?.t ?? null;
+  const fillClockOverall = () => clockOf(fillIsoOverall());
+  const fillIsoForLeg = (leg: OptionReplayResult["legs"][number], key: string) =>
+    leg.fillTime ?? result()?.fillTime ?? firstActiveFrame(key)?.t ?? null;
+  // The LEG CANDLES card fills the rail only while a real chart needs the
+  // height; an all-flat/empty stack shrink-wraps so no void is left inside it.
+  const anyChartLeg = (): boolean =>
+    (result()?.legs ?? []).some((leg) => {
+      const rows = clipLegCandlesAtPlayhead(result()?.legCandles?.[legKeyOf(leg)] ?? [], asOf());
+      return rows.length > 0 && !isFlatLegSeries(rows);
+    });
+  const anyLegActiveAtPlayhead = (): boolean => {
+    const cur = view().current;
+    if (!cur) return false;
+    if (frameAnyActive(cur) === null) return true;
+    const legs = result()?.legs ?? [];
+    if (legs.length > 0) return legs.some((leg) => cur.active?.[legKeyOf(leg)] === true);
+    return frameAnyActive(cur) ?? false;
+  };
+  const noLegFilledAtPlayhead = () => view().current !== null && !anyLegActiveAtPlayhead();
+  /** Every displayed frame is known pre-fill: the bound closes before any fill. */
+  const noActiveFillWithinBound = (): boolean => {
+    const list = frames();
+    return (
+      list.some((frame) => frameAnyActive(frame) !== null) &&
+      list.every((frame) => frameAnyActive(frame) === false)
+    );
+  };
+  const boundBeforeFillWarning = (): string | null => {
+    if (!noActiveFillWithinBound()) return null;
+    const fillClock = fillClockOverall();
+    if (!fillClock) return null;
+    return `Exit bound ${exitClock()} is before the ${fillClock} fill — no post-fill mark exists in this bound; extend the bound to replay.`;
+  };
+  /** Spot and every leg mark identical across all displayed frames. */
+  const flatFrames = (): boolean => {
+    const list = frames();
+    if (list.length < 2) return false;
+    const legs = result()?.legs ?? [];
+    if (legs.length === 0) return false;
+    if (!list.every((frame) => frame.spot === list[0]!.spot)) return false;
+    return legs.every((leg) => {
+      const key = legKeyOf(leg);
+      const first = list[0]!.marks[key];
+      return first !== undefined && list.every((frame) => frame.marks[key] === first);
+    });
+  };
+  const timelineText = (): string | null => {
+    const r = result();
+    if (!r) return null;
+    const segments: string[] = [];
+    const requested = clockOf(r.entryTime);
+    if (requested) segments.push(`Requested ${requested}`);
+    const firstFrame = sortedRawFrames()[0];
+    const firstClock = firstFrame ? clockOf(firstFrame.t) : null;
+    if (firstClock) segments.push(`first recorded snapshot ${firstClock} (signal)`);
+    const fillClock = fillClockOverall();
+    if (fillClock) {
+      const premiums = r.legs.map((leg) => `₹${leg.entryPremium.toFixed(2)}`).join(" / ");
+      segments.push(premiums ? `fill ${fillClock} at ${premiums}` : `fill ${fillClock}`);
+    }
+    const candleTimes = Object.values(r.legCandles ?? {}).flatMap((rows) => rows.map((row) => row.t));
+    const firstCandleClock = candleTimes.length ? clockOf([...candleTimes].sort()[0]) : null;
+    if (firstCandleClock) segments.push(`first 5-min candle bucket ${firstCandleClock}`);
+    return segments.length > 0 ? `${segments.join(" → ")}.` : null;
+  };
+  const snapshotNoteText = (): string | null => {
+    const list = frames();
+    if (list.length === 0) return null;
+    const median = medianGapMinutes(list);
+    const flat = flatFrames();
+    if (!((median !== null && median > 5) || list.length < 10 || flat)) return null;
+    const clocks = list.map((frame) => clockOf(frame.t)).filter((clock): clock is string => clock !== null);
+    const sentence = `Snapshot replay — ${list.length} recorded chain snapshots (${clocks.join(", ")}), prices exactly as recorded and not interpolated between them.`;
+    return flat
+      ? `${sentence} Recorded spot and leg premiums are identical in all ${list.length} frames — shown exactly as recorded.`
+      : sentence;
+  };
+  const playheadSignalSuffix = (): string => {
+    const cur = view().current;
+    if (!cur) return "";
+    const isFirst = frames()[0]?.t === cur.t;
+    const isEntryFrame = result()?.entryTime != null && result()!.entryTime === cur.t;
+    if (!(isFirst || isEntryFrame) || anyLegActiveAtPlayhead()) return "";
+    const fillClock = fillClockOverall();
+    return fillClock ? ` · signal frame — entry fills ${fillClock}` : "";
+  };
+  const reconcileText = (): string | null => {
+    const cur = view().current;
+    if (!cur) return null;
+    const fillClock = fillClockOverall();
+    if (!anyLegActiveAtPlayhead()) {
+      return fillClock
+        ? `Gross — · entry charges booked at fill ${fillClock} — · Total —`
+        : "Gross — · entry charges booked — · Total —";
+    }
+    const gross = cur.grossPnl;
+    const chargesBooked = gross - cur.netPnl;
+    const bookedSegment = fillClock
+      ? `entry charges booked at fill ${fillClock} ${money2(-chargesBooked)}`
+      : `entry charges booked ${money2(-chargesBooked)}`;
+    return `Gross ${money2(gross)} · ${bookedSegment} · Total ${money2(cur.netPnl)}`;
+  };
+  const flatCommitNote = (): string | null => {
+    if (!flatFrames()) return null;
+    const legs = result()?.legs ?? [];
+    if (legs.length === 0) return null;
+    const prints = legs.map((leg) => `₹${leg.entryPremium.toFixed(2)}`).join(" / ");
+    const fillClock = fillClockOverall();
+    const where = fillClock ? `recorded ${fillClock} fill prints` : "recorded fill prints";
+    return `Premiums never moved in the recorded frames. Committing books the ${where} (${prints}) — not a live fill.`;
+  };
+  const sourceBadgeLabel = (): string => {
+    const raw = (result()?.rawSource ?? result()?.source ?? "").toLowerCase();
+    if (raw === "replay" || raw === "snapshot" || raw === "file") return "RECORDED";
+    return result()?.source === "replay" ? "REPLAY" : "PAPER";
+  };
+  const footnote = () => {
+    const cur = view().current ?? frames().at(-1) ?? null;
+    const booked = cur ? cur.netPnl - cur.grossPnl : 0;
+    return `Expiry payoff is intrinsic value at expiry (gross of costs). The path and P&L above are mark-to-market net of entry charges only. Entry charges booked at this playhead ${money2(booked)} (${money2(result()!.summary.costs)} total).`;
+  };
 
   const expiries = createMemo(() => matrixExpiries(expiryLabel(), symbolLabel()));
   const rangePct = () => RANGE_STEPS[rangeIndex()];
@@ -555,8 +824,38 @@ export function ReplayPanel(props: ReplayPanelProps) {
   let loadSeq = 0;
   /** Effective bound of the last request (or cached preview), for the reload guard. */
   let loadedEndTs: string | null = null;
+  /** Exact entryTs the preview was loaded with; commit reuses it verbatim. */
+  let previewEntryTs: string | null = null;
 
+  /**
+   * The id-backed path needs the held position's entry day before the first
+   * bound is computed (a blind bound can precede the fill mark and 400), and
+   * nothing on this page loads the book — so load it here, once per mount,
+   * with the same loader the positions panels use. A failed/absent book
+   * resolves anyway: `loadReplayNow` then proceeds on the now-clock fallback
+   * bound instead of blocking the replay.
+   */
+  let positionsLoadPromise: Promise<void> | null = null;
+  let disposed = false;
+  const ensurePositionsLoaded = (): Promise<void> => {
+    if (heldPosition() !== null) return Promise.resolve();
+    positionsLoadPromise ??= fetchOptionPaperPositions("all")
+      .then((rows) => setPositions(rows))
+      .catch(() => undefined);
+    return positionsLoadPromise;
+  };
   const loadReplay = () => {
+    if (props.positionId != null && heldPosition() === null) {
+      setLoading(true);
+      void ensurePositionsLoaded().then(() => {
+        if (!disposed) loadReplayNow();
+      });
+      return;
+    }
+    loadReplayNow();
+  };
+
+  const loadReplayNow = () => {
     // The load writes to the same store it reads. A createEffect would cancel
     // its own in-flight request when those writes invalidate its subscription.
     const store = getOptionsPaperState();
@@ -575,7 +874,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
       props.endTs == null
     ) {
       loadedEndTs = endTsIso();
+      // Keep an entryTs already stored by this mount's own preview load; a
+      // cached preview from an earlier mount only contributes pending's own.
+      previewEntryTs = pending?.entryTs ?? previewEntryTs;
       setReplayResult(store.replay);
+      applyDefaultSpeed(
+        store.replay.frames.filter((frame) => frame.t <= loadedEndTs!).length,
+      );
       setIndex(Math.max(0, store.replay.frames.length - 1));
       return;
     }
@@ -587,12 +892,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setStoreError(null);
     setLocalError(null);
     setCommitBlocked(null);
+    const previewTs =
+      id == null ? (pending!.entryTs ?? isoAt(entryDay() || istTodayKey(), REPLAY_ENTRY_CLOCK)) : null;
+    if (previewTs !== null) previewEntryTs = previewTs;
     const task = id != null
       ? fetchReplayFrames(id, undefined, endTsIso())
       : previewOptionPaperOrder({
           ...pending!,
           source: "replay",
-          entryTs: pending!.entryTs ?? isoAt(entryDay() || istTodayKey(), REPLAY_ENTRY_CLOCK),
+          entryTs: previewTs!,
           endTs: endTsIso(),
         });
     task
@@ -600,6 +908,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
         if (seq !== loadSeq) return;
         setReplay(next);
         setReplayResult(next);
+        applyDefaultSpeed(
+          next.frames.filter((frame) => !loadedEndTs || frame.t <= loadedEndTs).length,
+        );
         setIndex(Math.max(0, next.frames.length - 1));
         setCommittedId(id ?? null);
         setPlaying(false);
@@ -620,6 +931,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   onMount(loadReplay);
   onCleanup(() => {
+    disposed = true;
     loadSeq += 1;
   });
 
@@ -636,20 +948,36 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   createEffect(() => {
     if (!playing() || frames().length < 2) return;
+    const floor = prefersReducedMotion() ? 600 : 40;
     const timer = window.setInterval(() => {
-      setIndex((current) => {
-        if (current >= frames().length - 1) {
-          setPlaying(false);
-          return current;
-        }
-        return current + 1;
-      });
-    }, Math.max(40, Math.round(600 / speed())));
+      // Compute the next index outside the updater so landing on the last
+      // frame stops playback in the same tick, not one tick later.
+      const last = frames().length - 1;
+      if (last < 1) {
+        setPlaying(false);
+        return;
+      }
+      const current = index();
+      if (current >= last) {
+        setPlaying(false);
+        return;
+      }
+      const next = current + 1;
+      setIndex(next);
+      if (next >= last) setPlaying(false);
+    }, Math.max(floor, Math.round(600 / speed())));
     onCleanup(() => window.clearInterval(timer));
   });
 
   createEffect(() => {
-    const option = pathChartOption(result(), asOf(), isCompact());
+    // The chart plots the same bound-filtered frames the panel displays, so
+    // its playhead marker can never land on a frame outside the bound.
+    const current = result();
+    const option = pathChartOption(
+      current ? { ...current, frames: frames() } : null,
+      asOf(),
+      isCompact(),
+    );
     // The chart div is mounted by a <Show>; wait for that ref before init.
     queueMicrotask(() => {
       void pathChart.setChartOption(option).then(
@@ -672,7 +1000,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
       const placed = await placeOptionPaperOrder({
         ...pending,
         source: "replay",
-        entryTs: pending.entryTs ?? asOf() ?? undefined,
+        // Reuse the exact entryTs the preview was loaded with — never the
+        // playhead position, which is a viewing cursor, not an entry print.
+        entryTs: previewEntryTs ?? pending.entryTs ?? undefined,
       });
       if (placed.position) {
         upsertPosition(placed.position);
@@ -689,9 +1019,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
   };
 
   const errorDetail = () => localError() ?? storeError();
-  const errorCopy = () =>
-    commitBlocked() ?? (localError() ? COMMIT_ERROR_COPY : storeError() ? LOAD_ERROR_COPY : null);
+  // commitBlocked renders adjacent to the commit button (replay-commit-blocked
+  // in the commit bar), never duplicated in this top alert.
+  const errorCopy = () => (localError() ? COMMIT_ERROR_COPY : storeError() ? LOAD_ERROR_COPY : null);
   const skipped = () => result()?.skipped ?? null;
+  const skippedCopy = () =>
+    skipped()
+      ? `No usable post-fill mark was recorded for these legs, so nothing is priced and no P&L is shown. (${skipped()})`
+      : null;
+  /** Flat recordings and skipped previews demote COMMIT from filled to outline. */
+  const commitDemoted = () => flatFrames() || skipped() !== null;
 
   const expiryHasPassed = () => {
     const expiry = expiryLabel().slice(0, 10);
@@ -728,7 +1065,12 @@ export function ReplayPanel(props: ReplayPanelProps) {
       if (Number.isFinite(summary.realized) && summary.realized !== 0) {
         return `realised ${signed(summary.realized)}`;
       }
-      if (frames().length > 0 && Number.isFinite(summary.total)) return `total ${signed(summary.total)}`;
+      // The priced close is the last displayed frame's mark, never a summary
+      // total computed over a different (unbounded) window.
+      const last = frames().at(-1);
+      if (last && frameAnyActive(last) !== false && Number.isFinite(last.netPnl)) {
+        return `total ${signed(last.netPnl)}`;
+      }
     }
     return null;
   };
@@ -736,7 +1078,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
     const state = closedState();
     if (!state) return null;
     const outcome = closedOutcome();
-    return `${state}${outcome ? ` · ${outcome}` : " without a priced close"}`;
+    if (outcome) return `${state} · ${outcome}`;
+    return state === "closed" ? "Closed without a priced close" : `${state} without a priced close`;
   };
   const inr = (value: number) =>
     `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -752,13 +1095,33 @@ export function ReplayPanel(props: ReplayPanelProps) {
           : "";
       return `If closed at ${exitClock()} (mark ${at}) · net ${signed(summary.netIfClosed)}${costs}`;
     }
-    // A preview has no close valuation yet: show the bounded mark honestly
-    // instead of inventing exit costs.
+    // A preview has no close valuation yet: show the bounded last frame
+    // honestly instead of inventing exit costs.
     const last = frames().at(-1);
     if (last) {
-      return `If closed at ${exitClock()} (mark ${clockOf(last.t)}) · mark ${signed(last.netPnl)} · exit costs after commit`;
+      const lastClock = clockOf(last.t) ?? "";
+      const boundClock = exitClock();
+      const gross = Number.isFinite(last.grossPnl) ? last.grossPnl : 0;
+      const booked = gross - (Number.isFinite(last.netPnl) ? last.netPnl : 0);
+      const warnings: string[] = [];
+      if (lastClock && minuteOf(boundClock) > minuteOf(lastClock)) {
+        warnings.push(`after last recorded frame ${lastClock}`);
+      }
+      const sessionEndMin = SESSION_START_MIN + SESSION_MINUTES;
+      if (minuteOf(boundClock) < SESSION_START_MIN || minuteOf(boundClock) > sessionEndMin) {
+        warnings.push("outside the 09:15–15:30 session");
+      }
+      const warn = warnings.length > 0 ? ` · ${warnings.join(" · ")}` : "";
+      return `Exit bound ${boundClock} — last recorded frame ${lastClock}: premium move ${money2(gross)} − entry charges ${money2(booked)}; exit charges not included${warn}.`;
     }
     return `If closed at ${exitClock()} · no priced mark`;
+  };
+  /** Exit bound past the last recorded frame (or past 15:30) — the summary warns. */
+  const exitBeyondRecorded = (): boolean => {
+    const bound = minuteOf(exitClock());
+    if (bound > minuteOf("15:30")) return true;
+    const lastClock = clockOf(frames().at(-1)?.t);
+    return lastClock !== null && bound > minuteOf(lastClock);
   };
   const exitApplicable = () => closedState() === null;
   const changeExit = (value: string) => {
@@ -776,13 +1139,18 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   // The playhead index flips the transform target; the CSS transition does the
   // rest. No timers, no text changes, no extra DOM nodes — tests read the same
-  // <span>s they always did, and only transform/opacity ever animate.
+  // <span>s they always did, and only transform/opacity ever animate. The
+  // parity flips are dropped under reduced motion and at the top speed, where
+  // flipping every tick reads as shimmer rather than motion.
+  const parityMotionEnabled = () => !prefersReducedMotion() && speed() < 15;
   const playheadMotion = () =>
-    `${transitionClass("playhead")} ${reducedMotionClass()} ${index() % 2 === 0 ? "-translate-y-px" : "translate-y-0"}`;
+    parityMotionEnabled()
+      ? `${transitionClass("playhead")} ${reducedMotionClass()} ${index() % 2 === 0 ? "-translate-y-px" : "translate-y-0"}`
+      : "";
   const tileMotion = () =>
-    `${transitionClass("tile")} ${reducedMotionClass()} ${index() % 2 === 0 ? "translate-y-0" : "-translate-y-px"}`;
-  const panelMotion = () =>
-    `${transitionClass("panel")} ${reducedMotionClass()} ${index() % 2 === 0 ? "opacity-100" : "opacity-95"}`;
+    parityMotionEnabled()
+      ? `${transitionClass("tile")} ${reducedMotionClass()} ${index() % 2 === 0 ? "translate-y-0" : "-translate-y-px"}`
+      : "";
   const stateMotion = () =>
     `${transitionClass("state")} ${reducedMotionClass()} ${isCommitted() ? "scale-100 opacity-100" : "scale-[0.98] opacity-95"}`;
   const buttonMotion = () => `${transitionClass("button")} ${reducedMotionClass()}`;
@@ -801,7 +1169,66 @@ export function ReplayPanel(props: ReplayPanelProps) {
   // frame+ISO caption kept for assistive tech.
   const friendlyFrameClock = () => {
     const clock = clockOf(asOf());
-    return clock ? `${clock} IST` : "no priced frame";
+    return clock ? `${clock} IST${playheadSignalSuffix()}` : "no priced frame";
+  };
+
+  const atLastFrame = () => frames().length > 0 && index() >= frames().length - 1;
+  const playbackState = () => (playing() ? "playing" : atLastFrame() ? "ended" : "paused") as
+    | "playing"
+    | "paused"
+    | "ended";
+  const playAriaLabel = () =>
+    playing()
+      ? "Pause replay"
+      : atLastFrame()
+        ? "Replay from start"
+        : index() > 0
+          ? "Resume replay"
+          : "Play replay";
+  const playButtonTitle = () =>
+    frames().length < 2 ? "Only one frame recorded" : `${playAriaLabel()} (Space)`;
+  const stateBadgeText = () =>
+    playbackState() === "playing"
+      ? `PLAYING ${speed()}×`
+      : playbackState() === "ended"
+        ? "ENDED"
+        : "PAUSED";
+  const playStatusText = () => {
+    const count = frames().length;
+    if (count === 0) return "";
+    if (playing()) return "Playing";
+    if (atLastFrame()) return `Ended · Frame ${count} of ${count}`;
+    return `Paused at frame ${Math.min(index() + 1, count)} of ${count}`;
+  };
+  /** One toggle path for the button and the Space shortcut, reset included. */
+  const togglePlay = () => {
+    if (frames().length < 2) return;
+    if (!playing() && index() >= frames().length - 1) setIndex(0);
+    setPlaying(!playing());
+  };
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    const isSpace =
+      event.key === " " || event.key === "Spacebar" || event.key === "Space" || event.code === "Space";
+    if (!isSpace || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName?.toLowerCase();
+      if (tag === "input" || tag === "select" || tag === "textarea" || tag === "button") return;
+      if (target.closest?.("button")) return;
+      if (target.isContentEditable) return;
+    }
+    if (frames().length < 2) return;
+    event.preventDefault();
+    togglePlay();
+  };
+  const scrubberTickLabels = (): string[] => {
+    const list = frames();
+    if (list.length === 0 || list.length > 12) return [];
+    const mid = Math.floor((list.length - 1) / 2);
+    const indices = [...new Set([0, mid, list.length - 1])];
+    return indices
+      .map((tick) => clockOf(list[tick].t) ?? list[tick].t)
+      .filter((label) => label.length > 0);
   };
 
   const playControl = () => (
@@ -811,17 +1238,18 @@ export function ReplayPanel(props: ReplayPanelProps) {
       color="primary"
       data-testid="replay-play"
       className={`shrink-0 ${buttonMotion()}`}
-      aria-label={playing() ? "Pause replay" : "Play replay"}
-      title={playing() ? "Pause replay (Space)" : "Play replay (Space)"}
-      onClick={() => {
-        if (!playing() && index() >= frames().length - 1) setIndex(0);
-        setPlaying(!playing());
-      }}
+      aria-label={playAriaLabel()}
+      aria-keyshortcuts={frames().length >= 2 ? "Space" : undefined}
+      title={playButtonTitle()}
+      disabled={frames().length < 2}
+      onClick={togglePlay}
     >
       <Show when={playing()} fallback={<PlayGlyph />}>
         <PauseGlyph />
       </Show>
-      <span className="ml-1">{playing() ? "Pause" : "Play"}</span>
+      <span className="ml-1">
+        {playing() ? "Pause" : atLastFrame() ? "↺ Replay" : "Play"}
+      </span>
     </Button>
   );
 
@@ -831,18 +1259,26 @@ export function ReplayPanel(props: ReplayPanelProps) {
       size="xs"
       w={84}
       value={String(speed())}
-      onChange={(value) => value && setSpeed(Number(value))}
+      onChange={(value) => {
+        if (!value) return;
+        speedUserChanged = true;
+        setSpeed(Number(value));
+      }}
       data={SPEEDS.map((value) => ({ value: String(value), label: `${value}×` }))}
       aria-label="Replay speed"
     />
   );
 
   const scrubberControl = () => (
-    <Box className={isCompact() ? "w-full min-w-0" : "min-w-20 flex-1"}>
+    <Box
+      className={isCompact() ? "w-full min-w-0 min-h-11" : "min-w-20 flex-1"}
+      title="Drag or use ←/→ — scrubbing pauses playback"
+    >
       <Slider
         testId="replay-scrubber"
         label="Replay playhead"
         hideHeader={!isCompact()}
+        trackHitHeight={isCompact() ? 44 : undefined}
         min={0}
         max={Math.max(0, frames().length - 1)}
         step={1}
@@ -855,6 +1291,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
           `Frame ${Math.min(value + 1, frames().length)} of ${frames().length}`
         }
       />
+      <Show when={scrubberTickLabels().length > 0}>
+        <div
+          className="flex items-center justify-between text-ui-micro font-mono tabular-nums text-fin-text-muted"
+          data-testid="replay-scrubber-ticks"
+          aria-hidden="true"
+        >
+          <For each={scrubberTickLabels()}>{(label) => <span>{label}</span>}</For>
+        </div>
+      </Show>
     </Box>
   );
 
@@ -864,7 +1309,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       className={`font-mono tabular-nums shrink-0 ${playheadMotion()}`}
       data-testid="replay-clock"
     >
-      {asOf() ? asOf()!.replace("T", " ").slice(0, 16) : "no priced frame"}
+      {asOf() ? `${asOf()!.replace("T", " ").slice(0, 16)}${playheadSignalSuffix()}` : "no priced frame"}
     </Text>
   );
 
@@ -872,23 +1317,27 @@ export function ReplayPanel(props: ReplayPanelProps) {
   // row's right edge, so the row reads Play | speed | scrubber | readout —
   // not three islands spread across the card. (Below 480px the slider's own
   // header carries the readout instead; see scrubberControl.)
+  // One badge, two mutually exclusive branches: the desktop readout row
+  // (wide only) and the compact readout row below the scrubber.
+  const stateBadgeControl = () => (
+    <Badge
+      size="xs"
+      variant="outline"
+      color={playbackState() === "playing" ? "positive" : "warning"}
+      className={`shrink-0 ${playheadMotion()}`}
+      data-testid="replay-state-badge"
+    >
+      {stateBadgeText()}
+    </Badge>
+  );
+
   const frameClockControl = () => (
     <Box className="flex shrink-0 items-center gap-2">
       <Text size="xs" className="shrink-0 font-mono tabular-nums" data-testid="replay-scrubber-readout">
         {framePosition()}
       </Text>
       {clockControl()}
-      <Show when={!isNarrow()}>
-        <Badge
-          size="xs"
-          variant="outline"
-          color="warning"
-          className={`shrink-0 ${playheadMotion()}`}
-          data-testid="replay-playhead"
-        >
-          PLAYHEAD
-        </Badge>
-      </Show>
+      <Show when={!isNarrow()}>{stateBadgeControl()}</Show>
     </Box>
   );
 
@@ -939,7 +1388,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   return (
-    <div className="flex min-h-0 w-full flex-col gap-2 min-[1280px]:h-full" data-testid="options-replay-panel">
+    // Bottom padding clears the sticky commit bar (~62px incl. py-2) on
+    // <1280px: this root is the scrollport's last flow content, so at max
+    // scroll the final cards sit 76px above the viewport bottom, readable
+    // clear of the bar. Desktop resets it (the bar is static there).
+    <div
+      className="flex min-h-0 w-full flex-col gap-2 pb-[76px] min-[1280px]:pb-0 min-[1280px]:h-full"
+      data-testid="options-replay-panel"
+      onKeyDown={onPanelKeyDown}
+    >
       {/* One meta line: structure chips | coverage | exit pricing | committed
           note. At desktop widths this is a single 24px row; it wraps instead
           of pushing the workbench down when the viewport narrows. */}
@@ -978,27 +1435,27 @@ export function ReplayPanel(props: ReplayPanelProps) {
               : "PREVIEW"}
           </Badge>
           <Badge size="xs" variant="outline" data-testid="replay-source-badge">
-            {result()?.source === "replay" ? "REPLAY" : "PAPER"}
+            {sourceBadgeLabel()}
           </Badge>
         </Show>
         <Show when={result()}>
           <Text
             size="xs"
-            c="dimmed"
+            c={snapshotNoteText() ? "warning" : "dimmed"}
             data-testid="replay-coverage"
-            className={`font-mono tabular-nums ${isCompact() ? "basis-full whitespace-normal break-words" : "min-w-0 shrink truncate"}`}
-            title={coverageLine(coverage()!)}
+            className={`font-mono tabular-nums ${isCompact() ? "basis-full whitespace-normal break-words" : "min-w-0 whitespace-normal break-words"}`}
+            title={coverageLine(coverage()!, frames())}
           >
-            {coverageLine(coverage()!)}
+            {coverageLine(coverage()!, frames())}
           </Text>
           <Box className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="replay-exit-row">
-            <Text size="xs" c="dimmed" className="uppercase" data-testid="replay-exit-label">
-              {closedState() ? "CLOSE AT" : "EXIT"}
+            <Text size="xs" c="dimmed" data-testid="replay-exit-label">
+              Price legs at
             </Text>
             <TextInput
               type="time"
               size="xs"
-              w={96}
+              w={112}
               value={exitClock()}
               onChange={changeExit}
               disabled={!exitApplicable()}
@@ -1007,8 +1464,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
             />
             <Text
               size="xs"
-              c={closedState() ? "dimmed" : "primary"}
-              className={`font-mono tabular-nums ${isCompact() ? "basis-full min-w-0 whitespace-normal break-words" : "min-w-0 truncate"}`}
+              c={closedState() ? "dimmed" : exitBeyondRecorded() ? "warning" : "primary"}
+              className={`font-mono tabular-nums ${isCompact() ? "basis-full min-w-0 whitespace-normal break-words" : "min-w-0 whitespace-normal break-words"}`}
               data-testid="replay-exit-summary"
               title={closedState() ? `Not applicable · ${closedCopy()}` : exitSummary() ?? undefined}
             >
@@ -1037,6 +1494,39 @@ export function ReplayPanel(props: ReplayPanelProps) {
         </Show>
       </ToolbarRow>
 
+      <Show when={result()}>
+        <Show when={timelineText()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="replay-timeline"
+            className="shrink-0 font-mono tabular-nums whitespace-normal break-words"
+          >
+            {timelineText()}
+          </Text>
+        </Show>
+        <Show when={snapshotNoteText()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="replay-snapshot-note"
+            className="shrink-0 whitespace-normal break-words"
+          >
+            {snapshotNoteText()}
+          </Text>
+        </Show>
+        <Show when={boundBeforeFillWarning()}>
+          <Text
+            size="xs"
+            c="warning"
+            data-testid="replay-bound-before-fill"
+            className="shrink-0 whitespace-normal break-words"
+          >
+            {boundBeforeFillWarning()}
+          </Text>
+        </Show>
+      </Show>
+
       <Show when={errorCopy()}>
         <Alert color="error" data-testid="replay-error" className="shrink-0">
           <Text size="sm" title={errorDetail() ?? undefined}>{errorCopy()}</Text>
@@ -1057,7 +1547,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       </Show>
       <Show when={skipped()}>
         <Alert color="warning" data-testid="replay-skipped" className="shrink-0">
-          {skipped()}
+          {skippedCopy()}
         </Alert>
       </Show>
       <Show when={chartError()}>
@@ -1093,8 +1583,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     ? "The recorded window is over, so there is no path left to replay."
                     : "No priced frames in this session."
                   : props.hintUnderlying
-                    ? "Buy call, or build a structure in the Options Dock, then replay it here."
-                    : "Open a structure in the Options Dock to see its payoff path here."}
+                    ? "Pick a recorded session to replay a default buy call, or build a structure in the Options Dock."
+                    : props.enableLauncher
+                      ? "Pick a recorded session to replay a default buy call, or open a structure in the Options Dock to see its payoff path here."
+                      : "Open a structure in the Options Dock to see its payoff path here."}
                 action={
                   <ToolbarRow gap={8} justify="center" wrap={false} data-testid="replay-empty-actions">
                     <Button
@@ -1140,19 +1632,58 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   {closedState()
                     ? closedOutcome()
                       ? `${closedState() === "closed" ? "Closed" : "Expired"} · ${closedOutcome()}.`
-                      : "Expired without a priced close."
+                      : closedState() === "closed"
+                        ? "Closed without a priced close."
+                        : "Expired without a priced close."
                     : "No frames were returned — try another expiry or re-run the scan."}
                 </Text>
               </Show>
-              <Show when={!missingFrames() && props.enableLauncher && props.hintUnderlying}>
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  data-testid="replay-launcher-session"
-                  className="shrink-0 text-center"
+              <Show when={!missingFrames() && props.enableLauncher}>
+                <Show
+                  when={launcherRows().length > 0}
+                  fallback={(
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      data-testid="replay-launcher-session"
+                      className="shrink-0 text-center"
+                    >
+                      {launcherCopy()}
+                    </Text>
+                  )}
                 >
-                  {launcherCopy()}
-                </Text>
+                  <div
+                    data-testid="replay-launcher-list"
+                    className="flex max-h-56 w-full flex-col gap-1 overflow-y-auto"
+                  >
+                    <For each={launcherRows()}>
+                      {(session) => (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full shrink-0 justify-start"
+                          data-testid={sessionTestId(session)}
+                          disabled={openingSession() !== null}
+                          onClick={() => void openSession(session)}
+                        >
+                          {openingSession() === sessionKeyOf(session)
+                            ? `${sessionRowText(session)} · opening…`
+                            : sessionRowText(session)}
+                        </Button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={launcherError()}>
+                  <Text
+                    size="xs"
+                    c="warning"
+                    data-testid="replay-launcher-error"
+                    className="shrink-0 text-center whitespace-normal break-words"
+                  >
+                    {launcherError()}
+                  </Text>
+                </Show>
               </Show>
             </div>
           </Box>
@@ -1190,20 +1721,26 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 <ToolbarRow gap={8} data-testid="replay-controls-primary" className="shrink-0 min-w-0">
                   {playControl()}
                   {speedControl()}
-                  {clockControl()}
                 </ToolbarRow>
                 {scrubberControl()}
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  data-testid="replay-frame-timestamp"
-                  className={`font-mono tabular-nums ${flowTextClass()}`}
-                >
-                  {friendlyFrameClock()}
-                  <span className="sr-only"> — {fullFrameText()}</span>
-                </Text>
+                <Box className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    data-testid="replay-frame-timestamp"
+                    className={`font-mono tabular-nums ${flowTextClass()}`}
+                  >
+                    {friendlyFrameClock()}
+                    <span className="sr-only"> — {fullFrameText()}</span>
+                  </Text>
+                  {stateBadgeControl()}
+                </Box>
               </div>
             </Show>
+
+            <div className="sr-only" role="status" aria-live="polite" data-testid="replay-play-status">
+              {playStatusText()}
+            </div>
 
             <Show when={gapCount() > 0 || view().priced === false}>
               <Text size="xs" c="warning" data-testid="replay-gaps" className="shrink-0">
@@ -1340,10 +1877,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 <div
                   ref={pathChart.ref}
                   data-testid="replay-path-chart"
-                  className={`min-h-0 w-full min-w-0 flex-1 p-2 max-[1279px]:min-h-[240px] ${panelMotion()}`}
+                  className="min-h-0 w-full min-w-0 flex-1 p-2 max-[1279px]:min-h-[240px]"
                 />
               </TabsPanel>
-              <TabsPanel value="payoff" keepMounted className={`flex flex-1 min-h-0 flex-col p-2 ${panelMotion()}`} data-testid="replay-payoff-panel">
+              <TabsPanel value="payoff" keepMounted className="flex flex-1 min-h-0 flex-col p-2" data-testid="replay-payoff-panel">
                 <PayoffWorkbench
                   legs={workbenchLegs()}
                   spot={spot()}
@@ -1351,6 +1888,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   asOf={asOf() ?? ""}
                   expiry={expiryLabel()}
                   rangePct={rangePct()}
+                  chanceLabel="CHANCE AT PLAYHEAD"
                   dataTestId="replay-payoff-workbench"
                 />
               </TabsPanel>
@@ -1374,7 +1912,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 </Text>
               </Show>
 
-              <Text size="xs" c="dimmed" className="shrink-0 truncate" title={footnote()}>
+              <Text
+                size="xs"
+                c="dimmed"
+                className="shrink-0 whitespace-normal break-words"
+                data-testid="replay-footnote"
+                title={footnote()}
+              >
                 {footnote()}
               </Text>
             </div>
@@ -1392,7 +1936,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           <WorkstationPanel
             title="LEG CANDLES"
             testId="replay-leg-candles"
-            className="flex-1 max-[1279px]:flex-none"
+            className={anyChartLeg() ? "flex-1 max-[1279px]:flex-none" : "shrink-0 max-[1279px]:flex-none"}
           >
             <Show when={(result()?.legs.length ?? 0) >= 3}>
               <Text
@@ -1416,14 +1960,40 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <For each={result()!.legs}>
                 {(leg) => {
                   const key = legCandleKey(leg.strike, leg.opt);
-                  const candles = () => result()?.legCandles?.[key] ?? [];
-                  const mark = () => legMark(candles(), exitClock());
+                  const allCandles = () => result()?.legCandles?.[key] ?? [];
+                  const candles = () => clipLegCandlesAtPlayhead(allCandles(), asOf());
+                  const mark = () => legMark(allCandles(), exitClock());
+                  const offsetBars = () => (candles().length < 10 ? 2 : 6);
+                  const flatMessage = () => {
+                    const rows = candles();
+                    if (rows.length === 1) {
+                      return `Only one recorded candle (${rows[0]!.t.slice(11, 16)}) — movement cannot be assessed from one print.`;
+                    }
+                    const first = rows[0]?.t.slice(11, 16) ?? "";
+                    const last = rows[rows.length - 1]?.t.slice(11, 16) ?? first;
+                    const span = first === last ? first : `${first}–${last}`;
+                    const where = rows.length === 2 ? "in both" : `in all ${rows.length}`;
+                    return `No recorded price movement between the ${rows.length} five-minute candles (${span}) — premium ₹${(rows[0]?.c ?? 0).toFixed(2)} ${where}.`;
+                  };
+                  const fillClock = () => clockOf(fillIsoForLeg(leg, key));
+                  // Flat and empty legs collapse to auto height — no flex-1 /
+                  // min-h-56 void — so the sibling cards absorb the freed space.
+                  const collapsed = () => candles().length === 0 || isFlatLegSeries(candles());
+                  const axisLabels = (): [string, string] | null => {
+                    const rows = candles();
+                    if (rows.length < 2) return null;
+                    const first = clockOf(rows[0]!.t) ?? rows[0]!.t.slice(11, 16);
+                    const last = clockOf(rows[rows.length - 1]!.t) ?? rows[rows.length - 1]!.t.slice(11, 16);
+                    return [first, last];
+                  };
                   return (
                     <div
                       className={`flex min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 ${
-                        (result()?.legs.length ?? 0) >= 3
-                          ? "shrink-0 min-h-[160px] max-[1279px]:min-h-56"
-                          : "min-h-0 flex-1 max-[1279px]:flex-none max-[1279px]:min-h-56"
+                        collapsed()
+                          ? "shrink-0"
+                          : (result()?.legs.length ?? 0) >= 3
+                            ? "shrink-0 min-h-[160px] max-[1279px]:min-h-56"
+                            : "min-h-0 flex-1 max-[1279px]:flex-none max-[1279px]:min-h-56"
                       }`}
                       data-testid={`replay-leg-candle-${key}`}
                     >
@@ -1445,11 +2015,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
                                   leg.action.toUpperCase() === "SELL" ? palette.TV_ENTRY_SELL : palette.TV_ENTRY_BUY,
                               }}
                             />
-                            entry ₹{leg.entryPremium.toFixed(2)}
+                            {fillClock() ? `entry ${fillClock()} ₹${leg.entryPremium.toFixed(2)}` : `entry ₹${leg.entryPremium.toFixed(2)}`}
                           </span>
                           <Show
                             when={mark()}
-                            fallback={<span>no exit candle</span>}
+                            fallback={<span>no exit candle at or before {exitClock()}</span>}
                           >
                             <span className="inline-flex items-center gap-1">
                               <span
@@ -1465,31 +2035,62 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       <Show
                         when={candles().length > 0}
                         fallback={
-                          <div className="flex flex-1 items-center justify-center max-[1279px]:min-h-44">
+                          <div className="flex min-h-11 items-center justify-center">
                             <Text
                               size="xs"
                               c="dimmed"
                               data-testid={`replay-leg-candle-empty-${key}`}
                             >
-                              No priced candles
+                              {allCandles().length > 0
+                                ? "No candles at or before the playhead"
+                                : "No priced candles"}
                             </Text>
                           </div>
                         }
                       >
-                        <div
-                          className="min-h-0 flex-1 max-[1279px]:min-h-44"
-                          data-testid={`replay-leg-candle-chart-${key}`}
+                        <Show
+                          when={isFlatLegSeries(candles())}
+                          fallback={
+                            <>
+                              <div
+                                className="min-h-0 flex-1 max-[1279px]:min-h-44"
+                                data-testid={`replay-leg-candle-chart-${key}`}
+                              >
+                                <TradingViewChart
+                                  chartType="candles"
+                                  candles={toChartCandles(candles())}
+                                  touchMarkers={legCandleMarkers(leg, allCandles(), exitClock(), asOf())}
+                                  markLines={legCandleMarkLines(leg)}
+                                  leftOffsetBars={offsetBars()}
+                                  rightOffsetBars={offsetBars()}
+                                  hideLastValueTag
+                                />
+                              </div>
+                              <Show when={axisLabels()}>
+                                {(labels) => (
+                                  <div
+                                    className="flex shrink-0 items-center justify-between gap-2 font-mono tabular-nums text-ui-micro text-fin-text-muted"
+                                    data-testid={`replay-leg-axis-${key}`}
+                                    aria-hidden="true"
+                                  >
+                                    <span>{`${labels()[0]} `}</span>
+                                    <span className="flex-1 text-center">·····</span>
+                                    <span>{` ${labels()[1]}`}</span>
+                                  </div>
+                                )}
+                              </Show>
+                            </>
+                          }
                         >
-                          <TradingViewChart
-                            chartType="candles"
-                            candles={toChartCandles(candles())}
-                            touchMarkers={legCandleMarkers(leg, candles(), exitClock())}
-                            markLines={legCandleMarkLines(leg)}
-                            leftOffsetBars={6}
-                            rightOffsetBars={6}
-                            hideLastValueTag
-                          />
-                        </div>
+                          <div
+                            className="flex min-h-11 items-center justify-center"
+                            data-testid={`replay-leg-flat-${key}`}
+                          >
+                            <Text size="xs" c="dimmed">
+                              {flatMessage()}
+                            </Text>
+                          </div>
+                        </Show>
                       </Show>
                     </div>
                   );
@@ -1504,16 +2105,21 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <For each={result()!.legs}>
               {(leg) => {
                 const key = `${String(leg.strike)}-${leg.opt}`;
+                const inactive = () => view().current?.active?.[key] === false;
+                const fillClock = () => clockOf(fillIsoForLeg(leg, key));
                 const mark = () => view().current?.marks[key] ?? leg.entryPremium;
                 const pnl = () =>
                   (leg.action === "BUY" ? 1 : -1) *
                   (mark() - leg.entryPremium) * Number(leg.qty);
                 const valueText = () =>
-                  `${leg.entryPremium.toFixed(2)} → ${mark().toFixed(2)} mark · ${signed(pnl())}`;
+                  inactive()
+                    ? `— not filled yet${fillClock() ? ` (fill ${fillClock()})` : ""}`
+                    : `${leg.entryPremium.toFixed(2)} → ${mark().toFixed(2)} mark · ${signed(pnl())} (gross, excl. charges)`;
                 return (
-                  // Desktop: one aligned row. Narrow: label on its own line,
-                  // value full-width below it — the exact signed P&L must
-                  // never ellipsise (truncate is overridden <640px).
+                  // Desktop: one aligned row, but the value wraps within its
+                  // min-w-0 cell — in the ~356px rail the `(gross, excl.
+                  // charges)` suffix drops to a second line instead of
+                  // clipping mid-word. Narrow: label above, value below.
                   <div
                     className={`flex items-baseline justify-between gap-2 max-[639px]:flex-col max-[639px]:items-start max-[639px]:gap-1 ${tileMotion()}`}
                   >
@@ -1522,8 +2128,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     </Text>
                     <Text
                       size="xs"
-                      className="min-w-0 truncate text-right font-mono tabular-nums max-[639px]:overflow-visible max-[639px]:whitespace-nowrap max-[639px]:text-left"
-                      style={{ color: tone(pnl()) }}
+                      className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
+                      style={{ color: inactive() ? undefined : tone(pnl()) }}
                       title={valueText()}
                     >
                       {valueText()}
@@ -1532,27 +2138,50 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 );
               }}
             </For>
+            <Show when={reconcileText()}>
+              <Text
+                size="xs"
+                c="dimmed"
+                data-testid="replay-pnl-reconcile"
+                className="shrink-0 font-mono tabular-nums whitespace-normal break-words"
+              >
+                {reconcileText()}
+              </Text>
+            </Show>
             <div
               className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-fin-border-subtle pt-2"
               data-testid="replay-pnl-stats"
             >
               <div className={tileMotion()} data-testid="replay-realized">
                 <Text span size="xs" c="dimmed" className="block uppercase">
-                  Realized
+                  {view().realized === 0 && (!isCommitted() || closedState() === null)
+                    ? "Realized — none yet (position open)"
+                    : "Realized"}
                 </Text>
-                <StatValue text={signed(view().realized)} />
+                <StatValue
+                  text={noLegFilledAtPlayhead() ? "—" : signed(view().realized)}
+                  tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this playhead." : undefined}
+                />
               </div>
               <div className={tileMotion()} data-testid="replay-unrealized">
                 <Text span size="xs" c="dimmed" className="block uppercase">
                   Unrealized
                 </Text>
-                <StatValue text={signed(view().unrealized)} color={tone(view().unrealized)} />
+                <StatValue
+                  text={noLegFilledAtPlayhead() ? "—" : signed(view().unrealized)}
+                  color={noLegFilledAtPlayhead() ? undefined : tone(view().unrealized)}
+                  tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this playhead." : undefined}
+                />
               </div>
               <div className={tileMotion()} data-testid="replay-total">
                 <Text span size="xs" c="dimmed" className="block uppercase">
                   Total
                 </Text>
-                <StatValue text={signed(view().total)} color={tone(view().total)} />
+                <StatValue
+                  text={noLegFilledAtPlayhead() ? "—" : signed(view().total)}
+                  color={noLegFilledAtPlayhead() ? undefined : tone(view().total)}
+                  tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this playhead." : undefined}
+                />
               </div>
               <div className={tileMotion()} data-testid="replay-payoff-at-spot">
                 <Text span size="xs" c="dimmed" className="block uppercase">
@@ -1565,13 +2194,48 @@ export function ReplayPanel(props: ReplayPanelProps) {
               </div>
             </div>
             <Show when={!isCommitted()}>
+              <Show when={flatCommitNote()}>
+                <Text
+                  size="xs"
+                  c="warning"
+                  data-testid="replay-flat-commit-note"
+                  className="shrink-0 whitespace-normal break-words"
+                >
+                  {flatCommitNote()}
+                </Text>
+              </Show>
+            </Show>
+          </WorkstationPanel>
+          <Show when={!isCommitted()}>
+            <div
+              data-testid="replay-commit-bar"
+              className="sticky bottom-0 z-10 shrink-0 bg-fin-surface py-2 min-[1280px]:static min-[1280px]:p-0"
+            >
+              <Show when={commitBlocked()}>
+                <Text
+                  size="xs"
+                  c="warning"
+                  data-testid="replay-commit-blocked"
+                  className="mb-2 block whitespace-normal break-words"
+                >
+                  {commitBlocked()}
+                </Text>
+              </Show>
               <ToolbarRow justify="flex-end" gap={16} data-testid="replay-actions" className="shrink-0">
-                <Button size="sm" className={buttonMotion()} data-testid="replay-commit" onClick={() => void commit()} disabled={loading()}>
+                <Button
+                  size="sm"
+                  variant={commitDemoted() ? "outline" : "filled"}
+                  className={`w-full min-[1280px]:w-auto ${buttonMotion()}`}
+                  data-testid="replay-commit"
+                  onClick={() => void commit()}
+                  disabled={loading() || closedState() !== null || noActiveFillWithinBound()}
+                  title={boundBeforeFillWarning() ?? undefined}
+                >
                   COMMIT TO PAPER BOOK
                 </Button>
               </ToolbarRow>
-            </Show>
-          </WorkstationPanel>
+            </div>
+          </Show>
           </div>
         </div>
       </Show>

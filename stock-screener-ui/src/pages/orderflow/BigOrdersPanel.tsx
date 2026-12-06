@@ -12,19 +12,19 @@ export function BigOrdersPanel(props: { orders: BigOrdersModel }) {
   const walls = () => props.orders.walls.slice(0, 8);
   const prints = () => props.orders.prints.slice(0, 10);
   return (
-    <div class="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface">
+    <div data-testid="orderflow-big-orders-panel" class="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface">
       <div class="shrink-0 border-b border-fin-border px-2 py-1">
         <Text size="xs" fw={600}>BIG ORDERS</Text>
         <Text size="xs" c="dimmed">walls + largest prints</Text>
       </div>
-      <div class="min-h-0 flex-1 overflow-auto p-2">
+      <div data-testid="orderflow-big-orders-scroll" class="min-h-0 flex-1 overflow-auto p-2">
         <Section title="RESTING WALLS">
           <Show
             when={walls().length > 0}
-            fallback={<Text size="xs" c="dimmed">No level above the p95 wall yet.</Text>}
+            fallback={<Text size="xs" c="dimmed" data-testid="orderflow-big-orders-walls-empty">No level above the p95 wall yet.</Text>}
           >
             {walls().map((wall) => (
-              <div class="flex items-center justify-between gap-2 py-0.5 text-ui-micro">
+              <div data-testid={`orderflow-big-orders-wall-${wall.side < 0 ? "bid" : "ask"}-${wall.price}`} class="flex items-center justify-between gap-2 py-0.5 text-ui-micro">
                 <span class="flex min-w-0 items-center gap-1">
                   <span
                     class="inline-block h-2 w-2 shrink-0 rounded-sm"
@@ -44,10 +44,10 @@ export function BigOrdersPanel(props: { orders: BigOrdersModel }) {
         <Section title="LARGEST PRINTS">
           <Show
             when={prints().length > 0}
-            fallback={<Text size="xs" c="dimmed">No print above the p95 size yet.</Text>}
+            fallback={<Text size="xs" c="dimmed" data-testid="orderflow-big-orders-prints-empty">No print above the p95 size yet.</Text>}
           >
             {prints().map((print) => (
-              <div class="flex items-center justify-between gap-2 py-0.5 text-ui-micro">
+              <div data-testid={`orderflow-big-orders-print-${print.t}-${print.price}-${print.side >= 0 ? "buy" : "sell"}`} class="flex items-center justify-between gap-2 py-0.5 text-ui-micro">
                 <span class="flex min-w-0 items-center gap-1">
                   <span
                     class="inline-block h-2 w-2 shrink-0 rounded-sm"
@@ -75,7 +75,7 @@ export function BigOrdersPanel(props: { orders: BigOrdersModel }) {
 
 function Section(props: { title: string; children: JSX.Element }) {
   return (
-    <section class="mb-3 last:mb-0">
+    <section class="mb-3 last:mb-0" data-testid={`orderflow-big-orders-section-${props.title.toLowerCase().replace(/\s+/g, "-")}`}>
       <div class="mb-1 text-ui-micro font-semibold tracking-[0.06em] text-fin-text-muted">
         {props.title}
       </div>

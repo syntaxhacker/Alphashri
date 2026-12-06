@@ -59,6 +59,13 @@ export interface MarketConfigValue {
    * to `sizeBy` (unless `colorBy === "market_cap"`, which was the old default).
    */
   colorBy?: MarketSizeMetric;
+  /**
+   * Desktop filter-rail preference. `undefined` (absent on the wire) means
+   * "no choice saved yet" — the panel defaults to a collapsed rail (main
+   * column first) instead of persisting that default. Only an explicit user
+   * toggle writes a boolean here.
+   */
+  railCollapsed?: boolean;
 }
 
 /** One registry drives the dropdown, the parser and the default filters. */
@@ -132,7 +139,9 @@ function parseCapTiers(raw: unknown): Set<string> {
 }
 
 export function defaultMarketConfig(
-  overrides: Partial<Pick<MarketConfigValue, "universe" | "view" | "sizeBy" | "colorBy">> = {},
+  overrides: Partial<
+    Pick<MarketConfigValue, "universe" | "view" | "sizeBy" | "colorBy" | "railCollapsed">
+  > = {},
 ): MarketConfigValue {
   const universe = overrides.universe ?? DEFAULT_MARKET_UNIVERSE;
   const sizeBy = isMarketSizeMetric(overrides.sizeBy)
@@ -145,6 +154,11 @@ export function defaultMarketConfig(
     sizeBy,
     // Keep colorBy in sync for wire compatibility with older builds
     colorBy: sizeBy,
+    // Unset by default: an absent preference is what lets the panel apply
+    // its collapsed-by-default rail state. Only a real boolean is carried.
+    ...(typeof overrides.railCollapsed === "boolean"
+      ? { railCollapsed: overrides.railCollapsed }
+      : {}),
   };
 }
 
@@ -203,7 +217,24 @@ export function parseMarketConfig(raw: unknown): MarketConfigValue | null {
     sizeBy = flat.colorBy;
   }
 
-  return { universe, filters, view, sizeBy, colorBy: sizeBy };
+  // Only literal booleans restore: `false` is a pinned-open choice and must
+  // stay distinguishable from absent, everything else (including the string
+  // "true" from a hostile payload) reads as unset.
+  const railCollapsed =
+    flat.railCollapsed === true
+      ? true
+      : flat.railCollapsed === false
+        ? false
+        : undefined;
+
+  return {
+    universe,
+    filters,
+    view,
+    sizeBy,
+    colorBy: sizeBy,
+    ...(railCollapsed !== undefined ? { railCollapsed } : {}),
+  };
 }
 
 /** Value -> wire payload. `search` and every non-persisted field stay out. */
@@ -261,6 +292,9 @@ export function serializeMarketConfig(value: MarketConfigValue): Record<string, 
     // Write both fields for backwards/forwards compatibility
     sizeBy: effectiveSizeBy,
     colorBy: effectiveSizeBy,
+    // Written only when the user has actually chosen: omitting the key on an
+    // unset preference keeps the collapsed-by-default out of the saved row.
+    ...(typeof value.railCollapsed === "boolean" ? { railCollapsed: value.railCollapsed } : {}),
   };
 }
 

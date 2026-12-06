@@ -625,7 +625,14 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("replay-playback")).toBeVisible({ timeout: 15000 });
 
       await expect(page.getByTestId("replay-commit-badge")).toContainText("PREVIEW");
-      await expect(page.getByTestId("replay-clock")).toContainText("2026-11-17");
+      // Compact (<480px) shows only the friendly clock under the scrubber;
+      // the full ISO replay-clock exists at desktop widths only.
+      if (viewport.label === "390") {
+        await expect(page.getByTestId("replay-frame-timestamp")).toContainText("10:30 IST");
+        await expect(page.getByTestId("replay-clock")).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId("replay-clock")).toContainText("2026-11-17 10:30");
+      }
       await replayHeader(page, "RELIANCE", "2026-11-26");
       await clean(page, "replay-meta");
       await workbenchDefaultVisible(page);
@@ -656,13 +663,17 @@ for (const viewport of VIEWPORTS) {
     test("replay mid-scrub (playhead moved off the last frame)", async ({ page }) => {
       await enterDockWithPreview(page);
       await page.getByTestId("paper-order-replay").click();
-      await expect(page.getByTestId("replay-clock")).toContainText("2026-11-17", { timeout: 15000 });
+      // Desktop reads the ISO replay-clock; compact reads the friendly clock
+      // under the scrubber (replay-frame-timestamp) instead.
+      const clockTestId = viewport.label === "390" ? "replay-frame-timestamp" : "replay-clock";
+      const clockText = viewport.label === "390" ? "10:30 IST" : "2026-11-17 10:30";
+      await expect(page.getByTestId(clockTestId)).toContainText(clockText, { timeout: 15000 });
 
-      const clockBefore = await page.getByTestId("replay-clock").textContent();
-      // Keyboard nudges land on the thumb; the base testid is a non-focusable wrapper.
-      await page.getByTestId("replay-scrubber-max").focus();
+      const clockBefore = await page.getByTestId(clockTestId).textContent();
+      // Keyboard nudges land on the single focusable thumb (replay-scrubber).
+      await page.getByTestId("replay-scrubber").focus();
       await page.keyboard.press("ArrowLeft");
-      await expect(page.getByTestId("replay-clock")).not.toHaveText(clockBefore ?? "");
+      await expect(page.getByTestId(clockTestId)).not.toHaveText(clockBefore ?? "");
 
       await visible(page, "replay-playback");
       await visible(page, "replay-scrubber");
@@ -790,7 +801,12 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto("/options/replay?underlying=AXISBANK");
       await expect(page.getByTestId("replay-empty")).toContainText("Replay AXISBANK");
-      await expect(page.getByTestId("replay-launcher-session")).toContainText("2026-12-04");
+      // Recorded sessions render as clickable rows (hint filters to AXISBANK);
+      // the old dead-text testid only exists in the no-rows fallback.
+      const sessionRow = page.getByTestId("replay-launcher-session-AXISBANK-2026-12-11");
+      await expect(sessionRow).toBeVisible();
+      await expect(sessionRow).toContainText("AXISBANK · expiry 2026-12-11 · 2026-12-04 · 42 frames");
+      await expect(page.getByTestId("replay-launcher-session")).toHaveCount(0);
       await expect(page.getByTestId("replay-open-dock")).toBeVisible();
       await capture(page, "replay-launcher-axisbank", viewport);
       await noHorizontalOverflow(page, viewport);

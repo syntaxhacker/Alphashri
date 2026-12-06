@@ -141,6 +141,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
   - Use the **absolute interpreter path** in commands; run backend tests with `CI_MODE=1 <python> -m pytest ...`. `start.sh` auto-activates `stock-screener-ui/.venv`, so when using the task venv invoke its python directly.
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
+- **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
 - **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests run on the pure-Python engine in `backtest/sim/`; `BACKTEST_ENGINE=nautilus` is opt-in A/B and requires reinstalling the package.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
 - **Test login**: email `qa@test.com` / password `qa123`

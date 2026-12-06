@@ -86,7 +86,7 @@ unauthenticated login screen. "Store" names a module under `src/state/`; "API" a
 ### 3.2 Screening & market data
 
 #### Screener — `/screener/:tab?`
-**What:** The main workspace; five tabs, with the old Dashboard and Deep Value folded into Market's `movers` and `value` views.
+**What:** The main workspace; five tabs, with the old Deep Value folded into Market's `value` view (the old Dashboard/Movers view was removed; its legacy URLs redirect to the Market table).
 **Entry:** [`ScreenerContainer.tsx`](../src/pages/screener/ScreenerContainer.tsx) → [`ScreenerPage.tsx`](../src/components/screener/ScreenerPage.tsx).
 **Store:** [`state/index.ts`](../src/state/index.ts) via [`useScreenerState.ts`](../src/hooks/useScreenerState.ts) · **API:** [`screeners.ts`](../src/api/screeners.ts), [`screenerDashboard.ts`](../src/api/screenerDashboard.ts) · **Backend:** `GET /api/screener` + `/api/screeners` declared directly in [`api_server_fastapi.py`](../api_server_fastapi.py); scan logic in [`api/screener_api/screener_scan.py`](../api/screener_api/screener_scan.py).
 
@@ -98,7 +98,7 @@ unauthenticated login screen. "Store" names a module under `src/state/`; "API" a
 | `market` (bare `/screener`) | [`MarketScreenerPage.tsx`](../src/pages/market/MarketScreenerPage.tsx) → [`MarketMapView.tsx`](../src/components/market/MarketMapView.tsx) | local signals · [`marketScreener.ts`](../src/api/marketScreener.ts) | [`api/market_screen/router.py`](../api/market_screen/router.py) `/api/market`, `/api/market/snapshot` |
 | `correlation` | [`CorrelationTab.tsx`](../src/components/screener/CorrelationTab.tsx), [`CorrelationMatrix.tsx`](../src/components/screener/CorrelationMatrix.tsx) | [`correlation.ts`](../src/state/correlation.ts) · [`correlation.ts`](../src/api/correlation.ts) | [`api/correlation.py`](../api/correlation.py) `/api/correlation/` |
 | `config` | [`ScreenerConfigView.tsx`](../src/components/screener/ScreenerConfigView.tsx) | `state/index.ts` · [`screeners.ts`](../src/api/screeners.ts) | `/api/screeners` CRUD in [`api_server_fastapi.py`](../api_server_fastapi.py) |
-| `dashboard` (legacy) | Redirected to `market?view=movers` | — | — |
+| `dashboard` (legacy) | Redirected to the default Market table view | — | — |
 | `deepvalue` (legacy) | Redirected to `market?view=value` | — | — |
 
 #### Sector — `/sector`

@@ -269,9 +269,9 @@ describe("PayoffPanel series split", () => {
       .map((item) => item.label?.formatter)
       .filter((text): text is string => Boolean(text));
 
-    // The PAYOFF tab labels the breakevens; the leg identity is carried by the
-    // chips/footer, so the strike guide itself is an unlabelled line.
-    expect(captions).not.toContain("CE 24,200");
+    // The PAYOFF canvas captions its breakevens, spot and leg strikes.
+    expect(captions).toContain("CE 24,200");
+    expect(captions).toContain("Spot");
     expect(captions.some((text) => text.startsWith("BE ₹"))).toBe(true);
     const sigma = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!.at(-1)![0];
     expect(sigma.label?.formatter).toBe("±1σ");

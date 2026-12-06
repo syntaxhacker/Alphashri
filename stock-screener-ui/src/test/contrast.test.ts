@@ -21,6 +21,7 @@ import {
   VIZ_DOWN,
   VIZ_MUTED,
   VIZ_PANEL,
+  VIZ_SCALE_PNL,
   VIZ_TEXT,
   VIZ_UP,
   WARNING,
@@ -328,6 +329,51 @@ describe("contrast — red-green market ramp is fully labelable", () => {
     expect(HEATMAP_STOPS[4]).toBe(SURFACE_ALT);
     expect(HEATMAP_STOPS[5]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 0.25));
     expect(HEATMAP_STOPS[8]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 1));
+  });
+});
+
+describe("contrast — Range52 histogram bins on VIZ_PANEL", () => {
+  // Every VIZ_SCALE_PNL stop is a Range52Histogram bin fill on the panel
+  // (10 bins → 9 stops, middle two share neutral). Bins are meaningful
+  // graphics, so 3:1 against the panel they sit on is the floor.
+  const HISTOGRAM_BIN_CASES: ContrastCase[] = VIZ_SCALE_PNL.map((stop, index) => ({
+    label: `Range52 histogram bin stop ${index} / VIZ_PANEL (graphic)`,
+    fg: stop,
+    bg: VIZ_PANEL,
+    min: AA_GRAPHIC,
+  }));
+
+  it.each(HISTOGRAM_BIN_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+});
+
+describe("contrast — SectorPeriod dimmed fills on VIZ_PANEL", () => {
+  // SectorPeriod cells composite each VIZ_SCALE_PNL stop over VIZ_PANEL at an
+  // alpha between 0.30 (centre) and 0.65 (extremes); the single VIZ_TEXT ink
+  // must clear AA on every emitted fill. The corners below are the envelope:
+  // ink luminance falls as alpha rises, so alpha 0.65 per stop is the worst
+  // case and 0.30 the palest. (Dimmed fills deliberately sit close to the
+  // panel near centre, so the fill-vs-panel graphic pairs are carried by the
+  // raw-stop registrations in the histogram block above, not re-asserted here.)
+  const SECTOR_PERIOD_ALPHAS = [0.3, 0.65] as const;
+  const SECTOR_PERIOD_CASES: ContrastCase[] = VIZ_SCALE_PNL.flatMap((stop, index) =>
+    SECTOR_PERIOD_ALPHAS.map((alphaValue) => ({
+      label: `SectorPeriod stop ${index} dimmed @${alphaValue} / VIZ_TEXT ink`,
+      fg: VIZ_TEXT,
+      bg: compositeOver(stop, VIZ_PANEL, alphaValue),
+      min: AA_TEXT,
+    })),
+  );
+
+  it.each(SECTOR_PERIOD_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
   });
 });
 

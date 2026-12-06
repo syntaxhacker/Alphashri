@@ -397,6 +397,12 @@ describe("TanStackTable", () => {
     const footer = screen.getByTestId("table-window-footer");
     expect(footer).toHaveTextContent("showing 5 of 12");
     expect(footer).toHaveTextContent("7 not rendered");
+    // Footer may grow instead of wrapping over rows; the span truncates on
+    // one line with the full text in its title.
+    expect(footer).toHaveClass("min-h-[22px]");
+    const span = footer.querySelector("span")!;
+    expect(span).toHaveClass("truncate");
+    expect(span).toHaveAttribute("title", "showing 5 of 12 · 7 not rendered");
     expect(screen.getByTestId("table-load-more")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("table-load-more"));

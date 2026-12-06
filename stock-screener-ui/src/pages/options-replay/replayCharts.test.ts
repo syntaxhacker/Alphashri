@@ -82,6 +82,86 @@ describe("options replay charts", () => {
     expect(payoffChartOption(null, 0)).toBeDefined();
   });
 
+  test("pre-fill frames get a dashed hollow series and state tooltips", () => {
+    const withFill: OptionReplayResult = {
+      ...result,
+      fillTime: "2026-11-17T09:49:00+05:30",
+      frames: [
+        {
+          t: "2026-11-17T09:48:00+05:30",
+          spot: 82.5,
+          marks: {},
+          active: { "82.5-CE": false },
+          priced: true,
+          grossPnl: 0,
+          netPnl: 0,
+          netDebit: 2400,
+          equity: 0,
+        },
+        {
+          t: "2026-11-17T09:49:00+05:30",
+          spot: 83,
+          marks: {},
+          active: { "82.5-CE": true },
+          priced: true,
+          grossPnl: 0,
+          netPnl: -90,
+          netDebit: 2400,
+          equity: -90,
+        },
+        {
+          t: "2026-11-17T09:50:00+05:30",
+          spot: 83,
+          marks: {},
+          active: { "82.5-CE": true },
+          priced: false,
+          grossPnl: 10,
+          netPnl: -80,
+          netDebit: 2400,
+          equity: -80,
+        },
+      ],
+    };
+    const option = pathChartOption(withFill, withFill.frames[1].t) as unknown as {
+      tooltip: { formatter: (raw: unknown) => string };
+      series: Array<Record<string, unknown>>;
+    };
+    const preFill = option.series.find((row) => row.name === "pre-fill")!;
+    expect(preFill).toBeDefined();
+    expect((preFill.lineStyle as { type?: string }).type).toBe("dashed");
+    expect(preFill.data).toEqual([["2026-11-17T09:48:00+05:30", 0], null, null]);
+
+    const tip = (t: string, value: number) =>
+      option.tooltip.formatter([{ seriesName: "net P&L", axisValue: t, value: [t, value] }]);
+    expect(tip("2026-11-17T09:48:00+05:30", 0)).toContain("· pre-fill");
+    expect(tip("2026-11-17T09:48:00+05:30", 0)).not.toContain("premium move");
+    expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain("· priced");
+    expect(tip("2026-11-17T09:49:00+05:30", -90)).toContain(
+      "· premium move ₹0 − entry charges ₹90 (booked 09:49)",
+    );
+    expect(tip("2026-11-17T09:50:00+05:30", -80)).toContain("· carried");
+  });
+
+  test("playhead marker clamps to the displayed frames at or before it", () => {
+    const two: OptionReplayResult = {
+      ...result,
+      frames: [
+        { ...result.frames[0], t: "2026-11-17T09:48:00+05:30", netPnl: -125, grossPnl: 0 },
+        { ...result.frames[0], t: "2026-11-17T09:49:00+05:30", netPnl: -25, grossPnl: 100 },
+      ],
+    };
+    const beyond = pathChartOption(two, "2026-11-17T10:30:00+05:30") as unknown as {
+      series: Array<{ markPoint?: { data: Array<{ coord: unknown[] }> } }>;
+    };
+    expect(beyond.series[2].markPoint?.data[0].coord).toEqual(["2026-11-17T09:49:00+05:30", -25]);
+
+    const before = pathChartOption(two, "2026-11-17T09:00:00+05:30") as unknown as {
+      series: Array<{ markPoint?: unknown; markLine?: unknown }>;
+    };
+    expect(before.series[2].markPoint).toBeUndefined();
+    expect(before.series[2].markLine).toBeUndefined();
+  });
+
   test("every numeric chart font size comes from the type scale", () => {
     const scale = Object.values(TYPE_SCALE).map((role) => role.size);
     for (const option of [

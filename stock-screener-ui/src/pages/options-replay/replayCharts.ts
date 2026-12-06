@@ -54,8 +54,16 @@ function inr(value: number): string {
   return `${value < 0 ? "-" : ""}₹${body}`;
 }
 
+interface TooltipFrame {
+  t?: string;
+  priced?: boolean;
+  active?: Record<string, boolean>;
+  grossPnl?: number;
+  netPnl?: number;
+}
+
 /** Axis-trigger tooltip: names the figure instead of dumping a raw series key. */
-export function replayPathTooltipHtml(raw: unknown): string {
+export function replayPathTooltipHtml(raw: unknown, frame?: TooltipFrame | null, fillIso?: string | null): string {
   const list = Array.isArray(raw) ? raw : [raw];
   const point = (list.find((p) => (p as { seriesName?: string })?.seriesName === "net P&L") ?? list[0]) as
     | { axisValue?: unknown; value?: unknown }
@@ -64,11 +72,28 @@ export function replayPathTooltipHtml(raw: unknown): string {
   const when = stamp ? `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}` : "playhead";
   const value = finite(Array.isArray(point?.value) ? point.value[1] : point?.value);
   const pnl = value === null ? "no frame at this time" : inr(value);
-  return [
+  const activeValues = frame?.active ? Object.values(frame.active) : [];
+  const anyActive = activeValues.length > 0 ? activeValues.some((entry) => entry === true) : null;
+  const state = activeValues.length > 0 && !anyActive ? "pre-fill" : frame?.priced === false ? "carried" : "priced";
+  const lines = [
     `<div style="font-weight:600">${escapeHtml(when)}</div>`,
-    `<div>Mark-to-market P&amp;L <b>${pnl}</b></div>`,
-    `<div style="color:${palette.CHART_MUTED}">net of entry charges only</div>`,
-  ].join("");
+    `<div>Mark-to-market P&amp;L <b>${pnl}</b> · ${state}</div>`,
+  ];
+  const atOrAfterFill =
+    frame != null &&
+    (anyActive === true || (fillIso != null && typeof frame.t === "string" && frame.t >= fillIso));
+  if (atOrAfterFill && frame) {
+    const gross = finite(frame.grossPnl);
+    const net = finite(frame.netPnl);
+    if (gross !== null && net !== null) {
+      const bookedClock = fillIso ? fillIso.slice(11, 16) : "";
+      lines.push(
+        `<div> · premium move ${inr(gross)} − entry charges ${inr(gross - net)}${bookedClock ? ` (booked ${bookedClock})` : ""}</div>`,
+      );
+    }
+  }
+  lines.push(`<div style="color:${palette.CHART_MUTED}">net of entry charges only</div>`);
+  return lines.join("");
 }
 
 /** Value-axis tooltip: states that the curve is intrinsic value, not MTM. */
@@ -94,7 +119,26 @@ export function pathChartOption(
   const points: Array<[string, number]> = frames.map((frame) => [frame.t, finite(frame.netPnl) ?? 0]);
   const positive = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
   const negative = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
-  const active = points.find(([t]) => t === asOf) ?? points.at(-1) ?? null;
+  // The playhead marker clamps to the displayed frames at or before it: a
+  // playhead past the bound must never mark a frame the panel is not showing.
+  const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
+  const active = eligible.at(-1) ?? null;
+  const isPreFill = (frame: ReplayFrame): boolean => {
+    const values = frame.active ? Object.values(frame.active) : [];
+    return values.length > 0 && !values.some((entry) => entry === true);
+  };
+  const anyPreFill = frames.some(isPreFill);
+  const fillIso =
+    result?.fillTime ??
+    frames.find((frame) => {
+      const values = frame.active ? Object.values(frame.active) : [];
+      return values.some((entry) => entry === true);
+    })?.t ??
+    null;
+  const frameByT = new Map(frames.map((frame) => [frame.t, frame]));
+  const preFillPoints = frames.map((frame) =>
+    isPreFill(frame) ? [frame.t, finite(frame.netPnl) ?? 0] : null,
+  );
   // The playhead usually sits on the last frame; a top label there would be
   // clipped by the right gutter, so it flips inside the plot.
   const activeAtRightEdge =
@@ -113,7 +157,12 @@ export function pathChartOption(
       ...tooltipBase,
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { color: palette.CHART_CROSSHAIR } },
-      formatter: replayPathTooltipHtml,
+      formatter: (raw: unknown) => {
+        const list = Array.isArray(raw) ? raw : [raw];
+        const first = list[0] as { axisValue?: unknown } | undefined;
+        const stamp = typeof first?.axisValue === "string" ? first.axisValue : "";
+        return replayPathTooltipHtml(raw, frameByT.get(stamp) ?? null, fillIso);
+      },
     },
     xAxis: {
       type: "category",
@@ -186,13 +235,13 @@ export function pathChartOption(
               },
             }
           : {}),
-        markLine: asOf
+        markLine: active
           ? {
               symbol: "none",
               silent: true,
               data: [
                 {
-                  xAxis: asOf,
+                  xAxis: active[0],
                   lineStyle: { color: palette.TERM_SPOT, type: "dotted", width: 1 },
                   label: {
                     ...markLabel,
@@ -209,6 +258,28 @@ export function pathChartOption(
             }
           : undefined,
       },
+      // Pre-fill frames are drawn apart from the held path: dashed with hollow
+      // markers, so a not-yet-filled segment never reads as a live line.
+      ...(anyPreFill
+        ? [
+            {
+              name: "pre-fill",
+              type: "line",
+              showSymbol: true,
+              symbol: "circle",
+              symbolSize: 7,
+              silent: true,
+              z: 4,
+              data: preFillPoints,
+              lineStyle: { color: palette.CHART_MUTED, width: 1.5, type: "dashed" },
+              itemStyle: {
+                color: palette.SURFACE,
+                borderColor: palette.CHART_MUTED,
+                borderWidth: 1.5,
+              },
+            },
+          ]
+        : []),
     ],
   };
 }

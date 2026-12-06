@@ -29,6 +29,8 @@ export interface PayoffWorkbenchProps {
   expiry: string;
   /** Half-width of the sampled spot window, in percent (default 10). */
   rangePct?: number;
+  /** Header for the POP value (default "CHANCE OF PROFIT"). */
+  chanceLabel?: string;
   dataTestId?: string;
   onSnapshot?: (snapshot: PayoffSnapshot | null) => void;
 }
@@ -134,8 +136,21 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
   const isCredit = () => (snapshot()?.netPremium ?? 0) > 0;
   const debitLabel = () => (isCredit() ? "NET CREDIT" : "NET DEBIT");
   const debit = () => signedInr(snapshot()?.netPremium ?? null);
-  const maxLoss = () => signedInr(snapshot()?.maxLoss ?? null);
-  const maxProfit = () => signedInr(snapshot()?.maxProfit ?? null);
+  // Mirror RiskStrip's signed-infinity logic: with a snapshot present, an
+  // unbounded side is `+∞`/`−∞`, never the missing-value `—` (that stays for
+  // the no-snapshot/empty-legs case, where nothing was computed at all).
+  const maxLoss = () => {
+    const snap = snapshot();
+    if (!snap) return "—";
+    const value = snap.maxLoss;
+    return value == null || !Number.isFinite(value) ? "−∞" : signedInr(value);
+  };
+  const maxProfit = () => {
+    const snap = snapshot();
+    if (!snap) return "—";
+    const value = snap.maxProfit;
+    return value == null || !Number.isFinite(value) ? "+∞" : signedInr(value);
+  };
   const expectedInBounds = () => expectedPnlInBounds(snapshot());
   const expected = () => (expectedInBounds() ? signedInr(snapshot()?.expectedPnl ?? null) : "—");
   const sigma = () => {
@@ -144,8 +159,16 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
   };
   const be = () => beLabel(snapshot()?.breakevens ?? []);
   const pop = () => formatPop(snapshot()?.pop ?? Number.NaN);
-  const profitTone = () => tone(snapshot()?.maxProfit ?? null);
-  const lossTone = () => tone(snapshot()?.maxLoss ?? null);
+  const profitTone = () => {
+    const snap = snapshot();
+    if (snap && (snap.maxProfit == null || !Number.isFinite(snap.maxProfit))) return palette.POSITIVE;
+    return tone(snap?.maxProfit ?? null);
+  };
+  const lossTone = () => {
+    const snap = snapshot();
+    if (snap && (snap.maxLoss == null || !Number.isFinite(snap.maxLoss))) return palette.NEGATIVE;
+    return tone(snap?.maxLoss ?? null);
+  };
   const expectedTone = () =>
     expectedInBounds() ? tone(snapshot()?.expectedPnl ?? null) : palette.TEXT_MUTED;
 
@@ -176,7 +199,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
         >
           <Box className="flex items-baseline gap-1.5">
             <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
-              CHANCE OF PROFIT
+              {props.chanceLabel ?? "CHANCE OF PROFIT"}
             </Text>
             <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-pop">
               {pop()}
@@ -213,7 +236,7 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
           <span style={{ color: palette.TEXT_MUTED }}> / </span>
           <span className="whitespace-nowrap" data-testid="replay-matrix-kpi-max-loss" style={{ color: lossTone() }}>{maxLoss()}</span>
         </KpiCell>
-        <KpiCell label="MODEL E[P&L]">
+        <KpiCell label="PAYOFF AT SPOT">
           <span
             data-testid="replay-matrix-kpi-expected"
             title={expectedInBounds() ? undefined : "Model estimate is outside the payoff bounds — withheld."}

@@ -5,9 +5,9 @@ universe. A visualization that does not change a trading decision is noise, no m
 it looks. Everything below is tied to data that actually exists in the repo, with file:line
 citations; anything unavailable is labelled explicitly.
 
-Context: the Market tab currently exposes `table | map | movers | value`
-(`src/components/screener/ScreenerPage.tsx:32`). The old Dashboard tab was folded into Market as
-the `movers` view (`src/components/screener/ScreenerPage.tsx:238-243`). The `map` view is the
+Context: the Market tab currently exposes `table | vis | value`
+(`src/components/screener/ScreenerPage.tsx:32`). The old Dashboard tab's `movers` view was
+removed; its legacy URLs redirect to the default table view. The `vis` view is the
 treemap heatmap. The proposed "Vis" registry should host several of the views below, not invent
 new data paths.
 
@@ -64,7 +64,8 @@ backend projects, not Vis registry entries.
   `src/components/market/marketTreemap.ts:91-120,143-166`. Colour is **intentionally** fixed to
   day change for every size metric, one code path (`:181-193`). Sector-grouped treemapping
   already exists in a different component, `src/components/sector/SectorHeatmapView.tsx`.
-- **Movers ladder:** already shipped as the `movers` view, backed by
+- **Movers ladder:** formerly shipped as the `movers` view (removed; legacy URLs redirect to
+  the table), backed by the server-side
   `GET /api/screener/dashboard?universe=…` (`api/screener_api/dashboard.py:1-31,614`). Its rows
   carry `spark` (last 30 1-minute closes, normalized — `dashboard.py:56,76-86,136-156`),
   `vwap`, `atr`, `volume`, `relvol`, `price_52_week_high`, `market_cap`
@@ -103,7 +104,7 @@ means the dashboard endpoint.
 | 2 | **Sector performance bars + drill-down** | "Where is today's money flowing, and which names in that sector are doing it?" — allocates attention before stock selection | Aggregatable from `sector`+`change`+`marketCapCr` in the snapshot (`marketFilters.ts:60-61,171` already filters by sector); richer aggregate already at `GET /api/sector` (`sector.py:92-158`) | 5s polled (or 15s via sector endpoint) | **S** | Cap-weighted vs equal-weighted not stated → misleading "leading sector"; null `sector` rows become a phantom group |
 | 3 | **Relative-volume × day-change bubble** (x=rel vol, y=change, size=cap, colour=day change) | "Which names have unusual participation *and* price confirmation?" — a breakout/breakdown watchlist generator | `relativeVolume`, `change`, `marketCapCr`, `sector` all in `MarketRow` (`types:15-19`); same fields the treemap already maps (`marketTreemap.ts:93-113`) | 5s polled | **S–M** | Overplotting at 2,000 points and extreme rel-vol outliers; needs log-x, sampling and tooltip-driven drill-down |
 | 4 | **Treemap improvements (existing)** — sector-grouped tiles, explicit "no 1Y" handling, tile → filtered table | "Which sector is driving the tape, and what are its large/convicted constituents?" | `sector`, `marketCapCr`, size metrics in `marketTreemap.ts:91-120`; grouping pattern in `SectorHeatmapView.tsx`; table filter in `marketFilters.ts:171` | 5s polled | **M** | Sector grouping at 2,000 tiles destroys legibility; must aggregate small caps into an "Other" block. Do **not** add "1Y return" (field does not exist — `:42-44`) |
-| 5 | **Movers ladder (existing)** — surface in the Vis registry, optionally add sector/cap-tier group headers | "What is moving right now, and is it a real move or a gap?" — idea generation | Already shipped: `movers` view (`ScreenerPage.tsx:32,238-243`) via `/api/screener/dashboard` (`dashboard.py:614`); rows include sparks, vwap, relvol (`screenerDashboard.ts:15-48`) | 10s UI poll / 60s server TTL | **S** (registry only) | Sparks are 30×1-min closes, not ticks; don't label them "live". 60s cache makes it the slowest "live" view in Vis |
+| 5 | **Movers ladder (removed)** — was surfaced as the `movers` view; re-adding it means a Vis-registry entry, optionally with sector/cap-tier group headers | "What is moving right now, and is it a real move or a gap?" — idea generation | Was shipped as the `movers` view via `/api/screener/dashboard` (`dashboard.py:614`); rows include sparks, vwap, relvol. The UI view and its client were removed; the server endpoint remains | 10s UI poll / 60s server TTL | **S** (registry only) | Sparks are 30×1-min closes, not ticks; don't label them "live". 60s cache makes it the slowest "live" view in Vis |
 | 6 | **Sector rotation / RRG quadrant (existing elsewhere)** — link or re-host, do not rebuild | "Which sectors are in a multi-week leadership regime?" — swing positioning, not intraday execution | Already built: `/api/rotation/overview` (`rotation.py:22,64-104`), `RotationTab.tsx`; correlation infra is on-demand historical (`correlation.ts:10-42`) | 60s TTL, manual refresh | **M** to re-host / **S** to link | Low *incremental* value in live hours: inputs are daily/weekly `Perf.*`, so it cannot answer "what is happening at 11:30 today?" |
 | 7 | **Volume profile / value area** | "Where is the price-accepted value area for this stock?" — execution levels for a chosen name | **Does not exist** in the snapshot (no OHLCV distribution, no absolute volume). The only volume-profile code is the *NIFTY options tape* tool `src/pages/report/niftyVolumeProfile.ts:25-82` / `NiftyVolumeProfile.tsx:31-42` — different data, different host | Needs tick/1-min OHLCV backend work | **L** | Wrong abstraction for a cross-sectional screener; a static daily profile on 5s-poll data is decorative |
 | 8 | **Live ticker tape / sparkline grid** | "Can I watch prices print?" — not a decision on a 2,000-name universe | **Does not exist** for this universe. SSE is positions-only (`live_stream.py:39-90`, `LivePriceUpdater.tsx:17-80`) and broker-token gated. Dashboard sparks are 1-min bars at 60s TTL (`dashboard.py:56,76-86`) | Requires new streaming backend | **L** | Would show a handful of positions or stale 1-min proxies while claiming "live" — the honesty failure is worse than the missing feature |
