@@ -113,10 +113,15 @@ def _assert_chart_extras(body, *, session="Asia/Kolkata"):
 
 
 @pytest.fixture
-def cp_client(test_db_engine):
+def cp_client(test_db_engine, tmp_path, monkeypatch):
     factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
     store.set_session_factory(factory)
     jobs.reset()
+
+    # Hermetic disk cache: a warm per-user candle cache would otherwise serve
+    # the stale-first path and never call a mocked fetch. Pin every test to its
+    # own tmp cache dir (tests that need a specific dir override this later).
+    monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
 
     # Hermetic caches: the candles layer keeps a process-global negative
     # cache (90s TTL) for empty fetches — a real fetch earlier in the run
@@ -268,6 +273,62 @@ def test_results_and_summary(cp_client):
     assert s["patterns"] == 2
     assert s["confirmed"] == 2
     assert s["bullish"] == 2
+
+
+def test_summary_includes_forming_count(cp_client):
+    """/summary must expose the forming counter the store already computes."""
+    store.save_job({
+        "job_id": "cpj_sum_forming", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed",
+    })
+    store.save_hits("cpj_sum_forming", [
+        _hit("CONF"),
+        dict(_hit("FORM"), status="forming"),
+    ])
+
+    summary = cp_client.get(
+        "/api/chart-patterns/summary", params={"job_id": "cpj_sum_forming"},
+    )
+    assert summary.status_code == 200
+    body = summary.json()
+    assert body["forming"] == 1
+    assert body["confirmed"] == 1
+
+
+def test_min_breakout_score_filters_results_and_summary(cp_client, monkeypatch):
+    """Server-side Breakout ≥ floor applies before paging and to the summary."""
+    store.save_job({
+        "job_id": "cpj_mb_api", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed",
+    })
+    store.save_hits("cpj_mb_api", [
+        dict(
+            _hit("STRONG"), range_pos=90.0, confidence=80.0,
+            status="confirmed", direction="bullish",
+        ),
+        dict(
+            _hit("WEAK"), range_pos=10.0, confidence=20.0,
+            status="forming", direction="bearish",
+        ),
+    ])
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
+
+    results = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_mb_api", "min_breakout_score": 60},
+    )
+    assert results.status_code == 200
+    body = results.json()
+    assert body["total"] == 1
+    assert [item["symbol"] for item in body["items"]] == ["STRONG"]
+    assert body["summary"]["patterns"] == 1
+
+    summary = cp_client.get(
+        "/api/chart-patterns/summary",
+        params={"job_id": "cpj_mb_api", "min_breakout_score": 60},
+    )
+    assert summary.status_code == 200
+    assert summary.json()["patterns"] == body["total"]
 
 
 def test_summary_last_scan_at(cp_client):
@@ -1336,7 +1397,7 @@ def test_enrich_fetches_bounded_lookback(monkeypatch):
     assert out[0]["candles"], "candle window is still attached"
 
 
-def test_results_lookback_bars_spans_full_window(cp_client, monkeypatch):
+def test_results_lookback_bars_spans_full_window(cp_client, monkeypatch, no_stale_first):
     """`/results?lookback_bars=250` fetches 250 bars, card series stays capped.
 
     The fetch must still cover the requested Lookback (detection headroom and
@@ -1367,7 +1428,7 @@ def test_results_lookback_bars_spans_full_window(cp_client, monkeypatch):
 
 
 
-def test_symbol_chart_with_lookback_bars_forwards_and_returns_all(cp_client, monkeypatch):
+def test_symbol_chart_with_lookback_bars_forwards_and_returns_all(cp_client, monkeypatch, no_stale_first):
     """`lookback_bars=250` is forwarded to the fetch and nothing is truncated."""
     store.save_hits("cpj_chartlb", [_hit("IRCON")])
     seen = {}
@@ -1461,14 +1522,23 @@ def test_symbol_chart_live_from_date_and_lookback_intersect(
 
     chart = cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
-        params={"timeframe": "1D", "from_date": "2026-02-01", "lookback_bars": 10},
+        params={
+            "timeframe": "1D", "from_date": "2026-02-01",
+            "lookback_bars": config.LOOKBACK_MIN,
+        },
     )
     assert chart.status_code == 200
     body = chart.json()
-    assert seen.get("lookback_bars") == 10
+    assert seen.get("lookback_bars") == config.LOOKBACK_MIN
     assert seen.get("from_date") == "2026-02-01"
-    assert len(body["candles"]) == 10
-    expected_first = frame.index[-10].date().isoformat()
+    # Newest LOOKBACK_MIN bars, then the from-window clip.
+    expected_days = [
+        day.date().isoformat()
+        for day in frame.index[-config.LOOKBACK_MIN:]
+        if day.date().isoformat() >= "2026-02-01"
+    ]
+    assert len(body["candles"]) == len(expected_days)
+    expected_first = expected_days[0]
     assert body["candles"][0]["t"].startswith(expected_first)
     assert body["candles"][-1]["t"].startswith(frame.index[-1].date().isoformat())
     assert all(candle["t"][:10] >= "2026-02-01" for candle in body["candles"])
@@ -1537,6 +1607,28 @@ def test_chart_limit_over_max_422(cp_client):
         params={"timeframe": "1D", "limit": config.CHART_MAX_BARS + 1},
     )
     assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("bad", [0, -5, 999999])
+def test_results_lookback_out_of_range_422(cp_client, bad):
+    """A public /results lookback outside scan bounds is rejected, not silent."""
+    resp = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_any", "lookback_bars": bad},
+    )
+    assert resp.status_code == 422
+    assert "lookback_bars" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize("bad", [0, -5, 999999])
+def test_symbol_chart_lookback_out_of_range_422(cp_client, bad):
+    """A public chart lookback outside scan bounds is rejected, not silent."""
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/IRCON/chart",
+        params={"timeframe": "1D", "lookback_bars": bad},
+    )
+    assert resp.status_code == 422
+    assert "lookback_bars" in resp.json()["detail"]
 
 
 
@@ -3498,6 +3590,37 @@ def test_symbol_chart_stale_first_uses_lookback_variant(cp_client, monkeypatch, 
     assert "cached" not in miss.json()
     assert fetch_calls == [("POWERMECH", "1D")]
     assert len(kicks) == 0
+
+
+def test_symbol_chart_stale_first_clamps_to_requested_lookback(
+    cp_client, monkeypatch, tmp_path,
+):
+    """The warm-cache serve path returns exactly N bars for lookback_bars=N."""
+    store.save_hits("cpj_sf_clamp", [_hit("POWERMECH")])
+    df = _make_df_session_current(300)
+    monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
+    _seed_live_edge_disk_cache("POWERMECH", "1D", df, variant="lb250")
+    _pin_last_completed_session(monkeypatch, "2026-11-09")
+    fetch_calls: list = []
+
+    def _recorder(symbol, timeframe, **kwargs):
+        fetch_calls.append((symbol, timeframe))
+        return _make_df_session_current(300)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _recorder)
+    kicks = _kick_spy(monkeypatch)
+
+    chart = cp_client.get(
+        "/api/chart-patterns/symbol/POWERMECH/chart",
+        params={"timeframe": "1D", "lookback_bars": 250},
+    )
+    assert chart.status_code == 200
+    body = chart.json()
+    assert body["cached"] is True
+    assert body["data_source"] == "cache"
+    assert len(body["candles"]) == 250
+    assert fetch_calls == []
+    assert kicks == []
 
 
 def test_symbol_chart_stale_first_oversized_frame_falls_back_to_network(

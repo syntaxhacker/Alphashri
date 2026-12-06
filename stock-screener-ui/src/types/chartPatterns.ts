@@ -225,6 +225,7 @@ export interface PatternSummary {
   patterns: number;
   in_view: number;
   confirmed: number;
+  forming: number;
   bullish: number;
   bearish: number;
   data_through: string | null;
@@ -426,9 +427,9 @@ export interface PatternFilters {
    */
   min_confidence?: number | null;
   /**
-   * Minimum breakout-conviction score (0..100, null = any). RESULT-LEVEL,
-   * CLIENT-ONLY filter like `min_confidence`: applied in the store's
-   * `applyResultFilters` selector, never sent to the API.
+   * Minimum breakout-conviction score (0..100, null = any). Sent to
+   * `/results`/`/summary` so the server filters before paging; the store's
+   * `passesResultFilters` selector mirrors it for instant client-side UX.
    */
   min_breakout_score?: number | null;
   /**
