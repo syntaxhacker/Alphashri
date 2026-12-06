@@ -491,12 +491,19 @@ describe("PATTERNS column", () => {
     expect(column?.enableSorting).toBe(false);
   });
 
-  test("the column is sized and centred like every other badge column", () => {
+  test("the column is centred like every other badge column and absorbs table slack", () => {
     const column = buildMarketColumns().find((c) => c.id === "patterns");
 
     expect(column?.header).toBe("PATTERNS");
-    expect(column?.size).toBe(104);
+    // No size: auto column takes the fixed-layout remainder so the table
+    // fills its container; NAME carries the fixed floor instead.
+    expect(column?.size).toBeUndefined();
     expect(column?.meta?.align).toBe("center");
+  });
+
+  test("NAME carries a 140px floor so it cannot be crushed at 1280px", () => {
+    const column = buildMarketColumns().find((c) => c.id === "name");
+    expect(column?.size).toBe(140);
   });
 });
 
