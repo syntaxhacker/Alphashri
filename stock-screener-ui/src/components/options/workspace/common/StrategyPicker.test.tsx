@@ -79,15 +79,54 @@ describe("StrategyPicker", () => {
     const store: StrategyPickerStore = { applyPreset: vi.fn() };
     renderPicker(store);
 
-    expect(screen.getByTestId("strategy-bull-put-spread")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("strategy-bull-put-spread"));
+    expect(screen.getByTestId("strategy-long-strangle")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("strategy-long-strangle"));
 
     const input = vi.mocked(store.applyPreset).mock.calls[0][0];
-    expect(input.name).toBe("Bull Put Spread");
-    expect(input.legs.every((leg) => leg.right === "P")).toBe(true);
+    expect(input.name).toBe("Long Strangle");
+    expect(input.legs).toHaveLength(2);
     // Templates carry `entry: 0`; the applied legs must be priced from the
     // listed chain or MAX LOSS / BREAKEVEN render as ₹0 / +∞.
     expect(input.legs.every((leg) => typeof leg.entryPrice === "number" && leg.entryPrice > 0)).toBe(true);
+  });
+
+  it("groups credit spreads under Spreads and synthetic futures under Synthetic futures", () => {
+    renderPicker({ applyPreset: vi.fn() });
+
+    const spreads = screen.getByTestId("strategy-tier-spread");
+    const synthetic = screen.getByTestId("strategy-tier-synthetic");
+    const single = screen.getByTestId("strategy-tier-single");
+
+    expect(spreads).toHaveTextContent("Spreads");
+    expect(synthetic).toHaveTextContent("Synthetic futures");
+
+    for (const id of ["bull_put_credit_spread", "bear_call_credit_spread"]) {
+      expect(spreads.contains(screen.getByTestId(`strategy-${id}`))).toBe(true);
+      expect(single.contains(screen.getByTestId(`strategy-${id}`))).toBe(false);
+    }
+    for (const id of ["long_synthetic_future", "short_synthetic_future"]) {
+      expect(synthetic.contains(screen.getByTestId(`strategy-${id}`))).toBe(true);
+      expect(single.contains(screen.getByTestId(`strategy-${id}`))).toBe(false);
+    }
+    // Synthetic futures sit between Spreads and Volatility in tier order.
+    expect(
+      spreads.compareDocumentPosition(synthetic) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const volatility = screen.getByTestId("strategy-tier-volatility");
+    expect(
+      synthetic.compareDocumentPosition(volatility) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("does not duplicate credit spreads as premium templates", () => {
+    renderPicker({ applyPreset: vi.fn() });
+
+    expect(screen.queryByTestId("strategy-bull-put-spread")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("strategy-bear-call-spread")).not.toBeInTheDocument();
+    for (const id of ["bull_put_credit_spread", "bear_call_credit_spread"]) {
+      expect(document.querySelectorAll(`[data-testid="strategy-${id}"]`)).toHaveLength(1);
+    }
+    expect(screen.getByTestId("strategy-long-strangle")).toBeInTheDocument();
   });
 
   it("filters the compact list by name and shows an empty state without results", () => {
@@ -149,8 +188,8 @@ describe("StrategyPicker", () => {
     const clippedNames = [
       ["bull_call_spread", "Bull call spread"],
       ["bear_put_spread", "Bear put spread"],
-      ["bull-put-spread", "Bull Put Spread"],
-      ["bear-call-spread", "Bear Call Spread"],
+      ["bull_put_credit_spread", "Bull put credit spread"],
+      ["bear_call_credit_spread", "Bear call credit spread"],
     ] as const;
 
     for (const [id, name] of clippedNames) {
