@@ -728,6 +728,29 @@ describe("OptionsWorkspaceContainer", () => {
     );
   });
 
+  it("hides the static risk strip in replay view while keeping it in build", async () => {
+    const store = storeWithLegs();
+    mocks.fetchReplaySessions.mockResolvedValue([recordedSession()]);
+    renderContainer(store);
+    await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
+    // Build view: the bottom RiskStrip is present.
+    expect(screen.getByTestId("risk-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("risk-pop")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("options-view-tab-replay"));
+
+    await waitFor(() => expect(screen.getByTestId("options-replay-panel")).toBeInTheDocument());
+    // Replay view: neither the shell bottom strip nor the static greeks strip
+    // inside ReplayWorkspace renders — only playhead-driven KPIs remain.
+    expect(screen.queryByTestId("risk-strip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("risk-pop")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("replay-workspace-greeks")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("POP flat vol");
+
+    fireEvent.click(screen.getByTestId("options-view-tab-build"));
+    await waitFor(() => expect(screen.getByTestId("risk-strip")).toBeInTheDocument());
+  });
+
   it("shows a Build empty state instead of the replay self-link when there are no legs", async () => {
     renderContainer();
     await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
