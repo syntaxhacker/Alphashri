@@ -577,6 +577,12 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-filter-min-breakout")).toBeInTheDocument();
   });
 
+  test("explains range and breakout scoring scope", () => {
+    render(() => <PatternFilterRail {...makeProps()} />);
+    expect(screen.getByTestId("patterns-range-info")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-breakout-info")).toBeInTheDocument();
+  });
+
   test("enters score and breakout thresholds", () => {
     const props = makeProps();
     render(() => <PatternFilterRail {...props} />);

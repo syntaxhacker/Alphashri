@@ -6920,6 +6920,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7149,6 +7157,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7362,6 +7378,14 @@ paths:
           - type: number
           - type: 'null'
           title: Min Range Pos
+      - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
       - in: query
         name: from_date
         required: false

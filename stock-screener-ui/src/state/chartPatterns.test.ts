@@ -749,7 +749,7 @@ describe("result-level client filters", () => {
     );
   });
 
-  it("min_confidence / min_breakout_score are restrictive but never sent to the API", async () => {
+  it("min_confidence stays client-only; min_breakout_score is sent to the API", async () => {
     expect(
       hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, min_confidence: 70, min_avg_volume_10d: null }),
     ).toBe(true);
@@ -766,10 +766,16 @@ describe("result-level client filters", () => {
     await flush();
     expect(getChartPatternsState().filters.min_breakout_score).toBe(60);
     expect(mocked.fetchResults).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
     );
     expect(mocked.fetchSummary).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
+    );
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
     );
   });
 });

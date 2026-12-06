@@ -455,6 +455,7 @@ function baseQuery(): PatternsQuery {
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
     min_range_pos: state.filters.min_range_pos,
+    min_breakout_score: state.filters.min_breakout_score,
     from_date: state.filters.from_date,
     to_date: state.filters.to_date,
     // `distance` is a client-only sort (honoured in `sortStreamedHits`); the
