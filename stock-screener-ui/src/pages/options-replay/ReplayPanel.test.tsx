@@ -773,7 +773,8 @@ describe("ReplayPanel", () => {
     await waitFor(() => expect(screen.queryByTestId("replay-loading")).toBeNull());
     fireEvent.click(commit);
 
-    expect(await screen.findByTestId("replay-committed-note")).toBeInTheDocument();
+    expect(await screen.findByTestId("replay-committed-bar-note")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-committed-note")).toBeNull();
     expect(place).toHaveBeenCalledTimes(1);
     expect(place.mock.calls[0][0]).toMatchObject({ source: "replay" });
     expect(place.mock.calls[0][0]).not.toHaveProperty("dryRun");
@@ -1293,14 +1294,14 @@ describe("ReplayPanel", () => {
     expect(panel).toHaveTextContent("Entry fill ₹113.75");
     // Frame 1 (13:15) clips to one candle; the two-candle copy needs the last frame.
     expect(within(panel).getByTestId("replay-leg-flat-25700-PE")).toHaveTextContent(
-      "Only one recorded candle (13:15 IST) — one candle can't show movement.",
+      "1 candle at 13:15 — no movement yet",
     );
     moveSlider("replay-scrubber", "End");
     const flat = within(panel).getByTestId("replay-leg-flat-25700-PE");
     expect(flat).toBeInTheDocument();
     await waitFor(() =>
       expect(flat).toHaveTextContent(
-        "No price movement in the 2 5-minute candles shown (13:15–17:20 IST) — this leg stayed at ₹113.75. Candles after 15:30 are recorded after-hours prices.",
+        "Flat at ₹113.75 · 2 candles 13:15–17:20",
       ),
     );
     expect(within(panel).queryByTestId("mock-leg-chart")).toBeNull();
@@ -1681,7 +1682,7 @@ describe("ReplayPanel", () => {
     expect(fmtDay(null)).toBe("");
   });
 
-  test("a multi-day timeline prefixes the first clock with its day", async () => {
+  test("the timeline strip is gone: entry/fill facts stay in headers and rows", async () => {
     preview.mockResolvedValue({
       ...replay,
       entryTime: "2026-12-07T09:15:00+05:30",
@@ -1694,15 +1695,13 @@ describe("ReplayPanel", () => {
     setPendingOrder({ ...request, entryTs: "2026-12-07T09:15:00+05:30" });
     render(() => <ReplayPanel />);
 
-    expect(await screen.findByTestId("replay-timeline")).toHaveTextContent(
-      `first recorded snapshot ${fmtDay("2026-12-07")}, 09:15 (entry signal)`,
-    );
-    expect(screen.getByTestId("replay-timeline")).toHaveTextContent(
-      "filled at the next snapshot, 09:16:",
-    );
+    await screen.findByTestId("replay-total");
+    expect(screen.queryByTestId("replay-timeline")).toBeNull();
+    expect(document.body.textContent).not.toContain("Entry asked for");
+    expect(document.body.textContent).not.toContain("first recorded snapshot");
   });
 
-  test("coverage reads as one human line with exact times, minute count and gaps", () => {
+  test("coverage reads as one terse line with exact times, counts and shortfalls", () => {
     const at = (clock: string) => ({ ...replay.frames[0], t: `2026-11-17T${clock}:00+05:30` });
     // Dense case: 20 one-minute frames keep the minute/gap reading.
     const dense = Array.from({ length: 20 }, (_row, index) =>
@@ -1718,7 +1717,7 @@ describe("ReplayPanel", () => {
         },
         dense,
       ),
-    ).toBe("09:15–09:34 IST · 20 one-minute prices priced");
+    ).toBe("09:15–09:34 IST · 20 1m prices");
 
     // Dense with gaps names only the missing-leg minutes — no 375 denominator.
     expect(
@@ -1731,7 +1730,7 @@ describe("ReplayPanel", () => {
         },
         dense,
       ),
-    ).toBe("09:15–09:34 IST · 20 one-minute prices priced · 4 minutes missing a leg price");
+    ).toBe("09:15–09:34 IST · 20 1m prices · 4 missing");
 
     // Snapshot case: two frames hours apart are recorded snapshots, never
     // minute continuity; the after-entry segment appears only when priced=false.
@@ -1745,7 +1744,7 @@ describe("ReplayPanel", () => {
         },
         [at("09:20"), at("15:29")],
       ),
-    ).toBe("09:20–15:29 IST · 2 snapshots in this replay · recording runs 09:20 to 15:29");
+    ).toBe("09:20–15:29 IST · 2 snapshots");
 
     const unpriced = { ...replay.frames[0], priced: false };
     expect(
@@ -1758,9 +1757,7 @@ describe("ReplayPanel", () => {
         },
         [at("09:20"), { ...unpriced, t: "2026-11-17T15:29:00+05:30" }],
       ),
-    ).toBe(
-      "09:20–15:29 IST · 2 snapshots in this replay · 1 after entry had no price for a leg (last recorded price kept) · recording runs 09:20 to 15:29",
-    );
+    ).toBe("09:20–15:29 IST · 2 snapshots · 1 unpriced");
 
     // Singular snapshot pluralises correctly.
     expect(
@@ -1773,7 +1770,7 @@ describe("ReplayPanel", () => {
         },
         [at("09:48")],
       ),
-    ).toBe("09:48 IST · 1 snapshot in this replay · recording runs 09:48 to 09:48");
+    ).toBe("09:48 IST · 1 snapshot");
 
     expect(coverageLine({ frames: 0, first: null, last: null, gaps: 0 })).toBe(
       "No priced minutes recorded.",
@@ -1785,9 +1782,7 @@ describe("ReplayPanel", () => {
     render(() => <ReplayPanel />);
 
     const coverage = await screen.findByTestId("replay-coverage");
-    expect(coverage).toHaveTextContent(
-      "09:48–09:49 IST · 2 snapshots in this replay · recording runs 09:48 to 09:49",
-    );
+    expect(coverage).toHaveTextContent("09:48–09:49 IST · 2 snapshots");
     expect(coverage.textContent).not.toContain("2026-11-17T");
   });
 
@@ -1806,10 +1801,11 @@ describe("ReplayPanel", () => {
     });
     render(() => <ReplayPanel positionId={9} />);
 
-    const note = await screen.findByTestId("replay-committed-note");
-    await waitFor(() => expect(note).toHaveTextContent("expired"));
-    expect(note).not.toHaveTextContent("open in the paper book until expiry");
-    expect(note).toHaveTextContent("-₹420.75");
+    expect(screen.queryByTestId("replay-committed-note")).toBeNull();
+    const summary = await screen.findByTestId("replay-exit-summary");
+    await waitFor(() => expect(summary).toHaveTextContent("expired"));
+    expect(summary).toHaveTextContent("-₹420.75");
+    expect(document.body.textContent).not.toContain("open in the paper book until expiry");
     expect(screen.getByTestId("replay-commit-badge")).toHaveTextContent("Saved to paper book — expired");
   });
 
@@ -2323,7 +2319,7 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("PLAYING 1×");
     expect(screen.getByTestId("replay-play-status")).toHaveTextContent("Playing");
     expect(screen.getByTestId("replay-transport-status")).toHaveTextContent(
-      "Playing recording — expiry payoff won't move; watch P&L path and legs",
+      "Playing recording",
     );
   });
 
@@ -2451,14 +2447,11 @@ describe("ReplayPanel exit-time controls", () => {
     const callsAfterSettle = frames.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(frames.mock.calls.length).toBe(callsAfterSettle);
-    expect(screen.getByTestId("replay-exit-helper")).toHaveTextContent(
-      "Sets the last moment counted and the “If closed at…” line below. It does not move the replay time.",
-    );
+    // Declutter: helper line and 24h echo are gone; the label is terse.
+    expect(screen.queryByTestId("replay-exit-helper")).toBeNull();
+    expect(screen.queryByTestId("replay-exit-echo")).toBeNull();
+    expect(screen.getByTestId("replay-exit-label")).toHaveTextContent("Value at");
     expect(input).toHaveAttribute("lang", "en-GB");
-    // The read-only 24h echo mirrors the settled exit clock beside the pill.
-    expect(screen.getByTestId("replay-exit-echo")).toHaveTextContent("09:49");
-    fireEvent.input(input, { target: { value: "14:00" } });
-    await waitFor(() => expect(screen.getByTestId("replay-exit-echo")).toHaveTextContent("14:00"));
   });
 
   // 2026-12-06 14:00 IST under the fake clock: after the 13:16 fill frame,
@@ -2565,11 +2558,7 @@ describe("ReplayPanel exit-time controls", () => {
     render(() => <OptionsReplayPage />);
 
     const coverage = await screen.findByTestId("replay-coverage");
-    await waitFor(() =>
-      expect(coverage).toHaveTextContent(
-        "09:48 IST · 1 snapshot in this replay · recording runs 09:48 to 09:48",
-      ),
-    );
+    await waitFor(() => expect(coverage).toHaveTextContent("09:48 IST · 1 snapshot"));
   });
 
   test("the close-bound summary shows net if closed and exit costs", async () => {
@@ -2589,11 +2578,11 @@ describe("ReplayPanel exit-time controls", () => {
     render(() => <ReplayPanel positionId={9} />);
 
     const summary = await screen.findByTestId("replay-exit-summary");
-    // Default bound is the last recorded frame (09:49); the backend mark is 14:59.
-    expect(summary).toHaveTextContent("If closed at 09:49");
-    expect(summary).toHaveTextContent("mark 14:59");
-    expect(summary).toHaveTextContent("net +₹812.5");
-    expect(summary).toHaveTextContent("exit costs ₹37.5");
+    // Default bound is the last recorded frame (09:49); the backend mark
+    // time (14:59) lives in the title tooltip, not the visible line.
+    expect(summary).toHaveTextContent("If closed at 09:49 · net +₹812.5 · exit costs ₹37.5");
+    expect(summary.textContent).not.toContain("mark 14:59");
+    expect(summary).toHaveAttribute("title", expect.stringContaining("Mark 14:59"));
   });
 
   test("a closed position disables the exit control and keeps its realised outcome", async () => {
@@ -2652,7 +2641,7 @@ describe("ReplayPanel exit-time controls", () => {
       const summary = await screen.findByTestId("replay-exit-summary");
       await waitFor(() => expect(summary).toHaveTextContent("net +₹4,907.25"));
       expect(summary).toHaveTextContent("exit costs ₹79.19");
-      expect(summary).toHaveTextContent("mark 15:00");
+      expect(summary).toHaveAttribute("title", expect.stringContaining("Mark 15:00"));
     } finally {
       vi.useRealTimers();
     }
@@ -2666,10 +2655,9 @@ describe("ReplayPanel exit-time controls", () => {
     await waitFor(() =>
       expect(badge).toHaveTextContent("Saved to paper book — viewing exit at 09:49"),
     );
-    const note = screen.getByTestId("replay-committed-note");
-    expect(note).toHaveTextContent("stays open in the book");
-    expect(note).toHaveTextContent("prices an exit at 09:49");
-    expect(note).not.toHaveTextContent("until expiry");
+    // Meta-row committed note deleted; the badge + commit-bar line remain.
+    expect(screen.queryByTestId("replay-committed-note")).toBeNull();
+    expect(document.body.textContent).not.toContain("stays open in the book");
     expect(badge).not.toHaveTextContent("HOLD TO EXPIRY");
     // The commit bar area closes with the completion line instead of a void;
     // the save button itself stays hidden once committed.
@@ -2679,18 +2667,12 @@ describe("ReplayPanel exit-time controls", () => {
     expect(screen.getByTestId("replay-commit-bar").contains(barNote)).toBe(true);
   });
 
-  test("the page subtitle does not promise holding to expiry", () => {
+  test("the page has no descriptive subtitle at any width", () => {
     render(() => <OptionsReplayPage />);
-    const description = screen.getByTestId("options-replay-description");
-    expect(description).toHaveTextContent(
-      "Enter a trade as it would have happened on a past day, watch its profit or loss move, then value closing it or save it to your paper book.",
-    );
-    expect(description).not.toHaveTextContent("until expiry");
-    expect(description.className).toContain("min-[900px]:inline");
-    // Below 900px the short subhead carries the instruction inline instead.
-    const subhead = screen.getByTestId("options-replay-subhead");
-    expect(subhead).toHaveTextContent("Pretend-trade a past day · press Play · save to paper book");
-    expect(subhead.className).toContain("min-[900px]:hidden");
+    expect(screen.getByTestId("options-replay-title")).toHaveTextContent("Options replay");
+    expect(screen.queryByTestId("options-replay-description")).toBeNull();
+    expect(screen.queryByTestId("options-replay-subhead")).toBeNull();
+    expect(document.body.textContent).not.toContain("until expiry");
   });
 
   test("an id-backed empty replay keeps a RETRY action beside the dock CTA", async () => {
@@ -2883,52 +2865,49 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     place.mockResolvedValue({ dryRun: false, position, replay: null });
   });
 
-  test("at the last frame: timeline, snapshot coverage, reconcile, exit copy and flat disclosures are honest", async () => {
+  test("at the last frame: snapshot coverage, reconcile, exit copy and flat disclosures are honest", async () => {
     setPendingOrder(auditRequest);
     render(() => <ReplayPanel />);
-    expect(await screen.findByTestId("replay-timeline")).toBeInTheDocument();
+    expect(await screen.findByTestId("replay-coverage")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-timeline")).toBeNull();
 
     // Frame-1 load is the signal frame; scrub to the last recorded frame.
     moveSlider("replay-scrubber", "End");
 
-    expect(screen.getByTestId("replay-timeline")).toHaveTextContent(
-      "Entry asked for 09:15 IST → first recorded snapshot 12:15 (entry signal) → filled at the next snapshot, 13:16: 25,700 PE ₹113.75 · 25,700 CE ₹167.00 → first 5-minute candle starts with the 13:16 price.",
-    );
-    expect(screen.getByTestId("replay-coverage")).toHaveTextContent(
-      "12:15–17:22 IST · 3 snapshots in this replay · recording runs 12:15 to 17:22",
-    );
+    expect(screen.getByTestId("replay-coverage")).toHaveTextContent("12:15–17:22 IST · 3 snapshots");
     expect(screen.getByTestId("replay-snapshot-note")).toHaveTextContent(
-      "Snapshot replay: 3 recorded option-chain snapshots (12:15–17:22 IST). Prices are shown exactly as recorded — nothing is filled in between snapshots.",
-    );
-    expect(screen.getByTestId("replay-snapshot-note")).toHaveTextContent(
-      "The underlying price and every leg premium are identical in all 3 snapshots shown.",
+      "Recorded prices unchanged across all 3 snapshots.",
     );
     expect(screen.getByTestId("replay-source-badge")).toHaveTextContent("Recorded prices");
     expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent(
-      "Premium move ₹0.00 − entry charges booked at the 13:16 fill ₹90.00 = profit/loss -₹90.00",
+      "Gross ₹0.00 − charges ₹90.00 = -₹90.00",
+    );
+    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveAttribute(
+      "title",
+      "Entry charges booked at the 13:16 fill",
     );
     expect(screen.getByTestId("replay-total")).toHaveTextContent("-₹90");
     expect(screen.getByTestId("replay-total")).toHaveTextContent("Total profit/loss");
     expect(screen.getByTestId("replay-realized")).toHaveTextContent("Realised (still open)");
-    const bookedNote = document.querySelector('[title*="At 17:22: entry charges booked"]');
-    expect(bookedNote?.getAttribute("title")).toContain("entry charges booked ₹90.00 of ₹90.00 total");
     expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent(
-      "Exit bound 17:22 — last recorded frame 17:22: premium move ₹0.00 − entry charges ₹90.00; exit charges not included · outside the 09:15–15:30 session.",
+      "If closed at 17:22 · premium move ₹0.00 − entry charges ₹90.00; exit charges not included · after session",
     );
     // Snapshot recordings warn on the coverage line, and the 17:22 bound is
     // outside the session so the summary warns too. Both wrap, never truncate.
     expect(screen.getByTestId("replay-exit-summary").className).toContain("text-fin-warning");
     expect(screen.getByTestId("replay-coverage").className).toContain("text-fin-warning");
     expect(screen.getByTestId("replay-coverage").className).not.toContain("truncate");
-    expect(screen.getByTestId("replay-exit-label")).toHaveTextContent("Value the position at");
-    expect(screen.getByTestId("replay-exit-row")).toHaveTextContent("IST");
+    expect(screen.getByTestId("replay-exit-label")).toHaveTextContent("Value at");
+    expect(screen.queryByTestId("replay-exit-echo")).toBeNull();
+    expect(screen.queryByTestId("replay-exit-helper")).toBeNull();
+    expect(screen.getByTestId("replay-exit-row").textContent).not.toContain("IST");
     expect(screen.getByTestId("replay-exit-summary").className).not.toContain("truncate");
     // The time pill is wide enough for the full PM glyph (112px field).
     expect((screen.getByTestId("replay-exit-time-field") as HTMLElement).style.width).toBe("112px");
     // Footnote wraps inside the payoff card instead of truncating at its edge.
     const footnote = screen.getByTestId("replay-footnote");
     expect(footnote).toHaveTextContent(
-      "Expiry payoff = intrinsic value at expiry, before entry charges. Profit/loss during the day is marked at the latest recorded premium, minus entry charges booked so far. At 17:22: entry charges booked ₹90.00 of ₹90.00 total.",
+      "Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (₹90.00 of ₹90.00).",
     );
     expect(footnote.className).not.toContain("truncate");
     expect(footnote.className).toContain("whitespace-normal");
@@ -2941,7 +2920,11 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     // The old legs-panel flat note is gone: the commit caption carries it.
     expect(screen.queryByTestId("replay-flat-commit-note")).toBeNull();
     expect(screen.getByTestId("replay-commit-caption")).toHaveTextContent(
-      "Prices never changed in the snapshots shown — saving uses the recorded 13:16 prices above, not a live fill. No live order is placed.",
+      "Prices never changed in these snapshots — books recorded 13:16 prices.",
+    );
+    expect(screen.getByTestId("replay-commit-caption")).toHaveAttribute(
+      "title",
+      expect.stringContaining("not a live fill"),
     );
     await waitFor(() => expect(screen.queryByTestId("replay-loading")).toBeNull());
     expect(screen.getByTestId("replay-commit")).not.toBeDisabled();
@@ -2956,7 +2939,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     // At the last frame both candles are clipped in, including the
     // after-hours 17:20 print, and the flat copy says so.
     expect(within(pePanel).getByTestId("replay-leg-flat-25700-PE")).toHaveTextContent(
-      "No price movement in the 2 5-minute candles shown (13:15–17:20 IST) — this leg stayed at ₹113.75. Candles after 15:30 are recorded after-hours prices.",
+      "Flat at ₹113.75 · 2 candles 13:15–17:20",
     );
     // No chart leg anywhere in this replay: flat blocks keep the min-h-11
     // collapse (and the card shrink-wraps, asserted in the earlier lane).
@@ -2980,7 +2963,11 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     render(() => <ReplayPanel />);
 
     expect(await screen.findByTestId("replay-commit-caption")).toHaveTextContent(
-      "Books 2 legs at the recorded fills — 82.5 CE ₹4.80 at 09:48 · 85 CE ₹0.50 at 09:49 · entry charges ₹125.00. No live order is placed.",
+      "Books recorded fills at 09:48 — not live prices.",
+    );
+    expect(screen.getByTestId("replay-commit-caption")).toHaveAttribute(
+      "title",
+      expect.stringContaining("82.5 CE ₹4.80 at 09:48"),
     );
     expect(screen.getByTestId("replay-commit")).toHaveTextContent("Save to paper book");
     expect(screen.getByTestId("replay-commit-badge")).toHaveTextContent("Preview — not saved");
@@ -2996,7 +2983,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
   test("at the signal frame legs are not filled yet and totals are gated", async () => {
     setPendingOrder(auditRequest);
     render(() => <ReplayPanel />);
-    await screen.findByTestId("replay-timeline");
+    await screen.findByTestId("replay-legs");
 
     // Frame-1 load is the signal frame itself.
     const legs = screen.getByTestId("replay-legs");
@@ -3006,9 +2993,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(total.querySelector("[title]")).toHaveAttribute("title", "No leg has filled at this replay time.");
     expect(screen.getByTestId("replay-unrealized")).toHaveTextContent("—");
     expect(screen.getByTestId("replay-clock")).toHaveTextContent("not yet entered — entry at 13:16");
-    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent(
-      "Not filled yet — entry charges are booked at the 13:16 fill.",
-    );
+    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent("Charges book at fill 13:16");
     expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
   });
 
@@ -3017,15 +3002,13 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     setPendingOrder(auditRequest);
     render(() => <ReplayPanel endTs="2026-12-08T12:30:00+05:30" />);
     expect(await screen.findByTestId("replay-bound-before-fill")).toHaveTextContent(
-      "Exit bound 12:30 is before the 13:16 fill — no post-fill mark exists in this bound; extend the bound to replay.",
+      "Exit time is before the fill (13:16) — no P&L yet.",
     );
     expect(screen.getByTestId("replay-commit")).toBeDisabled();
     expect(screen.getByTestId("replay-commit-caption")).toHaveTextContent(
-      "Your exit time is before the fill — move it to 13:16 or later, then save.",
+      "Exit time is before the fill (13:16) — move it later to save.",
     );
-    expect(screen.getByTestId("replay-coverage")).toHaveTextContent(
-      "12:15 IST · 1 snapshot in this replay · recording runs 12:15 to 12:15",
-    );
+    expect(screen.getByTestId("replay-coverage")).toHaveTextContent("12:15 IST · 1 snapshot");
     // No candle sits at or before the 12:30 exit bound: the header must not
     // relabel the 13:15 candle as the exit print.
     const pePanel = screen.getByTestId("replay-leg-candle-25700-PE");
@@ -3112,9 +3095,10 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
       summary: { ...auditReplay.summary, realized: 0, total: 999 },
     });
     render(() => <ReplayPanel positionId={9} />);
-    const note = await screen.findByTestId("replay-committed-note");
-    await waitFor(() => expect(note).toHaveTextContent("closed · total -₹90"));
-    expect(note.textContent).not.toContain("₹999");
+    expect(screen.queryByTestId("replay-committed-note")).toBeNull();
+    const summary = await screen.findByTestId("replay-exit-summary");
+    await waitFor(() => expect(summary).toHaveTextContent("closed · total -₹90"));
+    expect(summary.textContent).not.toContain("₹999");
   });
 
   test("closed with only pre-fill frames has no priced close", async () => {
@@ -3135,9 +3119,10 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
       summary: { ...auditReplay.summary, realized: 0, total: 999 },
     });
     render(() => <ReplayPanel positionId={9} />);
-    const note = await screen.findByTestId("replay-committed-note");
-    await waitFor(() => expect(note).toHaveTextContent("Closed without a priced close."));
-    expect(note.textContent).not.toContain("₹999");
+    expect(screen.queryByTestId("replay-committed-note")).toBeNull();
+    const summary = await screen.findByTestId("replay-exit-summary");
+    await waitFor(() => expect(summary).toHaveTextContent("Closed without a priced close"));
+    expect(summary.textContent).not.toContain("₹999");
   });
 });
 
