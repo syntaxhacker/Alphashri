@@ -27,6 +27,13 @@ import {
 type SymbolChartPayload = Awaited<ReturnType<typeof fetchSymbolChart>>;
 const SYMBOL_CHART_CACHE_MS = 60_000;
 
+/** A value that may be supplied live via an accessor (see the page props). */
+type Readable<T> = T | (() => T);
+
+function readArg<T>(value: Readable<T>): T {
+  return typeof value === "function" ? (value as () => T)() : value;
+}
+
 function fullscreenChartCacheKey(
   symbol: string,
   tf: string,
@@ -218,8 +225,13 @@ export interface FullscreenChartState {
 }
 
 export interface UsePatternFullscreenArgs {
-  timeframe: string;
-  lookbackBars?: number | null;
+  /**
+   * Chart frame for symbol opens and previews. Pass an accessor so a later
+   * toolbar change reaches fetches started after mount; a plain string is
+   * still accepted for the report/dock callers.
+   */
+  timeframe: Readable<string>;
+  lookbackBars?: Readable<number | null>;
   /**
    * Scope identity (typically `universe|timeframe`). When it changes after
    * mount the open chart is closed: it belongs to the previous scope.
@@ -253,6 +265,10 @@ export function fullscreenDedupeKey(hit: PatternHitDTO): string {
  */
 export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   const [fullscreen, setFullscreen] = createSignal<FullscreenChartState | null>(null);
+  // Read through on every fetch, never once at instantiation: the page's
+  // timeframe/lookback are live toolbar state.
+  const readTimeframe = () => readArg(args.timeframe);
+  const readLookbackBars = () => (args.lookbackBars === undefined ? null : readArg(args.lookbackBars));
   // Monotonic request token: rapid successive opens must not let a stale
   // fetch overwrite the newer selection.
   let chartRequest = 0;
@@ -347,7 +363,8 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const token = chartRequest + 1;
     chartRequest = token;
     const stored = hit.id != null;
-    const cacheOptions = args.lookbackBars != null ? { lookbackBars: args.lookbackBars } : {};
+    const lookbackBars = readLookbackBars();
+    const cacheOptions = lookbackBars != null ? { lookbackBars } : {};
     const cachePhase = stored ? "l" : "p";
     const cacheKey = fullscreenChartCacheKey(hit.symbol, hit.timeframe, cachePhase, cacheOptions);
     const alternateKey = fullscreenChartCacheKey(
@@ -425,7 +442,12 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         if (chartRequest !== token) return;
         setFullscreen((prev) =>
           prev && prev.hit && fullscreenHitIdentity(prev.hit) === identity
-            ? { ...prev, loading: false }
+            ? {
+                ...prev,
+                loading: false,
+                chartError: "request_failed",
+                chartNote: `Could not load chart for ${hit.symbol} ${hit.timeframe}.`,
+              }
             : prev,
         );
     });
@@ -667,7 +689,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     keepHit: PatternHitDTO | null = null,
     refresh = false,
   ) => {
-    const tf = timeframe ?? args.timeframe;
+    const tf = timeframe ?? readTimeframe();
     const token = chartRequest + 1;
     chartRequest = token;
     const startedAt = performance.now();
@@ -678,8 +700,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     // cached frame for the requested one, so a reload never shows the skeleton
     // over data that is already available.
     const sameFrame = !!current && current.symbol === symbol && current.timeframe === tf;
+    const lookbackBars = readLookbackBars();
     const cacheOptions = {
-      lookbackBars: args.lookbackBars,
+      lookbackBars,
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
     };
@@ -724,7 +747,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     });
 
     void runTwoPhase(symbol, tf, token, detectPatterns, startedAt, {
-      lookbackBars: args.lookbackBars,
+      lookbackBars,
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
       refresh,
@@ -779,8 +802,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       ? keptHits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(current.hit!)) ?? null
       : null;
     const detectPatterns = current.detectPatterns !== false;
+    const lookbackBars = readLookbackBars();
     const cacheOptions = {
-      lookbackBars: args.lookbackBars,
+      lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     };
@@ -826,7 +850,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         : prev,
     );
     void runTwoPhase(symbol, tf, token, detectPatterns, startedAt, {
-      lookbackBars: args.lookbackBars,
+      lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     }, false, true);
@@ -839,6 +863,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const token = chartRequest + 1;
     chartRequest = token;
     const { symbol, timeframe: tf } = current;
+    const previousAsOf = current.asOf;
+    const previousFromDate = current.fromDate;
+    const lookbackBars = readLookbackBars();
     stopLivePoll();
     setFullscreen((prev) =>
       prev
@@ -855,6 +882,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     );
     void fetchSymbolChart(symbol, tf, {
       detectPatterns: true,
+      ...(lookbackBars != null ? { lookbackBars } : {}),
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     })
@@ -862,7 +890,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         if (chartRequest === token) {
           writeCachedSymbolChart(
             fullscreenChartCacheKey(symbol, tf, "p", {
-              lookbackBars: args.lookbackBars,
+              lookbackBars,
               asOf,
               fromDate,
             }),
@@ -871,7 +899,20 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         }
         applySymbolChart(chart, symbol, tf, token, { asOf, fromDate });
       })
-      .catch(() => applySymbolChartError(symbol, tf, token, { asOf, fromDate }));
+      .catch(() => {
+        // Revert the replay label *and* surface the failure: the previous frame
+        // is still valid, but a header claiming the failed as-of would lie.
+        applySymbolChartError(symbol, tf, token, {
+          asOf: previousAsOf,
+          fromDate: previousFromDate,
+          chartError: "request_failed",
+          chartNote: `Could not load candles for ${symbol} ${tf}.`,
+        });
+        // Keep the quote poll aligned with the frame we actually restored.
+        if (chartRequest !== token) return;
+        if (previousAsOf == null) startLivePoll(symbol, token);
+        else stopLivePoll();
+      });
     // Returning to live restarts the quote fetch/poll when the session is open;
     // historical frames never poll.
     if (asOf == null) startLivePoll(symbol, token);
