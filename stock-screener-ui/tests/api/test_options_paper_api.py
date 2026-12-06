@@ -544,7 +544,54 @@ def test_replay_sessions_reports_distinct_frames(auth_client, chain):
     )
     # Four timestamps carry a 2-strike x 2-side ladder (16 rows).
     assert row["frames"] == 4
+    assert row["usableFrames"] == 4
+    assert row["firstTs"] == f"{SESSION}T09:47:00+05:30"
+    assert row["lastTs"] == f"{SESSION}T09:50:00+05:30"
     assert row["replayable"] is True
+
+
+def test_replay_sessions_usable_frames_are_per_expiry(auth_client, db):
+    other_expiry = "2026-11-30"
+    unpriced_expiry = "2026-12-07"
+
+    def add(minute, expiry, ltp):
+        db.add(OptionChainSnapshot(
+            ts=datetime.fromisoformat(f"{SESSION}T09:{minute}:00"),
+            underlying=UNDERLYING, expiry=expiry, strike=82.5, side="CE",
+            ltp=ltp, iv=18.0, oi=1200, volume=80, spot=83.0,
+            session_date=SESSION, quotes_live=False, iv_source="upstox",
+        ))
+
+    for minute in ("47", "48", "49", "50"):
+        add(minute, EXPIRY, 2.5)
+    for minute in ("48", "50"):
+        add(minute, other_expiry, 1.1)
+    add("47", other_expiry, 0.0)
+    add("51", other_expiry, 0.0)
+    for minute in ("47", "49"):
+        add(minute, unpriced_expiry, 0.0)
+    db.commit()
+
+    sessions = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    by_expiry = {
+        s["expiry"]: s for s in sessions
+        if s["underlying"] == UNDERLYING and s["date"] == SESSION
+    }
+    # `frames` stays pooled across expiries: five distinct timestamps that day.
+    assert by_expiry[EXPIRY]["frames"] == 5
+    assert by_expiry[EXPIRY]["usableFrames"] == 4
+    assert by_expiry[EXPIRY]["firstTs"] == f"{SESSION}T09:47:00+05:30"
+    assert by_expiry[EXPIRY]["lastTs"] == f"{SESSION}T09:50:00+05:30"
+
+    assert by_expiry[other_expiry]["frames"] == 5
+    assert by_expiry[other_expiry]["usableFrames"] == 2
+    assert by_expiry[other_expiry]["firstTs"] == f"{SESSION}T09:48:00+05:30"
+    assert by_expiry[other_expiry]["lastTs"] == f"{SESSION}T09:50:00+05:30"
+
+    assert by_expiry[unpriced_expiry]["frames"] == 5
+    assert by_expiry[unpriced_expiry]["usableFrames"] == 0
+    assert by_expiry[unpriced_expiry]["firstTs"] is None
+    assert by_expiry[unpriced_expiry]["lastTs"] is None
 
 
 def test_replay_sessions_omits_non_replayable_session(auth_client, db):

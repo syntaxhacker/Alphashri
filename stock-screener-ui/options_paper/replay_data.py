@@ -438,6 +438,16 @@ class FileChainProvider:
                                 "rows": row.get("rows") or []})
         return out
 
+    def _frame_priced(self, row: dict) -> bool:
+        for entry in row["rows"]:
+            if not isinstance(entry, (list, tuple)):
+                continue
+            for idx in (self.CE_LTP, self.PE_LTP):
+                px = _finite(entry[idx]) if len(entry) > idx else None
+                if px is not None and px > 0:
+                    return True
+        return False
+
     def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
         """Distinct frame count and whether the engine can replay the session.
 
@@ -446,19 +456,24 @@ class FileChainProvider:
         """
         by_ts: dict[datetime, bool] = {}
         for row in self._read(underlying, day):
-            priced = False
-            for entry in row["rows"]:
-                if not isinstance(entry, (list, tuple)):
-                    continue
-                for idx in (self.CE_LTP, self.PE_LTP):
-                    px = _finite(entry[idx]) if len(entry) > idx else None
-                    if px is not None and px > 0:
-                        priced = True
-                        break
-                if priced:
-                    break
-            by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or self._frame_priced(row)
         return len(by_ts), _replayable_marks(by_ts)
+
+    def session_usable_by_expiry(
+        self, underlying: str, day: date
+    ) -> dict[str, list[datetime]]:
+        """Sorted priced timestamps per expiry in ``day``'s recorded file.
+
+        A timestamp counts for an expiry only when that expiry's frame at the
+        timestamp carries at least one priced (CE or PE, any strike) leg.
+        """
+        by_expiry: dict[str, set[datetime]] = {}
+        for row in self._read(underlying, day):
+            if self._frame_priced(row):
+                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
+        return {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
 
     def session_expiries(self, underlying: str, day: date) -> set[str]:
         """Contract expiries actually recorded in ``day``'s file rows.

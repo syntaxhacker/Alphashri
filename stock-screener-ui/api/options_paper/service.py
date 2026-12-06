@@ -1205,6 +1205,9 @@ def replay_sessions(db) -> list[dict]:
     number of snapshot rows: one timestamp carries a full ladder, so row
     counts overstate a session by an order of magnitude. Only sessions the
     replay engine can actually fill and mark are advertised.
+    ``usableFrames``/``firstTs``/``lastTs`` are per-expiry: distinct priced
+    timestamps for that expiry that day (and their bounds), where ``frames``
+    stays pooled across expiries for compatibility.
     """
     provider = FileChainProvider()
     underlyings = set()
@@ -1241,6 +1244,7 @@ def replay_sessions(db) -> list[dict]:
         )
         by_date: dict[str, set[str]] = {}
         marks: dict[str, dict[str, bool]] = {}
+        usable_by_day_expiry: dict[str, dict[str, set[datetime]]] = {}
         for row in rows:
             day = row.session_date or (_wall(row.ts).date().isoformat() if row.ts else "")
             if not day:
@@ -1251,21 +1255,38 @@ def replay_sessions(db) -> list[dict]:
                 priced = _finite(row.ltp) > 0
                 day_marks = marks.setdefault(day, {})
                 day_marks[ts_key] = day_marks.get(ts_key, False) or priced
+                if priced:
+                    usable_by_day_expiry.setdefault(day, {}).setdefault(
+                        str(row.expiry or ""), set()
+                    ).add(_as_ist(row.ts))
 
         dates = available_sessions(
             underlying, session_factory=lambda: _BorrowedSession(db)
         )
         for day in dates:
+            usable_by_expiry: dict[str, list[str]] = {}
             if day in marks:
                 frames = len(marks[day])
                 replayable = _session_replayable(marks[day])
+                usable_by_expiry = {
+                    exp: [_as_ist(ts).isoformat() for ts in sorted(stamps)]
+                    for exp, stamps in usable_by_day_expiry.get(day, {}).items()
+                }
             else:
                 try:
                     frames, replayable = provider.session_stats(
                         underlying, date.fromisoformat(day)
                     )
+                    file_usable = provider.session_usable_by_expiry(
+                        underlying, date.fromisoformat(day)
+                    )
                 except (TypeError, ValueError):
                     frames, replayable = 0, False
+                    file_usable = {}
+                usable_by_expiry = {
+                    exp: [_as_ist(ts).isoformat() for ts in stamps]
+                    for exp, stamps in file_usable.items()
+                }
             if not replayable:
                 continue
             expiries = {e for e in by_date.get(day, set()) if e}
@@ -1277,12 +1298,16 @@ def replay_sessions(db) -> list[dict]:
                 except (TypeError, ValueError):
                     expiries = set()
             for expiry in sorted(expiries or {""}):
+                stamps = usable_by_expiry.get(expiry, [])
                 sessions.append({
                     "underlying": underlying,
                     "expiry": expiry,
                     "date": day,
                     "source": "snapshot" if by_date.get(day) else "chain10s",
                     "frames": frames,
+                    "usableFrames": len(stamps),
+                    "firstTs": stamps[0] if stamps else None,
+                    "lastTs": stamps[-1] if stamps else None,
                     "replayable": True,
                 })
                 if len(sessions) >= MAX_SESSIONS:
