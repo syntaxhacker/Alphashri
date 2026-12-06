@@ -1315,4 +1315,111 @@ describe("PatternChartBody", () => {
     expect(summary.getAttribute("style")).toBeNull();
     expect(screen.queryByText("Levels")).toBeNull();
   });
+
+  test("docked loading reserves chart, indicator and panel skeleton slots", () => {
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} loading indicators={null} docked fill />
+    ));
+    const chartSkeleton = screen.getByTestId("dock-chart-skeleton");
+    expect(chartSkeleton).toBeInTheDocument();
+    expect(chartSkeleton.className).toContain("absolute");
+    expect(chartSkeleton.className).toContain("inset-0");
+    const indicatorsSkeleton = screen.getByTestId("dock-indicators-skeleton");
+    expect(indicatorsSkeleton).toBeInTheDocument();
+    expect(indicatorsSkeleton.className).toContain("h-[18px]");
+    const panelSkeleton = screen.getByTestId("dock-panel-skeleton");
+    expect(panelSkeleton).toBeInTheDocument();
+    // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
+    expect(panelSkeleton.className).toContain("flex-[0_1_34%]");
+    expect(screen.queryByText("No chart data")).toBeNull();
+  });
+
+  test("ready data removes every dock skeleton slot", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        loading={false}
+        indicators={INDICATORS}
+        docked
+        fill
+      />
+    ));
+    expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+  });
+
+  test("loaded-empty indicators (null after load) collapse skeletons, no permanent bars", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        loading={false}
+        indicators={null}
+        docked
+        fill
+      />
+    ));
+    expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
+  });
+
+  test("refresh with painted candles keeps the chart and shows no skeleton", () => {
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        loading
+        indicators={INDICATORS}
+        docked
+        fill
+      />
+    ));
+    expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
+  });
+
+  test("patterns pending after candles paint keeps only the panel skeleton reserved", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        loading={false}
+        patternsLoading
+        indicators={INDICATORS}
+        docked
+        fill
+      />
+    ));
+    expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
+    expect(screen.getByTestId("dock-panel-skeleton")).toBeInTheDocument();
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
+  });
+
+  test("patterns finished with no hit collapses the panel skeleton once", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={CANDLES}
+        loading={false}
+        patternsLoading={false}
+        indicators={INDICATORS}
+        docked
+        fill
+      />
+    ));
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
+  });
+
+  test("modal (non-fill) loading shows chart skeleton but reserves no panel column", () => {
+    render(() => <PatternChartBody hit={null} candles={[]} loading indicators={null} />);
+    expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+  });
 });

@@ -54,6 +54,8 @@ export interface PatternFullscreenViewProps {
   /** Precomputed LevelBook; authoritative source for all reference levels. */
   levelBook?: LevelBookPayload | null;
   timeframe?: string | null;
+  /** Pattern-detection phase pending; keeps the docked panel slot reserved. */
+  patternsLoading?: boolean;
   /** Timeframe ladder for the selector (falls back to the contract ladder). */
   timeframes?: TFSpec[];
   onTimeframeChange?: (timeframe: string) => void;
@@ -154,6 +156,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       chartError={props.chartError ?? null}
       chartNote={props.chartNote ?? null}
       loading={props.loading ?? false}
+      patternsLoading={props.patternsLoading ?? false}
       livePrice={props.livePrice}
       liveChange={props.liveChange}
       market={props.market}
