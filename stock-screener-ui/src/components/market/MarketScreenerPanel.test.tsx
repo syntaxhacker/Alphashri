@@ -3396,6 +3396,27 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     expect(screen.getByTestId("market-status-legend")).toHaveClass("hidden");
     // Universe select stays pinned full-width in compact mode.
     expect(screen.getByTestId("market-universe-select").closest("[class]")).toBeTruthy();
+    // Search placeholder goes empty in compact (120px input would clip it
+    // mid-word); the icon + aria-label carry the affordance.
+    const search = screen.getByTestId("market-search");
+    expect(search).toHaveAttribute("placeholder", "");
+    expect(search).toHaveAttribute("aria-label", "Search symbols");
+  });
+
+  test("dock closed below 1400px keeps the short search placeholder", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    renderWithDockSymbol(null);
+    await waitFor(() => expect(screen.getByTestId("market-search")).toBeInTheDocument());
+    expect(screen.getByTestId("market-search")).toHaveAttribute("placeholder", "Search symbol…");
   });
 
   test("below 1024px the stacked bands stay: breadth strip + chips row + status context", async () => {
