@@ -38,8 +38,6 @@ const THEME_NAMES = [
   "Telecom",
 ] as const;
 
-const MEMBER_LABEL_COLUMNS = "minmax(0,1fr) 60px 44px";
-
 const viewport = vi.hoisted(() => ({ narrow: false }));
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: query.includes("min-width: 900px") ? !viewport.narrow : false,
@@ -392,13 +390,32 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(aaa.getAttribute("title")).toContain("AAA Full Name");
     expect(aaa.getAttribute("title")).toContain("AI Infrastructure");
     expect(aaa.getAttribute("title")).toContain("rel vol 3.0×");
+    // One flex row: avatar + symbol link left, mono numbers right — no grid chip.
+    expect(aaa.tagName).toBe("DIV");
     const aaaLabel = screen.getByTestId("theme-board-member-label-AAA");
-    const aaaSpans = Array.from(aaaLabel.querySelectorAll("span"));
-    expect(aaaLabel.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
-    expect(aaaSpans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
-    expect(aaaSpans[1]!.style.getPropertyValue("grid-column")).toBe("2");
-    expect(aaaSpans[2]!.style.getPropertyValue("grid-column")).toBe("3");
-    expect(aaaSpans[2]).toHaveTextContent(/^3\.0×$/);
+    expect(aaaLabel.className).toContain("flex");
+    expect(aaaLabel.className).not.toContain("grid");
+    expect(aaaLabel.style.getPropertyValue("grid-template-columns")).toBe("");
+    const aaaAvatar = aaa.querySelector('[data-testid="symbol-avatar"]');
+    expect(aaaAvatar).not.toBeNull();
+    expect(aaaAvatar!.getAttribute("title")).toBe("AAA Full Name");
+    const aaaImg = aaa.querySelector("img");
+    expect(aaaImg?.getAttribute("src")).toContain("/api/logos/symbol/AAA");
+    const aaaSymbol = screen.getByTestId("theme-board-member-symbol-AAA");
+    expect(aaaSymbol.tagName).toBe("BUTTON");
+    expect(aaaSymbol).toHaveTextContent("AAA");
+    // Single activation path: the symbol button is the tile's only interactive.
+    expect(aaa.querySelectorAll("button, a")).toHaveLength(1);
+    expect(aaaSymbol.closest("button")).toBe(aaaSymbol);
+    const aaaNumbers = Array.from(aaaLabel.querySelectorAll("span"));
+    expect(aaaNumbers).toHaveLength(2);
+    expect(aaaNumbers[0]).toHaveTextContent(/^\+3\.35%$/);
+    expect(aaaNumbers[1]).toHaveTextContent(/^3\.0×$/);
+    for (const numeric of aaaNumbers) {
+      expect(numeric.className).toContain("text-right");
+      expect(numeric.className).toContain("tabular-nums");
+      expect(numeric.className).toContain("font-mono");
+    }
 
     // Mid-ramp fills need a scrim so VIZ_TEXT always clears 4.5:1.
     const scrim = screen.getByTestId("theme-board-member-label-AAA");
@@ -449,9 +466,37 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     const tile = await screen.findByTestId("theme-board-member-AAA");
+    // The symbol button is the single activation path; the tile root is inert.
+    expect(tile.tagName).toBe("DIV");
     fireEvent.click(tile);
+    expect(onSymbolClick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("theme-board-member-symbol-AAA"));
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+  });
+
+  test("member tile avatar, symbol button and numbers share one row with no nested interactives", async () => {
+    const onSymbolClick = renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const tile = await screen.findByTestId("theme-board-member-BBB");
+    expect(tile.tagName).toBe("DIV");
+    expect(tile.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB");
+    expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe(
+      "BBB Full Name",
+    );
+    const symbolButton = screen.getByTestId("theme-board-member-symbol-BBB");
+    expect(symbolButton.tagName).toBe("BUTTON");
+    expect(symbolButton.getAttribute("type")).toBe("button");
+    expect(symbolButton).toHaveTextContent("BBB");
+    // No button-in-button, no stray anchor/chart/options affordance.
+    expect(tile.querySelectorAll("button, a")).toHaveLength(1);
+    expect(tile.querySelector("button button")).toBeNull();
+    expect(tile).toHaveTextContent("-1.20%");
+    expect(tile).toHaveTextContent("—");
+    fireEvent.click(symbolButton);
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("BBB");
   });
 
   test("a prefixed raw member symbol displays bare but reaches the click handler unchanged", async () => {
@@ -466,8 +511,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(tile.textContent).not.toContain("NSE:RELIANCE");
     expect(tile.getAttribute("title") ?? "").toContain("(RELIANCE)");
     expect(tile.getAttribute("aria-label") ?? "").toContain("(RELIANCE)");
+    expect(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE")).toHaveTextContent(
+      "RELIANCE",
+    );
 
-    fireEvent.click(tile);
+    fireEvent.click(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE"));
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("NSE:RELIANCE");
   });
@@ -678,24 +726,22 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const labels = screen.getAllByTestId(/^theme-board-member-label-/);
     expect(labels).toHaveLength(13);
     for (const label of labels) {
-      expect(label.className).toContain("grid");
-      expect(label.className).toContain("items-baseline");
+      expect(label.className).toContain("flex");
+      expect(label.className).toContain("items-center");
       expect(label.className).toContain("min-w-0");
-      expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
-      const spans = Array.from(label.querySelectorAll("span"));
-      expect(spans).toHaveLength(3);
-      expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
-      expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
-      expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
-      for (const span of spans) {
-        expect(span.className).not.toContain("whitespace-nowrap");
-        expect(span.className).toContain("overflow-hidden");
-        expect(span.className).toContain("break-words");
-        expect(span.className).toContain("min-w-0");
-      }
-      for (const numeric of spans.slice(1)) {
+      expect(label.className).not.toContain("grid");
+      expect(label.style.getPropertyValue("grid-template-columns")).toBe("");
+      // Avatar + symbol button left, the two mono numbers right.
+      expect(label.querySelector("img")).not.toBeNull();
+      expect(label.querySelectorAll("button, a")).toHaveLength(1);
+      const numerics = Array.from(label.querySelectorAll("span"));
+      expect(numerics).toHaveLength(2);
+      expect(numerics[1]).toHaveTextContent(/^1\.0×$/);
+      for (const numeric of numerics) {
         expect(numeric.className).toContain("text-right");
         expect(numeric.className).toContain("tabular-nums");
+        expect(numeric.className).toContain("font-mono");
+        expect(numeric.className).toContain("min-w-0");
       }
     }
     expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
@@ -744,22 +790,23 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const labels = screen.getAllByTestId(/^theme-board-member-label-/);
     expect(labels).toHaveLength(13);
     for (const label of labels) {
-      expect(label.className).toContain("grid");
+      expect(label.className).toContain("flex");
       expect(label.className).toContain("min-w-0");
-      expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
-      const spans = Array.from(label.querySelectorAll("span"));
-      expect(spans).toHaveLength(3);
-      expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
-      expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
-      expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
-      for (const span of spans) {
-        expect(span.className).toContain("break-words");
-        expect(span.className).not.toContain("whitespace-nowrap");
+      expect(label.className).not.toContain("grid");
+      expect(label.style.getPropertyValue("grid-template-columns")).toBe("");
+      expect(label.querySelector("img")).not.toBeNull();
+      expect(label.querySelectorAll("button, a")).toHaveLength(1);
+      const numerics = Array.from(label.querySelectorAll("span"));
+      expect(numerics).toHaveLength(2);
+      expect(numerics[1]).toHaveTextContent(/^1\.0×$/);
+      for (const numeric of numerics) {
+        expect(numeric.className).toContain("text-right");
+        expect(numeric.className).toContain("tabular-nums");
       }
     }
   });
 
-  test("narrow long symbols span the full tile label instead of a cramped track", async () => {
+  test("narrow long symbols render in the symbol button beside the numbers", async () => {
     viewport.narrow = true;
     const symbols = ["DATAPATTNS", "MTARTECH"];
     state.detailHandler = () =>
@@ -775,14 +822,18 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(tiles).toHaveLength(2);
     expect(screen.getByTestId("theme-board-member-tiles").className).toContain("grid-cols-2");
     const label = screen.getByTestId("theme-board-member-label-DATAPATTNS");
-    expect(label.style.getPropertyValue("grid-template-columns")).toBe(MEMBER_LABEL_COLUMNS);
-    const spans = Array.from(label.querySelectorAll("span"));
-    expect(spans[0]).toHaveTextContent("DATAPATTNS");
-    expect(spans[0]!.style.getPropertyValue("grid-column")).toBe("1 / -1");
-    expect(spans[0]!.className).toContain("break-words");
-    expect(spans[0]!.className).not.toContain("whitespace-nowrap");
-    expect(spans[1]!.style.getPropertyValue("grid-column")).toBe("2");
-    expect(spans[2]!.style.getPropertyValue("grid-column")).toBe("3");
+    expect(label.className).toContain("flex");
+    expect(label.style.getPropertyValue("grid-template-columns")).toBe("");
+    expect(screen.getByTestId("theme-board-member-symbol-DATAPATTNS")).toHaveTextContent(
+      "DATAPATTNS",
+    );
+    expect(screen.getByTestId("theme-board-member-DATAPATTNS").getAttribute("title")).toContain(
+      "DATAPATTNS",
+    );
+    const numerics = Array.from(label.querySelectorAll("span"));
+    expect(numerics).toHaveLength(2);
+    expect(numerics[0]).toHaveTextContent(/^\+1\.00%$/);
+    expect(numerics[1]).toHaveTextContent(/^2\.0×$/);
   });
 
   test("constituents without a quote appear in a muted no-quote row", async () => {
@@ -1027,14 +1078,14 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
-    const member = await screen.findByTestId("theme-board-member-AAA");
+    const member = await screen.findByTestId("theme-board-member-symbol-AAA");
     member.focus();
     expect(document.activeElement).toBe(member);
 
     // A fresh snapshot is what the 5s poll delivers: new objects, same symbols.
     setRows(quotedRows());
     await flush();
-    expect(screen.getByTestId("theme-board-member-AAA")).toBe(member);
+    expect(screen.getByTestId("theme-board-member-symbol-AAA")).toBe(member);
     expect(document.activeElement).toBe(member);
   });
 
