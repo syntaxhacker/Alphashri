@@ -81,6 +81,7 @@ function buildStoreObject(
       pressure: d.pressure,
       setup: d.setup,
       preMove: d.preMove,
+      preMoveDown: d.preMoveDown,
       preMoveHistory: d.preMoveHistory,
       scorePoints: d.scorePoints,
       oiPoints: s.oiPoints,

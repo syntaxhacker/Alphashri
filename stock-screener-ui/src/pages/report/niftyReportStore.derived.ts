@@ -17,7 +17,7 @@ import { paperToPnlLeg } from "./niftyPositions";
 import type { NiftyPnlPosition } from "./niftyPnlAttribution";
 import type { PreMovePoint } from "./niftyPreMoveHistory";
 import type { PreMoveScore } from "./niftyPreMove";
-import { scorePreMove, seedPreMoveHistory } from "./niftyPreMove";
+import { scorePreMove, scorePreMoveDown, seedPreMoveHistory } from "./niftyPreMove";
 import { buildPressure } from "./niftyPressure";
 import { buildReplaySegments, countReplayHoles, toReplayReasons } from "./NiftyReplayBar";
 import type { ReplayReason } from "./NiftyReplayBar";
@@ -226,6 +226,15 @@ export function createDerived(s: StoreState) {
     }),
   );
 
+  const preMoveDown = createMemo<PreMoveScore>(() =>
+    scorePreMoveDown({
+      points: scorePoints(),
+      rows: tapeRows(),
+      pressure: pressure(),
+      regime: report()?.regime ?? null,
+    }),
+  );
+
   const preMoveHistory = createMemo<PreMovePoint[]>(() => {
     if (mode() === "live") return livePreMoveHistory();
     return seedPreMoveHistory(scorePoints().slice(-REPLAY_PREMOVE_TAIL)).slice(-REPLAY_PREMOVE_KEEP);
@@ -373,6 +382,7 @@ export function createDerived(s: StoreState) {
     replayCutMs,
     scorePoints,
     preMove,
+    preMoveDown,
     preMoveHistory,
     detectedBursts,
     sessionContext,

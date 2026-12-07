@@ -1,16 +1,16 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "1e515de41b4377268f806b88dea81faf19cac5e2",
+  "head": "29c16cf860de2c4f2e84878664109c19fe967014",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "c5b3d77c200fc90a7c32914620b74835e6c491c8f69396f804b13ae110a59183",
-    "report-alert-log-live-390.png": "ed8b5234727c4f7a944afc652ac0fb02943b1382d2f3567ac74b229846a904ce",
-    "report-alert-log-eod-1600.png": "107770334f0100af7445df9769a8cfed9ec986fafe9981085a68702508f841c5",
-    "report-alert-log-eod-390.png": "2f972f7f45bf19a03d14e8fecf8560dff1e4ae3f0cb938faee94dc0b40d35262"
+    "report-alert-log-live-1600.png": "46a5af2f1bbbd43969b672524e67db142c61f32b8c0bc423b9ee098d08df0585",
+    "report-alert-log-live-390.png": "2bc4546398a52cfd9616385b1bea50a8bd63ce296f1fedac709b2789ed52cb4b",
+    "report-alert-log-eod-1600.png": "d8ae8d46707ec8eb4f0bda7ddcef2a3ecccbf3defa135fe9020bb7a9d80427df",
+    "report-alert-log-eod-390.png": "bd224b07d7fb80238ca96d4ef52c2f2d7c142a8ef1fcc3eccec40e90a31429e7"
   },
   "states": [
     {
@@ -19,7 +19,7 @@
         "390": "report-alert-log-live-390.png",
         "1600": "report-alert-log-live-1600.png"
       },
-      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE 2/13 WATCH explanation, source/date filters, OI burst log and visible fast-move alerts.",
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE and PRE-DOWN move score explanations, source/date filters, backend-persisted UP/DOWN arming rows (IGNITION badge on velocity-flagged events) merged with the in-memory trail (survives reload), and the OI burst log.",
       "mock": false
     },
     {
@@ -28,7 +28,7 @@
         "390": "report-alert-log-eod-390.png",
         "1600": "report-alert-log-eod-1600.png"
       },
-      "covers": "Recorded 2026-12-03 session: same drawer with backend arming history, full-day fast-move history and the EOD source label.",
+      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history (rows keep the /13 max stored when the session was recorded and render UP, the pre-side default), full-day fast-move history and the EOD source label.",
       "mock": false
     }
   ],
