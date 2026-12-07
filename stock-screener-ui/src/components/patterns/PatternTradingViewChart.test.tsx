@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => {
     return s;
   };
   const rangeState: { current: { from: number; to: number } | null } = { current: null };
+  const visibleRangeHandlers = new Set<() => void>();
   const fitContent = vi.fn();
   const setVisibleLogicalRange = vi.fn();
   const timeScaleWidth = vi.fn(() => 300);
@@ -64,12 +65,19 @@ const mocks = vi.hoisted(() => {
       height: () => 24,
       options: () => ({ rightOffset: 12, barSpacing: 5 }),
       getVisibleLogicalRange: vi.fn(() => rangeState.current),
+      subscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
+        visibleRangeHandlers.add(handler);
+      }),
+      unsubscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
+        visibleRangeHandlers.delete(handler);
+      }),
     }),
     panes: () => [],
   };
   const setMarkers = vi.fn();
   return {
     createdSeries,
+    visibleRangeHandlers,
     rangeState,
     priceRangeState,
     setVisibleRange,
@@ -214,6 +222,7 @@ const SR_ZONES: SRZone[] = [
 
 beforeEach(() => {
   setupBrowserMocks();
+  mocks.visibleRangeHandlers.clear();
   mocks.createdSeries.length = 0;
   mocks.rangeState.current = null;
   mocks.priceRangeState.current = { from: 95, to: 115 };
@@ -262,6 +271,99 @@ describe("PatternTradingViewChart", () => {
     const { unmount } = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
     unmount();
     expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not throw on unmount when chart.remove() reports the chart already disposed", () => {
+    // Portal/outlet teardown can run this cleanup after lightweight-charts has
+    // already disposed the chart; a second remove() then throws.
+    mocks.chartApi.remove.mockImplementationOnce(() => {
+      throw new Error("Object is disposed");
+    });
+    const { unmount } = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(() => unmount()).not.toThrow();
+    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("remounts cleanly after an already-disposed remove()", () => {
+    mocks.chartApi.remove.mockImplementationOnce(() => {
+      throw new Error("Object is disposed");
+    });
+    const first = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(() => first.unmount()).not.toThrow();
+    const second = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    expect(mocks.createChart).toHaveBeenCalledTimes(2);
+    expect(() => second.unmount()).not.toThrow();
+    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores ResizeObserver and visible-range callbacks fired after cleanup", () => {
+    const roCallbacks: Array<() => void> = [];
+    class CapturingResizeObserver {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = CapturingResizeObserver as never;
+    try {
+      const { unmount } = render(() => (
+        <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+      ));
+      const rangeHandlers = [...mocks.visibleRangeHandlers];
+      expect(roCallbacks.length).toBeGreaterThan(0);
+      expect(rangeHandlers.length).toBeGreaterThan(0);
+      unmount();
+      const applied = mocks.chartApi.applyOptions.mock.calls.length;
+      const removed = mocks.chartApi.removeSeries.mock.calls.length;
+      const marked = mocks.setMarkers.mock.calls.length;
+      // Queued observer/range deliveries must not reach the disposed chart.
+      for (const cb of roCallbacks) cb();
+      for (const handler of rangeHandlers) handler();
+      window.dispatchEvent(new Event("resize"));
+      expect(mocks.chartApi.applyOptions.mock.calls.length).toBe(applied);
+      expect(mocks.chartApi.removeSeries.mock.calls.length).toBe(removed);
+      expect(mocks.setMarkers.mock.calls.length).toBe(marked);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
+  it("ignores late callbacks when remove() throws during cleanup", () => {
+    const roCallbacks: Array<() => void> = [];
+    class CapturingResizeObserver {
+      constructor(cb: () => void) {
+        roCallbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = CapturingResizeObserver as never;
+    try {
+      const { unmount } = render(() => (
+        <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+      ));
+      const rangeHandlers = [...mocks.visibleRangeHandlers];
+      mocks.chartApi.remove.mockImplementationOnce(() => {
+        throw new Error("Object is disposed");
+      });
+      expect(() => unmount()).not.toThrow();
+      const applied = mocks.chartApi.applyOptions.mock.calls.length;
+      const removed = mocks.chartApi.removeSeries.mock.calls.length;
+      const marked = mocks.setMarkers.mock.calls.length;
+      for (const cb of roCallbacks) cb();
+      for (const handler of rangeHandlers) handler();
+      window.dispatchEvent(new Event("resize"));
+      expect(mocks.chartApi.applyOptions.mock.calls.length).toBe(applied);
+      expect(mocks.chartApi.removeSeries.mock.calls.length).toBe(removed);
+      expect(mocks.setMarkers.mock.calls.length).toBe(marked);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 
   it("renders an empty chart without overlays when there is no hit", () => {

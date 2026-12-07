@@ -11,10 +11,12 @@ import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { optionsDockState } from "@/state/optionsDock";
 import { setPendingOrder, setReplay, upsertPosition } from "@/state/optionsPaper";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
+import { legsAreDefinedRisk } from "@/utils/optionsRisk";
 import { DockSection } from "@/components/options-dock/DockSection";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import {
   buildOrderRequest,
+  resolveOrderStrike,
   validateOrderRequest,
   type OrderChainLadder,
   type OrderLegInput,
@@ -122,6 +124,18 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   const hasShort = createMemo(() => props.legs.some((leg) => leg.side === "sell"));
+  // Derive risk from the legs themselves: activePreset goes stale on manual
+  // edits and is never set by workspace flows.
+  const definedRisk = createMemo(() =>
+    legsAreDefinedRisk(
+      props.legs.map((leg) => ({
+        side: leg.side,
+        right: leg.type === "CE" ? "C" : "P",
+        strike: resolveOrderStrike(leg.strike, props.chainLadder) ?? Number(leg.strike),
+        qty: leg.lots ?? 1,
+      })),
+    ),
+  );
   const estimate = createMemo(() => {
     const qty = Math.max(1, Math.floor(lots()));
     let debit = 0;
@@ -339,10 +353,20 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             size="sm"
             color="warning"
             variant="light"
-            style={{ "font-size": `${typeSize("micro")}px`, height: "20px" }}
+            style={{
+              "font-size": `${typeSize("micro")}px`,
+              "white-space": "normal",
+              height: "auto",
+              "min-height": "20px",
+              "line-height": "1.3",
+              "max-width": "100%",
+              "min-width": "0",
+            }}
             data-testid="paper-order-margin-warning"
           >
-            SELL legs need margin — keep the structure defined-risk
+            {!definedRisk()
+              ? "Undefined-risk structure — margin + stop-loss discipline required"
+              : "SELL legs need margin — defined-risk structure, loss capped"}
           </Badge>
         </Show>
       </ToolbarRow>

@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from statistics import median
 from typing import Optional, Sequence
 
 import config
@@ -92,6 +93,82 @@ def _leg_entry_time(leg, entry: datetime) -> datetime:
     return entry if raw is None else _as_ist(raw)
 
 
+def _skipped_code_for(reason: Optional[str]) -> Optional[str]:
+    """Stable snake_case code for a human ``skipped`` reason (text unchanged)."""
+    if not reason:
+        return None
+    text = str(reason)
+    for prefix, code in (
+        ("no legs", "no_legs"),
+        ("mixed expiries", "mixed_expiries"),
+        ("provider unavailable", "provider_unavailable"),
+        ("replay unavailable", "provider_unavailable"),
+        ("no chain snapshot", "no_chain_snapshot"),
+        ("no fill bar", "no_fill_bar"),
+        ("leg unpriced at entry", "leg_unpriced_at_entry"),
+        ("no marks after entry", "no_marks_after_entry"),
+    ):
+        if text.startswith(prefix):
+            return code
+    return None
+
+
+def _market_state(last: datetime) -> str:
+    # Session-clock label from frame timestamps only (weekday + 09:15-15:30
+    # IST). It deliberately does not consult the holiday calendar in
+    # ``trading.utils.is_market_open``: importing that into this pure engine
+    # would add a DB-backed cache read to a deterministic replay, and a
+    # holiday weekday inside session hours therefore reads "open" here.
+    t = _as_ist(last)
+    if t.weekday() >= 5:
+        return "weekend"
+    tod = (t.hour, t.minute, t.second, t.microsecond)
+    if tod < (9, 15, 0, 0):
+        return "before-hours"
+    if tod > (15, 30, 0, 0):
+        return "after-hours"
+    return "open"
+
+
+def _coverage(frame_times, gap_list, source) -> dict:
+    """Coverage truth fields derived only from the emitted frame grid."""
+    times = sorted(_as_ist(t) for t in frame_times or [])
+    gaps = list(gap_list or [])
+    if not times:
+        return {
+            "frames": 0, "first": None, "last": None, "gaps": len(gaps),
+            "gapList": gaps[:50], "expectedFrames": None, "cadenceSec": None,
+            "distinctDays": 0, "marketState": None, "source": source or "",
+        }
+    deltas = [(b - a).total_seconds() for a, b in zip(times, times[1:])]
+    cadence_raw = float(median(deltas)) if deltas else None
+    cadence_sec = int(round(cadence_raw)) if cadence_raw is not None else None
+    distinct_days = sorted({t.date() for t in times})
+    expected = None
+    if len(times) >= 3 and cadence_raw is not None and cadence_raw <= 90:
+        first, last = times[0], times[-1]
+        total = 0
+        for day in distinct_days:
+            session_start = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+            session_end = datetime(day.year, day.month, day.day, 15, 30, tzinfo=IST)
+            lo, hi = max(first, session_start), min(last, session_end)
+            if hi >= lo:
+                total += int((hi - lo).total_seconds() // 60) + 1
+        expected = total
+    return {
+        "frames": len(times),
+        "first": times[0].isoformat(),
+        "last": times[-1].isoformat(),
+        "gaps": len(gaps),
+        "gapList": gaps[:50],
+        "expectedFrames": expected,
+        "cadenceSec": cadence_sec,
+        "distinctDays": len(distinct_days),
+        "marketState": _market_state(times[-1]),
+        "source": source or "",
+    }
+
+
 @dataclass
 class ReplayResult:
     """Frames, summary, payoff and coverage for one replayed structure."""
@@ -115,6 +192,7 @@ class ReplayResult:
     payoff: dict = field(default_factory=lambda: {"spots": [], "expiry": []})
     leg_candles: dict = field(default_factory=dict)
     skipped: Optional[str] = None
+    skipped_code: Optional[str] = None
     source: str = ""
 
     def as_dict(self) -> dict:
@@ -154,11 +232,13 @@ class ReplayResult:
             "stats": {"maxDrawdown": _r2(drawdown), "frames": len(self.frames)},
             "payoff": self.payoff,
             "skipped": self.skipped,
+            "skippedCode": self.skipped_code or _skipped_code_for(self.skipped),
             "source": self.source,
         }
 
 
-def _shell(legs, underlying, expiry, entry_ts, skipped, source="") -> ReplayResult:
+def _shell(legs, underlying, expiry, entry_ts, skipped, source="",
+           skipped_code=None) -> ReplayResult:
     """A refused replay still returns a well-shaped result."""
     return ReplayResult(
         underlying=underlying, expiry=expiry, entry_time=entry_ts,
@@ -166,9 +246,10 @@ def _shell(legs, underlying, expiry, entry_ts, skipped, source="") -> ReplayResu
                "strike": _r2(getattr(l, "strike", 0.0)),
                "lots": getattr(l, "lots", 0), "qty": getattr(l, "qty", 0),
                "entryPremium": 0.0} for l in legs or []],
-        coverage={"frames": 0, "first": None, "last": None, "gaps": 0,
-                  "gapList": []},
-        skipped=skipped, source=source,
+        coverage=_coverage([], [], source),
+        skipped=skipped,
+        skipped_code=skipped_code or _skipped_code_for(skipped),
+        source=source,
     )
 
 
@@ -199,19 +280,43 @@ def _series_map(provider: ChainProvider, underlying: str, expiry: str,
 
 
 def _spot_at(provider: ChainProvider, underlying: str, expiry: str,
-             ts: datetime, cache: dict, carry: list) -> float:
+             ts: datetime, cache: dict, carry: list,
+             carry_obs: list | None = None) -> tuple[float, Optional[datetime]]:
+    """Carried spot plus the observation time that produced it.
+
+    ``carry_obs`` (when supplied) holds the last usable quote's ``t``; a
+    carried spot keeps its older observed-at, and a provider that cannot
+    supply a quote at/before ``ts`` leaves it ``None`` rather than inventing
+    one. The return value is always ``(spot, observed_at)`` now — callers
+    that only want the (unchanged) carried spot read the first element.
+    """
     key = ts.replace(second=0, microsecond=0)
     if key not in cache:
         try:
             quote = provider.chain_at(underlying, expiry, ts)
         except NotImplementedError:
             quote = None
-        cache[key] = (float(quote.spot) if quote is not None
-                      and quote.spot and quote.spot > 0 else None)
-    spot = cache[key]
+        spot_val = (float(quote.spot) if quote is not None
+                    and quote.spot and quote.spot > 0 else None)
+        obs = None
+        if spot_val is not None:
+            raw_t = getattr(quote, "t", None)
+            if raw_t is not None:
+                try:
+                    quote_t = _as_ist(raw_t)
+                except Exception:
+                    quote_t = None
+                if quote_t is not None and quote_t <= _as_ist(ts):
+                    obs = quote_t
+        cache[key] = (spot_val, obs)
+    spot, obs = cache[key]
     if spot is not None:
         carry[0] = spot
-    return carry[0]
+        if carry_obs is not None:
+            carry_obs[0] = obs
+    if carry_obs is not None:
+        return carry[0], carry_obs[0]
+    return carry[0], obs if spot is not None else None
 
 
 def build_replay(
@@ -247,9 +352,11 @@ def build_replay(
     source = getattr(provider, "source", "")
 
     if not legs:
-        return _shell(legs, und, exp, entry, "no legs", source)
+        return _shell(legs, und, exp, entry, "no legs", source,
+                      skipped_code="no_legs")
     if len(exps) > 1:
-        return _shell(legs, und, exp, entry, "mixed expiries", source)
+        return _shell(legs, und, exp, entry, "mixed expiries", source,
+                      skipped_code="mixed_expiries")
 
     leg_entries = [_leg_entry_time(leg, entry) for leg in legs]
     # Only the presence of an explicit per-leg entry changes the refusal text;
@@ -261,7 +368,15 @@ def build_replay(
     try:
         series = _series_map(provider, und, exp, legs, earliest, end)
     except (NotImplementedError, ConnectionError):
-        return _shell(legs, und, exp, entry, "provider unavailable", source)
+        return _shell(legs, und, exp, entry, "provider unavailable", source,
+                      skipped_code="provider_unavailable")
+
+    # The composite records which provider actually served premium_series;
+    # that (not a static provider label) is the honest coverage source.
+    _last_sources = getattr(provider, "last_sources", None)
+    _served = (str(_last_sources.get("premium_series") or "")
+               if isinstance(_last_sources, dict) else "")
+    coverage_source = _served or str(source or "")
 
     grid = sorted({ts for s in series for ts in s})
 
@@ -272,7 +387,8 @@ def build_replay(
         if si is None or si + 1 >= len(grid):
             reason = ("no fill bar for leg " + _leg_key(legs[i])
                       if leg_reasons else "no fill bar")
-            return _shell(legs, und, exp, entry, reason, source)
+            return _shell(legs, und, exp, entry, reason, source,
+                          skipped_code="no_fill_bar")
         signal_i.append(si)
         fill_i.append(si + 1)
 
@@ -287,7 +403,8 @@ def build_replay(
         if raw is None or not raw[1] or not raw[0] > 0:
             reason = ("leg unpriced at entry " + _leg_key(legs[i])
                       if leg_reasons else "leg unpriced at entry")
-            return _shell(legs, und, exp, entry, reason, source)
+            return _shell(legs, und, exp, entry, reason, source,
+                          skipped_code="leg_unpriced_at_entry")
         sign = structures.leg_sign(leg.action)
         fill_px = max(raw[0] + sign * slip, 0.0)
         qty = int(leg.qty) if int(getattr(leg, "qty", 0) or 0) > 0 else (
@@ -341,22 +458,31 @@ def build_replay(
     marks_by_frame: list[dict] = []
     frame_keys = _frame_keys(entry_legs)
     last = [leg.entry_premium for leg in entry_legs]
+    # Origin of each carried mark: the last priced merged observation at or
+    # before the frame that updated ``last``. ``None`` until such an
+    # observation has been seen in this loop (never invented, never future).
+    last_obs: list[Optional[datetime]] = [None] * len(entry_legs)
     spot_cache: dict = {}
     spot_carry = [0.0]
+    spot_carry_obs: list[Optional[datetime]] = [None]
     priced_after_fill = False
     for j in range(first, len(grid)):
         t = grid[j]
-        spot = _spot_at(provider, und, exp, t, spot_cache, spot_carry)
+        spot, spot_obs = _spot_at(provider, und, exp, t, spot_cache,
+                                  spot_carry, spot_carry_obs)
         marks, active, leg_priced, prices = {}, {}, [], []
+        mark_obs: dict[str, Optional[str]] = {}
         for i, leg in enumerate(entry_legs):
             raw = series[i].get(t)
             if raw is not None and raw[1] and raw[0] > 0:
                 last[i] = raw[0]
+                last_obs[i] = t
                 leg_priced.append(True)
             else:
                 leg_priced.append(False)
             key = frame_keys[i]
             marks[key] = _r2(last[i])
+            mark_obs[key] = last_obs[i].isoformat() if last_obs[i] else None
             active[key] = j >= fill_i[i]
             prices.append(last[i])
         active_flags = [j >= fi for fi in fill_i]
@@ -368,9 +494,12 @@ def build_replay(
         marks_by_frame.append({
             "j": j, "t": t, "spot": spot, "marks": marks, "active": active,
             "prices": prices, "priced": priced,
+            "spotObservedAt": spot_obs.isoformat() if spot_obs else None,
+            "markObservedAt": mark_obs,
         })
     if not priced_after_fill:
-        return _shell(legs, und, exp, entry, "no marks after entry", source)
+        return _shell(legs, und, exp, entry, "no marks after entry", source,
+                      skipped_code="no_marks_after_entry")
 
     frames, path, gap_list = [], [], []
     for item in marks_by_frame:
@@ -385,6 +514,8 @@ def build_replay(
             "marks": item["marks"],
             "active": item["active"],
             "priced": item["priced"],
+            "spotObservedAt": item.get("spotObservedAt"),
+            "markObservedAt": item.get("markObservedAt") or {},
             "grossPnl": _r2(gross),
             "netPnl": _r2(net),
             "netDebit": _r2(net_debit),
@@ -419,13 +550,11 @@ def build_replay(
         net_debit=_r2(net_debit), max_profit=_r2(max_profit),
         max_loss=_r2(max_loss), breakevens=bes, costs_total=_r2(costs_total),
         realized=0.0, unrealized=_r2(unrealized), total=_r2(unrealized),
-        coverage={"frames": len(frames),
-                  "first": frames[0]["t"] if frames else None,
-                  "last": frames[-1]["t"] if frames else None,
-                  "gaps": len(gap_list), "gapList": gap_list[:50]},
+        coverage=_coverage([item["t"] for item in marks_by_frame],
+                             gap_list, coverage_source),
         payoff={"spots": spots, "expiry": payoff},
         leg_candles=leg_candles,
-        skipped=None, source=source,
+        skipped=None, skipped_code=None, source=source,
     )
 
 

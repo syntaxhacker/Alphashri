@@ -31,6 +31,7 @@ import {
   marketTileColor,
   marketTileTextColor,
   marketTreemapMetrics,
+  estimatedTileHeightPx,
   suppressTinyFlatLabels,
   toTreemapRow,
   type MarketSizeMetric,
@@ -45,6 +46,7 @@ import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RsiAdxScatterView } from "./RsiAdxScatterView";
 import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
+import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
@@ -68,12 +70,16 @@ export interface MarketMapViewProps {
    * is exactly one control on the page.
    */
   showSizeControl?: boolean;
+  /**
+   * Registers the legend node into the panel's status-bar legend slot (UX
+   * plan §8.3). Absent on direct renders, which keep the inline footer.
+   */
+  onLegend?: (node: JSX.Element | null) => void;
 }
 
 export const MARKET_VIEW_OPTIONS = [
   { value: "table", label: "Table" },
   { value: "vis", label: "Vis" },
-  { value: "movers", label: "Movers" },
   // Distinct from the rail's "Value filters": this view is the full Deep Value
   // panel (own universe selector, scores, sector summary), not a filter set.
   { value: "value", label: "Deep Value" },
@@ -82,9 +88,9 @@ export const MARKET_VIEW_OPTIONS = [
 export type MarketViewMode = (typeof MARKET_VIEW_OPTIONS)[number]["value"];
 
 const VIEW_IDS: ReadonlySet<string> = new Set(MARKET_VIEW_OPTIONS.map((o) => o.value));
-// Saved configs and old `?view=` links still carry the pre-rename id; normalize
+// Saved configs and old `?view=` links still carry retired ids; normalize
 // on read so nothing downstream ever has to know the legacy spelling.
-const LEGACY_VIEW_IDS: Readonly<Record<string, MarketViewMode>> = { map: "vis" };
+const LEGACY_VIEW_IDS: Readonly<Record<string, MarketViewMode>> = { map: "vis", movers: "table" };
 
 export function normalizeMarketView(raw: unknown): MarketViewMode {
   if (typeof raw !== "string") return "table";
@@ -107,6 +113,7 @@ export const VIS_OPTIONS = [
   { value: "rsiadx", label: "RSI × ADX" },
   { value: "trend", label: "Trend alignment" },
   { value: "relvol", label: "Relative volume" },
+  { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
 ] as const;
@@ -155,6 +162,8 @@ export interface VisRenderProps {
   onSizeByChange?: (metric: MarketSizeMetric) => void;
   colorBy?: MarketSizeMetric;
   showSizeControl?: boolean;
+  /** Panel status-bar legend slot (see `MarketMapViewProps.onLegend`). */
+  onLegend?: (node: JSX.Element | null) => void;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
@@ -167,11 +176,19 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   rsiadx: (props) => <RsiAdxScatterView {...props} />,
   trend: (props) => <TrendAlignmentView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
+  race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];
+
+/**
+ * Top inset kept clear inside the treemap series so the panel's floating
+ * view pill (UX plan §8.4) never covers the first tile row's labels. The
+ * canvas rect stays full-height; only the tile drawable shrinks.
+ */
+export const TREEMAP_TOP_INSET_PX = 44;
 
 const TREEMAP_STYLE: StockTreemapStyle = {
   borderDark: palette.SURFACE,
@@ -183,6 +200,61 @@ const TREEMAP_STYLE: StockTreemapStyle = {
   // The map is a ranked list in rectangle form: biggest tile first.
   sortTilesByValueDesc: true,
 };
+
+/** Smallest painted tile logo (the old fixed size elsewhere, e.g. SymbolAvatar). */
+export const TILE_LOGO_MIN_PX = 16;
+/** Largest painted tile logo, on the largest logo tile. */
+export const TILE_LOGO_MAX_PX = 36;
+/**
+ * Logo tiles whose side is below this fraction of the largest logo tile's side
+ * hide their logo (area below ~12% of that tile) — a badge that small reads as
+ * clutter, the same philosophy as the label gates in `marketTreemap.ts`.
+ */
+export const TILE_LOGO_MIN_SIDE_RATIO = 0.35;
+/** Offset of the top-centred logo from the tile's top edge. */
+export const TILE_LOGO_TOP_PADDING_PX = 6;
+const TILE_LOGO_TEXT_GAP_PX = 4;
+
+/**
+ * Logo size for one tile, or `null` to hide it.
+ *
+ * Size scales with the tile's side (∝ √area) relative to the largest logo
+ * tile, clamped to [MIN, MAX]. The main series label is centred (`inside`,
+ * two 14px lines), so its top edge sits at (side − textHeight)/2; the logo is
+ * top-centred at `TILE_LOGO_TOP_PADDING_PX`, so it is shrunk to fit above that
+ * edge (minus a gap) and hidden when even the minimum cannot fit without
+ * overlapping the text. `side` is the established √area proxy
+ * (`estimatedTileHeightPx`, fallback box when the canvas has not reported).
+ */
+export function tileLogoSizePx(input: {
+  area: number;
+  largestLogoArea: number;
+  totalArea?: number;
+  widthPx?: number;
+  heightPx?: number;
+  mainLabelShown?: boolean;
+}): number | null {
+  const { area, largestLogoArea, totalArea, widthPx, heightPx, mainLabelShown } = input;
+  if (!Number.isFinite(area) || !Number.isFinite(largestLogoArea) || area <= 0 || largestLogoArea <= 0) {
+    return null;
+  }
+  const sideRatio = Math.sqrt(area / largestLogoArea);
+  if (sideRatio < TILE_LOGO_MIN_SIDE_RATIO) return null;
+  let size = Math.min(
+    TILE_LOGO_MAX_PX,
+    Math.max(TILE_LOGO_MIN_PX, Math.round(TILE_LOGO_MAX_PX * sideRatio)),
+  );
+  if (totalArea != null && Number.isFinite(totalArea) && totalArea > 0) {
+    const side = estimatedTileHeightPx(area, totalArea, widthPx, heightPx);
+    const textHeightPx = mainLabelShown === false ? 0 : TREEMAP_STYLE.label.lineHeight * 2;
+    const availablePx = Math.floor(
+      (side - textHeightPx) / 2 - TILE_LOGO_TOP_PADDING_PX - TILE_LOGO_TEXT_GAP_PX,
+    );
+    if (availablePx < TILE_LOGO_MIN_PX) return null;
+    size = Math.min(size, availablePx);
+  }
+  return size;
+}
 
 /**
  * Owns the ECharts lifecycle. The shared builder owns area and tile order from
@@ -197,12 +269,18 @@ function MarketTreemapCanvas(props: {
   colorMetric: MarketSizeMetric;
   metrics: MetricConfig[];
   onSymbolClick?: (symbol: string) => void;
+  onLegend?: (node: JSX.Element | null) => void;
   onSizeChange?: (width: number, height: number) => void;
+  /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
+  chartWidth?: number;
+  chartHeight?: number;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let disposed = false;
   let resizeFrame = 0;
+  let sizeDebounce: ReturnType<typeof setTimeout> | undefined;
+  let lastRect: { width: number; height: number } | undefined;
   let observer: ResizeObserver | null = null;
 
   const [logosReady, setLogosReady] = createSignal(false);
@@ -221,8 +299,16 @@ function MarketTreemapCanvas(props: {
       idleTimer = undefined;
     }
   };
+  // Poll ticks deliver a fresh rows array with identical content; re-arming
+  // the idle flip on identity alone forced a second full option rebuild per
+  // poll. Guard by a cheap symbol+logoid signature so unchanged data keeps
+  // logos ready and triggers no rebuild at all.
+  let logoSignature = "";
   const scheduleLogos = () => {
     cancelIdle();
+    const signature = props.stocks.map((s) => `${s.symbol}:${s.logoid ?? ""}`).join("|");
+    if (signature === logoSignature && logosReady()) return;
+    logoSignature = signature;
     setLogosReady(false);
     const run = () => {
       idleHandle = undefined;
@@ -252,7 +338,88 @@ function MarketTreemapCanvas(props: {
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
 
+  // Logo ranking (top 24 by area + URLs) depends only on the built data —
+  // memoised per built identity so a metric/colours-only switch or a resize
+  // never re-sorts 3,602 tiles to rediscover the same badges.
+  const logoInfo = createMemo(() => {
+    const builtData = props.built.series[0].data;
+    const topLogoEntries = builtData
+      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
+      .filter((entry) => hasLogo(entry.logoid))
+      .sort((a, b) => b.value - a.value || a.index - b.index)
+      .slice(0, 24);
+    const logoUrlMap = new Map<number, string>();
+    for (const entry of topLogoEntries) {
+      const tile = builtData[entry.index] as Record<string, unknown>;
+      if (tile.logoid) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+    }
+    return {
+      builtData,
+      topLogoIndices: topLogoEntries.map((entry) => entry.index),
+      largestLogoArea: topLogoEntries[0]?.value ?? 0,
+      totalTileArea: builtData.reduce((sum, tile) => sum + (Number(tile.value) || 0), 0),
+      logoUrlMap,
+    };
+  });
+  // The only chart-size effect on the option is the logo fit gate; keying
+  // the cache on its signature (not raw dims) lets a resize that changes no
+  // logo size skip the rebuild — chart.resize() alone re-lays-out correctly.
+  const logoGateSignature = (
+    info: ReturnType<typeof logoInfo>,
+    ready: boolean,
+    widthPx: number | undefined,
+    heightPx: number | undefined,
+  ): string => {
+    if (!ready) return "off";
+    return info.topLogoIndices
+      .map((index) => {
+        const tile = info.builtData[index] as Record<string, unknown>;
+        const mainLabelShown =
+          ((tile.label ?? {}) as { show?: unknown }).show !== false;
+        return (
+          tileLogoSizePx({
+            area: Number(tile.value) || 0,
+            largestLogoArea: info.largestLogoArea,
+            totalArea: info.totalTileArea,
+            widthPx,
+            heightPx,
+            mainLabelShown,
+          }) ?? 0
+        );
+      })
+      .join(",");
+  };
+
+  // Poll ticks rebuild `colorValues` (new Map, same values) and the outer
+  // builder already returns a cached reference for unchanged data; without
+  // this guard the option memo would still re-derive both series per poll.
+  // Keyed on the exact inputs the derivation reads, a hit returns the
+  // previous option reference so the setOption effect never fires.
+  let optionCache:
+    | {
+        built: unknown;
+        colorMetric: MarketSizeMetric;
+        metric: MarketSizeMetric;
+        ready: boolean;
+        gate: string;
+        value: ReturnType<typeof buildStockTreemapOption>;
+      }
+    | undefined;
   const option = createMemo(() => {
+    const builtNow = props.built;
+    const readyNow = logosReady();
+    const infoNow = logoInfo();
+    const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
+    if (
+      optionCache &&
+      optionCache.built === builtNow &&
+      optionCache.colorMetric === props.colorMetric &&
+      optionCache.metric === props.metric &&
+      optionCache.ready === readyNow &&
+      optionCache.gate === gateNow
+    ) {
+      return optionCache.value;
+    }
     const { min, max } = colorDomain();
     const mainData = props.built.series[0].data.map((datum) => {
       const raw = colorValues().get(String(datum.name));
@@ -303,18 +470,9 @@ function MarketTreemapCanvas(props: {
     // Second series: transparent tiles with logo badges via ECharts rich text.
     // Matches the main series layout exactly so logos sit in the same tile positions.
     // Recompute logo URLs from the sorted data (top 24 by area with logoids).
-    const builtData = props.built.series[0].data;
-    const topLogoIndices = builtData
-      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
-      .filter((entry) => hasLogo(entry.logoid))
-      .sort((a, b) => b.value - a.value || a.index - b.index)
-      .slice(0, 24)
-      .map((entry) => entry.index);
-    const logoUrlMap = new Map<number, string>();
-    for (const index of topLogoIndices) {
-      const tile = builtData[index] as Record<string, unknown>;
-      if (tile.logoid) logoUrlMap.set(index, logoUrl(String(tile.logoid)));
-    }
+    // The 24 cap stays: the area/fit gate in tileLogoSizePx only ever hides
+    // more of them, so the request bound cannot grow.
+    const { logoUrlMap, largestLogoArea, totalTileArea } = infoNow;
 
     const logoData = mainData.map((datum, index) => {
       const url = logoUrlMap.get(index);
@@ -322,30 +480,53 @@ function MarketTreemapCanvas(props: {
       // Use the exact same 2-element value array as main series for layout alignment.
       const value = base.value as [number, number];
       if (!logosReady() || !url) return { ...base, value, label: { show: false } };
+      const area = Array.isArray(value) ? Number(value[0]) || 0 : Number(value) || 0;
+      const mainLabelShown =
+        ((_label ?? {}) as { show?: unknown }).show !== false;
+      // Centred at the top and scaled to the tile (see tileLogoSizePx): the
+      // main label stays centred by the shared builder, and the fit gate keeps
+      // this badge in the band above it instead of over the symbol text.
+      const size = tileLogoSizePx({
+        area,
+        largestLogoArea,
+        totalArea: totalTileArea,
+        widthPx: props.chartWidth,
+        heightPx: props.chartHeight,
+        mainLabelShown,
+      });
+      if (size == null) return { ...base, value, label: { show: false } };
       return {
         ...base,
         value,
         label: {
           show: true,
-          position: "insideTopLeft",
-          padding: 4,
+          position: "insideTop",
+          padding: TILE_LOGO_TOP_PADDING_PX,
           formatter: "{logo|}",
           rich: {
             logo: {
               backgroundColor: { image: url },
-              width: 16,
-              height: 16,
+              width: size,
+              height: size,
             },
           },
         },
       };
     });
 
-    const mainSeries = { ...props.built.series[0], levels: mainLevels, data: mainData };
+    const mainSeries = {
+      ...props.built.series[0],
+      top: TREEMAP_TOP_INSET_PX,
+      // Updates snap instead of animating: per-frame treemap relayout during
+      // a metric-switch animation was a chain of 50–150ms longtasks.
+      animationDurationUpdate: 0,
+      levels: mainLevels,
+      data: mainData,
+    };
     const logoSeries = {
       type: "treemap",
       sort: false,
-      top: 0,
+      top: TREEMAP_TOP_INSET_PX,
       left: 0,
       right: 0,
       bottom: 0,
@@ -368,7 +549,17 @@ function MarketTreemapCanvas(props: {
     };
 
     const series = [mainSeries, logoSeries];
-    return { ...props.built, series };
+    const nextOption = { ...props.built, series };
+    optionCache = {
+      built: builtNow,
+      colorMetric: props.colorMetric,
+      metric: props.metric,
+      ready: readyNow,
+      gate: gateNow,
+      // Series levels widen past the builder's declared return type here.
+      value: nextOption as unknown as ReturnType<typeof buildStockTreemapOption>,
+    };
+    return nextOption;
   });
 
   const handleClick = (params: { name?: string }) => {
@@ -387,12 +578,23 @@ function MarketTreemapCanvas(props: {
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
-          if (!rect || rect.width <= 0 || rect.height <= 0 || resizeFrame) return;
-          props.onSizeChange?.(rect.width, rect.height);
-          resizeFrame = requestAnimationFrame(() => {
-            resizeFrame = 0;
-            chart?.resize();
-          });
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          // ECharts follows the box immediately (rAF-coalesced resize only);
+          // the size signals feeding label/logo gates update once the resize
+          // settles, so a drag rebuilds the option at most once per settle
+          // instead of per observer tick.
+          lastRect = { width: rect.width, height: rect.height };
+          if (!resizeFrame) {
+            resizeFrame = requestAnimationFrame(() => {
+              resizeFrame = 0;
+              chart?.resize();
+            });
+          }
+          if (sizeDebounce) clearTimeout(sizeDebounce);
+          sizeDebounce = setTimeout(() => {
+            sizeDebounce = undefined;
+            if (!disposed && lastRect) props.onSizeChange?.(lastRect.width, lastRect.height);
+          }, 150);
         });
         observer.observe(chartEl);
       }
@@ -401,12 +603,17 @@ function MarketTreemapCanvas(props: {
 
   createEffect(() => {
     const next = option();
-    chart?.setOption(next, { notMerge: true });
+    // Merge update + lazy render: series identity is stable ([main, logo]
+    // every time), so ECharts reuses its layout machinery instead of a full
+    // teardown per poll/metric change, and the layout/paint half of the
+    // work runs in the next frame instead of extending this task.
+    chart?.setOption(next, { lazyUpdate: true });
   });
 
   onCleanup(() => {
     cancelIdle();
     disposed = true;
+    if (sizeDebounce) clearTimeout(sizeDebounce);
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
     observer = null;
@@ -414,9 +621,120 @@ function MarketTreemapCanvas(props: {
     chart = null;
   });
 
+  // The legend lives in the panel's status-bar slot when a slot is offered
+  // (UX plan §8.3); direct renders keep the inline footer below. One memo
+  // owns the node either way — its bindings update in place in both homes.
+  const legendNode = createMemo(() =>
+    props.stocks.length > 0 ? (
+      <Box
+        className="flex flex-wrap items-center gap-2 px-2 h-6 flex-shrink-0 overflow-hidden"
+        title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
+          colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
+        }`}
+        data-testid="market-map-legend"
+      >
+        <Text size="xs" fw={600} data-testid="market-map-color-label">
+          {colorConfig().label}
+        </Text>
+        <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
+          size: {sizeConfig().label}
+        </Text>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="hidden sm:inline"
+          title={MARKET_COLOR_SCALE_NOTE}
+          data-testid="market-map-color-direction"
+        >
+          {MARKET_COLOR_SCALE_NOTE}
+        </Text>
+        <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.colorMetric,
+                colorDomain().min,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {colorDomain().clampedLow ? "≤" : ""}
+            {safeFmt(colorConfig(), colorDomain().min)}
+          </Text>
+          <Box
+            className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
+            style={{ background: marketColorRampCss() }}
+          />
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.colorMetric,
+                colorDomain().max,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {safeFmt(colorConfig(), colorDomain().max)}
+            {colorDomain().clampedHigh ? "≥" : ""}
+          </Text>
+        </Box>
+        <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="hidden sm:inline"
+            title="saturates past bounds"
+            data-testid="market-map-color-clamp-note"
+          >
+            saturates past bounds
+          </Text>
+        </Show>
+        <Box
+          className="sm:hidden flex flex-wrap w-full h-auto gap-1"
+          data-testid="market-map-narrow-notes"
+        >
+          <Text
+            size="xs"
+            c="dimmed"
+            className="w-full"
+            data-testid="market-map-color-direction-narrow"
+          >
+            {MARKET_COLOR_SCALE_NOTE}
+          </Text>
+          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="w-full"
+              data-testid="market-map-color-clamp-note-narrow"
+            >
+              saturates past bounds
+            </Text>
+          </Show>
+        </Box>
+      </Box>
+    ) : null,
+  );
+  createEffect(() => {
+    props.onLegend?.(legendNode());
+  });
+  onCleanup(() => props.onLegend?.(null));
+
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }}>
+      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }} data-testid="market-map-canvas-host">
         <div
           ref={(el) => (chartEl = el)}
           role="img"
@@ -435,110 +753,9 @@ function MarketTreemapCanvas(props: {
           </Box>
         </Show>
       </Box>
-      <Show when={props.stocks.length > 0}>
-        {/* Below sm the notes move into a compact two-line band inside the
-            legend; at sm and up they sit inline. The numeric range and the
-            scale semantics stay visible at both widths. */}
-        <Box
-          className="flex flex-wrap items-center gap-2 px-2 py-1 h-auto min-h-8 flex-shrink-0 border-t border-fin-border"
-          title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
-            colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
-          }`}
-          data-testid="market-map-legend"
-        >
-          <Text size="xs" fw={600} data-testid="market-map-color-label">
-            {colorConfig().label}
-          </Text>
-          <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
-            size: {sizeConfig().label}
-          </Text>
-          <Text
-            size="xs"
-            c="dimmed"
-            className="hidden sm:inline"
-            title={MARKET_COLOR_SCALE_NOTE}
-            data-testid="market-map-color-direction"
-          >
-            {MARKET_COLOR_SCALE_NOTE}
-          </Text>
-          <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.colorMetric,
-                  colorDomain().min,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {colorDomain().clampedLow ? "≤" : ""}
-              {safeFmt(colorConfig(), colorDomain().min)}
-            </Text>
-            <Box
-              className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
-              style={{ background: marketColorRampCss() }}
-            />
-            <Box
-              className="size-3 rounded"
-              style={{
-                width: "12px",
-                height: "12px",
-                "background-color": marketTileColor(
-                  props.colorMetric,
-                  colorDomain().max,
-                  colorDomain().min,
-                  colorDomain().max,
-                ),
-                "border-radius": "2px",
-              }}
-            />
-            <Text size="xs">
-              {safeFmt(colorConfig(), colorDomain().max)}
-              {colorDomain().clampedHigh ? "≥" : ""}
-            </Text>
-          </Box>
-          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-            <Text
-              size="xs"
-              c="dimmed"
-              className="hidden sm:inline"
-              title="saturates past bounds"
-              data-testid="market-map-color-clamp-note"
-            >
-              saturates past bounds
-            </Text>
-          </Show>
-          <Box
-            className="sm:hidden flex flex-wrap w-full h-auto gap-1"
-            data-testid="market-map-narrow-notes"
-          >
-            <Text
-              size="xs"
-              c="dimmed"
-              className="w-full"
-              data-testid="market-map-color-direction-narrow"
-            >
-              {MARKET_COLOR_SCALE_NOTE}
-            </Text>
-            <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
-              <Text
-                size="xs"
-                c="dimmed"
-                className="w-full"
-                data-testid="market-map-color-clamp-note-narrow"
-              >
-                saturates past bounds
-              </Text>
-            </Show>
-          </Box>
-        </Box>
-      </Show>
+      {/* Inline footer only when no status-bar slot was offered (direct
+          renders); the panel path registers `legendNode` into its slot. */}
+      <Show when={!props.onLegend}>{legendNode()}</Show>
     </Box>
   );
 }
@@ -586,16 +803,41 @@ export function MarketMapView(props: MarketMapViewProps) {
   // Layout does not depend on the chart box; only the label gate does. Keeping
   // them in separate memos stops a canvas resize (or the first size report)
   // from re-running the full three-thousand-tile layout and colour pass.
-  const layout = createMemo(() =>
-    buildStockTreemapOption(
-      stocks(),
+  // Poll ticks deliver a fresh rows array with identical content; the
+  // builder's sort+passes over 3,602 rows must not re-run for that. Cache
+  // the built option by a signature of exactly what the builder reads
+  // (symbol/name/logoid + every metric value) plus metric/theme/currency.
+  let layoutCache:
+    | { key: string; option: ReturnType<typeof buildStockTreemapOption> }
+    | undefined;
+  const layout = createMemo(() => {
+    const rowsNow = stocks();
+    const metricList = metrics();
+    const key = [
       metric(),
-      metrics(),
+      colorScheme(),
+      props.currency ?? "",
+      rowsNow
+        .map(
+          (s) =>
+            `${s.symbol}:${s.name}:${s.logoid ?? ""}:${metricList
+              .map((m) => getRawMetricValue(s, m.value))
+              .join(",")}`,
+        )
+        .join("|"),
+    ].join("#");
+    if (layoutCache && layoutCache.key === key) return layoutCache.option;
+    const option = buildStockTreemapOption(
+      rowsNow,
+      metric(),
+      metricList,
       colorScheme() === "dark",
       TREEMAP_STYLE,
       "metric",
-    ),
-  );
+    );
+    layoutCache = { key, option };
+    return option;
+  });
   type TreemapOption = ReturnType<typeof layout>;
   let prevLayout: TreemapOption | undefined;
   let prevBuilt: TreemapOption | undefined;
@@ -631,14 +873,17 @@ export function MarketMapView(props: MarketMapViewProps) {
 
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-map-view">
-      <ToolbarRow
-        gap={8}
-        wrap={false}
-        clip
-        className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
-        data-testid="market-map-toolbar"
-      >
-        <Show when={props.showSizeControl !== false}>
+      {/* With the panel's Size control the row would hold only the tile
+          count — deleted; the count lives in the panel status bar now
+          (UX plan §8.3). Direct renders keep the row with its own select. */}
+      <Show when={props.showSizeControl !== false}>
+        <ToolbarRow
+          gap={8}
+          wrap={false}
+          clip
+          className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
+          data-testid="market-map-toolbar"
+        >
           <Select
             size="xs"
             w={128}
@@ -649,12 +894,12 @@ export function MarketMapView(props: MarketMapViewProps) {
             aria-label="Size the map by"
             data-testid="market-map-metric"
           />
-        </Show>
-        <Box className="flex-1 min-w-0" />
-        <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-count">
-          {tileCount()} stocks
-        </Text>
-      </ToolbarRow>
+          <Box className="flex-1 min-w-0" />
+          <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-count">
+            {tileCount()} stocks
+          </Text>
+        </ToolbarRow>
+      </Show>
       <MarketTreemapCanvas
         built={built()}
         stocks={stocks()}
@@ -662,6 +907,9 @@ export function MarketMapView(props: MarketMapViewProps) {
         colorMetric={colorMetric()}
         metrics={metrics()}
         onSymbolClick={props.onSymbolClick}
+        onLegend={props.onLegend}
+        chartWidth={chartWidth()}
+        chartHeight={chartHeight()}
         onSizeChange={(width, height) => {
           if (chartWidth() !== width) setChartWidth(width);
           if (chartHeight() !== height) setChartHeight(height);

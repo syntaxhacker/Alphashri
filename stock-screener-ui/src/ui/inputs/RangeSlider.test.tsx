@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { RangeSlider } from "./RangeSlider";
+import { RangeSlider, Slider } from "./RangeSlider";
 import { UIProvider } from "../theme";
 
 function renderSlider(props: Partial<Parameters<typeof RangeSlider>[0]> = {}) {
@@ -53,6 +53,26 @@ function renderControlled(
   const view = render(() => <Harness />);
   const track = () => view.container.querySelector('[data-testid="rng-track"]') as HTMLElement;
   return { calls, track, ...view };
+}
+
+function renderSingleSlider(props: Partial<Parameters<typeof Slider>[0]> = {}) {
+  const onChange = vi.fn();
+  const view = render(() => (
+    <UIProvider>
+      <Slider
+        value={40}
+        onChange={onChange}
+        min={0}
+        max={100}
+        label="Volume"
+        testId="sld"
+        {...props}
+      />
+    </UIProvider>
+  ));
+  const track = () => view.container.querySelector('[data-testid="sld-track"]') as HTMLElement;
+  const thumb = () => screen.getByRole("slider") as HTMLElement;
+  return { onChange, track, thumb, ...view };
 }
 
 /**
@@ -435,5 +455,184 @@ describe("RangeSlider", () => {
       expect(thumb).toHaveAttribute("aria-disabled", "true");
       expect(thumb).toHaveAttribute("tabindex", "-1");
     }
+  });
+
+  it("does not move ten steps on PageUp in range mode", () => {
+    const { onChange } = renderSlider();
+    const [, maxThumb] = screen.getAllByRole("slider");
+    fireEvent.keyDown(maxThumb, { key: "PageUp" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Slider (single thumb)", () => {
+  it("renders exactly one thumb carrying testId, the plain label, and the value", () => {
+    const { container, thumb } = renderSingleSlider();
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    expect(screen.getByTestId("sld")).toBe(thumb());
+    expect(thumb()).toHaveAttribute("aria-label", "Volume");
+    expect(thumb()).toHaveAttribute("aria-valuenow", "40");
+    expect(thumb()).toHaveAttribute("aria-valuemin", "0");
+    expect(thumb()).toHaveAttribute("aria-valuemax", "100");
+    expect(container.querySelector('[data-testid="sld-min"]')).toBeNull();
+    expect(container.querySelector('[data-testid="sld-max"]')).toBeNull();
+    expect(container.querySelectorAll("[data-thumb]")).toHaveLength(1);
+    expect(screen.getByTestId("sld-readout")).toHaveTextContent("40");
+  });
+
+  it("paints the fill from min to the value", () => {
+    const { track } = renderSingleSlider();
+    const fillEl = track().querySelectorAll("div")[0].firstElementChild as HTMLElement;
+    expect(fillEl.style.left).toBe("0%");
+    expect(fillEl.style.width).toBe("40%");
+  });
+
+  it("clamps an out-of-range value into the domain", () => {
+    const { thumb } = renderSingleSlider({ value: 140 });
+    expect(thumb()).toHaveAttribute("aria-valuenow", "100");
+  });
+
+  it("falls back to a plain accessible name when no label is given", () => {
+    render(() => (
+      <UIProvider>
+        <Slider value={40} onChange={() => undefined} min={0} max={100} testId="sld" />
+      </UIProvider>
+    ));
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-label", "Slider");
+  });
+
+  it("keeps the label for aria only when the header is hidden", () => {
+    const { thumb } = renderSingleSlider({ hideHeader: true });
+    expect(thumb()).toHaveAttribute("aria-label", "Volume");
+    expect(screen.queryByTestId("sld-readout")).toBeNull();
+    expect(screen.queryByText("Volume")).toBeNull();
+  });
+
+  it("publishes the formatted value as aria-valuetext and readout", () => {
+    const { thumb } = renderSingleSlider({ formatValue: (v) => `${v}%` });
+    expect(thumb()).toHaveAttribute("aria-valuetext", "40%");
+    expect(screen.getByTestId("sld-readout")).toHaveTextContent("40%");
+  });
+
+  it("pointerdown left of the thumb seeks straight to that position", () => {
+    const { onChange, track } = renderSingleSlider();
+    stubTrackGeometry(track());
+    // 10% of the track: left of the thumb at 40. A nearest-thumb pick would
+    // have grabbed the dead minimum thumb and emitted nothing useful.
+    pointer(track(), "pointerdown", PAD + 20);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(10);
+  });
+
+  it("pointerdown right of the thumb seeks straight to that position", () => {
+    const { onChange, track } = renderSingleSlider();
+    stubTrackGeometry(track());
+    pointer(track(), "pointerdown", PAD + 180);
+    expect(onChange).toHaveBeenCalledWith(90);
+  });
+
+  it("snaps a pointer seek to the step grid", () => {
+    const { onChange, track } = renderSingleSlider({ step: 5 });
+    stubTrackGeometry(track());
+    pointer(track(), "pointerdown", PAD + 54); // 27% -> snaps to 25
+    expect(onChange).toHaveBeenCalledWith(25);
+  });
+
+  it("dragging moves the one thumb and release ends the drag", () => {
+    const { onChange, track, thumb } = renderSingleSlider();
+    stubTrackGeometry(track());
+    pointer(track(), "pointerdown", PAD + 80);
+    pointer(track(), "pointermove", PAD + 120);
+    expect(onChange).toHaveBeenLastCalledWith(60);
+    // The grabbed thumb takes focus, as in range mode.
+    expect(document.activeElement).toBe(thumb());
+    pointer(track(), "pointerup", PAD + 120);
+    const afterUp = onChange.mock.calls.length;
+    pointer(track(), "pointermove", PAD + 10);
+    expect(onChange.mock.calls.length).toBe(afterUp);
+  });
+
+  it("nudges by one step with the arrow keys", () => {
+    const { onChange, thumb } = renderSingleSlider();
+    fireEvent.keyDown(thumb(), { key: "ArrowRight" });
+    expect(onChange).toHaveBeenLastCalledWith(41);
+    fireEvent.keyDown(thumb(), { key: "ArrowUp" });
+    expect(onChange).toHaveBeenLastCalledWith(41);
+    fireEvent.keyDown(thumb(), { key: "ArrowLeft" });
+    expect(onChange).toHaveBeenLastCalledWith(39);
+    fireEvent.keyDown(thumb(), { key: "ArrowDown" });
+    expect(onChange).toHaveBeenLastCalledWith(39);
+  });
+
+  it("respects a custom step with the arrow keys", () => {
+    const { onChange, thumb } = renderSingleSlider({ step: 5 });
+    fireEvent.keyDown(thumb(), { key: "ArrowRight" });
+    expect(onChange).toHaveBeenLastCalledWith(45);
+  });
+
+  it("Home and End reach a custom domain's bounds", () => {
+    const { onChange, thumb } = renderSingleSlider({ min: 10, max: 90, value: 50 });
+    fireEvent.keyDown(thumb(), { key: "Home" });
+    expect(onChange).toHaveBeenLastCalledWith(10);
+    fireEvent.keyDown(thumb(), { key: "End" });
+    expect(onChange).toHaveBeenLastCalledWith(90);
+  });
+
+  it("PageUp/PageDown move ten steps and clamp at the bounds", () => {
+    const { onChange, thumb } = renderSingleSlider({ step: 2 });
+    fireEvent.keyDown(thumb(), { key: "PageUp" });
+    expect(onChange).toHaveBeenLastCalledWith(60);
+    fireEvent.keyDown(thumb(), { key: "PageDown" });
+    expect(onChange).toHaveBeenLastCalledWith(20);
+  });
+
+  it("PageUp clamps at max instead of overshooting the domain", () => {
+    const { onChange, thumb } = renderSingleSlider({ value: 95 });
+    fireEvent.keyDown(thumb(), { key: "PageUp" });
+    expect(onChange).toHaveBeenLastCalledWith(100);
+    fireEvent.keyDown(thumb(), { key: "PageDown" });
+    // Static prop: PageDown is still computed from 95, so −10 steps → 85.
+    expect(onChange).toHaveBeenLastCalledWith(85);
+  });
+
+  it("does not respond to pointer or keyboard when disabled", () => {
+    const { onChange, track, thumb } = renderSingleSlider({ disabled: true });
+    expect(thumb()).toHaveAttribute("aria-disabled", "true");
+    expect(thumb()).toHaveAttribute("tabindex", "-1");
+    stubTrackGeometry(track());
+    pointer(track(), "pointerdown", PAD + 20);
+    pointer(track(), "pointermove", PAD + 100);
+    fireEvent.keyDown(thumb(), { key: "ArrowRight" });
+    fireEvent.keyDown(thumb(), { key: "Home" });
+    fireEvent.keyDown(thumb(), { key: "PageUp" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("renders marks at their proportional positions", () => {
+    renderSingleSlider({ marks: [{ value: 0, label: "0" }, { value: 100, label: "100" }] });
+    expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getByText("100")).toBeInTheDocument();
+  });
+});
+
+describe("trackHitHeight", () => {
+  it("defaults the track hit height to 20px", () => {
+    renderSlider();
+    expect((screen.getByTestId("rng-track") as HTMLElement).style.height).toBe("20px");
+  });
+
+  it("applies a custom track hit height to the range track", () => {
+    renderSlider({ trackHitHeight: 44 });
+    expect((screen.getByTestId("rng-track") as HTMLElement).style.height).toBe("44px");
+  });
+
+  it("passes trackHitHeight through the single Slider wrapper", () => {
+    const { track } = renderSingleSlider({ trackHitHeight: 44 });
+    expect(track().style.height).toBe("44px");
+  });
+
+  it("keeps the single Slider at the 20px default when unset", () => {
+    const { track } = renderSingleSlider();
+    expect(track().style.height).toBe("20px");
   });
 });

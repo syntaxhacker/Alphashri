@@ -1,15 +1,79 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
-import { alpha, VIZ_CATEGORICAL, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
-import { formatPct, posHistogram, type Range52Row } from "./range52Metrics";
+import { VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
+import {
+  formatPct,
+  posBinRange,
+  posHistogram,
+  type Range52Row,
+} from "./range52Metrics";
 
-/** The 10-bin 52-week position histogram above the range list. */
-export function Range52Histogram(props: { rows: Range52Row[] }) {
+// Ten bins over the nine-stop P&L ramp: each bin takes the stop nearest its
+// centre (5, 15, …, 95), so the two middle bins share the neutral stop.
+// Low position reads red, high position reads green — the same ramp and
+// direction as the row dots' vizPnlColor. Position on the 0–100 axis plus
+// the detail line carry the read; colour is never the only signal.
+const BIN_STOP_INDEX = [0, 1, 2, 3, 4, 4, 5, 6, 7, 8] as const;
+
+export function range52HistogramBinColor(binIndex: number): string {
+  const index = Math.max(0, Math.min(BIN_STOP_INDEX.length - 1, Math.trunc(binIndex)));
+  return VIZ_SCALE_PNL[BIN_STOP_INDEX[index]!]!;
+}
+
+/**
+ * The 10-bin 52-week position histogram above the range list.
+ *
+ * Hover/focus peeks a bin's detail line; click (or Enter/Space on the native
+ * button) pins it and the parent filters the list to that bin. Empty bins
+ * stay focusable so their "0 stocks" peek works, but they are aria-disabled
+ * and cannot pin — there is nothing to filter to.
+ */
+export function Range52Histogram(props: {
+  rows: Range52Row[];
+  pinnedBin?: number | null;
+  onPinnedBinChange?: (bin: number | null) => void;
+}) {
   const hist = createMemo(() => posHistogram(props.rows));
   const maxBin = createMemo(() => Math.max(1, ...hist().bins));
   const medianLeft = createMemo(() => formatPct(Math.min(100, Math.max(0, hist().median ?? 0)), 2));
+
+  const [hoverBin, setHoverBin] = createSignal<number | null>(null);
+  const [internalPinnedBin, setInternalPinnedBin] = createSignal<number | null>(null);
+  const pinnedBin = createMemo(() =>
+    props.pinnedBin !== undefined ? props.pinnedBin : internalPinnedBin(),
+  );
+  const displayBin = createMemo(() => hoverBin() ?? pinnedBin());
+
   const barHeight = (count: number) =>
     count === 0 ? "2px" : `${((count / maxBin()) * 100).toFixed(1)}%`;
+
+  const detailText = createMemo(() => {
+    const total = hist().total;
+    const bin = displayBin();
+    if (bin === null) {
+      return hist().median === null
+        ? "No stocks with a 52-week position"
+        : `Median ${Math.round(hist().median ?? 0)}% · ${total} stocks`;
+    }
+    const count = hist().bins[bin] ?? 0;
+    const range = posBinRange(bin);
+    const share = total > 0 ? Math.round((count / total) * 100) : 0;
+    return `${range.low}–${range.high}% of range · ${count} of ${total} stocks (${share}%)`;
+  });
+
+  const setPinned = (bin: number | null) => {
+    setInternalPinnedBin(bin);
+    props.onPinnedBinChange?.(bin);
+  };
+
+  const toggleBin = (bin: number, count: number) => {
+    if (count === 0) return;
+    setPinned(pinnedBin() === bin ? null : bin);
+  };
+
+  const clearPeek = (bin: number) => {
+    if (hoverBin() === bin) setHoverBin(null);
+  };
 
   return (
     <Box
@@ -39,23 +103,55 @@ export function Range52Histogram(props: { rows: Range52Row[] }) {
         data-testid="range52-histogram"
       >
         <For each={hist().bins}>
-          {(count, index) => (
-            <Box className="flex-1 h-full flex items-end">
-              <Box
-                className="w-full"
-                data-testid={`range52-histogram-bar-${index()}`}
+          {(count, index) => {
+            const bin = () => index();
+            const isPinned = () => pinnedBin() === bin();
+            const range = posBinRange(bin());
+            const color = range52HistogramBinColor(bin());
+            return (
+              <button
+                type="button"
+                className="flex-1 h-full min-w-0 flex items-end cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                data-testid={`range52-histogram-bin-${bin()}`}
+                data-bin={bin()}
                 data-count={count}
+                data-pinned={isPinned() ? "true" : "false"}
+                data-bin-color={color}
+                aria-label={`${range.low} to ${range.high} percent of range, ${count} ${count === 1 ? "stock" : "stocks"}`}
+                aria-pressed={isPinned()}
+                aria-disabled={count === 0}
                 style={{
-                  height: barHeight(count),
-                  "background-color": alpha(VIZ_CATEGORICAL[0], 0.7),
+                  "box-shadow": isPinned() ? `inset 0 0 0 2px ${VIZ_TEXT}` : "none",
                 }}
-              />
-            </Box>
-          )}
+                onMouseEnter={() => setHoverBin(bin())}
+                onMouseLeave={() => clearPeek(bin())}
+                onFocus={() => setHoverBin(bin())}
+                onBlur={() => clearPeek(bin())}
+                onClick={() => toggleBin(bin(), count)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && pinnedBin() !== null) {
+                    event.preventDefault();
+                    setPinned(null);
+                  }
+                }}
+              >
+                <Box
+                  className="w-full hover:brightness-110"
+                  data-testid={`range52-histogram-bar-${bin()}`}
+                  data-count={count}
+                  data-bin-color={color}
+                  style={{
+                    height: barHeight(count),
+                    "background-color": color,
+                  }}
+                />
+              </button>
+            );
+          }}
         </For>
         <Show when={hist().median !== null}>
           <Box
-            className="absolute inset-y-0 w-px"
+            className="absolute inset-y-0 w-px pointer-events-none"
             data-testid="range52-histogram-median"
             data-median={hist().median?.toFixed(2)}
             style={{ left: medianLeft(), "background-color": VIZ_TEXT }}
@@ -70,6 +166,29 @@ export function Range52Histogram(props: { rows: Range52Row[] }) {
         <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">
           100
         </Text>
+      </ToolbarRow>
+      <ToolbarRow gap={8} className="h-4">
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          className="min-w-0 flex-1 truncate font-mono tabular-nums"
+          data-testid="range52-histogram-detail"
+        >
+          {detailText()}
+        </Text>
+        <Show when={pinnedBin() !== null}>
+          <button
+            type="button"
+            class="text-xs whitespace-nowrap font-mono tabular-nums underline cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+            style={{ color: VIZ_TEXT }}
+            data-testid="range52-histogram-clear"
+            aria-label={`Clear ${posBinRange(pinnedBin() ?? 0).low} to ${posBinRange(pinnedBin() ?? 0).high} percent position filter`}
+            onClick={() => setPinned(null)}
+          >
+            clear
+          </button>
+        </Show>
       </ToolbarRow>
     </Box>
   );

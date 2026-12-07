@@ -291,4 +291,19 @@ describe("PatternsPage watch tab", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  test("switching from a watch-opened chart to Scan closes the chart", async () => {
+    r(() => <PatternsPage {...makeProps()} />);
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("watch-row-RELIANCE"));
+    expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-tab-scan"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("patterns-chart-dock")).not.toBeInTheDocument();
+  });
 });

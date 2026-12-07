@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import threading
 import time
@@ -17,6 +18,8 @@ from db.models.stock_symbol_logo import StockSymbolLogo
 
 LOGO_SLUG_RE = re.compile(r"^[A-Za-z0-9-]+$")
 TRADINGVIEW_LOGO_URL = "https://s3-symbol-logo.tradingview.com/{logoid}.svg"
+
+logger = logging.getLogger(__name__)
 
 # In-process LRU for hot logos: logoid -> (content_type, bytes).
 LRU_MAX = 512
@@ -346,6 +349,11 @@ def upsert_symbol_logo(db: Session, symbol: str, logoid: Optional[str] = None) -
         db.add(row)
     row.logoid = logoid
     db.flush()
+    # Keep the per-symbol LRU in step with the write; otherwise a cached
+    # negative mapping keeps the endpoint on its placeholder until restart.
+    put_symbol_logoid_cached(
+        symbol, logoid if isinstance(logoid, str) and logoid.strip() else None
+    )
     return row
 
 
@@ -362,6 +370,7 @@ def get_symbol_logoid(db: Session, symbol: str, *, refresh: bool = False) -> Opt
     try:
         row = db.query(StockSymbolLogo).filter(StockSymbolLogo.symbol == symbol).first()
     except Exception:
+        logger.exception("Failed to read stock_symbol_logo mapping for symbol=%s", symbol)
         row = None
     logoid = getattr(row, "logoid", None) if row is not None else None
     if not isinstance(logoid, str) or not logoid.strip():

@@ -8,14 +8,19 @@ import type { SectorItem } from "../../types/sector";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 import { SymbolDockContext } from "../common/symbolDockContext";
 
-const { mockFetchSectorPerformance, scrollIntoViewMock, dockOpen } = vi.hoisted(() => ({
+const { mockFetchSectorPerformance, mockFetchHeatmapData, scrollIntoViewMock, dockOpen } = vi.hoisted(() => ({
   mockFetchSectorPerformance: vi.fn(),
+  mockFetchHeatmapData: vi.fn(),
   scrollIntoViewMock: vi.fn(),
   dockOpen: vi.fn(),
 }));
 
 vi.mock("../../api/sector", () => ({
   fetchSectorPerformance: (...args: any[]) => mockFetchSectorPerformance(...args),
+}));
+
+vi.mock("../../api/heatmap", () => ({
+  fetchHeatmapData: (...args: any[]) => mockFetchHeatmapData(...args),
 }));
 
 vi.mock("./RotationTab", () => ({
@@ -52,8 +57,23 @@ vi.mock("./SectorHelpers", async (importOriginal) => {
 // The real view paints to a canvas; this DOM double exposes one tile whose
 // activation mirrors the component's keyboard proxy so page wiring is testable.
 vi.mock("./SectorHeatmapView", () => ({
-  SectorHeatmapView: (props: { onSymbolClick?: (symbol: string) => void }) => (
-    <div data-testid="sector-heatmap-view">
+  sectorHeatmapDefaultSector: (sectors: { sector: string; stock_count: number }[]) => {
+    let best: { sector: string; stock_count: number } | null = null;
+    for (const sector of sectors) {
+      if (!best || sector.stock_count > best.stock_count) best = sector;
+    }
+    return best?.sector ?? null;
+  },
+  SectorHeatmapView: (props: {
+    onSymbolClick?: (symbol: string) => void;
+    sectorFilter?: string | null;
+    sectorPickerOpen?: boolean;
+  }) => (
+    <div
+      data-testid="sector-heatmap-view"
+      data-sector-filter={props.sectorFilter ?? ""}
+      data-sector-picker={String(props.sectorPickerOpen ?? false)}
+    >
       <button
         type="button"
         data-testid="sector-heatmap-tile"
@@ -99,6 +119,37 @@ function renderWithDock() {
   ));
 }
 
+// Resize-capable matchMedia stub for the heatmap's 900px query.
+function stubNarrowMatchMedia(initialNarrow: boolean) {
+  let narrow = initialNarrow;
+  const listeners = new Set<{ query: string; fn: (event: { matches: boolean }) => void }>();
+  const matchesFor = (query: string) => (query.includes("max-width: 900px") ? narrow : false);
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return matchesFor(query);
+    },
+    media: query,
+    onchange: null,
+    addListener: (fn: (event: { matches: boolean }) => void) => listeners.add({ query, fn }),
+    removeListener: (fn: (event: { matches: boolean }) => void) => {
+      for (const entry of listeners) if (entry.fn === fn) listeners.delete(entry);
+    },
+    addEventListener: (_type: string, fn: (event: { matches: boolean }) => void) =>
+      listeners.add({ query, fn }),
+    removeEventListener: (_type: string, fn: (event: { matches: boolean }) => void) => {
+      for (const entry of listeners) if (entry.fn === fn) listeners.delete(entry);
+    },
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  return {
+    setNarrow: (value: boolean) => {
+      if (value === narrow) return;
+      narrow = value;
+      for (const entry of listeners) entry.fn({ matches: matchesFor(entry.query) });
+    },
+  };
+}
+
 class IntersectionObserverStub {
   observe = vi.fn();
   unobserve = vi.fn();
@@ -111,6 +162,27 @@ describe("SectorPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dockOpen.mockClear();
+    mockFetchHeatmapData.mockImplementation(async (...args: any[]) => ({
+      stocks: [
+        {
+          symbol: "TCS",
+          name: "TCS",
+          sector: args[2] ?? "IT",
+          market_cap: 1,
+          pe_ratio: 1,
+          pb_ratio: 1,
+          dividend_yield: null,
+          perf_1y: 1,
+          roe: 1,
+          high_52w: 1,
+          low_52w: 1,
+          price: 1,
+          change_pct: 1,
+        },
+      ],
+      count: 1,
+      cached: false,
+    }));
     setupBrowserMocks();
     Object.defineProperty(window, "IntersectionObserver", {
       configurable: true,
@@ -778,5 +850,52 @@ describe("SectorPage", () => {
     expect(screen.queryByText("Historical Cycles")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-analysis-frame")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-iframe")).not.toBeInTheDocument();
+  });
+
+  it("narrow Stocks entry applies the largest-sector default through the real filter, and explicit All opens the picker state", async () => {
+    stubNarrowMatchMedia(true);
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    // The sparse-panel swap remounts the heatmap subtree on loading flips,
+    // so every assertion re-queries instead of holding a stale node.
+    const viewNow = () => screen.getByTestId("sector-heatmap-view");
+    const selectNow = () =>
+      screen.getByTestId("sector-heatmap-sector-filter").querySelector("select") as HTMLSelectElement;
+    await screen.findByTestId("sector-heatmap-view");
+    fireEvent.click(within(screen.getByTestId("sector-heatmap-controls")).getByText("Stocks"));
+
+    // mockSectors largest is IT (50); the real filter state carries it, so
+    // the header select (rendered above the mocked view) shows IT too.
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
+    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
+    await waitFor(() => expect(selectNow().value).toBe("IT"));
+
+    // Explicit All while narrow-stock: picker state survives the sparse
+    // panel remount the loading flip causes in the real tree.
+    fireEvent.input(selectNow(), { target: { value: "" } });
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-picker")).toBe("true"));
+    expect(viewNow().getAttribute("data-sector-filter")).toBe("");
+  });
+
+  it("desktop Stocks with All stays unfiltered; shrinking to narrow applies the default and growing back keeps it", async () => {
+    const media = stubNarrowMatchMedia(false);
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    const viewNow = () => screen.getByTestId("sector-heatmap-view");
+    await screen.findByTestId("sector-heatmap-view");
+    fireEvent.click(within(screen.getByTestId("sector-heatmap-controls")).getByText("Stocks"));
+
+    await waitFor(() => expect(mockFetchHeatmapData).toHaveBeenCalled());
+    expect(viewNow().getAttribute("data-sector-filter")).toBe("");
+    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
+
+    media.setNarrow(true);
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
+
+    media.setNarrow(false);
+    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
+    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
   });
 });

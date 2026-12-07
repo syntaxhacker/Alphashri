@@ -92,6 +92,7 @@ const SUMMARY: PatternSummary = {
   patterns: 12,
   in_view: 8,
   confirmed: 5,
+  forming: 0,
   bullish: 4,
   bearish: 1,
   data_through: "2026-09-30",
@@ -595,9 +596,98 @@ describe("result-level client filters", () => {
     ).toBe(false);
   });
 
+  it("the breakout floor reads breakout_score on production-shaped items", () => {
+    // /results now ships breakout_score while still stripping the four risk
+    // price-level fields; the rail filter must work on that exact shape.
+    const { breakout_level: _bl, target: _t, stop: _s, rr: _r, ...production } =
+      makeHit({ breakout_score: 75 });
+    const item = production as unknown as PatternHitDTO;
+    expect(
+      passesResultFilters(item, { ...DEFAULT_PATTERN_FILTERS, min_breakout_score: 60 }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(item, { ...DEFAULT_PATTERN_FILTERS, min_breakout_score: 80 }),
+    ).toBe(false);
+  });
+
+  // Box top 130 / bottom 100: 120 ARMED, 132 BREAKOUT, 140 EXTENDED, 90 INVALID.
+  const box = [
+    [{ t: "2026-01-01", price: 130 }],
+    [{ t: "2026-01-01", price: 100 }],
+  ];
+  const baseHit = (lastClose: number, overrides: Partial<PatternHitDTO> = {}) =>
+    makeHit({
+      pattern_id: "consolidation",
+      base_days: 60,
+      last_close: lastClose,
+      trendlines: box,
+      ...overrides,
+    });
+
+  it("display_statuses matches the derived pill label exactly", () => {
+    expect(
+      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(120), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["breakout"],
+      }),
+    ).toBe(false);
+    expect(
+      passesResultFilters(baseHit(132), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["breakout"],
+      }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(140), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["extended"],
+      }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["invalid"] }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(false);
+    expect(
+      passesResultFilters(baseHit(120), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["armed", "invalid"],
+      }),
+    ).toBe(true);
+  });
+
+  it("non-base hits never match a setup-state filter", () => {
+    expect(
+      passesResultFilters(makeHit(), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["armed", "breakout", "extended", "invalid"],
+      }),
+    ).toBe(false);
+  });
+
+  it("raw status filters stay server-side and do not affect display_statuses", () => {
+    expect(
+      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, status: ["failed"] }),
+    ).toBe(true);
+  });
+
   it("applyResultFilters is a no-op when both floors are unset", () => {
     const hits = [makeHit({ symbol: "AAA", confidence: 10 })];
     expect(applyResultFilters(hits, DEFAULT_PATTERN_FILTERS)).toBe(hits);
+    expect(
+      applyResultFilters(hits, { ...DEFAULT_PATTERN_FILTERS, display_statuses: [] }),
+    ).toBe(hits);
+  });
+
+  it("applyResultFilters narrows by display_statuses when set", () => {
+    const hits = [baseHit(120), baseHit(132)];
+    expect(
+      applyResultFilters(hits, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toEqual([hits[0]]);
   });
 
   it("loadResults narrows rows client-side and reports the filtered total", async () => {
@@ -617,7 +707,50 @@ describe("result-level client filters", () => {
     expect(state.total).toBe(1);
   });
 
-  it("min_confidence / min_breakout_score are restrictive but never sent to the API", async () => {
+  it("setup-state filtering narrows the fetched page and raises the page limit", async () => {
+    mocked.fetchResults.mockResolvedValue({
+      items: [
+        makeHit({
+          id: 1,
+          symbol: "ARMED",
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 120,
+          trendlines: [
+            [{ t: "2026-01-01", price: 130 }],
+            [{ t: "2026-01-01", price: 100 }],
+          ],
+        }),
+        makeHit({
+          id: 2,
+          symbol: "BREAKOUT",
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 132,
+          trendlines: [
+            [{ t: "2026-01-01", price: 130 }],
+            [{ t: "2026-01-01", price: 100 }],
+          ],
+        }),
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    setFilter("display_statuses", ["armed"]);
+    await flush();
+    const state = getChartPatternsState();
+    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
+    expect(state.total).toBe(1);
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 1000 }),
+    );
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      "display_statuses",
+    );
+  });
+
+  it("min_confidence stays client-only; min_breakout_score is sent to the API", async () => {
     expect(
       hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, min_confidence: 70, min_avg_volume_10d: null }),
     ).toBe(true);
@@ -634,10 +767,16 @@ describe("result-level client filters", () => {
     await flush();
     expect(getChartPatternsState().filters.min_breakout_score).toBe(60);
     expect(mocked.fetchResults).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
     );
     expect(mocked.fetchSummary).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
+    );
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
     );
   });
 });
@@ -1243,6 +1382,9 @@ describe("hasRestrictiveFilter exhaustive", () => {
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, family: ["reversal"] })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, direction: ["bullish"] })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, status: ["confirmed"] })).toBe(true);
+    expect(
+      hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, quality: "a" })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, formed_within_bars: 10 })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, volume_confirmed: false })).toBe(true);

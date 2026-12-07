@@ -6,6 +6,7 @@ and register themselves into :data:`DETECTORS` via :func:`register`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -52,9 +53,12 @@ class PatternHit:
     timeframe: str = ""
     pivots: list[dict] = field(default_factory=list)
     # Trailer fields so the frozen ``PatternHit`` field order above is intact.
+    # ``range_pct``/``range_pos`` describe a consolidation box; they stay None
+    # for every other pattern. A 0.0 default is indistinguishable from a real
+    # base sitting at the bottom of its range.
     base_days: int = 0
-    range_pct: float = 0.0
-    range_pos: float = 0.0
+    range_pct: float | None = None
+    range_pos: float | None = None
 
 
 PATTERN_CATALOG: dict[str, tuple[str, str, str]] = {
@@ -672,6 +676,17 @@ def score_quality(
 
 
 
+def _optional_float(value) -> float | None:
+    """float(value), or None for None/garbage — never a fabricated 0.0."""
+    if value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
 def make_hit(
     pattern_id: str,
     df: pd.DataFrame,
@@ -697,19 +712,15 @@ def make_hit(
     name, family, catalog_direction = PATTERN_CATALOG[pattern_id]
     direction = direction or catalog_direction
 
-    # Consolidation trailer metrics default to 0 for every non-consolidation hit.
+    # Consolidation trailer metrics stay None for every non-consolidation hit;
+    # only the consolidation detector passes real box values.
     try:
         base_days = int(base_days) if base_days is not None else 0
     except (TypeError, ValueError):
         base_days = 0
-    try:
-        range_pct = float(range_pct) if range_pct is not None else 0.0
-    except (TypeError, ValueError):
-        range_pct = 0.0
-    try:
-        range_pos = float(range_pos) if range_pos is not None else 0.0
-    except (TypeError, ValueError):
-        range_pos = 0.0
+
+    range_pct = _optional_float(range_pct)
+    range_pos = _optional_float(range_pos)
 
     if volume_confirmed is None:
         volume_confirmed = F.is_volume_confirmed(df, int(end_pos), mult=VOLUME_MULT)
@@ -752,6 +763,6 @@ def make_hit(
         notes=notes,
         pivots=pivots or [],
         base_days=int(base_days),
-        range_pct=round(float(range_pct), 3),
-        range_pos=round(float(range_pos), 3),
+        range_pct=round(range_pct, 3) if range_pct is not None else None,
+        range_pos=round(range_pos, 3) if range_pos is not None else None,
     )

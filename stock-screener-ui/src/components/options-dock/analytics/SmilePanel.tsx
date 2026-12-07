@@ -188,7 +188,7 @@ export function SmilePanel(props: {
           className="flex min-h-[16px] shrink-0 flex-wrap items-center px-2 py-0.5"
           data-testid="smile-wings"
         >
-          <Text size="xs" className="break-words font-mono" style={INK_STYLE}>
+          <Text size="xs" className="break-words font-mono tabular-nums" style={INK_STYLE}>
             {annotation()}
           </Text>
         </Box>

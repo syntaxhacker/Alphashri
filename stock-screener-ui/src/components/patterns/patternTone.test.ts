@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   changeChartColor,
   changeTextTone,
+  directionGlyph,
   displayToneColor,
   qualityBadgeTone,
   qualityLabel,
@@ -70,6 +71,27 @@ describe("change helpers", () => {
     expect(changeChartColor(null)).toBe(TEXT_MUTED);
     expect(changeChartColor(Number.NaN)).toBe(TEXT_MUTED);
     expect(changeTextTone(undefined)).toBe("dimmed");
+  });
+});
+
+describe("directionGlyph", () => {
+  test("maps each direction to its glyph, tone and label", () => {
+    expect(directionGlyph("bullish")).toEqual({ glyph: "▲", tone: "success", label: "Bullish" });
+    expect(directionGlyph("bearish")).toEqual({ glyph: "▼", tone: "error", label: "Bearish" });
+    expect(directionGlyph("neutral")).toEqual({ glyph: "◆", tone: "dimmed", label: "Neutral" });
+  });
+
+  test("is case-insensitive for known directions", () => {
+    expect(directionGlyph("BULLISH")).toEqual({ glyph: "▲", tone: "success", label: "Bullish" });
+    expect(directionGlyph("Bearish").tone).toBe("error");
+    expect(directionGlyph("NEUTRAL")).toEqual({ glyph: "◆", tone: "dimmed", label: "Neutral" });
+  });
+
+  test("labels empty/unrecognised directions Unknown, not Neutral", () => {
+    expect(directionGlyph(null)).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
+    expect(directionGlyph(undefined).label).toBe("Unknown");
+    expect(directionGlyph("")).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
+    expect(directionGlyph("sideways")).toEqual({ glyph: "◆", tone: "dimmed", label: "Unknown" });
   });
 });
 

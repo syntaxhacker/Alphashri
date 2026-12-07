@@ -8,6 +8,7 @@
 import { createSubscriber } from "./createSubscriber";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
 import { triggerDistancePct } from "../components/patterns/triggerDistance";
+import { displayStatusForHit } from "../components/patterns/patternDisplayStatus";
 import type {
   TFSpec,
   Universe,
@@ -48,6 +49,12 @@ export const DEFAULT_TIMEFRAME = "1D";
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
+ * Page size when the page-local setup-state filter is active. That filter runs
+ * after the page is fetched, so a 200-row page can hide matches; 1000 is the
+ * backend's `PATTERN_RESULTS_MAX_LIMIT` default.
+ */
+const SETUP_FILTER_RESULTS_LIMIT = 1000;
+/**
  * A combo whose last completed scan is older than this (or that has never been
  * scanned) is considered stale and gets an automatic background refresh, even
  * when it currently has hits. Keeps stored payloads (pivots) fresh.
@@ -59,6 +66,7 @@ export const DEFAULT_PATTERN_FILTERS: PatternFilters = {
   pattern_id: [],
   direction: [],
   status: [],
+  display_statuses: [],
   quality: null,
   formed_within_bars: null,
   volume_confirmed: null,
@@ -447,6 +455,7 @@ function baseQuery(): PatternsQuery {
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
     min_range_pos: state.filters.min_range_pos,
+    min_breakout_score: state.filters.min_breakout_score,
     from_date: state.filters.from_date,
     to_date: state.filters.to_date,
     // `distance` is a client-only sort (honoured in `sortStreamedHits`); the
@@ -538,18 +547,32 @@ export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters)
     (hit.breakout_score ?? -Infinity) < filters.min_breakout_score
   )
     return false;
+  const displayStatuses = filters.display_statuses ?? [];
+  if (displayStatuses.length > 0) {
+    const label = displayStatusForHit(hit).label.toLowerCase();
+    if (!displayStatuses.includes(label)) return false;
+  }
   return true;
 }
 
 /** Narrow a result page to the client-only result-level filters (no-op when unset). */
 export function applyResultFilters(hits: PatternHitDTO[], filters: PatternFilters): PatternHitDTO[] {
-  if (filters.min_confidence == null && filters.min_breakout_score == null) return hits;
+  if (
+    filters.min_confidence == null &&
+    filters.min_breakout_score == null &&
+    (filters.display_statuses ?? []).length === 0
+  )
+    return hits;
   return hits.filter((hit) => passesResultFilters(hit, filters));
 }
 
 /** True when any client-only result-level filter is active (server `total` is stale). */
 function hasClientResultFilter(filters: PatternFilters): boolean {
-  return filters.min_confidence != null || filters.min_breakout_score != null;
+  return (
+    filters.min_confidence != null ||
+    filters.min_breakout_score != null ||
+    (filters.display_statuses ?? []).length > 0
+  );
 }
 
 /** Load the current result page for the active universe/timeframe/filters. */
@@ -570,7 +593,9 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   const uiSort = state.filters.sort;
   const query = {
     ...baseQuery(),
-    limit: DEFAULT_RESULTS_LIMIT,
+    limit: (state.filters.display_statuses ?? []).length
+      ? SETUP_FILTER_RESULTS_LIMIT
+      : DEFAULT_RESULTS_LIMIT,
     offset: 0,
     ...overrides,
   };
@@ -792,6 +817,7 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
     filters.pattern_id.length > 0 ||
     filters.direction.length > 0 ||
     filters.status.length > 0 ||
+    (filters.display_statuses ?? []).length > 0 ||
     filters.quality != null ||
     filters.formed_within_bars != null ||
     filters.volume_confirmed != null ||

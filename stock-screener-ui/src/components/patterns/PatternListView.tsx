@@ -1,5 +1,5 @@
 import { createMemo, Show } from "solid-js";
-import { Box, Text } from "@/ui";
+import { Badge, Box, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -19,7 +19,7 @@ import { triggerDistancePct } from "./triggerDistance";
 import { directionGlyph, directionTone } from "./symbolMatrix";
 import { qualityBadgeTone, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
-import { formatSignedPct1, hitChangePct } from "./patternFormat";
+import { formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
 import { PatternTags, rowTags } from "./rowBadges";
 
 export interface PatternListViewProps {
@@ -51,6 +51,15 @@ function priceOf(hit: PatternHitDTO): number | null {
 
 function gapPct(value: number): string {
   return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}%`;
+}
+
+/** range_pct/range_pos describe a consolidation box only. */
+function isBaseHit(hit: PatternHitDTO): boolean {
+  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
+}
+
+function missingCandles(hit: PatternHitDTO): boolean {
+  return (hit.candles ?? []).length === 0;
 }
 
 function StatusCell(props: { hit: PatternHitDTO }) {
@@ -91,18 +100,33 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
   const label = () => qualityLabel(props.quality);
   const letter = () => label().charAt(0).toUpperCase();
   const tone = () => qualityBadgeTone(props.quality);
-  const title = () => (info() ? `${info()!.label}: ${info()!.description}` : label());
   return (
-    <Text
-      fw={700}
-      c={tone()}
-      title={title()}
-      aria-label={label()}
-      data-testid={`patterns-quality-${key() || "unknown"}`}
-      truncate
+    <Show
+      when={info()}
+      fallback={
+        // Missing/unknown quality is not a tier — never fabricate a "U".
+        <Text
+          c="dimmed"
+          title="Quality not reported"
+          aria-label="Unknown"
+          data-testid={`patterns-quality-${key() || "unknown"}`}
+          truncate
+        >
+          —
+        </Text>
+      }
     >
-      {letter()}
-    </Text>
+      <Text
+        fw={700}
+        c={tone()}
+        title={`${info()!.label}: ${info()!.description}`}
+        aria-label={label()}
+        data-testid={`patterns-quality-${key()}`}
+        truncate
+      >
+        {letter()}
+      </Text>
+    </Show>
   );
 }
 
@@ -158,6 +182,18 @@ export function PatternListView(props: PatternListViewProps) {
               showEtf={false}
               compact
             />
+            <Show when={missingCandles(hit)}>
+              <Badge
+                color="error"
+                size="xs"
+                variant="light"
+                data-testid={`patterns-list-no-chart-${symbol}`}
+                title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
+                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+              >
+                No chart
+              </Badge>
+            </Show>
             <Show when={canShowMembers}>
               <MembersButton
                 symbol={symbol}
@@ -255,17 +291,41 @@ export function PatternListView(props: PatternListViewProps) {
       accessorKey: "range_pos",
       size: 70,
       meta: { align: "right" },
-      cell: (ctx) => (
-        <NumCell value={ctx.row.original.range_pos} format={(v) => `${Math.round(v)}%`} />
-      ),
+      cell: (ctx) => {
+        const hit = ctx.row.original;
+        return (
+          <NumCell
+            // accessorKey stays numeric for header sorting; only the rendered
+            // cell is gated because non-base rows have no meaningful range_pos.
+            value={isBaseHit(hit) ? hit.range_pos : null}
+            format={(v) => `${Math.round(v)}%`}
+            testId={`patterns-list-pos-${hit.symbol}`}
+          />
+        );
+      },
     },
     {
       id: "bars_ago",
-      header: "Bars ago",
+      header: () => (
+        <abbr
+          title="Bars between the pattern's last bar and the latest scanned bar. 1D/1W show days/weeks; intraday shows bars."
+          className="cursor-help no-underline"
+        >
+          Age
+        </abbr>
+      ),
       accessorKey: "bars_ago",
-      size: 80,
+      size: 120,
       meta: { align: "right" },
-      cell: (ctx) => <NumCell value={ctx.row.original.bars_ago} />,
+      cell: (ctx) => (
+        <Text
+          size="xs"
+          span
+          className="block w-full font-mono tabular-nums text-right whitespace-nowrap"
+        >
+          {patternAgeLabel(ctx.row.original)}
+        </Text>
+      ),
     },
     {
       id: "price",

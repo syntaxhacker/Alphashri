@@ -190,6 +190,90 @@ describe("AuthProvider2", () => {
     });
   });
 
+  it("login shows a human error, not the parser error, when a 502 has an empty body", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    });
+
+    renderWithProvider();
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      const errorText = screen.getByTestId("auth-error").textContent ?? "";
+      expect(errorText).toContain("try again");
+      expect(errorText).not.toContain("Unexpected end of JSON input");
+      expect(errorText).not.toContain("Failed to execute 'json'");
+    });
+    expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("false");
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it("login shows the backend detail verbatim on a 401", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Invalid email or password" }),
+    });
+
+    renderWithProvider();
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-error")).toHaveTextContent("Invalid email or password");
+    });
+  });
+
+  it("login treats an ok-but-invalid-JSON response as a human failure without tokens", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    });
+
+    renderWithProvider();
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      const errorText = screen.getByTestId("auth-error").textContent ?? "";
+      expect(errorText).toContain("unexpected response");
+      expect(errorText).not.toContain("Unexpected end of JSON input");
+    });
+    expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("false");
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+  });
+
+  it("login does not surface a parser error when /me returns an unparseable ok body", async () => {
+    // /me parse failure takes the same fallback as a non-ok /me: tokens stay
+    // stored, no error state, login still succeeds.
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "new-token", refresh_token: "new-refresh" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError("Unexpected end of JSON input");
+        },
+      });
+
+    renderWithProvider();
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      expect(localStorage.getItem(TOKEN_KEY)).toBe("new-token");
+      expect(screen.getByTestId("auth-error")).toHaveTextContent("null");
+      expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+    });
+  });
+
   it("logout calls /api/auth/logout and clears stored tokens/user", async () => {
     // Mount-time checkAuth would race the click; settle it first (default
     // mock returns 401 → it finds nothing and stores nothing), then seed.

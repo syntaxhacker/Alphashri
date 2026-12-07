@@ -85,6 +85,32 @@ describe("theme single source", () => {
     expect(unchanged, `identical to the dark value: ${unchanged.join(", ")}`).toEqual([]);
   });
 
+  it("keeps the light badge ink outside @layer base so it beats the dark tier", () => {
+    // The dark component-token `:root` block is unlayered; an unlayered rule
+    // beats every layered one, so the light badge inks inside `@layer base`
+    // never applied (the pre-fix light pills ran at ~2:1). Pin the placement.
+    const marker = "@layer base {";
+    const start = THEME_CSS.indexOf(marker);
+    let depth = 0;
+    let end = -1;
+    for (let i = start + marker.length - 1; i < THEME_CSS.length; i += 1) {
+      if (THEME_CSS[i] === "{") depth += 1;
+      else if (THEME_CSS[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    expect(start, "no @layer base block").toBeGreaterThan(-1);
+    expect(end, "unterminated @layer base block").toBeGreaterThan(start);
+    const layered = THEME_CSS.slice(start, end + 1);
+    const outside = THEME_CSS.slice(end + 1);
+    expect(layered).not.toContain("--ui-badge-positive-text");
+    expect(outside).toContain("--ui-badge-positive-text: #12724a");
+  });
+
   it("overrides every semantic border token in light theme", () => {
     const block = /:root\[data-color-scheme="light"\]\s*\{([\s\S]*?)\}/.exec(THEME_CSS)?.[1];
     expect(block, "no light theme block").toBeTruthy();

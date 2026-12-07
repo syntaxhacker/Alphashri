@@ -1,5 +1,4 @@
-import { createSignal } from "solid-js";
-import { ScreenerPage, DEFAULT_DASHBOARD_UNIVERSE } from "../../components/screener/ScreenerPage";
+import { ScreenerPage } from "../../components/screener/ScreenerPage";
 import { useScreenerState } from "../../hooks/useScreenerState";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useSymbolDock } from "../../components/common/symbolDockContext";
@@ -21,7 +20,6 @@ export function ScreenerContainer() {
 
   const totalStocks = () =>
     (screener.approachingStocks ?? []).length + (screener.touchedStocks ?? []).length;
-  const [universe, setUniverse] = createSignal(DEFAULT_DASHBOARD_UNIVERSE);
 
   // One click from a screener row to the options flow, already on the replay
   // path: the chain opens for the symbol and the workspace mirrors it in `?view`.
@@ -58,8 +56,6 @@ export function ScreenerContainer() {
       onReplayOptions={onReplayOptions}
       error={screener.error}
       warning={screener.warning}
-      universe={universe()}
-      onUniverseChange={setUniverse}
     />
   );
 }

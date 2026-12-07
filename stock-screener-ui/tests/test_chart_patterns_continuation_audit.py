@@ -315,6 +315,20 @@ def test_fires_on_own_geometry(pattern_id):
 
 
 @pytest.mark.parametrize("pattern_id", OWNED)
+def test_non_consolidation_hits_carry_no_range_metrics(pattern_id):
+    """Only the consolidation detector owns ``range_pct``/``range_pos``.
+
+    A non-consolidation hit must leave them None: a fabricated 0.0 is
+    indistinguishable from a real base sitting at the bottom of its range.
+    """
+    hits = detector(pattern_id)(F.normalize_ohlcv(GEOMETRIES[pattern_id]()), {})
+    assert hits, f"{pattern_id} did not fire on its synthetic geometry"
+    for hit in hits:
+        assert hit.range_pct is None
+        assert hit.range_pos is None
+
+
+@pytest.mark.parametrize("pattern_id", OWNED)
 def test_direction_matches_catalog(pattern_id):
     d = F.normalize_ohlcv(GEOMETRIES[pattern_id]())
     hit = detector(pattern_id)(d, {})[0]

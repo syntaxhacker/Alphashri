@@ -189,13 +189,14 @@ export async function fetchPositions(): Promise<void> {
     };
     notify(["positions", "loading"]);
   } catch (error) {
+    // Keep the last good positions on screen (stale) behind the error flag;
+    // clearing them would blank a working panel on a transient failure.
     state = {
       ...state,
-      positions: [],
       error: error instanceof Error ? error.message : "Failed to fetch positions",
       loading: false,
     };
-    notify(["positions", "error", "loading"]);
+    notify(["error", "loading"]);
   }
 }
 
@@ -322,7 +323,25 @@ export async function initOptionsState(): Promise<void> {
     notify();
   } catch (error) {
     console.error("Failed to initialize options state:", error);
+    // The legacy page renders `state.error` (chain-error-alert), so a failed
+    // init must land there — console-only left an empty selector with a
+    // generic no-data warning and no reason.
+    setError(error instanceof Error ? error.message : "Failed to initialize options state");
   }
+}
+
+/**
+ * Test-only teardown (`__resetX` convention): the init-once singleton above
+ * otherwise makes a second init scenario in the same module impossible.
+ * Not part of the UI contract.
+ */
+export function __resetOptionsStore(): void {
+  chainRequestId += 1;
+  expiryRequestId += 1;
+  spotRequestId += 1;
+  initialized = false;
+  state = { ...initialState };
+  notify();
 }
 
 export function getAvailableUnderlyingSymbols(): string[] {

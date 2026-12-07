@@ -19,10 +19,12 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
   const [from, setFrom] = createSignal("");
   const testIdPrefix = () => props.testIdPrefix ?? "patterns-replay";
   const disabled = () => props.disabled ?? false;
+  const canRun = () => asOf() !== "";
 
   const run = (): void => {
+    if (!canRun()) return;
     props.onReplayScan?.({
-      asOf: asOf() !== "" ? asOf() : null,
+      asOf: asOf(),
       from: from() !== "" ? from() : null,
     });
   };
@@ -46,7 +48,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
             size="xs"
             variant="outline"
             onClick={run}
-            disabled={disabled()}
+            disabled={disabled() || !canRun()}
             data-testid={`${testIdPrefix()}-run`}
           >
             Run replay
@@ -71,6 +73,11 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 w={190}
                 data-testid={`${testIdPrefix()}-asof`}
               />
+              <Show when={!canRun()}>
+                <Text size="xs" c="dimmed" data-testid={`${testIdPrefix()}-asof-hint`}>
+                  Choose an as-of date
+                </Text>
+              </Show>
             </Box>
             <Box className="flex min-w-0 flex-col gap-1">
               <Text size="xs" c="dimmed">

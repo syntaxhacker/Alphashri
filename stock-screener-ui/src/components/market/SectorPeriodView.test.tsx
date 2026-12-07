@@ -3,17 +3,19 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { contrastRatio, parseColor } from "@/utils/contrast";
-import { VIZ_SCALE_PNL } from "@/ui/palette";
+import { compositeOver, contrastRatio, parseColor } from "@/utils/contrast";
+import { VIZ_BG, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import {
-  cellLabelInk,
   computeSectorPeriods,
-  periodExtents,
   SECTOR_LABEL_MAX_CHARS,
+  SECTOR_PERIOD_ALPHA_MAX,
+  SECTOR_PERIOD_ALPHA_MIN,
   SectorPeriodView,
   sectorLabelLines,
   sectorPeriodColor,
+  sectorPeriodExtent,
+  sectorPeriodLegendStops,
 } from "./SectorPeriodView";
 
 const viewport = vi.hoisted(() => ({ narrow: false }));
@@ -128,7 +130,8 @@ describe("SectorPeriodView — sector × period heatmap", () => {
         { period: "1M", median: -3, n: 1 },
       ],
     });
-    expect(periodExtents(sectors)).toEqual({ "1D": 2, "1W": 3, "1M": 4 });
+    // One global extent across every period: the largest |median| anywhere (1M = 4).
+    expect(sectorPeriodExtent(sectors)).toBe(4);
   });
 
   test("renders three labelled columns per sector with medians, n and a full title", () => {
@@ -159,32 +162,63 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(title).toContain("1M median +4.00% (n 2)");
   });
 
-  test("fills cells from VIZ_SCALE_PNL: gains green, losses red, √ scale keeps +1% visible", () => {
+  test("fills are dimmed composites on one global domain: a tiny 1D move stays near-neutral beside a huge 1M move", () => {
     renderView(ROWS);
     const alpha = parseColor(screen.getByTestId("sector-period-cell-alpha-1D").style.getPropertyValue("background-color"));
     const beta = parseColor(screen.getByTestId("sector-period-cell-beta-1D").style.getPropertyValue("background-color"));
     expect(alpha.g).toBeGreaterThan(alpha.r);
     expect(beta.r).toBeGreaterThan(beta.g);
+    // The rendered Alpha 1D fill is exactly the derivation for median 2 over the global extent 4.
+    expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute(
+      "data-fill",
+      sectorPeriodColor(2, 4),
+    );
 
-    // Each column's max median reaches its own saturated end of the ramp.
-    expect(sectorPeriodColor(2, 2)).toBe(VIZ_SCALE_PNL[8]);
-    expect(sectorPeriodColor(-2, 2)).toBe(VIZ_SCALE_PNL[0]);
-    expect(sectorPeriodColor(null, 2)).toBe(VIZ_SCALE_PNL[4]);
-    // Extent floor 0.5 makes a modest +1% a clearly green stop, not neutral.
-    expect(sectorPeriodColor(1, 0.5)).toBe(VIZ_SCALE_PNL[8]);
-    expect(sectorPeriodColor(0, 0.5)).toBe(VIZ_SCALE_PNL[4]);
+    // Extremes reach the dimmed end stops — never the raw saturated PNL stops.
+    expect(sectorPeriodColor(2, 2)).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
+    expect(sectorPeriodColor(-2, 2)).toBe(compositeOver(VIZ_SCALE_PNL[0]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
+    expect(sectorPeriodColor(2, 2)).not.toBe(VIZ_SCALE_PNL[8]);
+    // A null median is not the neutral stop any more: it gets the page fill.
+    expect(sectorPeriodColor(null, 2)).toBe(VIZ_BG);
+    // Extent floor 0.5: +1% saturates against a tiny global domain, 0 sits at the dimmed neutral.
+    expect(sectorPeriodColor(1, 0.5)).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
+    expect(sectorPeriodColor(0, 0.5)).toBe(compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN));
+    // +0.25% against a +6.48% global extent is stop 5 (√-scaled t≈0.20) at a pale alpha — not saturated green.
+    const paleAlpha = SECTOR_PERIOD_ALPHA_MIN + (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) * Math.sqrt(0.25 / 6.48);
+    expect(sectorPeriodColor(0.25, 6.48)).toBe(compositeOver(VIZ_SCALE_PNL[5]!, VIZ_PANEL, paleAlpha));
+    expect(sectorPeriodColor(0.25, 6.48)).not.toBe(sectorPeriodColor(6.48, 6.48));
   });
 
-  test("cell labels clear 4.5:1 with pickTextColor plus a scrim only when needed", () => {
-    renderView(ROWS);
-    const fill = screen.getByTestId("sector-period-cell-beta-1M").style.getPropertyValue("background-color");
-    const { ink, scrim } = cellLabelInk(fill);
-    expect(contrastRatio(ink, scrim ?? fill)).toBeGreaterThanOrEqual(4.5);
-    expect(screen.getByTestId("sector-period-value-beta-1M").style.color).toBe(ink);
+  test("fill hue is monotonic in the median across the global domain", () => {
+    const medians = [-4, -2, -1, 0, 1, 2, 4];
+    const greenMinusRed = medians.map((median) => {
+      const { r, g } = parseColor(sectorPeriodColor(median, 4));
+      return g - r;
+    });
+    for (let i = 1; i < greenMinusRed.length; i++) {
+      expect(greenMinusRed[i]!).toBeGreaterThanOrEqual(greenMinusRed[i - 1]!);
+    }
+    expect(greenMinusRed[greenMinusRed.length - 1]!).toBeGreaterThan(greenMinusRed[0]!);
+  });
 
-    // The neutral mid-stop needs the scrim; the darkest red does not.
-    expect(cellLabelInk(VIZ_SCALE_PNL[4]!).scrim).not.toBeNull();
-    expect(cellLabelInk(VIZ_SCALE_PNL[0]!).scrim).toBeNull();
+  test("every dimmed fill keeps the single VIZ_TEXT ink at or above 4.5:1, extremes included", () => {
+    renderView(ROWS);
+    const fill = screen.getByTestId("sector-period-cell-beta-1M").getAttribute("data-fill")!;
+    expect(contrastRatio(VIZ_TEXT, fill)).toBeGreaterThanOrEqual(4.5);
+    expect(screen.getByTestId("sector-period-value-beta-1M").style.color).toBe(VIZ_TEXT);
+
+    // Envelope corners: every stop at the palest and strongest alphas the scale can emit.
+    for (const stop of VIZ_SCALE_PNL) {
+      for (const alphaValue of [SECTOR_PERIOD_ALPHA_MIN, SECTOR_PERIOD_ALPHA_MAX]) {
+        const dimmed = compositeOver(stop, VIZ_PANEL, alphaValue);
+        expect(contrastRatio(VIZ_TEXT, dimmed), `${stop} @${alphaValue}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // Legend stops are the same dimmed family, centre palest.
+    const legendStops = sectorPeriodLegendStops();
+    expect(legendStops).toHaveLength(VIZ_SCALE_PNL.length);
+    expect(legendStops[4]).toBe(compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN));
+    expect(legendStops[8]).toBe(compositeOver(VIZ_SCALE_PNL[8]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MAX));
   });
 
   test("sector rows never forward a click to onSymbolClick", () => {
@@ -224,7 +258,12 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(note.parentElement).toBe(legend);
     expect(note).toBe(legend.lastElementChild);
     expect(note).toHaveTextContent("median by sector · n = quoted names");
-    expect(screen.queryByText("loss ← 0 → gain")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
+      "-4.00% ← loss · 0 · gain → +4.00%",
+    );
+    expect(screen.getByTestId("sector-period-legend-ramp").style.background).toContain(
+      sectorPeriodLegendStops()[0]!,
+    );
   });
 
   test("wide legend stays on one line and drops the clip", () => {
@@ -233,6 +272,29 @@ describe("SectorPeriodView — sector × period heatmap", () => {
     expect(legend).toHaveClass("flex-nowrap");
     expect(legend).not.toHaveClass("overflow-hidden");
     expect(screen.getByTestId("sector-period-legend-note")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent(
+      "-4.00% ← loss · 0 · gain → +4.00%",
+    );
+  });
+
+  test("a true zero median keeps the dimmed neutral fill and 0.00% text, distinct from a null cell", () => {
+    renderView([
+      row("Z1", { sector: "Zero", change: 0, perfW: 0, perf1m: 0 }),
+      row("N1", { sector: "Nullsec", change: null, perfW: null, perf1m: null }),
+    ]);
+    const zeroCell = screen.getByTestId("sector-period-cell-zero-1D");
+    expect(zeroCell).toHaveAttribute(
+      "data-fill",
+      compositeOver(VIZ_SCALE_PNL[4]!, VIZ_PANEL, SECTOR_PERIOD_ALPHA_MIN),
+    );
+    expect(screen.getByTestId("sector-period-value-zero-1D")).toHaveTextContent("0.00%");
+    expect(zeroCell.style.getPropertyValue("border-style")).not.toBe("dashed");
+
+    const nullCell = screen.getByTestId("sector-period-cell-nullsec-1D");
+    expect(nullCell).toHaveAttribute("data-fill", VIZ_BG);
+    expect(nullCell.style.getPropertyValue("border-style")).toBe("dashed");
+    expect(screen.getByTestId("sector-period-value-nullsec-1D")).toHaveTextContent("n/a");
+    expect(screen.getByTestId("sector-period-value-nullsec-1D")).not.toHaveTextContent("0.00%");
   });
 
   test("cells pair their aria-label with an img role and keep the full title", () => {
@@ -268,6 +330,51 @@ describe("SectorPeriodView — sector × period heatmap", () => {
         expect(line.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  test("a sector with no finite reading in any period renders n/a cells with n 0, never NaN or a fabricated median", () => {
+    renderView([
+      row("A1", { sector: "Alpha", change: null, perfW: Number.NaN, perf1m: null }),
+      row("A2", { sector: "Alpha", change: Number.NaN, perfW: null, perf1m: Number.NaN }),
+    ]);
+    for (const period of ["1D", "1W", "1M"]) {
+      const cell = screen.getByTestId(`sector-period-cell-alpha-${period}`);
+      expect(cell).toHaveAttribute("data-median", "n/a");
+      expect(cell).toHaveAttribute("data-n", "0");
+      expect(cell).toHaveAttribute("data-fill", VIZ_BG);
+      expect(cell.style.getPropertyValue("border-style")).toBe("dashed");
+      expect(screen.getByTestId(`sector-period-value-alpha-${period}`)).toHaveTextContent("n/a");
+    }
+    expect(screen.getByTestId("sector-period-row-alpha")).toHaveAttribute(
+      "title",
+      "Alpha · n 2 · 1D median n/a (n 0) · 1W median n/a (n 0) · 1M median n/a (n 0)",
+    );
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
+  test("null-ish rows and single-stock sectors render the empty state or one honest row", () => {
+    renderView(null as unknown as MarketRow[]);
+    expect(screen.getByTestId("sector-period-empty")).toHaveTextContent("No sector period data.");
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("0 sectors · 0 stocks");
+    cleanup();
+
+    renderView([
+      row("ONLY", { sector: "Solo", change: 1.5, perfW: null, perf1m: -2 }),
+      null as unknown as MarketRow,
+      row("BLANK", { sector: "   ", change: 9, perfW: 9, perf1m: 9 }),
+    ]);
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("1 sectors · 3 stocks");
+    expect(screen.getByTestId("sector-period-value-solo-1W")).toHaveTextContent("n/a");
+    expect(screen.getByTestId("sector-period-value-solo-1D")).toHaveTextContent("+1.50%");
+    expect(document.body.innerHTML).not.toContain("NaN");
+  });
+
+  test("label and extent helpers survive non-string and null input", () => {
+    expect(sectorLabelLines(null as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
+    expect(sectorLabelLines(undefined as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
+    expect(sectorLabelLines(42 as unknown as string, SECTOR_LABEL_MAX_CHARS)).toEqual([""]);
+    expect(sectorPeriodExtent(null as unknown as ReturnType<typeof computeSectorPeriods>)).toBe(0.5);
+    expect(sectorPeriodColor(Number.NaN, 2)).toBe(VIZ_BG);
   });
 
   test("rendered label cells wrap with break-normal, never break-words, and keep the full row title", () => {

@@ -179,7 +179,7 @@ export function ContractChartPanel(props: {
           <Text size="xs" c="dimmed" className="font-mono uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
             LTP
           </Text>
-          <Text size="xs" className="font-mono" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="contract-chart-ltp">
+          <Text size="xs" className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="contract-chart-ltp">
             {ltpText()}
           </Text>
         </Box>
@@ -187,7 +187,7 @@ export function ContractChartPanel(props: {
           <Text size="xs" c="dimmed" className="font-mono uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
             Spot
           </Text>
-          <Text size="xs" className="font-mono" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="contract-chart-spot">
+          <Text size="xs" className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="contract-chart-spot">
             {props.selection.spot.toFixed(2)}
           </Text>
         </Box>

@@ -1,6 +1,8 @@
 import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import type { OptionReplayResult, ReplayFrame } from "@/types/optionsPaper";
+import type { ChartPreviewData, PreviewCandle } from "@/api/chartPreview";
+import type { ReplayCandle } from "@/types/replay";
 
 /**
  * ECharts option keys are camelCase — a kebab `font-size` / `width` is silently
@@ -54,21 +56,64 @@ function inr(value: number): string {
   return `${value < 0 ? "-" : ""}₹${body}`;
 }
 
+/** Underlying points: plain en-IN numbers — never ₹, never the k abbreviation. */
+function pts(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  return value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+interface TooltipFrame {
+  t?: string;
+  priced?: boolean;
+  active?: Record<string, boolean>;
+  grossPnl?: number;
+  netPnl?: number;
+}
+
 /** Axis-trigger tooltip: names the figure instead of dumping a raw series key. */
-export function replayPathTooltipHtml(raw: unknown): string {
+export function replayPathTooltipHtml(raw: unknown, frame?: TooltipFrame | null, fillIso?: string | null): string {
   const list = Array.isArray(raw) ? raw : [raw];
-  const point = (list.find((p) => (p as { seriesName?: string })?.seriesName === "net P&L") ?? list[0]) as
-    | { axisValue?: unknown; value?: unknown }
-    | undefined;
+  // Past/future split: at a future stamp the solid series carries null, so
+  // prefer whichever named series has a finite value at this axis position.
+  const finiteValueOf = (entry: unknown): number | null => {
+    const value = (entry as { value?: unknown } | undefined)?.value;
+    return finite(Array.isArray(value) ? value[1] : value);
+  };
+  const named = list.find((p) => (p as { seriesName?: string })?.seriesName === "net P&L");
+  const point = ((finiteValueOf(named) !== null ? named : list.find((p) => finiteValueOf(p) !== null)) ??
+    named ??
+    list[0]) as { axisValue?: unknown; value?: unknown } | undefined;
   const stamp = typeof point?.axisValue === "string" ? point.axisValue : "";
-  const when = stamp ? `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}` : "playhead";
+  const when = stamp ? `${stamp.slice(5, 10)} ${stamp.slice(11, 16)}` : "—";
   const value = finite(Array.isArray(point?.value) ? point.value[1] : point?.value);
   const pnl = value === null ? "no frame at this time" : inr(value);
-  return [
+  const activeValues = frame?.active ? Object.values(frame.active) : [];
+  const anyActive = activeValues.length > 0 ? activeValues.some((entry) => entry === true) : null;
+  const state =
+    activeValues.length > 0 && !anyActive
+      ? "before entry"
+      : frame?.priced === false
+        ? "last price carried forward"
+        : "priced";
+  const lines = [
     `<div style="font-weight:600">${escapeHtml(when)}</div>`,
-    `<div>Mark-to-market P&amp;L <b>${pnl}</b></div>`,
-    `<div style="color:${palette.CHART_MUTED}">net of entry charges only</div>`,
-  ].join("");
+    `<div>Profit/loss at recorded prices <b>${pnl}</b> · ${state}</div>`,
+  ];
+  const atOrAfterFill =
+    frame != null &&
+    (anyActive === true || (fillIso != null && typeof frame.t === "string" && frame.t >= fillIso));
+  if (atOrAfterFill && frame) {
+    const gross = finite(frame.grossPnl);
+    const net = finite(frame.netPnl);
+    if (gross !== null && net !== null) {
+      const bookedClock = fillIso ? fillIso.slice(11, 16) : "";
+      lines.push(
+        `<div>Premium move ${inr(gross)} − entry charges booked at ${bookedClock} ${inr(gross - net)}</div>`,
+      );
+    }
+  }
+  lines.push(`<div style="color:${palette.CHART_MUTED}">After entry charges only — exit charges not included.</div>`);
+  return lines.join("");
 }
 
 /** Value-axis tooltip: states that the curve is intrinsic value, not MTM. */
@@ -78,7 +123,7 @@ export function replayPayoffTooltipHtml(raw: unknown): string {
   const spot = finite(row[0]);
   const pnl = finite(row[1]);
   return [
-    `<div style="font-weight:600">Spot ${spot === null ? "—" : inr(spot)}</div>`,
+    `<div style="font-weight:600">Underlying ${spot === null ? "—" : pts(spot)}</div>`,
     `<div>Expiry payoff <b>${pnl === null ? "—" : inr(pnl)}</b></div>`,
     `<div style="color:${palette.CHART_MUTED}">intrinsic value at expiry · gross of costs</div>`,
   ].join("");
@@ -92,9 +137,45 @@ export function pathChartOption(
 ): Record<string, unknown> {
   const frames: ReplayFrame[] = result?.frames ?? [];
   const points: Array<[string, number]> = frames.map((frame) => [frame.t, finite(frame.netPnl) ?? 0]);
-  const positive = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
-  const negative = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
-  const active = points.find(([t]) => t === asOf) ?? points.at(-1) ?? null;
+  const positive: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
+  const negative: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
+  // The playhead marker clamps to the displayed frames at or before it: a
+  // playhead past the bound must never mark a frame the panel is not showing.
+  const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
+  const active = eligible.at(-1) ?? null;
+  // Future fade: frames after the playhead render pale (rest of the day) in
+  // separate series; the boundary point is shared so the pale line connects
+  // to the solid path. No future frames -> series unchanged.
+  const isFutureT = (t: string) => active !== null && t > active[0];
+  const hasFuture = points.some(([t]) => isFutureT(t));
+  const pastPoints = hasFuture ? points.map((point) => (isFutureT(point[0]) ? null : point)) : points;
+  const futurePoints = hasFuture
+    ? points.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const pastPositive = hasFuture ? positive.map((point) => (isFutureT(point[0]) ? null : point)) : positive;
+  const pastNegative = hasFuture ? negative.map((point) => (isFutureT(point[0]) ? null : point)) : negative;
+  const futurePositive = hasFuture
+    ? positive.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const futureNegative = hasFuture
+    ? negative.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const isPreFill = (frame: ReplayFrame): boolean => {
+    const values = frame.active ? Object.values(frame.active) : [];
+    return values.length > 0 && !values.some((entry) => entry === true);
+  };
+  const anyPreFill = frames.some(isPreFill);
+  const fillIso =
+    result?.fillTime ??
+    frames.find((frame) => {
+      const values = frame.active ? Object.values(frame.active) : [];
+      return values.some((entry) => entry === true);
+    })?.t ??
+    null;
+  const frameByT = new Map(frames.map((frame) => [frame.t, frame]));
+  const preFillPoints = frames.map((frame) =>
+    isPreFill(frame) ? [frame.t, finite(frame.netPnl) ?? 0] : null,
+  );
   // The playhead usually sits on the last frame; a top label there would be
   // clipped by the right gutter, so it flips inside the plot.
   const activeAtRightEdge =
@@ -113,7 +194,12 @@ export function pathChartOption(
       ...tooltipBase,
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { color: palette.CHART_CROSSHAIR } },
-      formatter: replayPathTooltipHtml,
+      formatter: (raw: unknown) => {
+        const list = Array.isArray(raw) ? raw : [raw];
+        const first = list[0] as { axisValue?: unknown } | undefined;
+        const stamp = typeof first?.axisValue === "string" ? first.axisValue : "";
+        return replayPathTooltipHtml(raw, frameByT.get(stamp) ?? null, fillIso);
+      },
     },
     xAxis: {
       type: "category",
@@ -148,7 +234,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         silent: true,
-        data: positive,
+        data: pastPositive,
         lineStyle: { opacity: 0 },
         areaStyle: { color: PROFIT_AREA_TINT },
       },
@@ -157,7 +243,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         silent: true,
-        data: negative,
+        data: pastNegative,
         lineStyle: { opacity: 0 },
         areaStyle: { color: LOSS_AREA_TINT },
       },
@@ -166,7 +252,7 @@ export function pathChartOption(
         type: "line",
         showSymbol: false,
         z: 3,
-        data: points,
+        data: pastPoints,
         lineStyle: { color: palette.PRIMARY, width: 2 },
         ...(active
           ? {
@@ -186,17 +272,17 @@ export function pathChartOption(
               },
             }
           : {}),
-        markLine: asOf
+        markLine: active
           ? {
               symbol: "none",
               silent: true,
               data: [
                 {
-                  xAxis: asOf,
+                  xAxis: active[0],
                   lineStyle: { color: palette.TERM_SPOT, type: "dotted", width: 1 },
                   label: {
                     ...markLabel,
-                    formatter: "PLAYHEAD",
+                    formatter: active[0].length >= 16 ? active[0].slice(11, 16) : active[0],
                     color: palette.TERM_SPOT,
                     // At the right edge the default end caption spills past the
                     // canvas; read it leftwards from the guide instead.
@@ -209,6 +295,63 @@ export function pathChartOption(
             }
           : undefined,
       },
+      // Future segment (after the playhead): same hues at low opacity, in
+      // separate series so the solid path ends exactly at the playhead.
+      ...(hasFuture
+        ? [
+            {
+              name: "profit-future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 2,
+              data: futurePositive,
+              lineStyle: { opacity: 0 },
+              areaStyle: { color: palette.alpha(palette.POSITIVE, 0.07) },
+            },
+            {
+              name: "loss-future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 2,
+              data: futureNegative,
+              lineStyle: { opacity: 0 },
+              areaStyle: { color: palette.alpha(palette.NEGATIVE, 0.07) },
+            },
+            {
+              name: "future",
+              type: "line",
+              showSymbol: false,
+              silent: true,
+              z: 3,
+              data: futurePoints,
+              lineStyle: { color: palette.PRIMARY, width: 2, opacity: 0.35 },
+            },
+          ]
+        : []),
+      // Pre-fill frames are drawn apart from the held path: dashed with hollow
+      // markers, so a not-yet-filled segment never reads as a live line.
+      ...(anyPreFill
+        ? [
+            {
+              name: "pre-fill",
+              type: "line",
+              showSymbol: true,
+              symbol: "circle",
+              symbolSize: 7,
+              silent: true,
+              z: 4,
+              data: preFillPoints,
+              lineStyle: { color: palette.CHART_MUTED, width: 1.5, type: "dashed" },
+              itemStyle: {
+                color: palette.SURFACE,
+                borderColor: palette.CHART_MUTED,
+                borderWidth: 1.5,
+              },
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -234,7 +377,7 @@ export function payoffChartOption(
   const beLines = (result?.breakevens ?? []).map((value) => ({
     xAxis: value,
     lineStyle: { color: palette.CHART_AVG_ENTRY, type: "dashed", width: 1 },
-    label: { ...markLabel, formatter: inr(value), color: palette.CHART_AVG_ENTRY },
+    label: { ...markLabel, formatter: `Break-even ${pts(value)}`, color: palette.CHART_AVG_ENTRY },
   }));
 
   const spotValue = finite(spot);
@@ -263,7 +406,7 @@ export function payoffChartOption(
     xAxis: {
       type: "value",
       scale: true,
-      axisLabel: { ...axisLabel, formatter: (value: number) => inr(value) },
+      axisLabel: { ...axisLabel, formatter: (value: number) => pts(value) },
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
     },
     yAxis: {
@@ -318,4 +461,101 @@ export function payoffChartOption(
       },
     ],
   };
+}
+
+/**
+ * Map chart-preview candles onto the replay chart contract for the SPOT tab.
+ * Preview times are naive `YYYY-MM-DDTHH:MM` strings; they pass through
+ * unchanged because TradingViewChart pins naive times to IST
+ * (`toEpochSeconds`, src/utils/chart/time.ts) — the same passthrough
+ * BacktestChart uses. All comparisons use the first 16 chars
+ * (`YYYY-MM-DDTHH:MM`) on both sides, so an ISO `asOf` with offset and a
+ * naive candle time compare as wall-clock strings.
+ *
+ * Chosen date: the session date when the payload has candles that day;
+ * otherwise the latest candle date strictly before it (a non-trading
+ * session date — e.g. Sunday — makes the endpoint return the prior trading
+ * day's candles); otherwise `null` with no candles. Clipping follows the
+ * chosen date: same-day (or later) uses the full datetime bound, an earlier
+ * fallback day clips by time-of-day so intraday progression is preserved.
+ * With no session date, every valid row is kept (datetime-clipped) and the
+ * chosen date is `null`.
+ */
+/**
+ * Spot fallback line from replay frames themselves (recorded underlying
+ * spots), used when chart-preview candles are unavailable. Frames are
+ * clipped at the playhead minute; non-finite spots are dropped — never
+ * fabricated. Identical spots stay (an honest flat line).
+ */
+export function spotFallbackCandles(
+  frames: readonly { t: string; spot: number }[] | null | undefined,
+  asOf: string | null | undefined,
+): ReplayCandle[] {
+  if (!frames) return [];
+  const bound = asOf ? asOf.slice(0, 16) : null;
+  return frames
+    .filter(
+      (frame) =>
+        frame &&
+        typeof frame.t === "string" &&
+        frame.t.length >= 16 &&
+        Number.isFinite(frame.spot) &&
+        (bound === null || frame.t.slice(0, 16) <= bound),
+    )
+    .map((frame) => ({
+      time: frame.t,
+      open: frame.spot,
+      high: frame.spot,
+      low: frame.spot,
+      close: frame.spot,
+      volume: 0,
+    }))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
+export function toSpotChartCandles(
+  preview: ChartPreviewData | readonly PreviewCandle[] | null | undefined,
+  asOf: string | null | undefined,
+  sessionDate?: string | null,
+): { candles: ReplayCandle[]; date: string | null } {
+  const rows: readonly PreviewCandle[] = Array.isArray(preview)
+    ? preview
+    : preview && "candles" in preview
+      ? preview.candles
+      : [];
+  const valid = rows
+    .filter(
+      (candle) =>
+        candle &&
+        typeof candle.time === "string" &&
+        candle.time.length >= 16 &&
+        [candle.open, candle.high, candle.low, candle.close].every((value) => Number.isFinite(value)),
+    )
+    .map((candle) => ({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      volume: Number.isFinite(candle.volume) ? candle.volume : 0,
+    }))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+
+  const day = sessionDate || null;
+  let date: string | null = null;
+  let pool = valid;
+  if (day) {
+    const dates = [...new Set(valid.map((candle) => candle.time.slice(0, 10)))].sort();
+    date = dates.includes(day) ? day : ([...dates].reverse().find((candidate) => candidate < day) ?? null);
+    if (!date) return { candles: [], date: null };
+    pool = valid.filter((candle) => candle.time.slice(0, 10) === date);
+  }
+
+  if (!asOf) return { candles: pool, date };
+  const asOfDay = asOf.slice(0, 10);
+  const candles =
+    date !== null && date < asOfDay
+      ? pool.filter((candle) => candle.time.slice(11, 16) <= asOf.slice(11, 16))
+      : pool.filter((candle) => candle.time.slice(0, 16) <= asOf.slice(0, 16));
+  return { candles, date };
 }

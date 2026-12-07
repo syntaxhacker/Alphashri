@@ -57,7 +57,6 @@ vi.mock("./usePatternSummary", () => ({
   usePatternSummary: () => ({ summary: () => new Map(), loading: () => false }),
 }));
 
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/valueScan")>();
   return { ...actual, valueScan: vi.fn(async () => ({
@@ -402,7 +401,8 @@ describe("MarketScreenerPanel — Sections tab", () => {
     }
 
     expect(mocks.openSymbol).toHaveBeenCalledTimes(2);
-    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM");
+    // Section rows carry no exchange — dock default path, pinned shape.
+    expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", undefined);
   });
 
   test("switching back to Table restores the market chrome", async () => {

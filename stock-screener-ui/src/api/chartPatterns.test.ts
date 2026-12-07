@@ -207,6 +207,16 @@ describe("results + summary query building", () => {
     );
   });
 
+  it("buildPatternsQuery serializes min_breakout_score", () => {
+    expect(buildPatternsQuery({ min_breakout_score: 60 })).toContain(
+      "min_breakout_score=60",
+    );
+    expect(buildPatternsQuery({})).not.toContain("min_breakout_score");
+    expect(buildPatternsQuery({ min_breakout_score: null })).not.toContain(
+      "min_breakout_score",
+    );
+  });
+
   it("buildPatternsQuery serializes sort=newest and omits the default", () => {
     expect(buildPatternsQuery({ sort: "newest" })).toContain("sort=newest");
     expect(buildPatternsQuery({ sort: "confidence" })).not.toContain("sort");

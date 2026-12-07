@@ -63,7 +63,7 @@ export function normalizeCorrelationPayload(payload: unknown): CorrelationMatrix
   if (!payload || typeof payload !== "object") return null;
   const raw = payload as Record<string, unknown>;
   if (!Array.isArray(raw.sector_names) || !Array.isArray(raw.correlation_matrix)) return null;
-  if (raw.sector_names.some((name) => typeof name !== "string")) return null;
+  if (raw.sector_names.some((name) => typeof name !== "string" || name.trim() === "")) return null;
   const names = raw.sector_names as string[];
   if (names.length === 0) return raw.correlation_matrix.length === 0 ? { names: [], matrix: [] } : null;
   if (raw.correlation_matrix.length !== names.length) return null;
@@ -90,6 +90,7 @@ export function correlationColor(value: number): string {
 }
 
 export function formatCorrelation(value: number): string {
+  if (!isFiniteNumber(value)) return "—";
   const clean = Math.abs(value) < 0.005 ? 0 : value;
   return clean.toFixed(2);
 }
@@ -110,7 +111,7 @@ const SECTOR_SHORT_CODES: Readonly<Record<string, string>> = {
 };
 
 export function shortSectorLabel(name: string): string {
-  const key = name.trim().toUpperCase();
+  const key = (typeof name === "string" ? name.trim() : "").toUpperCase();
   const known = SECTOR_SHORT_CODES[key];
   if (known) return known;
 
@@ -132,6 +133,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /** ISO `YYYY-MM-DD…` → `28 Nov`, parsed as text so the day never shifts by timezone. */
 export function formatAsOfShort(value: string): string {
+  if (typeof value !== "string") return "";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!match) return value;
   const month = MONTHS[Number(match[2]) - 1];

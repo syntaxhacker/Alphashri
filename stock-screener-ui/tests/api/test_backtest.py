@@ -892,7 +892,8 @@ class TestBacktestRunCredentialCheck:
         )
 
         assert response.status_code == 503
-        assert 'UPSTOX_ANALYTICS_TOKEN' in response.json()['detail']
+        assert response.json()['detail']['code'] == 'upstox_credential_missing'
+        assert 'UPSTOX_ANALYTICS_TOKEN' in response.json()['detail']['detail']
 
     def test_run_allows_without_key_or_secret(self, client, auth_headers):
         """API key/secret are constructor details, not a credential gate."""

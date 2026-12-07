@@ -202,7 +202,8 @@ type RrgOption = {
     labelLayout: { hideOverlap: boolean; moveOverlap: string };
     markLine: { data: Array<Record<string, number>> };
     markArea: {
-      data: Array<{ name: string; coord: number[][]; itemStyle: { color: string } }>;
+      label: { show: boolean };
+      data: Array<Array<{ name?: string; coord: number[]; itemStyle?: { color: string } }>>;
     };
   }>;
 };
@@ -230,16 +231,42 @@ describe("RotationRrg quadrant labels and benchmark", () => {
 
     const series = option.series[0];
     expect(series.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
-    expect(series.markArea.data.map((area) => area.name)).toEqual([
+    // ECharts markArea wants opposite-corner pairs; the single-object
+    // {coord: [from, to]} form throws when the series renders. The graphic
+    // captions are the visible quadrant labels, so area names stay metadata.
+    expect(series.markArea.label.show).toBe(false);
+    for (const pair of series.markArea.data) {
+      expect(pair).toHaveLength(2);
+      expect(Object.keys(pair[1])).toEqual(["coord"]);
+    }
+    expect(series.markArea.data.map((area) => area[0].name)).toEqual([
       "IMPROVING",
       "LEADING",
       "LAGGING",
       "WEAKENING",
     ]);
-    expect(series.markArea.data[0].itemStyle.color).toBe(alpha(ROTATION_IMPROVING, 0.055));
-    expect(series.markArea.data[1].itemStyle.color).toBe(alpha(ROTATION_LEADING, 0.055));
-    expect(series.markArea.data[2].itemStyle.color).toBe(alpha(ROTATION_LAGGING, 0.055));
-    expect(series.markArea.data[3].itemStyle.color).toBe(alpha(ROTATION_WEAKENING, 0.055));
+    expect(series.markArea.data[0][0].itemStyle?.color).toBe(alpha(ROTATION_IMPROVING, 0.055));
+    expect(series.markArea.data[1][0].itemStyle?.color).toBe(alpha(ROTATION_LEADING, 0.055));
+    expect(series.markArea.data[2][0].itemStyle?.color).toBe(alpha(ROTATION_LAGGING, 0.055));
+    expect(series.markArea.data[3][0].itemStyle?.color).toBe(alpha(ROTATION_WEAKENING, 0.055));
+    expect(series.markArea.data.map((pair) => pair.map((corner) => corner.coord))).toEqual([
+      [
+        [option.xAxis.min, 50],
+        [50, option.yAxis.max],
+      ],
+      [
+        [50, 50],
+        [option.xAxis.max, option.yAxis.max],
+      ],
+      [
+        [option.xAxis.min, option.yAxis.min],
+        [50, 50],
+      ],
+      [
+        [50, option.yAxis.min],
+        [option.xAxis.max, 50],
+      ],
+    ]);
   });
 
   test("keeps the quadrant captions readable with TEXT ink on the panel surface", () => {

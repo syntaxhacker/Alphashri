@@ -48,13 +48,21 @@ export type RelVolFilter = (typeof REL_VOL_FILTERS)[number]["id"];
 
 /** Loosely typed rows can carry nulls/non-numbers; only a finite rel-vol qualifies. */
 export function hasRelVol(row: MarketRow): boolean {
-  return !!row && finite(row.relativeVolume);
+  return (
+    !!row &&
+    typeof row.symbol === "string" &&
+    row.symbol.trim() !== "" &&
+    finite(row.relativeVolume) &&
+    row.relativeVolume >= 0
+  );
 }
 
 /** Descending relative volume; symbol breaks ties so the order is stable. */
 export function sortRelVolRows(rows: MarketRow[]): MarketRow[] {
-  return [...rows].sort(
-    (a, b) => (b.relativeVolume ?? 0) - (a.relativeVolume ?? 0) || a.symbol.localeCompare(b.symbol),
+  return [...(rows ?? [])].sort(
+    (a, b) =>
+      (b.relativeVolume ?? 0) - (a.relativeVolume ?? 0) ||
+      String(a.symbol ?? "").localeCompare(String(b.symbol ?? "")),
   );
 }
 
@@ -71,7 +79,7 @@ export function filterRelVolRows(rows: MarketRow[], filter: string): MarketRow[]
 
 /** One decimal plus the × unit, e.g. `3.4×`. */
 export function formatRelVol(value: number | null): string {
-  return finite(value) ? `${value.toFixed(1)}×` : "n/a";
+  return finite(value) && value >= 0 ? `${value.toFixed(1)}×` : "n/a";
 }
 
 /** The ramp's mid-stops are below 4.5:1, so text uses full-strength semantic ink. */
@@ -112,8 +120,8 @@ export function RelVolView(props: VisRenderProps) {
   const colorOf = (row: MarketRow) => relVolColor(row.change, extent());
   const pctOf = (row: MarketRow) => `${relVolPct(row.relativeVolume, maxRelVol()).toFixed(3)}%`;
   const tooltip = (row: MarketRow) =>
-    `${displaySymbol(row.symbol)} · ${row.name} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
-    `change ${formatChange(row.change)} · value ${row.valueTraded ?? "n/a"} · volume ${row.volume ?? "n/a"}`;
+    `${displaySymbol(row.symbol)} · ${typeof row.name === "string" && row.name ? row.name : "—"} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
+    `change ${formatChange(row.change)} · value ${finite(row.valueTraded) ? row.valueTraded : "n/a"} · volume ${finite(row.volume) ? row.volume : "n/a"}`;
 
   return (
     <VisFrame testId="relvol-view">

@@ -80,7 +80,8 @@ export function computeMarketBreadth(
   options: ComputeMarketBreadthOptions = {},
 ): MarketBreadth {
   const includeEtfs = options.includeEtfs === true;
-  const eligible = includeEtfs ? [...rows] : rows.filter((row) => !row.etf);
+  const snapshot = rows ?? [];
+  const eligible = includeEtfs ? [...snapshot] : snapshot.filter((row) => !row?.etf);
   const total = eligible.length;
 
   let changeCovered = 0;
@@ -98,6 +99,7 @@ export function computeMarketBreadth(
   let downVolumeCount = 0;
 
   for (const row of eligible) {
+    if (!row) continue;
     const change = finite(row.change) ? row.change : null;
     if (change !== null) {
       changeCovered++;
@@ -108,8 +110,12 @@ export function computeMarketBreadth(
 
     // Either the raw levels or the server's signed percentages can prove a 52W
     // touch. `>= 0` on the signed gap means at/above the high (resp. low).
-    const rawHigh = finite(row.close) && finite(row.high52w) && row.high52w > 0;
-    const rawLow = finite(row.close) && finite(row.low52w) && row.low52w > 0;
+    // An inverted/flat range (high <= low) is corrupt data: its levels prove
+    // neither side, otherwise one close between them counts as both touches.
+    const invertedRange =
+      finite(row.high52w) && finite(row.low52w) && row.high52w <= row.low52w;
+    const rawHigh = !invertedRange && finite(row.close) && finite(row.high52w) && row.high52w > 0;
+    const rawLow = !invertedRange && finite(row.close) && finite(row.low52w) && row.low52w > 0;
     if (rawHigh || finite(row.to52wHighPct)) {
       high52Covered++;
       if ((rawHigh && row.close! >= row.high52w!) || (finite(row.to52wHighPct) && row.to52wHighPct >= 0)) {
@@ -141,8 +147,8 @@ export function computeMarketBreadth(
 
   return {
     total,
-    loadedRows: rows.length,
-    etfsExcluded: rows.length - total,
+    loadedRows: snapshot.length,
+    etfsExcluded: snapshot.length - total,
     advances: total === 0 ? 0 : changeCoverage.reliable ? advances : null,
     declines: total === 0 ? 0 : changeCoverage.reliable ? declines : null,
     // Match the report: names with no usable change land in "unchanged".

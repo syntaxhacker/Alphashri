@@ -45,6 +45,9 @@ export function OrderFlowCandleChart(props: Props) {
   let volume: ISeriesApi<"Histogram"> | null = null;
   let markers: { setMarkers: (value: SeriesMarker<Time>[]) => void } | null = null;
   let priceLines: IPriceLine[] = [];
+  // Set first in cleanup so queued observer/range/frame callbacks never
+  // reach the (already removed) chart APIs.
+  let disposed = false;
   let fitted = false;
   let lastMinutes = 0;
   let lastFirstMs = 0;
@@ -128,8 +131,14 @@ export function OrderFlowCandleChart(props: Props) {
     observer.observe(el);
 
     onCleanup(() => {
+      disposed = true;
       observer.disconnect();
-      chart?.remove();
+      try {
+        chart?.remove();
+      } catch {
+        /* Chart already disposed (e.g. portal/outlet teardown ran this
+           cleanup twice); lightweight-charts remove() is not idempotent. */
+      }
       chart = null;
       candles = null;
       volume = null;
@@ -141,7 +150,7 @@ export function OrderFlowCandleChart(props: Props) {
   createEffect(() => {
     const payload = props.payload;
     const minutes = props.minutes ?? 5;
-    if (!chart || !candles || !volume || !markers) return;
+    if (!chart || !candles || !volume || !markers || disposed) return;
     if (minutes !== lastMinutes) {
       lastMinutes = minutes;
       fitted = false;
@@ -236,6 +245,7 @@ export function OrderFlowCandleChart(props: Props) {
   });
 
   function refreshOverlays() {
+    if (disposed) return;
     const overlay = overlayEl();
     const currentChart = chart;
     const series = candles;

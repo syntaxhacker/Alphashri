@@ -240,4 +240,52 @@ describe("PayoffWorkbench KPI strip", () => {
     }
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
+
+  test("an unbounded long call renders +∞ max profit (never —) with a bounded loss", async () => {
+    renderWorkbench({
+      legs: [{ action: "BUY", opt: "CE", strike: 24000, qty: 75, entryPremium: 120 }],
+    });
+    await screen.findByTestId("replay-matrix-kpis");
+    await waitFor(() =>
+      expect(screen.getByTestId("replay-matrix-kpi-max-profit")).toHaveTextContent("+∞"),
+    );
+    // Bounded side still prints its signed en-IN amount.
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).toMatch(/₹/);
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).not.toContain("∞");
+  });
+
+  test("an unbounded sold straddle renders −∞ max loss and en-IN grouped amounts", async () => {
+    renderWorkbench({
+      legs: [
+        { action: "SELL", opt: "CE", strike: 24000, qty: 10000, entryPremium: 120 },
+        { action: "SELL", opt: "PE", strike: 24000, qty: 10000, entryPremium: 100 },
+      ],
+    });
+    await screen.findByTestId("replay-matrix-kpis");
+    await waitFor(() =>
+      expect(screen.getByTestId("replay-matrix-kpi-max-loss")).toHaveTextContent("−∞"),
+    );
+    // ₹22,00,000 in en-IN grouping — never the Western 2,200,000.
+    expect(screen.getByTestId("replay-matrix-kpi-debit").textContent).toContain("22,00,000");
+    expect(document.body.textContent).not.toContain("2,200,000");
+  });
+
+  test("the expected cell is named PAYOFF AT SPOT, matching the legs tile", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpis");
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).toContain("PAYOFF AT SPOT");
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).not.toContain("MODEL E[P&L]");
+  });
+
+  test("chanceLabel defaults to CHANCE OF PROFIT and honours the host label", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpi-pop");
+    expect(document.body.textContent).toContain("CHANCE OF PROFIT");
+
+    cleanup();
+    renderWorkbench({ chanceLabel: "CHANCE AT PLAYHEAD" });
+    await screen.findByTestId("replay-matrix-kpi-pop");
+    expect(document.body.textContent).toContain("CHANCE AT PLAYHEAD");
+    expect(document.body.textContent).not.toContain("CHANCE OF PROFIT");
+  });
 });

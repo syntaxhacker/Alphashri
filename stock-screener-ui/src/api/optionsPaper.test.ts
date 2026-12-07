@@ -164,6 +164,68 @@ describe("options paper API client", () => {
     expect(preview.payoff.expiry).toEqual([-2400, 100, 2600]);
   });
 
+  test("replay normalizer plumbs entry/fill times, per-leg active, gapList and raw source", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        source: "snapshot",
+        entry_time: "2026-11-17T09:15:00+05:30",
+        fill_time: "2026-11-17T13:16:00+05:30",
+        frames: [
+          {
+            ...replayPayload.frames[0],
+            active: { "82.5:CE": false, "85:CE": false },
+          },
+        ],
+        legs: [
+          {
+            action: "BUY",
+            opt: "CE",
+            strike: 82.5,
+            lots: 1,
+            qty: 500,
+            entry_premium: 4.8,
+            entry_time: "2026-11-17T12:15:00+05:30",
+            fill_time: "2026-11-17T13:16:00+05:30",
+          },
+        ],
+        coverage: {
+          ...replayPayload.coverage,
+          gapList: ["2026-11-17T10:00:00+05:30", "2026-11-17T10:01:00+05:30"],
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7);
+
+    expect(result.entryTime).toBe("2026-11-17T09:15:00+05:30");
+    expect(result.fillTime).toBe("2026-11-17T13:16:00+05:30");
+    expect(result.rawSource).toBe("snapshot");
+    // A snapshot replay is not relabelled "live".
+    expect(result.source).toBe("replay");
+    expect(result.frames[0].active).toEqual({ "82.5:CE": false, "85:CE": false });
+    expect(result.coverage.gapList).toEqual([
+      "2026-11-17T10:00:00+05:30",
+      "2026-11-17T10:01:00+05:30",
+    ]);
+    expect(result.legs[0].fillTime).toBe("2026-11-17T13:16:00+05:30");
+  });
+
+  test("preview returns a skipped zero-frame replay instead of throwing", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        dry_run: true,
+        position: null,
+        replay: { ...replayPayload, frames: [], skipped: "no marks after entry" },
+      }),
+    );
+
+    const preview = await previewOptionPaperOrder(request);
+
+    expect(preview.frames).toEqual([]);
+    expect(preview.skipped).toBe("no marks after entry");
+  });
+
   test("preview throws a readable error when the backend returns no frames", async () => {
     mockedFetch.mockResolvedValueOnce(ok({ dry_run: true, position: null, replay: null }));
     await expect(previewOptionPaperOrder(request)).rejects.toThrow("no replay frames");
