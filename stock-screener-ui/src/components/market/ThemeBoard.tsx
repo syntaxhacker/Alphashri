@@ -1,7 +1,8 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Box, Button, Select, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import {
-  alpha,
+  NEGATIVE,
+  POSITIVE,
   VIZ_BG,
   VIZ_DOWN,
   VIZ_GRID,
@@ -794,7 +795,17 @@ export function ThemeBoard(props: VisRenderProps) {
                   every tile and drop the keyboard focus mid-interaction. */}
               <Index each={members().quoted}>
                 {(member) => {
-                  const fill = () => themeBarColor(member().change ?? 0, memberExtent());
+                  const accent = () => themeBarColor(member().change ?? 0, memberExtent());
+                  // Semantic P&L tones clear 4.5:1 as text on VIZ_PANEL where
+                  // VIZ_DOWN (4.19:1) and mid-ramp fills do not — the signed
+                  // text and the accent border carry the value, colour reinforces it.
+                  const changeTone = () => {
+                    const change = member().change;
+                    if (change === null) return VIZ_MUTED;
+                    if (change > 0) return POSITIVE;
+                    if (change < 0) return NEGATIVE;
+                    return VIZ_TEXT;
+                  };
                   const label = () =>
                     `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
                   return (
@@ -802,61 +813,69 @@ export function ThemeBoard(props: VisRenderProps) {
                       title={label()}
                       aria-label={label()}
                       data-testid={`theme-board-member-${member().symbol}`}
-                      className={`flex w-full items-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
+                      className={`flex w-full min-w-0 flex-col justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
                         desktop() ? "min-h-[60px]" : "min-h-[44px]"
                       }`}
                       style={{
-                        "background-color": fill(),
-                        "border-color": VIZ_BG,
+                        "background-color": VIZ_PANEL,
+                        "border-color": VIZ_GRID,
+                        "border-left-color": accent(),
+                        "border-left-width": "3px",
                       }}
                     >
+                      {/* Two rows, never one: on a single row the mono numbers
+                          starved the symbol to ~16px at the 320px pane, so an
+                          8-char name ellipsised to a stub. Row 2 cannot take
+                          row 1's width, whatever the numbers print. */}
                       <Box
-                        className="flex w-full min-w-0 items-center gap-1.5 leading-tight"
+                        className="flex w-full min-w-0 flex-col gap-0.5 leading-tight"
                         data-testid={`theme-board-member-label-${member().symbol}`}
-                        style={{
-                          "background-color": alpha(VIZ_BG, 0.62),
-                          "border-radius": "3px",
-                          padding: "1px 3px",
-                        }}
                       >
-                        <SymbolAvatar
-                          symbol={member().symbol}
-                          name={member().name}
-                          logo={symbolLogoUrl(member().symbol)}
-                          size={20}
-                        />
-                        <Box className="min-w-0 flex-1">
-                          {/* onOpen ignores SymbolLink's display symbol and forwards the
-                              raw constituent, preserving the tile's existing contract. */}
-                          <SymbolLink
+                        <Box className="flex w-full min-w-0 items-center gap-1.5">
+                          <SymbolAvatar
                             symbol={member().symbol}
-                            inAppText
-                            tvLink={false}
-                            showChart={false}
-                            showOptions={false}
-                            size="xs"
-                            weight={700}
-                            testId={`theme-board-member-symbol-${member().symbol}`}
-                            ariaLabel={`Open ${displaySymbol(member().symbol)} chart`}
-                            onOpen={() => props.onSymbolClick?.(member().symbol)}
+                            name={member().name}
+                            logo={symbolLogoUrl(member().symbol)}
+                            size={20}
                           />
+                          <Box
+                            className="min-w-0 flex-1"
+                            title={displaySymbol(member().symbol)}
+                          >
+                            {/* onOpen ignores SymbolLink's display symbol and forwards the
+                                raw constituent, preserving the tile's existing contract. */}
+                            <SymbolLink
+                              symbol={member().symbol}
+                              inAppText
+                              tvLink={false}
+                              showChart={false}
+                              showOptions={false}
+                              size="xs"
+                              weight={700}
+                              testId={`theme-board-member-symbol-${member().symbol}`}
+                              ariaLabel={`Open ${displaySymbol(member().symbol)} chart`}
+                              onOpen={() => props.onSymbolClick?.(member().symbol)}
+                            />
+                          </Box>
                         </Box>
-                        <Text
-                          span
-                          size="xs"
-                          class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT }}
-                        >
-                          {changeText(member().change)}
-                        </Text>
-                        <Text
-                          span
-                          size="xs"
-                          class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT }}
-                        >
-                          {relVolText(member().relVol)}
-                        </Text>
+                        <Box className="flex w-full min-w-0 items-center justify-end gap-1.5">
+                          <Text
+                            span
+                            size="xs"
+                            class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                            style={{ color: changeTone() }}
+                          >
+                            {changeText(member().change)}
+                          </Text>
+                          <Text
+                            span
+                            size="xs"
+                            class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                            style={{ color: VIZ_MUTED }}
+                          >
+                            {relVolText(member().relVol)}
+                          </Text>
+                        </Box>
                       </Box>
                     </div>
                   );
