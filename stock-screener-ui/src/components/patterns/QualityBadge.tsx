@@ -1,4 +1,4 @@
-import { Badge, Tooltip } from "@/ui";
+import { Badge, Text, Tooltip } from "@/ui";
 import type { PatternQuality } from "@/types/chartPatterns";
 import { QUALITY_INFO } from "@/config/patternCatalog";
 import { qualityBadgeTone, qualityLabel } from "./patternTone";
@@ -14,22 +14,30 @@ export function QualityBadge(props: QualityBadgeProps) {
   const label = () => qualityLabel(props.quality);
   const testId = () => props["data-testid"];
 
-  const badge = (
-    <Badge
-      color={qualityBadgeTone(props.quality)}
-      variant="outline"
-      size="sm"
-      data-testid={testId() ?? `patterns-quality-${key() || "unknown"}`}
-    >
-      {label()}
-    </Badge>
-  );
-
-  if (!info()) return badge;
+  // Missing/unknown quality is not a tier: print a plain dash, not an
+  // "Unknown" pill that reads like a quality level.
+  if (!info()) {
+    return (
+      <Text
+        size="xs"
+        c="dimmed"
+        data-testid={testId() ?? `patterns-quality-${key() || "unknown"}`}
+      >
+        {label()}
+      </Text>
+    );
+  }
 
   return (
     <Tooltip label={info()!.description} position="top" withArrow multiline>
-      {badge}
+      <Badge
+        color={qualityBadgeTone(props.quality)}
+        variant="outline"
+        size="sm"
+        data-testid={testId() ?? `patterns-quality-${key()}`}
+      >
+        {label()}
+      </Badge>
     </Tooltip>
   );
 }

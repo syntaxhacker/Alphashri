@@ -426,7 +426,9 @@ def test_lookup_caps_each_symbol_and_keeps_low_volume(lookup_client):
     assert resp.status_code == 200
     items = {item["symbol"]: item for item in resp.json()["items"]}
     assert set(items) == {"AAA", "ZZZ"}
-    assert items["AAA"]["count"] == cp_api._LOOKUP_HITS_PER_SYMBOL
+    # Patterns stay capped per symbol, but count reports the uncapped
+    # group size (already fetched, so reporting it is cheap).
+    assert items["AAA"]["count"] == 25
     assert len(items["AAA"]["patterns"]) == cp_api._LOOKUP_HITS_PER_SYMBOL
     assert items["ZZZ"]["count"] == 1
     # Confidence ordering within a symbol is preserved (top-N by confidence).
@@ -447,5 +449,18 @@ def test_lookup_fetches_all_rows_before_capping(lookup_client):
     assert resp.status_code == 200
     items = {item["symbol"]: item for item in resp.json()["items"]}
     assert set(items) == {"AAA", "ZZZ"}
-    assert items["AAA"]["count"] == cp_api._LOOKUP_HITS_PER_SYMBOL
+    assert items["AAA"]["count"] == 45
     assert items["ZZZ"]["count"] == 1
+
+
+def test_lookup_name_falls_back_to_pattern_id_never_company(lookup_client):
+    """A hit with an empty pattern_name labels itself by pattern_id —
+    never by the company name carried on the hit."""
+    _seed([_hit("AAA", 1, pattern_id="bull_flag", pattern_name="")])
+
+    resp = _post(lookup_client, ["AAA"])
+
+    assert resp.status_code == 200
+    item = resp.json()["items"][0]
+    assert item["patterns"][0]["name"] == "bull_flag"
+    assert item["patterns"][0]["name"] != "AAA Ltd"

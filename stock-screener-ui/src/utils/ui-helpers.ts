@@ -66,8 +66,33 @@ export function formatPercentage(
   showSign: boolean = true,
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const magnitude = Math.abs(value).toFixed(precision);
+  // A nonzero move below display precision rounds to zero; a signed "-0.00%"
+  // (or "+0.00%" for a positive move) invents a direction the number cannot
+  // support (mirrors `formatSignedPct1`). Exact zero keeps the app-wide signed
+  // convention so callers that explicitly render parity are unchanged.
+  if (value !== 0 && Number(magnitude) === 0) return `${magnitude}%`;
   const sign = showSign && value >= 0 ? "+" : "";
   return `${sign}${value.toFixed(precision)}%`;
+}
+
+/**
+ * Epoch ms for a backend scan stamp (`finished_at` / `started_at` /
+ * `last_scan_at` / `reused_finished_at`).
+ *
+ * Those values come from naive `Column(DateTime)` rows written in UTC, so a
+ * stamp without an explicit offset must be read as UTC — never as the
+ * browser's local zone or IST wall time. Stamps that already carry `Z`/an
+ * offset are honoured as the true instant. Returns NaN for missing or
+ * unparseable input.
+ */
+export function parseUtcTimestampMs(value: string | null | undefined): number {
+  if (typeof value !== "string") return NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return NaN;
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalised = trimmed.includes(" ") ? trimmed.replace(" ", "T") : trimmed;
+  return Date.parse(hasOffset ? normalised : `${normalised}Z`);
 }
 
 /** Grouped integer/float formatting in the app's Indian locale. */

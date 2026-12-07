@@ -104,8 +104,10 @@ export interface TVRect {
   bottom: number;
   start: number;
   end: number;
-  touches: number;
-  score: number;
+  /** Null when the backend did not report a touch count. */
+  touches: number | null;
+  /** Null when the backend did not report a strength. */
+  score: number | null;
   bars_since_touch?: number;
   color: string;
   legendName: string;
@@ -165,13 +167,20 @@ function dedupeByTime(points: TVLinePoint[]): TVLinePoint[] {
   return [...byTime.values()].sort(byTimeAsc);
 }
 
+function zoneRank(zone: TVRect): number {
+  return typeof zone.score === "number" && Number.isFinite(zone.score)
+    ? zone.score
+    : Number.NEGATIVE_INFINITY;
+}
+
 /**
- * One band per side keeps the price area legible. Zones arrive in score order,
- * so the first aligned zone of each kind is the strongest one. An `sr` zone
- * marks price inside a band rather than a side, so it stands in only when no
- * sided zone survived alignment. Stretching the right edge to the last drawn
- * bar lets an old touch still reach the current price area; the first touch
- * stays the band's start.
+ * One band per side keeps the price area legible. The strongest (highest
+ * score) aligned zone of each kind wins; a zone with no reported strength
+ * ranks last instead of masquerading as the strongest. An `sr` zone marks
+ * price inside a band rather than a side, so it stands in only when no sided
+ * zone survived alignment. Stretching the right edge to the last drawn bar
+ * lets an old touch still reach the current price area; the first touch stays
+ * the band's start.
  */
 export function selectDisplaySRZones(
   zones: readonly TVRect[],
@@ -181,9 +190,16 @@ export function selectDisplaySRZones(
   let resistance: TVRect | undefined;
   let sr: TVRect | undefined;
   for (const zone of zones) {
-    if (zone.kind === "support" && !support) support = zone;
-    else if (zone.kind === "resistance" && !resistance) resistance = zone;
-    else if (zone.kind === "sr" && !sr) sr = zone;
+    if (zone.kind === "support" && (!support || zoneRank(zone) > zoneRank(support))) {
+      support = zone;
+    } else if (
+      zone.kind === "resistance" &&
+      (!resistance || zoneRank(zone) > zoneRank(resistance))
+    ) {
+      resistance = zone;
+    } else if (zone.kind === "sr" && (!sr || zoneRank(zone) > zoneRank(sr))) {
+      sr = zone;
+    }
   }
 
   const shown = [support, resistance].filter((zone): zone is TVRect => zone != null);
@@ -428,7 +444,16 @@ export function buildPatternTVData({
     ) as SRZone["kind"];
     const start = level.start_as_of ? toTVTime(level.start_as_of) : 0;
     if (!Number.isFinite(start) || !lastEpoch) continue;
-    const touches = Math.max(0, Math.round(Number(level.touches ?? 0)));
+    // A missing touch count or strength must stay missing: fabricating 0
+    // touches or a 100 score would present unknown evidence as the strongest.
+    const touches =
+      typeof level.touches === "number" && Number.isFinite(level.touches)
+        ? Math.max(0, Math.round(level.touches))
+        : null;
+    const strength =
+      typeof level.strength === "number" && Number.isFinite(level.strength)
+        ? Math.round(level.strength * 100)
+        : null;
     levelBookZones.push({
       kind,
       top: round2(top),
@@ -436,7 +461,7 @@ export function buildPatternTVData({
       start,
       end: lastEpoch,
       touches,
-      score: Math.round(Number(level.strength ?? 1) * 100),
+      score: strength,
       ...(typeof level.evidence?.bars_since_touch === "number"
         ? { bars_since_touch: level.evidence.bars_since_touch }
         : {}),
@@ -488,9 +513,12 @@ export function srZoneLabel(
 ): string {
   if (zone.kind === "sr") return "S/R testing";
   const prefix = zone.kind === "support" ? "S" : "R";
-  const base = compact
-    ? `${prefix} ${formattedTop}`
-    : `${prefix} ${formattedTop} ×${zone.touches}`;
+  const touches = zone.touches;
+  const hasTouches = typeof touches === "number" && Number.isFinite(touches);
+  const base =
+    compact || !hasTouches
+      ? `${prefix} ${formattedTop}`
+      : `${prefix} ${formattedTop} ×${touches}`;
   const age = zone.bars_since_touch;
   if (
     compact ||

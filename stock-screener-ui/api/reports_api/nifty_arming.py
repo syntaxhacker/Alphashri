@@ -831,26 +831,41 @@ def _same_events(left: list[dict], right: list[dict]) -> bool:
     return ([_canon(event) for event in left] == [_canon(event) for event in right])
 
 
-def persist_arming_for_date(date_str: str, *, data_root: Any = None) -> int:
+def persist_arming_for_date(
+    date_str: str, *, data_root: Any = None
+) -> Optional[int]:
     """Recompute today's arming events and persist them if they changed.
 
-    Safe to call repeatedly during the session: the derivation is
-    prefix-stable (point *i* only uses data at or before *i*), so a partial
-    day's file is a correct prefix of the final one and the EOD writer's
-    overwrite is idempotent. Missing chain/tape files return ``0`` without
-    raising — the recorder starts mid-session on some days.
+    NOT prefix-stable: :func:`points_for_date` summarises the whole snapshot
+    list via ``chain10s.summarise_snapshots`` (reference strike from the
+    newest snapshot, strike set = intersection over all snapshots,
+    per-strike median-of-3 peeking at *i+1*), so appending a snapshot can
+    change earlier points and the events derived from them. Intraday writes
+    may therefore churn — events can appear, move, change score, or
+    disappear — and the EOD writer's overwrite is the final full-day
+    derivation, not a guaranteed superset/prefix of an intraday file. (The
+    event derivation *given* points is still prefix-shaped: point *i* scores
+    ``clean[:i+1]`` against the tape prefix at or before it.)
 
-    Returns the number of events in the file (written or already current).
+    Returns the event count (``int``, possibly ``0``) when events were
+    computed, or ``None`` when nothing was computed — chain/tape file
+    missing, or no usable points — in which case any existing file is left
+    untouched and callers must not treat the chain mtime as done. A computed
+    empty result (points present, no events) clears a stale non-empty file:
+    under the non-causal summary every earlier event can legitimately vanish.
+    Raises ``RuntimeError`` on validation failure.
     """
     root = Path(data_root) if data_root is not None else DATA_ROOT
     chain_path = root / "nifty_chain10s" / f"{date_str}.jsonl"
     tape_path = root / "nifty_tape" / f"{date_str}.jsonl"
     if not (chain_path.exists() and tape_path.exists()):
-        return 0
+        return None
 
     points = points_for_date(date_str, data_root=data_root)
     if not points:
-        return 0
+        # Truncated/absent input, not a computed empty day: keep any
+        # existing file and let the caller retry on the next poll.
+        return None
     tape = load_tape(date_str, data_root=data_root)
     regime = read_regime(date_str, data_root=data_root)
     events = arming_events(points, tape, regime) + arming_events_down(points, tape, regime)
@@ -860,10 +875,11 @@ def persist_arming_for_date(date_str: str, *, data_root: Any = None) -> int:
         raise RuntimeError(f"arming persist validation failed: {errors}")
 
     existing = read_events(date_str, data_root=data_root)
-    if not events and existing:
-        # Prefix-stable derivation cannot genuinely lose events; an empty
-        # result against a non-empty file means the input was truncated.
-        return 0
+    # No empty-events guard here: points were present, so [] is a computed
+    # result. The non-causal summary can legitimately un-arm every earlier
+    # spell, and freezing the old file would keep events the final full-day
+    # derivation no longer emits. (Truncated input is handled above by the
+    # no-points None return, which never reaches this write.)
     if _same_events(events, existing):
         return len(events)
     write_events(date_str, events, data_root=data_root)

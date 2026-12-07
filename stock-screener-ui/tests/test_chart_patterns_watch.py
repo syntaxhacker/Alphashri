@@ -679,8 +679,8 @@ def test_near52w_row_fields():
     assert row["updown"] == pytest.approx(34500.0)  # all 10 up, no down volume
     assert row["vol_ratio"] == pytest.approx(3700.0 / 2950.0)
     assert row["rising_lows"] is True
-    assert row["base_days"] == 0
-    assert row["range_pct"] == 0
+    assert row["base_days"] is None
+    assert row["range_pct"] is None
     assert row["status"] == ""
     assert row["confidence"] == 0
 
@@ -1233,3 +1233,131 @@ def test_live_vol_adj_none_stays_armed(mock_quotes, monkeypatch):
     (row,) = watch_mod.live([_row("AAA")])
     assert row["vol_adj"] is None
     assert row["state"] == "armed"
+
+
+# ---------------------------------------------------------------------------
+# Cycle-2 audit: P1-4 snapshot param gate + rank parity, P2-4 finite trigger,
+# P2-13 watch Query bounds.
+# ---------------------------------------------------------------------------
+
+def _snap_payload(items, min_rel_volume=0.7):
+    return {
+        "setup": "breakout", "min_rel_volume": min_rel_volume,
+        "updated_at": "2026-12-07T10:00:00+05:30", "items": items,
+    }
+
+
+def test_watch_snapshot_bypassed_on_relvol_mismatch(cp_client, monkeypatch):
+    snap_row = {**_row("SNAP"), "ltp": 999.0, "state": "triggered",
+                "pct_to_trigger": 1.0, "rel_volume": 0.7, "vol_adj": 0.7, "tags": []}
+    monkeypatch.setattr(
+        watch_mod, "get_snapshot",
+        lambda *a, **k: _snap_payload([snap_row], min_rel_volume=0.7),
+    )
+    arm_calls: list = []
+
+    def fake_arm(setup_id, **kw):
+        arm_calls.append((setup_id, kw))
+        return [_row("LIVE")]
+
+    monkeypatch.setattr(watch_mod, "arm", fake_arm)
+    monkeypatch.setattr(
+        watch_mod, "live",
+        lambda rows, min_rel_volume=0.7: [
+            {**r, "ltp": 100.0, "state": "armed", "pct_to_trigger": 3.0,
+             "rel_volume": None, "vol_adj": None, "tags": []} for r in rows
+        ],
+    )
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "breakout", "min_rel_volume": 2.0,
+    })
+
+    assert resp.status_code == 200
+    assert arm_calls, "relvol mismatch must fall through to the live arm path"
+    assert [i["symbol"] for i in resp.json()["items"]] == ["LIVE"]
+
+
+def test_watch_snapshot_bypassed_on_base_or_range_override(cp_client, monkeypatch):
+    monkeypatch.setattr(
+        watch_mod, "get_snapshot",
+        lambda *a, **k: _snap_payload([{**_row("SNAP"), "state": "armed", "pct_to_trigger": 1.0}]),
+    )
+    arm_calls: list = []
+    monkeypatch.setattr(watch_mod, "arm", lambda sid, **kw: arm_calls.append(kw) or [_row("LIVE")])
+    monkeypatch.setattr(
+        watch_mod, "live",
+        lambda rows, min_rel_volume=0.7: [
+            {**r, "state": "armed", "pct_to_trigger": 1.0} for r in rows
+        ],
+    )
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "breakout", "min_base_days": 90,
+    })
+    assert resp.status_code == 200
+    assert arm_calls and arm_calls[-1].get("min_base_days") == 90
+    assert [i["symbol"] for i in resp.json()["items"]] == ["LIVE"]
+
+    arm_calls.clear()
+    resp = cp_client.get("/api/chart-patterns/watch", params={
+        "setup": "near_52w", "max_range_pct": 3.0,
+    })
+    assert resp.status_code == 200
+    assert arm_calls, "near_52w max_range_pct override must bypass the snapshot"
+
+
+def test_watch_snapshot_items_sorted_by_live_rank(cp_client, monkeypatch):
+    rows = [
+        {**_row("FAR"), "state": "armed", "pct_to_trigger": 9.0},
+        {**_row("HIT"), "state": "triggered", "pct_to_trigger": 8.0},
+        {**_row("NEAR"), "state": "armed", "pct_to_trigger": 1.0},
+        {**_row("DEAD"), "state": "invalidated", "pct_to_trigger": 0.1},
+    ]
+    monkeypatch.setattr(watch_mod, "get_snapshot", lambda *a, **k: _snap_payload(rows))
+
+    def boom(*a, **k):
+        raise AssertionError("snapshot hit must not arm/live")
+
+    monkeypatch.setattr(watch_mod, "arm", boom)
+    monkeypatch.setattr(watch_mod, "live", boom)
+
+    resp = cp_client.get("/api/chart-patterns/watch", params={"setup": "breakout"})
+
+    assert resp.status_code == 200
+    assert [i["symbol"] for i in resp.json()["items"]] == ["HIT", "NEAR", "FAR", "DEAD"]
+
+
+def test_live_requires_finite_positive_trigger(mock_quotes):
+    mock_quotes["AAA"] = (110.0, 2.0)
+    mock_quotes["BBB"] = (110.0, 2.0)
+    mock_quotes["CCC"] = (110.0, 2.0)
+    mock_quotes["DDD"] = (110.0, 2.0)
+    rows = watch_mod.live([
+        _row("AAA", trigger=0.0),
+        _row("BBB", trigger=-5.0),
+        _row("CCC", trigger=float("inf")),
+        _row("DDD", trigger=float("nan")),
+    ])
+    assert [r["state"] for r in rows] == ["armed"] * 4
+
+
+def test_arm_excludes_non_positive_trigger(cp_store):
+    _seed(hits=[
+        _hit("ZERO", breakout_level=0.0),
+        _hit("NEG", breakout_level=-10.0),
+        _hit("GOOD"),
+    ])
+
+    rows = watch_mod.arm("breakout")
+
+    assert [r["symbol"] for r in rows] == ["GOOD"]
+
+
+@pytest.mark.parametrize("param", ["min_rel_volume=-1", "max_range_pct=-5", "min_base_days=-1"])
+def test_watch_negative_params_rejected(cp_client, param):
+    key, value = param.split("=")
+    resp = cp_client.get("/api/chart-patterns/watch", params={"setup": "breakout", key: value})
+    assert resp.status_code == 422
+    resp = cp_client.get("/api/chart-patterns/watch/stream", params={"setup": "breakout", key: value})
+    assert resp.status_code == 422

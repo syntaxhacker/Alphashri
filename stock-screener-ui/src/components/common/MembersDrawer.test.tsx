@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { MembersDrawer, type MembersDrawerProps } from "./MembersDrawer";
@@ -123,6 +124,49 @@ describe("MembersDrawer", () => {
 
     renderWithProviders(() => <MembersDrawer {...props({ symbols: [] })} />);
     expect(screen.getByTestId(ids.drawer)).toHaveTextContent("No members available");
+  });
+
+  test("focuses the filter on open and Escape closes through onClose", async () => {
+    const onClose = vi.fn();
+    renderWithProviders(() => <MembersDrawer {...props({ onClose })} />);
+    expect(await screen.findByTestId(ids.search)).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("traps Tab inside the drawer and returns focus to its opener on close", async () => {
+    function Harness() {
+      const [open, setOpen] = createSignal(false);
+      return (
+        <div>
+          <button data-testid="opener" onClick={() => setOpen(true)}>
+            Open members
+          </button>
+          <MembersDrawer {...props()} open={open()} onClose={() => setOpen(false)} />
+        </div>
+      );
+    }
+
+    renderWithProviders(() => <Harness />);
+    const opener = screen.getByTestId("opener") as HTMLButtonElement;
+    opener.focus();
+    fireEvent.click(opener);
+    expect(await screen.findByTestId(ids.search)).toHaveFocus();
+
+    const close = screen.getByTestId(ids.close);
+    const lastChart = screen.getByTestId(ids.chart("TCS"));
+    lastChart.focus();
+    fireEvent.keyDown(lastChart, { key: "Tab" });
+    expect(close).toHaveFocus();
+
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(lastChart).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await Promise.resolve();
+    expect(screen.queryByTestId(ids.drawer)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(opener);
   });
 
   test("shows a loader instead of rows while loading, and an alert for the caller's error", () => {

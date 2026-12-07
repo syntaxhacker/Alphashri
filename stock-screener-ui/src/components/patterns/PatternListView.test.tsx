@@ -241,15 +241,15 @@ describe("PatternListView", () => {
     }
   });
 
-  test("falls back to the pattern-window move and shows — for a missing 52W gap", () => {
+  test("shows — for a missing day change and 52W gap, never the pattern-window move", () => {
     render(() =>       <PatternListView
         hits={[makeHit({ day_change_pct: null, last_close: null, to_52w_high: null })]}
         onSelect={vi.fn()}
       />);
     const row = screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1");
-    expect(within(row).getByText("+12.60%")).toBeInTheDocument();
+    expect(within(row).queryByText("+12.60%")).not.toBeInTheDocument();
     expect(within(row).getByText("₹112.60")).toBeInTheDocument();
-    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(3);
   });
 
   test("renders the To trigger column with a signed percentage", () => {

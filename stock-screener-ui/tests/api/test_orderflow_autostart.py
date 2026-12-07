@@ -389,6 +389,52 @@ class TestArmingPersist:
                          arming_mtime=lambda _date: 2000)
         assert fake.call_count == 2
 
+    def test_none_result_does_not_cache_mtime_and_retries_same_mtime(self):
+        # persist returns None when nothing was computed (tape missing yet);
+        # decide must not mark the chain mtime done, so the next poll retries
+        # at the *same* mtime once the tape has appeared.
+        rec = FakeRecorder()
+        fake = mock.Mock(side_effect=[None, 3])
+        actions = autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 1
+        assert autostart._arming_persist_mtime is None
+        assert "arming-persist" not in actions
+
+        actions = autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 2
+        assert autostart._arming_persist_mtime == (TODAY, 1000)
+        assert "arming-persist" in actions
+
+        autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 2
+
+    def test_zero_events_is_computed_and_caches_mtime(self):
+        # 0 (an int) means "computed, genuinely no events" — unlike None it
+        # must cache the mtime so an idle recorder is not re-parsed each poll.
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=0)
+        actions = autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 1
+        assert autostart._arming_persist_mtime == (TODAY, 1000)
+        assert "arming-persist" in actions
+        autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 1
+
     def test_no_chain_file_skips_persist(self):
         rec = FakeRecorder()
         fake = mock.Mock(return_value=0)

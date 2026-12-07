@@ -145,6 +145,24 @@ describe("ScanProgress", () => {
     }
   });
 
+  test("reads a naive backend started_at as UTC when computing ETA", () => {
+    vi.useFakeTimers();
+    try {
+      // now is 10:00Z; a naive 09:59:00 must be 60s ago (UTC), not 5h30m.
+      vi.setSystemTime(new Date("2026-10-03T10:00:00Z").getTime());
+      render(() => (
+        <ScanProgress
+          job={makeJob({ started_at: "2026-10-03 09:59:00", done: 25, total: 50 })}
+          scanning
+          variant="inline"
+        />
+      ));
+      expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("~1 min left");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("omits ETA before any stock finishes", () => {
     render(() => <ScanProgress job={makeJob({ total: 0, done: 0 })} scanning variant="inline" />);
     expect(screen.getByTestId("patterns-scan-progress")).not.toHaveTextContent("left");

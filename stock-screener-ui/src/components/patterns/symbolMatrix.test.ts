@@ -7,6 +7,7 @@ import {
   matrixTfOrder,
   mergeMatrixQuotes,
 } from "./symbolMatrix";
+import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
 import { makePatternHit } from "./patternTestFixtures";
 
@@ -75,6 +76,16 @@ describe("directionGlyph", () => {
     expect(directionGlyph("BEARISH")).toBe("▼");
     expect(directionGlyph("sideways")).toBe("◆");
     expect(directionGlyph("")).toBe("◆");
+  });
+});
+
+describe("directionGlyph parity with patternTone", () => {
+  test("agrees on glyph and tone for bullish/bearish/neutral/unknown", () => {
+    for (const input of ["bullish", "bearish", "neutral", "sideways", null, undefined, ""]) {
+      const canonical = canonicalDirectionGlyph(input);
+      expect(directionGlyph(input)).toBe(canonical.glyph);
+      expect(directionTone(input)).toBe(canonical.tone);
+    }
   });
 });
 

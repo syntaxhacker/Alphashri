@@ -10,6 +10,7 @@ vi.mock("@/ui", async () => {
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { ReplayScanControl } from "./ReplayScanControl";
 
 
@@ -81,5 +82,58 @@ describe("ReplayScanControl", () => {
     expect(screen.queryByTestId("patterns-replay-asof-hint")).not.toBeInTheDocument();
     fireEvent.click(run);
     expect(onReplayScan).toHaveBeenCalledWith({ asOf: "2026-09-30T14:30", from: null });
+  });
+
+  test("rejects a From later than As of and fires nothing", () => {
+    const onReplayScan = vi.fn();
+    render(() => <ReplayScanControl onReplayScan={onReplayScan} />);
+    fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
+    fireEvent.input(screen.getByTestId("patterns-replay-asof"), {
+      target: { value: "2026-09-30T14:30" },
+    });
+    fireEvent.input(screen.getByTestId("patterns-replay-from"), {
+      target: { value: "2026-10-02T09:15" },
+    });
+
+    const run = screen.getByTestId("patterns-replay-run");
+    expect(run).toBeDisabled();
+    expect(screen.getByTestId("patterns-replay-window-hint")).toHaveTextContent(
+      "From must be on or before as-of",
+    );
+    fireEvent.click(run);
+    expect(onReplayScan).not.toHaveBeenCalled();
+  });
+
+  test("rejects an as-of date in the future", () => {
+    const onReplayScan = vi.fn();
+    render(() => <ReplayScanControl onReplayScan={onReplayScan} />);
+    fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
+    fireEvent.input(screen.getByTestId("patterns-replay-asof"), {
+      target: { value: "2999-01-01T00:00" },
+    });
+
+    expect(screen.getByTestId("patterns-replay-run")).toBeDisabled();
+    expect(screen.getByTestId("patterns-replay-window-hint")).toHaveTextContent(
+      "As-of must not be in the future",
+    );
+    fireEvent.click(screen.getByTestId("patterns-replay-run"));
+    expect(onReplayScan).not.toHaveBeenCalled();
+  });
+
+  test("inputs are disabled when the control is disabled", async () => {
+    const [disabled, setDisabled] = createSignal(false);
+    render(() => <ReplayScanControl onReplayScan={vi.fn()} disabled={disabled()} />);
+    fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
+    expect(screen.getByTestId("patterns-replay-asof")).not.toBeDisabled();
+    setDisabled(true);
+    await vi.waitFor(() => expect(screen.getByTestId("patterns-replay-asof")).toBeDisabled());
+    expect(screen.getByTestId("patterns-replay-from")).toBeDisabled();
+    expect(screen.getByTestId("patterns-replay-run")).toBeDisabled();
+  });
+
+  test("hides Run when there is no replay handler", () => {
+    render(() => <ReplayScanControl />);
+    fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
+    expect(screen.queryByTestId("patterns-replay-run")).toBeNull();
   });
 });

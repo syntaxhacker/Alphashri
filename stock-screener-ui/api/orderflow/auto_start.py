@@ -221,8 +221,12 @@ def _log_arming_persist_error_once(exc: BaseException) -> None:
         logger.exception("order flow autostart: intraday arming persist failed: %s", exc)
 
 
-def _persist_today_arming(date_str: str) -> int:
-    """Recompute + write today's arming events (used during market hours)."""
+def _persist_today_arming(date_str: str) -> Optional[int]:
+    """Recompute + write today's arming events (used during market hours).
+
+    ``None`` means nothing was computed (tape/chain not recorded yet); an
+    ``int`` (including ``0``) means the day was computed.
+    """
     from api.reports_api import nifty_arming
 
     return nifty_arming.persist_arming_for_date(date_str)
@@ -400,7 +404,10 @@ def decide(
     # Intraday arming persistence: the 60 s poll recomputes today's events
     # whenever the recorder has appended to the chain10s day file. The mtime
     # guard is the real throttle — re-parsing a multi-megabyte day file while
-    # the recorder is idle buys nothing.
+    # the recorder is idle buys nothing. Only an ``int`` result (computed,
+    # including 0 events) marks the mtime done; ``None`` ("not computed",
+    # e.g. tape missing yet) leaves it uncached so the next poll retries
+    # even if the chain mtime has not moved.
     if is_open and ARMING_PERSIST_ENABLED:
         hook = _resolve_arming_persist(arming_persist)
         if hook is not None:
@@ -410,12 +417,13 @@ def decide(
                          and cached[0] == today and cached[1] == mtime)
             if mtime is not None and not unchanged:
                 try:
-                    hook(today)
+                    result = hook(today)
                 except Exception as exc:  # noqa: BLE001 - never crash the task
                     _log_arming_persist_error_once(exc)
                 else:
-                    _arming_persist_mtime = (today, mtime)
-                    actions.append("arming-persist")
+                    if isinstance(result, int) and not isinstance(result, bool):
+                        _arming_persist_mtime = (today, mtime)
+                        actions.append("arming-persist")
 
     return actions
 

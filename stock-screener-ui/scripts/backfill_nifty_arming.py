@@ -66,7 +66,9 @@ def backfill_date(date_str: str, dry_run: bool = False) -> tuple[int, list[str]]
         errors = nifty_arming.validate_events(events, date_str)
         return len(events), errors
     try:
-        return nifty_arming.persist_arming_for_date(date_str), []
+        # None = not computed (missing recordings / no points) -> 0 events.
+        count = nifty_arming.persist_arming_for_date(date_str)
+        return (count if count is not None else 0), []
     except RuntimeError as exc:
         return len(combined_events(date_str)), [str(exc)]
 

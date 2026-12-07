@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import {
   ActionIcon,
@@ -20,7 +20,7 @@ import { TanStackTable } from "@/components/common/TanStackTable";
 import { fetchMarketStatus, fetchWatch, fetchWatchSetups, streamWatch } from "@/api/chartPatterns";
 import type { MarketStatus, WatchRow, WatchSetup } from "@/types/chartPatterns";
 import type { WatchStreamMeta } from "@/api/chartPatterns";
-import { formatCurrency, formatPercentage } from "@/utils/ui-helpers";
+import { formatPercentage } from "@/utils/ui-helpers";
 import type { CsvColumn } from "@/utils/copyCsv";
 import { isMarketOpenNow } from "@/state/holidays";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
@@ -30,6 +30,7 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { PatternTags, hasTag, rowTags, shortIstDate } from "./rowBadges";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
+import { formatChartPrice } from "./chartFormat";
 
 export const WATCH_POLL_MS = 60000;
 export const WATCH_AUTO_REFRESH = false;
@@ -133,6 +134,7 @@ export interface WatchViewProps {
   onOpenSymbol?: (symbol: string) => void;
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 function stateColor(state: WatchRow["state"]): "success" | "default" | "dimmed" {
@@ -173,17 +175,51 @@ function stateCell(ctx: { column?: { accessorKey?: unknown }; row: { original: W
   );
 }
 
-type WatchCellContext = { row: { original: WatchRow } };
-
-const ctxGet = (ctx: {
+type WatchCellContext = {
   column?: { accessorKey?: unknown };
   row: { original: WatchRow };
-}): unknown => {
+};
+
+const ctxGet = (ctx: WatchCellContext): unknown => {
   const key = ctx.column?.accessorKey;
   return typeof key === "string"
     ? (ctx.row.original as unknown as Record<string, unknown>)[key]
     : undefined;
 };
+
+const ctxKey = (ctx: WatchCellContext): string => {
+  const key = ctx.column?.accessorKey;
+  return typeof key === "string" ? key : "cell";
+};
+
+/**
+ * Missing and non-finite values are not zeroes. A NaN from an upstream feed
+ * must read as "no reading", never as ₹0.00 or a green +0.00%.
+ */
+function finiteCellValue(raw: unknown): number | null {
+  if (raw == null) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function missingCell(testId: string) {
+  return (
+    <Text size="sm" c="dimmed">
+      <span data-testid={testId}>—</span>
+    </Text>
+  );
+}
+
+/**
+ * Parse a numeric gate edit. `""` clears the gate, a finite non-negative
+ * number sets it, and anything else (e.g. a half-typed "1e-") is `null` —
+ * callers ignore it so a malformed keystroke never fetches NaN.
+ */
+function parseGate(v: number | string): number | "" | null {
+  if (v === "") return "";
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
 
 const symbolCell = (ctx: WatchCellContext) => {
   const row = ctx.row.original as WatchRow;
@@ -216,18 +252,33 @@ const symbolCell = (ctx: WatchCellContext) => {
   );
 };
 
-const priceCell = (ctx: WatchCellContext) => (
-  <span>{formatCurrency(Number(ctxGet(ctx) ?? 0), 2)}</span>
-);
+const priceCell = (ctx: WatchCellContext) => {
+  const row = ctx.row.original as WatchRow;
+  const value = finiteCellValue(ctxGet(ctx));
+  return (
+    <span data-testid={`watch-cell-${ctxKey(ctx)}-${row.symbol}`}>
+      {value == null ? <Text size="sm" c="dimmed">—</Text> : formatChartPrice(value)}
+    </span>
+  );
+};
 
 const high52wCell = (ctx: WatchCellContext) => {
   const row = ctx.row.original as WatchRow;
-  const price = formatCurrency(Number(ctxGet(ctx) ?? 0), 2);
+  const value = finiteCellValue(ctxGet(ctx));
+  const price = formatChartPrice(value);
   const triggerDate = triggerDateOf(row);
-  if (!triggerDate) return <span>{price}</span>;
+  const priceNode = (
+    <span
+      data-testid={`watch-cell-high_52w-${row.symbol}`}
+      title={triggerDate ? `52W high ${price} · ${triggerDate}` : undefined}
+    >
+      {value == null ? <Text size="sm" c="dimmed">—</Text> : price}
+    </span>
+  );
+  if (!triggerDate) return priceNode;
   return (
     <Box className="inline-flex items-baseline gap-1">
-      <span title={`52W high ${price} · ${triggerDate}`}>{price}</span>
+      {priceNode}
       <Text size="xs" c="dimmed" data-testid={`watch-trigger-date-${row.symbol}`}>
         {triggerDate}
       </Text>
@@ -236,25 +287,28 @@ const high52wCell = (ctx: WatchCellContext) => {
 };
 
 const plainNumberCell = (ctx: WatchCellContext) => {
-  const raw = ctxGet(ctx) as number | null | undefined;
-  if (raw == null) return <span>-</span>;
-  return <span>{Number(raw).toFixed(2)}</span>;
+  const row = ctx.row.original as WatchRow;
+  const value = finiteCellValue(ctxGet(ctx));
+  const testId = `watch-cell-${ctxKey(ctx)}-${row.symbol}`;
+  if (value == null) return missingCell(testId);
+  return <span data-testid={testId}>{value.toFixed(2)}</span>;
 };
 
 const ratioCell = (ctx: WatchCellContext) => {
-  const raw = ctxGet(ctx) as number | null | undefined;
-  if (raw == null) return <span>-</span>;
-  return <span>{`${Number(raw).toFixed(2)}x`}</span>;
+  const row = ctx.row.original as WatchRow;
+  const value = finiteCellValue(ctxGet(ctx));
+  const testId = `watch-cell-${ctxKey(ctx)}-${row.symbol}`;
+  if (value == null) return missingCell(testId);
+  return <span data-testid={testId}>{`${value.toFixed(2)}x`}</span>;
 };
 
 const volAdjCell = (ctx: WatchCellContext) => {
   const row = ctx.row.original as WatchRow;
-  const raw = ctxGet(ctx) as number | null | undefined;
-  if (raw == null) return <span data-testid={`watch-vol-adj-${row.symbol}`}>—</span>;
-  const v = Number(raw);
+  const value = finiteCellValue(ctxGet(ctx));
+  if (value == null) return missingCell(`watch-vol-adj-${row.symbol}`);
   return (
-    <Text size="sm" c={v >= 1 ? "success" : undefined}>
-      <span data-testid={`watch-vol-adj-${row.symbol}`}>{`${v.toFixed(2)}x`}</span>
+    <Text size="sm" c={value >= 1 ? "success" : undefined}>
+      <span data-testid={`watch-vol-adj-${row.symbol}`}>{`${value.toFixed(2)}x`}</span>
     </Text>
   );
 };
@@ -298,10 +352,13 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
     accessorKey: "pct_to_trigger",
     meta: { align: "right" },
     cell: (ctx) => {
-      const v = Number(ctxGet(ctx) ?? 0);
+      const row = ctx.row.original as WatchRow;
+      const value = finiteCellValue(ctxGet(ctx));
+      const testId = `watch-cell-pct_to_trigger-${row.symbol}`;
+      if (value == null) return missingCell(testId);
       return (
-        <Text size="sm" c={v >= 0 ? "success" : "error"}>
-          {formatPercentage(v)}
+        <Text size="sm" c={value >= 0 ? "success" : "error"}>
+          <span data-testid={testId}>{formatPercentage(value)}</span>
         </Text>
       );
     },
@@ -325,7 +382,13 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
     header: "Base (d)",
     accessorKey: "base_days",
     meta: { align: "right" },
-    cell: (ctx) => <span>{String(ctxGet(ctx) ?? "-")}</span>,
+    cell: (ctx) => {
+      const row = ctx.row.original as WatchRow;
+      const value = finiteCellValue(ctxGet(ctx));
+      const testId = `watch-cell-base_days-${row.symbol}`;
+      if (value == null) return missingCell(testId);
+      return <span data-testid={testId}>{String(value)}</span>;
+    },
   },
   {
     id: "status",
@@ -336,7 +399,7 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
       const status = String(ctxGet(ctx) ?? "");
       return (
         <Badge color="default" size="xs" data-testid={`watch-status-${status || "unknown"}`}>
-          {status || "-"}
+          {status || "—"}
         </Badge>
       );
     },
@@ -366,12 +429,13 @@ const NEAR_52W_COLUMNS: TableColumnDef<WatchRow>[] = [
     accessorKey: "high_gap",
     meta: { align: "right" },
     cell: (ctx) => {
-      const raw = ctxGet(ctx) as number | null | undefined;
-      if (raw == null) return <span>-</span>;
-      const v = Number(raw);
+      const row = ctx.row.original as WatchRow;
+      const value = finiteCellValue(ctxGet(ctx));
+      const testId = `watch-cell-high_gap-${row.symbol}`;
+      if (value == null) return missingCell(testId);
       return (
-        <Text size="sm" c={v <= 0 ? "success" : undefined}>
-          {formatPercentage(v)}
+        <Text size="sm" c={value <= 0 ? "success" : undefined}>
+          <span data-testid={testId}>{formatPercentage(value)}</span>
         </Text>
       );
     },
@@ -382,9 +446,11 @@ const NEAR_52W_COLUMNS: TableColumnDef<WatchRow>[] = [
     accessorKey: "close_gap",
     meta: { align: "right" },
     cell: (ctx) => {
-      const raw = ctxGet(ctx) as number | null | undefined;
-      if (raw == null) return <span>-</span>;
-      return <span>{formatPercentage(Number(raw))}</span>;
+      const row = ctx.row.original as WatchRow;
+      const value = finiteCellValue(ctxGet(ctx));
+      const testId = `watch-cell-close_gap-${row.symbol}`;
+      if (value == null) return missingCell(testId);
+      return <span data-testid={testId}>{formatPercentage(value)}</span>;
     },
   },
   {
@@ -484,6 +550,7 @@ export function WatchView(props: WatchViewProps) {
   const narrowPatterns = useMediaQuery(PATTERNS_NARROW_QUERY);
 
   const [setups, setSetups] = createSignal<WatchSetup[]>([]);
+  const [setupsError, setSetupsError] = createSignal<string | null>(null);
   const [setup, setSetup] = createSignal("breakout");
   const [relVol, setRelVol] = createSignal<number | string>(WATCH_DEFAULT_MIN_REL_VOLUME);
   const [relVolDefaulted, setRelVolDefaulted] = createSignal(false);
@@ -532,6 +599,7 @@ export function WatchView(props: WatchViewProps) {
     fetchWatchSetups()
       .then((list) => {
         if (!active) return;
+        setSetupsError(null);
         setSetups(list);
         const current = list.find((s) => s.id === "breakout") ?? list[0] ?? null;
         if (current) {
@@ -542,8 +610,14 @@ export function WatchView(props: WatchViewProps) {
           }
         }
       })
-      .catch(() => {
-        if (active) setSetups([]);
+      .catch((err) => {
+        if (!active) return;
+        setSetups([]);
+        setSetupsError(
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to load watch setups",
+        );
       });
     onCleanup(() => {
       active = false;
@@ -552,7 +626,9 @@ export function WatchView(props: WatchViewProps) {
 
   const minRelVolume = () => {
     const v = relVol();
-    return typeof v === "number" ? v : Number(v) || null;
+    if (v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
   };
 
   const load = async (background: boolean) => {
@@ -561,12 +637,16 @@ export function WatchView(props: WatchViewProps) {
     streamControllerRef?.abort();
     const controller = new AbortController();
     streamControllerRef = controller;
+    // A background refresh must keep painting the previous snapshot until the
+    // new stream completes; a failure restores exactly that snapshot.
+    const previousItems = untrack(items);
     if (background) setRefreshing(true);
     else {
       setLoading(true);
       setItems([]);
     }
     setError(null);
+    setUpdatedAt(null);
     setStreaming(false);
     setStreamMeta(null);
     const query = {
@@ -581,6 +661,7 @@ export function WatchView(props: WatchViewProps) {
       const streamed: WatchRow[] = [];
       let streamOk = false;
       let streamFailed = false;
+      let streamUpdatedAt: string | null = null;
       setStreaming(true);
       try {
         await streamWatch(query, {
@@ -588,16 +669,25 @@ export function WatchView(props: WatchViewProps) {
           onMeta: (meta) => {
             if (requestRef !== token) return;
             setStreamMeta(meta);
-            if (meta.updated_at) setUpdatedAt(meta.updated_at);
+            streamUpdatedAt = meta.updated_at ?? null;
           },
           onItem: (row) => {
             if (requestRef !== token) return;
             streamed.push(row);
-            setItems([...streamed]);
-            if (!background) setLoading(false);
+            // The initial foreground load may fill in progressively; a
+            // background refresh commits its buffer atomically on `done`.
+            if (!background) {
+              setItems([...streamed]);
+              setLoading(false);
+            }
           },
           onDone: () => {
+            if (requestRef !== token) return;
             streamOk = true;
+            // Commit the whole buffer at once. A background refresh swaps its
+            // snapshot here; the foreground load already painted these rows.
+            setItems([...streamed]);
+            setUpdatedAt(streamUpdatedAt);
           },
           onError: () => {
             streamFailed = true;
@@ -608,8 +698,10 @@ export function WatchView(props: WatchViewProps) {
       }
       if (requestRef !== token) return;
       if (controller.signal.aborted) {
-        if (background) setRefreshing(false);
-        else setLoading(false);
+        if (background) {
+          setRefreshing(false);
+          setItems(previousItems);
+        } else setLoading(false);
         setStreaming(false);
         return;
       }
@@ -623,13 +715,19 @@ export function WatchView(props: WatchViewProps) {
     }
 
     try {
-      const payload = await fetchWatch(query);
+      const payload = await fetchWatch(query, controller.signal);
       if (requestRef !== token) return;
       setItems(payload.items ?? []);
       setUpdatedAt(payload.updated_at ?? null);
       setError(null);
     } catch (err) {
       if (requestRef !== token) return;
+      if (controller.signal.aborted) return;
+      // A foreground load that never produced a readable snapshot must not
+      // leave a half-streamed prefix on screen; a background load keeps the
+      // last good snapshot it was refreshing.
+      if (!background) setItems([]);
+      else setItems(previousItems);
       setError(err instanceof Error && err.message ? err.message : "Failed to load watch list");
     } finally {
       if (requestRef === token) {
@@ -730,6 +828,7 @@ export function WatchView(props: WatchViewProps) {
                     chartTestId={`watch-chart-${symbol}`}
                     showOptions={hasTag(ctx.row.original, "F&O")}
                     onOpen={props.onOpenSymbol}
+                    onChartPrefetch={props.onChartPrefetch}
                     onPreview={props.onSymbolPreview}
                     onPreviewEnd={props.onSymbolPreviewEnd}
                     showCopy
@@ -813,9 +912,14 @@ export function WatchView(props: WatchViewProps) {
                 placeholder="Vol (adj) ≥"
                 aria-label="Vol (adj) gate"
                 value={relVol()}
-                onChange={(v: number | string) =>
-                  setRelVol(typeof v === "number" ? v : v === "" ? "" : Number(v))
-                }
+                onChange={(v: number | string) => {
+                  const parsed = parseGate(v);
+                  if (parsed === null) return;
+                  setRelVol(parsed);
+                  // A manual edit owns the gate: a late setups response must
+                  // not overwrite what the user typed.
+                  setRelVolDefaulted(true);
+                }}
                 min={0}
                 step={0.1}
                 w={compactToolbar() ? 130 : 120}
@@ -827,7 +931,7 @@ export function WatchView(props: WatchViewProps) {
           <button
             type="button"
             onClick={() => void load(true)}
-            disabled={loading()}
+            disabled={loading() || refreshing() || streaming()}
             data-testid="watch-refresh"
             className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -954,9 +1058,10 @@ export function WatchView(props: WatchViewProps) {
           placeholder="≤ % of trigger"
           aria-label="Within % of trigger"
           value={withinPct()}
-          onChange={(v: number | string) =>
-            setWithinPct(typeof v === "number" ? v : v === "" ? "" : Number(v))
-          }
+          onChange={(v: number | string) => {
+            const parsed = parseGate(v);
+            if (parsed !== null) setWithinPct(parsed);
+          }}
           min={0}
           step={1}
           size="sm"
@@ -1029,6 +1134,12 @@ export function WatchView(props: WatchViewProps) {
         </Text>
       </Show>
 
+      <Show when={setupsError()}>
+        <Alert color="error" data-testid="watch-setups-error">
+          {setupsError()}
+        </Alert>
+      </Show>
+
       <Show when={error()}>
         <Alert color="error" data-testid="watch-error">
           {error()}
@@ -1038,52 +1149,60 @@ export function WatchView(props: WatchViewProps) {
       <Show
         when={loading() && items().length === 0}
         fallback={
-          <Show
-            when={items().length === 0 && !error()}
-            fallback={
-              // Keyed on the setup so switching setups remounts the table: the
-              // header sort and scroll position belong to the previous setup.
-              <Show when={setup()} keyed>
-                {(_setup) => (
-                  <PatternScrollRegion
-                    testId="watch-table-scroll-region"
-                    cueTestId="watch-table-scroll-cue"
-                    ariaLabel="Watch list, scroll sideways for more columns"
-                    stickyFirstColumn
-                    showCue={!narrowPatterns()}
-                  >
-                    <TanStackTable<WatchRow>
-                      data={filtered()}
-                      columns={columns()}
-                      dataTestId="watch-table"
-                      dense
-                      loading={loading()}
-                      emptyMessage={
-                        items().length > 0
-                          ? "No rows match the filters."
-                          : "No breakout candidates right now."
-                      }
-                      initialState={{ sorting: initialSorting() }}
-                      fillContainer
-                      onRowClick={(row) => props.onOpenSymbol?.(row.symbol)}
-                      getRowTestId={(row) => `watch-row-${row.symbol}`}
-                    />
-                  </PatternScrollRegion>
-                )}
-              </Show>
-            }
-          >
-            <Box
-              data-testid="watch-empty"
-              className="flex flex-col items-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-4 py-12 text-center"
+          // A load failure with no rows owns the panel: never pair it with the
+          // "No breakout candidates" copy, which claims an empty result.
+          <Show when={items().length > 0 || !error()}>
+            <Show
+              when={items().length === 0}
+              fallback={
+                // Keyed on the setup so switching setups remounts the table: the
+                // header sort and scroll position belong to the previous setup.
+                <Show when={setup()} keyed>
+                  {(_setup) => (
+                    <PatternScrollRegion
+                      testId="watch-table-scroll-region"
+                      cueTestId="watch-table-scroll-cue"
+                      ariaLabel="Watch list, scroll sideways for more columns"
+                      stickyFirstColumn
+                      showCue={!narrowPatterns()}
+                    >
+                      <TanStackTable<WatchRow>
+                        data={filtered()}
+                        columns={columns()}
+                        dataTestId="watch-table"
+                        dense
+                        loading={loading()}
+                        emptyMessage={
+                          items().length > 0
+                            ? "No rows match the filters."
+                            : "No breakout candidates right now."
+                        }
+                        initialState={{ sorting: initialSorting() }}
+                        fillContainer
+                        onRowClick={
+                          props.onOpenSymbol
+                            ? (row) => props.onOpenSymbol?.(row.symbol)
+                            : undefined
+                        }
+                        getRowTestId={(row) => `watch-row-${row.symbol}`}
+                      />
+                    </PatternScrollRegion>
+                  )}
+                </Show>
+              }
             >
-              <Text size="sm" c="dimmed">
-                No breakout candidates right now.
-              </Text>
-              <Text size="xs" c="dimmed">
-                {`${universe()} · ${timeframe()} · ${setup()}`}
-              </Text>
-            </Box>
+              <Box
+                data-testid="watch-empty"
+                className="flex flex-col items-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-4 py-12 text-center"
+              >
+                <Text size="sm" c="dimmed">
+                  No breakout candidates right now.
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {`${universe()} · ${timeframe()} · ${setup()}`}
+                </Text>
+              </Box>
+            </Show>
           </Show>
         }
       >
