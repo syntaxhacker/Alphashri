@@ -37,6 +37,7 @@ class UpstoxAdapter:
                 as_of_date=request.as_of_date,
                 include_partial_today=request.include_partial_today,
                 daily_backfill=not request.daily_only,
+                max_lag_sessions=request.max_lag_sessions,
                 api_client=request.api_client,
             )
         except Exception as exc:

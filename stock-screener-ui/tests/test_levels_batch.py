@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import gzip
 import json
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
 
+import config
 from scripts import compute_52w_ranges_upstox as batch
 
 
@@ -181,6 +183,14 @@ def test_detector_level_price_matches_range_high_for_same_frame():
     assert evidence["bars_since_touch"] == 0
     last_session = pd.Timestamp(frame.index[-1]).tz_convert("Asia/Kolkata").date().isoformat()
     assert evidence["last_touch_as_of"] == last_session
+
+
+def test_expected_session_caps_to_date_at_the_last_completed_session():
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=config.IST)  # Monday, before the close
+    assert batch.expected_session("2026-12-07", now=now) == date(2026, 12, 4)
+    assert batch.expected_session("2026-12-04", now=now) == date(2026, 12, 4)
+    after_close = datetime(2026, 12, 7, 16, 0, tzinfo=config.IST)
+    assert batch.expected_session("2026-12-07", now=after_close) == date(2026, 12, 7)
 
 
 def test_resample_without_a_volume_column_does_not_raise():
