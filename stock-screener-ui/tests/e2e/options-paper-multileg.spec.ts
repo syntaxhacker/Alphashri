@@ -485,7 +485,7 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect(page.locator('[data-testid="options-replay-panel"]')).toBeVisible();
     await expect(page.locator('[data-testid="options-replay-title"]')).toBeVisible();
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText(UNDERLYING);
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText(EXPIRY);
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov, 2026");
     await expect(page.locator('[data-testid="replay-loading"]')).toBeHidden();
     const legsPanel = page.locator('[data-testid="replay-legs"]');
     await expect(legsPanel).toBeVisible();
@@ -518,7 +518,8 @@ test.describe("Options paper — multi-leg structures", () => {
 
     await expect(page).toHaveURL(/\/options\/replay\?/);
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText(UNDERLYING);
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText(EXPIRY);
+    // Chip renders fmtDay ("Thu, 26 Nov, 2026", f843edf7), not the ISO wire date.
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov, 2026");
     await expect(page.locator('[data-testid="replay-commit"]')).toBeVisible();
     await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("PREVIEW");
 
@@ -532,8 +533,11 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect.poll(() => paper.persisted()).toHaveLength(1);
     expect(paper.persisted()[0].source).toBe("replay");
 
-    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("HOLD TO EXPIRY");
-    await expect(page.locator('[data-testid="replay-committed-note"]')).toContainText("until expiry");
+    // Meta-row committed note deleted (f843edf7): badge + commit-bar line remain.
+    await expect(page.locator('[data-testid="replay-commit-badge"]')).toContainText("Saved to paper book");
+    await expect(page.locator('[data-testid="replay-committed-bar-note"]')).toContainText(
+      "this view only values an exit at",
+    );
     await expect(page.locator('[data-testid="replay-commit"]')).toHaveCount(0);
   });
 

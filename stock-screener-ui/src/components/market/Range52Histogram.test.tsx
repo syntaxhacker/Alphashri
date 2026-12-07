@@ -2,7 +2,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
-import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
 import { Range52Histogram, range52HistogramBinColor } from "./Range52Histogram";
@@ -175,13 +174,15 @@ describe("Range52Histogram", () => {
     expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
   });
 
-  test("Enter on a focused bin pins it, Escape while focused clears", async () => {
+  test("Enter on a focused bin pins it, Escape while focused clears", () => {
     renderHistogram();
-    const user = userEvent.setup();
     const target = bin(5);
 
     target.focus();
-    await user.keyboard("{Enter}");
+    // Native <button>: Enter activates via click in browsers (user-event is
+    // banned by the no-react guard; NavLink.test.tsx uses the same idiom).
+    fireEvent.keyDown(target, { key: "Enter" });
+    fireEvent.click(target);
     expect(target).toHaveAttribute("aria-pressed", "true");
     expect(detail()).toHaveTextContent("50–60% of range · 1 of 6 stocks (17%)");
 

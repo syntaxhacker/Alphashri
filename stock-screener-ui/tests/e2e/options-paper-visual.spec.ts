@@ -143,7 +143,7 @@ async function workbenchDefaultVisible(page: Page): Promise<void> {
  * explicitly; its two-tier header, first strike column, row/column counts and
  * every cell are asserted once the TABLE panel is active.
  */
-async function denseTableVisible(page: Page): Promise<void> {
+async function denseTableVisible(page: Page, ivSliderVisible: boolean): Promise<void> {
   const tab = page.getByTestId("replay-view-tab-table");
   await expect.soft(tab, "TABLE tab visible").toBeVisible();
   await tab.click();
@@ -179,8 +179,21 @@ async function denseTableVisible(page: Page): Promise<void> {
   const tableText = (await table.textContent()) ?? "";
   expect.soft(tableText, "no undefined/NaN in table cells").not.toMatch(/undefined|NaN/);
 
-  for (const id of ["replay-range-controls", "replay-range-slider", "replay-iv-readout", "replay-table-controls", "replay-table-table-range", "replay-table-table-iv"]) {
+  for (const id of ["replay-range-controls", "replay-range-slider", "replay-iv-readout", "replay-table-controls"]) {
     await visible(page, id);
+  }
+  // The table's own range slider is suppressed in replay (86ce9b39 single
+  // slider readout — range lives on replay-range-slider above); its IV
+  // slider renders only when the chain supplies a recorded IV.
+  await expect
+    .soft(page.getByTestId("replay-table-table-range"), "table range slider suppressed in replay")
+    .toHaveCount(0);
+  if (ivSliderVisible) {
+    await visible(page, "replay-table-table-iv");
+  } else {
+    await expect
+      .soft(page.getByTestId("replay-table-table-iv"), "table IV slider hidden without recorded IV")
+      .toHaveCount(0);
   }
   for (const id of TABLE_VIEW_IDS) {
     await visible(page, `replay-table-view-tab-${id}`);
@@ -215,14 +228,14 @@ async function projectedNote(page: Page, expected: boolean): Promise<void> {
   if (expected) {
     await expect.soft(note, "projected-expiry note present").toBeVisible();
     await expect.soft(note, "projected note explains no inference").toContainText(
-      "no prices are inferred",
+      "no prices are invented",
     );
   } else {
     await expect.soft(note, "no projected note when dock chain supplies expiries").toHaveCount(0);
   }
 }
 
-/** The expiry chip renders fmtDay ("Thu, 26 Nov 2026"), not the ISO wire date. */
+/** The expiry chip renders fmtDay ("Thu, 26 Nov, 2026"), not the ISO wire date. */
 function fmtExpiry(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   return new Intl.DateTimeFormat("en-IN", {
@@ -251,7 +264,7 @@ async function replayHeader(page: Page, symbol: string, expiry?: string): Promis
 /** Empty replay states keep one in-flow CTA back to the dock. */
 async function replayDockCta(page: Page): Promise<void> {
   await visible(page, "replay-open-dock");
-  await expect(page.getByTestId("replay-open-dock")).toHaveText("Open Options Dock");
+  await expect(page.getByTestId("replay-open-dock")).toHaveText("Build a structure in the Options Dock");
 }
 
 /**
@@ -665,7 +678,7 @@ for (const viewport of VIEWPORTS) {
       await capture(page, "replay-workbench-preview", viewport);
       await noHorizontalOverflow(page, viewport);
 
-      await denseTableVisible(page);
+      await denseTableVisible(page, true);
       await capture(page, "replay-table-preview", viewport);
       await noHorizontalOverflow(page, viewport);
 
@@ -709,7 +722,7 @@ for (const viewport of VIEWPORTS) {
       await capture(page, "replay-workbench-mid-scrub", viewport);
       await noHorizontalOverflow(page, viewport);
 
-      await denseTableVisible(page);
+      await denseTableVisible(page, true);
       await capture(page, "replay-table-mid-scrub", viewport);
       await noHorizontalOverflow(page, viewport);
 
@@ -725,7 +738,10 @@ for (const viewport of VIEWPORTS) {
         mockReplayFrames(target, replayResultRaw({ position_id: 9, source: "replay" })));
 
       await expect(page.getByTestId("replay-commit-badge")).toContainText("Saved to paper book — expired");
-      await expect(page.getByTestId("replay-committed-note")).toContainText("Position #9");
+      // Meta-row committed note deleted (f843edf7); the commit-bar line remains.
+      await expect(page.getByTestId("replay-committed-bar-note")).toContainText(
+        "Saved to paper book — this view only values an exit at",
+      );
       await expect(page.getByTestId("replay-commit")).toHaveCount(0);
 
       await visible(page, "replay-playback");
@@ -736,7 +752,7 @@ for (const viewport of VIEWPORTS) {
       await capture(page, "replay-workbench-committed", viewport);
       await noHorizontalOverflow(page, viewport);
 
-      await denseTableVisible(page);
+      await denseTableVisible(page, false);
       await capture(page, "replay-table-committed", viewport);
       await noHorizontalOverflow(page, viewport);
 
@@ -781,7 +797,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "true");
       await page.getByTestId("replay-view-tab-payoff").click();
       await expect(page.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
-      await denseTableVisible(page);
+      await denseTableVisible(page, false);
       await intrinsicOnlyBadge(page, true);
       await projectedNote(page, true);
       await capture(page, "replay-dense-table", viewport);
@@ -837,7 +853,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("replay-launcher-heading")).toContainText("Pick a recorded day");
       const sessionRow = page.getByTestId("replay-launcher-session-AXISBANK-2026-12-11");
       await expect(sessionRow).toBeVisible();
-      await expect(sessionRow).toContainText("AXISBANK · recorded Fri, 04 Dec 2026 · expiry Fri, 11 Dec 2026 · 42 chain snapshots recorded that day");
+      await expect(sessionRow).toContainText("AXISBANK · recorded Fri, 04 Dec, 2026 · expiry Fri, 11 Dec, 2026 · 42 chain snapshots recorded that day");
       await expect(page.getByTestId("replay-launcher-session")).toHaveCount(0);
       await expect(page.getByTestId("replay-open-dock")).toBeVisible();
       await capture(page, "replay-launcher-axisbank", viewport);
@@ -869,7 +885,9 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("replay-error")).toContainText("HTTP 500");
       await expect(page.getByTestId("replay-empty")).toBeVisible();
       await visible(page, "options-replay-title");
-      await expect(page.getByTestId("replay-symbol-chip")).toContainText("No structure selected");
+      // With an error banner up, the "no structure" chip is suppressed as
+      // noise beside it (44cf7672) — the banner names the failure instead.
+      await expect(page.getByTestId("replay-symbol-chip")).toHaveCount(0);
       await replayDockCta(page);
 
       await visible(page, "options-replay-panel");
