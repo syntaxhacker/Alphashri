@@ -608,4 +608,167 @@ describe("ReportAlertPanel", () => {
       "2026-11-19",
     );
   });
+
+  test("root is a fixed flex column that hides overflow; one body region scrolls", () => {
+    renderPanel();
+
+    const panel = screen.getByTestId("report-alert-panel");
+    const panelClasses = panel.className.split(/\s+/);
+    expect(panelClasses).toContain("flex-col");
+    expect(panelClasses).toContain("overflow-hidden");
+    expect(panelClasses).not.toContain("overflow-y-auto");
+
+    const body = screen.getByTestId("report-alert-body");
+    const bodyClasses = body.className.split(/\s+/);
+    expect(bodyClasses).toContain("flex-1");
+    expect(bodyClasses).toContain("min-h-0");
+    expect(bodyClasses).toContain("overflow-y-auto");
+    expect(body).toHaveAttribute("role", "region");
+    expect(body).toHaveAttribute("aria-label", "Alert log entries");
+    expect(body).toHaveAttribute("tabindex", "0");
+    expect(body.parentElement).toBe(panel);
+
+    for (const id of ["report-alert-header", "report-alert-controls", "report-alert-flow"]) {
+      const el = screen.getByTestId(id);
+      expect(body.contains(el)).toBe(false);
+      expect(el.className.split(/\s+/)).toContain("flex-shrink-0");
+    }
+
+    for (const id of [
+      "report-alert-section-arming",
+      "report-alert-section-oi",
+      "report-alert-section-fast",
+      "report-alert-log-wrap",
+      "report-alert-fast-wrap",
+    ]) {
+      expect(body.contains(screen.getByTestId(id))).toBe(true);
+    }
+  });
+
+  test("OI and fast-move wraps are plain lists, not nested scroll traps", () => {
+    renderPanel();
+
+    for (const id of ["report-alert-log-wrap", "report-alert-fast-wrap"]) {
+      const classes = screen.getByTestId(id).className.split(/\s+/);
+      expect(classes).not.toContain("max-h-[40vh]");
+      expect(classes).not.toContain("overflow-y-auto");
+    }
+  });
+
+  test("selected filters and the critical toggle carry a visible pressed fill", () => {
+    renderPanel();
+
+    expect(screen.getByTestId("report-alert-filter-row").className).toContain(
+      "[&_[aria-pressed='true']]:bg-fin-primary!",
+    );
+    expect(screen.getByTestId("report-alert-critical").className).toContain(
+      "[&[aria-pressed='true']]:bg-fin-primary!",
+    );
+  });
+
+  test("mobile drawer starts below the 44px app nav and spans the viewport", () => {
+    const original = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      renderPanel();
+      const panel = screen.getByTestId("report-alert-panel");
+      expect(panel.style.top).toBe("44px");
+      expect(panel.style.height).toBe("calc(100dvh - 44px)");
+      expect(panel.style.width).toBe("100vw");
+      expect(panel.style.maxWidth).toBe("100vw");
+      expect(panel.style.paddingTop).toBe("");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: original });
+    }
+  });
+
+  test("EOD header counts recorded arming and full-day fast moves, not the live trail", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    fetchArmingMock.mockResolvedValue({
+      date: "2026-11-18",
+      count: 2,
+      events: [
+        {
+          id: "arm:2026-11-18:10:00",
+          date: "2026-11-18",
+          t: "2026-11-18T10:00:00+05:30",
+          score: 6,
+          max: 13,
+          reasons: ["puts sold"],
+          spot: 24_480,
+          phase: "historical",
+        },
+        {
+          id: "arm:2026-11-18:11:30",
+          date: "2026-11-18",
+          t: "2026-11-18T11:30:00+05:30",
+          score: 8,
+          max: 13,
+          reasons: ["pressure up"],
+          spot: 24_512,
+          phase: "historical",
+        },
+      ],
+    });
+    fetchBlastsMock.mockResolvedValue([
+      {
+        kind: "oi",
+        t: "2026-11-18T15:29:00+05:30",
+        side: "PE",
+        delta: 2.24,
+        label: "PUT OI -2.24M / 13s",
+        detail: "put OI moved -2.24M in 13s",
+        severity: "critical",
+        bias: "bull",
+      },
+    ]);
+
+    renderPanel();
+
+    await screen.findAllByTestId("report-alert-arming-row");
+    await waitFor(() =>
+      expect(screen.getByTestId("report-alert-count")).toHaveTextContent("3 total"),
+    );
+    expect(screen.getByTestId("report-alert-count").getAttribute("title")).toBe(
+      "Arming events: 2 · Fast moves: 1 · OI bursts: 0",
+    );
+  });
+
+  test("10s strip is allowed to wrap so the drawer never clips its read", () => {
+    oiPoints[1]([
+      { t: "2026-11-18T10:00:00+05:30", ce: 1_000_000, pe: 900_000, spot: 24_480 },
+      { t: "2026-11-18T10:00:10+05:30", ce: 1_010_000, pe: 895_000, spot: 24_492.5 },
+    ]);
+    renderPanel();
+
+    const wrap = screen.getByTestId("report-alert-strip-fit");
+    expect(wrap.className).toContain("[&_[data-testid='nifty-10s-strip']]:flex-wrap!");
+    expect(wrap.contains(screen.getByTestId("nifty-10s-strip"))).toBe(true);
+  });
+
+  test("a single tape row cannot render a full-width flow regime bar", () => {
+    tapeRows[1]([
+      { t: "2026-11-18T10:00:00+05:30", call_doi: 0, put_doi: 0, net_gex: 12 },
+    ]);
+    renderPanel();
+
+    expect(screen.queryByTestId("nifty-flowchart")).toBeNull();
+    expect(screen.getByTestId("report-alert-flow-no-tape")).toHaveTextContent(
+      "Not enough tape for a flow line",
+    );
+  });
+
+  test("Escape returns focus to the element that opened the drawer", () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "ALERTS";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    renderPanel();
+    fireEvent.keyDown(screen.getByTestId("report-alert-panel"), { key: "Escape" });
+
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });
