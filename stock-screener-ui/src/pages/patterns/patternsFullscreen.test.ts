@@ -966,6 +966,85 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
   });
 });
 
+describe("usePatternFullscreen (page) preview → click coalescing", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("a click during an in-flight hover preview joins the preview fetch", async () => {
+    const phase1 = deferred<ChartPayload>();
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, _tf, opts) =>
+      (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns
+        ? phase2.promise
+        : phase1.promise,
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    expect(
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === false,
+      ),
+    ).toHaveLength(1);
+
+    api.openFromSymbol("KAYNES");
+    // The click must attach to the preview's phase-1 promise, not start a
+    // second candle fetch for the same cache key.
+    expect(
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === false,
+      ),
+    ).toHaveLength(1);
+
+    phase1.resolve({ ...chartPayload(), candles: candleSeries(3) });
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.pinned).toBe(true);
+
+    phase2.resolve({ ...chartPayload([makeHit(1, "2026-11-13")]), candles: candleSeries(3) });
+    await settled(api);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+    // One phase-1 candle fetch and one phase-2 detection fetch, total.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+  });
+
+  test("a click while preview detection is in flight joins that phase-2 fetch", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, _tf, opts) =>
+      (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns
+        ? new Promise(() => {})
+        : Promise.resolve({ ...chartPayload(), candles: candleSeries(3) }),
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.patternsLoading).toBe(true);
+    const detectionCalls = () =>
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === true,
+      ).length;
+    expect(detectionCalls()).toBe(1);
+
+    // Re-open (pin) while detection is still running: the pinned load must not
+    // open a second detection request for the same key.
+    api.openFromSymbol("KAYNES");
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(detectionCalls()).toBe(1);
+  });
+});
+
 describe("usePatternFullscreen (page) failure surfacing", () => {
   beforeEach(() => {
     vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
