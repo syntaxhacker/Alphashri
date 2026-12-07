@@ -1491,14 +1491,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               role="note"
               className="flex items-center gap-2 px-2 py-1 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 min-w-0 overflow-hidden"
             >
-              <Box className="flex flex-col flex-shrink-0 gap-0.5">
-                <Text size="xs" c="dimmed" className="leading-none">
-                  Breadth
-                </Text>
-                <Text size="xs" c="dimmed" className="font-mono tabular-nums leading-none">
-                  — not available for USA
-                </Text>
-              </Box>
+              <Text size="xs" c="dimmed" className="leading-none">
+                Breadth — not available for USA
+              </Text>
             </Paper>
           </Show>
         }

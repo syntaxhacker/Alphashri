@@ -898,7 +898,11 @@ for (const viewport of VIEWPORTS) {
       // With an error banner up, the "no structure" chip is suppressed as
       // noise beside it (44cf7672) — the banner names the failure instead.
       await expect(page.getByTestId("replay-symbol-chip")).toHaveCount(0);
-      await replayDockCta(page);
+      // A load error dedupes recovery to the banner's single Retry
+      // (1db6996e): no Dock CTA and no second empty-state retry beside it.
+      await expect(page.getByTestId("replay-open-dock")).toHaveCount(0);
+      await expect(page.getByTestId("replay-empty-retry")).toHaveCount(0);
+      await expect(page.getByTestId("replay-retry")).toBeVisible();
 
       await visible(page, "options-replay-panel");
       await clean(page, "options-replay-panel");
