@@ -310,7 +310,9 @@ test.describe("Options dock", () => {
     await openDock(page);
 
     await expect(page.locator('[data-testid="dock-section-chain"]')).toContainText(/CHAIN · RELIANCE/);
-    await expect(page.locator('[data-testid="dock-section-strategy"]')).toHaveText("STRATEGY");
+    // Compact STRATEGY section carries the "preset" caption (247cfacc).
+    await expect(page.locator('[data-testid="dock-section-strategy"]')).toContainText("STRATEGY");
+    await expect(page.locator('[data-testid="dock-section-strategy"]')).toContainText("preset");
     await expect(page.locator('[data-testid="dock-section-legs"]')).toContainText("LEGS");
 
     await page.locator('[data-testid="options-ce-1420"]').click();

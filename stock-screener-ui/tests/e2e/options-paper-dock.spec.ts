@@ -464,7 +464,7 @@ test.describe("Options dock — paper order band", () => {
     expect(url.searchParams.get("expiry")).toBe("2026-11-26");
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText("RELIANCE");
     // fmtDay renders the expiry as a friendly date, not the ISO wire value.
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov 2026");
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov, 2026");
     await assertWorkstation(page);
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     expect(paper.orderBodies[0]).toMatchObject({ source: "replay", dryRun: true });

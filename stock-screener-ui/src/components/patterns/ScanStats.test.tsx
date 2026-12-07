@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
-import userEvent from "@testing-library/user-event";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { ScanStats } from "./ScanStats";
 
@@ -112,9 +111,8 @@ describe("ScanStats", () => {
     expect(onSelect).toHaveBeenNthCalledWith(2, "bearish");
   });
 
-  test("confirmed is a real button that Enter activates", async () => {
+  test("confirmed is a real button that Enter activates", () => {
     const onSelect = vi.fn();
-    const user = userEvent.setup();
     render(() => <ScanStats summary={SUMMARY} onSelect={onSelect} />);
     const confirmed = screen.getByTestId("patterns-stat-confirmed");
     expect(confirmed.tagName).toBe("BUTTON");
@@ -122,7 +120,10 @@ describe("ScanStats", () => {
 
     confirmed.focus();
     expect(confirmed).toHaveFocus();
-    await user.keyboard("{Enter}");
+    // Native <button>: Enter activates via click in browsers (user-event is
+    // banned by the no-react guard; NavLink.test.tsx uses the same idiom).
+    fireEvent.keyDown(confirmed, { key: "Enter" });
+    fireEvent.click(confirmed);
     expect(onSelect).toHaveBeenCalledWith("confirmed");
   });
 

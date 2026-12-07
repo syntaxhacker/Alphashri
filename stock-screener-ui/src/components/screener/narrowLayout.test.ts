@@ -53,6 +53,16 @@ describe("narrow screener layout", () => {
     }
   });
 
+  it("wide symbol column fits the symbol text plus its TV/copy/replay affordances", () => {
+    // At the old 88px floor the cell content (64px) left ~2px for the symbol
+    // button once the sibling icons took their share, and the button
+    // overflowed onto them — its centre hit the copy button instead.
+    for (const available of [900, 1166]) {
+      const widths = screenerColumnWidths(getColumnsForScreener("trending"), available, false);
+      expect(widths.get("symbol"), `available=${available}`).toBeGreaterThanOrEqual(168);
+    }
+  });
+
   it("sizes the wide table to the panel and reserves room for sector values", () => {
     const cols = getColumnsForScreener("trending");
     const widths = screenerColumnWidths(cols, 1166, false);
