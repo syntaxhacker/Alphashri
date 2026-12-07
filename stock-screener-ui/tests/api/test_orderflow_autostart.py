@@ -81,23 +81,23 @@ class FakeRecorder:
 
 @pytest.fixture(autouse=True)
 def _reset_state():
-    autostart.manual_stop_date = None
-    autostart.auto_started_date = None
-    autostart._last_unavailable_log = None
-    autostart.backfilled_date = None
-    autostart._last_backfill_log = None
-    for name in ("_backfill_today", "backfill_today", "_eod_backfill", "eod_backfill",
-                 "backfill_fn", "BACKFILL_FN"):
-        setattr(autostart, name, None)
+    def _reset():
+        autostart.manual_stop_date = None
+        autostart.auto_started_date = None
+        autostart._last_unavailable_log = None
+        autostart.backfilled_date = None
+        autostart._last_backfill_log = None
+        autostart._arming_persist_mtime = None
+        autostart._last_arming_persist_log = None
+        for name in ("_backfill_today", "backfill_today", "_eod_backfill", "eod_backfill",
+                     "backfill_fn", "BACKFILL_FN",
+                     "_arming_persist_today", "arming_persist_today",
+                     "arming_persist_fn", "ARMING_PERSIST_FN"):
+            setattr(autostart, name, None)
+
+    _reset()
     yield
-    autostart.manual_stop_date = None
-    autostart.auto_started_date = None
-    autostart._last_unavailable_log = None
-    autostart.backfilled_date = None
-    autostart._last_backfill_log = None
-    for name in ("_backfill_today", "backfill_today", "_eod_backfill", "eod_backfill",
-                 "backfill_fn", "BACKFILL_FN"):
-        setattr(autostart, name, None)
+    _reset()
 
 
 class TestDecide:
@@ -254,6 +254,9 @@ class TestTask:
         reset_recorder(rec)  # the task pulls the process singleton; inject ours
         try:
             monkeypatch.setattr(autostart, "_is_market_open", lambda: True)
+            # The intraday writer would read today's real chain file; this
+            # test only covers the recorder start decision.
+            monkeypatch.setattr(autostart, "ARMING_PERSIST_ENABLED", False)
             calls = {"n": 0}
 
             class _FakeAsyncio:
@@ -317,6 +320,71 @@ class TestEodBackfill:
         actions = autostart.decide(rec, is_open=True, today=TODAY, backfill=fake)
         assert fake.call_count == 0
         assert autostart.backfilled_date is None
+
+
+class TestArmingPersist:
+    """Intraday arming persistence piggybacks on the 60 s poll."""
+
+    def test_market_open_with_changed_mtime_persists_once(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=3)
+        actions = autostart.decide(
+            rec, is_open=True, today=TODAY, arming_persist=fake,
+            arming_mtime=lambda _date: 1000,
+        )
+        assert fake.call_count == 1
+        assert fake.call_args.args[0] == TODAY
+        assert "arming-persist" in actions
+
+    def test_unchanged_mtime_skips_recompute_until_it_moves(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=3)
+        autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: 1000)
+        autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: 1000)
+        assert fake.call_count == 1
+        autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: 2000)
+        assert fake.call_count == 2
+
+    def test_no_chain_file_skips_persist(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=0)
+        autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: None)
+        assert fake.call_count == 0
+
+    def test_market_closed_does_not_persist(self):
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=3)
+        autostart.decide(rec, is_open=False, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: 1000)
+        assert fake.call_count == 0
+
+    def test_failure_is_logged_once_and_retried(self, caplog):
+        rec = FakeRecorder()
+        fake = mock.Mock(side_effect=RuntimeError("boom"))
+        with caplog.at_level(logging.ERROR, logger="orderflow.autostart"):
+            actions = autostart.decide(rec, is_open=True, today=TODAY,
+                                       arming_persist=fake,
+                                       arming_mtime=lambda _date: 1000)
+            assert actions == ["start"]
+            autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                             arming_mtime=lambda _date: 1000)
+        assert fake.call_count == 2
+        errors = [r for r in caplog.records if "arming persist" in r.getMessage()]
+        assert len(errors) == 1
+        # A failed persist is never marked as done.
+        assert autostart._arming_persist_mtime is None
+
+    def test_kill_switch_disables_the_hook(self, monkeypatch):
+        monkeypatch.setattr(autostart, "ARMING_PERSIST_ENABLED", False)
+        rec = FakeRecorder()
+        fake = mock.Mock(return_value=3)
+        autostart.decide(rec, is_open=True, today=TODAY, arming_persist=fake,
+                         arming_mtime=lambda _date: 1000)
+        assert fake.call_count == 0
 
 
 class TestApiStartStop:

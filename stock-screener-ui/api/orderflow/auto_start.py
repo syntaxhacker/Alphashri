@@ -23,6 +23,8 @@ Env overrides
 ``ORDERFLOW_AUTOSTART_FEED``        feed to use (default ``fyers``)
 ``ORDERFLOW_AUTOSTART_ENABLED``     set ``0``/``false``/``no`` to disable
 ``ORDERFLOW_STALE_TICK_SEC``        no-tick reconnect threshold (default ``90``)
+``ARMING_PERSIST_ENABLED``          set ``0``/``false``/``no`` to disable the
+                                    intraday arming-event writer (default on)
 
 Manual-stop guard
 -----------------
@@ -66,6 +68,8 @@ STALE_TICK_SEC = _env_int("ORDERFLOW_STALE_TICK_SEC", 90)
 UNDERLYING = os.getenv("ORDERFLOW_AUTOSTART_UNDERLYING", "NIFTY").strip().upper() or "NIFTY"
 FEED = os.getenv("ORDERFLOW_AUTOSTART_FEED", "fyers").strip().lower() or "fyers"
 ENABLED = os.getenv("ORDERFLOW_AUTOSTART_ENABLED", "1").lower() not in ("0", "false", "no")
+ARMING_PERSIST_ENABLED = os.getenv("ARMING_PERSIST_ENABLED", "1").lower() not in (
+    "0", "false", "no")
 
 #: Today's ISO date when a manual Stop was applied; blocks auto-restart today.
 manual_stop_date: Optional[str] = None
@@ -74,8 +78,11 @@ manual_stop_date: Optional[str] = None
 auto_started_date: Optional[str] = None
 #: Today's ISO date for which the EOD arming backfill already ran.
 backfilled_date: Optional[str] = None
+#: ``(date, chain10s mtime_ns)`` of the last successful intraday arming write.
+_arming_persist_mtime: Optional[tuple[str, int]] = None
 _last_unavailable_log: Optional[float] = None
 _last_backfill_log: Optional[float] = None
+_last_arming_persist_log: Optional[float] = None
 #: Injectable EOD backfill hook (defaults to None; production uses _run_eod_backfill).
 _backfill_today: Optional[Any] = None
 backfill_today: Optional[Any] = None
@@ -83,6 +90,11 @@ _eod_backfill: Optional[Any] = None
 eod_backfill: Optional[Any] = None
 backfill_fn: Optional[Any] = None
 BACKFILL_FN: Optional[Any] = None
+#: Injectable intraday arming-persist hook (production uses _persist_today_arming).
+_arming_persist_today: Optional[Any] = None
+arming_persist_today: Optional[Any] = None
+arming_persist_fn: Optional[Any] = None
+ARMING_PERSIST_FN: Optional[Any] = None
 
 
 def _today() -> str:
@@ -92,6 +104,7 @@ def _today() -> str:
 def _retire_stale_markers(today: str) -> None:
     """Date changed: a manual stop or an auto-start belongs to an old day."""
     global manual_stop_date, auto_started_date, backfilled_date, _last_backfill_log
+    global _arming_persist_mtime, _last_arming_persist_log
     if manual_stop_date is not None and manual_stop_date != today:
         manual_stop_date = None
     if auto_started_date is not None and auto_started_date != today:
@@ -99,6 +112,9 @@ def _retire_stale_markers(today: str) -> None:
     if backfilled_date is not None and backfilled_date != today:
         backfilled_date = None
         _last_backfill_log = None
+    if _arming_persist_mtime is not None and _arming_persist_mtime[0] != today:
+        _arming_persist_mtime = None
+        _last_arming_persist_log = None
 
 
 def mark_manual_stop(today: Optional[str] = None) -> None:
@@ -162,6 +178,54 @@ def _resolve_backfill(backfill: Any = None) -> Optional[Any]:
         if callable(candidate):
             return candidate
     return None
+
+
+def _resolve_arming_persist(hook: Any = None) -> Optional[Any]:
+    """Resolve the injectable intraday arming writer (None when unavailable)."""
+    if callable(hook):
+        return hook
+    for name in ("_arming_persist_today", "arming_persist_today",
+                 "arming_persist_fn", "ARMING_PERSIST_FN"):
+        candidate = globals().get(name)
+        if callable(candidate):
+            return candidate
+    return None
+
+
+def _arming_chain_mtime(date_str: str) -> Optional[int]:
+    """``mtime_ns`` of the day's chain10s file, or ``None`` before it exists."""
+    try:
+        from api.reports_api import nifty_arming
+    except Exception:  # noqa: BLE001 - a bad import must not crash the poll
+        return None
+    path = nifty_arming.DATA_ROOT / "nifty_chain10s" / f"{date_str}.jsonl"
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _resolve_arming_mtime(mtime: Any = None) -> Any:
+    """Resolve the injectable chain-mtime reader."""
+    if callable(mtime):
+        return mtime
+    return _arming_chain_mtime
+
+
+def _log_arming_persist_error_once(exc: BaseException) -> None:
+    global _last_arming_persist_log
+    now = time.monotonic()
+    if (_last_arming_persist_log is None
+            or now - _last_arming_persist_log >= _UNAVAILABLE_LOG_SEC):
+        _last_arming_persist_log = now
+        logger.exception("order flow autostart: intraday arming persist failed: %s", exc)
+
+
+def _persist_today_arming(date_str: str) -> int:
+    """Recompute + write today's arming events (used during market hours)."""
+    from api.reports_api import nifty_arming
+
+    return nifty_arming.persist_arming_for_date(date_str)
 
 
 def _run_eod_backfill(date_str: str) -> bool:
@@ -255,6 +319,8 @@ def decide(
     today: str,
     now: Optional[datetime] = None,
     backfill: Any = None,
+    arming_persist: Any = None,
+    arming_mtime: Any = None,
 ) -> list[str]:
     """One poll's stop/start decision.
 
@@ -262,9 +328,10 @@ def decide(
     blocking ``recorder.start()``/``stop()`` calls are made synchronously so
     the async task can ship them to ``asyncio.to_thread``. Returns the actions
     taken (for tests). ``now`` is injectable so the stale-tick branch is
-    deterministic.
+    deterministic; ``arming_mtime`` is injectable so the intraday persist
+    throttle is deterministic.
     """
-    global backfilled_date
+    global backfilled_date, _arming_persist_mtime
     _retire_stale_markers(today)
     clock = now or datetime.now(config.IST)
     actions: list[str] = []
@@ -325,6 +392,26 @@ def decide(
                     backfilled_date = today
                 actions.append("backfill")
 
+    # Intraday arming persistence: the 60 s poll recomputes today's events
+    # whenever the recorder has appended to the chain10s day file. The mtime
+    # guard is the real throttle — re-parsing a multi-megabyte day file while
+    # the recorder is idle buys nothing.
+    if is_open and ARMING_PERSIST_ENABLED:
+        hook = _resolve_arming_persist(arming_persist)
+        if hook is not None:
+            mtime = _resolve_arming_mtime(arming_mtime)(today)
+            cached = _arming_persist_mtime
+            unchanged = (mtime is not None and cached is not None
+                         and cached[0] == today and cached[1] == mtime)
+            if mtime is not None and not unchanged:
+                try:
+                    hook(today)
+                except Exception as exc:  # noqa: BLE001 - never crash the task
+                    _log_arming_persist_error_once(exc)
+                else:
+                    _arming_persist_mtime = (today, mtime)
+                    actions.append("arming-persist")
+
     return actions
 
 
@@ -350,6 +437,9 @@ async def orderflow_auto_start_task(poll_sec: int = POLL_SEC) -> None:
             hook = _resolve_backfill(None)
             if hook is None:
                 hook = _run_eod_backfill
+            arming_hook = _resolve_arming_persist(None)
+            if arming_hook is None:
+                arming_hook = _persist_today_arming
             await asyncio.to_thread(
                 decide,
                 recorder,
@@ -357,6 +447,7 @@ async def orderflow_auto_start_task(poll_sec: int = POLL_SEC) -> None:
                 today=now.date().isoformat(),
                 now=now,
                 backfill=hook,
+                arming_persist=arming_hook,
             )
         except asyncio.CancelledError:
             logger.info("order flow autostart: cancelled")

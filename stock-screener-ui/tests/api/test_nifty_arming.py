@@ -8,6 +8,7 @@ Golden cases are ported one-for-one from
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -295,6 +296,93 @@ class TestPersistence:
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
+
+def _golden_tape() -> list[dict]:
+    volumes = [1_000_000, 2_000_000, 3_000_000, 4_000_000, 10_000_000, 16_000_000]
+    gex_values = [-30, -20, -10, 5, 12, 20]
+    return [
+        {"t": f"2026-10-26T13:{minute:02d}:00+05:30", "spot": 22_613.0,
+         "ce_vol": volume, "pe_vol": volume, "net_gex": gex}
+        for minute, volume, gex in zip((13, 14, 15, 16, 17, 18),
+                                       volumes, gex_values)
+    ]
+
+
+def _write_recorded_day(root, date_str: str = "2026-10-26") -> None:
+    """Write the golden point set as real chain10s snapshots + a tape file."""
+    chain_dir = root / "nifty_chain10s"
+    chain_dir.mkdir(parents=True, exist_ok=True)
+    # summarise_snapshots picks one reference strike from the newest spot.
+    strike = float(round((22_613 + 36 * 0.5) / 50) * 50)
+    with open(chain_dir / f"{date_str}.jsonl", "w") as fh:
+        for point in _points():
+            snapshot = {
+                "t": point["t"],
+                "spot": point["spot"],
+                # [strike, ceLtp, ceOi, ceVol, peLtp, peOi, peVol]
+                "rows": [[strike, point["cePrem"], point["ce"], 0,
+                          point["pePrem"], point["pe"], 0]],
+            }
+            fh.write(json.dumps(snapshot) + "\n")
+    tape_dir = root / "nifty_tape"
+    tape_dir.mkdir(parents=True, exist_ok=True)
+    with open(tape_dir / f"{date_str}.jsonl", "w") as fh:
+        for row in _golden_tape():
+            fh.write(json.dumps(row) + "\n")
+
+
+class TestPersistForDate:
+    def test_writes_events_derived_from_recorded_data(self, tmp_path):
+        _write_recorded_day(tmp_path)
+        count = nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path)
+        events = nifty_arming.read_events("2026-10-26", data_root=tmp_path)
+        assert count == len(events) > 0
+        assert nifty_arming.validate_events(events, "2026-10-26") == []
+        assert all(event["score"] >= nifty_arming.PREMOVE_ARMED for event in events)
+        assert all(event["id"].startswith("arm:2026-10-26:") for event in events)
+        assert nifty_arming.events_path("2026-10-26", data_root=tmp_path).exists()
+
+    def test_unchanged_data_is_not_rewritten(self, tmp_path):
+        _write_recorded_day(tmp_path)
+        path = nifty_arming.events_path("2026-10-26", data_root=tmp_path)
+        first = nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path)
+        assert first > 0
+        before = path.read_bytes()
+        # Pin an obviously old mtime: a rewrite would move it.
+        old_ns = path.stat().st_mtime_ns - 10_000_000_000
+        os.utime(path, ns=(old_ns, old_ns))
+        second = nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path)
+        assert second == first
+        assert path.read_bytes() == before
+        assert path.stat().st_mtime_ns == old_ns
+
+    def test_empty_points_never_truncates_existing_events(self, tmp_path):
+        root = tmp_path
+        existing = [{"id": "arm:2026-10-26:10:00:00", "date": "2026-10-26",
+                     "t": "2026-10-26T10:00:00+05:30", "score": 6, "max": 11,
+                     "reasons": [], "spot": 22613.0, "phase": "historical"}]
+        nifty_arming.write_events("2026-10-26", existing, data_root=root)
+        (root / "nifty_chain10s").mkdir(parents=True, exist_ok=True)
+        (root / "nifty_chain10s" / "2026-10-26.jsonl").write_text("")
+        (root / "nifty_tape").mkdir(parents=True, exist_ok=True)
+        (root / "nifty_tape" / "2026-10-26.jsonl").write_text("")
+        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=root) == 0
+        assert nifty_arming.read_events("2026-10-26", data_root=root) == existing
+
+    def test_missing_recordings_return_zero_without_a_file(self, tmp_path):
+        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path) == 0
+        assert not nifty_arming.events_path("2026-10-26", data_root=tmp_path).exists()
+
+    def test_corrupt_existing_file_is_rewritten(self, tmp_path):
+        _write_recorded_day(tmp_path)
+        path = nifty_arming.events_path("2026-10-26", data_root=tmp_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json}\n")
+        count = nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path)
+        events = nifty_arming.read_events("2026-10-26", data_root=tmp_path)
+        assert count == len(events) > 0
+        assert nifty_arming.validate_events(events, "2026-10-26") == []
+
 
 class TestArmingEndpoint:
     def test_missing_file_returns_empty(self, auth_client, monkeypatch, tmp_path):
