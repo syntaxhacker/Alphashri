@@ -29,8 +29,8 @@ export type ReportSymbol = "NIFTY" | "SENSEX" | "RELIANCE";
 export type ReportIndex = "nifty" | "sensex";
 export type ChartView = "chart" | "depth";
 
-/** One pre-move arming event: appended once when the 2-consecutive-read/cooldown
- *  path fires in effectsReplay, never on every armed poll. Kept for the session
+/** One pre-move arming event: appended once when the spell/cooldown path
+ *  fires in effectsReplay, never on every armed poll. Kept for the session
  *  alert log; capped at 50, newest first. */
 export interface ArmedAlert {
   id: string;
@@ -41,6 +41,9 @@ export interface ArmedAlert {
   reasons: string[];
   /** Absent reads as "up" (legacy in-memory entries predate the field). */
   side?: "up" | "down";
+  /** Display escalation only (spot ≥10pts/3m in the event direction);
+   *  never filters or suppresses an event. */
+  ignition?: boolean;
 }
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,

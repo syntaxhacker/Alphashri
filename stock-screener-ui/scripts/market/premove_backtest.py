@@ -2,8 +2,9 @@
 """Replay the historical pre-move ("setup arming") score over recorded sessions.
 
 Read-only: derives canonical arming events with the **current** backend scoring
-(``api.reports_api.nifty_arming`` — positives only, ``armed >= 6``, 2-consecutive
-+ 10-minute cooldown, exactly as :func:`arming_events`), labels up-rallies
+(``api.reports_api.nifty_arming`` — positives only, ``armed >= 6``, T4 spell
+trigger with 2m-delta hysteresis + 10-minute cooldown, exactly as
+:func:`arming_events`), labels up-rallies
 score-independently, and prints precision / coverage / cover-squeeze split.
 It also derives the downside mirror events (:func:`arming_events_down`) and
 labels down-cascades (peak→trough fall >= 40 pts / 5m, clustered <= 15m) the

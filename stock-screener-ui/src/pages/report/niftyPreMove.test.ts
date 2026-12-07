@@ -302,6 +302,52 @@ describe("scorePreMoveDown — downside mirror", () => {
   });
 });
 
+/** Hysteresis fixture: CE and PE OI step down so the 2m delta enters ≤−500k
+ *  around sample 30, recovers to −300k by sample 36 (still held), then jumps
+ *  back at sample 42 (exit > −250k). Premium steps keep enter conditions true. */
+function hysteresisPoints(cePremStep = 0.25, pePremStep = -0.25): OiPoint[] {
+  const oi = [
+    ...Array.from({ length: 24 }, () => 100_000_000),
+    99_900_000, 99_750_000, 99_650_000, 99_550_000, 99_480_000, 99_420_000, 99_400_000,
+    99_450_000, 99_500_000, 99_550_000, 99_580_000, 99_590_000, 99_600_000,
+    99_600_000, 99_600_000, 99_600_000, 99_600_000, 99_600_000, 100_000_000,
+  ];
+  return oi.map((value, i) => ({
+    t: `2026-10-26T13:${String(Math.floor(i / 6)).padStart(2, "0")}:${String((i % 6) * 10).padStart(2, "0")}+05:30`,
+    ce: value,
+    pe: value,
+    spot: 22_613,
+    cePrem: 130 + i * cePremStep,
+    pePrem: 95 + i * pePremStep,
+  }));
+}
+
+describe("scorePreMove — 2m-delta hysteresis (T4)", () => {
+  test("call-cover is held at −300k after entering ≤−500k and exits above −250k", () => {
+    const pts = hysteresisPoints();
+    const held = scorePreMove({ points: pts.slice(0, 37), rows: [], pressure: null, regime: null });
+    expect(held.components.some((c) => c.key === "call-cover")).toBe(true);
+    const exited = scorePreMove({ points: pts, rows: [], pressure: null, regime: null });
+    expect(exited.components.some((c) => c.key === "call-cover")).toBe(false);
+  });
+
+  test("put-unwind is held at −300k after entering ≤−500k and exits above −250k", () => {
+    const pts = hysteresisPoints();
+    const held = scorePreMove({ points: pts.slice(0, 37), rows: [], pressure: null, regime: null });
+    expect(held.components.some((c) => c.key === "put-unwind")).toBe(true);
+    const exited = scorePreMove({ points: pts, rows: [], pressure: null, regime: null });
+    expect(exited.components.some((c) => c.key === "put-unwind")).toBe(false);
+  });
+
+  test("downside calls-unwound is held symmetrically and exits above −250k", () => {
+    const pts = hysteresisPoints(-0.25, -0.25);
+    const held = scorePreMoveDown({ points: pts.slice(0, 37), rows: [], pressure: null, regime: null });
+    expect(held.components.some((c) => c.key === "calls-unwound")).toBe(true);
+    const exited = scorePreMoveDown({ points: pts, rows: [], pressure: null, regime: null });
+    expect(exited.components.some((c) => c.key === "calls-unwound")).toBe(false);
+  });
+});
+
 describe("scorePreMove — call short-covering (2026-10-28 signature)", () => {
   test("arms when CE OI falls while the premium is bid", () => {
     const s = scoreCallCover(0.2);
