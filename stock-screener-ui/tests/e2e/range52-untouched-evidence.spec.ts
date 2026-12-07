@@ -57,9 +57,10 @@ test.describe("range52 untouched/30d+ evidence", () => {
   for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
     test(`untouched ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
-      // bulk empty => all rows untouched
+      // Bulk empty => no dated touch for any row: the date-window taxonomy
+      // (b9e951c5) names that population "undated" (was "untouched").
       await setup(page, {});
-      await page.getByTestId("range52-touch-selector").locator('button[data-value="untouched"]').click();
+      await page.getByTestId("range52-touch-selector").locator('button[data-value="undated"]').click();
       await page.waitForTimeout(500);
       await page.screenshot({ path: `${SHOT_DIR}/range52-timeline-untouched-${vp.width}x${vp.height}.png` });
     });
@@ -71,7 +72,8 @@ test.describe("range52 untouched/30d+ evidence", () => {
         bulkRows[s] = { high: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.high, low: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.low, close: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.close, days_ago: 40, low_days_ago: 5, high_touches: 1, low_touches: 1, high_last_touch: "2026-10-20", low_last_touch: "2026-11-25" };
       }
       await setup(page, bulkRows);
-      await page.getByTestId("range52-touch-selector").locator('button[data-value="30d+"]').click();
+      // The date-window taxonomy (b9e951c5) names the 30d+ window "older30".
+      await page.getByTestId("range52-touch-selector").locator('button[data-value="older30"]').click();
       await page.waitForTimeout(500);
       await page.screenshot({ path: `${SHOT_DIR}/range52-timeline-30dplus-${vp.width}x${vp.height}.png` });
     });
