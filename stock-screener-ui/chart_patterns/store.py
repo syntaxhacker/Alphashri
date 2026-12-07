@@ -673,6 +673,223 @@ def _attach_52w_gaps(session, items: list) -> None:
             item["to_52w_high"] = gaps.get(str(item.get("symbol") or "").upper())
 
 
+def _price_number(value) -> Optional[float]:
+    """Finite numeric price, or ``None`` — mirrors the frontend ``typeof number``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _trigger_levels(dto: dict) -> tuple[Optional[float], Optional[float]]:
+    """Box top/bottom exactly as ``triggerDistance.triggerLevels`` derives them.
+
+    First point of each non-empty trendline is an edge; the upper is the highest
+    of those (or the highest pivot high). The lower is the lowest level below
+    the upper (or the lowest pivot low). Never raises.
+    """
+    prices: list[float] = []
+    for line in dto.get("trendlines") or []:
+        if not isinstance(line, (list, tuple)) or not line:
+            continue
+        first = line[0]
+        price = first.get("price") if isinstance(first, dict) else None
+        number = _price_number(price)
+        if number is not None:
+            prices.append(number)
+
+    pivots = [p for p in (dto.get("pivots") or []) if isinstance(p, dict)]
+    pivot_highs = [
+        number for pivot in pivots
+        if pivot.get("kind") != "low"
+        for number in (_price_number(pivot.get("price")),)
+        if number is not None
+    ]
+    upper = max(prices) if prices else (max(pivot_highs) if pivot_highs else None)
+
+    below = [price for price in prices if upper is None or price < upper]
+    pivot_lows = [
+        number for pivot in pivots
+        if pivot.get("kind") != "high"
+        for number in (_price_number(pivot.get("price")),)
+        if number is not None and (upper is None or number < upper)
+    ]
+    lower = min(below) if below else (min(pivot_lows) if pivot_lows else None)
+    return upper, lower
+
+
+def display_status_for_hit(dto: dict, last_close) -> str:
+    """Lower-case display label for one hit, mirroring ``patternDisplayStatus``.
+
+    Missing/non-positive close or trigger → raw status passthrough. Non-base
+    patterns (not ``consolidation`` and no ``base_days``) also keep the raw
+    status. A base is EXTENDED >5% above the trigger, BREAKOUT from the trigger
+    to +5%, ARMED inside the box (or with no lower edge), INVALID below it.
+    """
+    raw = str(dto.get("status") or "").strip().lower() or "unknown"
+    close = _price_number(last_close)
+    if close is None or close <= 0:
+        return raw
+
+    base_days = _int(dto.get("base_days")) or 0
+    if dto.get("pattern_id") != "consolidation" and base_days <= 0:
+        return raw
+
+    upper, lower = _trigger_levels(dto)
+    if upper is None or upper <= 0:
+        return raw
+
+    dist = ((close - upper) / upper) * 100
+    if dist > 5:
+        return "extended"
+    if dist >= 0:
+        return "breakout"
+    if lower is None or close >= lower:
+        return "armed"
+    return "invalid"
+
+
+def _attach_display_closes(session, items: list) -> None:
+    """Attach the LevelBook daily close to each item, in place.
+
+    One ``stock_level_book`` query covers every symbol on the page. Only a row
+    for the hit's own timeframe is used: a 1D close must never price a 5m hit.
+    Symbols without a row (or without a stored ``spot``) get ``None`` so the
+    label falls back to the raw status rather than guessing from ``end_price``.
+    """
+    if not items:
+        return
+    try:
+        from db.models.level_book import StockLevelBook
+    except Exception:
+        for item in items:
+            if isinstance(item, dict):
+                item["_display_close"] = None
+        return
+    symbols = sorted({
+        str(item.get("symbol") or "").upper()
+        for item in items
+        if isinstance(item, dict) and item.get("symbol")
+    })
+    closes: dict[tuple[str, str], float] = {}
+    if symbols:
+        try:
+            rows = (
+                session.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.timeframe,
+                    StockLevelBook.spot,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(symbols),
+                    StockLevelBook.spot.isnot(None),
+                )
+                .all()
+            )
+        except Exception:
+            rows = []
+        for symbol, timeframe, spot in rows:
+            number = _price_number(spot)
+            if number is not None:
+                closes[(str(symbol).upper(), str(timeframe))] = number
+    for item in items:
+        if isinstance(item, dict):
+            item["_display_close"] = closes.get((
+                str(item.get("symbol") or "").upper(),
+                str(item.get("timeframe") or ""),
+            ))
+
+
+def _order_by(filters: dict):
+    if filters.get("sort") == "newest":
+        return (
+            PatternHit.bars_ago.asc(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    if filters.get("sort") == "range_pos":
+        return (
+            PatternHit.range_pos.desc().nullslast(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    if filters.get("sort") == "breakout":
+        return (
+            _breakout_score_expr().desc(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
+
+
+def _ordered_dtos(session, base, order_by) -> list[dict]:
+    items = []
+    for row in base.order_by(*order_by).all():
+        payload = _payload_dict(row.payload_json)
+        dto = row.to_dict(payload)
+        dto["breakout_score"] = breakout_score(dto)
+        dto["source_sig"] = _payload_source_sig(payload)
+        items.append(dto)
+    _attach_52w_gaps(session, items)
+    return items
+
+
+def _filter_display_statuses(items: list, statuses) -> list[dict]:
+    wanted = {
+        str(value or "").strip().lower()
+        for value in (statuses or [])
+        if str(value or "").strip()
+    }
+    out = []
+    for item in items:
+        close = item.pop("_display_close", None)
+        if not wanted or display_status_for_hit(item, close) in wanted:
+            out.append(item)
+    return out
+
+
+def _summary_for_display(session, filters: dict, base, items: list[dict]) -> dict:
+    """Summary counters computed from the display-filtered hit list."""
+    confirmed = forming = bullish = bearish = 0
+    data_through = None
+    pattern_counts: dict[str, int] = {}
+    family_counts: dict[str, int] = {}
+    for item in items:
+        status = item.get("status")
+        direction = item.get("direction")
+        if status == "confirmed":
+            confirmed += 1
+        elif status == "forming":
+            forming += 1
+        if direction == "bullish":
+            bullish += 1
+        elif direction == "bearish":
+            bearish += 1
+        end_date = item.get("end_date")
+        if end_date is not None and (data_through is None or end_date > data_through):
+            data_through = end_date
+        pattern_id = item.get("pattern_id")
+        if pattern_id:
+            pattern_counts[str(pattern_id)] = pattern_counts.get(str(pattern_id), 0) + 1
+        family = item.get("family")
+        if family:
+            family_counts[str(family)] = family_counts.get(str(family), 0) + 1
+    total = len(items)
+    return {
+        "scanned": _scanned_count(session, filters, base),
+        "patterns": total,
+        "in_view": total,
+        "confirmed": confirmed,
+        "forming": forming,
+        "bullish": bullish,
+        "bearish": bearish,
+        "data_through": data_through,
+        "last_scan_at": _last_scan_at(session, filters),
+        "pattern_counts": pattern_counts,
+        "family_counts": family_counts,
+    }
+
+
 def _deduped_base(session, base):
     """Restrict ``base`` to the newest row per pattern identity.
 
@@ -717,27 +934,18 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
             base = _deduped_base(session, base)
+        order_by = _order_by(filters)
+        if filters.get("display_statuses"):
+            # Display labels depend on the LevelBook close, so this filter runs
+            # in Python over every SQL-filtered row and paging happens after it.
+            items = _ordered_dtos(session, base, order_by)
+            _attach_display_closes(session, items)
+            items = _filter_display_statuses(items, filters["display_statuses"])
+            total = len(items)
+            start = max(0, int(offset))
+            page = items[start:] if limit is None else items[start:start + max(0, int(limit))]
+            return page, total, _summary_for_display(session, filters, base, items)
         total = base.count()
-        if filters.get("sort") == "newest":
-            order_by = (
-                PatternHit.bars_ago.asc(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        elif filters.get("sort") == "range_pos":
-            order_by = (
-                PatternHit.range_pos.desc().nullslast(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        elif filters.get("sort") == "breakout":
-            order_by = (
-                _breakout_score_expr().desc(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        else:
-            order_by = (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
         query = base.order_by(*order_by).offset(max(0, int(offset)))
         if limit is not None:
             query = query.limit(max(0, int(limit)))
@@ -992,6 +1200,11 @@ def compute_summary(filters: dict) -> dict:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
             base = _deduped_base(session, base)
+        if filters.get("display_statuses"):
+            items = _ordered_dtos(session, base, _order_by(filters))
+            _attach_display_closes(session, items)
+            items = _filter_display_statuses(items, filters["display_statuses"])
+            return _summary_for_display(session, filters, base, items)
         total = base.count()
         return _summary_for(session, filters, base, total)
     except Exception as exc:

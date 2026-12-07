@@ -780,3 +780,211 @@ def test_negative_zero_sign_survives_both_helpers():
         assert math.copysign(1.0, result) == -1.0, (
             f"{helper.__name__}(-0.0) lost its sign: {result!r}"
         )
+
+
+# --- Server-side Setup-state (display status) filter -------------------------
+
+_BOX = (
+    [{"t": "2026-01-01", "price": 130.0}],
+    [{"t": "2026-01-01", "price": 100.0}],
+)
+
+
+def _seed_level_close(cp_store, rows, timeframe="1D"):
+    """Seed LevelBook ``spot`` (the stored daily close) per symbol."""
+    from db.models.level_book import StockLevelBook
+
+    session = cp_store()
+    try:
+        for symbol, close in rows:
+            session.merge(StockLevelBook(
+                symbol=symbol, timeframe=timeframe, as_of="2026-12-01", spot=close,
+            ))
+        session.commit()
+    finally:
+        session.close()
+
+
+def _box_hit(symbol, **overrides):
+    hit = _hit(
+        symbol,
+        pattern_id="consolidation",
+        pattern_name="Consolidation",
+        family="continuation",
+        base_days=30,
+        trendlines=list(_BOX),
+    )
+    hit.update(overrides)
+    return hit
+
+
+def _display_dto(close=120.0, **overrides):
+    dto = {
+        "pattern_id": "consolidation",
+        "base_days": 30,
+        "status": "forming",
+        "trendlines": [list(line) for line in _BOX],
+        "pivots": [],
+    }
+    dto.update(overrides)
+    return store.display_status_for_hit(dto, close)
+
+
+def test_display_status_matches_frontend_parity_cases():
+    assert _display_dto(120.0) == "armed"          # inside the box
+    assert _display_dto(130.0) == "breakout"       # at the trigger
+    assert _display_dto(136.5) == "breakout"       # exactly +5%
+    assert _display_dto(140.0) == "extended"       # > 5%
+    assert _display_dto(90.0) == "invalid"         # below the box
+    assert _display_dto(90.0, trendlines=[[{"price": 130.0}]]) == "armed"  # no lower edge
+    assert _display_dto(None) == "forming"         # missing close -> raw
+    assert _display_dto(120.0, trendlines=[], pivots=[]) == "forming"  # missing upper -> raw
+    assert _display_dto(120.0, pattern_id="falling_wedge", base_days=0) == "forming"
+
+
+def test_display_status_uses_pivot_fallback_for_box_edges():
+    pivots = [{"kind": "high", "price": 130.0}, {"kind": "low", "price": 100.0}]
+    assert _display_dto(120.0, trendlines=[], pivots=pivots) == "armed"
+    assert _display_dto(90.0, trendlines=[], pivots=pivots) == "invalid"
+
+
+def test_display_filter_armed_inside_box(cp_store):
+    _seed_level_close(cp_store, [("ARMED", 120.0), ("BREAKOUT", 134.0)])
+    store.save_job({"job_id": "cpj_disp", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp", [_box_hit("ARMED"), _box_hit("BREAKOUT")])
+
+    items, total, _ = store.query_results({"job_id": "cpj_disp", "display_statuses": ["armed"]})
+
+    assert total == 1
+    assert items[0]["symbol"] == "ARMED"
+
+
+def test_display_filter_breakout_extended_invalid(cp_store):
+    _seed_level_close(cp_store, [("ARMED", 120.0), ("BREAKOUT", 136.5), ("EXT", 140.0), ("BAD", 90.0)])
+    store.save_job({"job_id": "cpj_disp2", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp2", [_box_hit("ARMED"), _box_hit("BREAKOUT"), _box_hit("EXT"), _box_hit("BAD")])
+
+    for label, symbol in (("breakout", "BREAKOUT"), ("extended", "EXT"), ("invalid", "BAD")):
+        items, total, _ = store.query_results({"job_id": "cpj_disp2", "display_statuses": [label]})
+        assert total == 1, label
+        assert items[0]["symbol"] == symbol
+
+
+def test_display_filter_never_relabels_non_base(cp_store):
+    _seed_level_close(cp_store, [("NONBASE", 120.0)])
+    store.save_job({"job_id": "cpj_disp3", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp3", [
+        _box_hit("NONBASE", pattern_id="falling_wedge", base_days=0, status="confirmed"),
+    ])
+
+    _, armed_total, _ = store.query_results({"job_id": "cpj_disp3", "display_statuses": ["armed"]})
+    raw_items, raw_total, _ = store.query_results({"job_id": "cpj_disp3", "display_statuses": ["confirmed"]})
+
+    assert armed_total == 0
+    assert raw_total == 1 and raw_items[0]["symbol"] == "NONBASE"
+
+
+def test_display_filter_missing_close_or_upper_passes_raw_label(cp_store):
+    _seed_level_close(cp_store, [("NOUPPER", 120.0)])
+    store.save_job({"job_id": "cpj_disp4", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp4", [
+        _box_hit("NOCLOSE", status="forming"),                       # no LevelBook row
+        _box_hit("NOUPPER", status="forming", trendlines=[], pivots=[]),
+    ])
+
+    _, armed_total, _ = store.query_results({"job_id": "cpj_disp4", "display_statuses": ["armed"]})
+    items, raw_total, summary = store.query_results({"job_id": "cpj_disp4", "display_statuses": ["forming"]})
+
+    assert armed_total == 0
+    assert raw_total == 2
+    assert {item["symbol"] for item in items} == {"NOCLOSE", "NOUPPER"}
+    assert summary["patterns"] == 2
+    assert summary["forming"] == 2
+
+
+def test_display_filter_does_not_borrow_a_daily_close_for_intraday(cp_store):
+    _seed_level_close(cp_store, [("FIVE", 120.0)], timeframe="1D")
+    store.save_job({"job_id": "cpj_disp5", "universe": "nifty50", "timeframe": "5m", "status": "completed"})
+    store.save_hits("cpj_disp5", [
+        _box_hit("FIVE", timeframe="5m", status="confirmed"),
+    ])
+
+    _, armed_total, _ = store.query_results({"job_id": "cpj_disp5", "display_statuses": ["armed"]})
+    items, raw_total, _ = store.query_results({"job_id": "cpj_disp5", "display_statuses": ["confirmed"]})
+
+    assert armed_total == 0
+    assert raw_total == 1 and items[0]["symbol"] == "FIVE"
+
+
+def test_display_filter_applies_before_pagination(cp_store):
+    _seed_level_close(cp_store, [
+        ("N1", 140.0), ("N2", 90.0), ("A1", 120.0), ("N3", 140.0), ("A2", 125.0),
+    ])
+    store.save_job({"job_id": "cpj_disp6", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp6", [
+        _box_hit("N1", confidence=99.0),
+        _box_hit("N2", confidence=98.0),
+        _box_hit("A1", confidence=50.0),
+        _box_hit("N3", confidence=45.0),
+        _box_hit("A2", confidence=40.0),
+    ])
+
+    page, total, _ = store.query_results({"job_id": "cpj_disp6", "display_statuses": ["armed"]}, limit=2, offset=0)
+    second, second_total, _ = store.query_results({"job_id": "cpj_disp6", "display_statuses": ["armed"]}, limit=1, offset=1)
+
+    assert total == 2
+    assert [item["symbol"] for item in page] == ["A1", "A2"]
+    assert second_total == 2
+    assert [item["symbol"] for item in second] == ["A2"]
+
+
+def test_display_filter_summary_counts_only_the_filtered_set(cp_store):
+    _seed_level_close(cp_store, [("A1", 120.0), ("A2", 120.0), ("EXT", 140.0)])
+    store.save_job({"job_id": "cpj_disp7", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp7", [
+        _box_hit("A1", status="confirmed", direction="bullish", end_date="2026-09-20"),
+        _box_hit("A2", status="forming", direction="bearish", end_date="2026-09-25"),
+        _box_hit("EXT", status="confirmed", direction="bullish", end_date="2026-09-26"),
+    ])
+
+    _, total, summary = store.query_results({"job_id": "cpj_disp7", "display_statuses": ["armed"]})
+
+    assert total == 2
+    assert summary["patterns"] == 2
+    assert summary["in_view"] == 2
+    assert summary["confirmed"] == 1
+    assert summary["forming"] == 1
+    assert summary["bullish"] == 1
+    assert summary["bearish"] == 1
+    assert summary["data_through"] == "2026-09-25"
+    assert summary["pattern_counts"] == {"consolidation": 2}
+    assert summary["family_counts"] == {"continuation": 2}
+
+
+def test_display_filter_summary_endpoint_matches_results_summary(cp_store):
+    _seed_level_close(cp_store, [("A1", 120.0), ("EXT", 140.0)])
+    store.save_job({"job_id": "cpj_disp8", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp8", [
+        _box_hit("A1", status="confirmed", direction="bullish"),
+        _box_hit("EXT", status="confirmed", direction="bullish"),
+    ])
+    filters = {"job_id": "cpj_disp8", "display_statuses": ["armed"]}
+
+    _, _, query_summary = store.query_results(filters)
+    computed = store.compute_summary(filters)
+
+    assert computed["patterns"] == 1
+    assert computed["confirmed"] == 1
+    assert computed["bullish"] == 1
+    assert computed["data_through"] == query_summary["data_through"]
+
+
+def test_display_filter_absent_keeps_unfiltered_path(cp_store):
+    store.save_job({"job_id": "cpj_disp9", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_disp9", [_box_hit("A1"), _box_hit("EXT")])
+
+    items, total, summary = store.query_results({"job_id": "cpj_disp9"})
+
+    assert total == 2
+    assert len(items) == 2
+    assert summary["patterns"] == 2

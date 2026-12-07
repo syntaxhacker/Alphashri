@@ -14,7 +14,7 @@ _ALLOWED = {
     "id", "symbol", "name", "timeframe", "pattern_id", "pattern_name",
     "family", "direction", "status", "quality", "confidence", "start_date",
     "end_date", "start_price", "end_price", "bars_ago", "volume_confirmed",
-    "range_pos", "to_52w_high",
+    "range_pos", "to_52w_high", "tags",
 }
 
 
@@ -217,6 +217,30 @@ def test_matrix_hits_and_best_are_slim(matrix_client, monkeypatch):
     for banned in ("candles", "trendlines", "pivots", "notes", "payload_json"):
         assert banned not in row["hits"][0]
         assert banned not in row["best"]
+
+
+def test_matrix_slim_keeps_tags_for_fno_icon(matrix_client, monkeypatch):
+    _fake_store(monkeypatch, {"1D": [
+        _hit("AAA", "1D", 1, 80.0, 70.0, tags=["F&O"]),
+    ]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["hits"][0]["tags"] == ["F&O"]
+    assert row["best"]["tags"] == ["F&O"]
+
+
+def test_matrix_fills_tags_when_the_stored_hit_lacks_them(matrix_client, monkeypatch):
+    monkeypatch.setattr(cp_api, "tags_for", lambda symbol: ["F&O"] if symbol == "AAA" else [])
+    _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["best"]["tags"] == ["F&O"]
 
 
 def test_matrix_empty_store(matrix_client, monkeypatch):

@@ -6943,6 +6943,16 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
       responses:
         '200':
           content:
@@ -7180,6 +7190,16 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
       responses:
         '200':
           content:
@@ -7402,6 +7422,16 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
       responses:
         '200':
           content:

@@ -4368,3 +4368,156 @@ def test_refresh_dedupes_no_storm(cp_client, monkeypatch, tmp_path):
     while _time.monotonic() < deadline and cp_api._refresh_inflight:
         _time.sleep(0.02)
     assert cp_api._refresh_inflight == set()
+
+
+# --- Server-side Setup-state (display status) filter -------------------------
+
+_DISPLAY_BOX = (
+    [{"t": "2026-01-01", "price": 130.0}],
+    [{"t": "2026-01-01", "price": 100.0}],
+)
+
+
+def _seed_level_close(engine, rows, timeframe="1D"):
+    """Seed LevelBook ``spot`` (the stored daily close) per symbol."""
+    from db.models.level_book import StockLevelBook
+
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    session = factory()
+    try:
+        for symbol, close in rows:
+            session.merge(StockLevelBook(
+                symbol=symbol, timeframe=timeframe, as_of="2026-12-01", spot=close,
+            ))
+        session.commit()
+    finally:
+        session.close()
+
+
+def _box_hit(symbol: str, **overrides) -> dict:
+    hit = dict(
+        _hit(symbol),
+        pattern_id="consolidation",
+        pattern_name="Consolidation",
+        family="continuation",
+        base_days=30,
+        trendlines=[list(line) for line in _DISPLAY_BOX],
+    )
+    hit.update(overrides)
+    return hit
+
+
+def test_results_display_status_filter_is_server_side(cp_client, test_db_engine):
+    _seed_level_close(test_db_engine, [
+        ("N1", 140.0), ("N2", 90.0), ("A1", 120.0), ("N3", 140.0), ("A2", 125.0),
+    ])
+    store.save_job({
+        "job_id": "cpj_display", "universe": "nifty500", "timeframe": "1D", "status": "completed",
+    })
+    store.save_hits("cpj_display", [
+        _box_hit("N1", confidence=99.0),
+        _box_hit("N2", confidence=98.0),
+        _box_hit("A1", confidence=50.0),
+        _box_hit("N3", confidence=45.0),
+        _box_hit("A2", confidence=40.0),
+    ])
+
+    first = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display", "display_statuses": ["armed"], "limit": 2},
+    )
+    second = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display", "display_statuses": ["armed"], "limit": 1, "offset": 1},
+    )
+    unfiltered = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_display"})
+
+    assert first.status_code == 200
+    assert first.json()["total"] == 2
+    assert [item["symbol"] for item in first.json()["items"]] == ["A1", "A2"]
+    assert second.json()["total"] == 2
+    assert [item["symbol"] for item in second.json()["items"]] == ["A2"]
+    assert unfiltered.json()["total"] == 5
+
+
+def test_results_display_status_is_lowercase_normalised(cp_client, test_db_engine):
+    _seed_level_close(test_db_engine, [("ARMED", 120.0)])
+    store.save_job({
+        "job_id": "cpj_display_case", "universe": "nifty500", "timeframe": "1D", "status": "completed",
+    })
+    store.save_hits("cpj_display_case", [_box_hit("ARMED")])
+
+    resp = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display_case", "display_statuses": ["ARMED"]},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 1
+
+
+def test_results_display_status_unknown_value_matches_nothing(cp_client, test_db_engine):
+    # Mirrors `status`: unknown values are passed through, not rejected, and
+    # simply match no row (no 422 today).
+    _seed_level_close(test_db_engine, [("ARMED", 120.0)])
+    store.save_job({
+        "job_id": "cpj_display_unknown", "universe": "nifty500", "timeframe": "1D", "status": "completed",
+    })
+    store.save_hits("cpj_display_unknown", [_box_hit("ARMED")])
+
+    resp = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display_unknown", "display_statuses": ["banana"]},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 0
+
+
+def test_summary_display_status_filter(cp_client, test_db_engine):
+    _seed_level_close(test_db_engine, [("A1", 120.0), ("A2", 120.0), ("EXT", 140.0)])
+    store.save_job({
+        "job_id": "cpj_display_sum", "universe": "nifty500", "timeframe": "1D", "status": "completed",
+    })
+    store.save_hits("cpj_display_sum", [
+        _box_hit("A1", status="confirmed", direction="bullish", end_date="2026-09-20"),
+        _box_hit("A2", status="forming", direction="bearish", end_date="2026-09-25"),
+        _box_hit("EXT", status="confirmed", direction="bullish", end_date="2026-09-26"),
+    ])
+
+    resp = cp_client.get(
+        "/api/chart-patterns/summary",
+        params={"job_id": "cpj_display_sum", "display_statuses": ["armed"]},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["patterns"] == 2
+    assert body["in_view"] == 2
+    assert body["confirmed"] == 1
+    assert body["forming"] == 1
+    assert body["bullish"] == 1
+    assert body["bearish"] == 1
+    assert body["data_through"] == "2026-09-25"
+
+
+def test_results_display_status_raw_passthrough_for_non_base(cp_client, test_db_engine):
+    _seed_level_close(test_db_engine, [("NONBASE", 120.0)])
+    store.save_job({
+        "job_id": "cpj_display_raw", "universe": "nifty500", "timeframe": "1D", "status": "completed",
+    })
+    store.save_hits("cpj_display_raw", [
+        _box_hit("NONBASE", pattern_id="falling_wedge", base_days=0, status="confirmed"),
+    ])
+
+    armed = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display_raw", "display_statuses": ["armed"]},
+    )
+    raw = cp_client.get(
+        "/api/chart-patterns/results",
+        params={"job_id": "cpj_display_raw", "display_statuses": ["confirmed"]},
+    )
+
+    assert armed.json()["total"] == 0
+    assert raw.json()["total"] == 1
