@@ -61,6 +61,7 @@ export interface PatternFullscreenViewProps {
   onTimeframeChange?: (timeframe: string) => void;
   loading?: boolean;
   asOf?: string | null;
+  appliedAsOf?: string | null;
   fromDate?: string | null;
   onAsOfChange?: (asOf: string | null, fromDate: string | null) => void;
   /** Chart endpoint failure code (`no_data`, `fetch_timeout`, …). */
@@ -151,6 +152,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       srZones={props.srZones ?? []}
       levelBook={levelBook()}
       asOf={props.asOf ?? null}
+      appliedAsOf={props.appliedAsOf}
       docked={props.docked ?? false}
       fill={props.docked ?? false}
       chartError={props.chartError ?? null}
