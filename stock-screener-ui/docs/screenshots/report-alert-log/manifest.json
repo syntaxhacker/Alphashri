@@ -1,16 +1,16 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "8bb004b64c7233943ecb3d15b14b46226a5411ef",
+  "head": "9ed3ff814557463384f597e414b5708627524e45",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "c5b3d77c200fc90a7c32914620b74835e6c491c8f69396f804b13ae110a59183",
-    "report-alert-log-live-390.png": "ed8b5234727c4f7a944afc652ac0fb02943b1382d2f3567ac74b229846a904ce",
-    "report-alert-log-eod-1600.png": "107770334f0100af7445df9769a8cfed9ec986fafe9981085a68702508f841c5",
-    "report-alert-log-eod-390.png": "2f972f7f45bf19a03d14e8fecf8560dff1e4ae3f0cb938faee94dc0b40d35262"
+    "report-alert-log-live-1600.png": "365f43adf8d11b9009acc1a96bd268b95dc3881e181351aae4bab517029eab44",
+    "report-alert-log-live-390.png": "5480b1473b1fe41e96550a8af3785a02ee958a6fabe4741d21c2f86435a8338d",
+    "report-alert-log-eod-1600.png": "453656cfb2984f14a36f91214c1cdc7c24a84b9ae71338bdb45e0676255b826f",
+    "report-alert-log-eod-390.png": "92b858858b8b25fa61c01b90be6eaebc19ab4929ce4b79f742437e2c4fbb938c"
   },
   "states": [
     {
@@ -19,7 +19,7 @@
         "390": "report-alert-log-live-390.png",
         "1600": "report-alert-log-live-1600.png"
       },
-      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE 2/13 WATCH explanation, source/date filters, OI burst log and visible fast-move alerts.",
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE move score explanation, source/date filters and the OI burst log.",
       "mock": false
     },
     {
@@ -28,7 +28,7 @@
         "390": "report-alert-log-eod-390.png",
         "1600": "report-alert-log-eod-1600.png"
       },
-      "covers": "Recorded 2026-12-03 session: same drawer with backend arming history, full-day fast-move history and the EOD source label.",
+      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history, full-day fast-move history and the EOD source label.",
       "mock": false
     }
   ],

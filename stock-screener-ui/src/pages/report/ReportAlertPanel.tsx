@@ -20,6 +20,24 @@ export interface ReportAlertPanelProps {
  * scrolling; Escape closes and focus returns to the trigger. */
 const PANEL_WIDTH = "min(380px, 100vw)";
 
+/** Below 900px the app pins a real 44px nav bar (AppLayout) to the viewport
+ * top; the drawer starts underneath it and spans the full width so no page
+ * sliver peeks out beside the panel. */
+const MOBILE_NAV_HEIGHT = "44px";
+
+/** Selected filters must be visible without hovering or reading aria state;
+ * same pressed fill the report toolbar uses for its mode toggles. */
+const FILTER_PRESSED_CLASS =
+  "[&_[aria-pressed='true']]:bg-fin-primary! [&_[aria-pressed='true']]:text-fin-bg!";
+const TOGGLE_PRESSED_CLASS =
+  "[&[aria-pressed='true']]:bg-fin-primary! [&[aria-pressed='true']]:text-fin-bg!";
+
+/** The 10s strip is built for the full-width report page; in the 380px drawer
+ * its single nowrap line clipped the reason, counts, ribbon and clock. Let it
+ * wrap inside the drawer so every part of the read stays visible. */
+const STRIP_FIT_CLASS =
+  "[&_[data-testid='nifty-10s-strip']]:flex-wrap! [&_[data-testid='nifty-10s-strip']]:h-auto! [&_[data-testid='nifty-10s-strip']]:min-h-0! [&_[data-testid='nifty-10s-strip']]:overflow-visible! [&_[data-testid='nifty-10s-strip']]:whitespace-normal! [&_[data-testid='nifty-10s-strip']]:gap-y-1! [&_[data-testid='nifty-10s-strip']]:py-1";
+
 /** Severity → badge tone + uppercase label used in the compact log rows. */
 const SEV_BADGE: Record<MarketAlert["severity"], { color: "primary" | "secondary" | "success" | "error" | "warning" | "info"; label: string }> = {
   info: { color: "info", label: "Info" },
@@ -210,7 +228,9 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
   const showFast = () => filter() === "all" || filter() === "fast";
 
   const filteredCount = createMemo(() => {
-    const armingCount = arming().length;
+    // EOD rows come from the recorded arming log, not the live trail, so the
+    // header must count what the sections actually render for that date.
+    const armingCount = (mode() === "eod" ? armingRows() : arming()).length;
     const oiCount = displayed().length;
     const fastCount = fastRows().length;
     if (filter() === "arming") return armingCount;
@@ -229,9 +249,18 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
     panel = el;
   };
 
-  // Focus the panel on open so keyboard users land inside the dialog.
+  const compactDrawer = typeof window !== "undefined" && window.innerWidth <= 899;
+
+  let lastFocused: HTMLElement | null = null;
+  // Focus the panel on open so keyboard users land inside the dialog, and put
+  // focus back on the trigger when the drawer closes.
   onMount(() => {
+    lastFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel?.focus();
+  });
+  onCleanup(() => {
+    if (lastFocused && document.contains(lastFocused)) lastFocused.focus();
   });
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -257,21 +286,20 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
         aria-label="Index Report alert log"
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="flex flex-col bg-fin-surface border-l border-fin-border outline-none overflow-y-auto text-xs font-mono"
+        className="flex flex-col bg-fin-surface border-l border-fin-border outline-none overflow-hidden text-xs font-mono"
         style={{
           position: "fixed",
           right: 0,
-          top: 0,
-          height: "100dvh",
-          width: PANEL_WIDTH,
-          "max-width": "380px",
+          top: compactDrawer ? MOBILE_NAV_HEIGHT : 0,
+          height: compactDrawer
+            ? `calc(100dvh - ${MOBILE_NAV_HEIGHT})`
+            : "100dvh",
+          width: compactDrawer ? "100vw" : PANEL_WIDTH,
+          "max-width": compactDrawer ? "100vw" : "380px",
           // Sit above the sticky mobile nav bar (z-[1299]) so the header is
-          // visible at 390, and push the header below it on mobile.
+          // visible at 390; the bar itself starts the viewport at 0.
           "z-index": 1500,
-          "padding-top": "4px",
-          ...(typeof window !== "undefined" && window.innerWidth <= 899
-            ? { "padding-top": "56px" }
-            : {}),
+          ...(compactDrawer ? {} : { "padding-top": "4px" }),
         }}
       >
         <Box
@@ -289,7 +317,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
               c="dimmed"
               span
               className="overflow-hidden whitespace-nowrap"
-              title={`Arming events: ${arming().length} · Fast moves: ${blasts().length} · OI bursts: ${displayed().length}`}
+              title={`Arming events: ${armingRows().length} · Fast moves: ${fastRows().length} · OI bursts: ${displayed().length}`}
             >
               {filteredCount()} total
             </Text>
@@ -302,7 +330,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           className="flex items-center gap-2 flex-wrap px-3 py-2 flex-shrink-0 min-w-0"
           style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
         >
-          <Box data-testid="report-alert-filter-row" className="flex flex-wrap gap-1 min-w-0">
+          <Box data-testid="report-alert-filter-row" className={`flex flex-wrap gap-1 min-w-0 ${FILTER_PRESSED_CLASS}`}>
             <Button
               data-testid="report-alert-filter-all"
               size="xs"
@@ -370,6 +398,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
             data-testid="report-alert-critical"
             size="xs"
             variant="subtle"
+            className={TOGGLE_PRESSED_CLASS}
             onClick={store.alerts.toggleCriticalOnly}
             {...{ "aria-pressed": store.alerts.criticalOnly() }}
             title="Show only critical OI bursts"
@@ -472,8 +501,21 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
             )}
           </Show>
 
-          <Nifty10sStrip points={oiPoints()} />
-          <NiftyFlowChart series={flowSeries()} height={52} />
+          <Box data-testid="report-alert-strip-fit" className={`min-w-0 ${STRIP_FIT_CLASS}`}>
+            <Nifty10sStrip points={oiPoints()} />
+          </Box>
+          {/* One row is the replay playhead (or the first poll); it has no line
+              to draw and would paint one full-width gamma cell. */}
+          <Show
+            when={flowSeries().points.length !== 1}
+            fallback={
+              <Text data-testid="report-alert-flow-no-tape" size="xs" c="dimmed">
+                Not enough tape for a flow line
+              </Text>
+            }
+          >
+            <NiftyFlowChart series={flowSeries()} height={52} />
+          </Show>
 
           <Text
             data-testid="report-alert-premove"
@@ -495,6 +537,13 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           </Text>
         </Box>
 
+        <Box
+          data-testid="report-alert-body"
+          role="region"
+          aria-label="Alert log entries"
+          tabIndex={0}
+          className="flex flex-col flex-1 min-h-0 overflow-y-auto"
+        >
         <Show when={showArming()}>
           <Box data-testid="report-alert-section-arming" className="px-3 py-2 flex-shrink-0 min-w-0">
           <Box className="flex items-baseline gap-2 min-w-0">
@@ -590,7 +639,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           </Text>
           <Box
             data-testid="report-alert-log-wrap"
-            className="flex flex-col min-w-0 max-h-[40vh] overflow-y-auto"
+            className="flex flex-col min-w-0"
           >
             <Show
               when={displayed().length > 0}
@@ -683,7 +732,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           </Text>
           <Box
             data-testid="report-alert-fast-wrap"
-            className="flex flex-col min-w-0 max-h-[40vh] overflow-y-auto"
+            className="flex flex-col min-w-0"
           >
             <Show
               when={fastRows().length > 0}
@@ -760,6 +809,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           </Box>
         </Box>
         </Show>
+        </Box>
       </Box>
     </Portal>
   );
