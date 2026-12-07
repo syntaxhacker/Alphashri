@@ -1,15 +1,15 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "d9b65657f4b944c7d53ed6823495c568e18462b4",
+  "head": "a004d6930f5cc662d36d0da3a498640a9615a947",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "c7798ac52446d9e68dea27142494a5feb6328178a5e2f570dbbe2f27a6f81221",
-    "report-alert-log-live-390.png": "287494e246d3e0f0530f5f6e69055b6620e61cf30ab8394b0e4257def29e57e9",
-    "report-alert-log-eod-1600.png": "a3b49a80d9fc56dc5ac3fb7cbfaf02d507aa64bcccbd0c3e83a7041540b731ff",
+    "report-alert-log-live-1600.png": "bd6c31b339c8751dde5540c7f8aa391ba7211b227b5fffe9df0ac6c414db0d1e",
+    "report-alert-log-live-390.png": "860ca969ebea69edeb56772cd464b9f75b830c33c4aea248ce492502d7e9ac5c",
+    "report-alert-log-eod-1600.png": "46b892d9d8edd8e27ee49bbea202b6fbf745b6a824b5f4c7cd9ce5ecc8095bac",
     "report-alert-log-eod-390.png": "2893c253801209509c2ff0f5dd410af54201e7bd12bd4aa8672c49b53a6fb8c4"
   },
   "states": [
