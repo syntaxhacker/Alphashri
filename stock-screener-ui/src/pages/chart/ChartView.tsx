@@ -30,8 +30,7 @@ import {
   type ChartMarket,
 } from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { shortMonthName } from "@/utils/istChartTime";
 
 /**
  * Session key from a LevelBook snapshot and whether it predates the current
@@ -47,7 +46,7 @@ export function levelBookFreshness(
   const [, month, day] = key.split("-");
   return {
     key,
-    label: `${day} ${MONTHS[Number(month) - 1]}`,
+    label: `${day} ${shortMonthName(Number(month)) || month}`,
     today,
     stale: today != null && key < today,
   };
@@ -299,6 +298,8 @@ interface ChartLoaderState {
   sessionDate: string | null;
   /** Candle provenance reported by the live-edge chart endpoint. */
   dataSource: ChartDataSource | null;
+  /** As-of frame the painted candles actually belong to; null for live. */
+  appliedAsOf: string | null;
   stale: boolean;
   appended: number;
   updated: number;
@@ -332,6 +333,7 @@ const EMPTY_LISTS = {
   latestBar: null as string | null,
   cacheAgeSec: null as number | null,
   refreshing: false,
+  appliedAsOf: null as string | null,
 };
 
 const CHART_DATA_SOURCES: ReadonlySet<string> = new Set([
@@ -440,6 +442,7 @@ function useSymbolPatternChartSolid(args: {
               indicators: null,
               srZones: [],
               source: null,
+              appliedAsOf: null,
             }),
         loading: true,
         error: null,
@@ -513,6 +516,7 @@ function useSymbolPatternChartSolid(args: {
         latestBar: readMetaString(chart.latest_bar),
         cacheAgeSec: readCacheAge(chart.cache_age_sec),
         refreshing: chart.refreshing === true,
+        appliedAsOf: asOf,
       });
     };
 
@@ -553,6 +557,7 @@ function useSymbolPatternChartSolid(args: {
           indicators: null,
           srZones: [],
           source: null,
+          appliedAsOf: null,
         };
       });
     };
@@ -1065,6 +1070,8 @@ const ChartView = () => {
               livePrice={livePrice()}
               liveChange={liveChange()}
               marketOpen={chart.state().marketOpen}
+              loading={chart.state().loading}
+              appliedAsOf={chart.state().appliedAsOf}
               asOf={isUS() ? null : asOf()}
               emptyState={
                 isUS() ? undefined : (
@@ -1100,6 +1107,7 @@ const ChartView = () => {
             timeframes={visibleTimeframes()}
             onTimeframeChange={setTimeframe}
             loading={chart.state().loading}
+            appliedAsOf={chart.state().appliedAsOf}
             asOf={isUS() ? null : asOf()}
             fromDate={isUS() ? null : fromDate()}
             onAsOfChange={isUS() ? undefined : setAsOf}

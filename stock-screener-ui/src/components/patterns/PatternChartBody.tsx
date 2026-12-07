@@ -19,7 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
-import { patternAgeLabel } from "./patternFormat";
+import { formatScore, patternAgeLabel } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -52,13 +52,12 @@ import {
   type ChartMarket,
 } from "@/utils/chart/time";
 import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { shortMonthName } from "./datetime";
 
 /** Calendar-only `YYYY-MM-DD` → `13 Nov` — no timezone math on a session key. */
 function formatDayMonthKey(key: string): string {
   const [, month, day] = key.split("-");
-  const name = MONTHS[Number(month) - 1] ?? month;
+  const name = shortMonthName(Number(month)) || month;
   return `${day} ${name}`;
 }
 
@@ -474,7 +473,7 @@ function FullscreenPanel(props: {
               <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
                 Confidence{" "}
                 <span className="font-mono tabular-nums text-fin-text">
-                  {props.hit.confidence}%
+                  {formatScore(props.hit.confidence)}%
                 </span>
               </Text>
               <Box
@@ -975,9 +974,8 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   const impliedMoveReadout = () => {
     const im = impliedMove.data();
     if (!im) return null;
-    const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
     const [, month, day] = im.expiry.split("-");
-    const monthName = MONTHS[Number(month) - 1] ?? month;
+    const monthName = (shortMonthName(Number(month)) || month).toUpperCase();
     const expiryLabel = `${day} ${monthName}`;
     const staleLabel = im.stale ? " · STALE" : "";
     return `IM ±${im.pct.toFixed(1)}% · ±₹${im.pts.toFixed(1)} · ${expiryLabel}${staleLabel}`;
