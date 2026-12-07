@@ -228,13 +228,13 @@ export function SymbolLink(props: SymbolLinkProps) {
             aria-label={local.ariaLabel ?? `Open ${label()} on TradingView`}
             data-testid={local.testId}
             onClick={stop}
-            className="pattern-tv-link block min-w-0 overflow-hidden text-fin-text underline decoration-fin-border underline-offset-2 hover:text-fin-primary hover:decoration-fin-primary"
+            className="pattern-tv-link block w-full max-w-full min-w-0 overflow-hidden whitespace-nowrap text-ellipsis text-fin-text underline decoration-fin-border underline-offset-2 hover:text-fin-primary hover:decoration-fin-primary"
           >
             {local.children ?? <Text size={local.size ?? "sm"} fw={local.weight ?? 700} truncate className={local.textClassName}>{label()}</Text>}
           </Box>
         </Show>
         <Show when={!inAppText() && !local.onTextClick && !(tvLink() && tvUrl())}>
-          <Text size={local.size ?? "sm"} fw={local.weight ?? 700} truncate data-testid={local.testId} className={local.textClassName}>
+          <Text size={local.size ?? "sm"} fw={local.weight ?? 700} truncate data-testid={local.testId} className={cn("block w-full max-w-full min-w-0", local.textClassName)}>
             {local.children ?? label()}
           </Text>
         </Show>
@@ -248,6 +248,7 @@ export function SymbolLink(props: SymbolLinkProps) {
               variant="subtle"
               color={copied ? "info" : "secondary"}
               size="xs"
+              className="shrink-0"
               style={{ width: "16px", height: "16px", "min-height": "16px", padding: "0px" }}
               onMouseEnter={() => local.onPreviewEnd?.(label())}
               onClick={(event) => {
@@ -264,7 +265,7 @@ export function SymbolLink(props: SymbolLinkProps) {
       </Show>
 
       <Show when={tvLink() && ((local.tvIcon ?? false) || inAppText()) && tvUrl()}>
-        <Tooltip label={`${label()} on TradingView`}>
+        <Tooltip label={`${label()} on TradingView`} className="shrink-0">
           <Box
             component="a"
             href={tvUrl()}
@@ -300,7 +301,7 @@ export function SymbolLink(props: SymbolLinkProps) {
       </Show>
 
       <Show when={local.showOptions === true && dock.open}>
-        <Tooltip label={`Options chain for ${label()}`}>
+        <Tooltip label={`Options chain for ${label()}`} className="shrink-0">
           <Box
             component="button"
             type="button"
