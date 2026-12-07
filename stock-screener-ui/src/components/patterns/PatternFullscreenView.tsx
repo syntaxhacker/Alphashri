@@ -215,6 +215,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           loading={props.loading ?? false}
           onClick={() => {
             props.onRefresh?.();
+            // No-op when the parent owns the read (passes `levelBook`); the
+            // fallback owner recomputes this symbol's book from candles.
+            fallbackLevelBook.refreshLive();
             setImpliedMoveRefreshKey((k: number) => k + 1);
           }}
           data-testid="patterns-dock-refresh"

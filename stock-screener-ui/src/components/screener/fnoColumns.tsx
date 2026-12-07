@@ -100,7 +100,9 @@ export function buildFnoColumns(
       id: "symbol",
       accessorFn: (r) => r.symbol,
       header: "SYMBOL",
-      size: 124,
+      // 168 = dense padding (12) + copy/TV/chart/options icons (~72) + ≥80px of
+      // symbol text; at 124 the text was squeezed to ~40px and ellipsized away.
+      size: 168,
       meta: { align: "left" },
       cell: ({ row }) => {
         const r = row.original;
