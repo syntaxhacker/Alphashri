@@ -85,18 +85,34 @@ class TestScorePreMoveGolden:
         keys = _keys(result)
         for key in ("put-writing", "call-build", "call-premium", "gex", "rvol", "iv-rich"):
             assert key in keys
-        # 2+2+1+1+1-2 = 5 -> armed
-        assert result["score"] == 5
+        # positives 2+2+1+1+1 = 7; iv-rich -2 badge excluded -> 7 -> armed
+        assert result["score"] == 7
+        assert result["max"] == 11
         assert result["state"] == "armed"
         assert "puts sold" in result["reasons"]
         assert "calls bought" in result["reasons"]
 
-    def test_rich_premium_is_a_real_minus_two_penalty(self):
+    def test_iv_rich_badge_never_changes_the_score(self):
         rich = nifty_arming.score_pre_move(**_input())
         cheap = nifty_arming.score_pre_move(
             **_input(regime={"iv": 17, "rv": 18.5}))
-        assert cheap["score"] == rich["score"] + 2
+        assert rich["score"] == cheap["score"]
+        assert rich["state"] == cheap["state"]
+        assert "iv-rich" in _keys(rich)
         assert "iv-rich" not in _keys(cheap)
+
+    def test_positives_six_arms_five_is_watch_penalty_never_subtracts(self):
+        six = nifty_arming.score_pre_move(
+            **_input(rows=[], regime={"iv": 22.9, "rv": 18.5}))
+        assert "iv-rich" in _keys(six)
+        assert six["score"] == 6
+        assert six["state"] == "armed"
+        five = nifty_arming.score_pre_move(**_input(
+            rows=[], pressure={"lastRatio": 0.8, "last3Ratio": 0.8},
+            regime={"iv": 22.9, "rv": 18.5}))
+        assert "iv-rich" in _keys(five)
+        assert five["score"] == 5
+        assert five["state"] == "watch"
 
     def test_a_flat_tape_is_quiet(self):
         flat = [{**p, "ce": 100_000_000, "pe": 100_000_000,
@@ -155,7 +171,7 @@ def fake_score(monkeypatch):
         armed = bool(points[-1].get("arm"))
         return {
             "score": 5 if armed else 1,
-            "max": 13,
+            "max": 11,
             "state": "armed" if armed else "quiet",
             "components": [],
             "reasons": ["test armed"] if armed else [],
@@ -174,7 +190,7 @@ class TestArmingEvents:
         event = events[0]
         assert event["id"] == "arm:2026-11-30:09:15:10"
         assert event["date"] == "2026-11-30"
-        assert event["score"] == 5 and event["max"] == 13
+        assert event["score"] == 5 and event["max"] == 11
         assert event["phase"] == "historical"
         assert event["reasons"] == ["test armed"]
 
@@ -199,7 +215,7 @@ class TestArmingEvents:
 
         def _score(points, rows=None, pressure=None, regime=None):
             captured.append(len(rows or []))
-            return {"score": 5, "max": 13, "state": "armed",
+            return {"score": 5, "max": 11, "state": "armed",
                     "components": [], "reasons": ["x"]}
 
         monkeypatch.setattr(nifty_arming, "score_pre_move", _score)
@@ -291,7 +307,7 @@ class TestArmingEndpoint:
         monkeypatch.setattr(nifty_arming, "ARMING_DIR", tmp_path)
         events = [
             {"id": f"arm:2026-11-30:10:{i:02d}:00", "date": "2026-11-30",
-             "t": f"2026-11-30T10:{i:02d}:00+05:30", "score": 5, "max": 13,
+             "t": f"2026-11-30T10:{i:02d}:00+05:30", "score": 5, "max": 11,
              "reasons": ["puts sold"], "spot": 23000.0, "phase": "historical"}
             for i in range(3)
         ]

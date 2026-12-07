@@ -5,7 +5,7 @@ The Index Report's "setup arming" score is computed in the browser from the
 score to Python so a recorded session can be re-derived after the day ends:
 
 * :func:`score_pre_move` mirrors ``src/pages/report/niftyPreMove.ts``
-  (0-13, ``armed`` at 5, ``watch`` at 3, same component keys and reasons).
+  (0-11, ``armed`` at 6, ``watch`` at 3, same component keys and reasons).
 * :func:`read_flow` / :func:`rolling_read` / :func:`index_ago` /
   :func:`premium_residual` mirror ``niftyFlowRead.ts`` (noise floor 100,000).
 * :func:`build_pressure` mirrors ``niftyPressure.ts`` (20-row window, fixed
@@ -33,9 +33,9 @@ from api.reports_api import chain10s
 from api.reports_api.report_io import read_jsonl
 
 #: Score thresholds, identical to ``niftyPreMove.ts``.
-PREMOVE_ARMED = 5
+PREMOVE_ARMED = 6
 PREMOVE_WATCH = 3
-PREMOVE_MAX = 13
+PREMOVE_MAX = 11
 #: Rolling put-writing streak window/threshold (5 minutes at 10 s samples).
 STREAK_SAMPLES = 30
 STREAK_MIN = 8
@@ -395,7 +395,7 @@ def score_pre_move(
     pressure: Optional[dict] = None,
     regime: Optional[dict] = None,
 ) -> dict:
-    """The 0-13 pre-move score, identical to the frontend implementation."""
+    """The 0-11 pre-move score, identical to the frontend implementation."""
     clean = [p for p in (points or []) if isinstance(p, dict) and isinstance(p.get("t"), str)]
     components: list[dict] = []
     if len(clean) < 8:
@@ -464,13 +464,14 @@ def score_pre_move(
         components.append({"key": "rvol", "label": "volume expanding", "points": 1,
                            "detail": f"{rvol:.1f}× the 20-min median"})
 
+    # Chase-risk badge: kept for the reason/tooltip but never subtracted (see score).
     iv = _finite((regime or {}).get("iv"))
     rv = _finite((regime or {}).get("rv"))
     if iv is not None and rv is not None and rv > 0 and iv / rv > 1.2:
         components.append({"key": "iv-rich", "label": "IV rich", "points": -2,
                            "detail": f"IV/RV {iv / rv:.2f}"})
 
-    score = max(0, sum(c["points"] for c in components))
+    score = sum(c["points"] for c in components if c["points"] > 0)
     state = ("armed" if score >= PREMOVE_ARMED
              else "watch" if score >= PREMOVE_WATCH else "quiet")
     return {

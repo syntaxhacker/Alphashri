@@ -30,20 +30,45 @@ reasons:
 
 | Frontend source | Python |
 |---|---|
-| `niftyPreMove.ts` `scorePreMove` | `score_pre_move` (0-13, armed ≥5, watch ≥3) |
+| `niftyPreMove.ts` `scorePreMove` | `score_pre_move` (0-11, armed ≥6, watch ≥3) |
 | `niftyFlowRead.ts` `OiPoint` / `readFlow` / `indexAgo` / `rollingRead` / `premiumResidual` | `read_flow` / `index_ago` / `rolling_read` / `premium_residual` (noise 100,000) |
 | `niftyPressure.ts` `buildPressure` | `build_pressure` (20-row window, ref strike = median spot rounded to 50, last3/last ratios) |
 | `niftyPreMove.test.ts` golden cases | `tests/api/test_nifty_arming.py::TestScorePreMoveGolden` / `TestScoreCallCover` |
 | `niftyReportStore.effectsReplay.ts` trigger | `arming_events` |
 
 Component keys: `put-writing`, `call-build`, `call-cover`, `put-unwind`,
-`call-premium`, `gex`, `rvol`, `iv-rich` (penalty −2). Max 13.
+`call-premium`, `gex`, `rvol`, `iv-rich`. Max 11 = the attainable positive
+points (2+2+2+2+1+1+1). `iv-rich` is a **chase-risk badge only**: it is still
+emitted (and shown in the tooltip/reasons) but its `−2` is **excluded from the
+score**, so a rich-IV regime can never lower the arming score.
 
 `put-unwind`: over the same 2-minute window as `call-cover`, `dPe <= -500_000`
 (PE OI unwound by ≥0.5M) with both PE premiums present and
 `pePremNow - pePremPrev <= -1` (put premium fell). Awards 2 points; bullish
 de-risking context. Live scoring still runs in the UI; the backend history and
 backfill mirror the same component.
+
+## Score change (2026-12-07): penalty-free arming, armed ≥ 6
+
+Historically the `iv-rich` `−2` subtracted from the score, which suppressed the
+only early bullish +2s exactly when call writers were covering (the mechanism
+the 2026-10-28 move demonstrated). The IV/RV > 1.2 condition is also
+near-permanent in the morning while RV warms up, so the penalty was biased
+against early-session arming by construction.
+
+Replay over **27 recorded sessions / 107 rallies** (rally = trough→peak ≥ 40 pts
+within 5 min, clustered ≤ 15 min; canonical event rule = 2 consecutive armed +
+10 min cooldown):
+
+| Rule | events | /day | precision-pre | rally pre/post/miss | cover pre/post/miss |
+|---|---|---|---|---|---|
+| V0 (penalty in score, armed ≥ 5) | 250 | 9.3 | 12% | 18 / 33 / 56 | 5 / 5 / 13 |
+| **V1@6 (penalty-free, armed ≥ 6)** | **290** | **10.7** | **18%** | **36 / 35 / 36** | **9 / 7 / 7** |
+
+Penalty-free `≥ 5` catches more rallies (45/107) but fires ~448 events (16.6/day)
+— rejected as too noisy. A cover-fuel component and GEX removal were evaluated
+at event level and added ~nothing out-of-sample, so neither was adopted. This
+module and the frontend both score positives-only with `PREMOVE_ARMED = 6`.
 
 ## Event rule
 
@@ -66,8 +91,8 @@ Event shape:
   "id": "arm:2026-11-03:09:23:10",
   "date": "2026-11-03",
   "t": "2026-11-03T09:23:10.786785+05:30",
-  "score": 5,
-  "max": 13,
+  "score": 7,
+  "max": 11,
   "reasons": ["puts sold", "calls bought", "calls bid"],
   "spot": 23589.6,
   "phase": "historical"
@@ -99,7 +124,7 @@ repair and dry-run validation.
 - One file per date, written atomically via temp file + `os.replace`, so reruns are
   idempotent and other dates are never touched. A date with no events writes an
   empty file (the session was computed).
-- Every run validates: 09:15–15:30 IST only, unique ids, score 0..13, chronological order.
+- Every run validates: 09:15–15:30 IST only, unique ids, score 0..11, chronological order.
 
 ## API
 

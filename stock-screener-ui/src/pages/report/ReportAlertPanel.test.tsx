@@ -36,7 +36,7 @@ const oiPoints = createSignal<OiPoint[]>([]);
 const tapeRows = createSignal<Array<Record<string, unknown>>>([]);
 const preMove = createSignal<PreMoveScore>({
   score: 0,
-  max: 13,
+  max: 11,
   state: "quiet",
   reasons: [],
   components: [],
@@ -97,7 +97,7 @@ describe("ReportAlertPanel", () => {
     date[1]("");
     oiPoints[1]([]);
     tapeRows[1]([]);
-    preMove[1]({ score: 0, max: 13, state: "quiet", reasons: [], components: [] });
+    preMove[1]({ score: 0, max: 11, state: "quiet", reasons: [], components: [] });
     vi.clearAllMocks();
   });
 
@@ -143,16 +143,16 @@ describe("ReportAlertPanel", () => {
     const tB = now(60_000);
     const tA = now(0);
     arming[1]([
-      { id: "b", t: tB, score: 9, max: 13, reasons: ["pressure up", "puts sold"] },
-      { id: "a", t: tA, score: 3, max: 13, reasons: ["puts sold"] },
+      { id: "b", t: tB, score: 9, max: 11, reasons: ["pressure up", "puts sold"] },
+      { id: "a", t: tA, score: 3, max: 11, reasons: ["puts sold"] },
     ]);
     renderPanel();
 
     const rows = screen.getAllByTestId("report-alert-arming-row");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("9 / 13");
+    expect(rows[0]).toHaveTextContent("9 / 11");
     expect(rows[0]).toHaveTextContent("pressure up · puts sold");
-    expect(rows[1]).toHaveTextContent("3 / 13");
+    expect(rows[1]).toHaveTextContent("3 / 11");
     expect(rows[1]).toHaveTextContent("puts sold");
 
     const times = screen.getAllByTestId("report-alert-arming-time");
@@ -174,7 +174,7 @@ describe("ReportAlertPanel", () => {
     ]);
     preMove[1]({
       score: 1,
-      max: 13,
+      max: 11,
       state: "quiet",
       reasons: ["puts sold"],
       components: [
@@ -196,7 +196,7 @@ describe("ReportAlertPanel", () => {
 
     const pre = screen.getByTestId("report-alert-premove");
     expect(pre).toHaveAttribute("data-state", "quiet");
-    expect(pre).toHaveTextContent("PRE 1/13 QUIET · needs 4 · puts sold +1");
+    expect(pre).toHaveTextContent("PRE 1/11 QUIET · needs 5 · puts sold +1");
     expect(pre.getAttribute("title")).toContain("+1 puts sold — 18/30");
   });
 
@@ -211,7 +211,7 @@ describe("ReportAlertPanel", () => {
     expect(screen.queryByTestId("nifty-10s-strip")).toBeNull();
     expect(screen.getByTestId("nifty-flowchart-empty")).toBeInTheDocument();
     expect(screen.getByTestId("report-alert-premove")).toHaveTextContent(
-      "PRE 0/13 QUIET · needs 5 · no qualifying components",
+      "PRE 0/11 QUIET · needs 6 · no qualifying components",
     );
   });
 
@@ -259,7 +259,7 @@ describe("ReportAlertPanel", () => {
         date: "2026-11-18",
         t: "2026-11-18T10:00:00+05:30",
         score: 6,
-        max: 13,
+        max: 11,
         reasons: ["puts sold"],
         spot: 24_480,
         phase: "historical",
@@ -269,7 +269,7 @@ describe("ReportAlertPanel", () => {
         date: "2026-11-18",
         t: "2026-11-18T11:30:00+05:30",
         score: 8,
-        max: 13,
+        max: 11,
         reasons: ["pressure up", "puts sold"],
         spot: 24_512,
         phase: "historical",
@@ -286,9 +286,9 @@ describe("ReportAlertPanel", () => {
     const rows = await screen.findAllByTestId("report-alert-arming-row");
     expect(rows).toHaveLength(2);
     // Newest first: the 11:30 event is the head row.
-    expect(rows[0]).toHaveTextContent("8 / 13");
+    expect(rows[0]).toHaveTextContent("8 / 11");
     expect(rows[0]).toHaveTextContent("pressure up · puts sold");
-    expect(rows[1]).toHaveTextContent("6 / 13");
+    expect(rows[1]).toHaveTextContent("6 / 11");
     expect(screen.getByTestId("report-alert-arming-source")).toHaveTextContent(
       "Recorded 2026-11-18",
     );
@@ -358,7 +358,7 @@ describe("ReportAlertPanel", () => {
   });
 
   test("clear all empties arming, OI bursts and fast moves", () => {
-    arming[1]([{ id: "a", t: now(), score: 5, max: 13, reasons: ["puts sold"] }]);
+    arming[1]([{ id: "a", t: now(), score: 5, max: 11, reasons: ["puts sold"] }]);
     trail[1]([
       {
         id: "x",
@@ -436,21 +436,21 @@ describe("ReportAlertPanel", () => {
 
   test("PRE line: armed shows components without a 'needs' clause", () => {
     preMove[1]({
-      score: 5,
-      max: 13,
+      score: 6,
+      max: 11,
       state: "armed",
       components: [{ key: "call-build", label: "calls bought", points: 2, detail: "CE OI +0.50M / 2m" }],
     });
     renderPanel();
 
     expect(screen.getByTestId("report-alert-premove")).toHaveTextContent(
-      "PRE 5/13 ARMED · calls bought +2",
+      "PRE 6/11 ARMED · calls bought +2",
     );
   });
 
   test("filter buttons show/hide sections, keep the flow pulse and update the count", () => {
     const t = now();
-    arming[1]([{ id: "a", t, score: 5, max: 13, reasons: ["puts sold"] }]);
+    arming[1]([{ id: "a", t, score: 5, max: 11, reasons: ["puts sold"] }]);
     trail[1]([
       {
         id: "x",
@@ -694,7 +694,7 @@ describe("ReportAlertPanel", () => {
           date: "2026-11-18",
           t: "2026-11-18T10:00:00+05:30",
           score: 6,
-          max: 13,
+          max: 11,
           reasons: ["puts sold"],
           spot: 24_480,
           phase: "historical",
@@ -704,7 +704,7 @@ describe("ReportAlertPanel", () => {
           date: "2026-11-18",
           t: "2026-11-18T11:30:00+05:30",
           score: 8,
-          max: 13,
+          max: 11,
           reasons: ["pressure up"],
           spot: 24_512,
           phase: "historical",
