@@ -487,9 +487,25 @@ def score_pre_move(
 # recorded-session loading + event derivation
 # ---------------------------------------------------------------------------
 
-def points_for_date(date_str: str) -> list[dict]:
+def points_for_date(date_str: str, *, data_root: Any = None) -> list[dict]:
     """10-second chain summary points for ``date_str`` (frontend OiPoint shape)."""
-    snapshots = chain10s._read_day(date_str)
+    if data_root is None:
+        snapshots = chain10s._read_day(date_str)
+    else:
+        root = Path(data_root)
+        live = read_jsonl(root / "nifty_chain10s" / f"{date_str}.jsonl")
+        extra = read_jsonl(root / "nifty_chain10s_backfill" / f"{date_str}.jsonl")
+        # Mirrors ``chain10s._read_day``: a reconstructed row is merged only
+        # when it falls strictly before the first live row, so a stale
+        # backfill can never duplicate or shadow live data.
+        if extra:
+            first_live = min((str(row.get("t") or "") for row in live), default="")
+            if first_live:
+                extra = [row for row in extra if str(row.get("t") or "") < first_live]
+            snapshots = (sorted(live + extra, key=lambda row: str(row.get("t") or ""))
+                         if extra else live)
+        else:
+            snapshots = live
     if not snapshots:
         return []
     summary = chain10s.summarise_snapshots(snapshots)
@@ -508,16 +524,19 @@ def points_for_date(date_str: str) -> list[dict]:
     return points
 
 
-def load_tape(date_str: str) -> list[dict]:
+def load_tape(date_str: str, *, data_root: Any = None) -> list[dict]:
     """Raw tape rows for ``date_str`` via the canonical NIFTY reader."""
+    if data_root is not None:
+        return read_jsonl(Path(data_root) / "nifty_tape" / f"{date_str}.jsonl")
     from api.reports_api.nifty import read_tape
 
     return read_tape(date_str)
 
 
-def read_regime(date_str: str) -> Optional[dict]:
+def read_regime(date_str: str, *, data_root: Any = None) -> Optional[dict]:
     """The recorded report's ``regime`` block (IV/RV), or ``None``."""
-    path = REPORT_DIR / f"{date_str}.json"
+    root = Path(data_root) / "nifty_reports" if data_root is not None else REPORT_DIR
+    path = root / f"{date_str}.json"
     try:
         with open(path) as fh:
             data = json.load(fh)
@@ -594,13 +613,14 @@ def arming_events(
 # persistence
 # ---------------------------------------------------------------------------
 
-def events_path(date_str: str) -> Path:
-    return ARMING_DIR / f"{date_str}.jsonl"
+def events_path(date_str: str, *, data_root: Any = None) -> Path:
+    base = Path(data_root) / "nifty_arming" if data_root is not None else ARMING_DIR
+    return base / f"{date_str}.jsonl"
 
 
-def write_events(date_str: str, events: list[dict]) -> Path:
+def write_events(date_str: str, events: list[dict], *, data_root: Any = None) -> Path:
     """Overwrite the day's file atomically; other dates are untouched."""
-    path = events_path(date_str)
+    path = events_path(date_str, data_root=data_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
     with open(tmp, "w") as fh:
@@ -612,12 +632,56 @@ def write_events(date_str: str, events: list[dict]) -> Path:
     return path
 
 
-def read_events(date_str: str) -> list[dict]:
+def read_events(date_str: str, *, data_root: Any = None) -> list[dict]:
     """Parsed events for ``date_str``; corrupt lines are skipped, never raised."""
     try:
-        return read_jsonl(events_path(date_str))
+        return read_jsonl(events_path(date_str, data_root=data_root))
     except Exception:
         return []
+
+
+def _same_events(left: list[dict], right: list[dict]) -> bool:
+    """Content equality independent of dict key order or JSON float spelling."""
+    return ([json.dumps(event, sort_keys=True, separators=(",", ":")) for event in left]
+            == [json.dumps(event, sort_keys=True, separators=(",", ":")) for event in right])
+
+
+def persist_arming_for_date(date_str: str, *, data_root: Any = None) -> int:
+    """Recompute today's arming events and persist them if they changed.
+
+    Safe to call repeatedly during the session: the derivation is
+    prefix-stable (point *i* only uses data at or before *i*), so a partial
+    day's file is a correct prefix of the final one and the EOD writer's
+    overwrite is idempotent. Missing chain/tape files return ``0`` without
+    raising — the recorder starts mid-session on some days.
+
+    Returns the number of events in the file (written or already current).
+    """
+    root = Path(data_root) if data_root is not None else DATA_ROOT
+    chain_path = root / "nifty_chain10s" / f"{date_str}.jsonl"
+    tape_path = root / "nifty_tape" / f"{date_str}.jsonl"
+    if not (chain_path.exists() and tape_path.exists()):
+        return 0
+
+    points = points_for_date(date_str, data_root=data_root)
+    if not points:
+        return 0
+    tape = load_tape(date_str, data_root=data_root)
+    regime = read_regime(date_str, data_root=data_root)
+    events = arming_events(points, tape, regime)
+    errors = validate_events(events, date_str)
+    if errors:
+        raise RuntimeError(f"arming persist validation failed: {errors}")
+
+    existing = read_events(date_str, data_root=data_root)
+    if not events and existing:
+        # Prefix-stable derivation cannot genuinely lose events; an empty
+        # result against a non-empty file means the input was truncated.
+        return 0
+    if _same_events(events, existing):
+        return len(events)
+    write_events(date_str, events, data_root=data_root)
+    return len(events)
 
 
 def validate_events(events: list[dict], date_str: str) -> list[str]:
