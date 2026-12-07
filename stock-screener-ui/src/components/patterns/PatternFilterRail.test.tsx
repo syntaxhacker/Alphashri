@@ -105,6 +105,7 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-family-select")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-direction-select")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-select")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-setup-state-select")).toBeInTheDocument();
     expect(within(screen.getByTestId("patterns-quality-select")).getByRole("combobox")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-filter-formed-within")).toBeInTheDocument();
     expect(within(screen.getByTestId("patterns-filter-formed-within-select")).getByRole("combobox")).toBeInTheDocument();
@@ -212,6 +213,21 @@ describe("PatternFilterRail", () => {
     expect(props.setFilter).toHaveBeenCalledWith("direction", ["bearish"]);
     await pickMultiOption("patterns-status-select", "Confirmed");
     expect(props.setFilter).toHaveBeenCalledWith("status", ["confirmed"]);
+  });
+
+  test("toggles a setup-state value and removes an already-selected one", async () => {
+    const props = makeProps();
+    render(() => <PatternFilterRail {...props} />);
+    await pickMultiOption("patterns-setup-state-select", "Armed");
+    expect(props.setFilter).toHaveBeenCalledWith("display_statuses", ["armed"]);
+
+    cleanup();
+    const selected = makeProps({
+      filters: { ...FILTERS, display_statuses: ["armed"] },
+    });
+    render(() => <PatternFilterRail {...selected} />);
+    await pickMultiOption("patterns-setup-state-select", "Armed");
+    expect(selected.setFilter).toHaveBeenCalledWith("display_statuses", []);
   });
 
   test("removes an already-selected family", async () => {
@@ -358,6 +374,7 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-family-select")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-direction-select")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-select")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-setup-state-select")).toBeInTheDocument();
     expect(within(screen.getByTestId("patterns-quality-select")).getByRole("combobox")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-filter-formed-within")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-filter-sort")).toBeInTheDocument();
@@ -558,6 +575,12 @@ describe("PatternFilterRail", () => {
     expect(screen.getByText("Breakout ≥")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-filter-min-confidence")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-filter-min-breakout")).toBeInTheDocument();
+  });
+
+  test("explains range and breakout scoring scope", () => {
+    render(() => <PatternFilterRail {...makeProps()} />);
+    expect(screen.getByTestId("patterns-range-info")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-breakout-info")).toBeInTheDocument();
   });
 
   test("enters score and breakout thresholds", () => {

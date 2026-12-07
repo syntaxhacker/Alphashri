@@ -2,9 +2,15 @@ import { Show } from "solid-js";
 import { Badge, Box, Text, ToolbarRow } from "@/ui";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { PnlText } from "@/components/common/PnlText";
-import { formatCurrencyCompact, formatSignedPnl } from "@/utils/ui-helpers";
+import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { OPTIONS_ACCENT, OPTIONS_MUTED, OPTIONS_TEXT, OPTIONS_WARN } from "@/ui/palette";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
+
+/** Exact signed rupee amount, matching the replay desk (never `+1.2K`). */
+function exactSigned(value: number): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
@@ -24,13 +30,15 @@ export interface PositionsColumnsOptions {
   onReplay: (event: MouseEvent, position: OptionPaperPosition) => void;
   close: (position: OptionPaperPosition) => void;
   closing: () => number | null;
+  /** Narrow viewport: keep the P&L and the action reachable without scrolling. */
+  compact?: boolean;
 }
 
 /** Column definitions only; the panel owns selection, filtering and fetching. */
 export function createPositionsColumns(
   options: PositionsColumnsOptions,
 ): TableColumnDef<OptionPaperPosition>[] {
-  return [
+  const columns: TableColumnDef<OptionPaperPosition>[] = [
     {
       id: "structure",
       header: "UNDERLYING / EXPIRY",
@@ -70,13 +78,14 @@ export function createPositionsColumns(
     },
     {
       id: "netDebit",
-      header: "NET DEBIT",
+      header: "NET PREM",
       accessorKey: "netDebit",
       meta: { align: "right" },
       size: 96,
       cell: ({ row }) => (
-        <Text size="xs" className="font-mono tabular-nums">
-          {formatCurrencyCompact(row.original.netDebit)}
+        <Text size="xs" className="font-mono tabular-nums whitespace-nowrap">
+          {row.original.netDebit < 0 ? "CREDIT " : "DEBIT "}
+          {formatCurrencyCompact(Math.abs(row.original.netDebit))}
         </Text>
       ),
     },
@@ -87,7 +96,7 @@ export function createPositionsColumns(
       meta: { align: "right" },
       size: 96,
       cell: ({ row }) => (
-        <PnlText value={row.original.totalPnl} size="xs">{formatSignedPnl(row.original.totalPnl)}</PnlText>
+        <PnlText value={row.original.totalPnl} size="xs">{exactSigned(row.original.totalPnl)}</PnlText>
       ),
     },
     {
@@ -122,4 +131,8 @@ export function createPositionsColumns(
       ),
     },
   ];
+  if (!options.compact) return columns;
+  // At 390 every other column is a sideways scroll away, so the two the
+  // trader acts on (P&L, CLOSE/REPLAY) stay next to the underlying instead.
+  return columns.filter((column) => column.id === "structure" || column.id === "pnl" || column.id === "actions");
 }

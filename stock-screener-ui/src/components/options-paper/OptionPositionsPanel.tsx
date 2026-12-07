@@ -1,5 +1,5 @@
-import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Badge, Box, Button, Text, ToolbarRow, typeSize } from "@/ui";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Badge, Box, Button, Text, ToolbarRow, useMediaQuery, typeSize } from "@/ui";
 import {
   TanStackTable,
   type TableColumnDef,
@@ -16,12 +16,18 @@ import {
   setSelectedPosition,
   subscribe,
 } from "@/state/optionsPaper";
-import { formatCurrencyCompact, formatSignedPnl } from "@/utils/ui-helpers";
+import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
 import { AddLegDialog } from "./AddLegDialog";
 
 const MAX_LEGS = 4;
+
+/** Exact signed rupee amount, matching the replay desk (never `+1.2K`). */
+function exactSigned(value: number): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
 
 function legSummary(position: OptionPaperPosition): string {
   if (position.legs.length === 0) return "—";
@@ -34,6 +40,10 @@ function legSummary(position: OptionPaperPosition): string {
 export function OptionPositionsPanel() {
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const positions = createMemo(() => state().positions);
+  const isCompact = useMediaQuery("(max-width: 639px)");
+  // Conservative until measured: happy-dom and pre-layout frames keep the cue.
+  const [tableOverflows, setTableOverflows] = createSignal(true);
+  let tableWrapEl: HTMLDivElement | undefined;
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const selectedPosition = createMemo(
     () => positions().find((row) => row.id === state().selectedPositionId) ?? null,
@@ -51,6 +61,18 @@ export function OptionPositionsPanel() {
         setError(failure instanceof Error ? failure.message : String(failure));
       })
       .finally(() => setLoading(false));
+  });
+
+  onMount(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const scroller = tableWrapEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+      setTableOverflows(scroller ? scroller.scrollWidth > scroller.clientWidth + 2 : true);
+    };
+    const observer = new ResizeObserver(measure);
+    if (tableWrapEl) observer.observe(tableWrapEl);
+    measure();
+    onCleanup(() => observer.disconnect());
   });
 
   const positionColumns: TableColumnDef<OptionPaperPosition>[] = [
@@ -119,13 +141,14 @@ export function OptionPositionsPanel() {
     },
     {
       id: "netDebit",
-      header: "NET DEBIT",
+      header: "NET PREM",
       accessorKey: "netDebit",
       meta: { align: "right" },
-      size: 100,
+      size: 110,
       cell: ({ row }) => (
-        <Text size="xs" className="font-mono tabular-nums">
-          {formatCurrencyCompact(row.original.netDebit)}
+        <Text size="xs" className="font-mono tabular-nums whitespace-nowrap">
+          {row.original.netDebit < 0 ? "CREDIT " : "DEBIT "}
+          {formatCurrencyCompact(Math.abs(row.original.netDebit))}
         </Text>
       ),
     },
@@ -149,7 +172,7 @@ export function OptionPositionsPanel() {
       size: 100,
       cell: ({ row }) => (
         <PnlText value={row.original.totalPnl} size="xs">
-          {formatSignedPnl(row.original.totalPnl)}
+          {exactSigned(row.original.totalPnl)}
         </PnlText>
       ),
     },
@@ -164,6 +187,14 @@ export function OptionPositionsPanel() {
       ),
     },
   ];
+
+  // At 390 the wide book keeps only the identity, status and P&L columns so
+  // the number the trader came for is never behind a sideways scroll.
+  const visibleColumns = () =>
+    isCompact()
+      ? positionColumns.filter((column) =>
+          ["structure", "status", "pnl"].includes(String(column.id)))
+      : positionColumns;
 
   return (
     <Box data-testid="option-positions-panel" className="flex min-h-0 min-w-0 flex-col">
@@ -218,6 +249,7 @@ export function OptionPositionsPanel() {
       </Show>
 
       <Show when={positions().length > 0}>
+        <Show when={isCompact() && tableOverflows()}>
         <Box
           data-testid="option-positions-scroll-hint"
           className="flex shrink-0 items-center gap-2 self-start rounded-[4px] border border-fin-border-subtle bg-fin-surface-alt/60 px-2 py-1 sm:hidden"
@@ -227,18 +259,21 @@ export function OptionPositionsPanel() {
           </Text>
           <Text c="dimmed" className="text-ui-micro">Scroll horizontally for more columns</Text>
         </Box>
+        </Show>
         {/* The shared table writes dense cell metrics inline; override at the
             wrapper so this modal keeps 8/12px padding and a 12px number floor. */}
         <Box
+          ref={(el: HTMLDivElement) => { tableWrapEl = el; }}
           data-testid="option-positions-table-wrap"
           className="min-h-0 min-w-0 flex-1 [&_td]:px-3! [&_td]:py-2! [&_td]:text-xs! [&_th]:text-ui-micro!"
         >
           <TanStackTable
             data={positions()}
-            columns={positionColumns}
+            columns={visibleColumns()}
             dataTestId="option-positions-table"
             ariaLabel="Option paper positions"
             bare
+            minTableWidth={isCompact() ? 300 : undefined}
             getRowTestId={(row) => `option-positions-row-${row.id}`}
             onRowClick={(row) => setSelectedPosition(row.id)}
             getRowClassName={(row) =>

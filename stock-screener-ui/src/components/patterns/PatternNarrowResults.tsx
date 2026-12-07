@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { Badge, Box, Text } from "@/ui";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -6,14 +6,30 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { formatChartPrice } from "./chartFormat";
 import { formatMatrixPct, formatRangePos, formatScore, hitChangePct } from "./patternFormat";
 import { changeTextTone } from "./patternTone";
-import { directionGlyph, directionTone } from "./symbolMatrix";
+import { displayStatusForHit } from "./patternDisplayStatus";
+import { directionGlyph } from "./symbolMatrix";
 
 export interface PatternNarrowResultsProps {
   hits: PatternHitDTO[];
   onSelect: (hit: PatternHitDTO) => void;
 }
 
-const BADGE_TONE = { success: "success", error: "error", dimmed: "default" } as const;
+const STATUS_BADGE_COLOR: Record<string, string> = {
+  success: "success",
+  warning: "warning",
+  error: "error",
+  info: "info",
+  neutral: "default",
+};
+
+/** range_pct/range_pos describe a consolidation box only. */
+function isBaseHit(hit: PatternHitDTO): boolean {
+  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
+}
+
+function missingCandles(hit: PatternHitDTO): boolean {
+  return (hit.candles ?? []).length === 0;
+}
 
 /**
  * Phone-sized result list. One row carries the whole answer — symbol, the
@@ -31,6 +47,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
       <For each={props.hits}>
         {(hit) => {
           const suffix = () => `${hit.symbol}-${hit.pattern_id}${hit.id != null ? `-${hit.id}` : ""}`;
+          const display = () => displayStatusForHit(hit);
           return (
             <Box
               data-testid={`patterns-narrow-result-${suffix()}`}
@@ -57,12 +74,41 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   data-testid={`patterns-narrow-pattern-${suffix()}`}
                   size="xs"
                   variant="light"
-                  color={BADGE_TONE[directionTone(hit.direction)]}
-                  title={`${hit.pattern_name} · ${String(hit.timeframe ?? "")} · ${String(hit.status ?? "")}`}
-                  className="min-w-0 truncate border-0"
+                  color="default"
+                  title={`${hit.pattern_name} · ${String(hit.timeframe ?? "")}`}
+                  // The pattern name is the only element allowed to shrink: at
+                  // 360–390px a long label plus CONFIRMED plus the change would
+                  // push the change outside the card (the rows are one line).
+                  className="min-w-0 truncate border-0 [&>span]:block [&>span]:w-full [&>span]:min-w-0 [&>span]:truncate"
+                  style={{ "flex-shrink": 1, "min-width": 0 }}
                 >
                   {hit.pattern_name}
                 </Badge>
+                <Badge
+                  data-testid={`patterns-narrow-status-${suffix()}`}
+                  data-tone={display().tone}
+                  size="xs"
+                  variant="light"
+                  color={STATUS_BADGE_COLOR[display().tone]}
+                  title={display().tooltip}
+                  className="shrink-0 border-0"
+                  style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+                >
+                  {display().label}
+                </Badge>
+                <Show when={missingCandles(hit)}>
+                  <Badge
+                    color="error"
+                    size="xs"
+                    variant="light"
+                    data-testid={`patterns-narrow-no-chart-${suffix()}`}
+                    title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
+                    className="shrink-0 border-0"
+                    style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+                  >
+                    No chart
+                  </Badge>
+                </Show>
                 <Text
                   data-testid={`patterns-narrow-chg-${suffix()}`}
                   size="xs"
@@ -97,7 +143,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   title="Position within the pattern's price range, 0% at the low and 100% at the high."
                   class="font-mono tabular-nums"
                 >
-                  {formatRangePos(hit.range_pos)}
+                  {isBaseHit(hit) ? formatRangePos(hit.range_pos) : "—"}
                 </Text>
                 <Text size="xs" c="dimmed" class="ml-auto shrink-0 font-mono tabular-nums">
                   {formatChartPrice(hit.last_close ?? hit.end_price)}

@@ -1,5 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
+
+import config
 
 from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Float, ForeignKey, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
@@ -125,7 +127,9 @@ def save_broker_token(broker_name: str, access_token: str, user_id: Optional[int
             BrokerConnection.broker_name == broker_name,
             BrokerConnection.user_id == user_id
         ).first()
-        now = datetime.now(timezone.utc)
+        # Consumers parse a naive token_timestamp as IST (see brokers status
+        # and fyers refresh); store the IST wall clock, not UTC.
+        now = datetime.now(config.IST).replace(tzinfo=None)
         if connection:
             connection.access_token = access_token
             connection.token_timestamp = now

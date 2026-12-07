@@ -2,6 +2,7 @@
 Centralized test fixtures for hybrid testing strategy.
 Provides both integration test fixtures (real DB) and unit test fixtures (mocks).
 """
+import inspect
 import pytest
 import uuid
 import json
@@ -19,6 +20,20 @@ from db.models import User, BotConfig, StrategyConfig
 from fastapi import FastAPI
 from api.auth import get_current_user
 from tests.helpers.db import import_all_models
+
+
+# FastAPI 0.165.x native OTEL calls OpenTelemetry's single-argument
+# get_logger() with three arguments whenever a logger provider is configured.
+# The production app disables its native telemetry; test-created apps must do
+# the same so the test client cannot 500 every request.
+_FASTAPI_TELEMETRY_OFF = {"tracing": False, "metrics": False, "logs": False}
+_orig_fastapi_init = FastAPI.__init__
+if "telemetry" in inspect.signature(_orig_fastapi_init).parameters:
+    def _fastapi_init_without_telemetry(self, *args, **kwargs):
+        kwargs.setdefault("telemetry", _FASTAPI_TELEMETRY_OFF)
+        _orig_fastapi_init(self, *args, **kwargs)
+
+    FastAPI.__init__ = _fastapi_init_without_telemetry
 
 
 def _fixture_hash(password: str) -> str:

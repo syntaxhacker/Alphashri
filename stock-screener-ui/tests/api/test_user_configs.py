@@ -80,6 +80,8 @@ DEFAULTS = {
     "sort": "mcap_desc",
     "view": "table",
     "colorBy": "change_pct",
+    "sizeBy": "change_pct",
+    "railCollapsed": None,
 }
 
 SAMPLE = {
@@ -125,6 +127,8 @@ SAMPLE = {
     "sort": "relvol_desc",
     "view": "map",
     "colorBy": "rsi",
+    "sizeBy": "rsi",
+    "railCollapsed": None,
 }
 
 
@@ -418,6 +422,45 @@ class TestRoundTrip:
         db.expire_all()
         assert db.query(UserSavedConfig).one().config["view"] == "value"
 
+    @pytest.mark.parametrize("collapsed", [True, False])
+    def test_rail_collapsed_round_trips_through_put_get(self, user_client, db, collapsed):
+        # The panel autosave persists the rail toggle; both booleans must save
+        # (this used to 422 as `unknown_key`) and `false` must stay
+        # distinguishable from absent (pinned-open is an explicit choice).
+        payload = SAMPLE | {"railCollapsed": collapsed}
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200
+        assert put.json()["config"]["railCollapsed"] is collapsed
+        assert user_client.get(URL).json()["config"]["railCollapsed"] is collapsed
+        db.expire_all()
+        assert db.query(UserSavedConfig).one().config["railCollapsed"] is collapsed
+
+    def test_rail_collapsed_absent_defaults_to_none(self, user_client):
+        # No saved pref: the default payload carries no true/false preference
+        # (None), which the frontend reads as "viewport-derived default".
+        body = user_client.get(URL).json()
+        assert body["saved"] is False
+        assert body["config"]["railCollapsed"] is None
+
+        put = user_client.put(URL, json={"config": SAMPLE, "version": 1})
+        assert put.status_code == 200
+        assert user_client.get(URL).json()["config"]["railCollapsed"] is None
+
+    def test_rail_collapsed_string_is_422(self, user_client, db):
+        # Literal booleans only (mirrors the frontend parser): a string must
+        # not be coerced into a layout preference.
+        response = user_client.put(URL, json={"config": _with(railCollapsed="yes")})
+        assert response.status_code == 422
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_unknown_key_still_422_beside_rail_collapsed(self, user_client, db):
+        response = user_client.put(
+            URL, json={"config": _with(railCollapsed=True, notAField=1)}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "unknown_key"
+        assert db.query(UserSavedConfig).count() == 0
+
 
 class TestMarketViewValues:
     """The ``view`` field: the renamed Vis id plus the legacy and canonical ids.
@@ -438,6 +481,17 @@ class TestMarketViewValues:
         assert user_client.get(URL).json()["config"] == payload
         db.expire_all()
         assert db.query(UserSavedConfig).one().config["view"] == "vis"
+
+    def test_size_by_round_trips(self, user_client, db):
+        # The Vis panel writes `sizeBy` in addition to the legacy `colorBy`.
+        # A missing model field made every such save 422 `unknown_key`.
+        payload = SAMPLE | {"view": "vis", "sizeBy": "perf_1m"}
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"]["sizeBy"] == "perf_1m"
+        assert user_client.get(URL).json()["config"] == payload
+        db.expire_all()
+        assert db.query(UserSavedConfig).one().config["sizeBy"] == "perf_1m"
 
     def test_legacy_map_view_still_saves(self, user_client):
         # A saved row / legacy ``?view=map`` link still carries the old id; the
@@ -753,6 +807,7 @@ class TestUniverseRegistryDerivation:
         assert len(backend) == len(set(backend)), "duplicate in MarketColorBy"
         assert len(frontend) == len(set(frontend)), "duplicate in MARKET_SIZE_METRIC_VALUES"
         assert "colorBy" in uc.MarketFiltersV1.model_fields
+        assert "sizeBy" in uc.MarketFiltersV1.model_fields
 
     def test_market_filters_accept_every_key_the_frontend_serializes(self):
         """Every key `serializeMarketConfig` writes must be storable.

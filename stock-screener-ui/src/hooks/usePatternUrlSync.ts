@@ -5,11 +5,13 @@
  * Short keys keep links compact:
  *   universe, tf, pattern (repeat), family (repeat), direction (repeat),
  *   status (repeat), quality, within, volume_confirmed, min_rr, base, range,
- *   gap52, pos, score, breakout, relvol, volm, avgvol, hist (patterns per
+ *   gap52, pos, score, breakout, relvol, volm, avgvol, seq, seqgap, seqbars,
+ *   seqstatus, hist (patterns per
  *   symbol), from, to, sort, symbol (a lone `symbol=` is the singular symbol filter; repeated
  *   `symbol=` values are the multi-symbol filter), q.
  *   Compact comma-separated forms are also accepted on parse: `symbols=a,b`,
- *   `patterns=a,b`, `families=a,b`, `directions=a,b`, `statuses=a,b`.
+ *   `patterns=a,b`, `families=a,b`, `directions=a,b`, `statuses=a,b`,
+ *   `setup=armed,breakout`.
  *
  * Reads the URL once on mount (so a bookmarked view is restored) and writes
  * non-default state back on change. After hydration it also adopts later URL
@@ -113,6 +115,9 @@ function numberOrNull(value: string | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** The lookback ladder the selector offers (`Auto` is null). */
+const LOOKBACK_OPTIONS = new Set([60, 120, 250, 500, 1000]);
+
 /**
  * Parse the pattern-related query params into an active selection + filter
  * patch. Unknown/blank params are ignored; repeated keys map to array filters.
@@ -150,6 +155,14 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (direction.length > 0) filters.direction = direction;
   const status = multiParam(params, "status", "statuses");
   if (status.length > 0) filters.status = status;
+  const setup: string[] = [];
+  for (const raw of params.getAll("setup")) {
+    for (const part of raw.split(",")) {
+      const value = part.trim().toLowerCase();
+      if (value && !setup.includes(value)) setup.push(value);
+    }
+  }
+  if (setup.length > 0) filters.display_statuses = setup;
 
   const quality = params.get("quality");
   if (quality) filters.quality = quality;
@@ -179,6 +192,23 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (minVolumeM != null) filters.min_volume_m = minVolumeM;
   const minAvgVolume10d = numberOrNull(params.get("avgvol"));
   if (minAvgVolume10d != null) filters.min_avg_volume_10d = minAvgVolume10d;
+
+  // Ordered sequence matching: the toggle only counts as on for an explicit
+  // truthy value, and the step-status list mirrors `setup=` (lowercased CSV).
+  const seq = params.get("seq");
+  if (seq === "1" || seq === "true") filters.sequence = true;
+  const sequenceGapDays = numberOrNull(params.get("seqgap"));
+  if (sequenceGapDays != null) filters.sequence_gap_days = sequenceGapDays;
+  const sequenceMaxBars = numberOrNull(params.get("seqbars"));
+  if (sequenceMaxBars != null) filters.sequence_max_bars = sequenceMaxBars;
+  const sequenceStepStatus: string[] = [];
+  for (const raw of params.getAll("seqstatus")) {
+    for (const part of raw.split(",")) {
+      const value = part.trim().toLowerCase();
+      if (value && !sequenceStepStatus.includes(value)) sequenceStepStatus.push(value);
+    }
+  }
+  if (sequenceStepStatus.length > 0) filters.sequence_step_status = sequenceStepStatus;
 
   // Patterns-per-symbol view depth (1/3/5). Non-positive values mean "unset".
   const history = numberOrNull(params.get("hist"));
@@ -211,7 +241,9 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const rawLookback = params.get("lookback");
   if (rawLookback != null && rawLookback !== "") {
     const n = Number.parseInt(rawLookback, 10);
-    if (Number.isFinite(n)) lookback = n;
+    // Only the selector's ladder is valid; anything else means Auto (null), so
+    // an off-ladder bookmark cannot force a backend-rejected lookback scan.
+    if (LOOKBACK_OPTIONS.has(n)) lookback = n;
   }
 
   const timeframes: string[] = [];
@@ -270,6 +302,9 @@ export function buildPatternParams(state: PatternUrlState): URLSearchParams {
   for (const id of filters.family ?? []) params.append("family", id);
   for (const id of filters.direction ?? []) params.append("direction", id);
   for (const id of filters.status ?? []) params.append("status", id);
+  if ((filters.display_statuses ?? []).length > 0) {
+    params.set("setup", filters.display_statuses!.join(","));
+  }
 
   if (filters.quality) params.set("quality", filters.quality);
   if (filters.formed_within_bars != null) {
@@ -288,6 +323,20 @@ export function buildPatternParams(state: PatternUrlState): URLSearchParams {
   if (filters.min_rel_volume != null) params.set("relvol", String(filters.min_rel_volume));
   if (filters.min_volume_m != null) params.set("volm", String(filters.min_volume_m));
   if (filters.min_avg_volume_10d != null) params.set("avgvol", String(filters.min_avg_volume_10d));
+  // Sequence sub-fields only matter while the toggle is on, so they ride with
+  // it; turning it off clears the whole group from the URL.
+  if (filters.sequence) {
+    params.set("seq", "1");
+    if (filters.sequence_gap_days != null) {
+      params.set("seqgap", String(filters.sequence_gap_days));
+    }
+    if (filters.sequence_max_bars != null) {
+      params.set("seqbars", String(filters.sequence_max_bars));
+    }
+    if ((filters.sequence_step_status ?? []).length > 0) {
+      params.set("seqstatus", filters.sequence_step_status!.join(","));
+    }
+  }
   if (filters.from_date) params.set("from", filters.from_date);
   if (filters.to_date) params.set("to", filters.to_date);
   if (filters.sort && filters.sort !== DEFAULT_PATTERN_FILTERS.sort) {
@@ -316,6 +365,7 @@ const PATTERN_PARAM_KEYS = new Set([
   "family",
   "direction",
   "status",
+  "setup",
   "quality",
   "within",
   "volume_confirmed",
@@ -329,6 +379,10 @@ const PATTERN_PARAM_KEYS = new Set([
   "relvol",
   "volm",
   "avgvol",
+  "seq",
+  "seqgap",
+  "seqbars",
+  "seqstatus",
   "hist",
   "from",
   "to",

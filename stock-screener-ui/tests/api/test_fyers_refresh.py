@@ -46,6 +46,10 @@ class TestCallbackStoresRefreshToken:
     def test_fyers_callback_saves_refresh_token(self, client, db, monkeypatch):
         monkeypatch.setenv("FYERS_CLIENT_ID", "cid")
         monkeypatch.setenv("FYERS_SECRET_ID", "sec")
+        # Settings are read from config at import, not re-read from env here.
+        monkeypatch.setattr(
+            "api.brokers._get_fyers_credentials", lambda: ("cid", "sec")
+        )
         # patch httpx.AsyncClient used by brokers endpoint
         from unittest.mock import AsyncMock
 

@@ -55,8 +55,9 @@ router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
 
 # Risk sizing (stop/target/breakout/RR) is the trader's job, not the pattern
 # engine's. The DB keeps the columns for the watch trigger, but the API never
-# exposes them to the chart/scan.
-_RISK_FIELDS = ("breakout_level", "target", "stop", "rr", "breakout_score")
+# exposes them to the chart/scan. ``breakout_score`` is a ranking signal (not a
+# level), so the list's BO column and Breakout≥ rail filter depend on it.
+_RISK_FIELDS = ("breakout_level", "target", "stop", "rr")
 
 
 def _strip_risk_fields(items) -> None:
@@ -2366,12 +2367,30 @@ async def get_job(job_id: str):
     return _json_response(dto)
 
 
+def _validate_lookback(lookback_bars: Optional[int]) -> Optional[int]:
+    """Reject a public read lookback outside the scan bounds with the same 422.
+
+    Shared by ``/results`` (+stream) and ``/symbol/{symbol}/chart`` so a
+    public caller cannot bypass the scan's ``LOOKBACK_MIN..LOOKBACK_MAX``
+    range (0/negative must not silently mean "everything").
+    """
+    if lookback_bars is not None and not (
+        config.LOOKBACK_MIN <= lookback_bars <= config.LOOKBACK_MAX
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
+        )
+    return lookback_bars
+
+
 def _build_filters(
     job_id=None, universe=None, timeframe=None, family=None, direction=None,
     status=None, quality=None, formed_within_bars=None, volume_confirmed=None,
     min_rr=None, symbol=None, pattern_id=None,
     min_base_days=None, max_range_pct=None, q=None, sort="confidence",
-    max_52w_gap=None, min_range_pos=None, from_date=None, to_date=None,
+    max_52w_gap=None, min_range_pos=None, min_breakout_score=None,
+    from_date=None, to_date=None,
 ) -> dict:
     return {
         "job_id": job_id,
@@ -2392,6 +2411,7 @@ def _build_filters(
         "sort": sort,
         "max_52w_gap": max_52w_gap,
         "min_range_pos": min_range_pos,
+        "min_breakout_score": min_breakout_score,
         "from_date": from_date,
         "to_date": to_date,
     }
@@ -2428,6 +2448,7 @@ def _results_query(
     lookback_bars: Optional[int] = Query(None),
     max_52w_gap: Optional[float] = Query(None),
     min_range_pos: Optional[float] = Query(None),
+    min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
 ) -> _ResultsQuery:
@@ -2443,11 +2464,12 @@ def _results_query(
             job_id, universe, timeframe, family, direction, status, quality,
             formed_within_bars, volume_confirmed, min_rr, symbol, pattern_id,
             min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
-            min_range_pos=min_range_pos, from_date=from_date, to_date=to_date,
+            min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
+            from_date=from_date, to_date=to_date,
         ),
         limit=limit,
         offset=offset,
-        lookback_bars=lookback_bars,
+        lookback_bars=_validate_lookback(lookback_bars),
     )
 
 
@@ -2470,6 +2492,7 @@ def _summary_filters(
     sort: str = Query("confidence"),
     max_52w_gap: Optional[float] = Query(None),
     min_range_pos: Optional[float] = Query(None),
+    min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
 ) -> dict:
@@ -2478,14 +2501,21 @@ def _summary_filters(
         job_id, universe, timeframe, family, direction, status, quality,
         formed_within_bars, volume_confirmed, min_rr, symbol, pattern_id,
         min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
-        min_range_pos=min_range_pos, from_date=from_date, to_date=to_date,
+        min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
+        from_date=from_date, to_date=to_date,
     )
 
 
-#: Defensive cap on streamed items per response (the ``limit`` query param is
-#: already bounded by ``RESULTS_MAX_LIMIT``; this guards programmatic callers
-#: of the generator against unbounded lists).
-_STREAM_MAX_ITEMS = 1000
+def _stream_max_items() -> int:
+    """Defensive cap on streamed items per response.
+
+    The ``limit`` query param is already bounded by ``RESULTS_MAX_LIMIT``;
+    this guards programmatic callers of the generator against unbounded lists.
+    Derived from config (not a hard-coded 1000) so raising the env-overridable
+    results limit lifts the stream cap with it.
+    """
+    return max(1000, int(config.RESULTS_MAX_LIMIT))
+
 
 #: Bounded fan-out for per-item enrichment workers (mirrors the batch path's
 #: ``max_workers()`` bound; never exceeds the item count).
@@ -2642,12 +2672,12 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    stream_items = list(items or [])[:_STREAM_MAX_ITEMS]
+    stream_items = list(items or [])[:_stream_max_items()]
     if not stream_items:
         yield _sse_event("done", {})
         return
     fetch_lb = lookback_bars or config.READ_LOOKBACK_BARS
-    out: _queue.Queue = _queue.Queue(maxsize=_STREAM_MAX_ITEMS + 10)
+    out: _queue.Queue = _queue.Queue(maxsize=_stream_max_items() + 10)
     stop = threading.Event()
     worker = threading.Thread(
         target=_stream_results_worker,
@@ -2783,6 +2813,7 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
         "patterns": summary.get("patterns", 0),
         "in_view": summary.get("in_view", 0),
         "confirmed": summary.get("confirmed", 0),
+        "forming": summary.get("forming", 0),
         "bullish": summary.get("bullish", 0),
         "bearish": summary.get("bearish", 0),
         "data_through": summary.get("data_through"),
@@ -3697,6 +3728,7 @@ async def get_symbol_chart(
     refresh: bool = Query(False),
     market: str = Query("india"),
 ):
+    lookback_bars = _validate_lookback(lookback_bars)
     if market == "usa":
         return await _us_symbol_chart(
             symbol, timeframe, limit, lookback_bars, as_of_date, request,
@@ -4310,7 +4342,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
         snap = None
     if snap is not None:
         try:
-            for row in list(snap.get("items") or [])[:_STREAM_MAX_ITEMS]:
+            for row in list(snap.get("items") or [])[:_stream_max_items()]:
                 yield _sse_event("item", _sanitize_for_json(row))
             yield _sse_event("done", {})
         except Exception as exc:
@@ -4324,7 +4356,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    rows = list(rows or [])[:_STREAM_MAX_ITEMS]
+    rows = list(rows or [])[:_stream_max_items()]
     if not rows:
         yield _sse_event("done", {})
         return
@@ -4337,7 +4369,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
     except Exception as exc:
         yield _sse_event("error", {"message": str(exc)[:300]})
         return
-    out: _queue.Queue = _queue.Queue(maxsize=_STREAM_MAX_ITEMS + 10)
+    out: _queue.Queue = _queue.Queue(maxsize=_stream_max_items() + 10)
     stop = threading.Event()
     worker = threading.Thread(
         target=_stream_watch_live_worker,

@@ -117,6 +117,59 @@ describe("patternsDerived", () => {
     expect(buildMatrixRows(rows, [], 1)).toEqual([]);
   });
 
+  const CANDLES = [
+    { t: "2026-09-25", o: 100, h: 105, l: 99, c: 102, v: 1000 },
+    { t: "2026-09-26", o: 102, h: 106, l: 101, c: 104, v: 1200 },
+  ];
+
+  test("buildMatrixRows returns the enriched hit as best when identity matches by id", () => {
+    const slimBest = makeHit({ id: 7, symbol: "AAA", timeframe: "1D", pattern_id: "falling_wedge" });
+    const enriched = { ...slimBest, candles: CANDLES };
+
+    const out = buildMatrixRows([matrixRow("AAA", slimBest)], [enriched], 1);
+
+    expect(out[0].best).toBe(enriched);
+    expect(out[0].best?.candles).toHaveLength(2);
+    // Quote/ordering inputs stay sourced from the slim row, not the enriched one.
+    expect(out[0].hits).toEqual([enriched]);
+  });
+
+  test("buildMatrixRows falls back to the slim best when no enriched identity matches", () => {
+    const slimBest = makeHit({ id: 7, symbol: "AAA", timeframe: "1D", pattern_id: "falling_wedge" });
+    const otherPattern = makeHit({
+      id: 8, symbol: "AAA", timeframe: "1D", pattern_id: "rising_wedge", candles: CANDLES,
+    });
+
+    const out = buildMatrixRows([matrixRow("AAA", slimBest)], [otherPattern], 1);
+
+    expect(out[0].best).toBe(slimBest);
+    expect(out[0].best?.candles).toBeUndefined();
+  });
+
+  test("buildMatrixRows matches symbol/pattern/timeframe when ids are absent", () => {
+    const slimBest = makeHit({
+      id: null, symbol: "AAA", timeframe: "1D", pattern_id: "falling_wedge",
+    });
+    const enriched = { ...slimBest, candles: CANDLES };
+
+    const out = buildMatrixRows([matrixRow("AAA", slimBest)], [enriched], 1);
+
+    expect(out[0].best).toBe(enriched);
+    expect(out[0].best?.candles).toHaveLength(2);
+  });
+
+  test("buildMatrixRows does not swap across ids when both hits carry one", () => {
+    const slimBest = makeHit({ id: 7, symbol: "AAA", timeframe: "1D", pattern_id: "falling_wedge" });
+    const differentId = makeHit({
+      id: 8, symbol: "AAA", timeframe: "1D", pattern_id: "falling_wedge", candles: CANDLES,
+    });
+
+    const out = buildMatrixRows([matrixRow("AAA", slimBest)], [differentId], 1);
+
+    expect(out[0].best).toBe(slimBest);
+    expect(out[0].best?.candles).toBeUndefined();
+  });
+
   test("summarizeDisplay recomputes counts only for a fully loaded result set", () => {
     const latest = [
       makeHit({ id: 1 }),

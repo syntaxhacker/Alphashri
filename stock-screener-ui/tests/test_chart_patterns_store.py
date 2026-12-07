@@ -305,6 +305,107 @@ def test_min_range_pos_absent_returns_all(cp_store):
     assert total == 3
 
 
+def test_from_date_respects_intraday_time(cp_store):
+    """A from_date with a time must exclude same-day hits formed earlier."""
+    store.save_job({"job_id": "cpj_date_from", "universe": "nifty500", "timeframe": "5m", "status": "completed"})
+    store.save_hits("cpj_date_from", [
+        _hit("EARLY", timeframe="5m", end_date="2026-11-06 09:20"),
+        _hit("LATE", timeframe="5m", end_date="2026-11-06 10:20"),
+    ])
+
+    items, total, summary = store.query_results({
+        "job_id": "cpj_date_from", "from_date": "2026-11-06T09:30",
+    })
+
+    assert total == 1
+    assert items[0]["symbol"] == "LATE"
+    assert summary["patterns"] == 1
+
+
+def test_to_date_includes_same_day_intraday_hit(cp_store):
+    """A date-only to_date must include intraday hits on that same day."""
+    store.save_job({"job_id": "cpj_date_to", "universe": "nifty500", "timeframe": "5m", "status": "completed"})
+    store.save_hits("cpj_date_to", [
+        _hit("PREV", timeframe="5m", end_date="2026-11-05 15:20"),
+        _hit("SAME", timeframe="5m", end_date="2026-11-06 09:20"),
+        _hit("NEXT", timeframe="5m", end_date="2026-11-07 09:20"),
+    ])
+
+    items, total, _ = store.query_results({"job_id": "cpj_date_to", "to_date": "2026-11-06"})
+
+    assert total == 2
+    assert {item["symbol"] for item in items} == {"PREV", "SAME"}
+
+
+def test_to_date_with_time_respects_intraday_time(cp_store):
+    """A to_date with a time must exclude same-day hits formed later."""
+    store.save_job({"job_id": "cpj_date_to_t", "universe": "nifty500", "timeframe": "5m", "status": "completed"})
+    store.save_hits("cpj_date_to_t", [
+        _hit("EARLY", timeframe="5m", end_date="2026-11-06 09:20"),
+        _hit("LATE", timeframe="5m", end_date="2026-11-06 10:20"),
+    ])
+
+    items, total, _ = store.query_results({
+        "job_id": "cpj_date_to_t", "to_date": "2026-11-06T09:30",
+    })
+
+    assert total == 1
+    assert items[0]["symbol"] == "EARLY"
+
+
+def test_date_bounds_keep_daily_rows(cp_store):
+    """Date-only bounds must keep working for daily rows (no time component)."""
+    store.save_job({"job_id": "cpj_date_daily", "universe": "nifty500", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_date_daily", [
+        _hit("BEFORE", end_date="2026-11-05"),
+        _hit("ON", end_date="2026-11-06"),
+        _hit("AFTER", end_date="2026-11-07"),
+    ])
+
+    lower, lower_total, _ = store.query_results({
+        "job_id": "cpj_date_daily", "from_date": "2026-11-06",
+    })
+    assert lower_total == 2
+    assert {item["symbol"] for item in lower} == {"ON", "AFTER"}
+
+    upper, upper_total, _ = store.query_results({
+        "job_id": "cpj_date_daily", "to_date": "2026-11-06",
+    })
+    assert upper_total == 2
+    assert {item["symbol"] for item in upper} == {"BEFORE", "ON"}
+
+
+def test_min_breakout_score_filters_results_and_summary(cp_store):
+    """Server-side Breakout ≥ floor filters the page and the summary alike.
+
+    ``range_pos``/``confidence`` NULLs coalesce to 0 (never excluded) in the
+    score expression, so a scored-but-sparse row still participates.
+    """
+    store.save_job({"job_id": "cpj_mb", "universe": "nifty500", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_mb", [
+        # 0.45*90 + 0.25*80 + 0.20*100 + 0.10*100 = 90.5
+        _hit("STRONG", range_pos=90.0, confidence=80.0, status="confirmed", direction="bullish"),
+        # 0.45*10 + 0.25*20 + 0.20*60 + 0.10*0 = 21.5
+        _hit("WEAK", range_pos=10.0, confidence=20.0, status="forming", direction="bearish"),
+        # NULLs coalesce to 0: 0 + 0 + 20 + 10 = 30.0
+        _hit("NULLS", range_pos=None, confidence=None, status="confirmed", direction="bullish"),
+    ])
+
+    items, total, summary = store.query_results({
+        "job_id": "cpj_mb", "min_breakout_score": 60,
+    })
+
+    assert total == 1
+    assert items[0]["symbol"] == "STRONG"
+    assert summary["patterns"] == 1
+
+    mid_items, mid_total, _ = store.query_results({
+        "job_id": "cpj_mb", "min_breakout_score": 30,
+    })
+    assert mid_total == 2
+    assert {item["symbol"] for item in mid_items} == {"STRONG", "NULLS"}
+
+
 def test_sort_range_pos_orders_desc(cp_store):
     """`sort="range_pos"` orders by range_pos desc, not confidence."""
     store.save_job({"job_id": "cpj_rps", "universe": "nifty50", "timeframe": "1D", "status": "completed"})

@@ -35,7 +35,7 @@ describe("tape interactions", () => {
       />
     ));
     const table = screen.getByTestId("nifty-tape-table");
-    const times = () => within(table).getAllByTestId("nifty-tape-time").map((el) => el.textContent);
+    const times = () => within(table).getAllByTestId(/^nifty-tape-time-/).map((el) => el.textContent);
     expect(times()[0]).toBe("09:17");
     fireEvent.click(screen.getByTestId("nifty-tape-order-toggle"));
     expect(times()[0]).toBe("09:15");

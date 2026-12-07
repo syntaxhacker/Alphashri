@@ -595,6 +595,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let impliedMovePriceLines: Array<{ name: string; line: IPriceLine }> = [];
   let impliedMoveConeSeries: ISeriesApi<"Line">[] = [];
   let oiLevelPriceLines: Array<{ name: string; line: IPriceLine }> = [];
+  // Set first in cleanup so queued RO/range/effect callbacks that fire after
+  // disposal never reach the (already removed) chart APIs.
+  let disposed = false;
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
@@ -825,6 +828,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     let appliedTopMargin = priceScaleTopMargin(containerEl.clientWidth);
     const ro = new ResizeObserver(() => {
+      if (disposed) return;
       if (containerEl && chart) {
         const width = containerEl.clientWidth;
         chart.applyOptions({
@@ -851,11 +855,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       // Pan/zoom only changes the visible slice and the overlay coordinates;
       // both are cheap once the per-data caches are warm.
       const onRangeChange = () => {
+        if (disposed) return;
         updateMarkers();
         syncOffscreenLevels();
         scheduleOverlayDraw();
       };
       const onResize = () => {
+        if (disposed) return;
         overlayGeometryDirty = true;
         updateMarkers();
         syncOffscreenLevels();
@@ -877,6 +883,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     }
 
     onCleanup(() => {
+      disposed = true;
       // Clear implied overlays before disposing chart
       clearImpliedOverlays();
       ro.disconnect();
@@ -888,7 +895,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         }
         zonesPrimitive = null;
       }
-      created.remove();
+      try {
+        created.remove();
+      } catch {
+        /* Chart already disposed (e.g. portal/outlet teardown ran this
+           cleanup twice); lightweight-charts remove() is not idempotent. */
+      }
       chart = null;
       candleSeries = null;
       volumeSeries = null;
@@ -917,6 +929,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (!zoneChanged && !localeChanged) return;
     timeZoneRef = nextZone;
     localeRef = nextLocale;
+    if (disposed) return;
     chart?.applyOptions({
       ...(zoneChanged ? { timeScale: { tickMarkFormatter: tickFormatter } } : {}),
       localization: {
@@ -930,7 +943,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   // ResizeObserver above (which measures the flex parent).
   createEffect(() => {
     const h = props.height;
-    if (typeof h === "number") chart?.applyOptions({ height: h });
+    if (typeof h === "number" && !disposed) chart?.applyOptions({ height: h });
   });
 
   const visibleLogicalRange = () => {
@@ -1009,7 +1022,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   const updateMarkers = () => {
     const plugin = markers;
-    if (!plugin) return;
+    if (!plugin || disposed) return;
     const d = data();
     if (!markerCache || markerCache.data !== d || markerCache.hidden !== hiddenRef) {
       markerCache = buildMarkerCache(d, hiddenRef);
@@ -1060,7 +1073,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   // Indicator series are reconciled by stable id: toggles only flip `visible`.
   const syncIndicatorLines = (lines: TVLine[]) => {
     const instance = chart;
-    if (!instance) return;
+    if (!instance || disposed) return;
     const keep = new Set<string>();
     for (const line of lines) {
       if (!line.id) continue;
@@ -1109,7 +1122,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const d = data();
     const candle = candleSeries;
     const volume = volumeSeries;
-    if (!chart || !candle || !volume) return;
+    if (!chart || !candle || !volume || disposed) return;
 
     // lightweight-charts supports per-bar colour overrides: fade the still
     // forming bar so it reads as provisional without disturbing closed candles.
@@ -1192,6 +1205,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   // Helper to clear all implied-move overlays
   function clearImpliedOverlays() {
+    if (disposed) return;
     impliedMovePriceLines.forEach(({ line }) => {
       try {
         candleSeries?.removePriceLine(line);
@@ -1229,7 +1243,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     // Always clear previous overlays first (defensive against refresh races)
     clearImpliedOverlays();
 
-    if (!im || !candle || !chartInstance) {
+    if (!im || !candle || !chartInstance || disposed) {
       return;
     }
 
@@ -1505,6 +1519,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   /** Coalesce multiple range/resize events into one overlay paint. */
   const scheduleOverlayDraw = (geometryDirty = false) => {
+    if (disposed) return;
     if (geometryDirty) overlayGeometryDirty = true;
     if (overlayFrame) return;
     overlayFrame = requestAnimationFrame(() => {
@@ -1518,6 +1533,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   // come from the chart scale + the line's own series; missing coordinates are
   // skipped. Redrawn on data change, pan/zoom and resize via the effects below.
   const drawEndLabels = () => {
+    if (disposed) return;
     const canvas = overlayEl;
     if (!canvas || !chart) return;
     let ctx: CanvasRenderingContext2D | null = null;
@@ -1770,6 +1786,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const next = props.hiddenNames ?? EMPTY_HIDDEN;
     hiddenRef = next;
     const d = data();
+    if (disposed) return;
     lineSeries.forEach((series, i) => {
       const line = d.lines[i];
       if (!line) return;

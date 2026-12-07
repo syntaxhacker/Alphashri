@@ -21,11 +21,12 @@ const meta: Meta<SliderArgs> = {
     docs: {
       description: {
         component:
-          "src/ui/inputs/RangeSlider.tsx (the Slider export) — a single-value slider implemented as a " +
-          "collapsed range whose lower thumb sits at `min`. `value` and `onChange` are required and the " +
-          "story keeps them in a signal. Thumbs are role=slider with aria-value* attributes; `label` " +
-          "names them and also renders a visible header. `step` snaps keyboard and pointer values; " +
-          "`size` is accepted by the prop type but does not change the painted track.",
+          "src/ui/inputs/RangeSlider.tsx (the Slider export) — a true single-thumb slider: one " +
+          "thumb carries `value`, and the plain `testId` sits on that thumb (no `-min`/`-max` suffix). " +
+          "`value` and `onChange` are required and the story keeps them in a signal. The thumb is " +
+          "role=slider with aria-value* attributes; `label` names it verbatim and also renders a " +
+          "visible header. `step` snaps keyboard and pointer values; `size` is accepted by the prop " +
+          "type but does not change the painted track.",
       },
     },
   },
@@ -39,10 +40,10 @@ const meta: Meta<SliderArgs> = {
   },
   argTypes: {
     value: { control: "number", description: "Controlled value of the moving thumb." },
-    min: { control: "number", description: "Lower bound (also the fixed thumb position); defaults to 0." },
+    min: { control: "number", description: "Lower bound; defaults to 0." },
     max: { control: "number", description: "Upper bound of the domain." },
     step: { control: "number", description: "Snap increment for pointer drags and arrow keys." },
-    label: { control: "text", description: "Visible header and accessible name for both slider thumbs." },
+    label: { control: "text", description: "Visible header and accessible name for the slider thumb." },
     disabled: { control: "boolean", description: "Refuses pointer and keyboard changes." },
   },
 };

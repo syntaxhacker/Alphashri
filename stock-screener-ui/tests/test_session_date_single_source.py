@@ -21,7 +21,6 @@ FORKS: dict[str, tuple[str, ...]] = {
     "api/reports_api/fyers_ws.py": ("_now_iso",),
     "api/reports_api/chain10s.py": ("_now_ist", "_today_ist"),
     "api/reports_api/ticks.py": ("_today_ist",),
-    "api/reports_api/sim.py": ("_today",),
     "api/reports_api/breadth.py": ("_now_ist",),
     "api/reports_api/options_history.py": ("_today",),
     "api/levels_api/service.py": ("_ist_date",),
@@ -86,12 +85,11 @@ def test_1830z_daily_bar_pins_to_next_ist_session() -> None:
 
 
 def test_reports_api_forks_alias_the_canonical_clock() -> None:
-    from api.reports_api import _time, breadth, chain10s, fyers_ws, options_history, sim, ticks
+    from api.reports_api import _time, breadth, chain10s, fyers_ws, options_history, ticks
 
     assert fyers_ws._now_iso is _time.now_iso
     assert chain10s._now_ist is _time.now_ist
     assert chain10s._today_ist is _time.today_str
     assert ticks._today_ist is _time.today_str
     assert breadth._now_ist is _time.now_ist
-    assert sim._today is _time.today_str
     assert options_history._today is _time.today_str

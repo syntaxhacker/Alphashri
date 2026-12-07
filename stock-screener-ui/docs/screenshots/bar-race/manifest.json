@@ -1,0 +1,53 @@
+{
+  "feature": "bar-race",
+  "route": "/screener?view=vis&vis=race",
+  "head": "c708b55448e23df5963b1ed9a569fa12d1e20968",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "bar-race-relvol-1600.png": "40a2b5d11d4e57e98af7185552de52fd6d05416aa16ee3b457cf04dcbae0e584",
+    "bar-race-change-1600.png": "6b2f4258dd44f49fc7de08f687427f5aadc9212176bc3d866943f6f97128f1d3",
+    "bar-race-turnover-1600.png": "c5faa3f38337e176f4a0cc6c7c6654b9619e074c3de05eaf520c02d7ee566627",
+    "bar-race-paused-1600.png": "785520cb4d0a072c24f6ea7642ed1f395fad67da309b9d73d0d8f306e6294391",
+    "bar-race-relvol-390.png": "157b88f087a93febcb7536d8759b377dd96183aee8f2616c2c7996ac1dd7e088"
+  },
+  "states": [
+    {
+      "id": "relvol-1600",
+      "files": {
+        "1600": "bar-race-relvol-1600.png"
+      },
+      "covers": "Bar race at 1600x1000 ranked by relative volume (MCCHRLS-B 351.5x leads; values spot-checked vs API snapshot)."
+    },
+    {
+      "id": "change-1600",
+      "files": {
+        "1600": "bar-race-change-1600.png"
+      },
+      "covers": "Bar race at 1600x1000 ranked by |day change| with signed labels and signed colour (RBMINFRA -19.99% red at rank 4)."
+    },
+    {
+      "id": "turnover-1600",
+      "files": {
+        "1600": "bar-race-turnover-1600.png"
+      },
+      "covers": "Bar race at 1600x1000 ranked by turnover (PARAS Rs 3344Cr leads; currency-compact labels spot-checked vs API)."
+    },
+    {
+      "id": "paused-1600",
+      "files": {
+        "1600": "bar-race-paused-1600.png"
+      },
+      "covers": "Bar race held via Pause chip at 1600x1000: Resume + Held as-of stamp visible, buffered polls not applied."
+    },
+    {
+      "id": "relvol-390",
+      "files": {
+        "390": "bar-race-relvol-390.png"
+      },
+      "covers": "Bar race at 390x844: toolbar wraps, legend wraps, longest category unclipped, values legible."
+    }
+  ]
+}

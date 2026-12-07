@@ -118,6 +118,9 @@ def test_last_completed_session_keeps_365_day_cap():
 def test_last_completed_session_injects_clock_and_predicate(monkeypatch):
     frozen = datetime(2026, 10, 2, 16, 0, tzinfo=IST)
     monkeypatch.setattr(candles, "_now_ist", lambda: frozen)
+    # 2 Oct is Gandhi Jayanti in the real holiday calendar; pin the predicate
+    # so this test exercises clock injection, not the festival list.
+    monkeypatch.setattr(candles, "_is_trading_day", lambda d: True)
     assert candles._last_completed_session() == date(2026, 10, 2)
 
     monkeypatch.setattr(candles, "_is_trading_day", lambda d: False)

@@ -172,6 +172,21 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("+0.00%");
   });
 
+  it("renders no tooltip text at all for an empty datum (hover off-tile)", () => {
+    const option = buildStockTreemapOption(
+      [stock],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data?: Record<string, unknown> }) => string };
+    };
+    expect(option.tooltip.formatter({ data: {} })).toBe("");
+    expect(option.tooltip.formatter({ data: undefined })).toBe("");
+    expect(option.tooltip.formatter({ data: { name: "" } })).toBe("");
+  });
+
   it("shows only the stock count for a sector parent tooltip", () => {
     const option = buildStockTreemapOption(
       [stock],

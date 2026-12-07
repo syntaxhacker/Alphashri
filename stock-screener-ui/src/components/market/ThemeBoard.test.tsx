@@ -198,6 +198,18 @@ const quotedRows = () => [
   memberRow("CCC", 0.5, 200, 1.4),
 ];
 
+/** Snapshot row carrying 52W fields, for the fallback aggregation tests. */
+function rangeRow(
+  symbol: string,
+  sector: string,
+  close: number | null,
+  high52w: number | null,
+  low52w: number | null,
+  change = 1,
+): MarketRow {
+  return { ...memberRow(symbol, change, 100, 1), sector, close, high52w, low52w };
+}
+
 function renderBoard(
   onSymbolClick = vi.fn(),
   overallRows: MarketRow[] = [],
@@ -266,10 +278,18 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const breadth = screen.getByTestId("theme-board-breadth-theme-1");
     expect(breadth).toHaveTextContent("H 58% · L 0%");
     expect(breadth).toHaveAttribute("title", "median 42% of 52W range");
-    expect(screen.getByTestId("theme-board-breadth-theme-2")).toHaveTextContent("H — · L —");
+    expect(screen.getByTestId("theme-board-row-theme-1").getAttribute("title")).toContain(
+      "58% near 52W high · 0% near 52W low",
+    );
+    expect(screen.getByTestId("theme-board-breadth-theme-2")).toHaveTextContent("52W n/a");
+    expect(screen.getByTestId("theme-board-breadth-theme-2")).not.toHaveTextContent("H —");
     expect(screen.getByTestId("theme-board-breadth-theme-2")).toHaveAttribute(
       "title",
       "median — of 52W range",
+    );
+    expect(screen.getByTestId("theme-board-row-theme-2").getAttribute("title")).toContain("52W n/a");
+    expect(screen.getByTestId("theme-board-legend")).toHaveTextContent(
+      "H/L = % within 5% of 52W high / 10% of 52W low",
     );
     expect(rows.every((row) => !row.className.includes("overflow-x"))).toBe(true);
 
@@ -355,7 +375,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board-detail-count")).toHaveTextContent("3 members");
     expect(screen.getByTestId("theme-board-detail-asof")).toHaveTextContent("as of 05:30");
     expect(screen.getByTestId("theme-board-detail-breadth")).toHaveTextContent(
-      "H 58% · L 0% · median 42%",
+      "58% near high · 0% near low · median 42% of range",
     );
     const tiles = screen.getAllByTestId(/^theme-board-member-[A-Z]/);
     expect(tiles).toHaveLength(3);
@@ -413,13 +433,14 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
   });
 
-  test("detail breadth shows dashes for null 52W metrics", async () => {
+  test("detail breadth reads 52W n/a when both 52W sides are null", async () => {
     renderBoard();
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-2"));
     await screen.findByTestId("theme-board-detail");
     const breadth = screen.getByTestId("theme-board-detail-breadth");
-    expect(breadth).toHaveTextContent("H — · L — · median —");
+    expect(breadth).toHaveTextContent("52W n/a");
+    expect(breadth).not.toHaveTextContent("H —");
     expect(breadth).not.toHaveTextContent("NaN");
   });
 
@@ -984,6 +1005,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(label.className).toContain("whitespace-nowrap");
     expect(label.parentElement!.className).toContain("items-center");
     expect(narrowFooter).toHaveTextContent("bar = 1D change · length = |change|");
+    expect(screen.getByTestId("theme-board-breadth-legend")).toHaveTextContent(
+      "H/L = % within 5% of 52W high / 10% of 52W low",
+    );
     cleanup();
 
     viewport.narrow = false;
@@ -992,6 +1016,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const wideFooter = screen.getByTestId("theme-board-legend");
     expect(wideFooter.className).toContain("flex-nowrap");
     expect(wideFooter.className).not.toContain("flex-col");
+    expect(wideFooter).toHaveTextContent("H/L = % within 5% of 52W high / 10% of 52W low");
   });
 
   test("a poll (rows prop change) does not blur the focused member row", async () => {
@@ -1037,5 +1062,97 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(card.className).not.toContain("rounded-fin");
     expect(card.className).not.toContain("m-2");
     expect(card.style.getPropertyValue("background-color")).toBe(VIZ_PANEL);
+  });
+
+  test("fallback groups compute 52W breadth from snapshot rows (backend bounds, invalid excluded)", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    const rows = [
+      // Alpha: 3 valid of 7 — boundary high (95 = 0.95·100), boundary low
+      // (55 = 1.10·50), one mid; the rest are invalid and leave the denominator.
+      rangeRow("A1", "Alpha", 95, 100, 50, 3),
+      rangeRow("A2", "Alpha", 55, 100, 50, 2),
+      rangeRow("A3", "Alpha", 75, 100, 50, 1),
+      rangeRow("A4", "Alpha", null, 100, 50, 0),
+      rangeRow("A5", "Alpha", 100, null, 50, 0),
+      rangeRow("A6", "Alpha", 0, 100, 50, 0),
+      rangeRow("A7", "Alpha", 80, 50, 50, 0),
+      // Beta: 4 valid, positions 10/20/30/100 -> even-count median 25.
+      rangeRow("B1", "Beta", 60, 150, 50, 1),
+      rangeRow("B2", "Beta", 70, 150, 50, 1),
+      rangeRow("B3", "Beta", 80, 150, 50, 1),
+      rangeRow("B4", "Beta", 150, 150, 50, 1),
+      // Gamma: no valid rows -> all three stats null.
+      rangeRow("G1", "Gamma", null, null, null, 1),
+      rangeRow("G2", "Gamma", 10, 10, 10, 1),
+    ];
+    renderBoard(vi.fn(), rows);
+    await screen.findByTestId("theme-board");
+
+    // Fallback rows are slug-less, ordered Beta/Gamma (both +1.00%) then Alpha.
+    expect(screen.getByTestId("theme-board-name-no-slug-0")).toHaveTextContent("Beta");
+    expect(screen.getByTestId("theme-board-name-no-slug-1")).toHaveTextContent("Gamma");
+    expect(screen.getByTestId("theme-board-name-no-slug-2")).toHaveTextContent("Alpha");
+
+    const alpha = screen.getByTestId("theme-board-breadth-no-slug-2");
+    expect(alpha).toHaveTextContent("H 33% · L 33%");
+    expect(alpha).toHaveAttribute("title", "median 50% of 52W range");
+    expect(screen.getByTestId("theme-board-row-no-slug-2").getAttribute("title")).toContain(
+      "33% near 52W high · 33% near 52W low",
+    );
+
+    const beta = screen.getByTestId("theme-board-breadth-no-slug-0");
+    expect(beta).toHaveTextContent("H 25% · L 0%");
+    expect(beta).toHaveAttribute("title", "median 25% of 52W range");
+
+    const gamma = screen.getByTestId("theme-board-breadth-no-slug-1");
+    expect(gamma).toHaveTextContent("52W n/a");
+    expect(gamma).not.toHaveTextContent("H —");
+    expect(screen.getByTestId("theme-board-row-no-slug-1").getAttribute("title")).toContain(
+      "52W n/a",
+    );
+  });
+
+  test("a single null breadth side keeps its dash on the board, tooltip and detail", async () => {
+    const base = groupPayload().groups[0]!;
+    state.groupsHandler = () =>
+      Promise.resolve({
+        ...groupPayload(),
+        groups: [
+          {
+            ...base,
+            name: "Half High",
+            slug: "half-high",
+            near_high_pct: 58,
+            near_low_pct: null,
+            median_pos_52w: 42,
+          },
+          {
+            ...base,
+            name: "Half Low",
+            slug: "half-low",
+            near_high_pct: null,
+            near_low_pct: 7,
+            median_pos_52w: 42,
+          },
+        ] as SectorGroupsPayload["groups"],
+      });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+
+    expect(screen.getByTestId("theme-board-breadth-half-high")).toHaveTextContent("H 58% · L —");
+    const highTitle = screen.getByTestId("theme-board-row-half-high").getAttribute("title") ?? "";
+    expect(highTitle).toContain("58% near 52W high");
+    expect(highTitle).not.toContain("near 52W low");
+
+    expect(screen.getByTestId("theme-board-breadth-half-low")).toHaveTextContent("H — · L 7%");
+    const lowTitle = screen.getByTestId("theme-board-row-half-low").getAttribute("title") ?? "";
+    expect(lowTitle).toContain("7% near 52W low");
+    expect(lowTitle).not.toContain("near 52W high");
+
+    fireEvent.click(screen.getByTestId("theme-board-row-half-high"));
+    await screen.findByTestId("theme-board-detail");
+    expect(screen.getByTestId("theme-board-detail-breadth")).toHaveTextContent(
+      "58% near high · L — · median 42% of range",
+    );
   });
 });

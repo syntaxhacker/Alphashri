@@ -50,7 +50,7 @@ export function FlowPlane(props: FlowPlaneProps) {
   });
 
   return (
-    <div class="flex flex-col min-w-0">
+    <div data-testid="pressure-flow-plane" class="flex flex-col min-w-0">
       <PanelTitle>Flow phase plane</PanelTitle>
       <div class="flex-1 min-h-[270px] max-h-[460px] flex items-center justify-center">
         <svg

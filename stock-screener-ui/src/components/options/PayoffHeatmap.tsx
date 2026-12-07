@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Badge, Box, Flex, Text, typeSize } from "@/ui";
+import { Badge, Box, Flex, Text, typeSize, useMediaQuery } from "@/ui";
 import { useValueFlash } from "@/utils/valueFlash";
 import * as palette from "@/ui/palette";
 import { EChart } from "../common/EChart";
@@ -30,6 +30,8 @@ export interface PayoffHeatmapProps {
   onSelectExpiry?: (expiry: string) => void;
   onSelectCell?: (strike: number, expiry: string) => void;
   height?: number;
+  /** Fill the flex parent instead of using the 420px default height. */
+  fill?: boolean;
   testIdPrefix?: string;
 }
 
@@ -108,6 +110,9 @@ export function PayoffHeatmap(props: PayoffHeatmapProps) {
     return frozenDomain;
   });
 
+  // At narrow widths the on-canvas guide chip is wider than a cell column and
+  // covers values; the guides move to a legend line above the canvas instead.
+  const isNarrow = useMediaQuery("(max-width: 639px)");
   const option = createMemo(() =>
     buildPayoffOption({
       matrix: matrix(),
@@ -119,8 +124,20 @@ export function PayoffHeatmap(props: PayoffHeatmapProps) {
       greeks: greeks(),
       selectedExpiry: props.selectedExpiry,
       domain: domain(),
+      narrow: isNarrow(),
     }),
   );
+
+  /** Guide captions ("SPOT · LEGS 25.7k") for the narrow legend line. */
+  const guideCaptions = createMemo(() => {
+    const series = (option() as { series?: Array<Record<string, unknown>> }).series ?? [];
+    const guides = series.find((row) => row.name === "guides") as
+      | { markLine?: { data?: Array<{ label?: { formatter?: string } }> } }
+      | undefined;
+    return (guides?.markLine?.data ?? [])
+      .map((mark) => mark.label?.formatter)
+      .filter((label): label is string => Boolean(label));
+  });
 
   /** Axis rows are descending; the matrix rows arrive ascending. */
   const spotAxisRow = createMemo(() => {
@@ -218,8 +235,12 @@ export function PayoffHeatmap(props: PayoffHeatmapProps) {
   return (
     <Box
       data-testid={prefix() + "-heatmap"}
-      className="relative flex min-h-0 flex-col"
-      style={{ height: `${height()}px`, "min-height": `${height()}px` }}
+      className={`relative flex min-h-0 flex-col ${props.fill ? "flex-1" : ""}`}
+      style={
+        props.fill
+          ? undefined
+          : { height: `${height()}px`, "min-height": `${height()}px` }
+      }
     >
       <Flex
         data-testid={prefix() + "-legend"}
@@ -254,6 +275,17 @@ export function PayoffHeatmap(props: PayoffHeatmapProps) {
           </Badge>
         </Show>
       </Flex>
+
+      <Show when={isNarrow() && guideCaptions().length > 0}>
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid={prefix() + "-guide-legend"}
+          className="shrink-0 px-2 py-1 font-mono tabular-nums"
+        >
+          {guideCaptions().join(" · ")}
+        </Text>
+      </Show>
 
       <Box className="relative min-h-0 flex-1">
         <Show

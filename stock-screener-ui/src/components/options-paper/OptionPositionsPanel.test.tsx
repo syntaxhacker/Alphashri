@@ -76,7 +76,27 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** happy-dom has no layout; the narrow breakpoint is the only thing stubbed. */
+function stubCompact() {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("max-width: 639px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
 
 describe("OptionPositionsPanel", () => {
   it("renders an empty state when the book has no positions", async () => {
@@ -118,6 +138,7 @@ describe("OptionPositionsPanel", () => {
   });
 
   it("signposts horizontal scrolling at narrow widths and labels the table", async () => {
+    stubCompact();
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();
 
@@ -131,6 +152,7 @@ describe("OptionPositionsPanel", () => {
   });
 
   it("renders a titled header and a roomy bare table with an 11px scroll chip", async () => {
+    stubCompact();
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();
 
@@ -150,6 +172,18 @@ describe("OptionPositionsPanel", () => {
     const hint = screen.getByTestId("option-positions-scroll-hint");
     expect(within(hint).getByText(/Scroll horizontally/).className).toContain("text-ui-micro");
     expect(hint).toHaveTextContent("↔");
+  });
+
+  it("keeps the P&L column on screen at 390px", async () => {
+    stubCompact();
+    fetchMock.mockResolvedValueOnce([position(1)]);
+    renderPanel();
+
+    await screen.findByTestId("option-positions-row-1");
+    expect(screen.getByTestId("option-positions-table").style.minWidth).toBe("300px");
+    expect(screen.getByText("P&L")).toBeInTheDocument();
+    expect(screen.queryByText("LEGS")).toBeNull();
+    expect(screen.queryByText("MARK")).toBeNull();
   });
 
   it("opens the add-leg dialog for the selected position", async () => {

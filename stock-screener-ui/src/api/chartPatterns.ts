@@ -212,6 +212,7 @@ export function buildPatternsQuery(query: PatternsQuery = {}): string {
     ["max_range_pct", query.max_range_pct],
     ["max_52w_gap", query.max_52w_gap],
     ["min_range_pos", query.min_range_pos],
+    ["min_breakout_score", query.min_breakout_score],
     ["symbol", query.symbol],
     ["symbol", query.symbols],
     ["q", query.q],

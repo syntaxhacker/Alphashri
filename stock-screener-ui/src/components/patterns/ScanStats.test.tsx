@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { ScanStats } from "./ScanStats";
 
@@ -102,10 +103,34 @@ describe("ScanStats", () => {
     expect(bear.tagName).toBe("BUTTON");
     expect(bull).toHaveAccessibleName("Filter to bullish patterns (7)");
     expect(bear).toHaveAccessibleName("Filter to bearish patterns (3)");
+    // The cell wrapper stays a plain container: a button container would nest
+    // the two direction buttons inside it.
+    expect(screen.getByTestId("patterns-stat-bull_bear").tagName).not.toBe("BUTTON");
     bull.click();
     bear.click();
     expect(onSelect).toHaveBeenNthCalledWith(1, "bullish");
     expect(onSelect).toHaveBeenNthCalledWith(2, "bearish");
+  });
+
+  test("confirmed is a real button that Enter activates", async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    render(() => <ScanStats summary={SUMMARY} onSelect={onSelect} />);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed.tagName).toBe("BUTTON");
+    expect(confirmed).toHaveAccessibleName("Filter to confirmed patterns (5)");
+
+    confirmed.focus();
+    expect(confirmed).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith("confirmed");
+  });
+
+  test("confirmed stays a plain cell when no filter handler is wired", () => {
+    render(() => <ScanStats summary={SUMMARY} />);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed.tagName).toBe("DIV");
+    expect(confirmed).not.toHaveAttribute("aria-label");
   });
 
   test("shows the relative age of the last scan", () => {

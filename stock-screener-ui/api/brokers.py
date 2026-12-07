@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from datetime import datetime, timedelta
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,6 +11,8 @@ from db.models import User, get_shared_broker_token, save_broker_token, delete_b
 import config
 
 router = APIRouter(prefix="/api/brokers", tags=["brokers"])
+
+logger = logging.getLogger(__name__)
 
 FYERS_BASE = "https://api-t1.fyers.in/api/v3"
 
@@ -177,20 +180,39 @@ async def fyers_callback(
             response = await client.post(
                 f"{FYERS_BASE}/validate-authcode", json=payload
             )
-    except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Request error: {str(e)}")
+    except httpx.RequestError:
+        logger.warning("fyers auth-code exchange transport failure", exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "fyers_unavailable",
+                "detail": "Fyers is temporarily unavailable. Retry shortly.",
+            },
+        )
 
     if response.status_code != 200:
+        logger.warning(
+            "fyers auth-code exchange HTTP %s: %s",
+            response.status_code, response.text[:200],
+        )
         raise HTTPException(
-            status_code=400,
-            detail=f"Failed to exchange code for token: {response.text}",
+            status_code=502,
+            detail={
+                "code": "fyers_token_exchange_failed",
+                "detail": "Fyers rejected the auth code exchange. Reconnect Fyers in Settings.",
+            },
         )
 
     data = response.json()
     access_token = data.get("access_token")
     if not access_token:
+        logger.warning("fyers auth-code exchange returned no access_token")
         raise HTTPException(
-            status_code=400, detail=f"No access_token in response: {data}"
+            status_code=502,
+            detail={
+                "code": "fyers_token_exchange_failed",
+                "detail": "Fyers did not return an access token. Reconnect Fyers in Settings.",
+            },
         )
 
     save_broker_token("fyers", access_token, user_id=None, refresh_token=data.get("refresh_token"))
@@ -204,8 +226,15 @@ async def fyers_refresh(user: User = Depends(get_current_user)):
         from api.fyers_refresh import ensure_fyers_access_token
 
         ensure_fyers_access_token()
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        logger.warning("fyers token refresh failed", exc_info=True)
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "fyers_refresh_failed",
+                "detail": "Fyers token refresh failed. Reconnect Fyers in Settings.",
+            },
+        )
 
     status = _get_fyers_status()
     return {

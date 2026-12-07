@@ -139,7 +139,15 @@ export function getNiftyTapeColumns(
       accessorFn: (row) => row.t,
       size: 64,
       meta: { align: "left" },
-      cell: (info) => tapeCell(formatTapeTime(String((info.row.original as NiftyTapeRow).t ?? "")), undefined, undefined, "nifty-tape-time"),
+      cell: (info) => {
+        const t = String((info.row.original as NiftyTapeRow).t ?? "");
+        return tapeCell(
+          formatTapeTime(t),
+          undefined,
+          undefined,
+          `nifty-tape-time-${t.replace(/[^0-9A-Za-z]+/g, "-")}`,
+        );
+      },
     },
     {
       id: "spot",

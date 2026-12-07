@@ -24,6 +24,9 @@ HEATMAP_COLUMNS = (
     'name', 'close', 'change', 'sector', 'market_cap_basic',
     'price_earnings_ttm', 'price_book_ratio', 'dividend_yield_recent',
     'Perf.Y', 'return_on_equity', 'price_52_week_high', 'price_52_week_low',
+    # Same TradingView logo slug the market snapshot emits per row, so
+    # heatmap tiles can render the real logo without a placeholder request.
+    'logoid',
 )
 HEATMAP_FRAME = FrameDescriptor(
     market="india",
@@ -62,13 +65,20 @@ def _get_cached_stocks(force: bool = False) -> List[dict]:
                 logger.warning("TradingView screener returned empty result")
                 return _get_fallback_data()
 
+            if "logoid" not in df.columns:
+                # Stale frame shape (pre-logoid cache entry): serve rows with
+                # logoid=null rather than failing the whole heatmap.
+                logger.warning("heatmap frame has no logoid column; rows carry logoid=null")
+
             # Deduplicate - keep NSE only, drop BSE duplicates
             df = df[~df['ticker'].str.contains('BSE:')].drop_duplicates(subset=['name'])
 
             stocks = []
             for _, row in df.iterrows():
+                _logoid = row.get("logoid")
                 stocks.append({
                     "symbol": row.get("ticker", "").replace("NSE:", ""),
+                    "logoid": _logoid.strip() if isinstance(_logoid, str) and _logoid.strip() else None,
                     "name": row.get("name", ""),
                     "sector": row.get("sector", ""),
                     "market_cap": row.get("market_cap_basic"),

@@ -76,7 +76,8 @@ class TestSingleSymbolLookupFromBulk:
         from trading.week52.ranges import get_52w_range
 
         class _Row:
-            high_52w, low_52w, close = 10.0, 4.0, 7.0
+            high_52w, low_52w, close_52w = 10.0, 4.0, 7.0
+            days_ago_52w = None
 
         class _Query:
             def filter(self, *a, **k):
@@ -108,11 +109,16 @@ class TestBulkWriteAndInvalidation:
         assert cache_ttl_sec() == RANGE_TTL
 
         class _Stamp:
+            computed_at = None
+
             def __init__(self, symbol, updated_at):
                 self.symbol = symbol
                 self.updated_at = updated_at
 
         class _Query:
+            def filter(self, *a, **k):
+                return self
+
             def all(self):
                 return [_Stamp("AAA", datetime(2026, 11, 1)), _Stamp("BBB", None)]
 
@@ -177,7 +183,7 @@ class TestPriceAsOfFromBulk:
 
             def all(self):
                 assert self.filtered, "must scope the fallback by primary key, not full-scan"
-                return [("BBB", datetime(2026, 11, 3))]
+                return [("BBB", datetime(2026, 11, 3), None)]
 
         query = _Query()
 

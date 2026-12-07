@@ -115,6 +115,25 @@ class TestAdmin52wRange:
         assert "schedule" in response.json()
         assert response.json()["schedule"]["interval_sec"] == 3600
 
+    @patch("scripts.sync_refresh_assets.read_release_sync_status")
+    def test_get_52w_status_includes_release_sync(self, mock_release, client, admin_auth_headers, test_52w_sessionlocal):
+        mock_release.return_value = {
+            "last_synced_at": "2026-12-02T10:00:00+05:30",
+            "status": "ok",
+            "levels_as_of": "2026-12-02",
+            "levels_symbols": 2466,
+            "week52_dates": ["2026-12-02"],
+            "agri_dates": [],
+            "errors": [],
+            "next_poll_sec": 900,
+        }
+        response = client.get("/api/admin/levels/status", headers=admin_auth_headers)
+        assert response.status_code == 200
+        data = response.json()
+        assert "release_sync" in data
+        assert data["release_sync"]["last_synced_at"] == "2026-12-02T10:00:00+05:30"
+        assert data["release_sync"]["levels_as_of"] == "2026-12-02"
+
 
 class TestAdminReleaseSync:
     @patch("api.admin_routes.run_release_sync")
@@ -133,6 +152,22 @@ class TestAdminReleaseSync:
         assert response.status_code == 200
         assert response.json()["levels"]["symbols"] == 2466
         mock_sync.assert_called_once_with(levels_only=False)
+
+    @patch("api.admin_routes.run_release_sync")
+    def test_sync_release_assets_includes_synced_at(self, mock_sync, client, admin_auth_headers):
+        mock_sync.return_value = {
+            "status": "ok",
+            "release": {"week52_dates": ["2026-12-02"], "agri_dates": []},
+            "levels": {"status": "applied", "symbols": 2466},
+            "errors": [],
+        }
+        response = client.post(
+            "/api/admin/release-sync",
+            headers=admin_auth_headers,
+            json={},
+        )
+        assert response.status_code == 200
+        assert "synced_at" in response.json()
 
     @patch("api.admin_routes.run_release_sync")
     def test_sync_release_assets_levels_only(self, mock_sync, client, admin_auth_headers):

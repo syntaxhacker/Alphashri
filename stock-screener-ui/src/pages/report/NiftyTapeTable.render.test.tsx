@@ -55,7 +55,7 @@ describe("NiftyTapeTable rendering", () => {
     expect(table).toBeInTheDocument();
     const rows = within(table).getAllByTestId("nifty-tape-row");
     expect(rows).toHaveLength(3);
-    const times = within(table).getAllByTestId("nifty-tape-time");
+    const times = within(table).getAllByTestId(/^nifty-tape-time-/);
     expect(times.map((el) => el.textContent)).toEqual(["09:17", "09:16", "09:15"]);
   });
 
@@ -214,7 +214,7 @@ describe("tape burst spine", () => {
     const rows = within(table).getAllByTestId("nifty-tape-row");
     const byTime = new Map(
       within(table)
-        .getAllByTestId("nifty-tape-time")
+        .getAllByTestId(/^nifty-tape-time-/)
         .map((el, i) => [el.textContent, rows[i]]),
     );
     expect(byTime.get("09:15")?.className).toContain("tape-burst-call");
