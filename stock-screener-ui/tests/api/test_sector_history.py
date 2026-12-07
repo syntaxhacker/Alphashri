@@ -686,7 +686,7 @@ class TestSectorHistoryEndpoint:
         response = client.get("/api/sector/history?market=india")
 
         assert response.status_code == 503
-        assert response.json() == {"detail": "sector_history_unavailable"}
+        assert response.json()["detail"]["code"] == "sector_history_unavailable"
         mock_write_cache.assert_not_called()
 
     @patch("api.sector_history._read_stale_cache", return_value=None)
@@ -705,7 +705,7 @@ class TestSectorHistoryEndpoint:
         response = client.get("/api/sector/history?market=india&years=1")
 
         assert response.status_code == 503
-        assert response.json() == {"detail": "sector_history_unavailable"}
+        assert response.json()["detail"]["code"] == "sector_history_unavailable"
 
     @patch("api.sector_history._coverage_is_adequate", return_value=True)
     @patch("api.sector_history._write_cache")
@@ -843,6 +843,7 @@ class TestSectorHistoryEndpoint:
         mock_fetch.assert_called_once()
         mock_write_cache.assert_called_once()
 
+    @patch("api.sector_history._read_stale_cache", return_value=None)
     @patch("api.sector_history._write_cache")
     @patch("api.sector_history._read_cache", return_value=None)
     @patch("api.sector_history._fetch_history_data")
@@ -851,6 +852,7 @@ class TestSectorHistoryEndpoint:
         mock_fetch,
         mock_read_cache,
         mock_write_cache,
+        mock_read_stale,
         client,
         synthetic_closes,
     ):

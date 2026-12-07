@@ -143,7 +143,8 @@ def test_prev_session_close_without_tape_falls_back_to_a_current_csv(
 
 
 def test_official_close_routes_past_dates_to_the_daily_candle(monkeypatch):
-    today = dt.date.today().isoformat()
+    # Use the app's IST session date, not the runner's local (UTC) date.
+    today = tape._today_ist()
     calls = {"daily": [], "live": 0}
 
     def fake_daily(date_str, timeout=10.0):

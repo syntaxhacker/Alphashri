@@ -99,6 +99,15 @@ function mount(overrides: Partial<PayoffTableProps> = {}): Rendered {
 }
 
 describe("PayoffTable — dense grid structure", () => {
+  test("scroll fade renders inside the table body only when requested", () => {
+    mount({ scrollFade: true });
+    const fade = screen.getByTestId("payoff-table-scroll-fade");
+    // Inside the body box (below the STRIKES bar), never over the count label.
+    const strikesBar = screen.getByTestId("payoff-strikes-label");
+    expect(strikesBar.contains(fade)).toBe(false);
+    expect(fade.className).toContain("absolute");
+  });
+
   test("renders every strike row and expiry column exactly once", () => {
     mount();
     const table = screen.getByTestId("payoff-table");
@@ -311,11 +320,15 @@ describe("PayoffTable — keyboard, callbacks and safety", () => {
 
   test("range slider emits a fraction, IV slider rebuilds the matrix", () => {
     const { onRangeChange } = mount({ rangePct: 8 });
-    fireEvent.keyDown(screen.getByTestId("payoff-table-range-max"), { key: "ArrowRight" });
+    const rangeThumb = screen.getByTestId("payoff-table-range");
+    expect(rangeThumb).toHaveAttribute("aria-label", "RANGE ±%");
+    fireEvent.keyDown(rangeThumb, { key: "ArrowRight" });
     expect(onRangeChange).toHaveBeenCalledTimes(1);
     expect(onRangeChange.mock.calls[0][0]).toBeCloseTo(0.09, 5);
 
-    fireEvent.keyDown(screen.getByTestId("payoff-table-iv-max"), { key: "ArrowRight" });
+    const ivThumb = screen.getByTestId("payoff-table-iv");
+    expect(ivThumb).toHaveAttribute("aria-label", "IV");
+    fireEvent.keyDown(ivThumb, { key: "ArrowRight" });
     const last = mockBuild.mock.calls[mockBuild.mock.calls.length - 1][0];
     expect(last.iv).toBeCloseTo(0.01, 5);
     expect(last.rangePct).toBeCloseTo(0.09, 5);

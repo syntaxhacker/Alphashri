@@ -59,8 +59,8 @@ test.describe("Index Report - OI tape panel", () => {
     // Fixture is served chronological (09:16 first); the panel sorts latest-first.
     // Row testids carry no time suffix (NiftyTapeTable getRowTestId is constant),
     // so ordering is asserted via each row's IST time cell instead.
-    await expect(rows.first().getByTestId("nifty-tape-time")).toContainText("09:19");
-    await expect(rows.last().getByTestId("nifty-tape-time")).toContainText("09:16");
+    await expect(rows.first().getByTestId(/^nifty-tape-time-/)).toContainText("09:19");
+    await expect(rows.last().getByTestId(/^nifty-tape-time-/)).toContainText("09:16");
   });
 });
 
@@ -148,6 +148,6 @@ test.describe("Index Report - OI tape auto-refresh", () => {
     );
 
     await expect(rows).toHaveCount(mockNiftyTape.rows.length + 1, { timeout: 10000 });
-    await expect(rows.first().getByTestId("nifty-tape-time")).toContainText("09:20");
+    await expect(rows.first().getByTestId(/^nifty-tape-time-/)).toContainText("09:20");
   });
 });

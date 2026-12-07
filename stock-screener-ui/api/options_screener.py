@@ -714,7 +714,16 @@ async def _build_snapshot(
                     first, first_key, expiry, force=force, sem=chain_sem
                 )
             except HTTPException as exc:
-                if exc.status_code in (401, 403):
+                _detail = exc.detail if isinstance(exc.detail, dict) else {}
+                _credential_missing = _detail.get("code") == "upstox_credential_missing" or (
+                    "credential not configured" in str(exc.detail).lower()
+                )
+                if exc.status_code in (401, 403) or _credential_missing:
+                    _warning = (
+                        "Upstox credential not configured — set UPSTOX_ANALYTICS_TOKEN"
+                        if _credential_missing
+                        else "Upstox token expired or invalid — reconnect the broker"
+                    )
                     return {
                         "as_of": datetime.now(config.IST).isoformat(),
                         "scanned": len(symbols),
@@ -726,7 +735,7 @@ async def _build_snapshot(
                                 "error": str(exc.detail)[:160],
                             }
                         ],
-                        "warnings": ["Upstox token expired or invalid — reconnect the broker"],
+                        "warnings": [_warning],
                     }
                 raise
 

@@ -29,10 +29,13 @@ export default function NtChart(props: NtChartProps) {
   let chartRef: IChartApi | null = null;
   let seriesRef: ISeriesApi<"Candlestick"> | null = null;
   let volRef: ISeriesApi<"Histogram"> | null = null;
+  // Set first in each chart cleanup (reset on recreate) so queued observer
+  // callbacks and the imperative api never reach a removed chart.
+  let disposed = false;
 
   const api: NtChartApi = {
-    getChart: () => chartRef,
-    getSeries: () => seriesRef,
+    getChart: () => (disposed ? null : chartRef),
+    getSeries: () => (disposed ? null : seriesRef),
   };
   if (typeof props.ref === "function") props.ref(api);
   else if (props.ref) props.ref = api;
@@ -54,6 +57,8 @@ export default function NtChart(props: NtChartProps) {
       rightPriceScale: { borderColor: palette.NT_GRID },
     });
     chartRef = chart;
+    disposed = false;
+    let instanceDisposed = false;
     const cs = chart.addSeries(CandlestickSeries, {
       upColor: palette.NT_CANDLE_BULL, downColor: palette.NT_CANDLE_BEAR,
       borderVisible: false, wickVisible: true,
@@ -69,14 +74,21 @@ export default function NtChart(props: NtChartProps) {
       volRef = null;
     }
     const ro = new ResizeObserver(() => {
-      if (!containerRef || !chartRef) return;
+      if (instanceDisposed || !containerRef || !chartRef) return;
       const r = containerRef.getBoundingClientRect();
       chartRef.applyOptions({ width: r.width });
     });
     ro.observe(el);
     onCleanup(() => {
+      instanceDisposed = true;
+      disposed = true;
       ro.disconnect();
-      chart.remove();
+      try {
+        chart.remove();
+      } catch {
+        /* Chart already disposed (e.g. portal/outlet teardown ran this
+           cleanup twice); lightweight-charts remove() is not idempotent. */
+      }
       chartRef = null;
       seriesRef = null;
       volRef = null;
@@ -89,7 +101,7 @@ export default function NtChart(props: NtChartProps) {
     const cs = seriesRef;
     const vs = volRef;
     const chart = chartRef;
-    if (!cs || !chart) return;
+    if (!cs || !chart || disposed) return;
     cs.setData(bars.map((b) => ({
       time: b.time as Time, open: b.open, high: b.high, low: b.low, close: b.close,
     })));

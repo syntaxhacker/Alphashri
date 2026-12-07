@@ -9,6 +9,8 @@ Total: 10 test cases (4 regular + 2 helper + 4 token-resolution paths)
 import sys
 import json
 import asyncio
+import builtins
+import io
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -220,6 +222,9 @@ class TestGetInstrumentKeysFallbacks:
         ]
         monkeypatch.setattr("json.load", lambda f: mock_instruments)
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
+        # The generated instruments dump is absent in CI; keep the fallback's
+        # file open virtual so the JSON branch is the code under test.
+        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 
@@ -278,6 +283,9 @@ class TestGetInstrumentKeysFallbacks:
         ]
         monkeypatch.setattr("json.load", lambda f: mock_instruments)
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
+        # The generated instruments dump is absent in CI; keep the fallback's
+        # file open virtual so the JSON branch is the code under test.
+        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 

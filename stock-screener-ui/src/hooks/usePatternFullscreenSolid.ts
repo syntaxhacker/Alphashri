@@ -133,10 +133,18 @@ export interface FullscreenChartState {
 }
 
 export interface UsePatternFullscreenArgs {
-  timeframe: string;
-  lookbackBars?: number | null;
-  scopeKey?: string | null;
-  resolutionKey?: string | null;
+  /** Frame for symbol opens/previews; pass an accessor to track live toolbar state. */
+  timeframe: string | (() => string);
+  lookbackBars?: number | null | (() => number | null);
+  scopeKey?: string | null | (() => string | null);
+  resolutionKey?: string | null | (() => string | null);
+}
+
+type Readable<T> = T | (() => T);
+
+function readArg<T>(value: Readable<T> | null | undefined, fallback: T): T {
+  if (value == null) return fallback;
+  return typeof value === "function" ? (value as () => T)() : value;
 }
 
 export function fullscreenHitIdentity(hit: PatternHitDTO): string {
@@ -172,20 +180,20 @@ const indicatorsFitCandles = (
   );
 };
 
-export function usePatternFullscreen({
-  timeframe: defaultTimeframe,
-  lookbackBars = null,
-  scopeKey = null,
-  resolutionKey = null,
-}: UsePatternFullscreenArgs) {
+export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
+  const readTimeframe = () => readArg(args.timeframe, "1D");
+  const readLookbackBars = () =>
+    args.lookbackBars === undefined ? null : readArg(args.lookbackBars, null);
+  const readScopeKey = () => readArg(args.scopeKey, null);
+  const readResolutionKey = () => readArg(args.resolutionKey, null);
   const [fullscreen, setFullscreen] = createSignal<FullscreenChartState | null>(null);
   // Monotonic request token: rapid successive opens must not let a stale
   // fetch overwrite the newer selection.
   let chartRequestToken = 0;
   // Scope/resolution watchers seed on first run so mount never closes the
   // chart or re-fetches a hit.
-  let prevScopeKey: string | null = scopeKey;
-  let prevResolutionKey: string | null = resolutionKey;
+  let prevScopeKey: string | null = readScopeKey();
+  let prevResolutionKey: string | null = readResolutionKey();
   // The hit the user explicitly picked from the list. Reloads (refresh,
   // timeframe, as-of) keep this pick while its identity survives the new
   // payload; a card open or a fresh symbol open clears it so newest wins.
@@ -269,6 +277,7 @@ export function usePatternFullscreen({
     });
 
     const fullHit = stored ? fetchPatternHit(hit.id as number).catch(() => hit) : Promise.resolve(hit);
+    const lookbackBars = readLookbackBars();
     const chartPromise = fetchSymbolChart(hit.symbol, hit.timeframe, {
       detectPatterns: !stored,
       ...(lookbackBars != null ? { lookbackBars } : {}),
@@ -351,6 +360,31 @@ export function usePatternFullscreen({
       return;
     }
     symbolChartCache.set(key, { chart, ts: Date.now() });
+  };
+
+  // A hover preview and the click that pins it share one frame; the second
+  // open joins the in-flight request instead of double-fetching. The shared
+  // promise owns the cache write, so a token bump cannot orphan it.
+  const inFlightSymbolCharts = new Map<string, Promise<SymbolChartPayload>>();
+
+  const fetchSymbolChartJoined = (
+    symbol: string,
+    tf: string,
+    key: string,
+    fetcher: () => Promise<SymbolChartPayload>,
+  ): Promise<SymbolChartPayload> => {
+    const existing = inFlightSymbolCharts.get(key);
+    if (existing) return existing;
+    const promise = fetcher()
+      .then((chart) => {
+        rememberSymbolChart(symbol, tf, key, chart);
+        return chart;
+      })
+      .finally(() => {
+        if (inFlightSymbolCharts.get(key) === promise) inFlightSymbolCharts.delete(key);
+      });
+    inFlightSymbolCharts.set(key, promise);
+    return promise;
   };
 
   /** The endpoint answers 200 with `error`/`note` when it has no candles. */
@@ -528,9 +562,13 @@ export function usePatternFullscreen({
         return;
       }
       try {
-        const chart = await fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const fetchChart = () =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(symbol, tf, key, fetchChart);
         if (chartRequestToken !== token) return;
-        rememberSymbolChart(symbol, tf, key, chart);
+        if (extra.refresh) rememberSymbolChart(symbol, tf, key, chart);
         applyPatterns(chart);
       } catch {
         applyPatternsError();
@@ -556,12 +594,13 @@ export function usePatternFullscreen({
         return;
       }
       try {
-        const chart = await fetchSymbolChart(symbol, tf, {
-          detectPatterns: false,
-          ...baseOpts,
-        });
+        const fetchChart = () =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(symbol, tf, key, fetchChart);
         if (chartRequestToken !== token) return;
-        rememberSymbolChart(symbol, tf, key, chart);
+        if (extra.refresh) rememberSymbolChart(symbol, tf, key, chart);
         applyCandles(chart);
         if (forceLive || (chart.hits ?? []).length === 0) {
           await phase2();
@@ -614,7 +653,8 @@ export function usePatternFullscreen({
     keepHit: PatternHitDTO | null = null,
     refresh = false,
   ) => {
-    const tf = timeframe ?? defaultTimeframe;
+    const tf = timeframe ?? readTimeframe();
+    const lookbackBars = readLookbackBars();
     const token = ++chartRequestToken;
     // A new load always supersedes the previous poll: one interval at most.
     stopLivePoll();
@@ -701,6 +741,7 @@ export function usePatternFullscreen({
     const keptHit = current.hit
       ? keptHits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(current.hit!)) ?? null
       : null;
+    const lookbackBars = readLookbackBars();
     stopLivePoll();
     setFullscreen((prev) =>
       prev
@@ -739,6 +780,7 @@ export function usePatternFullscreen({
     if (!current) return;
     const token = ++chartRequestToken;
     const { symbol, timeframe: tf } = current;
+    const lookbackBars = readLookbackBars();
     stopLivePoll();
     setFullscreen((prev) =>
       prev
@@ -755,6 +797,7 @@ export function usePatternFullscreen({
     );
     void fetchSymbolChart(symbol, tf, {
       detectPatterns: true,
+      ...(lookbackBars != null ? { lookbackBars } : {}),
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
     })
@@ -780,8 +823,8 @@ export function usePatternFullscreen({
   // Scope / resolution watchers. A scope change (which closes the chart)
   // supersedes a same-commit resolution change.
   createEffect(() => {
-    const nextScope = scopeKey ?? null;
-    const nextResolution = resolutionKey ?? null;
+    const nextScope = readScopeKey();
+    const nextResolution = readResolutionKey();
     const scopeChanged = prevScopeKey !== nextScope;
     const resolutionChanged = prevResolutionKey !== nextResolution;
     prevScopeKey = nextScope;

@@ -15,6 +15,13 @@ import type { DisplayTone } from "./patternDisplayStatus";
 
 export type BadgeTone = "success" | "info" | "error" | "warning" | "primary" | "default";
 export type TextTone = "success" | "error" | "dimmed";
+export type DirectionTone = TextTone;
+
+export interface DirectionInfo {
+  glyph: string;
+  tone: DirectionTone;
+  label: string;
+}
 
 const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
@@ -90,6 +97,19 @@ export function textToneChartColor(tone: string | null | undefined): string {
     default:
       return TEXT_MUTED;
   }
+}
+
+/**
+ * Compact direction marker for dense surfaces. Mirrors the matrix/list mapping
+ * (▲ bullish / ▼ bearish / ◆ neutral) so every view uses one vocabulary.
+ * Empty/unrecognised directions are "Unknown", not a fabricated "Neutral".
+ */
+export function directionGlyph(direction: string | null | undefined): DirectionInfo {
+  const key = String(direction ?? "").toLowerCase();
+  if (key === "bullish") return { glyph: "▲", tone: "success", label: "Bullish" };
+  if (key === "bearish") return { glyph: "▼", tone: "error", label: "Bearish" };
+  if (key === "neutral") return { glyph: "◆", tone: "dimmed", label: "Neutral" };
+  return { glyph: "◆", tone: "dimmed", label: "Unknown" };
 }
 
 const DISPLAY_TONE_COLOR: Record<DisplayTone, string> = {

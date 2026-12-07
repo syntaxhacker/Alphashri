@@ -15,7 +15,7 @@ export function PageShell(props: PageShellProps) {
   return (
     <Box
       data-testid="patterns-page"
-      className="flex h-full w-full flex-1 min-h-0 flex-col gap-2 overflow-hidden px-2 py-1"
+      className="flex h-full w-full flex-1 min-h-0 flex-col gap-2 overflow-hidden bg-fin-bg px-2 py-1"
     >
       <Tabs
         value={props.model.activeTab()}

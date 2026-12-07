@@ -22,7 +22,6 @@ const SRC = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const ALLOWLIST = new Set([
   "pages/report/NiftyWallsCard.tsx",
   "pages/report/NiftyDepthMap.tsx",
-  "components/screener/DashboardView.tsx",
   // The kit itself sets font-mono on a neighbouring class name.
   "components/common/tableCells.tsx",
 ]);

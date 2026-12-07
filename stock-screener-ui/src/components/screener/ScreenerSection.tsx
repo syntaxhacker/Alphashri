@@ -16,6 +16,7 @@ interface ScreenerSectionProps {
   action?: JSX.Element;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   section: string;
   tableId?: string;
 }
@@ -51,6 +52,7 @@ export function ScreenerSection(props: ScreenerSectionProps) {
         scoreFormula={props.scoreFormula}
         onSymbolClick={props.onSymbolClick}
         onSymbolHover={props.onSymbolHover}
+        onReplayOptions={props.onReplayOptions}
         section={props.section}
         tableId={props.tableId}
       />

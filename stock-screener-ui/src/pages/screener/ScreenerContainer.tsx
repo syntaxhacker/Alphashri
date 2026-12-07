@@ -1,9 +1,12 @@
-import { createSignal } from "solid-js";
-import { ScreenerPage, DEFAULT_DASHBOARD_UNIVERSE } from "../../components/screener/ScreenerPage";
+import { ScreenerPage } from "../../components/screener/ScreenerPage";
 import { useScreenerState } from "../../hooks/useScreenerState";
-import { useSearchParams } from "@solidjs/router";
+import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSymbolDock } from "../../components/common/symbolDockContext";
+import { displaySymbol } from "../../config/tvSymbols";
 
 export function ScreenerContainer() {
+  const navigate = useNavigate();
+  const dock = useSymbolDock();
   const [searchParams] = useSearchParams();
   const raw = searchParams.screener;
   const rawScreener = Array.isArray(raw) ? raw[0] : raw;
@@ -17,7 +20,14 @@ export function ScreenerContainer() {
 
   const totalStocks = () =>
     (screener.approachingStocks ?? []).length + (screener.touchedStocks ?? []).length;
-  const [universe, setUniverse] = createSignal(DEFAULT_DASHBOARD_UNIVERSE);
+
+  // One click from a screener row to the options flow, already on the replay
+  // path: the chain opens for the symbol and the workspace mirrors it in `?view`.
+  const onReplayOptions = (symbol: string) => {
+    const underlying = displaySymbol(symbol).toUpperCase();
+    dock.open(symbol, "options");
+    navigate(`/options?view=replay&underlying=${encodeURIComponent(underlying)}`);
+  };
 
   return (
     <ScreenerPage
@@ -43,10 +53,9 @@ export function ScreenerContainer() {
       touchedStocks={screener.touchedStocks}
       onSymbolClick={screener.onSymbolClick}
       onSymbolHover={screener.onSymbolHover}
+      onReplayOptions={onReplayOptions}
       error={screener.error}
       warning={screener.warning}
-      universe={universe()}
-      onUniverseChange={setUniverse}
     />
   );
 }

@@ -33,7 +33,7 @@ import {
   useMediaQuery,
 } from "@/ui";
 import { IconAlertCircle, IconFilter, IconPlus, IconRefresh, IconSearch, IconX } from "../common/Icons";
-import { formatNumberIN } from "@/utils/ui-helpers";
+import { formatNumberIN, formatTimeOnly } from "@/utils/ui-helpers";
 import { MARKET_UNIVERSES, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
 import type { SortEntry, TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
@@ -48,6 +48,7 @@ import {
   countByCapTier,
   resetUniverseSpecificFilters,
   sortMarketRows,
+  MARKET_SORT_OPTIONS,
   universeHasFno,
   clearMarketFilterChip,
   type MarketFilterState,
@@ -88,16 +89,17 @@ import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
 import { setSidebarMarketUniverse } from "../layout/MarketTicker";
-import { MarketBreadthStrip } from "./MarketBreadthStrip";
+import {
+  MarketBreadthStrip,
+  breadthTitleSentence,
+  formatBreadthStatus,
+} from "./MarketBreadthStrip";
+import { computeMarketBreadth } from "./marketBreadth";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./useMarketConfig";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 
-// Movers owns the whole dashboard module; keep it out of the Market chunk.
-const DashboardView = lazy(() =>
-  import("../screener/DashboardView").then((m) => ({ default: m.DashboardView })),
-);
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
   import("../value/ValuePanel").then((m) => ({ default: m.ValuePanel })),
@@ -132,43 +134,6 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
   const effectiveSizeBy = value.sizeBy ?? value.colorBy;
   const baselineSizeBy = baseline.sizeBy ?? baseline.colorBy;
   return effectiveSizeBy !== baselineSizeBy || key(value) !== key(baseline);
-}
-
-function MoversPanel(props: {
-  universe: string;
-  selectedSymbol: string | null;
-  onOpenSymbol: (symbol: string) => void;
-  onOpenScan?: (panelId: string, symbols: string[]) => void;
-}) {
-  let tree!: JSX.Element;
-  // Solid leaves its effect queue null when a Suspense is constructed outside a
-  // reactive root (a caller can build this element eagerly); batch seeds it.
-  batch(() => {
-    tree = (
-      <Suspense
-        fallback={
-          <Box
-            data-testid="market-movers-loading"
-            className="flex items-center justify-center gap-2 py-6 border border-fin-border rounded-sm bg-fin-surface"
-          >
-            <Loader size={14} />
-            <Text size="xs" c="dimmed">
-              Loading movers…
-            </Text>
-          </Box>
-        }
-      >
-        <DashboardView
-          embedded
-          universe={props.universe}
-          selectedSymbol={props.selectedSymbol}
-          onOpenSymbol={props.onOpenSymbol}
-          onOpenScan={props.onOpenScan}
-        />
-      </Suspense>
-    );
-  });
-  return tree;
 }
 
 /**
@@ -532,6 +497,7 @@ export function MarketGrid(props: {
   };
   return (
     <Box
+      data-testid="market-grid-host"
       data-market-narrow={props.narrow ? "true" : undefined}
       className="flex min-w-0 min-h-0 flex-1 flex-col"
     >
@@ -612,23 +578,31 @@ export interface MarketScreenerPanelProps {
   /** Vis tab selected by `?vis=`; unknown ids fall back to the registry default. */
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
-  onOpenScan?: (panelId: string, symbols: string[]) => void;
-  /** Symbols captured from a Dashboard "Open scan" — the table narrows to these names. */
-  symbolAllowlist?: string[] | null;
-  /** Clears the captured symbols (universe change / leaving the Market tab). */
-  onClearSymbolAllowlist?: () => void;
   /**
    * Wire layout override. `"columns"` (the default) requests `columns-v1`;
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
    */
   wireFormat?: "columns" | "json";
+  /**
+   * Screener sub-tabs supplied by the shell; rendered as the left segment
+   * of the command bar at ≥1024px (the shell hides its own header row
+   * there). Below 1024px the shell header row owns them instead.
+   */
+  headerTabs?: JSX.Element;
 }
 
 export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const [universe, setUniverse] = createSignal<MarketUniverse>(DEFAULT_MARKET_UNIVERSE);
   const [search, setSearch] = createSignal("");
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
-  const [railCollapsed, setRailCollapsed] = createSignal(false);
+  // The persisted rail preference. `undefined` means the user has never
+  // toggled the desktop rail: the effective state then defaults to collapsed
+  // (see `railCollapsed` below) and that default is never written back as
+  // if it were a user choice.
+  const [railPref, setRailPref] = createSignal<boolean | undefined>(undefined);
+  // Set by any desktop toggle/collapse click. A toggle made while the saved
+  // config GET is still in flight must not be overwritten when it lands.
+  let railInteracted = false;
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [viewMode, setViewMode] = createSignal<MarketViewMode>(normalizeMarketView(props.initialView));
   // Sections is an overlay tab, not a MarketViewMode: the saved-config and URL
@@ -645,8 +619,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
   // Value is a view, not a separate page: every Market filter lives in this
   // component's signals, so switching back restores the table as it was.
-  const showMarketChrome = () =>
-    viewMode() !== "movers" && viewMode() !== "value" && !sectionsActive();
+  const showMarketChrome = () => viewMode() !== "value" && !sectionsActive();
   const [selectedSymbol, setSelectedSymbol] = createSignal<string | null>(null);
   const dock = useSymbolDock();
   const navigate = useNavigate();
@@ -731,6 +704,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       if (hasPersistedMarketConfig(value)) {
         setSizeBy(value.sizeBy ?? value.colorBy ?? DEFAULT_MARKET_SIZE_METRIC);
       }
+      // The saved rail preference applies only when one exists and the user
+      // has not already toggled this session: a stale GET must never undo a
+      // click that landed while hydration was in flight. `hasPersisted…`
+      // deliberately does not gate this — it compares filters/size only, so
+      // a config differing solely by railCollapsed would read unpersisted.
+      if (!railInteracted && value.railCollapsed !== undefined) {
+        setRailPref(value.railCollapsed);
+      }
     });
   };
   const savedConfig = useMarketConfig({
@@ -770,10 +751,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   });
 
   /** One path for selection affordances: row, symbol text, map tile, keyboard.
-   *  The chart icon routes separately by exchange (see `openChart`). */
-  const selectAndOpen = (symbol: string) => {
+   *  The exchange travels with the symbol so US rows reach the US chart
+   *  provider (the dock routes on it) instead of fetching NSE data. The
+   *  chart icon routes separately by exchange (see `openChart`). */
+  const selectAndOpen = (symbol: string, exchange?: string) => {
     setSelectedSymbol(symbol);
-    dock.open(symbol);
+    dock.open(symbol, "chart", exchange);
   };
 
   // The chart icon picks the data provider from the row's exchange. US rows
@@ -788,6 +771,19 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   };
   const isNarrow = useMediaQuery("(max-width: 1023px)");
   const isWide = useMediaQuery("(min-width: 1400px)");
+  // Effective desktop rail state: a saved/explicit preference wins at every
+  // width; with no preference the rail starts collapsed at every desktop
+  // width — the main column owns the viewport by default, and the toolbar
+  // toggle (with its active-filter count) is one click away. Only an
+  // explicit toggle writes a preference (see the autosave payload below).
+  // Below 1024px this is unused: the drawer path owns that range.
+  const railCollapsed = (): boolean => railPref() ?? true;
+  // Dock-open compact command bar: the dock outlet/rail shrinks the panel
+  // width (fixed rail below 1400px), so the bar sheds segments in ladder
+  // order (count pill → breadth segments → stale badge → reset label)
+  // instead of clipping controls mid-number/mid-word.
+  const dockOpen = (): boolean => dock.symbol?.() != null;
+  const dockCompact = (): boolean => dockOpen() && !isWide();
   // Sub-900 results lead with the four metrics a row cannot be read without.
   const narrow = useMarketNarrow();
   // The Vis toolbar shares the treemap's narrow threshold: below it the helper
@@ -829,9 +825,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       // bound whose unit or vocabulary belonged to the previous universe.
       setFilters((f) => resetUniverseSpecificFilters(f, u));
       setSearch("");
-      // A symbol allowlist belongs to the universe it was captured in — a
-      // universe switch would silently hide every row, so clear it.
-      props.onClearSymbolAllowlist?.();
     }
   });
 
@@ -850,6 +843,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         // Write both `sizeBy` (new) and `colorBy` (legacy) for compatibility.
         sizeBy: sizeBy(),
         colorBy: sizeBy(),
+        // Only the explicit preference travels (undefined = unset, omitted
+        // from the wire by serialize) — never the collapsed-by-default.
+        railCollapsed: railPref(),
       }),
       (value) => savedConfig.save({ ...value }),
       { defer: true },
@@ -860,12 +856,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // reconcile what changed, so no deferred copies are needed. Filter and sort
   // are separate memos: the sort re-runs only when the filtered set (or the
   // sort key) changes.
-  // The symbol allowlist (captured from a Dashboard "Open scan") narrows the
-  // snapshot to exactly those names — absent/empty leaves every row visible.
-  const allowlisted = createMemo(() => {
-    const list = props.symbolAllowlist;
-    return list && list.length > 0 ? new Set(list) : null;
-  });
   const filteredRows = createMemo(() => {
     const f = filters();
     return sortMarketRows(
@@ -875,7 +865,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         // Same predicate as the rail toggle and the chip builder: an F&O-less
         // universe has no `fno` rows, so an inherited flag must never filter.
         fnoOnly: f.fnoOnly && universeHasFno(universe()),
-      }).filter((row) => allowlisted() == null || allowlisted()!.has(row.symbol)),
+      }),
       f.sort,
     );
   });
@@ -890,6 +880,42 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   );
   const sectors = createMemo(() => marketSectors(rows()));
   const tierCounts = createMemo(() => countByCapTier(rows()));
+
+  // Status-bar legend slot (UX plan §8.3): the heatmap registers its footer
+  // legend here instead of spending a band inside main. Cleared whenever the
+  // active renderer is not the heatmap (its own cleanup also clears on
+  // unmount; this covers view switches that keep the canvas mounted).
+  const [visLegend, setVisLegend] = createSignal<JSX.Element | null>(null);
+  createEffect(() => {
+    if (viewMode() !== "vis" || visMode() !== "heatmap") setVisLegend(null);
+  });
+  // Same pure breadth pass the strip/cluster render — one owner, memoised so
+  // the status string never re-walks the snapshot per render.
+  const breadthInfo = createMemo(() => computeMarketBreadth(rows()));
+  const statusContextText = (): string => {
+    if (isNarrow() && showMarketChrome() && universe() !== "us") {
+      return formatBreadthStatus(breadthInfo(), asOf());
+    }
+    const label = sectionsActive()
+      ? "Sections"
+      : viewMode() === "value"
+        ? "Deep Value"
+        : viewMode() === "vis"
+          ? (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
+          : "Table";
+    if (sectionsActive() || viewMode() === "value") return label;
+    const time = asOf() ? ` · as of ${formatTimeOnly(asOf()!)}` : "";
+    return viewMode() === "vis"
+      ? `${label} · ${formatNumberIN(matchCount())} stocks${time}`
+      : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
+  };
+  const sortSummaryText = (): string => {
+    const label =
+      MARKET_SORT_OPTIONS.find((option) => option.value === filters().sort)?.label ??
+      filters().sort;
+    const n = activeCount();
+    return `Sorted by ${label}${n > 0 ? ` · ${n} filter${n === 1 ? "" : "s"}` : ""}`;
+  };
 
   // The PATTERNS column is fed from the window the table actually mounts:
   // ~80 rows, one batch lookup, never the ~3,200-row snapshot.
@@ -995,8 +1021,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (isNarrow()) {
       setDrawerOpen((open) => !open);
     } else {
-      setRailCollapsed((collapsed) => !collapsed);
+      // Toggling from the effective state pins an explicit preference: from
+      // auto-collapsed at mid widths this writes `false` (pinned open), and
+      // the autosave effect persists it — the click itself never saves.
+      railInteracted = true;
+      setRailPref(!railCollapsed());
     }
+  };
+
+  // The command-bar chips overflow chip (§8.3): pins the rail open, same
+  // explicit-preference write as the toolbar toggle.
+  const openRailFromChips = () => {
+    railInteracted = true;
+    setRailPref(false);
+  };
+
+  // In-rail collapse: the button unmounts with the rail, so hand focus back
+  // to the toolbar toggle (which stays mounted) like the drawer close does.
+  const handleCollapseRail = () => {
+    railInteracted = true;
+    setRailPref(true);
+    (toggleEl ?? document.querySelector<HTMLElement>('[data-testid="market-rail-toggle"]'))?.focus();
   };
 
   const closeDrawer = () => setDrawerOpen(false);
@@ -1109,7 +1154,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
 
-  const handleRowClick = (row: MarketRow) => selectAndOpen(row.symbol);
+  const handleRowClick = (row: MarketRow) => selectAndOpen(row.symbol, row.exchange ?? undefined);
 
   const navigationRows = createMemo(() => {
     const sorted = sortedRows();
@@ -1129,7 +1174,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     const base = current < 0 ? (direction > 0 ? -1 : rows.length) : current;
     const next = rows[Math.min(Math.max(base + direction, 0), rows.length - 1)];
     if (next.symbol === selectedSymbol()) return;
-    selectAndOpen(next.symbol);
+    selectAndOpen(next.symbol, next.exchange ?? undefined);
     document
       .querySelector(`[data-testid="market-row-${next.symbol}"]`)
       ?.scrollIntoView({ block: "nearest" });
@@ -1171,10 +1216,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     }
     setSectionsActive(false);
     setViewMode(mode);
-    // The market search is hidden in Movers; keeping a live filter there
-    // would silently shrink the table when the user comes back. Value leaves
-    // it alone so the table returns exactly as the user left it.
-    if (mode === "movers") setSearch("");
     props.onViewChange?.(mode);
   };
 
@@ -1190,33 +1231,56 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       data-testid="market-screener"
       className="flex-1 h-full min-w-0 min-h-0 flex flex-col gap-2 overflow-hidden"
     >
+      {/* Command bar (UX plan §8.3): at ≥1024px one fixed 40px row carries
+          universe/search/state, the breadth cluster, inline chips and the
+          rail toggle. Below 1024px the stacked rows below stay exactly as
+          they were (drawer pattern unchanged). */}
+      <Box data-testid="market-command-bar" className="flex-shrink-0">
       <Paper
         elevation={0}
         data-testid="market-toolbar"
-        className="flex items-center gap-2 px-2 py-2 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
+        className={
+          isNarrow()
+            ? "flex flex-wrap items-center gap-2 px-2 py-2 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
+            : "flex items-center gap-2 px-2 h-10 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 overflow-hidden"
+        }
       >
-        <Select
-          value={universe()}
-          onChange={(v) => v && setUniverse(v as MarketUniverse)}
-          data={UNIVERSE_OPTIONS}
-          size="xs"
-          h={28}
-          w={120}
-          aria-label="Market universe"
-          data-testid="market-universe-select"
-        />
-        <Show when={showMarketChrome()}>
-          <TextInput
-            placeholder="Search symbol or name…"
+        {/* Screener sub-tabs merged into the command bar at ≥1024px; the
+            shell hides its own header row there on the Market tab. */}
+        <Show when={!isNarrow()}>
+          <Box className={`min-w-0 flex-shrink${dockCompact() ? " max-w-[140px]" : ""}`}>
+            {props.headerTabs}
+          </Box>
+        </Show>
+        <Box className="flex-shrink-0">
+          <Select
+            value={universe()}
+            onChange={(v) => v && setUniverse(v as MarketUniverse)}
+            data={UNIVERSE_OPTIONS}
             size="xs"
             h={28}
-            w={210}
-            value={search()}
-            onChange={(value: string) => setSearch(value)}
-            leftSection={<IconSearch size={12} />}
-            aria-label="Search symbols"
-            data-testid="market-search"
+            w={120}
+            aria-label="Market universe"
+            data-testid="market-universe-select"
           />
+        </Box>
+        <Show when={showMarketChrome()}>
+          <Box
+            className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
+            style={dockCompact() ? undefined : { "max-width": "210px" }}
+          >
+            <TextInput
+              placeholder={dockCompact() ? "" : isWide() ? "Search symbol or name…" : "Search symbol…"}
+              size="xs"
+              h={28}
+              w="100%"
+              value={search()}
+              onChange={(value: string) => setSearch(value)}
+              leftSection={<IconSearch size={12} />}
+              aria-label="Search symbols"
+              data-testid="market-search"
+            />
+          </Box>
         </Show>
         {/* The toolbar sits directly under the tab strip: a default "top"
             tooltip renders above the viewport and is clipped. */}
@@ -1232,7 +1296,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             </Badge>
           </Tooltip>
         </Show>
-        <Show when={stale() && viewMode() !== "value" && !sectionsActive()}>
+        <Show when={stale() && !dockCompact() && viewMode() !== "value" && !sectionsActive()}>
           <Tooltip
             position="bottom"
             multiline
@@ -1251,28 +1315,81 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             truncate
             title={`${formatNumberIN(matchCount())} of ${formatNumberIN(rows().length)} loaded rows match (universe total ${formatNumberIN(total())})`}
             data-testid="market-result-count"
-            className="font-numeric whitespace-nowrap"
+            className={`${dockOpen() ? "hidden " : ""}font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
           >
             {formatNumberIN(matchCount())} / {formatNumberIN(rows().length)}
           </Text>
         </Show>
-        <Show when={viewMode() !== "value" && !sectionsActive()}>
-          <Tooltip label="Refresh snapshot — fresh scan" position="bottom">
-            <span>
-              <ActionIcon
-                variant="subtle"
-                size={28}
-                onClick={() => refresh(true)}
-                disabled={isLoading() || waitingForConfig()}
-                aria-label="Refresh snapshot (fresh scan)"
-                data-testid="market-refresh"
+        {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
+            strip band below renders only in the <1024px stacked layout. */}
+        <Show when={!isNarrow() && showMarketChrome()}>
+          <Show
+            when={universe() !== "us"}
+            fallback={
+              <Text
+                size="xs"
+                c="dimmed"
+                data-testid="market-breadth-unavailable"
+                className="flex-shrink-0 whitespace-nowrap"
               >
-                <Show when={isLoading()} fallback={<IconRefresh size={14} />}>
-                  <Loader size={12} />
-                </Show>
-              </ActionIcon>
-            </span>
-          </Tooltip>
+                Breadth —
+              </Text>
+            }
+          >
+            <MarketBreadthStrip
+              variant="cluster"
+              form={
+                dockOpen()
+                  ? isWide()
+                    ? "compact"
+                    : "counts"
+                  : isWide()
+                    ? "full"
+                    : "compact"
+              }
+              rows={rows()}
+              asOf={asOf()}
+              isLoading={isLoading() || waitingForConfig()}
+            />
+          </Show>
+        </Show>
+        {/* Inline chips (§8.3): first chip with its ×, overflow opens the
+            rail. Empty renders nothing — the bar height never changes. */}
+        <Show when={!isNarrow() && viewMode() !== "value" && !sectionsActive() && chips().length > 0}>
+          <Box
+            data-testid="market-active-chips"
+            className="flex min-w-0 flex-shrink-0 items-center gap-1"
+          >
+            <For each={chips().slice(0, 1)}>
+              {(chip) => (
+                <Box
+                  component="button"
+                  type="button"
+                  onClick={() => removeChip(chip.key)}
+                  aria-label={`Remove filter ${chip.label}`}
+                  data-testid={`market-filter-chip-${chip.key}`}
+                  className="inline-flex h-[22px] flex-shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[11px] border border-fin-border bg-fin-surface px-1.5 text-fin-text text-ui-micro leading-none hover:border-fin-primary hover:text-fin-primary"
+                >
+                  <Text size="xs" className="leading-none">
+                    {chip.label}
+                  </Text>
+                  <IconX size={12} />
+                </Box>
+              )}
+            </For>
+            <Show when={chips().length > 1}>
+              <Box
+                component="button"
+                type="button"
+                onClick={openRailFromChips}
+                aria-label="Show all filters"
+                data-testid="market-chips-overflow"
+                className="inline-flex h-[22px] flex-shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[11px] border border-fin-border bg-fin-surface px-1.5 text-fin-text text-ui-micro leading-none hover:border-fin-primary hover:text-fin-primary"
+              >
+                +{chips().length - 1} more
+              </Box>
+            </Show>
+          </Box>
         </Show>
         <Show when={showMarketChrome()}>
           <Show when={savedConfigError() !== null}>
@@ -1324,16 +1441,26 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             </Tooltip>
           </Indicator>
         </Show>
-        <SegmentedControl
-          value={activeTab()}
-          onChange={(value) => chooseView(value as ScreenerTab)}
-          data={SECTION_TABS}
-          size="xs"
-          data-testid="market-view-toggle"
-          scrollable
-          scrollLabel="Scroll tabs"
-          scrollTestId="market-view-scroll"
-        />
+        {/* The view segmented control lives in the floating pill inside main
+            now (§8.3); refresh stays in the bar after the rail toggle. */}
+        <Show when={viewMode() !== "value" && !sectionsActive()}>
+          <Tooltip label="Refresh snapshot — fresh scan" position="bottom">
+            <span>
+              <ActionIcon
+                variant="subtle"
+                size={28}
+                onClick={() => refresh(true)}
+                disabled={isLoading() || waitingForConfig()}
+                aria-label="Refresh snapshot (fresh scan)"
+                data-testid="market-refresh"
+              >
+                <Show when={isLoading()} fallback={<IconRefresh size={14} />}>
+                  <Loader size={12} />
+                </Show>
+              </ActionIcon>
+            </span>
+          </Tooltip>
+        </Show>
         <Show when={showMarketChrome()}>
           <Button
             size="xs"
@@ -1343,22 +1470,21 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             onClick={resetFilters}
             data-testid="market-reset"
           >
-            Reset
+            <span class={dockCompact() ? "hidden" : undefined}>Reset</span>
           </Button>
         </Show>
       </Paper>
+      </Box>
 
       {/* The snapshot hook is the only source for this strip: no extra fetch,
           and the full rows (not the filtered table) define market breadth.
-          US rows carry no index component, so the India strip is replaced by a
-          same-box placeholder: unmounting the band moved the table 44px on a
-          universe switch (36px strip + the flex gap) and broke the E2E's stable
-          filter-row geometry. The placeholder mirrors the strip's Paper box and
-          two-line stat so its height tracks any typography change. */}
+          At ≥1024px the cluster in the command bar replaces this band
+          (§8.3); the standalone strip + USA placeholder remain only in the
+          <1024px stacked layout. */}
       <Show
-        when={showMarketChrome() && universe() !== "us"}
+        when={isNarrow() && showMarketChrome() && universe() !== "us"}
         fallback={
-          <Show when={showMarketChrome()}>
+          <Show when={isNarrow() && showMarketChrome()}>
             <Paper
               elevation={0}
               data-testid="market-breadth-unavailable"
@@ -1377,11 +1503,20 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Show>
         }
       >
-        <MarketBreadthStrip
-          rows={rows()}
-          asOf={asOf()}
-          isLoading={isLoading() || waitingForConfig()}
-        />
+        {/* Narrow band renders the compact cluster form (one line at 390px;
+            full stats stay in its title + the status bar). */}
+        <Paper
+          elevation={0}
+          className="flex items-center gap-2 px-2 py-1 border border-fin-border rounded-sm bg-fin-surface flex-shrink-0 min-w-0 overflow-hidden"
+        >
+          <MarketBreadthStrip
+            variant="cluster"
+            form="compact"
+            rows={rows()}
+            asOf={asOf()}
+            isLoading={isLoading() || waitingForConfig()}
+          />
+        </Paper>
       </Show>
 
       <Show when={showWarmingHint() && viewMode() !== "value" && !sectionsActive()}>
@@ -1428,10 +1563,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         </Box>
       </Show>
 
-      <Show when={viewMode() !== "value" && !sectionsActive()}>
+      {/* Chips band only in the <1024px stacked layout; at desktop widths
+          the inline command-bar slot above owns them (§8.3). */}
+      <Show when={isNarrow() && viewMode() !== "value" && !sectionsActive()}>
         <FilterStatusRow
           testId="market-active-chips"
-          hasFilters={chips().length > 0 || (props.symbolAllowlist?.length ?? 0) > 0}
+          hasFilters={chips().length > 0}
           className="flex-shrink-0"
         >
           <For each={chips()}>{(chip) => (
@@ -1449,25 +1586,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               <IconX size={12} />
             </Box>
           )}</For>
-          <Show when={props.symbolAllowlist && props.symbolAllowlist.length > 0}>
-            <Box
-              component="button"
-              type="button"
-              onClick={() => props.onClearSymbolAllowlist?.()}
-              aria-label="Clear symbol allowlist"
-              data-testid="market-symbol-allowlist"
-              className="inline-flex items-center gap-1 h-[22px] px-1.5 rounded-[11px] border border-fin-border bg-fin-surface text-fin-text text-ui-micro leading-none cursor-pointer hover:border-fin-primary hover:text-fin-primary"
-            >
-              <Text size="xs" className="leading-none">
-                Movers · {props.symbolAllowlist!.length} symbols ×
-              </Text>
-              <IconX size={12} />
-            </Box>
-          </Show>
         </FilterStatusRow>
       </Show>
 
-      <Box className="flex-1 min-h-0 flex gap-2 overflow-hidden">
+      <Box
+        className="flex-1 min-h-0 flex gap-2 overflow-hidden"
+        data-testid="market-content-row"
+        data-rail-state={isNarrow() ? "drawer" : railCollapsed() ? "collapsed" : "open"}
+      >
         <Show when={!isNarrow() && !railCollapsed() && showMarketChrome()}>
           <Box
             data-testid="market-rail-panel"
@@ -1479,13 +1605,88 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               sectors={sectors()}
               tierCounts={tierCounts()}
               currency={currency()}
-              onCollapse={isNarrow() ? () => setDrawerOpen(false) : () => setRailCollapsed(true)}
+              onCollapse={isNarrow() ? () => setDrawerOpen(false) : handleCollapseRail}
               collapseLabel={isNarrow() ? "Close filters" : "Collapse filters"}
             />
           </Box>
         </Show>
 
-        <Box className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* pt-11 reserves the pill band in layout (44px = pill 32 + top 8 +
+            gap): no renderer toolbar, table header or data ever sits under
+            the overlay. The band is panel-level; the treemap's own 44px
+            canvas-internal inset stays on top of it. */}
+        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col pt-11" data-testid="market-main-column">
+          {/* Floating view pill (§8.3): the view segmented control plus, in
+              Vis mode, the variant selector — one solid cluster overlaid
+              top-left inside main, inside the reserved band above. */}
+          <Box
+            data-testid="market-view-pill"
+            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+          >
+            <SegmentedControl
+              value={activeTab()}
+              onChange={(value) => chooseView(value as ScreenerTab)}
+              data={SECTION_TABS}
+              size="xs"
+              data-testid="market-view-toggle"
+              scrollable
+              scrollLabel="Scroll tabs"
+              scrollTestId="market-view-scroll"
+            />
+            <Show when={viewMode() === "vis"}>
+              <Box className="h-4 w-px flex-shrink-0 bg-fin-border" />
+              <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">
+                <Show when={!visToolbarCompact()}>
+                  <Text size="xs" c="dimmed" className="whitespace-nowrap">
+                    Visualization
+                  </Text>
+                </Show>
+                {/* The primitive's track is w-full against an inline-flex
+                    parent; the child rule pins that wrapper to this cell's
+                    width, making the track a real scrollport. */}
+                <Box
+                  data-testid="market-vis-selector-cell"
+                  className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+                  style={{ width: "100%", "max-width": "100%" }}
+                >
+                  <SegmentedControl
+                    value={visMode()}
+                    onChange={(value) => {
+                      const mode = normalizeVis(value);
+                      setVisMode(mode);
+                      props.onVisChange?.(mode);
+                    }}
+                    data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    size="xs"
+                    scrollable
+                    scrollLabel="Scroll visualizations"
+                    scrollTestId="market-vis-scroll"
+                    data-testid="market-vis-selector"
+                  />
+                </Box>
+                {/* Only the treemaps size tiles by a numeric metric. */}
+                <Show when={SIZE_BY_VIS_MODES.has(visMode())}>
+                  <Box
+                    data-testid="market-vis-size-band"
+                    className="flex flex-shrink-0 items-center gap-2"
+                  >
+                    <Select
+                      size="xs"
+                      w={128}
+                      className="min-w-[128px]"
+                      value={sizeBy()}
+                      onChange={(value: string | null) => {
+                        if (isMarketSizeMetric(value)) setSizeBy(value);
+                      }}
+                      data={marketMetricOptions(currency())}
+                      aria-label="Size the map by"
+                      data-testid="market-map-metric"
+                    />
+                  </Box>
+                </Show>
+              </Box>
+            </Show>
+          </Box>
           {sectionsActive() ? (
             <SectionsView
               market={universe() === "us" ? "america" : "india"}
@@ -1516,15 +1717,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                   onApplyMarketPreset={applyPreset}
                 />
               </Suspense>
-            </Box>
-          ) : viewMode() === "movers" ? (
-            <Box className="flex-1 min-w-0 min-h-0 overflow-y-auto">
-              <MoversPanel
-                universe={universe()}
-                selectedSymbol={selectedSymbol()}
-                onOpenSymbol={selectAndOpen}
-                onOpenScan={props.onOpenScan}
-              />
             </Box>
           ) : (
             <Show
@@ -1588,75 +1780,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     />
                   </Box>
                   <Show when={viewMode() === "vis"}>
-                    <ToolbarRow
-                      gap={8}
-                      wrap
-                      // The band can wrap on narrow screens; h-auto/min-h-9 let
-                      // the row grow with its content instead of painting a
-                      // second line over the visualization below it.
-                      className="px-2 h-auto min-h-9 py-1 flex-shrink-0 border-b border-fin-border"
-                      data-testid="market-vis-toolbar"
-                    >
-                      <Show when={!visToolbarCompact()}>
-                        <Text size="xs" c="dimmed" className="whitespace-nowrap">
-                          Visualization
-                        </Text>
-                      </Show>
-                      {/* Ten modes cannot fit at 390px. The primitive's track is
-                          w-full against an inline-flex parent, so without the
-                          cap here it resolves to the sum of its min-w-max items
-                          (~780px) and the select steals the pointer. The child
-                          rule pins that wrapper to this cell's width, making
-                          the track a real scrollport with its scroll cue.
-                          At sm the base must be 0: an auto base resolves to the
-                          inline width:100% and flex-wrap sends the Size by band
-                          to a second line even though flex-1 could shrink. */}
-                      <Box
-                        data-testid="market-vis-selector-cell"
-                        className="min-w-0 flex-1 basis-full sm:basis-0 [&>div]:w-full [&>div]:max-w-full"
-                        style={{ width: "100%", "max-width": "100%" }}
-                      >
-                        <SegmentedControl
-                          value={visMode()}
-                          onChange={(value) => {
-                            const mode = normalizeVis(value);
-                            setVisMode(mode);
-                            props.onVisChange?.(mode);
-                          }}
-                          data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                          size="xs"
-                          scrollable
-                          scrollLabel="Scroll visualizations"
-                          scrollTestId="market-vis-scroll"
-                          data-testid="market-vis-selector"
-                        />
-                      </Box>
-                      {/* Only the treemaps size tiles by a numeric metric. The
-                          selector stays mounted; this one control does not.
-                          `basis-full sm:basis-auto` moves the whole band to its
-                          own line below sm instead of letting the 128px select
-                          overlap a selector option. Above sm the band keeps its
-                          auto width so it shares the selector's row. */}
-                      <Show when={SIZE_BY_VIS_MODES.has(visMode())}>
-                        <Box
-                          data-testid="market-vis-size-band"
-                          className="flex flex-shrink-0 items-center gap-2 basis-full sm:basis-auto sm:w-auto"
-                        >
-                          <Select
-                            size="xs"
-                            w={128}
-                            className="min-w-[128px]"
-                            value={sizeBy()}
-                            onChange={(value: string | null) => {
-                              if (isMarketSizeMetric(value)) setSizeBy(value);
-                            }}
-                            data={marketMetricOptions(currency())}
-                            aria-label="Size the map by"
-                            data-testid="market-map-metric"
-                          />
-                        </Box>
-                      </Show>
-                    </ToolbarRow>
+                    {/* Variant selector + Size by now live in the floating
+                        pill (above); this band is deleted (§8.3). */}
                     {/* Render the registry entry as a real component, not an inline
                         function call. `filteredRows()` is a tracked dependency of
                         this JSX slot; calling the renderer directly re-invoked it on
@@ -1672,6 +1797,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       sizeBy={sizeBy()}
                       onSizeByChange={setSizeBy}
                       showSizeControl={false}
+                      onLegend={setVisLegend}
                     />
                   </Show>
                 </Show>
@@ -1690,6 +1816,39 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         <Show when={isWide() && viewMode() !== "value" && !sectionsActive()}>
           <ChartDockOutlet class="flex-shrink-0 basis-[38%] min-w-80 max-w-3xl min-h-0 flex flex-col overflow-hidden" />
         </Show>
+      </Box>
+
+      {/* Status bar (§8.3): context left (view · counts · as-of; breadth
+          string below 1024px), Table mode sort/filter summary or the active
+          vis legend right. Fixed 26px — the frame height never changes. */}
+      <Box
+        data-testid="market-status-bar"
+        className="flex h-[26px] flex-shrink-0 items-center gap-2 overflow-hidden rounded-sm border border-fin-border bg-fin-surface px-2"
+      >
+        <Text
+          size="xs"
+          data-testid="market-status-context"
+          title={
+            showMarketChrome() && universe() !== "us"
+              ? breadthTitleSentence(breadthInfo(), asOf())
+              : undefined
+          }
+          className="min-w-0 truncate font-mono tabular-nums leading-none"
+        >
+          {statusContextText()}
+        </Text>
+        <Box className="flex-1 min-w-0" />
+        <Show when={!isNarrow() && !dockCompact() && !visLegend() && viewMode() === "table" && !sectionsActive() && showMarketChrome()}>
+          <Text size="xs" c="dimmed" className="flex-shrink-0 whitespace-nowrap">
+            {sortSummaryText()}
+          </Text>
+        </Show>
+        <Box
+          data-testid="market-status-legend"
+          className={`min-w-0 items-center ${isNarrow() || dockCompact() ? "hidden" : "flex"}`}
+        >
+          {visLegend()}
+        </Box>
       </Box>
 
       <Show when={isNarrow() && drawerOpen()}>

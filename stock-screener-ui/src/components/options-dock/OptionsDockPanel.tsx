@@ -691,7 +691,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
               data-testid="options-expiry-select"
               value={optionsDockState.expiry ?? ""}
               onChange={(event) => setExpiry(event.currentTarget.value)}
-              className="h-8 min-w-0 cursor-pointer rounded-fin border border-fin-border-default bg-fin-surface px-2 font-mono text-ui-micro leading-[14px] text-fin-text"
+              className="h-8 min-w-0 cursor-pointer rounded-fin border border-fin-border-default bg-fin-surface px-2 font-mono tabular-nums text-ui-micro leading-[14px] text-fin-text"
             >
               <For each={optionsDockState.expiries}>
                 {(entry) => <option value={entry.date}>{expiryLabel(entry, now())}</option>}
@@ -836,7 +836,9 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
           description={
             optionsDockState.error!.kind === "auth"
               ? "The options chain needs a live Upstox session."
-              : "Retry the chain, or reconnect your broker in Settings."
+              : optionsDockState.error!.kind === "credential_missing"
+                ? "This is a server setting, not a broker login — fix it there, then retry."
+                : "Retry the chain, or reconnect your broker in Settings."
           }
           action={
             <Button

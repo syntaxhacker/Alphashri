@@ -28,7 +28,7 @@ describe("PatternSkeleton", () => {
 
   test("reserves eight cards at the real card height", () => {
     render(() => <PatternSkeleton />);
-    const cards = screen.getAllByTestId("patterns-skeleton-card");
+    const cards = screen.getAllByTestId(/^patterns-skeleton-card-/);
     expect(cards).toHaveLength(8);
     for (const card of cards) {
       expect((card as HTMLElement).style.height).toBe("196px");
@@ -53,7 +53,7 @@ describe("PatternSkeleton", () => {
   test("exposes a grid-only variant for the in-page loading state", () => {
     render(() => <PatternGridSkeleton />);
     expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
-    expect(screen.getAllByTestId("patterns-skeleton-card")).toHaveLength(8);
+    expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
     expect(screen.queryByTestId("patterns-skeleton")).not.toBeInTheDocument();
   });
 });

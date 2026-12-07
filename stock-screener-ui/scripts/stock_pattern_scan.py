@@ -55,8 +55,9 @@ def main():
                 "vol": "Y" if h.volume_confirmed else "n",
                 "last": round(float(df["Close"].iloc[-1]), 1),
                 "dist_%": round((float(df["Close"].iloc[-1]) / h.breakout_level - 1) * 100, 1),
-                "base_days": h.base_days, "range_%": round(h.range_pct, 1),
-                "range_pos": round(h.range_pos, 2),
+                "base_days": h.base_days,
+                "range_%": round(h.range_pct, 1) if h.range_pct is not None else None,
+                "range_pos": round(h.range_pos, 2) if h.range_pos is not None else None,
                 "end": h.end_date,
             })
     if not rows:

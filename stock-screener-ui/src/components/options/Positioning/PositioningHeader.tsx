@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { Select, SegmentedControl, Text, ToolbarRow } from "@/ui";
 import type { PositioningMode, PositioningView } from "@/utils/positioning";
+import { formatChainAsOf } from "@/utils/ui-helpers";
 
 interface PositioningHeaderProps {
   underlying: string;
@@ -57,8 +58,13 @@ export function PositioningHeader(props: PositioningHeaderProps) {
         size="sm"
       />
       <Show when={props.timestamp}>
-        <Text size="xs" c="dimmed" data-testid="positioning-timestamp">
-          {props.timestamp}
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid="positioning-timestamp"
+          title={props.timestamp ?? undefined}
+        >
+          {formatChainAsOf(props.timestamp)}
         </Text>
       </Show>
     </ToolbarRow>

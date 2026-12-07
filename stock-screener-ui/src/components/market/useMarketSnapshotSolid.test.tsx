@@ -57,9 +57,15 @@ beforeEach(() => {
   clock.isUsMarketOpen.mockReturnValue(true);
 });
 
+function setDocumentHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  Object.defineProperty(document, "hidden", { value: false, configurable: true });
 });
 
 describe("useMarketSnapshotSolid — enabled gate", () => {
@@ -322,6 +328,66 @@ describe("useMarketSnapshotSolid — live auto-refresh", () => {
     expect(isLiveUniverse("us")).toBe(false);
     expect(isLiveUniverse("nifty50")).toBe(true);
     expect(isLiveUniverse("nse_fo")).toBe(true);
+  });
+});
+
+describe("useMarketSnapshotSolid — tab visibility", () => {
+  function mount() {
+    let result!: UseMarketSnapshotResult;
+    render(() => {
+      result = useMarketSnapshotSolid(() => "all_equity");
+      return <div data-testid="hook-host" />;
+    });
+    return result;
+  }
+
+  test("hidden tab pauses live polling; becoming visible refetches immediately and resumes", async () => {
+    vi.useFakeTimers();
+    mount();
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    setDocumentHidden(true);
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS * 3);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    setDocumentHidden(false);
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2); // catch-up, not a full cadence later
+
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(3);
+  });
+
+  test("a tick that wakes while hidden (no visibility event yet) does not fetch", async () => {
+    vi.useFakeTimers();
+    mount();
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    setDocumentHidden(false);
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  test("closed market: becoming visible does not fetch", async () => {
+    vi.useFakeTimers();
+    clock.isMarketOpenNow.mockReturnValue(false);
+    mount();
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    setDocumentHidden(true);
+    setDocumentHidden(false);
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(MARKET_CLOSED_POLL_MS);
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
   });
 });
 

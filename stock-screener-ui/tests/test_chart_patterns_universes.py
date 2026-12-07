@@ -117,6 +117,8 @@ def test_sensex_universe_returns_only_nse_resolvable_symbols():
 
 
 def test_new_universe_symbols_are_nse_eq_in_the_instruments_file():
+    if not universes._CANONICAL.exists():
+        pytest.skip("nse_instruments.json is generated and absent in a clean checkout")
     eq = _canonical_eq_symbols()
     for uid in ("banknifty", "sensex"):
         missing = [s for s in universes.get_universe(uid) if s not in eq]

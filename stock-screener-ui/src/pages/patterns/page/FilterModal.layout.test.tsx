@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import * as palette from "@/ui/palette";
 import {
@@ -151,5 +151,36 @@ describe("FilterModal responsive filter layout", () => {
       "data-scroll-cue",
       "vertical",
     );
+  });
+
+  test("arrow keys on a focused Select stay with the control and never scroll the region", () => {
+    render(() => <FilterModal model={makeModel()} />);
+    const scroll = screen.getByTestId("patterns-filter-modal-scroll") as HTMLDivElement;
+    scroll.scrollTop = 0;
+
+    const select = within(screen.getByTestId("patterns-filter-sort-select")).getByRole(
+      "combobox",
+    ) as HTMLSelectElement;
+    select.focus();
+    expect(select).toHaveFocus();
+
+    // Native selects use ArrowDown to open/step their list. Letting the event
+    // bubble to the region both stole that key and scrolled the dialog.
+    const notCancelled = fireEvent.keyDown(select, { key: "ArrowDown" });
+    expect(notCancelled).toBe(true);
+    expect(scroll.scrollTop).toBe(0);
+  });
+
+  test("the focused region itself still scrolls with the arrow keys", () => {
+    render(() => <FilterModal model={makeModel()} />);
+    const scroll = screen.getByTestId("patterns-filter-modal-scroll") as HTMLDivElement;
+    scroll.scrollTop = 100;
+    scroll.focus();
+    expect(scroll).toHaveFocus();
+
+    fireEvent.keyDown(scroll, { key: "ArrowDown" });
+    expect(scroll.scrollTop).toBe(180);
+    fireEvent.keyDown(scroll, { key: "ArrowUp" });
+    expect(scroll.scrollTop).toBe(100);
   });
 });

@@ -97,11 +97,51 @@ describe("ProbPanel payoff canvas", () => {
         (guide) => guide.xAxis === "100" && guide.lineStyle?.color === palette.PRIMARY && guide.lineStyle?.type === "dashed",
       ),
     ).toBe(true);
-    // Rotated captions for a leg, max pain and the breakeven all landed in the
-    // same few pixels; the probability canvas keeps the labelled breakeven and
-    // the footer cells instead of three overlapping captions.
-    expect(guides.some((guide) => guide.label?.formatter === "CE 105")).toBe(false);
-    expect(guides.some((guide) => guide.label?.formatter === "MP")).toBe(false);
+    // Spot and max pain share x=100, so their captions stagger onto different
+    // rows (spot takes the first free row, MP the next) instead of the old
+    // rotated stack; every leg strike is captioned in its guide colour.
+    const byFormatter = (text: string) => guides.find((guide) => guide.label?.formatter === text)!;
+    expect(byFormatter("CE 105")).toMatchObject({
+      xAxis: "105",
+      label: {
+        show: true,
+        formatter: "CE 105",
+        color: palette.INFO,
+        position: "insideEndTop",
+        rotate: 0,
+        align: "left",
+      },
+    });
+    expect(byFormatter("PE 95")).toMatchObject({
+      xAxis: "95",
+      label: {
+        show: true,
+        formatter: "PE 95",
+        color: palette.WARNING,
+        position: "insideEndTop",
+        rotate: 0,
+      },
+    });
+    const spotGuide = byFormatter("Spot");
+    const mpGuide = byFormatter("MP");
+    expect(spotGuide.label).toMatchObject({
+      show: true,
+      color: palette.INFO,
+      position: "insideEndTop",
+      rotate: 0,
+    });
+    expect(mpGuide).toMatchObject({
+      xAxis: "100",
+      label: {
+        show: true,
+        formatter: "MP",
+        color: palette.PRIMARY,
+        position: "insideEndTop",
+        rotate: 0,
+      },
+    });
+    expect(spotGuide.label.offset).toEqual([6, 1]);
+    expect(mpGuide.label.offset).toEqual([6, 16]);
 
     const bands = option().series!.find((series) => series.name === "prob-bands");
     expect(bands?.markArea?.data).toHaveLength(3); // profit wash, loss wash, ±1σ band

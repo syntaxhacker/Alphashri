@@ -1,6 +1,6 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { Alert, Badge, Box, Button, NumberInput, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Badge, Box, Button, NumberInput, Text, TextInput, ToolbarRow, typeSize } from "@/ui";
 import { showSuccess } from "@/ui/notifications";
 import {
   fetchReplaySessions,
@@ -11,10 +11,12 @@ import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { optionsDockState } from "@/state/optionsDock";
 import { setPendingOrder, setReplay, upsertPosition } from "@/state/optionsPaper";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
+import { legsAreDefinedRisk } from "@/utils/optionsRisk";
 import { DockSection } from "@/components/options-dock/DockSection";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import {
   buildOrderRequest,
+  resolveOrderStrike,
   validateOrderRequest,
   type OrderChainLadder,
   type OrderLegInput,
@@ -27,8 +29,9 @@ import type { OptionPaperSource, ReplaySession } from "@/types/optionsPaper";
 const BROKERAGE_PER_ORDER = 30;
 const STT_SELL_RATE = 0.0015;
 
-// 09:47 IST sits inside the earliest recorded chain window (IRFC 09:47–10:13).
-const SESSION_ENTRY_TIME = "09:47:00+05:30";
+// The session open is the default replay entry; the ticket exposes it as an
+// editable ENTRY time so a structure is never silently pinned to 09:47.
+const SESSION_ENTRY_TIME = "09:15:00+05:30";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -115,10 +118,24 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
   const dock = useSymbolDock();
   const [lots, setLots] = createSignal(1);
   const [slippage, setSlippage] = createSignal(0);
+  /** IST entry clock for a backdated replay, applied to the chosen session. */
+  const [entryTime, setEntryTime] = createSignal("09:15");
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   const hasShort = createMemo(() => props.legs.some((leg) => leg.side === "sell"));
+  // Derive risk from the legs themselves: activePreset goes stale on manual
+  // edits and is never set by workspace flows.
+  const definedRisk = createMemo(() =>
+    legsAreDefinedRisk(
+      props.legs.map((leg) => ({
+        side: leg.side,
+        right: leg.type === "CE" ? "C" : "P",
+        strike: resolveOrderStrike(leg.strike, props.chainLadder) ?? Number(leg.strike),
+        qty: leg.lots ?? 1,
+      })),
+    ),
+  );
   const estimate = createMemo(() => {
     const qty = Math.max(1, Math.floor(lots()));
     let debit = 0;
@@ -201,7 +218,9 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         return;
       }
       const choice = chooseEntryTs(sessions, underlying, fiveSessionsBackIso());
-      const req = makeRequest("replay", choice.entryTs);
+      // Keep the discovered session date, take the clock from the ticket.
+      const entryTs = `${choice.entryTs.slice(0, 10)}T${entryTime()}:00+05:30`;
+      const req = makeRequest("replay", entryTs);
       if (!guard(req)) return;
       const preview = await previewOptionPaperOrder({ ...req, source: "replay", entryTs: req.entryTs });
       // Hand the structure AND its preview to the replay page so the route
@@ -249,24 +268,33 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         </Box>
       }
     >
-      <ToolbarRow gap={12} data-testid="paper-order-controls">
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-type-field">
-          <Text size="xs" c="dimmed" className="uppercase">TYPE</Text>
-          <Box className="flex h-[30px] min-w-0 items-center rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2">
-            <Badge
-              size="sm"
-              variant="outline"
-              color="info"
-              style={{ "font-size": `${typeSize("micro")}px`, height: "20px" }}
-              data-testid="paper-order-type"
-              title="Paper orders fill at the live chain LTP plus the slippage ticks below."
+      <Box className="-my-1 flex min-w-0 flex-col gap-2">
+      <Box
+        data-testid="paper-order-controls"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-[1.35fr_0.8fr_0.8fr_1fr]"
+      >
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-type-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">TYPE</Text>
+          <Box
+            className="flex h-[30px] min-w-0 items-center gap-1.5 overflow-hidden rounded-[6px] border border-fin-border-subtle bg-fin-surface px-2"
+            data-testid="paper-order-type"
+            title="Paper orders fill at the live chain LTP plus the slippage ticks below."
+          >
+            <Text size="xs" fw={700} className="shrink-0 whitespace-nowrap leading-none">
+              MARKET
+            </Text>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="min-w-0 truncate whitespace-nowrap leading-none"
+              data-testid="paper-order-type-source"
             >
-              MARKET · LIVE LTP
-            </Badge>
+               {" · LIVE LTP"}
+            </Text>
           </Box>
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-lots-field">
-          <Text size="xs" c="dimmed" className="uppercase">LOTS</Text>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-lots-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">LOTS</Text>
           <NumberInput
             size="sm"
             w="100%"
@@ -279,8 +307,8 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Lots"
           />
         </Box>
-        <Box className="flex min-w-[90px] flex-1 flex-col gap-1" data-testid="paper-order-slippage-field">
-          <Text size="xs" c="dimmed" className="uppercase">SLIP TICKS</Text>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-slippage-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">SLIP TICKS</Text>
           <NumberInput
             size="sm"
             w="100%"
@@ -293,18 +321,31 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             aria-label="Slippage ticks"
           />
         </Box>
-      </ToolbarRow>
+        <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-entry-field">
+          <Text size="xs" c="dimmed" className="uppercase leading-none">ENTRY (IST)</Text>
+          <TextInput
+            type="time"
+            size="sm"
+            w="100%"
+            value={entryTime()}
+            onChange={(value) => setEntryTime(value || "09:15")}
+            disabled={loading()}
+            data-testid="paper-order-entry-time"
+            aria-label="Replay entry time"
+          />
+        </Box>
+      </Box>
 
       <ToolbarRow
         gap={8}
-        className="mt-2 border-t border-fin-border-subtle pt-2"
+        className="border-t border-fin-border-subtle pt-1"
         data-testid="paper-order-summary"
       >
-        <Text size="xs" c="dimmed" className="font-mono tabular-nums" data-testid="paper-order-debit">
+        <Text size="xs" c="dimmed" className="whitespace-nowrap font-mono tabular-nums" data-testid="paper-order-debit">
           {estimate().debit >= 0 ? "NET DEBIT " : "NET CREDIT "}
           {formatCurrencyCompact(Math.abs(estimate().debit))}
         </Text>
-        <Text size="xs" c="dimmed" className="font-mono tabular-nums" data-testid="paper-order-costs">
+        <Text size="xs" c="dimmed" className="whitespace-nowrap font-mono tabular-nums" data-testid="paper-order-costs">
           ENTRY COSTS {formatCurrencyCompact(estimate().costs)}
         </Text>
         <Show when={hasShort()}>
@@ -312,10 +353,20 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             size="sm"
             color="warning"
             variant="light"
-            style={{ "font-size": `${typeSize("micro")}px`, height: "20px" }}
+            style={{
+              "font-size": `${typeSize("micro")}px`,
+              "white-space": "normal",
+              height: "auto",
+              "min-height": "20px",
+              "line-height": "1.3",
+              "max-width": "100%",
+              "min-width": "0",
+            }}
             data-testid="paper-order-margin-warning"
           >
-            SELL legs need margin — keep the structure defined-risk
+            {!definedRisk()
+              ? "Undefined-risk structure — margin + stop-loss discipline required"
+              : "SELL legs need margin — defined-risk structure, loss capped"}
           </Badge>
         </Show>
       </ToolbarRow>
@@ -338,12 +389,14 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
         )}
       </Show>
 
-      <ToolbarRow gap={8} wrap={false} className="mt-1" data-testid="paper-order-actions">
+      <Box
+        className="flex justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-3 max-sm:border-t max-sm:border-fin-border-subtle max-sm:bg-fin-surface max-sm:px-3 max-sm:py-1.5"
+        data-testid="paper-order-actions"
+      >
         <Button
-          size="md"
-          fullWidth
+          size="sm"
           variant="filled"
-          className={`min-w-0 flex-1 ${transitionClass("button")} ${reducedMotionClass()}`}
+          className={`min-w-0 flex-1 max-sm:text-xs sm:min-w-[170px] sm:flex-none ${transitionClass("button")} ${reducedMotionClass()}`}
           disabled={loading()}
           onClick={() => void place()}
           data-testid="paper-order-place"
@@ -351,17 +404,17 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
           PLACE PAPER TRADE
         </Button>
         <Button
-          size="md"
-          fullWidth
+          size="sm"
           variant="default"
-          className={`min-w-0 flex-1 ${transitionClass("button")} ${reducedMotionClass()}`}
+          className={`min-w-0 flex-1 max-sm:text-xs sm:min-w-[160px] sm:flex-none ${transitionClass("button")} ${reducedMotionClass()}`}
           disabled={loading()}
           onClick={() => void replay()}
           data-testid="paper-order-replay"
         >
           REPLAY THIS STRUCTURE
         </Button>
-      </ToolbarRow>
+      </Box>
+      </Box>
     </DockSection>
   );
 }

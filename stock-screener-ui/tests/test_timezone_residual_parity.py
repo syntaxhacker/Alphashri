@@ -141,6 +141,8 @@ def test_watch_vol_adj_one_matches_literal_baseline(monkeypatch):
 
 
 def test_trading_timezone_shim_matches_config_and_canonical_name():
-    assert tz_shim.IST is config.IST
+    # The shim re-exports config.IST; equality (not identity) is the contract
+    # because the import-failure fallback constructs an equivalent timezone.
+    assert tz_shim.IST == config.IST
     assert tz_shim.IST.utcoffset(None) == timedelta(hours=5, minutes=30)
     assert ZoneInfo(tz_shim.TZ_IST).utcoffset(datetime(2026, 11, 27)) == config.IST.utcoffset(None)

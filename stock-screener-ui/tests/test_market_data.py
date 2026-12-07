@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from market_data.market_data import (
     fetch_candles,
     resample_candles,
+    _IST,
     _normalize_tz,
     _TF_TO_UPSTOX,
     _RESAMPLE_RULE,
@@ -138,7 +139,7 @@ class TestFetchCandles:
         mock_api.fetch_historical_data_v3.return_value = None
         mock_api.fetch_intraday_data_v3.return_value = _make_1m_candles(10)
 
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now(_IST).strftime("%Y-%m-%d")
         result = fetch_candles("RELIANCE", tf=1, from_date=today, to_date=today)
 
         mock_api.fetch_intraday_data_v3.assert_called_once()
@@ -153,7 +154,7 @@ class TestFetchCandles:
         mock_api.fetch_historical_data_v3.return_value = None
         mock_api.fetch_intraday_data_v3.return_value = _make_1m_candles(2)
 
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now(_IST).strftime("%Y-%m-%d")
         fetch_candles("RELIANCE", tf=60, from_date=today, to_date=today)
 
         mock_api.fetch_intraday_data_v3.assert_called_once_with(
@@ -169,7 +170,7 @@ class TestFetchCandles:
         mock_api.fetch_historical_data_v3.return_value = _make_1m_candles(5, start="2026-04-01 09:15:00")
         mock_api.fetch_intraday_data_v3.return_value = _make_1m_candles(3, start="2026-04-02 09:15:00")
 
-        today = datetime.now().strftime("%Y-%m-%d")
+        today = datetime.now(_IST).strftime("%Y-%m-%d")
         result = fetch_candles("RELIANCE", tf=1, from_date="2026-04-01", to_date=today)
 
         assert result is not None

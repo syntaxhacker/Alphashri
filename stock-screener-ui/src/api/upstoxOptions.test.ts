@@ -12,6 +12,7 @@ import {
   getSpotPrice,
   getPositions,
 } from "./upstoxOptions";
+import { ApiError } from "./apiError";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
@@ -221,6 +222,46 @@ describe("getSpotPrice", () => {
     } as Response);
 
     await expect(getSpotPrice("BAD")).rejects.toThrow("Failed to fetch spot price");
+  });
+});
+
+describe("structured error bodies", () => {
+  it("getOptionChain surfaces the 503 credential message as a typed ApiError", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: { get: () => null },
+      json: async () => ({
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+        },
+      }),
+    } as unknown as Response);
+
+    const err = await getOptionChain("NIFTY", "2026-03-26").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({
+      status: 503,
+      code: "upstox_credential_missing",
+      message: "Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart",
+    });
+    expect((err as Error).message).not.toContain("{");
+  });
+
+  it("getUnderlyings surfaces a 404 not_fno body as plain words", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      json: async () => ({ code: "not_fno", detail: "Unknown underlying: RELIANCE" }),
+    } as unknown as Response);
+
+    const err = await getUnderlyings().catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 404, message: "Not an F&O underlying: RELIANCE" });
   });
 });
 

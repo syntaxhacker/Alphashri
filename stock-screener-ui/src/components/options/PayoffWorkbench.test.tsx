@@ -29,7 +29,13 @@ vi.mock("@/utils/optionsMath", async (importOriginal) => {
   };
 });
 
-import { PayoffWorkbench, buildLegGuides, toDockLegs, type WorkbenchLeg } from "./PayoffWorkbench";
+import {
+  PayoffWorkbench,
+  buildLegGuides,
+  expectedPnlInBounds,
+  toDockLegs,
+  type WorkbenchLeg,
+} from "./PayoffWorkbench";
 import { buildPayoff, formatPop } from "@/components/options-dock/PayoffChartCore";
 import { dteYearsBetween } from "@/utils/optionsMath";
 import { formatNumberIN } from "@/utils/ui-helpers";
@@ -50,7 +56,7 @@ function legs(): WorkbenchLeg[] {
 
 function inr(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}₹${formatNumberIN(value)}`;
+  return `${value > 0 ? "+" : value < 0 ? "-" : ""}₹${formatNumberIN(Math.abs(value))}`;
 }
 
 function renderWorkbench(overrides: Partial<Parameters<typeof PayoffWorkbench>[0]> = {}) {
@@ -119,6 +125,49 @@ describe("PayoffWorkbench structure", () => {
   });
 });
 
+describe("PayoffWorkbench credit/debit label", () => {
+  function straddle(action: "BUY" | "SELL"): WorkbenchLeg[] {
+    return [
+      { action, opt: "CE", strike: 24000, qty: 75, entryPremium: 120 },
+      { action, opt: "PE", strike: 24000, qty: 75, entryPremium: 100 },
+    ];
+  }
+
+  test("a sold straddle is a NET CREDIT, never a negative NET DEBIT", async () => {
+    renderWorkbench({ legs: straddle("SELL") });
+    await screen.findByTestId("replay-matrix-kpi-debit-label");
+
+    expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET CREDIT");
+    const value = screen.getByTestId("replay-matrix-kpi-debit").textContent ?? "";
+    expect(value).not.toMatch(/^-/);
+    expect(value).toContain("₹");
+  });
+
+  test("a bought straddle keeps the NET DEBIT label", async () => {
+    renderWorkbench({ legs: straddle("BUY") });
+    await screen.findByTestId("replay-matrix-kpi-debit-label");
+
+    expect(screen.getByTestId("replay-matrix-kpi-debit-label")).toHaveTextContent("NET DEBIT");
+    // Sign first, then ₹: `-₹…`, never `₹-…`.
+    expect(screen.getByTestId("replay-matrix-kpi-debit")).toHaveTextContent("-₹");
+  });
+});
+
+describe("model E[P&L] guard", () => {
+  test("withholds an estimate that leaves the payoff bounds", () => {
+    // The audit's contradiction: +₹8,80,439 beside a ₹3,412.5 max profit.
+    expect(expectedPnlInBounds({ expectedPnl: 880439, maxProfit: 3412.5, maxLoss: -16500 })).toBe(false);
+    expect(expectedPnlInBounds({ expectedPnl: -20000, maxProfit: 3412.5, maxLoss: -16500 })).toBe(false);
+  });
+
+  test("keeps a plausible estimate, an unpriceable one and an unbounded side", () => {
+    expect(expectedPnlInBounds({ expectedPnl: 395, maxProfit: 3412.5, maxLoss: -16500 })).toBe(true);
+    expect(expectedPnlInBounds({ expectedPnl: Number.NaN, maxProfit: 1, maxLoss: -1 })).toBe(true);
+    expect(expectedPnlInBounds({ expectedPnl: 900, maxProfit: null, maxLoss: -16500 })).toBe(true);
+    expect(expectedPnlInBounds(null)).toBe(true);
+  });
+});
+
 describe("PayoffWorkbench KPI strip", () => {
   test("renders every KPI from the single published snapshot", async () => {
     const onSnapshot = vi.fn();
@@ -160,6 +209,22 @@ describe("PayoffWorkbench KPI strip", () => {
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 
+  test("KPI strip is left-aligned label-over-value, 2-up on narrow viewports and 4-up wider", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpis");
+
+    const strip = screen.getByTestId("replay-matrix-kpis");
+    expect(strip.className).toContain("grid-cols-2");
+    expect(strip.className).toContain("min-[640px]:grid-cols-4");
+    expect(strip.className).toContain("border-fin-border-subtle");
+    // Values sit under their labels at the cell's left edge — never pushed
+    // to the far right of a wide equal-width cell.
+    const beValue = screen.getByTestId("replay-matrix-kpi-breakevens").parentElement;
+    expect(beValue?.className).not.toContain("text-right");
+    const label = beValue?.previousElementSibling;
+    expect(label?.textContent).toBe("BE");
+  });
+
   test("empty legs show placeholders rather than NaN or undefined", async () => {
     renderWorkbench({ legs: [] });
     await screen.findByTestId("replay-matrix-kpis");
@@ -174,5 +239,53 @@ describe("PayoffWorkbench KPI strip", () => {
       expect(screen.getByTestId(id)).toHaveTextContent("—");
     }
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+  });
+
+  test("an unbounded long call renders +∞ max profit (never —) with a bounded loss", async () => {
+    renderWorkbench({
+      legs: [{ action: "BUY", opt: "CE", strike: 24000, qty: 75, entryPremium: 120 }],
+    });
+    await screen.findByTestId("replay-matrix-kpis");
+    await waitFor(() =>
+      expect(screen.getByTestId("replay-matrix-kpi-max-profit")).toHaveTextContent("+∞"),
+    );
+    // Bounded side still prints its signed en-IN amount.
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).toMatch(/₹/);
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).not.toContain("∞");
+  });
+
+  test("an unbounded sold straddle renders −∞ max loss and en-IN grouped amounts", async () => {
+    renderWorkbench({
+      legs: [
+        { action: "SELL", opt: "CE", strike: 24000, qty: 10000, entryPremium: 120 },
+        { action: "SELL", opt: "PE", strike: 24000, qty: 10000, entryPremium: 100 },
+      ],
+    });
+    await screen.findByTestId("replay-matrix-kpis");
+    await waitFor(() =>
+      expect(screen.getByTestId("replay-matrix-kpi-max-loss")).toHaveTextContent("−∞"),
+    );
+    // ₹22,00,000 in en-IN grouping — never the Western 2,200,000.
+    expect(screen.getByTestId("replay-matrix-kpi-debit").textContent).toContain("22,00,000");
+    expect(document.body.textContent).not.toContain("2,200,000");
+  });
+
+  test("the expected cell is named PAYOFF AT SPOT, matching the legs tile", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpis");
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).toContain("PAYOFF AT SPOT");
+    expect(screen.getByTestId("replay-matrix-kpis").textContent).not.toContain("MODEL E[P&L]");
+  });
+
+  test("chanceLabel defaults to CHANCE OF PROFIT and honours the host label", async () => {
+    renderWorkbench();
+    await screen.findByTestId("replay-matrix-kpi-pop");
+    expect(document.body.textContent).toContain("CHANCE OF PROFIT");
+
+    cleanup();
+    renderWorkbench({ chanceLabel: "CHANCE AT PLAYHEAD" });
+    await screen.findByTestId("replay-matrix-kpi-pop");
+    expect(document.body.textContent).toContain("CHANCE AT PLAYHEAD");
+    expect(document.body.textContent).not.toContain("CHANCE OF PROFIT");
   });
 });

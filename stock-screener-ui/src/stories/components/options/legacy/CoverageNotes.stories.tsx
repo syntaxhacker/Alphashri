@@ -20,12 +20,14 @@ export default meta;
 type Story = StoryObj;
 
 const NOTES = [
-  ["OptionChainPanel / LiveSpotChart", "excluded: LiveSpotChart fetches /api/options/spot-history/:underlying on mount"],
+  ["OptionChainPanel / LiveSpotChart", "staged with a scoped spot-history fetch stub returning frozen 09:15–09:45 IST points; no API is called"],
   ["PremiumTrackerPanel", "excluded: fetchPremiumTracker() on mount plus localStorage diary writes"],
-  ["PositioningPanel", "excluded: getPositioning() on mount; broker OAuth required for live data"],
+  ["PositioningPanel", "excluded: getPositioning() on mount; broker OAuth required for live data (its sub-panels are staged)"],
   ["OptionsAnalyticsPage / OptionsContainer / OptionsPage", "excluded: useParams + dashboard store fetch lifecycle"],
-  ["options/workspace/**", "owned by the workspace lane; not staged here"],
-  ["ChainFooter / ChainSubHeader / ChainTableHeader / OptionAlerts / OptionChainGuide", "covered inside the composed option-chain and OI-analysis stories"],
+  ["options/workspace/**", "staged in the App/Options/Workspace stories (workspace lane)"],
+  ["ChainFooter / OptionChainGuide", "covered inside the composed chain-controls story"],
+  ["ChainTableHeader / ChainSubHeader", "staged directly (full + compact) and inside the Option Chain Table story"],
+  ["OptionAlerts", "staged directly with threshold-crossing rows; its quiet state also appears inside OI Analysis"],
 ];
 
 export const Exclusions: Story = {

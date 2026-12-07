@@ -3,7 +3,7 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { formatChartTimestamp } from "./datetime";
+import { patternAgeLabel } from "./patternFormat";
 
 /** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
@@ -76,7 +76,7 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                 </ToolbarRow>
                 <ToolbarRow justify="space-between" gap={4}>
                   <Text size="xs" c="dimmed" truncate lh={1.15}>
-                    {`${formatChartTimestamp(hit.end_date)} · ${hit.bars_ago} bar${hit.bars_ago === 1 ? "" : "s"} ago`}
+                    {patternAgeLabel(hit)}
                   </Text>
                   <Text size="xs" c="dimmed" lh={1.15}>
                     {`${Math.round(hit.confidence)}%`}

@@ -75,6 +75,20 @@ class ChainProvider(Protocol):
         """``(t, premium, priced)`` observations; ``priced=False`` carries last."""
         ...
 
+    def premium_candles(
+        self, underlying: str, expiry: str, strike: float, opt: str,
+        from_ts: datetime, to_ts: datetime, interval_min: int = 5,
+    ) -> list[dict]:
+        """``interval_min``-sized OHLC candles for one leg over ``[from_ts, to_ts]``.
+
+        Default aggregates the priced series into real bars; sources that
+        already expose OHLC themselves override.
+        """
+        return _bars_from_series(
+            self.premium_series(underlying, expiry, strike, opt, from_ts, to_ts),
+            interval_min,
+        )
+
 
 _UNDERLYING_RE = re.compile(r"^[A-Z0-9][A-Z0-9.&-]{0,29}$")
 
@@ -132,10 +146,117 @@ def _carry_series(observations: Sequence[tuple[datetime, Optional[float]]]
     return out
 
 
+def _replayable_marks(marks: dict[datetime, bool]) -> bool:
+    """True when the engine has a fill bar and a priced mark after it."""
+    timestamps = sorted(marks)
+    if len(timestamps) < 3:
+        return False
+    return bool(marks[timestamps[1]]) and any(
+        marks[ts] for ts in timestamps[2:]
+    )
+
+
 def _quote(ts, spot, expiry, ladder, premiums, source, gaps) -> ChainQuote:
     return ChainQuote(t=_ist(ts), spot=float(spot or 0.0), expiry=str(expiry),
                       ladder=tuple(sorted(set(float(k) for k in ladder))),
                       premiums=dict(premiums), source=source, gaps=int(gaps))
+
+
+# ---------------------------------------------------------------------------
+# Leg candles: interval-bucketed OHLC from real prints only
+# ---------------------------------------------------------------------------
+_CANDLE_INTERVAL_MIN = 5
+
+
+def _candle_bucket_start(ts, interval_min: int = _CANDLE_INTERVAL_MIN) -> datetime:
+    """Floor an IST timestamp into its ``interval_min`` window start."""
+    t = _ist(ts).replace(second=0, microsecond=0)
+    return t - timedelta(minutes=t.minute % interval_min)
+
+
+def _bucket_bars(bars: Sequence[tuple], interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+    """Bucket real ``(t, o, h, l, c)`` bars into OHLC candles.
+
+    Grouping is by the floored ``interval_min`` bucket start, but the emitted
+    ``t`` is the first print in the bucket (the chronologically earliest bar
+    fed into it), never the floored start at which no print may exist.
+    ``open`` is the first bar's open of the window, ``high``/``low`` the window
+    extremes and ``close`` the last bar's close; windows without a bar are
+    skipped, never fabricated.
+    """
+    buckets: dict[datetime, dict] = {}
+    for t, o, h, l, c in sorted(bars, key=lambda bar: bar[0]):
+        start = _candle_bucket_start(t, interval_min)
+        bucket = buckets.get(start)
+        if bucket is None:
+            buckets[start] = {"t": _ist(t), "o": o, "h": h, "l": l, "c": c}
+            continue
+        bucket["h"] = max(bucket["h"], h)
+        bucket["l"] = min(bucket["l"], l)
+        bucket["c"] = c
+    return [buckets[start] for start in sorted(buckets)]
+
+
+def _candle_from_row(row) -> Optional[tuple]:
+    """Normalise one provider row into a real ``(t, o, h, l, c)`` bar.
+
+    A bare ``(t, ltp)`` print becomes a single-print bar (open == high == low ==
+    close); a row that already carries OHLC (mapping or wire-style sequence) keeps
+    its wicks. Anything unusable returns ``None`` — no invented prints.
+    """
+    if isinstance(row, dict):
+        raw_t = row.get("t")
+        ts = _row_ts({"t": raw_t}) if raw_t is not None else None
+        values = [_finite(row.get(k)) for k in ("o", "h", "l", "c")]
+        if ts is None or any(v is None for v in values):
+            return None
+        o, h, l, c = (float(v) for v in values)
+        if not all(v > 0 for v in (o, h, l, c)):
+            return None
+        return (ts, o, h, l, c)
+    if isinstance(row, (list, tuple)):
+        if len(row) >= 5:
+            try:
+                ts = _ist(datetime.fromisoformat(str(row[0])))
+                o, h, l, c = (float(row[i]) for i in range(1, 5))
+            except (TypeError, ValueError):
+                return None
+            if not all(math.isfinite(v) and v > 0 for v in (o, h, l, c)):
+                return None
+            return (ts, o, h, l, c)
+        if len(row) == 2:
+            px = _finite(row[1])
+            if px is None or px <= 0:
+                return None
+            return (_ist(row[0]), float(px), float(px), float(px), float(px))
+    return None
+
+
+def _bars_from_candles(rows) -> list[tuple]:
+    bars = []
+    for row in rows or []:
+        bar = _candle_from_row(row)
+        if bar is not None:
+            bars.append(bar)
+    return bars
+
+
+def _bars_from_series(observations: Sequence[tuple],
+                     interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+    """Turn a ``(t, premium, priced)`` series into bucketed real OHLC candles.
+
+    Only ``priced`` observations with a positive finite premium become bars; an
+    unpriced (gap) print never opens, inflates or closes a candle.
+    """
+    bars = []
+    for ts, premium, priced in observations or []:
+        if not priced:
+            continue
+        px = _finite(premium)
+        if px is None or px <= 0:
+            continue
+        bars.append((_ist(ts), float(px), float(px), float(px), float(px)))
+    return _bucket_bars(bars, interval_min)
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +344,31 @@ class SnapshotChainProvider:
                 observations.append((ts, _finite(r.ltp)))
         return _carry_series(observations)
 
+    def premium_candles(self, underlying: str, expiry: str, strike: float,
+                        opt: str, from_ts: datetime, to_ts: datetime,
+                        interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+        """5-minute OHLC from the snapshot prints actually stored for the leg."""
+        lo, hi = _clamp_window(from_ts, to_ts)
+        underlying = safe_underlying(underlying)
+        bars = []
+        for r in self._rows(underlying=underlying, expiry=expiry, lo=lo, hi=hi):
+            if str(getattr(r, "underlying", "")).upper() != str(underlying).upper():
+                continue
+            if str(getattr(r, "expiry", "")) != str(expiry):
+                continue
+            if _finite(r.strike) is None or abs(float(r.strike) - float(strike)) > 1e-6:
+                continue
+            if str(getattr(r, "side", "")).upper() != str(opt).upper():
+                continue
+            ts = _snapshot_ts(r)
+            if not lo <= ts <= hi:
+                continue
+            px = _finite(r.ltp)
+            if px is None or px <= 0:
+                continue
+            bars.append((ts, float(px), float(px), float(px), float(px)))
+        return _bucket_bars(bars, interval_min)
+
 
 def _snapshot_model():
     from db.models.option_snapshot import OptionChainSnapshot
@@ -237,7 +383,12 @@ def _snapshot_ts(row) -> datetime:
 # 2. Recorded 10-second chain files
 # ---------------------------------------------------------------------------
 class FileChainProvider:
-    """Read-only reader for ``experiments/data/options_chain10s/{SYM}/{date}.jsonl``."""
+    """Read-only reader for recorded 10-second chain files.
+
+    Two layouts exist: ``options_chain10s/{SYM}/{date}.jsonl`` for every
+    underlying and the flat ``nifty_chain10s/{date}.jsonl`` written by the
+    NIFTY recorder. The per-symbol file wins when both are present.
+    """
 
     source = "file"
     CE_LTP, PE_LTP = 1, 4
@@ -246,16 +397,29 @@ class FileChainProvider:
         self.root = Path(root) if root is not None else (
             Path(config.BASE_DIR) / "experiments" / "data")
 
+    def _paths(self, underlying: str, day: date) -> list[Path]:
+        symbol = safe_underlying(underlying)
+        paths = [
+            self.root / "options_chain10s" / symbol
+            / f"{day.isoformat()}.jsonl"
+        ]
+        if symbol == "NIFTY":
+            paths.append(
+                self.root / "nifty_chain10s" / f"{day.isoformat()}.jsonl"
+            )
+        for path in paths:
+            if not path.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError(f"invalid underlying {underlying!r}")
+        return paths
+
     def _path(self, underlying: str, day: date) -> Path:
-        path = (self.root / "options_chain10s" / safe_underlying(underlying)
-                / f"{day.isoformat()}.jsonl")
-        if not path.resolve().is_relative_to(self.root.resolve()):
-            raise ValueError(f"invalid underlying {underlying!r}")
-        return path
+        return self._paths(underlying, day)[0]
 
     def _read(self, underlying: str, day: date) -> list[dict]:
-        path = self._path(underlying, day)
-        if not path.is_file():
+        path = next(
+            (p for p in self._paths(underlying, day) if p.is_file()), None
+        )
+        if path is None:
             return []
         out = []
         with path.open("r", encoding="utf-8") as fh:
@@ -273,6 +437,54 @@ class FileChainProvider:
                                 "expiry": str(row.get("expiry") or ""),
                                 "rows": row.get("rows") or []})
         return out
+
+    def _frame_priced(self, row: dict) -> bool:
+        for entry in row["rows"]:
+            if not isinstance(entry, (list, tuple)):
+                continue
+            for idx in (self.CE_LTP, self.PE_LTP):
+                px = _finite(entry[idx]) if len(entry) > idx else None
+                if px is not None and px > 0:
+                    return True
+        return False
+
+    def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
+        """Distinct frame count and whether the engine can replay the session.
+
+        The engine needs a signal bar, the next bar as the fill and a priced
+        mark after that fill; two timestamps are never enough.
+        """
+        by_ts: dict[datetime, bool] = {}
+        for row in self._read(underlying, day):
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or self._frame_priced(row)
+        return len(by_ts), _replayable_marks(by_ts)
+
+    def session_usable_by_expiry(
+        self, underlying: str, day: date
+    ) -> dict[str, list[datetime]]:
+        """Sorted priced timestamps per expiry in ``day``'s recorded file.
+
+        A timestamp counts for an expiry only when that expiry's frame at the
+        timestamp carries at least one priced (CE or PE, any strike) leg.
+        """
+        by_expiry: dict[str, set[datetime]] = {}
+        for row in self._read(underlying, day):
+            if self._frame_priced(row):
+                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
+        return {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
+
+    def session_expiries(self, underlying: str, day: date) -> set[str]:
+        """Contract expiries actually recorded in ``day``'s file rows.
+
+        The recorded rows carry the expiry, so a file-only session can expose
+        it instead of an empty string; nothing is inferred from today's chain.
+        """
+        return {
+            row["expiry"] for row in self._read(underlying, day)
+            if row["expiry"]
+        }
 
     def _recent_rows(self, underlying: str, target: datetime) -> list[dict]:
         day = _ist(target).date()
@@ -336,6 +548,41 @@ class FileChainProvider:
             count += 1
         return _carry_series(observations)
 
+    def premium_candles(self, underlying: str, expiry: str, strike: float,
+                        opt: str, from_ts: datetime, to_ts: datetime,
+                        interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+        """5-minute OHLC from the recorded prints actually present in the tape.
+
+        Only real prints open/inflate/close a bucket; an unpriced frame never
+        becomes a synthetic bar, so gaps stay gaps.
+        """
+        lo, hi = _clamp_window(from_ts, to_ts)
+        underlying = safe_underlying(underlying)
+        idx = {"CE": self.CE_LTP, "PE": self.PE_LTP}.get(str(opt).upper())
+        if idx is None:
+            return []
+        bars = []
+        day = _ist(lo).date()
+        last_day = _ist(hi).date()
+        count = 0
+        while day <= last_day and count < _FILE_LOOKBACK_DAYS + MAX_WINDOW.days:
+            for row in self._read(underlying, day):
+                if not (lo <= row["t"] <= hi) or row["expiry"] != str(expiry):
+                    continue
+                px = None
+                for entry in row["rows"]:
+                    if (isinstance(entry, (list, tuple)) and len(entry) > idx
+                            and _finite(entry[0]) is not None
+                            and abs(float(entry[0]) - float(strike)) < 1e-6):
+                        px = _finite(entry[idx])
+                        break
+                if px is None or px <= 0:
+                    continue
+                bars.append((_ist(row["t"]), float(px), float(px), float(px), float(px)))
+            day += timedelta(days=1)
+            count += 1
+        return _bucket_bars(bars, interval_min)
+
 
 def _row_ts(row: dict) -> Optional[datetime]:
     raw = row.get("t")
@@ -350,15 +597,19 @@ def _row_ts(row: dict) -> Optional[datetime]:
 def _file_sessions(root: Path, underlying: str) -> list[str]:
     if root is None:
         root = Path(config.BASE_DIR) / "experiments" / "data"
-    folder = Path(root) / "options_chain10s" / safe_underlying(underlying)
-    if not folder.is_dir():
-        return []
+    symbol = safe_underlying(underlying)
+    folders = [Path(root) / "options_chain10s" / symbol]
+    if symbol == "NIFTY":
+        folders.append(Path(root) / "nifty_chain10s")
     out = set()
-    for path in folder.glob("*.jsonl"):
-        try:
-            out.add(date.fromisoformat(path.stem).isoformat())
-        except ValueError:
+    for folder in folders:
+        if not folder.is_dir():
             continue
+        for path in folder.glob("*.jsonl"):
+            try:
+                out.add(date.fromisoformat(path.stem).isoformat())
+            except ValueError:
+                continue
     return sorted(out)
 
 
@@ -589,6 +840,36 @@ class UpstoxChainProvider:
                 observations.append((t, px))
         return _carry_series(observations)
 
+    def premium_candles(self, underlying: str, expiry: str, strike: float,
+                        opt: str, from_ts: datetime, to_ts: datetime,
+                        interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+        """5-minute OHLC: real upstream candles when the seam carries them,
+        otherwise the same real-print aggregation the priced series uses."""
+        if not self.enabled or not self.resolve_key or not self.fetch_candles:
+            raise NotImplementedError(
+                "UpstoxChainProvider is feature-flagged off: pass "
+                "resolve_key/fetch_candles and enabled=True to wire the "
+                "active-contract candle seam; expired instruments need "
+                "Upstox Plus and are not used"
+            )
+        underlying = safe_underlying(underlying)
+        lo, hi = _ist(from_ts), _ist(to_ts)
+        lo = max(lo, hi - self.MAX_WINDOW)
+        try:
+            key = self.resolve_key(underlying, expiry, float(strike), str(opt).upper())
+        except Exception as exc:
+            raise _upstream_order_error(underlying, exc) from None
+        if not key:
+            raise _order_error(
+                f"entryTs: no active Upstox contract for {underlying} {expiry} "
+                f"{float(strike):g} {str(opt).upper()}"
+            )
+        try:
+            rows = self.fetch_candles(key, lo, hi) or []
+        except Exception as exc:
+            raise _upstream_order_error(underlying, exc) from None
+        return _bucket_bars(_bars_from_candles(rows), interval_min)
+
 
 # ---------------------------------------------------------------------------
 # Ordered composite
@@ -616,17 +897,79 @@ class CompositeChainProvider:
     def premium_series(self, underlying: str, expiry: str, strike: float,
                        opt: str, from_ts: datetime,
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
+        """Merge every provider's marks for the window, priority-first.
+
+        A single newer snapshot mark must not hide a full recorded tape (nor
+        the reverse): the first provider with data used to win outright, so a
+        lone out-of-session snapshot starved the entry bar and the engine
+        reported "no fill bar". Providers are still ordered by priority, but
+        each contributes only the timestamps it actually observed: duplicate
+        timestamps keep the earlier provider's value, and the merged series is
+        sorted ascending. No price is invented and no timestamp is duplicated.
+        """
+        merged: dict[datetime, tuple[float, bool]] = {}
+        contributed: list[str] = []
         for p in self.providers:
+            # Upstox history is an opt-in network fallback behind the feature
+            # flag; once any earlier provider produced marks, local data wins
+            # outright and the Upstox seam is never touched.
+            if merged and isinstance(p, UpstoxChainProvider):
+                continue
             try:
                 series = p.premium_series(underlying, expiry, strike, opt,
                                           from_ts, to_ts)
             except NotImplementedError:
                 continue
-            if series:
-                self.last_sources["premium_series"] = getattr(p, "source", "")
-                return series
-        self.last_sources["premium_series"] = ""
-        return []
+            if not series:
+                continue
+            source = getattr(p, "source", "") or type(p).__name__
+            if source not in contributed:
+                contributed.append(source)
+            for t, premium, priced in series:
+                # Earlier provider wins a duplicate; later ones add new marks.
+                merged.setdefault(_ist(t), (float(premium), bool(priced)))
+        self.last_sources["premium_series"] = "+".join(contributed)
+        return [(t, merged[t][0], merged[t][1]) for t in sorted(merged)]
+
+    def premium_candles(self, underlying: str, expiry: str, strike: float, opt: str,
+                        from_ts: datetime, to_ts: datetime,
+                        interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
+        """Merge every provider's candles for the window, priority-first.
+
+        Same precedence contract as :meth:`premium_series`: the earlier provider
+        wins a duplicate bucket, later ones only add buckets nobody else saw.
+        Buckets are keyed by their floored start (a candle's ``t`` is its first
+        print, so providers serving one bucket rarely share a label); the
+        winning candle keeps its own ``t``. No price is invented and no bucket
+        is fabricated.
+        """
+        merged: dict[datetime, dict] = {}
+        contributed: list[str] = []
+        for p in self.providers:
+            if merged and isinstance(p, UpstoxChainProvider):
+                continue
+            candles_for = getattr(p, "premium_candles", None)
+            if candles_for is None:
+                continue
+            try:
+                candles = candles_for(
+                    underlying, expiry, strike, opt, from_ts, to_ts, interval_min)
+            except NotImplementedError:
+                continue
+            if not candles:
+                continue
+            source = getattr(p, "source", "") or type(p).__name__
+            if source not in contributed:
+                contributed.append(source)
+            for candle in candles:
+                raw_t = candle["t"]
+                start = (_candle_bucket_start(raw_t, interval_min)
+                         if isinstance(raw_t, datetime) else raw_t)
+                if start in merged:
+                    continue
+                merged[start] = candle
+        self.last_sources["premium_candles"] = "+".join(contributed)
+        return [merged[start] for start in sorted(merged)]
 
 
 __all__ = [

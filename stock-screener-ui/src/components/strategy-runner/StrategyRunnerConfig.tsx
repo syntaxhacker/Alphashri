@@ -116,6 +116,7 @@ export function StrategyRunnerConfig(props: Props) {
                 value={props.config.date}
                 onChange={(v) => props.setConfig({ date: v })}
                 placeholder="From"
+                data-testid="sr-date-from"
               />
             </Box>
             <Box>
@@ -125,6 +126,7 @@ export function StrategyRunnerConfig(props: Props) {
                 value={props.config.end_date}
                 onChange={(v) => props.setConfig({ end_date: v })}
                 placeholder="To"
+                data-testid="sr-date-to"
               />
             </Box>
           </Group>
@@ -141,6 +143,7 @@ export function StrategyRunnerConfig(props: Props) {
               <MultiSelect
                 size="sm"
                 w={220}
+                data-testid="sr-symbols-select"
                 data={symbolOptions()}
                 value={props.config.symbols}
                 onChange={(v) => props.setConfig({ symbols: v })}
@@ -158,6 +161,7 @@ export function StrategyRunnerConfig(props: Props) {
                     size="sm"
                     variant="subtle"
                     color="secondary"
+                    data-testid="sr-add-all-symbols"
                     onClick={handleAddAllSymbols}
                   >
                     <Text size="xs" fw={700}>
@@ -168,10 +172,11 @@ export function StrategyRunnerConfig(props: Props) {
               </Show>
             </Group>
             <Show when={props.config.symbols.length > 0}>
-              <Box mt={4}>
+              <Box data-testid="sr-selected-symbols" mt={4}>
                 <For each={props.config.symbols.slice(0, 10)}>
                   {(sym) => (
                     <Badge
+                      data-testid={`sr-selected-symbol-${sym.toUpperCase().replace(/[^A-Z0-9]+/g, "-")}`}
                       variant="outline"
                       size="sm"
                       className="mr-1 mb-1"
@@ -181,6 +186,7 @@ export function StrategyRunnerConfig(props: Props) {
                           variant="transparent"
                           color="secondary"
                           className="cursor-pointer"
+                          data-testid={`sr-remove-symbol-${sym.toUpperCase().replace(/[^A-Z0-9]+/g, "-")}`}
                           onClick={() => props.setConfig({ symbols: props.config.symbols.filter((s) => s !== sym) })}
                           aria-label={`Remove ${sym}`}
                         >
@@ -224,6 +230,7 @@ export function StrategyRunnerConfig(props: Props) {
                         size="sm"
                         variant="subtle"
                         color="secondary"
+                        data-testid="sr-reset"
                         onClick={props.reset}
                       >
                         <IconRotate size={16} />
@@ -248,7 +255,7 @@ export function StrategyRunnerConfig(props: Props) {
         </Group>
 
         <Show when={props.isRunning && props.progress.totalBots > 0}>
-          <Box>
+          <Box data-testid="sr-config-progress">
             <Group gap="xs" align="center" mb={4}>
               <Text size="xs" c="dimmed">
                 {props.progress.currentBotName

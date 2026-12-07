@@ -213,6 +213,55 @@ describe("PatternsContainer", () => {
     expect(vi.mocked(applyFilters)).not.toHaveBeenCalled();
   });
 
+  test("writes the setup-state filter as a comma list", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: { ...state.filters, display_statuses: ["armed", "breakout"] },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("setup=armed%2Cbreakout");
+  });
+
+  test("writes the sequence params and clears them when the toggle turns off", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: {
+        ...state.filters,
+        sequence: true,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        sequence_step_status: ["confirmed"],
+      },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("seq=1"));
+    const on = navCalls.at(-1)!;
+    expect(on.to).toContain("seqgap=5");
+    expect(on.to).toContain("seqbars=3");
+    expect(on.to).toContain("seqstatus=confirmed");
+
+    mockGetState.mockReturnValue(makeState());
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).not.toContain("seq=1"));
+    const off = navCalls.at(-1)!;
+    expect(off.to).not.toContain("seqgap=");
+    expect(off.to).not.toContain("seqbars=");
+    expect(off.to).not.toContain("seqstatus=");
+  });
+
   test("popstate adopts back/forward URL state", async () => {
     mockGetState.mockReturnValue(makeState());
     renderContainer();

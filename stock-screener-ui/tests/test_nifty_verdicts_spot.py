@@ -102,6 +102,7 @@ class TestComputeControlSpotGate:
         assert out["flow_bias"] > 0  # the chain still says "put writing"
         assert out["verdict"] == "net_put_build"
         assert set(out) == {"verdict", "ce_doi", "pe_doi", "flow_bias",
+                            "flow_reason", "build_side", "spot_change",
                             "atm_ce_iv", "atm_pe_iv", "skew", "put_skew",
                             "gex_regime"}
 

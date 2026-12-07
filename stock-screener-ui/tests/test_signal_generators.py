@@ -550,12 +550,15 @@ class TestWeek52TargetSignalGenerator:
 
     def test_check_entry_allows_fresh_approach(self):
         signal = self.gen.check_entry("TEST", {
-            "current_price": 490.0, "high_52w": 500.0, "today_intraday_high": 495.0,
+            "current_price": 490.0, "high_52w": 500.0,
+            "today_intraday_high": 495.0, "avg_volume_20d": 100000,
         })
         assert signal is not None
 
     def test_check_entry_tp_is_52w_high(self):
-        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0})
+        signal = self.gen.check_entry("TEST", {
+            "current_price": 495.0, "high_52w": 500.0, "avg_volume_20d": 100000,
+        })
         assert signal is not None
         assert signal.or_high == 500.0
 

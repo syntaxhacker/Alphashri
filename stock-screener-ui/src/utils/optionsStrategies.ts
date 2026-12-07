@@ -307,6 +307,45 @@ function buildBearPutSpread(ctx: StrategyContext): OptionLeg[] | null {
   ]);
 }
 
+function buildBullPutCreditSpread(ctx: StrategyContext): OptionLeg[] | null {
+  const prep = prepare(ctx);
+  if (!prep) return null;
+  const used = new Set<string>();
+
+  const higher = pickAt(prep, prep.atmIndex, "PE", used, 0, prep.grid.length - 1);
+  if (!higher) return null;
+  // Mirror of the bear put spread's geometry with the sides flipped: the wing
+  // defaults to two strikes below the sold strike and compresses to one when
+  // the chain does not reach it.
+  const lowerTarget = Math.max(prep.atmIndex - VERTICAL_STEPS, 0);
+  const lower = pickAt(prep, lowerTarget, "PE", used, 0, higher.index - 1);
+  if (!lower) return null;
+
+  return finalize([
+    makeLeg(higher.row, "PE", "sell", prep, used),
+    makeLeg(lower.row, "PE", "buy", prep, used),
+  ]);
+}
+
+function buildBearCallCreditSpread(ctx: StrategyContext): OptionLeg[] | null {
+  const prep = prepare(ctx);
+  if (!prep) return null;
+  const last = prep.grid.length - 1;
+  const used = new Set<string>();
+
+  const lower = pickAt(prep, prep.atmIndex, "CE", used, 0, last);
+  if (!lower) return null;
+  // Mirror of the bull call spread's geometry with the sides flipped.
+  const upperTarget = Math.min(prep.atmIndex + VERTICAL_STEPS, last);
+  const upper = pickAt(prep, upperTarget, "CE", used, lower.index + 1, last);
+  if (!upper) return null;
+
+  return finalize([
+    makeLeg(lower.row, "CE", "sell", prep, used),
+    makeLeg(upper.row, "CE", "buy", prep, used),
+  ]);
+}
+
 function buildShortPut(ctx: StrategyContext): OptionLeg[] | null {
   const prep = prepare(ctx);
   if (!prep) return null;
@@ -362,6 +401,18 @@ function buildStraddle(ctx: StrategyContext, side: Side): OptionLeg[] | null {
   return finalize([
     makeLeg(pin.row, "CE", side, prep, used),
     makeLeg(pin.row, "PE", side, prep, used),
+  ]);
+}
+
+function buildSyntheticFuture(ctx: StrategyContext, long: boolean): OptionLeg[] | null {
+  const prep = prepare(ctx);
+  if (!prep) return null;
+  const pin = findPin(prep);
+  if (!pin) return null;
+  const used = new Set<string>();
+  return finalize([
+    makeLeg(pin.row, "CE", long ? "buy" : "sell", prep, used),
+    makeLeg(pin.row, "PE", long ? "sell" : "buy", prep, used),
   ]);
 }
 
@@ -467,6 +518,24 @@ export const STRATEGY_PRESETS: readonly StrategyPreset[] = [
     legs: buildShortPut,
   },
   {
+    id: "long_synthetic_future",
+    name: "Long synthetic future",
+    outlook: "bullish",
+    description:
+      "Delta ≈ +1 like a long future, uncapped both ways — pair with a spot stop-loss. Buy the ATM call and sell the ATM put at the same strike; the structure itself does not cap loss.",
+    risk: "undefined",
+    legs: (ctx) => buildSyntheticFuture(ctx, true),
+  },
+  {
+    id: "bull_put_credit_spread",
+    name: "Bull put credit spread",
+    outlook: "bullish",
+    description:
+      "Profit capped at the credit, loss capped at width minus credit. Sell the ATM put and buy the put two strikes lower to collect net credit; full credit kept if spot stays above the sold strike.",
+    risk: "defined",
+    legs: buildBullPutCreditSpread,
+  },
+  {
     id: "long_put",
     name: "Long put",
     outlook: "bearish",
@@ -489,6 +558,24 @@ export const STRATEGY_PRESETS: readonly StrategyPreset[] = [
     description: "Sell a call about 2% above spot: collect premium, but upside risk is unlimited.",
     risk: "undefined",
     legs: buildShortCall,
+  },
+  {
+    id: "short_synthetic_future",
+    name: "Short synthetic future",
+    outlook: "bearish",
+    description:
+      "Delta ≈ −1 like a short future, uncapped both ways — pair with a spot stop-loss. Sell the ATM call and buy the ATM put at the same strike; the structure itself does not cap loss.",
+    risk: "undefined",
+    legs: (ctx) => buildSyntheticFuture(ctx, false),
+  },
+  {
+    id: "bear_call_credit_spread",
+    name: "Bear call credit spread",
+    outlook: "bearish",
+    description:
+      "Profit capped at the credit, loss capped at width minus credit. Sell the ATM call and buy the call two strikes higher to collect net credit; full credit kept if spot stays below the sold strike.",
+    risk: "defined",
+    legs: buildBearCallCreditSpread,
   },
   {
     id: "short_straddle",

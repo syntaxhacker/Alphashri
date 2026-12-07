@@ -78,6 +78,16 @@ export function sequenceHits(hits: PatternHitDTO[], args: SequenceFilterArgs): P
   return hits.filter((hit) => hit.id != null && keep.has(hit.id));
 }
 
+/** Same logical hit: id wins when both carry one, else the matrix identity fields. */
+function sameMatrixHit(slim: PatternHitDTO, enriched: PatternHitDTO): boolean {
+  if (slim.id != null && enriched.id != null) return slim.id === enriched.id;
+  return (
+    slim.symbol === enriched.symbol &&
+    slim.pattern_id === enriched.pattern_id &&
+    slim.timeframe === enriched.timeframe
+  );
+}
+
 /** Quote merge and per-symbol hit grouping share one pass over the hits. */
 export function buildMatrixRows(
   rows: PatternMatrixRow[],
@@ -110,18 +120,27 @@ export function buildMatrixRows(
     .filter((row) => bySymbol.has(row.symbol))
     .map((row) => {
       const quote = quotes.get(row.symbol);
-      const best = row.best;
-      const move =
-        best?.start_price && Number.isFinite(best.start_price) && Number.isFinite(best.end_price)
-          ? ((best.end_price - best.start_price) / best.start_price) * 100
-          : null;
+      const slimBest = row.best;
       const hitsForSymbol = bySymbol.get(row.symbol) ?? [];
+      // The matrix payload strips candles, but the results feed carries the
+      // same logical hit enriched. Swap the payload only; the pick and order
+      // come from the slim row (and the component's own best-of) unchanged.
+      const best = slimBest
+        ? hitsForSymbol.find((hit) => sameMatrixHit(slimBest, hit)) ?? slimBest
+        : slimBest;
+      const move =
+        slimBest?.start_price &&
+        Number.isFinite(slimBest.start_price) &&
+        Number.isFinite(slimBest.end_price)
+          ? ((slimBest.end_price - slimBest.start_price) / slimBest.start_price) * 100
+          : null;
       return {
         ...row,
-        ltp: quote?.ltp ?? row.ltp ?? best?.end_price ?? null,
+        ltp: quote?.ltp ?? row.ltp ?? slimBest?.end_price ?? null,
         day_change_pct: quote?.change ?? row.day_change_pct ?? move,
         hits: selectLastN(hitsForSymbol, history),
         hit_count: hitsForSymbol.length,
+        best,
       };
     });
 }

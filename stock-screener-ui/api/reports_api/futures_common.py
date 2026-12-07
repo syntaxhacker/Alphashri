@@ -378,6 +378,9 @@ def get_token() -> str:
 
         return str(get_upstox_token() or "")
     except Exception:
+        # Recorder path: callers proceed tokenless and fail upstream, so the
+        # missing credential must at least be visible in the log.
+        logger.warning("upstox token unavailable for futures recorder", exc_info=True)
         return ""
 
 

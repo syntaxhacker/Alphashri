@@ -1,5 +1,4 @@
 """Debug API — 52-week high analysis endpoint."""
-from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +7,7 @@ from api.auth import get_current_user
 from api.upstox_token import get_upstox_token
 from trading.week52.config import LEGACY_RECENT_TOUCH_BAND_MULTIPLIER
 from trading.week52.math import gap_pct_from_price_to_52w_high, signed_gap_pct_to_52w_high
-from trading.week52_utils import calculate_52w_high
+from trading.week52.snapshot import build_52w_daily_snapshot
 
 router = APIRouter(tags=["debug"])
 
@@ -26,76 +25,10 @@ def _fetch_daily_data_for_debug(symbol: str, date_str: Optional[str] = None) -> 
     api = UpstoxAPI(api_key=api_key, api_secret=api_secret, quiet=True)
     api.auth_handler.access_token = token
 
-    if date_str:
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
-        to_date = date_str
-    else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
-
-    df = api.fetch_historical_data_v3(
-        symbol=symbol,
-        unit="days",
-        interval=1,
-        to_date=to_date,
-        from_date=from_date,
-    )
-
-    if df is None or df.empty:
+    snapshot = build_52w_daily_snapshot(api, symbol, date_str)
+    if snapshot is None:
         raise HTTPException(status_code=404, detail=f"No daily data for {symbol}")
-
-    closes = df["close"].tolist()
-    highs = df["high"].tolist()
-    lows = df["low"].tolist()
-    volumes = df["volume"].tolist() if "volume" in df.columns else []
-
-    high_52w = calculate_52w_high(highs, period=252, exclude_current=True) or 0.0
-
-    days_since_52w_high = 0
-    if high_52w > 0 and len(highs) >= 2:
-        past_highs = highs[:-1]
-        window = past_highs[-252:] if len(past_highs) >= 252 else past_highs
-        if len(window) >= 2:
-            reversed_window = list(reversed(window))
-            try:
-                days_since_52w_high = reversed_window.index(high_52w)
-            except ValueError:
-                pass
-
-    avg_volume_20d = 0.0
-    if len(volumes) >= 20:
-        avg_volume_20d = sum(volumes[-20:]) / 20
-
-    ma50 = 0.0
-    ma200 = 0.0
-    if len(closes) >= 50:
-        ma50 = sum(closes[-50:]) / 50
-    if len(closes) >= 200:
-        ma200 = sum(closes[-200:]) / 200
-
-    current_price = closes[-1]
-    try:
-        intraday = api.fetch_intraday_data_v3(symbol=symbol, interval="1")
-    except Exception:
-        intraday = None
-
-    if intraday is not None and not intraday.empty:
-        current_price = float(intraday["close"].iloc[-1])
-
-    return {
-        "current_price": current_price,
-        "high_52w": high_52w,
-        "days_since_52w_high": days_since_52w_high,
-        "daily_highs": highs,
-        "daily_closes": closes,
-        "volume": volumes[-1] if volumes else 0.0,
-        "avg_volume_20d": avg_volume_20d,
-        "ma50": ma50,
-        "ma200": ma200,
-        "prev_high": highs[-2] if len(highs) >= 2 else highs[-1],
-        "prev_low": lows[-2] if len(lows) >= 2 else lows[-1],
-        "prev_close": closes[-2] if len(closes) >= 2 else closes[-1],
-    }
+    return snapshot
 
 
 @router.get("/api/debug/52w/{symbol}")

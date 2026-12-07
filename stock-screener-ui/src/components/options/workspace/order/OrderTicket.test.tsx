@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { createOptionsWorkspace, type OptionsWorkspaceStore } from "@/state/optionsWorkspace";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.spec";
+import type { OptionLeg } from "@/types/optionsWorkspace";
 import { OrderTicket } from "./OrderTicket";
 
 afterEach(cleanup);
@@ -50,6 +51,21 @@ function store(withLegs = true): OptionsWorkspaceStore {
       chart: "payoff",
       whatIf: { dteDays: 30, ivPct: 15, rangePct: 10 },
       selection: {},
+    },
+  });
+}
+
+function ticketLeg(patch: Pick<OptionLeg, "id" | "strike" | "right" | "side"> & Partial<OptionLeg>): OptionLeg {
+  return { symbol: "RELIANCE", expiry: "2026-11-26", qty: 1, entryPrice: 10, multiplier: 1, ...patch };
+}
+
+function storeWithLegs(name: string, legs: OptionLeg[]): OptionsWorkspaceStore {
+  return createOptionsWorkspace({
+    urlEncoded: null,
+    persist: false,
+    initialState: {
+      ...store().state(),
+      strategy: { id: name, name, underlying: "RELIANCE", legs },
     },
   });
 }
@@ -160,6 +176,34 @@ describe("OrderTicket", () => {
     });
     renderWithProviders(() => <OrderTicket store={naked} onSubmit={vi.fn()} />);
     expect(screen.getByTestId("order-margin-warning")).toHaveTextContent("Margin required");
+  });
+
+  it("shows no margin warning for a bull-put credit spread", () => {
+    const credit = storeWithLegs("Bull put credit spread", [
+      ticketLeg({ id: "leg-sell", strike: 1450, right: "P", side: "sell", entryPrice: 6.2 }),
+      ticketLeg({ id: "leg-buy", strike: 1420, right: "P", side: "buy", entryPrice: 2.1 }),
+    ]);
+    renderWithProviders(() => <OrderTicket store={credit} onSubmit={vi.fn()} />);
+    expect(screen.queryByTestId("order-margin-warning")).not.toBeInTheDocument();
+  });
+
+  it("shows no margin warning for a bear-call credit spread", () => {
+    const credit = storeWithLegs("Bear call credit spread", [
+      ticketLeg({ id: "leg-sell", strike: 1420, right: "C", side: "sell", entryPrice: 6.2 }),
+      ticketLeg({ id: "leg-buy", strike: 1450, right: "C", side: "buy", entryPrice: 2.1 }),
+    ]);
+    renderWithProviders(() => <OrderTicket store={credit} onSubmit={vi.fn()} />);
+    expect(screen.queryByTestId("order-margin-warning")).not.toBeInTheDocument();
+  });
+
+  it("shows the margin warning for a long synthetic future", () => {
+    const synthetic = storeWithLegs("Long synthetic future", [
+      ticketLeg({ id: "leg-buy", strike: 1450, right: "C", side: "buy", entryPrice: 12.5 }),
+      ticketLeg({ id: "leg-sell", strike: 1450, right: "P", side: "sell", entryPrice: 6.2 }),
+    ]);
+    renderWithProviders(() => <OrderTicket store={synthetic} onSubmit={vi.fn()} />);
+    expect(screen.getByTestId("order-margin-warning")).toHaveTextContent("Margin required");
+    expect(screen.getByTestId("order-margin-warning")).toHaveTextContent("1 SELL leg is not defined-risk");
   });
 
   it("disables submit and names the missing expiry instead of leaving a stale error", () => {

@@ -100,7 +100,7 @@ describe("PatternListView", () => {
     render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
     const table = screen.getByTestId("patterns-list");
     expect(table).toBeInTheDocument();
-    for (const header of ["Symbol", "Pattern", "Dir", "Status", "Q", "52W gap %", "Pos %", "Bars ago", "Price", "Chg %"]) {
+    for (const header of ["Symbol", "Pattern", "Dir", "Status", "Q", "52W gap %", "Pos %", "Age", "Price", "Chg %"]) {
       expect(within(table).getAllByText(header).length).toBeGreaterThanOrEqual(1);
     }
     expect(within(table).getAllByText(/Score/).length).toBeGreaterThanOrEqual(1);
@@ -316,11 +316,18 @@ describe("PatternListView", () => {
     expect(
       within(screen.getByTestId("patterns-list-row-CCC-falling_wedge-3")).queryByText("ETF"),
     ).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-CCC")).not.toBeInTheDocument();
   });
 
   test("numeric columns are mono, tabular and right-aligned", () => {
     render(() => (
-      <PatternListView hits={[makeHit({ range_pos: 88 })]} onSelect={vi.fn()} />
+      <PatternListView
+        hits={[makeHit({ pattern_id: "consolidation", base_days: 80, range_pos: 88 })]}
+        onSelect={vi.fn()}
+      />
     ));
     // Resolve by header text, not index: adding a column must not silently
     // re-point these assertions at the wrong cell.
@@ -328,14 +335,14 @@ describe("PatternListView", () => {
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent?.trim() ?? "");
-    const cells = within(screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1")).getAllByRole(
+    const cells = within(screen.getByTestId("patterns-list-row-IRCON-consolidation-1")).getAllByRole(
       "cell",
     );
     const numeric: Array<[string, string]> = [
       ["Score", "78.4"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
-      ["Bars ago", "2"],
+      ["Age", "26 Sep · 2d ago"],
       ["Price", "₹115.20"],
       ["Chg %", "+2.50%"],
     ];
@@ -347,6 +354,49 @@ describe("PatternListView", () => {
       expect(value.className).toContain("tabular-nums");
       expect(value.className).toContain("text-right");
     }
+  });
+
+  test("Pos % shows — for a reversal (including legacy 0.0) and the real % for a base", () => {
+    render(() => (
+      <PatternListView
+        hits={[
+          makeHit({ id: 1, symbol: "REV", range_pos: 0 }),
+          makeHit({ id: 2, symbol: "BASE", pattern_id: "consolidation", base_days: 80, range_pos: 62 }),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-list-pos-REV")).toHaveTextContent("—");
+    expect(screen.getByTestId("patterns-list-pos-BASE")).toHaveTextContent("62%");
+  });
+
+  test("renders a No chart badge in the symbol cell when candles are missing", () => {
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-list-no-chart-IRCON")).toHaveTextContent("No chart");
+  });
+
+  test("omits the No chart badge when candles are present", () => {
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ candles: [{ t: "2026-09-26", o: 1, h: 1, l: 1, c: 1, v: 1 }] })]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-list-no-chart-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("renders — without a fabricated letter when quality is missing or unknown", () => {
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ id: 1, symbol: "MISS", quality: null }), makeHit({ id: 2, symbol: "UNK", quality: "sideways" })]}
+        onSelect={vi.fn()}
+      />
+    ));
+    const miss = screen.getByTestId("patterns-quality-unknown");
+    expect(miss).toHaveTextContent("—");
+    expect(miss).not.toHaveTextContent("U");
+    const unk = screen.getByTestId("patterns-quality-sideways");
+    expect(unk).toHaveTextContent("—");
   });
 
   test("text and badge columns keep their alignment", () => {
