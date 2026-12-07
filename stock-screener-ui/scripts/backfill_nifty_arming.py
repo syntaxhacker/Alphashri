@@ -48,18 +48,27 @@ def discover_dates() -> list[str]:
     return dates
 
 
-def backfill_date(date_str: str, dry_run: bool = False) -> tuple[int, list[str]]:
-    """Compute (and unless ``dry_run``, write) one day; return count + errors."""
+def combined_events(date_str: str) -> list[dict]:
+    """Both sides' events for one day, in the persisted (t, side) order."""
     points = nifty_arming.points_for_date(date_str)
     tape = nifty_arming.load_tape(date_str)
     regime = nifty_arming.read_regime(date_str)
-    events = nifty_arming.arming_events(points, tape, regime)
-    errors = nifty_arming.validate_events(events, date_str)
-    if errors:
+    events = nifty_arming.arming_events(points, tape, regime) + \
+        nifty_arming.arming_events_down(points, tape, regime)
+    events.sort(key=lambda event: (str(event.get("t") or ""), str(event.get("side") or "up")))
+    return events
+
+
+def backfill_date(date_str: str, dry_run: bool = False) -> tuple[int, list[str]]:
+    """Compute (and unless ``dry_run``, write) one day; return count + errors."""
+    if dry_run:
+        events = combined_events(date_str)
+        errors = nifty_arming.validate_events(events, date_str)
         return len(events), errors
-    if not dry_run:
-        nifty_arming.write_events(date_str, events)
-    return len(events), []
+    try:
+        return nifty_arming.persist_arming_for_date(date_str), []
+    except RuntimeError as exc:
+        return len(combined_events(date_str)), [str(exc)]
 
 
 def main(argv: list[str] | None = None) -> int:
