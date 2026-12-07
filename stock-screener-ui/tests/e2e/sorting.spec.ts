@@ -336,9 +336,9 @@ test.describe("Table sorting — market grid", () => {
     await page.setViewportSize({ width: 1500, height: 900 });
     await setupOptionDockMocks(page);
     await openMarket(page);
-    // Collapse the 240px filter rail so the row is just the grid + outlet —
-    // that is the layout the data-dock-open fix has to reclaim in full.
-    await page.getByTestId("market-rail-collapse").click();
+    // The filter rail defaults collapsed at every desktop width (ee5aec15),
+    // so the row is already just the grid + outlet — the layout the
+    // data-dock-open fix has to reclaim in full.
     await expect(page.getByTestId("market-rail-panel")).toHaveCount(0);
 
     const outlet = page.getByTestId("chart-dock-outlet");

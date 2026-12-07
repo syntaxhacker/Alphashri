@@ -111,11 +111,18 @@ async function chooseView(page: Page, label: "Table" | "Deep Value") {
   await tab.press("Enter");
 }
 
-/** Narrow layout puts the filter rail behind a drawer; wide layout is inline. */
+/**
+ * Narrow layout puts the filter rail behind a drawer; wide layout is inline
+ * but the rail now defaults collapsed at every desktop width (ee5aec15), so
+ * the toolbar toggle opens it before the cap checkbox exists in the DOM path.
+ */
 async function applyLargeCapFilter(page: Page, narrow: boolean) {
   if (narrow) {
     await page.getByTestId("market-rail-toggle").click();
     await expect(page.getByTestId("market-filter-drawer")).toBeVisible();
+  } else {
+    await page.getByTestId("market-rail-toggle").click();
+    await expect(page.getByTestId("market-rail-panel")).toBeVisible();
   }
   await page.getByTestId("market-cap-large").click();
   if (narrow) {
@@ -173,7 +180,12 @@ for (const vp of [
         .locator('[data-testid^="market-row-"]')
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
       expect(order[order.length - 1]).toBe("market-row-NIFTYBEES");
-      await expect(page.getByTestId("market-etf-NIFTYBEES")).toBeVisible();
+      if (vp.label === "390") {
+        // F&O/ETF badges are gated off at narrow widths (b5618764).
+        await expect(page.getByTestId("market-etf-NIFTYBEES")).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId("market-etf-NIFTYBEES")).toBeVisible();
+      }
     });
 
     test("Market universe drives the scan: USA → market=usa, All NSE → market=india", async ({
