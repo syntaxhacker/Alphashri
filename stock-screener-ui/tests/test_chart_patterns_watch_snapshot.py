@@ -222,3 +222,59 @@ async def test_watch_snapshot_task_refreshes_when_open():
         mock_sleep.side_effect = fake_sleep
         await watch_snapshot_task()
         mock_once.assert_called_once()
+
+
+async def test_watch_snapshot_task_bad_interval_env_falls_back(monkeypatch):
+    """A garbage ``WATCH_SNAPSHOT_INTERVAL_SEC`` must not kill the task:
+    it falls back to 60s instead of raising at parse time."""
+    import asyncio
+
+    from api_server_fastapi import watch_snapshot_task
+
+    monkeypatch.setenv("WATCH_SNAPSHOT_INTERVAL_SEC", "banana")
+    sleeps: list = []
+
+    with patch(
+        "api_server_fastapi._is_market_hours", return_value=True
+    ), patch(
+        "api_server_fastapi.asyncio.sleep", new_callable=AsyncMock
+    ) as mock_sleep, patch(
+        "api_server_fastapi.run_watch_snapshot_once",
+        new_callable=AsyncMock,
+        return_value=1,
+    ):
+        async def fake_sleep(secs):
+            sleeps.append(secs)
+            if len(sleeps) >= 2:
+                raise asyncio.CancelledError()
+
+        mock_sleep.side_effect = fake_sleep
+        await watch_snapshot_task()
+
+    assert sleeps[0] == 5
+    assert sleeps[1] == 60
+
+
+async def test_watch_snapshot_task_interval_floor_clamped(monkeypatch):
+    """A zero/negative interval is clamped to the floor, never busy-looping."""
+    import asyncio
+
+    from api_server_fastapi import watch_snapshot_task
+
+    monkeypatch.setenv("WATCH_SNAPSHOT_INTERVAL_SEC", "0")
+    sleeps: list = []
+
+    with patch(
+        "api_server_fastapi._is_market_hours", return_value=False
+    ), patch(
+        "api_server_fastapi.asyncio.sleep", new_callable=AsyncMock
+    ) as mock_sleep:
+        async def fake_sleep(secs):
+            sleeps.append(secs)
+            if len(sleeps) >= 2:
+                raise asyncio.CancelledError()
+
+        mock_sleep.side_effect = fake_sleep
+        await watch_snapshot_task()
+
+    assert sleeps[1] >= 1
