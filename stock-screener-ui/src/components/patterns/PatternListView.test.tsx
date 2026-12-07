@@ -316,6 +316,10 @@ describe("PatternListView", () => {
     expect(
       within(screen.getByTestId("patterns-list-row-CCC-falling_wedge-3")).queryByText("ETF"),
     ).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-CCC")).not.toBeInTheDocument();
   });
 
   test("numeric columns are mono, tabular and right-aligned", () => {

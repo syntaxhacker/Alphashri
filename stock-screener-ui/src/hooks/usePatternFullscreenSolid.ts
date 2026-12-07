@@ -362,6 +362,31 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     symbolChartCache.set(key, { chart, ts: Date.now() });
   };
 
+  // A hover preview and the click that pins it share one frame; the second
+  // open joins the in-flight request instead of double-fetching. The shared
+  // promise owns the cache write, so a token bump cannot orphan it.
+  const inFlightSymbolCharts = new Map<string, Promise<SymbolChartPayload>>();
+
+  const fetchSymbolChartJoined = (
+    symbol: string,
+    tf: string,
+    key: string,
+    fetcher: () => Promise<SymbolChartPayload>,
+  ): Promise<SymbolChartPayload> => {
+    const existing = inFlightSymbolCharts.get(key);
+    if (existing) return existing;
+    const promise = fetcher()
+      .then((chart) => {
+        rememberSymbolChart(symbol, tf, key, chart);
+        return chart;
+      })
+      .finally(() => {
+        if (inFlightSymbolCharts.get(key) === promise) inFlightSymbolCharts.delete(key);
+      });
+    inFlightSymbolCharts.set(key, promise);
+    return promise;
+  };
+
   /** The endpoint answers 200 with `error`/`note` when it has no candles. */
   const chartProblem = (chart: SymbolChartPayload) => ({
     chartError: chart.error ?? null,
@@ -537,9 +562,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         return;
       }
       try {
-        const chart = await fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const fetchChart = () =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(symbol, tf, key, fetchChart);
         if (chartRequestToken !== token) return;
-        rememberSymbolChart(symbol, tf, key, chart);
+        if (extra.refresh) rememberSymbolChart(symbol, tf, key, chart);
         applyPatterns(chart);
       } catch {
         applyPatternsError();
@@ -565,12 +594,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         return;
       }
       try {
-        const chart = await fetchSymbolChart(symbol, tf, {
-          detectPatterns: false,
-          ...baseOpts,
-        });
+        const fetchChart = () =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(symbol, tf, key, fetchChart);
         if (chartRequestToken !== token) return;
-        rememberSymbolChart(symbol, tf, key, chart);
+        if (extra.refresh) rememberSymbolChart(symbol, tf, key, chart);
         applyCandles(chart);
         if (forceLive || (chart.hits ?? []).length === 0) {
           await phase2();

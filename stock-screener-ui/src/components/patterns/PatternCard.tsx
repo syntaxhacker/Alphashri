@@ -22,6 +22,7 @@ import {
 } from "./patternFormat";
 import { changeTextTone, directionGlyph, qualityLabel as qualityLabelFor } from "./patternTone";
 import { triggerLevels } from "./triggerDistance";
+import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
 
 export interface PatternCardProps {
@@ -139,6 +140,7 @@ export function PatternCard(props: PatternCardProps) {
               symbol={hit().symbol}
               testId={`patterns-card-tv-${hit().symbol}-${hit().pattern_id}`}
               chartTestId={`patterns-card-chart-${hit().symbol}-${hit().pattern_id}`}
+              showOptions={hasTag(hit(), "F&O")}
               onOpen={props.onSymbolOpen}
               onPreview={props.onSymbolPreview}
               onPreviewEnd={props.onSymbolPreviewEnd}

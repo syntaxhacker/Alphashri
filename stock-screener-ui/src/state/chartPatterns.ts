@@ -180,13 +180,6 @@ let resultsStreamController: AbortController | null = null;
  * of opening a second stream and re-blanking the visible results.
  */
 let inFlightQuerySig: string | null = null;
-/**
- * Signature of the query whose results are currently on screen. A reload for
- * the same query keeps the visible results until the new stream lands; a
- * different query clears them at the start as today.
- */
-let displayedQuerySig: string | null = null;
-
 type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 
 // Only base patterns have a horizontal trigger box; anything else has no
@@ -615,13 +608,13 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // immediately and append each `item` in result order. Any stream failure
   // falls back to the plain `GET /results` fetch below.
   //
-  // When the query is unchanged and we already have results on screen, keep
-  // them visible while the new stream runs (no card/mini-chart unmount
-  // flicker): the first incoming item replaces the list, later items append as
-  // usual. For a genuinely different query the list is cleared at the start so
-  // stale symbols never mix.
+  // Stale-while-revalidate: any painted result set stays mounted while the
+  // next query streams, so a scope/filter edit never blanks the grid to a
+  // skeleton. The first incoming item replaces the old list (later items append
+  // as usual). An empty new result set is still recognised from `meta.total`,
+  // and the refresh badge owns the pending signal in the meantime.
   let replaceOnFirstItem = false;
-  if (sig === displayedQuerySig && state.results.length > 0) {
+  if (state.results.length > 0) {
     replaceOnFirstItem = true;
     patch({ streaming: true, error: null });
   } else {
@@ -713,7 +706,6 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         streaming: false,
         ...(hasClientResultFilter(state.filters) ? { total: state.results.length } : {}),
       });
-      displayedQuerySig = sig;
       return;
     }
     // Aborted by a newer load: stay silent, the newer generation owns state
@@ -732,7 +724,6 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         streaming: false,
       });
       inFlightQuerySig = null;
-      displayedQuerySig = sig;
     } catch (error) {
       if (generation !== resultsGeneration) return;
       if (isAbortError(error) || controller.signal.aborted) return;
@@ -1214,7 +1205,6 @@ export function resetChartPatternsState(): void {
   resultsGeneration = 0;
   summaryGeneration = 0;
   inFlightQuerySig = null;
-  displayedQuerySig = null;
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();

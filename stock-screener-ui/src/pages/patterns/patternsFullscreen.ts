@@ -82,9 +82,40 @@ function writeCachedSymbolChart(key: string, chart: SymbolChartPayload): void {
   }
 }
 
+/**
+ * Fetches currently on the wire, keyed exactly like `symbolChartCache`. A
+ * hover preview and the click that pins it are two opens of the same frame;
+ * the second must attach to the first request instead of issuing a duplicate.
+ */
+const inFlightSymbolCharts = new Map<string, Promise<SymbolChartPayload>>();
+
+/**
+ * Join a concurrent request for the same cache key. The shared promise owns the
+ * cache write, so a token bump (preview → pinned click, or a newer selection)
+ * cannot orphan the response and force a third fetch later.
+ */
+function fetchSymbolChartJoined(
+  key: string,
+  fetcher: () => Promise<SymbolChartPayload>,
+): Promise<SymbolChartPayload> {
+  const existing = inFlightSymbolCharts.get(key);
+  if (existing) return existing;
+  const promise = fetcher()
+    .then((chart) => {
+      writeCachedSymbolChart(key, chart);
+      return chart;
+    })
+    .finally(() => {
+      if (inFlightSymbolCharts.get(key) === promise) inFlightSymbolCharts.delete(key);
+    });
+  inFlightSymbolCharts.set(key, promise);
+  return promise;
+}
+
 /** Test-only: module-wide cache must not leak between cases. */
 export function __resetFullscreenChartCacheForTests(): void {
   symbolChartCache.clear();
+  inFlightSymbolCharts.clear();
 }
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -618,9 +649,12 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       // Paint the warm frame immediately, then revalidate in the background.
       if (cached) applyPatterns(cached);
       try {
-        const chart = await fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const fetchChart = () => fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(key, fetchChart);
         if (chartRequest !== token) return;
-        writeCachedSymbolChart(key, chart);
+        if (extra.refresh) writeCachedSymbolChart(key, chart);
         applyPatterns(chart);
       } catch (err) {
         applyPatternsError(err);
@@ -633,12 +667,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       // Paint the warm frame immediately, then revalidate in the background.
       if (cached) applyCandles(cached);
       try {
-        const chart = await fetchSymbolChart(symbol, tf, {
-          detectPatterns: false,
-          ...baseOpts,
-        });
+        const fetchChart = () =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts });
+        const chart = extra.refresh
+          ? await fetchChart()
+          : await fetchSymbolChartJoined(key, fetchChart);
         if (chartRequest !== token) return;
-        writeCachedSymbolChart(key, chart);
+        if (extra.refresh) writeCachedSymbolChart(key, chart);
         applyCandles(chart);
         if (detectPatterns) await phase2();
       } catch (err) {

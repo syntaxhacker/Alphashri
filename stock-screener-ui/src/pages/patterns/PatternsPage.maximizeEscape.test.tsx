@@ -304,7 +304,9 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(chartColumn).toBeInTheDocument();
       expect(skeleton.className).toContain("flex-[0_1_34%]");
       // Candles are painted, so the chart itself never falls back to a skeleton.
-      expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument(),
+      );
 
       resolvePhase2({
         symbol: "IRCON",
@@ -391,6 +393,60 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(fetchSymbolChart.mock.calls.length).toBe(before);
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a cold symbol open keeps the results list mounted and confines loading to the dock", async () => {
+    vi.stubGlobal("matchMedia", desktopMatchMedia);
+    let resolveChart!: (value: unknown) => void;
+    fetchSymbolChart.mockImplementation((_symbol: string, _tf: string, opts?: unknown) => {
+      const detect = (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns === true;
+      if (detect) {
+        return Promise.resolve({
+          symbol: "IRCON",
+          timeframe: "1D",
+          candles: [CANDLE],
+          overlays: [],
+          hits: [makeHit()],
+        });
+      }
+      return new Promise((resolve) => {
+        resolveChart = resolve;
+      });
+    });
+    try {
+      r(() => <PatternsPage {...makeProps()} />);
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
+      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+
+      // The open chart owns only the dock: the painted result list stays put and
+      // no full-results skeleton replaces it while candles are pending.
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+      expect(screen.queryByTestId("patterns-loading")).not.toBeInTheDocument();
+      expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+      expect(screen.getByTestId("dock-panel-skeleton")).toBeInTheDocument();
+
+      resolveChart({
+        symbol: "IRCON",
+        timeframe: "1D",
+        candles: [CANDLE],
+        overlays: [],
+        hits: [],
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument(),
+      );
+      expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-tv-chart")).toHaveAttribute(
+        "data-candle-count",
+        "1",
+      );
+      expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
+    } finally {
       vi.unstubAllGlobals();
     }
   });
