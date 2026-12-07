@@ -73,6 +73,14 @@ async function flush(): Promise<void> {
   await Promise.resolve();
 }
 
+/** Member tiles carry no decorative box/accent border: separation is the grid gap. */
+function expectNoTileBorder(tile: HTMLElement): void {
+  expect(tile.className.split(/\s+/).filter((name) => name.startsWith("border"))).toEqual([]);
+  for (const property of ["border", "border-color", "border-left-color", "border-left-width"]) {
+    expect(tile.style.getPropertyValue(property), property).toBe("");
+  }
+}
+
 type GroupHandler = (params: { period?: string; classify?: string }) => Promise<SectorGroupsPayload>;
 type DetailHandler = (slug: string) => Promise<{
   theme: { slug: string; name: string; category: string | null; description: string; member_count: number };
@@ -363,7 +371,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(state.calls).toHaveLength(2);
   });
 
-  test("detail renders one member tile per quoted member, sorted by change with sign-correct accent and rel vol", async () => {
+  test("detail renders one member tile per quoted member, sorted by change with sign-correct text and rel vol", async () => {
     renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
@@ -390,9 +398,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(aaa.getAttribute("title")).toContain("AAA Full Name");
     expect(aaa.getAttribute("title")).toContain("AI Infrastructure");
     expect(aaa.getAttribute("title")).toContain("rel vol 3.0×");
-    // Two rows: avatar + symbol link on row 1 alone, mono numbers on row 2,
+    // Two rows: avatar + symbol text on row 1 alone, mono numbers on row 2,
     // so the numbers can never starve the symbol of width again.
-    expect(aaa.tagName).toBe("DIV");
+    expect(aaa.tagName).toBe("BUTTON");
     const aaaLabel = screen.getByTestId("theme-board-member-label-AAA");
     expect(aaaLabel.className).toContain("flex");
     expect(aaaLabel.className).toContain("flex-col");
@@ -410,11 +418,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const aaaImg = aaa.querySelector("img");
     expect(aaaImg?.getAttribute("src")).toContain("/api/logos/symbol/AAA");
     const aaaSymbol = screen.getByTestId("theme-board-member-symbol-AAA");
-    expect(aaaSymbol.tagName).toBe("BUTTON");
     expect(aaaSymbol).toHaveTextContent("AAA");
-    // Single activation path: the symbol button is the tile's only interactive.
-    expect(aaa.querySelectorAll("button, a")).toHaveLength(1);
-    expect(aaaSymbol.closest("button")).toBe(aaaSymbol);
+    // Single activation path: the tile is the only interactive element; the
+    // symbol is presentation text inside it.
+    expect(aaa.querySelectorAll("button, a")).toHaveLength(0);
+    expect(aaaSymbol.closest("button")).toBe(aaa);
     const aaaNumbers = Array.from(aaaLabel.querySelectorAll("span"));
     expect(aaaNumbers).toHaveLength(2);
     expect(aaaNumbers[0]).toHaveTextContent(/^\+3\.35%$/);
@@ -425,10 +433,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       expect(numeric.className).toContain("font-mono");
     }
 
-    // Neutral surface, no fill and no scrim: the ramp lives only in the 3px
-    // left accent; text colours are the tones that clear 4.5:1 on the surface.
+    // Neutral surface, no fill and no scrim: the signed text carries the value
+    // in tones that clear 4.5:1, and the tile draws no decorative border.
     expect(aaa.style.getPropertyValue("background-color")).toBe(VIZ_PANEL);
-    expect(aaa.style.getPropertyValue("border-left-width")).toBe("3px");
+    expectNoTileBorder(aaa);
     expect(aaaLabel.style.getPropertyValue("background-color")).toBe("");
     expect(parseColor(aaaNumbers[0]!.style.color)).toEqual(parseColor(POSITIVE));
     expect(parseColor(aaaNumbers[1]!.style.color)).toEqual(parseColor(VIZ_MUTED));
@@ -436,11 +444,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const bbb = screen.getByTestId("theme-board-member-BBB");
     expect(bbb).toHaveTextContent("—");
     expect(bbb.getAttribute("title")).toContain("rel vol n/a");
-    // Member accents share the bar board's zero-centred P&L scale.
-    const lowFill = parseColor(bbb.style.getPropertyValue("border-left-color"));
-    const highFill = parseColor(aaa.style.getPropertyValue("border-left-color"));
-    expect(highFill.g).toBeGreaterThan(highFill.r);
-    expect(lowFill.r).toBeGreaterThan(lowFill.g);
+    // Direction and magnitude are double-encoded in the signed text: + green,
+    // − red, no-change dash neutral.
+    const bbbChange = screen
+      .getByTestId("theme-board-member-label-BBB")
+      .querySelectorAll("span")[0]!;
+    expect(parseColor(bbbChange.style.color)).toEqual(parseColor(NEGATIVE));
+    expectNoTileBorder(bbb);
     const legend = screen.getByTestId("theme-board-member-scale-note");
     expect(legend).toHaveTextContent("loss ← 0 → gain");
     expect(legend).not.toHaveTextContent("not gain/loss");
@@ -458,13 +468,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
   });
 
   test("member tile text clears 4.5:1 on the neutral surface for representative changes", async () => {
-    // The ramp fill is now only a 3px accent: no text sits on it, so contrast
+    // No text sits on the ramp any more (the accent is gone), so contrast
     // must hold on VIZ_PANEL for every representative change, saturated or not.
     for (const change of [-3, -1.4, -0.5, 0, 0.5, 1.4, 3]) {
       expect(themeBarColor(change, 3)).toBeTruthy();
       const tone = change > 0 ? POSITIVE : change < 0 ? NEGATIVE : VIZ_TEXT;
       expect(contrastRatio(tone, VIZ_PANEL), `tone for ${change}`).toBeGreaterThanOrEqual(4.5);
-      // SymbolLink renders fin-text; rel vol renders VIZ_MUTED.
+      // The symbol renders fin-text; rel vol renders VIZ_MUTED.
       expect(contrastRatio(TEXT, VIZ_PANEL)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(VIZ_MUTED, VIZ_PANEL)).toBeGreaterThanOrEqual(4.5);
     }
@@ -474,21 +484,18 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     await screen.findByTestId("theme-board-member-heatmap");
 
-    const cases: Array<[string, number, string]> = [
-      ["AAA", 3.35, POSITIVE],
-      ["CCC", 0.5, POSITIVE],
-      ["BBB", -1.2, NEGATIVE],
+    const cases: Array<[string, string]> = [
+      ["AAA", POSITIVE],
+      ["CCC", POSITIVE],
+      ["BBB", NEGATIVE],
     ];
-    for (const [symbol, change, tone] of cases) {
+    for (const [symbol, tone] of cases) {
       const tile = screen.getByTestId(`theme-board-member-${symbol}`);
       const bg = tile.style.getPropertyValue("background-color");
       expect(bg).toBe(VIZ_PANEL);
-      expect(tile.style.getPropertyValue("border-left-width")).toBe("3px");
-      expect(parseColor(tile.style.getPropertyValue("border-left-color"))).toEqual(
-        parseColor(themeBarColor(change, 3.35)),
-      );
-      const symbolButton = screen.getByTestId(`theme-board-member-symbol-${symbol}`);
-      expect(symbolButton.className).toContain("text-fin-text");
+      expectNoTileBorder(tile);
+      const symbolText = screen.getByTestId(`theme-board-member-symbol-${symbol}`);
+      expect(symbolText.className).toContain("text-fin-text");
       expect(contrastRatio(TEXT, bg)).toBeGreaterThanOrEqual(4.5);
       const numbers = Array.from(
         screen.getByTestId(`theme-board-member-label-${symbol}`).querySelectorAll("span"),
@@ -509,7 +516,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
 
     const tile = await screen.findByTestId("theme-board-member-OPTIEMUS");
     expect(tile.style.getPropertyValue("background-color")).toBe(VIZ_PANEL);
-    expect(tile.style.getPropertyValue("border-left-width")).toBe("3px");
+    expectNoTileBorder(tile);
     expect(tile.getAttribute("title")).toContain("(OPTIEMUS)");
     const label = screen.getByTestId("theme-board-member-label-OPTIEMUS");
     expect(label.children).toHaveLength(2);
@@ -538,46 +545,75 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(breadth).not.toHaveTextContent("NaN");
   });
 
-  test("clicking a member tile forwards the symbol to onSymbolClick", async () => {
+  test("the whole member tile forwards the symbol to onSymbolClick exactly once per click", async () => {
     const onSymbolClick = renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     const tile = await screen.findByTestId("theme-board-member-AAA");
-    // The symbol button is the single activation path; the tile root is inert.
-    expect(tile.tagName).toBe("DIV");
-    fireEvent.click(tile);
-    expect(onSymbolClick).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("theme-board-member-symbol-AAA"));
+    // One interactive element for the whole card: a native button.
+    expect(tile.tagName).toBe("BUTTON");
+    expect(tile.getAttribute("type")).toBe("button");
+
+    // A non-symbol part of the card (the signed change text) opens the chart.
+    const change = screen
+      .getByTestId("theme-board-member-label-AAA")
+      .querySelectorAll("span")[0]!;
+    fireEvent.click(change);
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
-    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+    expect(onSymbolClick).toHaveBeenLastCalledWith("AAA");
+
+    // The symbol is presentation text inside the same button, never a second
+    // control, so clicking it cannot fire twice.
+    fireEvent.click(screen.getByTestId("theme-board-member-symbol-AAA"));
+    expect(onSymbolClick).toHaveBeenCalledTimes(2);
+    expect(onSymbolClick).toHaveBeenLastCalledWith("AAA");
   });
 
-  test("member tile puts avatar and symbol button on row 1, numbers on row 2, with no nested interactives", async () => {
+  test("the member tile is keyboard operable as a native button", async () => {
+    const onSymbolClick = renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+
+    tile.focus();
+    expect(tile).toHaveFocus();
+    expect(tile.className).toContain("focus-within:ring-1");
+    // Native <button>: Enter/Space activate via click in browsers (user-event
+    // is banned by the no-react guard, so the keydown is paired with click).
+    fireEvent.keyDown(tile, { key: "Enter" });
+    fireEvent.click(tile);
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(tile, { key: " " });
+    fireEvent.click(tile);
+    expect(onSymbolClick).toHaveBeenCalledTimes(2);
+  });
+
+  test("member tile puts avatar and symbol text on row 1, numbers on row 2, with no nested interactives", async () => {
     const onSymbolClick = renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     const tile = await screen.findByTestId("theme-board-member-BBB");
-    expect(tile.tagName).toBe("DIV");
+    expect(tile.tagName).toBe("BUTTON");
     expect(tile.querySelector("img")?.getAttribute("src")).toContain("/api/logos/symbol/BBB");
     expect(tile.querySelector('[data-testid="symbol-avatar"]')?.getAttribute("title")).toBe(
       "BBB Full Name",
     );
-    const symbolButton = screen.getByTestId("theme-board-member-symbol-BBB");
-    expect(symbolButton.tagName).toBe("BUTTON");
-    expect(symbolButton.getAttribute("type")).toBe("button");
-    expect(symbolButton).toHaveTextContent("BBB");
+    const symbolText = screen.getByTestId("theme-board-member-symbol-BBB");
+    expect(symbolText.tagName).not.toBe("BUTTON");
+    expect(symbolText).toHaveTextContent("BBB");
     const label = screen.getByTestId("theme-board-member-label-BBB");
     expect(label.children).toHaveLength(2);
     const [row1, row2] = Array.from(label.children);
-    expect(row1!.contains(symbolButton)).toBe(true);
-    expect(row2!.contains(symbolButton)).toBe(false);
+    expect(row1!.contains(symbolText)).toBe(true);
+    expect(row2!.contains(symbolText)).toBe(false);
     expect(row2!.textContent).toBe("-1.20%—");
-    // No button-in-button, no stray anchor/chart/options affordance.
-    expect(tile.querySelectorAll("button, a")).toHaveLength(1);
+    // No nested controls, no stray anchor/chart/options affordance: the tile
+    // button is the only interactive element and owns every hit area.
+    expect(tile.querySelectorAll("button, a")).toHaveLength(0);
     expect(tile.querySelector("button button")).toBeNull();
     expect(tile).toHaveTextContent("-1.20%");
     expect(tile).toHaveTextContent("—");
-    fireEvent.click(symbolButton);
+    fireEvent.click(symbolText);
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
   });
@@ -723,7 +759,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByTestId("theme-board-detail-loading")).not.toBeInTheDocument();
   });
 
-  test("member accents are zero-centred: +1.4% green, -1.4% red, ~0 neutral", async () => {
+  test("member tiles are borderless and sign-coded: +1.4% green text, -1.4% red, ~0 neutral", async () => {
     state.detailHandler = () =>
       Promise.resolve({
         ...detailPayload("theme-1"),
@@ -738,54 +774,41 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     await screen.findByTestId("theme-board-member-heatmap");
 
-    const accentOf = (symbol: string) =>
-      parseColor(screen.getByTestId(`theme-board-member-${symbol}`).style.getPropertyValue("border-left-color"));
+    const toneOf = (symbol: string) => {
+      const tile = screen.getByTestId(`theme-board-member-${symbol}`);
+      expectNoTileBorder(tile);
+      return parseColor(
+        screen
+          .getByTestId(`theme-board-member-label-${symbol}`)
+          .querySelectorAll("span")[0]!.style.color,
+      );
+    };
     expect(screen.getByTestId("theme-board-member-UP").style.getPropertyValue("background-color")).toBe(VIZ_PANEL);
-    const up = accentOf("UP");
-    const down = accentOf("DOWN");
-    const flat = accentOf("FLAT");
-    expect(up).toEqual(parseColor(marketTileColor(1.4, -1.4, 1.4)));
+    const up = toneOf("UP");
+    const down = toneOf("DOWN");
+    const flat = toneOf("FLAT");
+    expect(up).toEqual(parseColor(POSITIVE));
+    expect(down).toEqual(parseColor(NEGATIVE));
+    expect(flat).toEqual(parseColor(VIZ_TEXT));
     expect(up.g).toBeGreaterThan(up.r);
     expect(down.r).toBeGreaterThan(down.g);
     expect(Math.abs(flat.r - flat.g)).toBeLessThan(12);
     expect(screen.getByTestId("theme-board-member-scale-note")).toHaveTextContent("loss ← 0 → gain");
   });
 
-  test("sqrt red-green ramp keeps small gains green beside a 15% extreme", async () => {
-    state.detailHandler = () =>
-      Promise.resolve({
-        ...detailPayload("theme-1"),
-        constituents: ["MAX", "UP", "SMALL", "DOWN", "FLAT"],
-      });
-    renderBoard(vi.fn(), [
-      memberRow("MAX", 15, 100, 1),
-      memberRow("UP", 1.4, 100, 1),
-      memberRow("SMALL", 0.5, 100, 1),
-      memberRow("DOWN", -0.8, 100, 1),
-      memberRow("FLAT", 0, 100, 1),
-    ]);
-    await screen.findByTestId("theme-board");
-    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
-    await screen.findByTestId("theme-board-member-heatmap");
-
-    const rgb = (symbol: string) =>
-      parseColor(screen.getByTestId(`theme-board-member-${symbol}`).style.getPropertyValue("border-left-color"));
-    const up = rgb("UP");
-    const small = rgb("SMALL");
-    const down = rgb("DOWN");
-    const flat = rgb("FLAT");
+  test("sqrt red-green ramp keeps small gains green beside a 15% extreme", () => {
+    // The ramp now lives only on the bar board; the tile no longer draws it.
+    const rgb = (change: number) => parseColor(themeBarColor(change, 15));
+    const up = rgb(1.4);
+    const small = rgb(0.5);
+    const down = rgb(-0.8);
+    const flat = rgb(0);
     expect(up.g).toBeGreaterThan(up.r);
     expect(small.g).toBeGreaterThan(small.r);
     expect(small.r).toBeLessThan(small.g);
     expect(down.r).toBeGreaterThan(down.g);
     expect(Math.abs(flat.r - flat.g)).toBeLessThan(12);
-    expect(rgb("MAX")).toEqual(parseColor(marketTileColor(15, -15, 15)));
-    expect(screen.getByTestId("theme-board-member-scale-note")).toHaveTextContent(
-      "loss ← 0 → gain",
-    );
-    expect(screen.getByTestId("theme-board-member-scale-note")).not.toHaveTextContent(
-      "not gain/loss",
-    );
+    expect(rgb(15)).toEqual(parseColor(marketTileColor(15, -15, 15)));
   });
 
   test("desktop member grid is uniform two columns with aligned label cells", async () => {
@@ -817,15 +840,15 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       expect(label.className).toContain("min-w-0");
       expect(label.className).not.toContain("grid");
       expect(label.style.getPropertyValue("grid-template-columns")).toBe("");
-      // Row 1: avatar + symbol button alone. Row 2: the two mono numbers.
+      // Row 1: avatar + symbol text alone. Row 2: the two mono numbers.
       expect(label.children).toHaveLength(2);
       const [row1, row2] = Array.from(label.children);
       expect(row1!.className).toContain("items-center");
       expect(row1!.querySelector("img")).not.toBeNull();
-      expect(row1!.querySelectorAll("button, a")).toHaveLength(1);
+      expect(row1!.querySelectorAll("button, a")).toHaveLength(0);
       expect(row2!.querySelectorAll("button, a")).toHaveLength(0);
       expect(label.querySelector("img")).not.toBeNull();
-      expect(label.querySelectorAll("button, a")).toHaveLength(1);
+      expect(label.querySelectorAll("button, a")).toHaveLength(0);
       const numerics = Array.from(row2!.querySelectorAll("span"));
       expect(numerics).toHaveLength(2);
       expect(numerics[1]).toHaveTextContent(/^1\.0×$/);
@@ -890,10 +913,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       expect(label.children).toHaveLength(2);
       const [row1, row2] = Array.from(label.children);
       expect(row1!.querySelector("img")).not.toBeNull();
-      expect(row1!.querySelectorAll("button, a")).toHaveLength(1);
+      expect(row1!.querySelectorAll("button, a")).toHaveLength(0);
       expect(row2!.querySelectorAll("button, a")).toHaveLength(0);
       expect(label.querySelector("img")).not.toBeNull();
-      expect(label.querySelectorAll("button, a")).toHaveLength(1);
+      expect(label.querySelectorAll("button, a")).toHaveLength(0);
       const numerics = Array.from(row2!.querySelectorAll("span"));
       expect(numerics).toHaveLength(2);
       expect(numerics[1]).toHaveTextContent(/^1\.0×$/);
@@ -904,7 +927,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     }
   });
 
-  test("narrow long symbols render in the symbol button beside the numbers", async () => {
+  test("narrow long symbols render in the symbol text beside the numbers", async () => {
     viewport.narrow = true;
     const symbols = ["DATAPATTNS", "MTARTECH"];
     state.detailHandler = () =>
@@ -1172,7 +1195,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(wideFooter).toHaveTextContent("H/L = % within 5% of 52W high / 10% of 52W low");
   });
 
-  test("a poll (rows prop change) does not blur the focused member row", async () => {
+  test("a poll (rows prop change) does not blur the focused member tile", async () => {
     const [rows, setRows] = createSignal<MarketRow[]>(quotedRows());
     renderWithProviders(() => (
       <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
@@ -1180,14 +1203,14 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
-    const member = await screen.findByTestId("theme-board-member-symbol-AAA");
+    const member = await screen.findByTestId("theme-board-member-AAA");
     member.focus();
     expect(document.activeElement).toBe(member);
 
     // A fresh snapshot is what the 5s poll delivers: new objects, same symbols.
     setRows(quotedRows());
     await flush();
-    expect(screen.getByTestId("theme-board-member-symbol-AAA")).toBe(member);
+    expect(screen.getByTestId("theme-board-member-AAA")).toBe(member);
     expect(document.activeElement).toBe(member);
   });
 
