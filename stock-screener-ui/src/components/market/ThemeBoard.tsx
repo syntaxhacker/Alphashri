@@ -11,7 +11,10 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
+import { symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
+import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
@@ -786,7 +789,7 @@ export function ThemeBoard(props: VisRenderProps) {
               }}
               data-testid="theme-board-member-tiles"
             >
-              {/* Index keeps the button nodes across a poll. `members()` returns
+              {/* Index keeps the tile (and its symbol button) nodes across a poll. `members()` returns
                   fresh objects on every snapshot, so a keyed For would replace
                   every tile and drop the keyboard focus mid-interaction. */}
               <Index each={members().quoted}>
@@ -795,13 +798,11 @@ export function ThemeBoard(props: VisRenderProps) {
                   const label = () =>
                     `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
                   return (
-                    <button
-                      type="button"
+                    <div
                       title={label()}
                       aria-label={label()}
                       data-testid={`theme-board-member-${member().symbol}`}
-                      onClick={() => props.onSymbolClick?.(member().symbol)}
-                      className={`flex w-full flex-col items-start justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 ${
+                      className={`flex w-full items-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
                         desktop() ? "min-h-[60px]" : "min-h-[44px]"
                       }`}
                       style={{
@@ -810,42 +811,54 @@ export function ThemeBoard(props: VisRenderProps) {
                       }}
                     >
                       <Box
-                        className="grid w-full min-w-0 items-baseline leading-tight"
+                        className="flex w-full min-w-0 items-center gap-1.5 leading-tight"
                         data-testid={`theme-board-member-label-${member().symbol}`}
                         style={{
-                          "grid-template-columns": "minmax(0,1fr) 60px 44px",
                           "background-color": alpha(VIZ_BG, 0.62),
                           "border-radius": "3px",
                           padding: "1px 3px",
                         }}
                       >
+                        <SymbolAvatar
+                          symbol={member().symbol}
+                          name={member().name}
+                          logo={symbolLogoUrl(member().symbol)}
+                          size={20}
+                        />
+                        <Box className="min-w-0 flex-1">
+                          {/* onOpen ignores SymbolLink's display symbol and forwards the
+                              raw constituent, preserving the tile's existing contract. */}
+                          <SymbolLink
+                            symbol={member().symbol}
+                            inAppText
+                            tvLink={false}
+                            showChart={false}
+                            showOptions={false}
+                            size="xs"
+                            weight={700}
+                            testId={`theme-board-member-symbol-${member().symbol}`}
+                            ariaLabel={`Open ${displaySymbol(member().symbol)} chart`}
+                            onOpen={() => props.onSymbolClick?.(member().symbol)}
+                          />
+                        </Box>
                         <Text
                           span
                           size="xs"
-                          fw={700}
-                          class="col-span-3 min-w-0 overflow-hidden break-words"
-                          style={{ color: VIZ_TEXT, "grid-column": "1 / -1" }}
-                        >
-                          {displaySymbol(member().symbol)}
-                        </Text>
-                        <Text
-                          span
-                          size="xs"
-                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT, "grid-column": "2" }}
+                          class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                          style={{ color: VIZ_TEXT }}
                         >
                           {changeText(member().change)}
                         </Text>
                         <Text
                           span
                           size="xs"
-                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT, "grid-column": "3" }}
+                          class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                          style={{ color: VIZ_TEXT }}
                         >
                           {relVolText(member().relVol)}
                         </Text>
                       </Box>
-                    </button>
+                    </div>
                   );
                 }}
               </Index>
