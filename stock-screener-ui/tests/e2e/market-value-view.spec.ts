@@ -230,7 +230,15 @@ for (const vp of [
 
       await chooseView(page, "Table");
       await expect(page.getByTestId("market-search")).toHaveValue("reliance");
-      await expect(page.getByTestId("market-filter-chip-capTier:large")).toBeVisible();
+      if (vp.width < 600) {
+        await expect(page.getByTestId("market-filter-chip-capTier:large")).toBeVisible();
+      } else {
+        // Desktop command bar shows only the first chip (search, ee5aec15
+        // §8.3) plus an overflow button; capTier rides behind "+1 more".
+        // The 1/N count + RELIANCE row below prove the cap filter restored.
+        await expect(page.getByTestId("market-filter-chip-search")).toBeVisible();
+        await expect(page.getByTestId("market-chips-overflow")).toBeVisible();
+      }
       await expect(page.getByTestId("market-row-RELIANCE")).toBeVisible();
       await expect(page.getByTestId("market-result-count")).toContainText(`1 / ${MOCK_ROWS.length}`);
       await expect(page.getByTestId("market-rail-toggle")).toBeVisible();

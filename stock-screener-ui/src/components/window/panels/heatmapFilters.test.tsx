@@ -165,7 +165,8 @@ describe("market heatmap compact filter popover", () => {
     fireEvent.click(screen.getByTestId("heatmap-filter-cap-etf"));
 
     await waitFor(() => expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("1 of 3"));
-    expect(screen.getByTestId("market-map-count")).toHaveTextContent("1 stocks");
+    // Panel-owned count (showSizeControl={false}, ee5aec15 §8.3), not the map's.
+    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 stocks");
   });
 
   it("(b) the Filters (n) badge counts active filters using countActiveMarketFilters", async () => {
