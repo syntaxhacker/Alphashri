@@ -734,13 +734,15 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      {/* Desktop widths cap the canvas at 520px (the sector page table
-          scroller's cap): uncapped, the flex-1 host fills a tall laptop
-          viewport and mcap shares paint as poster-sized squares. This is a
-          max, not a fixed height — below the cap the host still fills its
-          flex container, and below 900px it keeps the uncapped sizing. */}
+      {/* Desktop widths cap the canvas in both dimensions: height at
+          min(520px, 58vh) so a short laptop viewport shrinks it too (a flat
+          520px only bites on tall screens), width at 1600px centred so a 4K
+          pane does not paint poster-sized mcap squares on width alone. The
+          caps sit on this host — the flex-col item whose 100%x100% child is
+          the ECharts box — so they constrain the canvas with no wrapper, and
+          below 900px they do not apply at all. Maxima, not fixed sizes. */}
       <Box
-        className="relative flex-1 w-full flex p-2 min-[900px]:max-h-[520px]"
+        className="relative flex-1 w-full flex p-2 min-[900px]:max-h-[min(520px,58vh)] min-[900px]:max-w-[1600px] min-[900px]:mx-auto"
         style={{ "min-height": "320px" }}
         data-testid="market-map-canvas-host"
       >
