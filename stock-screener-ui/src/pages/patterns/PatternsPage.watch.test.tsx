@@ -230,13 +230,18 @@ describe("PatternsPage watch tab", () => {
     fireEvent.click(screen.getByTestId("patterns-tab-watch"));
     await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
-    expect(fetchWatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        setup: "breakout",
-        universe: "nifty500",
-        timeframe: "1D",
-        minBaseDays: 60,
-      }),
+    // Lane W threads the load's AbortController signal as the second arg.
+    await waitFor(() =>
+      expect(fetchWatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          setup: "breakout",
+          universe: "nifty500",
+          timeframe: "1D",
+          minBaseDays: 60,
+          minRelVolume: 1.5,
+        }),
+        expect.anything(),
+      ),
     );
   });
 
