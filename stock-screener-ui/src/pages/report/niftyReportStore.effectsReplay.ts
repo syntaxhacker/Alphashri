@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, onCleanup, untrack } from "solid-js";
 
 import {
   fetchBreadth,
@@ -11,9 +11,11 @@ import type { OiBurst } from "./niftyOiBursts";
 import { alertsMuted, flashAlertTitle, playAlertSound } from "./alertSound";
 import {
   detectFlipChange,
+  indexAgo,
   loadStoredFlip,
   saveStoredFlip,
   sessionTone,
+  type OiPoint,
 } from "./niftyFlowRead";
 import { appendPreMove } from "./niftyPreMoveHistory";
 import { seedPreMoveHistory } from "./niftyPreMove";
@@ -37,6 +39,64 @@ import {
 import type { StoreState } from "./niftyReportStore.state";
 import type { StoreDerived } from "./niftyReportStore.derived";
 import type { ReportHandlers } from "./niftyReportStore.reportHandlers";
+
+/** Per-side spell-trigger state (T4). */
+interface SpellState {
+  armedCount: number;
+  belowGap: number;
+  fired: boolean;
+  lastFireAt: number;
+}
+
+function newSpellState(): SpellState {
+  return { armedCount: 0, belowGap: 0, fired: false, lastFireAt: 0 };
+}
+
+const SPELL_DIP_TOL_POLLS = 3;
+
+/** One poll of the spell trigger; true only on the firing poll. Poll-cadence
+ *  approximation of the point-based Python derivation: each effect poll
+ *  stands in for one 10s point, so ≤3 below-armed polls merge into the spell
+ *  and a spell still armed at cooldown expiry fires then. */
+function pollSpell(state: SpellState, armed: boolean, now: number): boolean {
+  if (!armed) {
+    if (state.armedCount > 0) {
+      state.belowGap += 1;
+      if (state.belowGap > SPELL_DIP_TOL_POLLS) {
+        state.armedCount = 0;
+        state.belowGap = 0;
+        state.fired = false;
+      }
+    }
+    return false;
+  }
+  state.armedCount += 1;
+  state.belowGap = 0;
+  if (state.fired || state.armedCount < 2) return false;
+  if (now - state.lastFireAt < PREMOVE_ALERT_COOLDOWN_MS) return false;
+  state.fired = true;
+  state.lastFireAt = now;
+  return true;
+}
+
+/** Display-only ignition flag: spot velocity over 3m in the event direction. */
+function ignitionNow(points: OiPoint[], side: "up" | "down"): boolean {
+  if (points.length < 2) return false;
+  const last = points.length - 1;
+  const j = indexAgo(points, last, 180);
+  const nowSpot = points[last].spot;
+  const prevSpot = points[j].spot;
+  if (
+    nowSpot == null ||
+    prevSpot == null ||
+    !Number.isFinite(nowSpot) ||
+    !Number.isFinite(prevSpot)
+  ) {
+    return false;
+  }
+  const velocity = nowSpot - prevSpot;
+  return side === "up" ? velocity >= 10 : velocity <= -10;
+}
 
 export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHandlers): void {
   const {
@@ -68,6 +128,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     derivedFlow,
     flipStorageKeyNow,
     preMove,
+    preMoveDown,
     alertTrail,
   } = d;
   const {
@@ -244,28 +305,47 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     );
   });
 
+  const upSpell = newSpellState();
   createEffect(() => {
     const score = preMove();
     if (mode() !== "live") return;
-    if (score.state !== "armed") {
-      mut.armedStreak = 0;
-      return;
-    }
-    mut.armedStreak += 1;
-    if (mut.armedStreak !== 2) return;
-    if (Date.now() - mut.lastPreMoveAlertAt < PREMOVE_ALERT_COOLDOWN_MS) return;
     const now = Date.now();
-    mut.lastPreMoveAlertAt = now;
+    if (!pollSpell(upSpell, score.state === "armed", now)) return;
     setPreMoveAlert(score);
-    // One ArmedAlert at the moment the arming fires — never on every armed poll.
+    // One ArmedAlert when the spell fires — never on every armed poll.
+    // untrack: the ignition read must not subscribe this poll-counting
+    // effect to every chain10s update.
+    const ignition = ignitionNow(untrack(() => oiPoints()), "up");
     setArmingTrail((previous) => [
-      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons },
+      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition },
       ...previous,
     ].slice(0, 50));
     if (!alertsMuted()) {
       playAlertSound("alert");
       flashAlertTitle(
         `SETUP ARMING ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
+      );
+    }
+  });
+
+  // Downside mirror keeps its own spell/cooldown: an up event must not
+  // suppress (or count toward) a down event and vice versa.
+  const downSpell = newSpellState();
+  createEffect(() => {
+    const score = preMoveDown();
+    if (mode() !== "live") return;
+    const now = Date.now();
+    if (!pollSpell(downSpell, score.state === "armed", now)) return;
+    const ignition = ignitionNow(untrack(() => oiPoints()), "down");
+    setPreMoveAlert(score);
+    setArmingTrail((previous) => [
+      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition },
+      ...previous,
+    ].slice(0, 50));
+    if (!alertsMuted()) {
+      playAlertSound("alert");
+      flashAlertTitle(
+        `SETUP ARMING DOWN ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
       );
     }
   });
