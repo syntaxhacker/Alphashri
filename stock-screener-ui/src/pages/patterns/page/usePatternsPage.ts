@@ -116,7 +116,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       previewCloseTimerRef.current = null;
     }
   };
-  createEffect(() => clearPreviewTimers);
+  onCleanup(clearPreviewTimers);
 
   const closeChart = () => batch(() => {
     setChartMaximized(false);

@@ -18,12 +18,19 @@ def upsert_52w_ranges(
     symbols: dict,
     *,
     chunk_size: int = 400,
+    as_of: str | None = None,
 ) -> tuple[int, int]:
     """Update {symbol: {high, low, close[, days_ago]}} on existing 1D LevelBooks.
 
     Returns ``(updated, 0)`` to preserve the old call contract (the second
     element used to be inserts). Symbols without a ``timeframe='1D'`` row are
     skipped; only the LevelBook columns are written.
+
+    ``as_of`` is the payload's session date. A row whose LevelBook snapshot
+    is newer than the payload is left untouched: ranges assets and LevelBook
+    assets are applied by separate polls, and a stale ranges payload (e.g. a
+    legacy 52W asset left in an older monthly release) must never roll the
+    columns back behind the detector level in ``levels_json``.
     """
     if not symbols:
         return 0, 0
@@ -49,6 +56,8 @@ def upsert_52w_ranges(
             for symbol in chunk:
                 current = existing.get(symbol)
                 if current is None:
+                    continue
+                if as_of and str(current.as_of)[:10] > str(as_of)[:10]:
                     continue
                 info = symbols[symbol]
                 if (

@@ -461,8 +461,8 @@ describe("PATTERNS column", () => {
     fireEvent.mouseEnter(screen.getByTestId("market-patterns-RELIANCE").parentElement!);
 
     const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip).toHaveTextContent("Bull Flag · 80");
-    expect(tooltip).toHaveTextContent("Cup & Handle · 55");
+    expect(tooltip).toHaveTextContent("Bull Flag · 80.0");
+    expect(tooltip).toHaveTextContent("Cup & Handle · 55.4");
     expect(tooltip).toHaveTextContent("Rising Wedge");
     expect(tooltip.textContent).not.toContain("Rising Wedge ·");
   });
