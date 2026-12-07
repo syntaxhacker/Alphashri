@@ -48,6 +48,8 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
+
 import pandas as pd
 import pickle
 import time
@@ -191,6 +193,19 @@ def public_setups() -> list[dict]:
         }
         for setup in SETUPS.values()
     ]
+
+
+def _finite_positive(value) -> Optional[float]:
+    """``float(value)`` only when finite and > 0, else ``None``.
+
+    A zero/negative/NaN/Inf trigger is not a tradeable level: it must
+    never arm a row or let the live state machine call a row triggered.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 and math.isfinite(number) else None
 
 
 def _base_low_from_hit(hit: dict) -> Optional[float]:
@@ -560,8 +575,8 @@ def _near52w_row(symbol: str, df) -> Optional[dict]:
             "updown": updown,
             "vol_ratio": vol_ratio,
             "rising_lows": rising_lows,
-            "base_days": 0,
-            "range_pct": 0,
+            "base_days": None,
+            "range_pct": None,
             "status": "",
             "confidence": 0,
         }
@@ -750,10 +765,9 @@ def arm(
                 continue
             if range_pct is None or float(range_pct) > ceiling_pct:
                 continue
-            trigger = hit.get("breakout_level")
+            trigger = _finite_positive(hit.get("breakout_level"))
             if trigger is None:
                 continue
-            trigger = float(trigger)
             base_low = _base_low_from_hit(hit)
             if base_low is None:
                 base_low = trigger * (1.0 - float(range_pct) / 100.0)
@@ -1180,10 +1194,10 @@ def live(rows: list[dict], *, min_rel_volume: float = 0.7) -> list[dict]:
                 va = float(va) if va is not None else None
             except (TypeError, ValueError):
                 va = None
-            trigger = row.get("trigger_level")
+            trigger = _finite_positive(row.get("trigger_level"))
             invalidate = row.get("invalidate_level")
             try:
-                pct = (float(ltp) - float(trigger)) / float(trigger) * 100.0 if ltp is not None and trigger else None
+                pct = (float(ltp) - trigger) / trigger * 100.0 if ltp is not None and trigger else None
             except (TypeError, ValueError, ZeroDivisionError):
                 pct = None
             row["ltp"] = float(ltp) if ltp is not None else None
@@ -1191,10 +1205,17 @@ def live(rows: list[dict], *, min_rel_volume: float = 0.7) -> list[dict]:
             row["vol_adj"] = va
             row["pct_to_trigger"] = round(pct, 2) if pct is not None else None
             row["tags"] = tags_for(sym)
+            # Above requires a finite, positive trigger (and a finite ltp):
+            # a 0/negative/NaN/Inf level can never be "broken".
+            try:
+                ltp_number = float(ltp) if ltp is not None else None
+            except (TypeError, ValueError):
+                ltp_number = None
             above = (
-                ltp is not None
+                ltp_number is not None
+                and math.isfinite(ltp_number)
                 and trigger is not None
-                and float(ltp) > float(trigger)
+                and ltp_number > trigger
             )
             if above and va is not None and va >= float(min_rel_volume):
                 row["state"] = "triggered"

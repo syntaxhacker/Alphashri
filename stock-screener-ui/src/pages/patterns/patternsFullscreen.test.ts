@@ -7,9 +7,15 @@ import type {
   ChartIndicators,
   ChartPayload,
   PatternHitDTO,
+  PatternMatrixRow,
   SRZone,
 } from "@/types/chartPatterns";
-import { usePatternFullscreen } from "./patternsFullscreen";
+import {
+  __resetFullscreenChartCacheForTests,
+  prefetchSymbolChart,
+  usePatternFullscreen,
+} from "./patternsFullscreen";
+import { buildMatrixRows } from "./patternsDerived";
 
 // The session gate must be deterministic — never let the wall clock decide
 // whether a quote poll is armed.
@@ -34,6 +40,8 @@ vi.mock("@/components/patterns/FullscreenPatternList", () => ({
 }));
 
 let hook: ReturnType<typeof renderSolidHook<ReturnType<typeof usePatternFullscreen>>> | undefined;
+
+beforeEach(() => __resetFullscreenChartCacheForTests());
 
 const chartPayload = (hits: PatternHitDTO[] = []): ChartPayload => ({
   symbol: "KAYNES",
@@ -386,21 +394,47 @@ describe("usePatternFullscreen (page) live quote polling (15s, fake timers)", ()
 
     api.changeFullscreenAsOf("2026-11-10", null);
     expect(api.fullscreen()?.asOf).toBe("2026-11-10");
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
     expect(api.fullscreen()?.livePrice).toBeNull();
     expect(api.fullscreen()?.liveChange).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.fullscreen()?.appliedAsOf).toBe("2026-11-10");
 
     await vi.advanceTimersByTimeAsync(15_000);
     expect(fetchQuotes).toHaveBeenCalledTimes(1); // no poll while historical
 
     api.changeFullscreenAsOf(null, null);
     expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.appliedAsOf).toBe("2026-11-10");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchQuotes).toHaveBeenCalledTimes(2); // restarted: immediate fetch
     expect(api.fullscreen()?.livePrice).toBe(2986);
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
 
     api.closeFullscreen();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fetchQuotes).toHaveBeenCalledTimes(2);
+  });
+
+  test("a failed live as-of reset fetches the quote exactly once", async () => {
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchQuotes).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchSymbolChart).mockRejectedValueOnce(new Error("reset down"));
+    api.changeFullscreenAsOf(null, null);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The sync restart arms the poll; the failure catch must not arm it again.
+    expect(fetchQuotes).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.chartError).toBe("request_failed");
   });
 
   test("closed market: no immediate quote fetch and no 15s interval", async () => {
@@ -613,7 +647,9 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     expect(api.fullscreen()?.timeframe).toBe("5m");
     expect(api.fullscreen()?.hit).toBeNull();
     expect(api.fullscreen()?.hits).toEqual([]);
-    expect(api.fullscreen()?.candles).toEqual([]);
+    // The 1D candles stay painted until the 5m series lands; only the hit is
+    // dropped because it cannot be mapped onto the new timeframe.
+    expect(api.fullscreen()?.candles).toHaveLength(1);
 
     // Phase 1 echoes the old daily hit: the candles-only patch must not adopt it.
     phase1.resolve({
@@ -690,6 +726,47 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     expect(api.fullscreen()?.candles).toEqual([]);
   });
 
+  test("switching timeframe drops the previous frame's indicators and zones while the candles stay", async () => {
+    const daily = {
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      indicators: INDICATORS,
+      sr_zones: SR_ZONES,
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, tf) =>
+      tf === "1D" ? daily : chartPayload(),
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.indicators).not.toBeNull();
+    expect(api.fullscreen()?.srZones).toHaveLength(1);
+
+    const phase1 = deferred<ChartPayload>();
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart)
+      .mockImplementationOnce(() => phase1.promise)
+      .mockImplementationOnce(() => phase2.promise);
+
+    api.changeFullscreenTimeframe("5m");
+    // The old daily candles stay painted, but every 1D indicator payload must
+    // drop: a stale SMA over a 5m series would be labelled as current.
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.indicators).toBeNull();
+    expect(api.fullscreen()?.srZones).toEqual([]);
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    phase1.resolve({ ...chartPayload(), timeframe: "5m", candles: candleSeries(2) });
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.indicators).toBeNull();
+    expect(api.fullscreen()?.srZones).toEqual([]);
+
+    phase2.resolve({ ...chartPayload(), timeframe: "5m", candles: candleSeries(2) });
+    await settled(api);
+  });
+
   test("phase-2 extra candle is applied together with its indicator bundle", async () => {
     const phase1 = {
       ...chartPayload(),
@@ -712,5 +789,481 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
 
     expect(api.fullscreen()?.candles).toHaveLength(101);
     expect(api.fullscreen()?.indicators?.series[0].values).toHaveLength(101);
+  });
+});
+
+describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  const matrixRowFor = (best: PatternHitDTO): PatternMatrixRow => ({
+    symbol: best.symbol,
+    name: null,
+    ltp: null,
+    day_change_pct: null,
+    timeframes: {
+      [best.timeframe]: {
+        direction: "bullish",
+        status: "confirmed",
+        count: 1,
+        confidence: best.confidence,
+        patterns: [best.pattern_id],
+        best_id: best.id,
+      },
+    },
+    hits: [],
+    best,
+    hit_count: 1,
+  });
+
+  test("card open with populated hit candles paints them on the first tick", async () => {
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+    const hit = { ...makeHit(1, "2026-11-13"), candles: candleSeries(4) };
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(hit);
+
+    // Synchronous first tick: the card's own candles are already painted.
+    expect(api.fullscreen()?.candles).toHaveLength(4);
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    pending.resolve(chartPayload());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+  });
+
+  test("matrix row-body click with enriched results paints candles on the first tick", async () => {
+    const slim = makeHit(7, "2026-11-13");
+    const enriched = { ...slim, candles: candleSeries(3) };
+    const row = matrixRowFor(slim);
+    const clicked = buildMatrixRows([row], [enriched], 1)[0].best!;
+    expect(clicked.candles).toHaveLength(3);
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(clicked);
+
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    pending.resolve(chartPayload());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+  });
+
+  test("matrix click without a matching enriched hit keeps the slim best and fetches", async () => {
+    const slim = makeHit(7, "2026-11-13");
+    const other = makeHit(8, "2026-11-12");
+    const row = matrixRowFor(slim);
+    const clicked = buildMatrixRows([row], [other], 1)[0].best!;
+    expect(clicked).toBe(slim);
+    expect(clicked.candles).toBeUndefined();
+
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([slim]),
+      candles: candleSeries(2),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(clicked);
+
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.loading).toBe(true);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.candles).toHaveLength(2);
+  });
+
+  test("matrix best-hit without candles paints the warm cache on the first tick", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      candles: candleSeries(3),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    api.closeFullscreen();
+
+    // A matrix row-body click carries a slim hit (no candles); the warm frame
+    // must still paint synchronously instead of dropping to the skeleton.
+    api.openFromCard(makeHit(1, "2026-11-13"));
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.loading).toBe(true);
+  });
+
+  test("matrix best-hit still paints the in-place frame when the cache has expired", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      candles: candleSeries(3),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+    // A different pattern on the same symbol+frame: not the pinned identity,
+    // but the painted candle series is still the right frame to keep.
+    api.openFromCard(makeHit(2, "2026-11-12"));
+    nowSpy.mockRestore();
+
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    pending.resolve(chartPayload());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+  });
+
+  test("re-opening the same symbol+timeframe within the TTL paints cached candles on tick one", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      candles: candleSeries(6),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(6);
+
+    api.closeFullscreen();
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    // A card re-open of the same frame still bypasses the warm cache today.
+    api.openFromCard(makeHit(1, "2026-11-13"));
+    expect(api.fullscreen()?.loading).toBe(true);
+    expect(api.fullscreen()?.candles).toHaveLength(6);
+
+    pending.resolve(chartPayload());
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+  });
+
+  test("previewed hit pinned by a card click sends no extra chart fetch", async () => {
+    const previewed = makeHit(3, "2026-11-11");
+    vi.mocked(fetchSymbolChart).mockImplementation(async () =>
+      chartPayload([previewed, makeHit(1, "2026-11-13")]),
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    await settled(api);
+    const resolved = api.fullscreen()?.hit;
+    expect(resolved?.id).toBe(previewed.id);
+    expect(api.fullscreen()?.pinned).toBe(false);
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchPatternHit).mockClear();
+    api.openFromCard(resolved!);
+
+    expect(api.fullscreen()?.pinned).toBe(true);
+    expect(fetchSymbolChart).not.toHaveBeenCalled();
+    expect(fetchPatternHit).not.toHaveBeenCalled();
+  });
+
+  test("switching to a cached timeframe paints its candles on the first tick", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, tf) => ({
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      timeframe: tf,
+      candles: tf === "5m" ? candleSeries(2) : candleSeries(5),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    api.changeFullscreenTimeframe("5m");
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(2);
+
+    api.changeFullscreenTimeframe("1D");
+    expect(api.fullscreen()?.timeframe).toBe("1D");
+    expect(api.fullscreen()?.candles).toHaveLength(5);
+  });
+
+  test("switching to an uncached timeframe keeps the previous chart painted", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      candles: candleSeries(5),
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    api.changeFullscreenTimeframe("15m");
+    expect(api.fullscreen()?.timeframe).toBe("15m");
+    expect(api.fullscreen()?.loading).toBe(true);
+    // The old frame's hit cannot be shown on 15m, but its candles stay until
+    // the new series lands so the chart area does not blank.
+    expect(api.fullscreen()?.hit).toBeNull();
+    expect(api.fullscreen()?.candles).toHaveLength(5);
+
+    pending.reject(new Error("timeout"));
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.candles).toEqual([]);
+  });
+});
+
+describe("usePatternFullscreen (page) preview → click coalescing", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("a click during an in-flight hover preview joins the preview fetch", async () => {
+    const phase1 = deferred<ChartPayload>();
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, _tf, opts) =>
+      (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns
+        ? phase2.promise
+        : phase1.promise,
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    expect(
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === false,
+      ),
+    ).toHaveLength(1);
+
+    api.openFromSymbol("KAYNES");
+    // The click must attach to the preview's phase-1 promise, not start a
+    // second candle fetch for the same cache key.
+    expect(
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === false,
+      ),
+    ).toHaveLength(1);
+
+    phase1.resolve({ ...chartPayload(), candles: candleSeries(3) });
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.pinned).toBe(true);
+
+    phase2.resolve({ ...chartPayload([makeHit(1, "2026-11-13")]), candles: candleSeries(3) });
+    await settled(api);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+    // One phase-1 candle fetch and one phase-2 detection fetch, total.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+  });
+
+  test("a click while preview detection is in flight joins that phase-2 fetch", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, _tf, opts) =>
+      (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns
+        ? new Promise(() => {})
+        : Promise.resolve({ ...chartPayload(), candles: candleSeries(3) }),
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.patternsLoading).toBe(true);
+    const detectionCalls = () =>
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === true,
+      ).length;
+    expect(detectionCalls()).toBe(1);
+
+    // Re-open (pin) while detection is still running: the pinned load must not
+    // open a second detection request for the same key.
+    api.openFromSymbol("KAYNES");
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(detectionCalls()).toBe(1);
+  });
+});
+
+describe("usePatternFullscreen (page) failure surfacing", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("a failed as-of fetch restores the previous live frame and surfaces the error", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      const options = opts as { asOf?: string } | undefined;
+      if (options?.asOf) throw new Error("replay down");
+      return chartPayload([makeHit(1, "2026-11-13")]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    const previousFrame = api.fullscreen();
+    expect(previousFrame?.asOf).toBeNull();
+    expect(previousFrame?.candles).toHaveLength(1);
+
+    api.changeFullscreenAsOf("2026-11-10", null);
+    expect(api.fullscreen()?.asOf).toBe("2026-11-10");
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+
+    // The failed replay must not claim the historical frame or drop the live
+    // chart that is still on screen.
+    expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
+    expect(api.fullscreen()?.fromDate).toBeNull();
+    expect(api.fullscreen()?.candles).toEqual(previousFrame?.candles);
+    expect(api.fullscreen()?.hit?.id).toBe(previousFrame?.hit?.id);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a failed refresh with painted candles surfaces chartError and keeps the frame", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      const options = opts as { refresh?: boolean } | undefined;
+      if (options?.refresh) throw new Error("refresh down");
+      return chartPayload([makeHit(1, "2026-11-13")]);
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+
+    api.refreshSymbolChart();
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+    expect(api.fullscreen()?.chartNote).toContain("Could not load candles");
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a failed card open surfaces chartError instead of silently stopping", async () => {
+    vi.mocked(fetchSymbolChart).mockRejectedValue(new Error("chart down"));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(makeHit(1, "2026-11-13"));
+
+    await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
+    expect(api.fullscreen()?.chartNote).toContain("Could not load chart");
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+});
+
+describe("usePatternFullscreen (page) chart prefetch", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 100, change: 1 },
+    ]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async (symbol, tf, opts) => ({
+      ...chartPayload(typeof opts === "object" && opts?.detectPatterns ? [makeHit(1, "2026-11-13")] : []),
+      symbol,
+      timeframe: tf,
+    }));
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("prefetch fills the cache but leaves fullscreen untouched", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    await api.prefetchSymbolChart("KAYNES");
+
+    // Page defaults detect live: candles + patterns phases, both cached.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()).toBeNull();
+  });
+
+  test("opening after a prefetch paints without a second fetchSymbolChart call", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    await api.prefetchSymbolChart("KAYNES");
+    vi.mocked(fetchSymbolChart).mockClear();
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).not.toHaveBeenCalled();
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+  });
+
+  test("prefetching during an open chart does not disturb it", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    const before = api.fullscreen();
+
+    await api.prefetchSymbolChart("OTHER");
+
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles).toBe(before?.candles);
+
+    // The prefetch must not bump the request token: a refresh still supersedes.
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.refreshSymbolChart();
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(fetchSymbolChart).toHaveBeenCalled();
+  });
+
+  test("the module export accepts the host frame defaults", async () => {
+    await prefetchSymbolChart("KAYNES", { timeframe: "1h", lookbackBars: 250, detectPatterns: false });
+
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchSymbolChart)).toHaveBeenCalledWith(
+      "KAYNES",
+      "1h",
+      expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
+    );
   });
 });

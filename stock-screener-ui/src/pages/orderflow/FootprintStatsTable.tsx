@@ -44,9 +44,10 @@ export function FootprintStatsTable(props: { columns: FootprintColumn[] }) {
       </div>
       <Show
         when={cols().length > 0}
-        fallback={<div class="p-2 text-ui-micro text-fin-text-muted">No bars in view.</div>}
+        fallback={<div data-testid="orderflow-stats-empty" class="p-2 text-ui-micro text-fin-text-muted">No bars in view.</div>}
       >
         <div
+          data-testid="orderflow-stats-scroll"
           ref={(el) => (scrollEl = el)}
           class="min-h-0 flex-1 overflow-x-auto overflow-y-hidden focus-visible:ring-1 focus-visible:ring-fin-primary focus-visible:outline-none"
           aria-label="Bar statistics, horizontally scrollable"

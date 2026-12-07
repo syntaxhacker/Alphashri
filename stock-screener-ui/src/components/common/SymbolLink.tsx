@@ -40,11 +40,18 @@ export interface SymbolLinkProps {
   /** Show the trailing chart icon (default true). Set false for TV-only links. */
   showChart?: boolean;
   /**
-   * Show the options-chain icon (default true). Opens the dock's options mode.
-   * Non-F&O symbols are not pre-checked in P1 — the panel owns its own
+   * Show the options-chain icon. Opt-in: renders only when this is explicitly
+   * `true`. Opens the dock's options mode. Callers gate this on the row's F&O
+   * eligibility (e.g. `hasTag(row, "F&O")`); the panel still owns its own
    * "No listed options" state.
    */
   showOptions?: boolean;
+  /**
+   * Optional chart-icon prefetch. Fires on pointer enter and focus so the host
+   * can warm its chart frame; never on click (click still opens exactly once).
+   * Omitted = no visual or behavioural change.
+   */
+  onChartPrefetch?: (symbol: string) => void;
   /** Copy the symbol to the clipboard (default false). Rendered after the symbol text. */
   showCopy?: boolean;
   /** Click handler for the symbol text when NOT a TV link. */
@@ -86,6 +93,7 @@ export function SymbolLink(props: SymbolLinkProps) {
     "tvIcon",
     "showChart",
     "showOptions",
+    "onChartPrefetch",
     "showCopy",
     "onTextClick",
     "testId",
@@ -149,6 +157,7 @@ export function SymbolLink(props: SymbolLinkProps) {
 
   const handlePreview = (event: MouseEvent) => previewHandler()?.(label(), event);
   const handlePreviewEnd = () => previewEndHandler()?.(label());
+  const handleChartPrefetch = () => local.onChartPrefetch?.(label());
 
   const handleTextClick = (event: MouseEvent) => {
     stop(event);
@@ -175,7 +184,7 @@ export function SymbolLink(props: SymbolLinkProps) {
       className={cn("flex min-w-0 items-center gap-[2px]", local.className)}
       style={local.style}
     >
-      <Box className="min-w-0 flex-1">
+      <Box className="min-w-0 flex-1 overflow-hidden">
         <Show when={inAppText()}>
           <Box
             component="button"
@@ -184,7 +193,7 @@ export function SymbolLink(props: SymbolLinkProps) {
             data-testid={local.testId}
             onClick={handleInAppTextClick}
             className={cn(
-              "block min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-left text-fin-text no-underline hover:text-fin-primary hover:underline focus-visible:underline",
+              "block w-full max-w-full min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-left text-fin-text no-underline hover:text-fin-primary hover:underline focus-visible:underline",
               local.size === "xs" ? "text-xs" : local.size === "sm" || local.size === undefined ? "text-sm" : "text-base",
               local.textClassName,
             )}
@@ -201,7 +210,7 @@ export function SymbolLink(props: SymbolLinkProps) {
             data-testid={local.testId}
             onClick={handleTextClick}
             className={cn(
-              "block min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-fin-text no-underline hover:text-fin-primary",
+              "block w-full max-w-full min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-fin-text no-underline hover:text-fin-primary",
               local.size === "xs" ? "text-xs" : local.size === "sm" || local.size === undefined ? "text-sm" : "text-base",
               local.textClassName,
             )}
@@ -278,6 +287,8 @@ export function SymbolLink(props: SymbolLinkProps) {
           aria-label={`Open ${label()} chart`}
           title={`Open ${label()} chart`}
           data-testid={local.chartTestId ?? `symbol-chart-${label()}`}
+          onMouseEnter={handleChartPrefetch}
+          onFocus={handleChartPrefetch}
           onClick={(event) => {
             stop(event);
             openInApp(label());
@@ -288,7 +299,7 @@ export function SymbolLink(props: SymbolLinkProps) {
         </Box>
       </Show>
 
-      <Show when={(local.showOptions ?? local.showChart ?? true) && dock.open}>
+      <Show when={local.showOptions === true && dock.open}>
         <Tooltip label={`Options chain for ${label()}`}>
           <Box
             component="button"

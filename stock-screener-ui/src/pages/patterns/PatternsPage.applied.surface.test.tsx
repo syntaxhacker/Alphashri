@@ -45,7 +45,7 @@ describe("PatternsPage busy + empty surfaces", () => {
     r(() => <PatternsPage {...makeProps({ loading: true, results: [], total: 0 })} />);
     expect(screen.getByTestId("patterns-loading")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
-    expect(screen.getAllByTestId("patterns-skeleton-card")).toHaveLength(8);
+    expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
   });

@@ -21,6 +21,7 @@ import {
   VIZ_DOWN,
   VIZ_MUTED,
   VIZ_PANEL,
+  VIZ_SCALE_PNL,
   VIZ_TEXT,
   VIZ_UP,
   WARNING,
@@ -268,6 +269,41 @@ describe("contrast — narrow-viewport scroll cues and focus rings", () => {
   });
 });
 
+describe("contrast — Badge light-variant ink on its 12% wash", () => {
+  type BadgeInk = readonly [tone: string, anchor: string, ink: string, wash: string];
+
+  // Washes are `color-mix(in srgb, <anchor> 12%, transparent)` composited over
+  // the theme surface; the ink is the `--ui-badge-<tone>-text` token value.
+  const DARK: readonly BadgeInk[] = [
+    ["primary", PRIMARY, "#F2C884", "#2b251e"],
+    ["positive", POSITIVE, "#5EAA82", "#162725"],
+    ["negative", NEGATIVE, "#E88A91", "#2c1f25"],
+    ["warning", WARNING, "#D4C48A", "#29251e"],
+    ["info", INFO, "#86A0C1", "#1a2533"],
+    ["muted", TEXT_MUTED, "#C4C4C4", "#23262b"],
+  ];
+  const LIGHT: readonly BadgeInk[] = [
+    ["primary", "#9A5D05", "#8A5204", "#f3ece1"],
+    ["positive", "#12724A", "#12724A", "#e3eee9"],
+    ["negative", "#B3261E", "#B3261E", "#f6e5e4"],
+    ["warning", "#7A560D", "#7A560D", "#efebe2"],
+    ["info", "#1F5FA8", "#1F5FA8", "#e4ecf5"],
+    ["muted", "#5B6472", "#5B6472", "#ebecee"],
+  ];
+  const cases = [
+    ...DARK.map(([tone, anchor, ink, wash]) => ({ theme: "dark", tone, anchor, ink, wash, surface: SURFACE })),
+    ...LIGHT.map(([tone, anchor, ink, wash]) => ({ theme: "light", tone, anchor, ink, wash, surface: "#FFFFFF" })),
+  ];
+
+  it.each(cases)("$theme $tone ink clears AA on the derived wash", ({ anchor, ink, wash, surface }) => {
+    expect(compositeOver(anchor, surface, 0.12)).toBe(wash);
+    const ratio = contrastRatio(ink, wash);
+    expect(ratio, `${ink} on ${wash} = ${ratio.toFixed(2)}:1, need >= ${AA_TEXT}:1`).toBeGreaterThanOrEqual(
+      AA_TEXT,
+    );
+  });
+});
+
 describe("contrast — hostile input never throws", () => {
   const bad = [undefined, null, 42, {}, Number.NaN] as unknown as string[];
 
@@ -328,6 +364,51 @@ describe("contrast — red-green market ramp is fully labelable", () => {
     expect(HEATMAP_STOPS[4]).toBe(SURFACE_ALT);
     expect(HEATMAP_STOPS[5]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 0.25));
     expect(HEATMAP_STOPS[8]).toBe(compositeOver(POSITIVE, SURFACE_ALT, 1));
+  });
+});
+
+describe("contrast — Range52 histogram bins on VIZ_PANEL", () => {
+  // Every VIZ_SCALE_PNL stop is a Range52Histogram bin fill on the panel
+  // (10 bins → 9 stops, middle two share neutral). Bins are meaningful
+  // graphics, so 3:1 against the panel they sit on is the floor.
+  const HISTOGRAM_BIN_CASES: ContrastCase[] = VIZ_SCALE_PNL.map((stop, index) => ({
+    label: `Range52 histogram bin stop ${index} / VIZ_PANEL (graphic)`,
+    fg: stop,
+    bg: VIZ_PANEL,
+    min: AA_GRAPHIC,
+  }));
+
+  it.each(HISTOGRAM_BIN_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+});
+
+describe("contrast — SectorPeriod dimmed fills on VIZ_PANEL", () => {
+  // SectorPeriod cells composite each VIZ_SCALE_PNL stop over VIZ_PANEL at an
+  // alpha between 0.30 (centre) and 0.65 (extremes); the single VIZ_TEXT ink
+  // must clear AA on every emitted fill. The corners below are the envelope:
+  // ink luminance falls as alpha rises, so alpha 0.65 per stop is the worst
+  // case and 0.30 the palest. (Dimmed fills deliberately sit close to the
+  // panel near centre, so the fill-vs-panel graphic pairs are carried by the
+  // raw-stop registrations in the histogram block above, not re-asserted here.)
+  const SECTOR_PERIOD_ALPHAS = [0.3, 0.65] as const;
+  const SECTOR_PERIOD_CASES: ContrastCase[] = VIZ_SCALE_PNL.flatMap((stop, index) =>
+    SECTOR_PERIOD_ALPHAS.map((alphaValue) => ({
+      label: `SectorPeriod stop ${index} dimmed @${alphaValue} / VIZ_TEXT ink`,
+      fg: VIZ_TEXT,
+      bg: compositeOver(stop, VIZ_PANEL, alphaValue),
+      min: AA_TEXT,
+    })),
+  );
+
+  it.each(SECTOR_PERIOD_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
   });
 });
 

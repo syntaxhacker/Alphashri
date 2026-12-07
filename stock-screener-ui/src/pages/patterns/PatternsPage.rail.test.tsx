@@ -538,4 +538,35 @@ describe("PatternsPage rail-modal", () => {
     fireEvent.click(screen.getByTestId("patterns-reset"));
     expect(props.resetFilters).not.toHaveBeenCalled();
   });
+
+  test("a grid card's expand action opens the fullscreen modal on desktop", async () => {
+    // The card tooltip promises "Open fullscreen chart". On desktop the docked
+    // sheet already owns the non-maximized slot, so expand must also maximize;
+    // otherwise the click is a no-op whenever that hit is the open one.
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("min-width: 1200px"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      r(() => <PatternsPage {...makeProps({ defaultView: "grid" })} />);
+      // First open the docked sheet for the same hit, then expand it: the
+      // second click is the pin/no-op branch that used to swallow the action.
+      fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
+      await screen.findByTestId("patterns-chart-dock");
+      fireEvent.click(screen.getByTestId("patterns-card-expand-IRCON-falling_wedge"));
+      expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "matchMedia", { writable: true, value: originalMatchMedia });
+    }
+  });
 });

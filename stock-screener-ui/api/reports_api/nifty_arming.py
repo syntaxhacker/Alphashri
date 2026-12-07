@@ -5,15 +5,20 @@ The Index Report's "setup arming" score is computed in the browser from the
 score to Python so a recorded session can be re-derived after the day ends:
 
 * :func:`score_pre_move` mirrors ``src/pages/report/niftyPreMove.ts``
-  (0-13, ``armed`` at 5, ``watch`` at 3, same component keys and reasons).
+  (0-11, ``armed`` at 6, ``watch`` at 3, same component keys and reasons).
+* :func:`score_pre_move_down` mirrors ``scorePreMoveDown`` (the downside
+  fuel mirror, no penalty component); events carry ``side`` = ``up``/``down``
+  and share the per-date JSONL, sorted by ``(t, side)``.
 * :func:`read_flow` / :func:`rolling_read` / :func:`index_ago` /
   :func:`premium_residual` mirror ``niftyFlowRead.ts`` (noise floor 100,000).
 * :func:`build_pressure` mirrors ``niftyPressure.ts`` (20-row window, fixed
   reference strike = median spot rounded to the 50-pt ladder).
 * :func:`arming_events` mirrors the live trigger in
-  ``niftyReportStore.effectsReplay.ts``: an event needs **two consecutive
-  armed reads** and a **10-minute cooldown**, and the streak only re-arms
-  after a non-armed read.
+  ``niftyReportStore.effectsReplay.ts`` (T4): armed points form *spells*
+  (gaps of up to 3 below-threshold points merge), an event fires once per
+  spell at its first point with ≥2 armed points and ≥10 minutes since the
+  last event, and the 2m-delta components use hysteresis (enter ≤−500k,
+  exit >−250k). Events carry a display-only ``ignition`` flag.
 
 Events are written to ``experiments/data/nifty_arming/{date}.jsonl``. This is
 a historical record only: nothing here is wired into live notifications,
@@ -33,9 +38,9 @@ from api.reports_api import chain10s
 from api.reports_api.report_io import read_jsonl
 
 #: Score thresholds, identical to ``niftyPreMove.ts``.
-PREMOVE_ARMED = 5
+PREMOVE_ARMED = 6
 PREMOVE_WATCH = 3
-PREMOVE_MAX = 13
+PREMOVE_MAX = 11
 #: Rolling put-writing streak window/threshold (5 minutes at 10 s samples).
 STREAK_SAMPLES = 30
 STREAK_MIN = 8
@@ -49,6 +54,16 @@ PRESSURE_ATM_DELTA = 0.5
 PRESSURE_FLOW_EPS = 0.005
 #: ``niftyReportStore.types.ts`` PREMOVE_ALERT_COOLDOWN_MS = 10 minutes.
 COOLDOWN_MS = 10 * 60 * 1000
+#: Spell trigger (T4): gaps of at most this many below-threshold points merge
+#: into one armed spell; a 4th consecutive below-threshold point splits it.
+SPELL_DIP_TOL = 3
+#: 2m-delta hysteresis band (T4): enter at ≤-500k, exit above -250k.
+HYST_ENTER_OI = -500_000
+HYST_EXIT_OI = -250_000
+#: Ignition flag (display escalation only, never a filter): spot velocity
+#: over 3 minutes at the event point.
+IGNITION_WINDOW_SEC = 180
+IGNITION_MIN_PTS = 10
 #: IST cash session for the index. Chain10s keeps polling through the F&O
 #: close (15:40) but an arming event is a cash-session read.
 SESSION_START_MIN = 9 * 60 + 15
@@ -389,13 +404,46 @@ def build_pressure(rows: Optional[list[dict]], window: int = PRESSURE_WINDOW) ->
 # niftyPreMove.ts port
 # ---------------------------------------------------------------------------
 
+def _hysteresis_active(points: list[dict], oi_key: str, prem_key: str, prem_sign: int) -> bool:
+    """Active state of a 2m-delta component at the last point (T4).
+
+    Backward scan: the first decisive enter/exit at or before the last point
+    wins, which matches the forward state machine without carrying state
+    between the stateless per-point score calls.
+    """
+    for k in range(len(points) - 1, -1, -1):
+        j = index_ago(points, k, 120)
+        d_oi = safe_num(points[k].get(oi_key)) - safe_num(points[j].get(oi_key))
+        if d_oi > HYST_EXIT_OI:
+            return False
+        if d_oi <= HYST_ENTER_OI:
+            prem_now = _finite(points[k].get(prem_key))
+            prem_prev = _finite(points[j].get(prem_key))
+            if prem_now is not None and prem_prev is not None:
+                d_prem = prem_now - prem_prev
+                if (prem_sign > 0 and d_prem >= 1) or (prem_sign < 0 and d_prem <= -1):
+                    return True
+    return False
+
+
+def _ignition(points: list[dict], i: int, side: str) -> bool:
+    """Spot moved ≥10 pts over the prior 3m at point ``i`` (display only)."""
+    j = index_ago(points, i, IGNITION_WINDOW_SEC)
+    now = _finite(points[i].get("spot"))
+    prev = _finite(points[j].get("spot"))
+    if now is None or prev is None:
+        return False
+    velocity = now - prev
+    return velocity >= IGNITION_MIN_PTS if side == "up" else velocity <= -IGNITION_MIN_PTS
+
+
 def score_pre_move(
     points: Optional[list[dict]] = None,
     rows: Optional[list[dict]] = None,
     pressure: Optional[dict] = None,
     regime: Optional[dict] = None,
 ) -> dict:
-    """The 0-13 pre-move score, identical to the frontend implementation."""
+    """The 0-11 pre-move score, identical to the frontend implementation."""
     clean = [p for p in (points or []) if isinstance(p, dict) and isinstance(p.get("t"), str)]
     components: list[dict] = []
     if len(clean) < 8:
@@ -423,16 +471,12 @@ def score_pre_move(
 
     ce_prem_now = _finite(clean[last].get("cePrem"))
     ce_prem_prev = _finite(clean[i2m].get("cePrem"))
-    if (d_ce <= -500_000 and ce_prem_now is not None and ce_prem_prev is not None
-            and ce_prem_now - ce_prem_prev >= 1):
+    if _hysteresis_active(clean, "ce", "cePrem", 1):
         components.append({"key": "call-cover", "label": "calls covered", "points": 2,
                            "detail": f"CE OI {d_ce / 1e6:.2f}M / 2m, premium bid"})
 
     d_pe = safe_num(clean[last].get("pe")) - safe_num(clean[i2m].get("pe"))
-    pe_prem_now = _finite(clean[last].get("pePrem"))
-    pe_prem_prev = _finite(clean[i2m].get("pePrem"))
-    if (d_pe <= -500_000 and pe_prem_now is not None and pe_prem_prev is not None
-            and pe_prem_now - pe_prem_prev <= -1):
+    if _hysteresis_active(clean, "pe", "pePrem", -1):
         components.append({"key": "put-unwind", "label": "puts unwound", "points": 2,
                             "detail": f"PE OI {d_pe / 1e6:.2f}M / 2m, premium fell"})
     ce_residual = premium_residual(
@@ -464,13 +508,97 @@ def score_pre_move(
         components.append({"key": "rvol", "label": "volume expanding", "points": 1,
                            "detail": f"{rvol:.1f}× the 20-min median"})
 
+    # Chase-risk badge: kept for the reason/tooltip but never subtracted (see score).
     iv = _finite((regime or {}).get("iv"))
     rv = _finite((regime or {}).get("rv"))
     if iv is not None and rv is not None and rv > 0 and iv / rv > 1.2:
         components.append({"key": "iv-rich", "label": "IV rich", "points": -2,
                            "detail": f"IV/RV {iv / rv:.2f}"})
 
-    score = max(0, sum(c["points"] for c in components))
+    score = sum(c["points"] for c in components if c["points"] > 0)
+    state = ("armed" if score >= PREMOVE_ARMED
+             else "watch" if score >= PREMOVE_WATCH else "quiet")
+    return {
+        "score": score,
+        "max": PREMOVE_MAX,
+        "state": state,
+        "components": components,
+        "reasons": [c["label"] for c in components if c["points"] > 0],
+    }
+
+
+def score_pre_move_down(
+    points: Optional[list[dict]] = None,
+    rows: Optional[list[dict]] = None,
+    pressure: Optional[dict] = None,
+    regime: Optional[dict] = None,
+) -> dict:
+    """Downside mirror of :func:`score_pre_move` (fuel only, no penalty).
+
+    ``regime`` is accepted for symmetry with the upside score and ignored:
+    the mirror has no IV-rich badge, so nothing is ever subtracted.
+    """
+    clean = [p for p in (points or []) if isinstance(p, dict) and isinstance(p.get("t"), str)]
+    components: list[dict] = []
+    if len(clean) < 8:
+        return {"score": 0, "max": PREMOVE_MAX, "state": "quiet",
+                "components": components, "reasons": []}
+
+    last = len(clean) - 1
+
+    put_bought = 0
+    samples = 0
+    for i in range(max(0, last - STREAK_SAMPLES + 1), last + 1):
+        samples += 1
+        read = rolling_read(clean, i)
+        if read is not None and read["reason"] == "puts bought":
+            put_bought += 1
+    if samples > 0 and put_bought >= STREAK_MIN:
+        components.append({"key": "put-buying", "label": "puts bought", "points": 2,
+                           "detail": f"{put_bought}/{samples} of the last 5 min"})
+
+    i2m = index_ago(clean, last, 120)
+    d_ce = safe_num(clean[last].get("ce")) - safe_num(clean[i2m].get("ce"))
+    ce_prem_now = _finite(clean[last].get("cePrem"))
+    ce_prem_prev = _finite(clean[i2m].get("cePrem"))
+    if (d_ce >= 500_000 and ce_prem_now is not None and ce_prem_prev is not None
+            and ce_prem_now - ce_prem_prev < 0):
+        components.append({"key": "calls-sold", "label": "calls sold", "points": 2,
+                           "detail": f"CE OI +{d_ce / 1e6:.2f}M / 2m, premium fell"})
+    if _hysteresis_active(clean, "ce", "cePrem", -1):
+        components.append({"key": "calls-unwound", "label": "calls unwound", "points": 2,
+                           "detail": f"CE OI {d_ce / 1e6:.2f}M / 2m, premium fell"})
+
+    pe_residual = premium_residual(
+        _finite(clean[last].get("pePrem")), _finite(clean[i2m].get("pePrem")),
+        _finite(clean[last].get("spot")), _finite(clean[i2m].get("spot")), "pe",
+    )
+    if pe_residual is not None and pe_residual > 0.01:
+        components.append({"key": "puts-bid", "label": "puts bid", "points": 1,
+                           "detail": f"premium {pe_residual * 100:.1f}% over implied"})
+
+    gex_rows = [r for r in (rows or [])
+                if isinstance(r, dict) and _finite(r.get("net_gex")) is not None]
+    if len(gex_rows) >= 3:
+        gex_last = _finite(gex_rows[-1].get("net_gex")) or 0.0
+        gex_prev = _finite(gex_rows[max(0, len(gex_rows) - 6)].get("net_gex")) or 0.0
+        flipped = gex_last < 0 and any(
+            (_finite(r.get("net_gex")) or 0.0) > 0 for r in gex_rows[-6:])
+        if flipped or gex_prev - gex_last >= 10:
+            components.append({
+                "key": "gex",
+                "label": "GEX flipped negative" if flipped else "GEX falling",
+                "points": 1,
+                "detail": f"net GEX {gex_last:.1f} (was {gex_prev:.1f})",
+            })
+
+    rvol = max(safe_num((pressure or {}).get("last3Ratio")),
+               safe_num((pressure or {}).get("lastRatio")))
+    if rvol >= 1.8:
+        components.append({"key": "rvol", "label": "volume expanding", "points": 1,
+                           "detail": f"{rvol:.1f}× the 20-min median"})
+
+    score = sum(c["points"] for c in components if c["points"] > 0)
     state = ("armed" if score >= PREMOVE_ARMED
              else "watch" if score >= PREMOVE_WATCH else "quiet")
     return {
@@ -486,9 +614,25 @@ def score_pre_move(
 # recorded-session loading + event derivation
 # ---------------------------------------------------------------------------
 
-def points_for_date(date_str: str) -> list[dict]:
+def points_for_date(date_str: str, *, data_root: Any = None) -> list[dict]:
     """10-second chain summary points for ``date_str`` (frontend OiPoint shape)."""
-    snapshots = chain10s._read_day(date_str)
+    if data_root is None:
+        snapshots = chain10s._read_day(date_str)
+    else:
+        root = Path(data_root)
+        live = read_jsonl(root / "nifty_chain10s" / f"{date_str}.jsonl")
+        extra = read_jsonl(root / "nifty_chain10s_backfill" / f"{date_str}.jsonl")
+        # Mirrors ``chain10s._read_day``: a reconstructed row is merged only
+        # when it falls strictly before the first live row, so a stale
+        # backfill can never duplicate or shadow live data.
+        if extra:
+            first_live = min((str(row.get("t") or "") for row in live), default="")
+            if first_live:
+                extra = [row for row in extra if str(row.get("t") or "") < first_live]
+            snapshots = (sorted(live + extra, key=lambda row: str(row.get("t") or ""))
+                         if extra else live)
+        else:
+            snapshots = live
     if not snapshots:
         return []
     summary = chain10s.summarise_snapshots(snapshots)
@@ -507,16 +651,19 @@ def points_for_date(date_str: str) -> list[dict]:
     return points
 
 
-def load_tape(date_str: str) -> list[dict]:
+def load_tape(date_str: str, *, data_root: Any = None) -> list[dict]:
     """Raw tape rows for ``date_str`` via the canonical NIFTY reader."""
+    if data_root is not None:
+        return read_jsonl(Path(data_root) / "nifty_tape" / f"{date_str}.jsonl")
     from api.reports_api.nifty import read_tape
 
     return read_tape(date_str)
 
 
-def read_regime(date_str: str) -> Optional[dict]:
+def read_regime(date_str: str, *, data_root: Any = None) -> Optional[dict]:
     """The recorded report's ``regime`` block (IV/RV), or ``None``."""
-    path = REPORT_DIR / f"{date_str}.json"
+    root = Path(data_root) / "nifty_reports" if data_root is not None else REPORT_DIR
+    path = root / f"{date_str}.json"
     try:
         with open(path) as fh:
             data = json.load(fh)
@@ -526,15 +673,20 @@ def read_regime(date_str: str) -> Optional[dict]:
     return regime if isinstance(regime, dict) else None
 
 
-def arming_events(
+def _derive_events(
     points: Optional[list[dict]],
     tape_rows: Optional[list[dict]],
-    regime: Optional[dict] = None,
+    regime: Optional[dict],
+    score_fn: Any,
+    side: str,
 ) -> list[dict]:
-    """Derive historical arming events (2 consecutive armed reads + cooldown).
+    """Spell-based derivation (T4) shared by both sides.
 
-    Points outside the 09:15-15:30 IST cash session are ignored, and the tape
-    prefix used for a point only contains rows stamped at or before it.
+    Armed points form spells; gaps of up to ``SPELL_DIP_TOL`` below-threshold
+    points merge into one spell. Each spell fires once, at its first point
+    with ≥2 armed points and ≥``COOLDOWN_MS`` since the previous event — so a
+    spell that qualifies inside the cooldown still fires at the first point
+    at/after expiry while it remains armed, instead of being discarded.
     """
     clean = [p for p in (points or [])
              if isinstance(p, dict) and isinstance(p.get("t"), str) and _in_session(p["t"])]
@@ -546,7 +698,10 @@ def arming_events(
     tape_ms = [float(_parse_ms(r["t"])) for r in tape]
 
     prefix_cache: dict[int, tuple[list[dict], dict]] = {}
-    armed_streak = 0
+    in_spell = False
+    spell_armed = 0
+    spell_gap = 0
+    spell_fired = False
     last_alert_ms: Optional[float] = None
     events: list[dict] = []
 
@@ -562,21 +717,35 @@ def arming_events(
             prefix_cache[count] = cached
         prefix_rows, pressure = cached
 
-        score = score_pre_move(clean[:i + 1], prefix_rows, pressure, regime)
+        score = score_fn(clean[:i + 1], prefix_rows, pressure, regime)
         if score["state"] != "armed":
-            armed_streak = 0
+            if in_spell:
+                spell_gap += 1
+                if spell_gap > SPELL_DIP_TOL:
+                    in_spell = False
+                    spell_armed = 0
+                    spell_gap = 0
+                    spell_fired = False
             continue
-        armed_streak += 1
-        if armed_streak != 2:
+        if not in_spell:
+            in_spell = True
+            spell_armed = 0
+            spell_gap = 0
+            spell_fired = False
+        spell_armed += 1
+        spell_gap = 0
+        if spell_fired or spell_armed < 2:
             continue
         if last_alert_ms is not None and point_ms - last_alert_ms < COOLDOWN_MS:
             continue
-        last_alert_ms = point_ms
         clock = _clock(point["t"])
         if clock is None:
             continue
+        spell_fired = True
+        last_alert_ms = point_ms
+        suffix = ":down" if side == "down" else ""
         events.append({
-            "id": f"arm:{str(point['t'])[:10]}:{clock}",
+            "id": f"arm:{str(point['t'])[:10]}:{clock}{suffix}",
             "date": str(point["t"])[:10],
             "t": point["t"],
             "score": score["score"],
@@ -584,22 +753,51 @@ def arming_events(
             "reasons": list(score["reasons"]),
             "spot": point.get("spot"),
             "phase": "historical",
+            "side": side,
+            "ignition": _ignition(clean, i, side),
         })
 
     return events
+
+
+def arming_events(
+    points: Optional[list[dict]],
+    tape_rows: Optional[list[dict]],
+    regime: Optional[dict] = None,
+) -> list[dict]:
+    """Derive historical upside arming events (spell trigger + cooldown).
+
+    Points outside the 09:15-15:30 IST cash session are ignored, and the tape
+    prefix used for a point only contains rows stamped at or before it.
+    """
+    return _derive_events(points, tape_rows, regime, score_pre_move, "up")
+
+
+def arming_events_down(
+    points: Optional[list[dict]],
+    tape_rows: Optional[list[dict]],
+    regime: Optional[dict] = None,
+) -> list[dict]:
+    """Derive historical downside-mirror arming events (same trigger rule).
+
+    ``regime`` is accepted for symmetry with :func:`arming_events` and is
+    ignored by the mirror score (it has no penalty component).
+    """
+    return _derive_events(points, tape_rows, regime, score_pre_move_down, "down")
 
 
 # ---------------------------------------------------------------------------
 # persistence
 # ---------------------------------------------------------------------------
 
-def events_path(date_str: str) -> Path:
-    return ARMING_DIR / f"{date_str}.jsonl"
+def events_path(date_str: str, *, data_root: Any = None) -> Path:
+    base = Path(data_root) / "nifty_arming" if data_root is not None else ARMING_DIR
+    return base / f"{date_str}.jsonl"
 
 
-def write_events(date_str: str, events: list[dict]) -> Path:
+def write_events(date_str: str, events: list[dict], *, data_root: Any = None) -> Path:
     """Overwrite the day's file atomically; other dates are untouched."""
-    path = events_path(date_str)
+    path = events_path(date_str, data_root=data_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
     with open(tmp, "w") as fh:
@@ -611,12 +809,81 @@ def write_events(date_str: str, events: list[dict]) -> Path:
     return path
 
 
-def read_events(date_str: str) -> list[dict]:
+def read_events(date_str: str, *, data_root: Any = None) -> list[dict]:
     """Parsed events for ``date_str``; corrupt lines are skipped, never raised."""
     try:
-        return read_jsonl(events_path(date_str))
+        return read_jsonl(events_path(date_str, data_root=data_root))
     except Exception:
         return []
+
+
+def _same_events(left: list[dict], right: list[dict]) -> bool:
+    """Content equality independent of dict key order or JSON float spelling.
+
+    A missing ``side`` reads as ``"up"`` (legacy files predate the field), so
+    an unchanged legacy day is not rewritten merely to add the field; any
+    real content change — including new downside events — still rewrites.
+    """
+    def _canon(event: dict) -> str:
+        return json.dumps({**event, "side": event.get("side", "up")},
+                          sort_keys=True, separators=(",", ":"))
+
+    return ([_canon(event) for event in left] == [_canon(event) for event in right])
+
+
+def persist_arming_for_date(
+    date_str: str, *, data_root: Any = None
+) -> Optional[int]:
+    """Recompute today's arming events and persist them if they changed.
+
+    NOT prefix-stable: :func:`points_for_date` summarises the whole snapshot
+    list via ``chain10s.summarise_snapshots`` (reference strike from the
+    newest snapshot, strike set = intersection over all snapshots,
+    per-strike median-of-3 peeking at *i+1*), so appending a snapshot can
+    change earlier points and the events derived from them. Intraday writes
+    may therefore churn — events can appear, move, change score, or
+    disappear — and the EOD writer's overwrite is the final full-day
+    derivation, not a guaranteed superset/prefix of an intraday file. (The
+    event derivation *given* points is still prefix-shaped: point *i* scores
+    ``clean[:i+1]`` against the tape prefix at or before it.)
+
+    Returns the event count (``int``, possibly ``0``) when events were
+    computed, or ``None`` when nothing was computed — chain/tape file
+    missing, or no usable points — in which case any existing file is left
+    untouched and callers must not treat the chain mtime as done. A computed
+    empty result (points present, no events) clears a stale non-empty file:
+    under the non-causal summary every earlier event can legitimately vanish.
+    Raises ``RuntimeError`` on validation failure.
+    """
+    root = Path(data_root) if data_root is not None else DATA_ROOT
+    chain_path = root / "nifty_chain10s" / f"{date_str}.jsonl"
+    tape_path = root / "nifty_tape" / f"{date_str}.jsonl"
+    if not (chain_path.exists() and tape_path.exists()):
+        return None
+
+    points = points_for_date(date_str, data_root=data_root)
+    if not points:
+        # Truncated/absent input, not a computed empty day: keep any
+        # existing file and let the caller retry on the next poll.
+        return None
+    tape = load_tape(date_str, data_root=data_root)
+    regime = read_regime(date_str, data_root=data_root)
+    events = arming_events(points, tape, regime) + arming_events_down(points, tape, regime)
+    events.sort(key=lambda event: (str(event.get("t") or ""), str(event.get("side") or "up")))
+    errors = validate_events(events, date_str)
+    if errors:
+        raise RuntimeError(f"arming persist validation failed: {errors}")
+
+    existing = read_events(date_str, data_root=data_root)
+    # No empty-events guard here: points were present, so [] is a computed
+    # result. The non-causal summary can legitimately un-arm every earlier
+    # spell, and freezing the old file would keep events the final full-day
+    # derivation no longer emits. (Truncated input is handled above by the
+    # no-points None return, which never reaches this write.)
+    if _same_events(events, existing):
+        return len(events)
+    write_events(date_str, events, data_root=data_root)
+    return len(events)
 
 
 def validate_events(events: list[dict], date_str: str) -> list[str]:
@@ -641,6 +908,11 @@ def validate_events(events: list[dict], date_str: str) -> list[str]:
         score = event.get("score")
         if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= PREMOVE_MAX:
             errors.append(f"[{index}] score outside 0..{PREMOVE_MAX}: {score!r}")
+        side = event.get("side", "up")
+        if side not in ("up", "down"):
+            errors.append(f"[{index}] bad side: {side!r}")
+        if "ignition" in event and not isinstance(event.get("ignition"), bool):
+            errors.append(f"[{index}] bad ignition: {event.get('ignition')!r}")
         ms = _parse_ms(t)
         if ms is None:
             errors.append(f"[{index}] unparseable t: {t!r}")

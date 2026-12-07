@@ -55,10 +55,26 @@ const PERIOD_FIELD: Record<string, keyof MarketRow> = {
   "1Y": "perfY",
 };
 
+/** Plain-words legend for the H/L codes; kept short enough for both footers. */
+const BREADTH_LEGEND = "H/L = % within 5% of 52W high / 10% of 52W low";
+
 function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: string): SectorGroup[] {
   if (!Array.isArray(rows) || rows.length === 0) return [];
   const field = PERIOD_FIELD[period] ?? "change";
-  const bySector = new Map<string, { count: number; advances: number; declines: number; vals: number[]; weights: number[] }>();
+  const bySector = new Map<
+    string,
+    {
+      count: number;
+      advances: number;
+      declines: number;
+      vals: number[];
+      weights: number[];
+      rangeValid: number;
+      nearHigh: number;
+      nearLow: number;
+      positions: number[];
+    }
+  >();
   for (const row of rows) {
     const sector = String(row?.sector ?? "").trim();
     if (!sector) continue;
@@ -72,7 +88,17 @@ function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: stri
           : 1;
     let acc = bySector.get(sector);
     if (!acc) {
-      acc = { count: 0, advances: 0, declines: 0, vals: [], weights: [] };
+      acc = {
+        count: 0,
+        advances: 0,
+        declines: 0,
+        vals: [],
+        weights: [],
+        rangeValid: 0,
+        nearHigh: 0,
+        nearLow: 0,
+        positions: [],
+      };
       bySector.set(sector, acc);
     }
     acc.count += 1;
@@ -81,6 +107,27 @@ function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: stri
       else if (change < 0) acc.declines += 1;
       acc.vals.push(change);
       acc.weights.push(weight > 0 ? weight : 1);
+    }
+    // Same delivered-snapshot aggregation as the weighted change / A-D counts
+    // above: 52W breadth mirrors the backend's `_range52_stats` (api/sector.py)
+    // over the rows already grouped here — no new fetch, no candle history.
+    const close = row?.close;
+    const high = row?.high52w;
+    const low = row?.low52w;
+    if (
+      typeof close === "number" &&
+      Number.isFinite(close) &&
+      typeof high === "number" &&
+      Number.isFinite(high) &&
+      typeof low === "number" &&
+      Number.isFinite(low) &&
+      close > 0 &&
+      high > low
+    ) {
+      acc.rangeValid += 1;
+      if (close >= 0.95 * high) acc.nearHigh += 1;
+      if (close <= 1.1 * low) acc.nearLow += 1;
+      acc.positions.push(((close - low) / (high - low)) * 100);
     }
   }
   const items: SectorGroup[] = [];
@@ -94,6 +141,18 @@ function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: stri
         change = acc.vals.reduce((a, b) => a + b, 0) / acc.vals.length;
       }
     }
+    let nearHighPct: number | null = null;
+    let nearLowPct: number | null = null;
+    let medianPos52w: number | null = null;
+    if (acc.rangeValid > 0 && acc.positions.length > 0) {
+      nearHighPct = Number(((acc.nearHigh / acc.rangeValid) * 100).toFixed(1));
+      nearLowPct = Number(((acc.nearLow / acc.rangeValid) * 100).toFixed(1));
+      const sorted = [...acc.positions].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median =
+        sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+      medianPos52w = Number(median.toFixed(1));
+    }
     items.push({
       name,
       change: Number(change.toFixed(2)),
@@ -101,9 +160,9 @@ function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: stri
       advances: acc.advances,
       declines: acc.declines,
       slug: null,
-      near_high_pct: null,
-      near_low_pct: null,
-      median_pos_52w: null,
+      near_high_pct: nearHighPct,
+      near_low_pct: nearLowPct,
+      median_pos_52w: medianPos52w,
     });
   }
   return items.sort((a, b) => (b.change - a.change) || a.name.localeCompare(b.name));
@@ -160,15 +219,45 @@ const changeText = (value: number | null | undefined): string =>
 const breadthPct = (value: number | null | undefined): string =>
   typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "—";
 
-const breadthText = (group: SectorGroup): string =>
-  `H ${breadthPct(group.near_high_pct)} · L ${breadthPct(group.near_low_pct)}`;
+const isValidPct = (value: number | null | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** Both sides missing reads plainly; a single missing side keeps its dash. */
+const breadthText = (group: SectorGroup): string => {
+  if (!isValidPct(group.near_high_pct) && !isValidPct(group.near_low_pct)) return "52W n/a";
+  return `H ${breadthPct(group.near_high_pct)} · L ${breadthPct(group.near_low_pct)}`;
+};
+
+/** Words for the detail header; a missing side keeps its H/L code + dash. */
+const detailBreadthText = (
+  group: Pick<SectorGroup, "near_high_pct" | "near_low_pct" | "median_pos_52w"> | null | undefined,
+): string => {
+  const high = group?.near_high_pct;
+  const low = group?.near_low_pct;
+  const median = group?.median_pos_52w;
+  if (!isValidPct(high) && !isValidPct(low)) {
+    return isValidPct(median) ? `52W n/a · median ${breadthPct(median)} of range` : "52W n/a";
+  }
+  const highText = isValidPct(high) ? `${breadthPct(high)} near high` : "H —";
+  const lowText = isValidPct(low) ? `${breadthPct(low)} near low` : "L —";
+  const medianText = isValidPct(median) ? `median ${breadthPct(median)} of range` : "median —";
+  return `${highText} · ${lowText} · ${medianText}`;
+};
+
+/** Breadth in words for tooltips; a missing side is omitted, both missing is `52W n/a`. */
+const breadthWords = (group: SectorGroup): string => {
+  const parts: string[] = [];
+  if (isValidPct(group.near_high_pct)) parts.push(`${breadthPct(group.near_high_pct)} near 52W high`);
+  if (isValidPct(group.near_low_pct)) parts.push(`${breadthPct(group.near_low_pct)} near 52W low`);
+  return parts.length > 0 ? parts.join(" · ") : "52W n/a";
+};
 
 const medianTip = (group: SectorGroup): string =>
   `median ${breadthPct(group.median_pos_52w)} of 52W range`;
 
 const tooltipText = (group: SectorGroup): string =>
   `${group.name} · ${changeText(group.change)} · ${group.stock_count} stocks · ` +
-  `${group.advances} advances / ${group.declines} declines`;
+  `${group.advances} advances / ${group.declines} declines · ${breadthWords(group)}`;
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : "Failed to load themes";
@@ -586,6 +675,9 @@ export function ThemeBoard(props: VisRenderProps) {
             <Text span size="xs" class="whitespace-nowrap" c={VIZ_MUTED}>
               bar = {period()} change · length = |change|
             </Text>
+            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-breadth-legend">
+              {BREADTH_LEGEND}
+            </Text>
           </Box>
         }
       >
@@ -606,7 +698,7 @@ export function ThemeBoard(props: VisRenderProps) {
           </Text>
           <Box className="flex-1 min-w-0" />
           <Text span size="xs" c={VIZ_MUTED}>
-            bar = {period()} change · length = |change|
+            bar = {period()} change · length = |change| · {BREADTH_LEGEND}
           </Text>
         </ToolbarRow>
       </Show>
@@ -640,8 +732,7 @@ export function ThemeBoard(props: VisRenderProps) {
         {detail()?.theme.member_count ?? finite(selected()?.stock_count)} members
       </Text>
       <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-breadth">
-        H {breadthPct(selected()?.near_high_pct)} · L {breadthPct(selected()?.near_low_pct)} · median{" "}
-        {breadthPct(selected()?.median_pos_52w)}
+        {detailBreadthText(selected())}
       </Text>
       <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-asof">
         as of {asOfTime(lastUpdated())}

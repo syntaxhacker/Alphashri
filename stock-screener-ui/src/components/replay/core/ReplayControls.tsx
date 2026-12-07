@@ -28,8 +28,8 @@ export interface ReplayControlsProps {
 
 export default function ReplayControls(props: ReplayControlsProps) {
   return (
-    <Stack direction="row" gap="sm" mb="sm" align="center" wrap="wrap">
-      <Button size="sm" variant="filled" onClick={props.onPlayToggle} disabled={props.disabled}>
+    <Stack data-testid="replay-controls-strip" direction="row" gap="sm" mb="sm" align="center" wrap="wrap">
+      <Button size="sm" variant="filled" onClick={props.onPlayToggle} disabled={props.disabled} data-testid="replay-strip-play-toggle">
         {props.playing ? "⏸ Pause" : "▶ Play"}
       </Button>
       <Select
@@ -49,6 +49,7 @@ export default function ReplayControls(props: ReplayControlsProps) {
       {props.children}
       <Box flex="1" miw={200} px="sm">
         <input
+          data-testid="replay-strip-scrub"
           type="range"
           min={props.t0}
           max={props.tEnd}
@@ -60,11 +61,11 @@ export default function ReplayControls(props: ReplayControlsProps) {
           style={{ "accent-color": palette.TEXT }}
         />
       </Box>
-      <Text size="xs" className="font-mono tabular-nums" style={{ color: palette.REPLAY_CHART_TEXT }}>
+      <Text data-testid="replay-strip-clock" size="xs" className="font-mono tabular-nums" style={{ color: palette.REPLAY_CHART_TEXT }}>
         {props.clock > 0 ? fmtClock(props.clock) : "--:--:--"} · {props.closedCount}/{props.revealedCount} closed · net {props.net > 0 ? "+" : ""}{props.net.toFixed(1)}
       </Text>
-      {props.loading && <Chip size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.PRIMARY }}>loading ticks…</Chip>}
-      {props.error && <Chip size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG_ERROR, color: palette.REPLAY_CHIP_TEXT_ERROR }}>{props.error}</Chip>}
+      {props.loading && <Chip data-testid="replay-strip-loading" size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.PRIMARY }}>loading ticks…</Chip>}
+      {props.error && <Chip data-testid="replay-strip-error" size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG_ERROR, color: palette.REPLAY_CHIP_TEXT_ERROR }}>{props.error}</Chip>}
     </Stack>
   );
 }

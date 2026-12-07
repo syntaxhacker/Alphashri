@@ -1,4 +1,5 @@
 import { createMemo, Show, type JSX } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import { Box, Text, ToolbarRow } from "@/ui";
 import { OPTIONS_ACCENT, OPTIONS_MUTED, OPTIONS_TEXT } from "@/ui/palette";
 import { ReplayPanel } from "@/pages/options-replay/ReplayPanel";
@@ -37,8 +38,16 @@ export interface ReplayWorkspaceProps {
  * the deep link and gives the host one slot for its existing Greeks strip.
  */
 export function ReplayWorkspace(props: ReplayWorkspaceProps) {
+  const navigate = useNavigate();
   const underlying = createMemo(() => props.underlying?.trim().toUpperCase() || readReplayLink().underlying || "");
   const expiry = createMemo(() => props.expiry?.trim() || readReplayLink().expiry || "");
+  const fullPageHref = () => {
+    const query = new URLSearchParams();
+    if (underlying()) query.set("underlying", underlying());
+    if (expiry()) query.set("expiry", expiry());
+    const qs = query.toString();
+    return `/options/replay${qs ? `?${qs}` : ""}`;
+  };
 
   return (
     <Box
@@ -67,9 +76,16 @@ export function ReplayWorkspace(props: ReplayWorkspaceProps) {
             {expiry()}
           </Text>
         </Show>
-        <Text component="span" size="xs" c={OPTIONS_MUTED} className="ml-auto shrink-0 uppercase">
-          Replay
-        </Text>
+        <button
+          type="button"
+          data-testid="replay-workspace-full-page"
+          title="This tab is the embedded replay; the full page is deep-linkable on its own route."
+          onClick={() => navigate(fullPageHref())}
+          className="ml-auto shrink-0 cursor-pointer border-0 bg-transparent p-0 font-mono text-ui-micro uppercase hover:underline"
+          style={{ color: OPTIONS_ACCENT }}
+        >
+          Full page ↗
+        </button>
       </ToolbarRow>
 
       <Show when={props.greeks}>

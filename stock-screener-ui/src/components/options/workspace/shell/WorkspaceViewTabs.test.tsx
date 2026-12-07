@@ -14,7 +14,7 @@ describe("WorkspaceViewTabs", () => {
     for (const [id, label] of [
       ["options-view-tab-build", "Build"],
       ["options-view-tab-positions", "Positions"],
-      ["options-view-tab-replay", "Replay"],
+      ["options-view-tab-replay", "Options replay"],
       ["options-view-tab-analytics", "Analytics"],
     ] as const) {
       expect(screen.getByTestId(id)).toHaveTextContent(label);

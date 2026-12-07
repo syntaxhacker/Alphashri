@@ -19,12 +19,13 @@ import { WorkspaceKicker } from "./WorkspaceKicker";
 import { WorkspaceState } from "./WorkspaceState";
 
 type CanonicalLeg = Omit<OptionLeg, "id">;
-type Tier = "single" | "spread" | "volatility" | "templates";
+type Tier = "single" | "spread" | "synthetic" | "volatility" | "templates";
 
-const TIERS: readonly Tier[] = ["single", "spread", "volatility", "templates"];
+const TIERS: readonly Tier[] = ["single", "spread", "synthetic", "volatility", "templates"];
 const TIER_LABEL: Record<Tier, string> = {
   single: "Single leg",
   spread: "Spreads",
+  synthetic: "Synthetic futures",
   volatility: "Volatility",
   templates: "Templates",
 };
@@ -36,6 +37,10 @@ const DOCK_TIER: Record<string, Tier> = {
   short_call: "single",
   bull_call_spread: "spread",
   bear_put_spread: "spread",
+  bull_put_credit_spread: "spread",
+  bear_call_credit_spread: "spread",
+  long_synthetic_future: "synthetic",
+  short_synthetic_future: "synthetic",
   short_straddle: "volatility",
   short_strangle: "volatility",
   iron_condor: "volatility",
@@ -128,10 +133,12 @@ function templateBuilder(template: StrategyTemplate): (ctx: BuildContext) => Can
   };
 }
 
-/** Premium templates that the dock preset set does not already carry. */
+/**
+ * Premium templates that the dock preset set does not already carry. Credit
+ * spreads now have dock presets (2-step width), so their 1-step templates
+ * are not duplicated here.
+ */
 const EXTRA_TIER: Record<string, Tier> = {
-  "bull-put-spread": "spread",
-  "bear-call-spread": "spread",
   "long-strangle": "volatility",
 };
 

@@ -4,7 +4,7 @@ import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
 import { Range52ListItem } from "./Range52ListItem";
-import type { Range52Row } from "./range52Metrics";
+import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
 function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
   return {
@@ -66,23 +66,22 @@ function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
 }
 
 beforeEach(() => {
-  // Reset document body
   document.body.innerHTML = "";
 });
 
 afterEach(cleanup);
 
-function renderItem(row: Range52Row, side: "high" | "low" = "high") {
+function renderItem(row: Range52Row, side: "high" | "low" = "high", asOf: string | null = "2026-12-05") {
   const container = document.createElement("div");
   container.style.width = "100%";
   container.style.minWidth = "320px";
   document.body.appendChild(container);
-  render(() => <Range52ListItem row={row} rowKey="0-TEST" side={side} extent={5} />, container);
+  render(() => <Range52ListItem row={row} display={range52RowDisplay(row, side, asOf)} rowKey="0-TEST" side={side} extent={5} />, container);
   return container;
 }
 
-describe("Range52ListItem latest touch chip", () => {
-  test("renders 'Latest H 5d' chip when high is the latest touch", () => {
+describe("Range52ListItem plain-language row", () => {
+  test("one recency statement from the selected side's touch date; tooltip keeps full technical detail", () => {
     const row = makeRow({
       highDaysAgo: 5,
       highLastTouch: "2026-11-25",
@@ -93,91 +92,106 @@ describe("Range52ListItem latest touch chip", () => {
     });
     renderItem(row, "high");
 
-    const chip = screen.getByTestId("range52-latest-TEST");
-    expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("Latest H 5d");
-    expect(chip).toHaveAttribute("title");
-    expect(chip.getAttribute("title")).toContain("H 5d · 2026-11-25 · 3 touches");
-    expect(chip.getAttribute("title")).toContain("L 171d · 2026-03-23 · 1 touches");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High touched 25 Nov");
+    const button = screen.getByTestId("range52-row-TEST");
+    expect(button.getAttribute("title")).toContain("H 5d · 2026-11-25 · 3 touches");
+    expect(button.getAttribute("title")).toContain("L 171d · 2026-03-23 · 1 touches");
+    expect(button.getAttribute("title")).toContain("16.7% below high");
   });
 
-  test("renders 'Latest L 12d' chip when low is the latest touch", () => {
-    const row = makeRow({
-      highDaysAgo: 20,
-      highLastTouch: "2026-10-15",
-      highTouches: 2,
-      lowDaysAgo: 12,
-      lowLastTouch: "2026-11-18",
-      lowTouches: 4,
-    });
-    renderItem(row, "high");
-
-    const chip = screen.getByTestId("range52-latest-TEST");
-    expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("Latest L 12d");
-  });
-
-  test("renders 'No dated touch' chip when neither side has touch data", () => {
-    const row = makeRow({ highDaysAgo: null, lowDaysAgo: null });
-    renderItem(row, "high");
-
-    const chip = screen.getByTestId("range52-latest-TEST");
-    expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("No dated touch");
-  });
-
-  test("chip uses amber/WARNING color for high side", () => {
-    const row = makeRow({
-      highDaysAgo: 5,
-      highLastTouch: "2026-11-25",
-      lowDaysAgo: 171,
-      lowLastTouch: "2026-03-23",
-    });
-    renderItem(row, "high");
-
-    const chip = screen.getByTestId("range52-latest-TEST");
-    // The chip should have a border/background with the high color (WARNING/amber)
-    expect(chip).toHaveAttribute("style");
-    const style = chip.getAttribute("style") ?? "";
-    expect(style).toContain("background-color");
-    expect(style).toContain("border");
-  });
-
-  test("chip uses blue/SCALE_CYAN color for low side", () => {
+  test("low side states the low touch date", () => {
     const row = makeRow({
       highDaysAgo: 20,
       highLastTouch: "2026-10-15",
       lowDaysAgo: 12,
       lowLastTouch: "2026-11-18",
     });
-    renderItem(row, "high");
-
-    const chip = screen.getByTestId("range52-latest-TEST");
-    expect(chip).toBeInTheDocument();
-    expect(chip).toHaveTextContent("Latest L 12d");
+    renderItem(row, "low");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("Low touched 18 Nov");
+    expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("25.0% above low");
   });
 
-  test("full touch line is hidden on narrow (no sm:block class)", () => {
+  test("DRREDDY regression: days_ago=0 beside a Jun exact touch never reads as touched today", () => {
     const row = makeRow({
-      highDaysAgo: 5,
-      highLastTouch: "2026-11-25",
-      lowDaysAgo: 171,
-      lowLastTouch: "2026-03-23",
+      symbol: "DRREDDY",
+      close: 1392,
+      high52w: 1414.9,
+      low52w: 1101,
+      highDaysAgo: 0,
+      highLastTouch: "2026-06-29",
+      lowDaysAgo: 92,
+      lowLastTouch: "2026-07-23",
     });
     renderItem(row, "high");
-
-    const touchLine = screen.getByTestId("range52-touch-TEST");
-    expect(touchLine).toBeInTheDocument();
-    // The element should have 'hidden' class (Tailwind's display: none)
-    expect(touchLine).toHaveClass("hidden");
+    const recency = screen.getByTestId("range52-recency-DRREDDY");
+    expect(recency).toHaveTextContent("High touched 29 Jun");
+    expect(recency.textContent).not.toContain("at close");
+    expect(recency.textContent).not.toContain("0d");
+    expect(screen.getByTestId("range52-distance-DRREDDY")).toHaveTextContent("1.6% below high");
   });
 
-  test("chip is always visible (no hidden class)", () => {
-    const row = makeRow({ highDaysAgo: 5, lowDaysAgo: 171 });
-    renderItem(row, "high");
+  test("touch date equal to as-of reads 'touched at close'", () => {
+    const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-05" });
+    renderItem(row, "high", "2026-12-05");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High touched at close · 5 Dec");
+  });
 
-    const chip = screen.getByTestId("range52-latest-TEST");
-    expect(chip).toBeInTheDocument();
-    expect(chip).not.toHaveClass("hidden");
+  test("missing dates fall back to 'No dated … touch' per side", () => {
+    renderItem(makeRow({ highDaysAgo: null, lowDaysAgo: null }), "high");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("No dated high touch");
+    cleanup();
+    renderItem(makeRow({ symbol: "TEST2", highDaysAgo: null, lowDaysAgo: null }), "low");
+    expect(screen.getByTestId("range52-recency-TEST2")).toHaveTextContent("No dated low touch");
+  });
+
+  test("duplicate recency columns are gone (chip, bare days, high-set, touch line)", () => {
+    renderItem(makeRow({ highDaysAgo: 5, highLastTouch: "2026-11-25" }), "high");
+    expect(screen.queryByTestId("range52-latest-TEST")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-touched-TEST")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-high-set-TEST")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-touch-TEST")).not.toBeInTheDocument();
+  });
+
+  test("symbol appears once in the row text; avatar is aria-hidden pictorial identity", () => {
+    renderItem(makeRow({ symbol: "TECHM", name: "Tech Mahindra Limited" }), "high");
+    const button = screen.getByTestId("range52-row-TECHM");
+    const occurrences = button.textContent?.split("TECHM").length ?? 0;
+    expect(occurrences - 1).toBe(1);
+    expect(button.querySelector('[aria-hidden="true"] [data-testid="symbol-avatar"]')).not.toBeNull();
+    // Company name stays in the tooltip/title only — a visible name can itself repeat the raw symbol.
+    expect(button.getAttribute("title")).toContain("Tech Mahindra Limited");
+    expect(screen.queryByTestId("range52-name-TECHM")).not.toBeInTheDocument();
+  });
+
+  test("distance is in words, side-aware and signed", () => {
+    renderItem(makeRow({ close: 124, high52w: 120 }), "high");
+    expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("3.3% above high");
+    cleanup();
+    renderItem(makeRow({ symbol: "TEST2", close: 100, high52w: 120 }), "high");
+    expect(screen.getByTestId("range52-distance-TEST2")).toHaveTextContent("16.7% below high");
+  });
+
+  test("verifier: distance/recency are fixed columns matching the header; symbol fits 10 chars; track labels stack on narrow tracks", () => {
+    renderItem(makeRow({ symbol: "AUROPHARMA" }), "high");
+    const distance = screen.getByTestId("range52-distance-AUROPHARMA");
+    expect(distance.className).toContain("w-28");
+    expect(distance.className).toContain("sm:w-36");
+    const recency = screen.getByTestId("range52-recency-AUROPHARMA");
+    expect(recency.className).toContain("sm:w-44");
+    expect(recency.getAttribute("title")).toBe(recency.textContent);
+    // 10-char symbols need the full cell; w-16/w-20 ellipsis-clipped them (84px of glyphs in 64/80px).
+    expect(screen.getByText("AUROPHARMA").className).toContain("w-24");
+    const track = screen.getByTestId("range52-track-AUROPHARMA");
+    expect(track.className).toContain("h-7");
+    expect(track.className).toContain("sm:h-4");
+    const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
+    expect(labels?.className).toContain("flex-col");
+  });
+
+  test("n/a range keeps distance n/a and the n/a track fallback", () => {
+    renderItem(makeRow({ close: null, high52w: null, low52w: null }), "high");
+    expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("n/a");
+    expect(screen.getByTestId("range52-na-TEST")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("No dated high touch");
   });
 });

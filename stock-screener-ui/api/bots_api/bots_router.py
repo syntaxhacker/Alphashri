@@ -27,6 +27,7 @@ except ImportError:
     get_db = None
 
 from api.auth import get_current_user
+from api.watchlist_utils import parse_watchlist_json
 
 router = APIRouter(prefix="/api/bots", tags=["Bots"])
 
@@ -308,19 +309,10 @@ def bot_to_response(bot: BotConfig, user_id: int = 0, db: Optional[Session] = No
                     'enable_shorts': strategy.enable_shorts,
                 })
 
-        watchlist = []
-        strategy_watchlists = {}
         bot_runtime = db.query(BotRuntimeState).filter(BotRuntimeState.bot_id == bot.id).first()
-        if bot_runtime and getattr(bot_runtime, "watchlist", None):
-            try:
-                parsed = json.loads(bot_runtime.watchlist)
-                if isinstance(parsed, dict):
-                    watchlist = parsed.get("shared", [])
-                    strategy_watchlists = parsed.get("per_strategy", {})
-                elif isinstance(parsed, list):
-                    watchlist = parsed
-            except Exception:
-                pass
+        watchlist, strategy_watchlists = parse_watchlist_json(
+            getattr(bot_runtime, "watchlist", None) if bot_runtime else None
+        )
     finally:
         if should_close:
             db.close()

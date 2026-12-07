@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createEffect } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
@@ -24,6 +24,7 @@ export type ResultsViewModel = Pick<
   | "requestSymbolPreview"
   | "endSymbolPreview"
   | "openSymbolPinned"
+  | "prefetchSymbolChart"
   | "showRefresh"
   | "isDesktop"
   | "activeTab"
@@ -42,6 +43,28 @@ export type ResultsViewModel = Pick<
 /** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
   const m = props.model;
+  // `showRefresh` already means "a reload is pending after the debounce". The
+  // rows are only *stale* when there are painted rows to keep; an empty first
+  // load has nothing previous to show. Matrix rows are the painted list there.
+  const paintedCount = () =>
+    m.view() === "matrix" ? m.filteredMatrixRows().length : m.filteredLatest().length;
+  const staleResults = () => m.showRefresh() && paintedCount() > 0;
+  // The modal restores focus to the element that opened it, but maximizing
+  // unmounts that dock (and its expand button) — the restored node is detached.
+  // Hand focus back to the dock's expand control once it remounts.
+  let wasMaximized = m.chartMaximized();
+  createEffect(() => {
+    const maximized = m.chartMaximized();
+    const collapsed = wasMaximized && !maximized;
+    wasMaximized = maximized;
+    if (!collapsed) return;
+    if (!m.isDesktop() || m.activeTab() !== "scan" || !m.fullscreen()) return;
+    queueMicrotask(() => {
+      document
+        .querySelector<HTMLElement>('[data-testid="patterns-chart-expand"]')
+        ?.focus();
+    });
+  });
   const narrow = usePatternsNarrow();
   // The matrix is symbol-keyed, so each row contributes its best hit to the
   // phone list; the list/grid views already carry one hit per row/card.
@@ -66,6 +89,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onSymbolPreview={m.requestSymbolPreview}
             onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
+            onChartPrefetch={m.prefetchSymbolChart}
           />
         ) : m.view() === "list" ? (
           <PatternListView
@@ -78,6 +102,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onSymbolPreview={m.requestSymbolPreview}
             onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
+            onChartPrefetch={m.prefetchSymbolChart}
           />
         ) : (
           <div
@@ -91,12 +116,16 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             <PatternGrid
               hits={m.filteredLatest()}
               onSelect={m.openChartHit}
-              onExpand={m.openFromCard}
+              onExpand={(hit) => {
+                m.openFromCard(hit);
+                m.setChartMaximized(true);
+              }}
               onShowMembers={m.changeMembers}
               activeHit={m.fullscreen()?.hit ?? null}
               onSymbolPreview={m.requestSymbolPreview}
               onSymbolPreviewEnd={m.endSymbolPreview}
               onSymbolOpen={m.openSymbolPinned}
+              onChartPrefetch={m.prefetchSymbolChart}
             />
           </div>
             )
@@ -107,11 +136,13 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         <Show when={m.showRefresh()}>
           <Box
             data-testid="patterns-refreshing"
+            role="status"
+            aria-live="polite"
             className="pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-1 shadow-sm"
           >
             <Loader size="xs" />
             <Text size="xs" c="dimmed">
-              Refreshing
+              {staleResults() ? "Showing previous results" : "Refreshing"}
             </Text>
           </Box>
         </Show>

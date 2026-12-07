@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import threading
 import time
@@ -17,6 +18,8 @@ from db.models.stock_symbol_logo import StockSymbolLogo
 
 LOGO_SLUG_RE = re.compile(r"^[A-Za-z0-9-]+$")
 TRADINGVIEW_LOGO_URL = "https://s3-symbol-logo.tradingview.com/{logoid}.svg"
+
+logger = logging.getLogger(__name__)
 
 # In-process LRU for hot logos: logoid -> (content_type, bytes).
 LRU_MAX = 512
@@ -149,6 +152,18 @@ def get_db_logo(db: Session, logoid: str) -> Optional[StockLogo]:
     return db.query(StockLogo).filter(StockLogo.logoid == logoid).first()
 
 
+def _cached_logo_from_row(logoid: str, row: Optional[StockLogo]) -> Optional[Tuple[str, bytes]]:
+    """Normalize a stored logo row and promote it into the hot cache."""
+    if row is None or not row.bytes:
+        return None
+    content_type = row.content_type or "image/svg+xml"
+    if not content_type.lower().startswith("image/"):
+        content_type = "image/svg+xml"
+    result = (content_type, row.bytes)
+    put_cached(logoid, content_type, row.bytes)
+    return result
+
+
 def upsert_logo(
     db: Session,
     logoid: str,
@@ -268,13 +283,8 @@ def get_or_fetch_logo(
         return cached
 
     # DB.
-    row = get_db_logo(db, logoid)
-    if row is not None and row.bytes:
-        content_type = row.content_type or "image/svg+xml"
-        if not content_type.lower().startswith("image/"):
-            content_type = "image/svg+xml"
-        result = (content_type, row.bytes)
-        put_cached(logoid, content_type, row.bytes)
+    result = _cached_logo_from_row(logoid, get_db_logo(db, logoid))
+    if result is not None:
         return result
 
     lock = _get_fetch_lock(logoid)
@@ -283,13 +293,8 @@ def get_or_fetch_logo(
         cached = get_cached(logoid)
         if cached is not None:
             return cached
-        row = get_db_logo(db, logoid)
-        if row is not None and row.bytes:
-            content_type = row.content_type or "image/svg+xml"
-            if not content_type.lower().startswith("image/"):
-                content_type = "image/svg+xml"
-            result = (content_type, row.bytes)
-            put_cached(logoid, content_type, row.bytes)
+        result = _cached_logo_from_row(logoid, get_db_logo(db, logoid))
+        if result is not None:
             return result
 
         # Release the request's pooled connection before the slow remote fetch.
@@ -344,6 +349,11 @@ def upsert_symbol_logo(db: Session, symbol: str, logoid: Optional[str] = None) -
         db.add(row)
     row.logoid = logoid
     db.flush()
+    # Keep the per-symbol LRU in step with the write; otherwise a cached
+    # negative mapping keeps the endpoint on its placeholder until restart.
+    put_symbol_logoid_cached(
+        symbol, logoid if isinstance(logoid, str) and logoid.strip() else None
+    )
     return row
 
 
@@ -360,6 +370,7 @@ def get_symbol_logoid(db: Session, symbol: str, *, refresh: bool = False) -> Opt
     try:
         row = db.query(StockSymbolLogo).filter(StockSymbolLogo.symbol == symbol).first()
     except Exception:
+        logger.exception("Failed to read stock_symbol_logo mapping for symbol=%s", symbol)
         row = None
     logoid = getattr(row, "logoid", None) if row is not None else None
     if not isinstance(logoid, str) or not logoid.strip():

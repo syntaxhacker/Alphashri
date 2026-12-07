@@ -564,4 +564,10 @@ async def get_sector_history(
         # Partial but still useful: serve live without persisting it.
         return payload
 
-    raise HTTPException(status_code=503, detail="sector_history_unavailable")
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "code": "sector_history_unavailable",
+            "detail": "Sector history is temporarily unavailable. Retry shortly.",
+        },
+    )

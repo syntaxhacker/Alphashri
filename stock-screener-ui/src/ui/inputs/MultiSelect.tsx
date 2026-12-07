@@ -528,7 +528,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
               role="listbox"
               aria-multiselectable="true"
               data-part="multiselect-listbox"
-              className="fixed border border-fin-border rounded-[6px] bg-fin-surface text-fin-text max-h-60 overflow-y-auto outline-none shadow-md"
+              className="fixed border border-fin-border rounded-fin bg-fin-surface text-fin-text max-h-60 overflow-y-auto outline-none shadow-md"
               style={{
                 top: `${menuPos()?.top ?? 0}px`,
                 left: `${menuPos()?.left ?? 0}px`,

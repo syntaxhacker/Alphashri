@@ -389,6 +389,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
           >
             <ChartPanel
               state={fullscreen()!}
+              patternsLoading={fullscreen()?.patternsLoading ?? false}
               docked={false}
               onSelectHit={selectFullscreenHit}
               onTimeframeChange={changeFullscreenTimeframe}
@@ -483,6 +484,7 @@ function DockContent(props: {
         >
           <ChartPanel
             state={props.state}
+            patternsLoading={props.state.patternsLoading ?? false}
             docked
             onSelectHit={props.onSelectHit}
             onTimeframeChange={props.onTimeframeChange}
@@ -500,6 +502,7 @@ function DockContent(props: {
 /** Both the rail and the maximized modal must read the same live chart frame. */
 function ChartPanel(props: {
   state: FullscreenChartState;
+  patternsLoading?: boolean;
   docked: boolean;
   onSelectHit: (hit: PatternHitDTO) => void;
   onTimeframeChange: (tf: string) => void;
@@ -524,7 +527,9 @@ function ChartPanel(props: {
       onTimeframeChange={props.onTimeframeChange}
       onRefresh={props.onRefresh}
       loading={props.state.loading ?? false}
+      patternsLoading={props.patternsLoading ?? false}
       asOf={props.state.asOf ?? null}
+      appliedAsOf={props.state.appliedAsOf ?? null}
       fromDate={props.state.fromDate ?? null}
       chartError={props.state.chartError ?? null}
       chartNote={props.state.chartNote ?? null}

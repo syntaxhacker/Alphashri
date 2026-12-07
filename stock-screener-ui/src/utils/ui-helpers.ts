@@ -8,6 +8,7 @@ import {
 } from "../config/colors";
 import { formatChartTimeLabel } from "@/utils/chart/time";
 import { currencyFor, type CurrencyCode } from "../config/currency";
+import { TZ_IST } from "@/config/constants";
 
 export function formatCurrency(
   amount: number | undefined | null,
@@ -65,8 +66,33 @@ export function formatPercentage(
   showSign: boolean = true,
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const magnitude = Math.abs(value).toFixed(precision);
+  // A nonzero move below display precision rounds to zero; a signed "-0.00%"
+  // (or "+0.00%" for a positive move) invents a direction the number cannot
+  // support (mirrors `formatSignedPct1`). Exact zero keeps the app-wide signed
+  // convention so callers that explicitly render parity are unchanged.
+  if (value !== 0 && Number(magnitude) === 0) return `${magnitude}%`;
   const sign = showSign && value >= 0 ? "+" : "";
   return `${sign}${value.toFixed(precision)}%`;
+}
+
+/**
+ * Epoch ms for a backend scan stamp (`finished_at` / `started_at` /
+ * `last_scan_at` / `reused_finished_at`).
+ *
+ * Those values come from naive `Column(DateTime)` rows written in UTC, so a
+ * stamp without an explicit offset must be read as UTC — never as the
+ * browser's local zone or IST wall time. Stamps that already carry `Z`/an
+ * offset are honoured as the true instant. Returns NaN for missing or
+ * unparseable input.
+ */
+export function parseUtcTimestampMs(value: string | null | undefined): number {
+  if (typeof value !== "string") return NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return NaN;
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalised = trimmed.includes(" ") ? trimmed.replace(" ", "T") : trimmed;
+  return Date.parse(hasOffset ? normalised : `${normalised}Z`);
 }
 
 /** Grouped integer/float formatting in the app's Indian locale. */
@@ -113,6 +139,45 @@ export function formatDateTimeHuman(isoStr: string): string {
   } catch {
     return "-";
   }
+}
+
+/**
+ * Exchange-local chain timestamp: "05 Dec 2026, 12:18 PM IST", or
+ * "Today, 12:18 PM IST" when the instant falls on the current IST day.
+ * Unparseable input is returned verbatim so debugging is never hidden.
+ */
+export function formatChainAsOf(isoStr: string | null | undefined, now: Date = new Date()): string {
+  if (!isoStr) return "—";
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return isoStr;
+  const dayKey = (value: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: TZ_IST,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(value);
+  const dateLabel =
+    dayKey(date) === dayKey(now)
+      ? "Today"
+      : new Intl.DateTimeFormat("en-GB", {
+          timeZone: TZ_IST,
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }).format(date);
+  // ICU may render a narrow no-break space before AM/PM; normalise it so the
+  // label is one predictable string.
+  const timeLabel = new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ_IST,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(date)
+    .replace(/\s/g, " ")
+    .toUpperCase();
+  return `${dateLabel}, ${timeLabel} IST`;
 }
 
 /**

@@ -8,6 +8,7 @@ export type WatchPanelModel = Pick<
   | "timeframe"
   | "filters"
   | "openFromSymbol"
+  | "prefetchSymbolChart"
   | "requestSymbolPreview"
   | "endSymbolPreview"
 >;
@@ -27,6 +28,7 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
         timeframe={m.timeframe()}
         minBaseDays={m.filters().min_base_days}
         onOpenSymbol={m.openFromSymbol}
+        onChartPrefetch={m.prefetchSymbolChart}
         onSymbolPreview={m.requestSymbolPreview}
         onSymbolPreviewEnd={m.endSymbolPreview}
       />

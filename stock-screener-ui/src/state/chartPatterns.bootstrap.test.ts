@@ -54,6 +54,7 @@ const SUMMARY: PatternSummary = {
   patterns: 1,
   in_view: 1,
   confirmed: 0,
+  forming: 0,
   bullish: 1,
   bearish: 0,
   data_through: "2026-11-19",

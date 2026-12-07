@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 import api.logo_store as logo_store
 from api.logo_store import (
@@ -29,7 +30,15 @@ from db.database import get_db
 
 router = APIRouter(prefix="/api/logos", tags=["logos"])
 
-_SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-]+$")
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9.&\-]+$")
+CacheMode = Literal["immutable", "short"]
+
+_CACHE_CONTROL: dict[str, str] = {
+    "immutable": "public, max-age=2592000, immutable",
+    # A generated placeholder can become a real logo after a mapping backfill;
+    # never let a browser pin it for the immutable window.
+    "short": "private, max-age=60, must-revalidate",
+}
 
 
 def _normalize_symbol(symbol: str) -> str:
@@ -42,10 +51,15 @@ def _image_content_type(value: str | None) -> str:
     return "image/svg+xml"
 
 
-def _serve(data: bytes, content_type: str | None, request: Request) -> Response:
+def _is_placeholder(data: bytes, subject: str) -> bool:
+    return data == placeholder_svg(subject).encode("utf-8")
+
+
+def _serve(data: bytes, content_type: str | None, request: Request, *,
+           cache: CacheMode = "immutable") -> Response:
     media_type = _image_content_type(content_type)
     headers = {
-        "Cache-Control": "public, max-age=2592000, immutable",
+        "Cache-Control": _CACHE_CONTROL[cache],
         "X-Content-Type-Options": "nosniff",
     }
     etag = logo_store.etag_for(data)
@@ -65,7 +79,8 @@ def get_logo(logoid: str, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="logo not found")
 
     content_type, data = result
-    return _serve(data, content_type, request)
+    cache: CacheMode = "short" if _is_placeholder(data, logoid) else "immutable"
+    return _serve(data, content_type, request, cache=cache)
 
 
 @router.get("/symbol/{symbol}.svg")
@@ -80,8 +95,9 @@ def get_symbol_logo(symbol: str, request: Request, db: Session = Depends(get_db)
         result = get_or_fetch_logo(logoid, db, fetcher=fetch_remote_logo)
         if result:
             content_type, data = result
-            return _serve(data, content_type, request)
+            cache: CacheMode = "short" if _is_placeholder(data, logoid) else "immutable"
+            return _serve(data, content_type, request, cache=cache)
 
     # No mapping or failed fetch: cached neutral placeholder (200, not 404).
     data = placeholder_svg(sym).encode("utf-8")
-    return _serve(data, "image/svg+xml", request)
+    return _serve(data, "image/svg+xml", request, cache="short")

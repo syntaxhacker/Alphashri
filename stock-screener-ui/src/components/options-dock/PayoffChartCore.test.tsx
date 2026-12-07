@@ -43,7 +43,7 @@ type Series = {
   name?: string;
   data?: (number | null)[];
   connectNulls?: boolean;
-  lineStyle?: { color?: string };
+  lineStyle?: { color?: string; width?: number };
   areaStyle?: Area;
   z?: number;
   markLine?: {
@@ -57,7 +57,16 @@ type MarkLineDatum = {
   yAxis?: number;
   xAxis?: string;
   lineStyle?: { color?: string; type?: string };
-  label?: { formatter?: string; fontSize?: number; position?: string; offset?: [number, number] };
+  label?: {
+    show?: boolean;
+    formatter?: string;
+    color?: string;
+    fontSize?: number;
+    position?: string;
+    align?: string;
+    rotate?: number;
+    offset?: [number, number];
+  };
 };
 type MarkAreaDatum = {
   itemStyle?: { color?: string };
@@ -150,6 +159,51 @@ describe("PayoffChartCore series", () => {
     const probability = series.find((s) => s.name === "P(S)")!;
     expect(probability.z).toBeLessThan(profit.z!);
     expect(probability.areaStyle?.color).toBe(palette.alpha(palette.INFO, 0.1));
+    // The bell outline traces the density over the translucent payoff fills;
+    // an area-only wash was indistinguishable from the background.
+    expect(probability.lineStyle).toMatchObject({ width: 1, color: palette.INFO });
+    expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBeGreaterThan(1);
+    expect(
+      lastOption().graphic?.some((item) => item.style?.text === "P(S) density · scaled"),
+    ).toBe(true);
+  });
+
+  test("density caption is suppressed when the density series is empty", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} dteYears={2 / 365} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const texts = (lastOption().graphic ?? []).map((item) => item.style?.text);
+    expect(texts).not.toContain("P(S) density · scaled");
+    const probability = (lastOption().series ?? []).find((s) => s.name === "P(S)")!;
+    expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBe(0);
+  });
+
+  test("an unbounded basket scales density from the plotted high, not ₹1", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore
+          legs={[
+            { key: "CE|24200", expiry: "2026-03-26", side: "buy", type: "CE", strike: 24200, premium: 100, lots: 1, lotSize: 65 },
+          ]}
+          spot={24031.5}
+          iv={0.138}
+          dteYears={2 / 365}
+        />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    // maxProfit is null for a long call; the old ₹1 fallback flattened the
+    // bell to the zero line while its caption still rendered.
+    const probability = (lastOption().series ?? []).find((s) => s.name === "P(S)")!;
+    expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBeGreaterThan(100);
+    expect(
+      lastOption().graphic?.some((item) => item.style?.text === "P(S) density · scaled"),
+    ).toBe(true);
   });
 
   test("the flat-vol disclosure is printed with the host's decimal IV", async () => {
@@ -199,8 +253,8 @@ describe("PayoffChartCore series", () => {
 
     const guides = option.series!.find((s) => s.name === "guides")!.markLine!.data!;
     const captions = guides.filter((item) => item.label?.show);
-    // The breakeven is the only chart caption; guides keep their lines.
-    expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250"]);
+    // Breakeven, spot and strike guides are all captioned on the canvas.
+    expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250", "Spot", "CE 1420"]);
     for (const caption of captions) expect(caption.label!.position).toBe("insideEndTop");
 
     const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
@@ -230,11 +284,17 @@ describe("PayoffChartCore series", () => {
       expect(option.grid?.bottom).toBe(PAYOFF_GRID_BOTTOM);
 
       const data = option.series!.find((s) => s.name === "guides")!.markLine!.data!;
-      // Strike guides emit no caption at 390; only the horizontal breakeven
-      // remains, so there is no rotated column to share.
+      // At 390 the horizontal captions stay but stagger onto separate rows,
+      // so no two share a pixel row and none is rotated over its guide.
       const captions = data.filter((item) => item.label?.formatter);
-      expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250"]);
-      expect(captions[0].label!.rotate).toBe(0);
+      expect(captions.map((item) => item.label!.formatter)).toEqual(["BE ₹24,250", "Spot", "CE 24,200"]);
+      for (const caption of captions) {
+        expect(caption.label!.rotate).toBe(0);
+        expect(caption.label!.position).toBe("insideEndTop");
+      }
+      const spotCaption = data.find((item) => item.label?.formatter === "Spot")!;
+      const strikeCaption = data.find((item) => item.label?.formatter === "CE 24,200")!;
+      expect(spotCaption.label!.offset?.[1]).not.toBe(strikeCaption.label!.offset?.[1]);
 
       // The vertical guides themselves survive so the strikes stay locatable.
       expect(data.find((item) => item.xAxis === "24200")).toMatchObject({
@@ -329,7 +389,7 @@ describe("PayoffChartCore series", () => {
     }
   });
 
-  test("wide widths label the breakeven and keep the guide lines unlabelled", async () => {
+  test("wide widths label the breakeven, spot and strike guides", async () => {
     const originalWidth = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1600 });
     try {
@@ -349,12 +409,18 @@ describe("PayoffChartCore series", () => {
 
       const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data!;
       const captions = data.filter((item) => item.label?.show);
-      // Only the breakeven carries a caption; leg/max-pain identities live in
-      // the surrounding rows, so their guides stay unlabelled.
-      expect(captions.map((item) => item.label!.formatter!)).toEqual(["BE ₹24,250"]);
+      expect(captions.map((item) => item.label!.formatter!)).toEqual(["BE ₹24,250", "Spot", "CE 24,200"]);
       expect(captions[0].label!.rotate).toBe(0);
       const guide = data.find((item) => item.xAxis === "24200")!;
-      expect(guide.label).toEqual({ show: false });
+      expect(guide.label).toMatchObject({
+        show: true,
+        formatter: "CE 24,200",
+        color: palette.INFO,
+        position: "insideEndTop",
+        rotate: 0,
+      });
+      const spot = data.find((item) => item.lineStyle?.type === "solid")!;
+      expect(spot.label).toMatchObject({ show: true, formatter: "Spot", color: palette.INFO });
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
     }
@@ -382,7 +448,7 @@ describe("PayoffChartCore series", () => {
     const bands = option.series!.find((s) => s.name === "prob-bands")!.markArea!.data!;
     const sigma = bands.find((entry) => entry[0].label?.formatter === "±1σ")![0];
 
-    expect(guide.label).toEqual({ show: false });
+    expect(guide.label).toMatchObject({ show: true, formatter: "CE 24,200", position: "insideEndTop" });
     expect(sigma.label!.position).toBe("insideTopLeft");
     expect(sigma.label!.offset).toEqual([4, SIGMA_LABEL_OFFSET_Y]);
   });
@@ -402,6 +468,13 @@ describe("PayoffChartCore series", () => {
     expect(data.at(-1)).toMatchObject({
       xAxis: Math.round(24031.5).toString(),
       lineStyle: { color: palette.INFO, type: "solid" },
+    });
+    expect(data.at(-1)!.label).toMatchObject({
+      show: true,
+      formatter: "Spot",
+      color: palette.INFO,
+      position: "insideEndTop",
+      rotate: 0,
     });
   });
 
@@ -430,9 +503,45 @@ describe("PayoffChartCore series", () => {
       lineStyle: { color: palette.PRIMARY, type: "dashed" },
     });
     expect(data[0]).toMatchObject({ yAxis: 0 });
-    for (const x of ["24200", "24000"]) {
-      expect(data.find((entry) => entry.xAxis === x).label).toEqual({ show: false });
+    for (const [x, text] of [
+      ["24200", "CE 24.2K"],
+      ["24000", "MP"],
+    ] as const) {
+      expect(data.find((entry) => entry.xAxis === x).label).toMatchObject({
+        show: true,
+        formatter: text,
+        position: "insideEndTop",
+        rotate: 0,
+      });
     }
+  });
+
+  test("adjacent spot and strike captions stagger to different rows and flip at the right edge", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore
+          legs={condor()}
+          spot={24031.5}
+          iv={0.138}
+          dteYears={2 / 365}
+          guides={[
+            { x: 24046, color: palette.WARNING, dash: "dotted", label: "PE 24,046" },
+            { x: 26000, color: palette.INFO, dash: "dotted", label: "CE 26,000" },
+          ]}
+        />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const data = lastOption().series!.find((s) => s.name === "guides")!.markLine!.data!;
+    const spot = data.find((item) => item.label?.formatter === "Spot")!;
+    const adjacent = data.find((item) => item.label?.formatter === "PE 24,046")!;
+    expect(spot.label!.show).toBe(true);
+    expect(adjacent.label).toMatchObject({ show: true, color: palette.WARNING });
+    // Lines a few pixels apart must not print their captions over each other.
+    expect(spot.label!.offset?.[1]).not.toBe(adjacent.label!.offset?.[1]);
+    const edge = data.find((item) => item.label?.formatter === "CE 26,000")!;
+    expect(edge.label).toMatchObject({ show: true, align: "right", offset: [-6, edge.label!.offset![1]] });
   });
 });
 

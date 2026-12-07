@@ -24,6 +24,7 @@ export function SymbolTvLink(props: SymbolTvLinkProps) {
       testId={props.testId}
       tvLink={true}
       showChart={false}
+      showOptions={false}
       tvIcon={false}
       className={props.className}
       style={props.style}

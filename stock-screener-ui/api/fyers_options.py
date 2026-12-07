@@ -13,9 +13,12 @@ returns ``None`` so callers degrade to a clear, actionable error instead of a
 feed that connects but never ticks.
 """
 
+import logging
 import time
 from datetime import datetime
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 #: Short TTL so repeated "Use contract" clicks don't hammer Fyers, while a
 #: re-picked contract still sees a fresh chain within half a minute.
@@ -77,9 +80,11 @@ def _fetch_option_chain(fyers_symbol: str) -> Optional[dict]:
 
         combined = recorder_token("fyers_tbt")
         if not combined:
+            logger.warning("fyers option chain unavailable: no Fyers recorder token configured")
             return None
         app_id, sep, access_token = combined.partition(":")
         if not sep or not app_id.strip() or not access_token.strip():
+            logger.warning("fyers option chain unavailable: malformed Fyers recorder token")
             return None
 
         from fyers_apiv3.fyersModel import FyersModel
@@ -89,15 +94,21 @@ def _fetch_option_chain(fyers_symbol: str) -> Optional[dict]:
             data={"symbol": fyers_symbol, "strikecount": _STRIKECOUNT}
         )
     except Exception:
+        logger.warning("fyers option chain fetch failed for %s", fyers_symbol, exc_info=True)
         return None
     try:
         if not isinstance(resp, dict):
+            logger.warning("fyers option chain returned non-dict payload for %s", fyers_symbol)
             return None
         if str(resp.get("s", "")).lower() != "ok":
+            logger.warning(
+                "fyers option chain status=%s for %s", resp.get("s"), fyers_symbol
+            )
             return None
         data = resp.get("data")
         return data if isinstance(data, dict) else None
     except Exception:
+        logger.warning("fyers option chain payload unreadable for %s", fyers_symbol, exc_info=True)
         return None
 
 
@@ -188,4 +199,5 @@ def resolve_fyers_option_symbol(
             }
         return None
     except Exception:
+        logger.warning("fyers option symbol resolution failed", exc_info=True)
         return None

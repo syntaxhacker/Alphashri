@@ -54,6 +54,7 @@ interface Props {
   onRefresh: () => void;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  onReplayOptions?: (symbol: string) => void;
   activeScreener: string;
 }
 
@@ -132,6 +133,7 @@ export function ScreenerContent(props: Props) {
                   touchedSymbols={section.touchedSymbols}
                   onSymbolClick={props.onSymbolClick}
                   onSymbolHover={props.onSymbolHover}
+                  onReplayOptions={props.onReplayOptions}
                   section={section.key}
                   tableId={`screener.${props.activeScreener}.${section.key}`}
                 />

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createUniqueId, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import type * as ECharts from "echarts";
 import { Box, Text, useColorScheme, typeSize } from "@/ui";
 import { useMediaQuery } from "@/ui/hooks";
@@ -24,7 +24,8 @@ import {
   BG,
 } from "../../config/colors";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
+import { VIZ_TEXT } from "@/ui/palette";
 
 export type ViewMode = "sector" | "stock";
 
@@ -37,6 +38,33 @@ export interface SectorHeatmapViewProps {
   loading?: boolean;
   error?: string | null;
   onSymbolClick?: (symbol: string) => void;
+  /**
+   * Real sector filter (null = all sectors) when the owner controls it, as
+   * SectorPage does. Omitted = uncontrolled: the view keeps its own filter
+   * starting at all sectors, so other consumers keep today's behaviour.
+   */
+  sectorFilter?: string | null;
+  onSectorFilterChange?: (sector: string | null) => void;
+  /**
+   * Parent-owned picker state. When provided, the parent (SectorPage) owns
+   * the narrow entry/explicit-all transitions because this view remounts
+   * when the page swaps its sparse stock panel; when omitted, the view
+   * tracks those transitions itself.
+   */
+  sectorPickerOpen?: boolean;
+}
+
+/**
+ * Narrow default sector: the sector with the most member stocks (earliest in
+ * the list wins a tie), falling back to the first sector.
+ */
+export function sectorHeatmapDefaultSector(sectors: SectorItem[]): string | null {
+  let best: SectorItem | null = null;
+  for (const sector of sectors) {
+    if (!sector?.sector) continue;
+    if (!best || (sector.stock_count || 0) > (best.stock_count || 0)) best = sector;
+  }
+  return best?.sector ?? null;
 }
 
 /** Surface-specific look: sector page stock tiles. Shared data/tooltip live in stockTreemap.ts. */
@@ -299,6 +327,7 @@ interface SectorTreemapDatum {
   name?: string;
   displayName?: string;
   avg_change?: number;
+  metricValue?: string;
   labelBaseShow?: boolean;
   label?: { show?: boolean; color?: string; lineHeight?: number };
 }
@@ -329,20 +358,48 @@ function treemapRects(chart: unknown): Map<string, { width: number; height: numb
  * that cannot carry both lines; the legend names every sector anyway.
  */
 export function fitTreemapLabelVisibility(chart: unknown, option: unknown): boolean {
-  const series = (option as { series?: Array<{ type?: string; data?: SectorTreemapDatum[] }> })
-    .series?.[0];
+  const allSeries = (option as { series?: Array<{ type?: string; data?: SectorTreemapDatum[] }> })
+    .series;
+  const series = allSeries?.[0];
   if (!series || series.type !== "treemap" || !Array.isArray(series.data)) return false;
   const rects = treemapRects(chart);
   if (rects.size === 0) return false;
+  // Stock mode has no labelBaseShow: its labels are the symbol + metricValue
+  // lines. Key them off the same overlay decision fitStockLogoVisibility
+  // applies, so a Tier 2 centred badge never sits on the centred text, while
+  // a Tier 1 tile (or a tile with no badge) keeps its two lines when they fit.
+  const overlayByName = new Map<string, { logoSize?: unknown; logoBaseShow?: boolean }>();
+  for (const datum of allSeries?.[1]?.data ?? []) {
+    if (typeof datum?.name === "string") {
+      overlayByName.set(datum.name, datum as { logoSize?: unknown; logoBaseShow?: boolean });
+    }
+  }
   let changed = false;
   for (const item of series.data) {
     const rect = item.name ? rects.get(item.name) : undefined;
     if (!rect) continue;
-    const changeLabel =
-      item.avg_change != null ? formatPercentage(item.avg_change, 2, false) : "";
-    const show =
-      Boolean(item.labelBaseShow) &&
-      treemapLabelFits(String(item.displayName ?? item.name ?? ""), changeLabel, rect.width, rect.height);
+    let show: boolean;
+    if (typeof item.labelBaseShow === "boolean") {
+      const changeLabel =
+        item.avg_change != null ? formatPercentage(item.avg_change, 2, false) : "";
+      show =
+        item.labelBaseShow &&
+        treemapLabelFits(String(item.displayName ?? item.name ?? ""), changeLabel, rect.width, rect.height);
+    } else {
+      const fits = treemapLabelFits(
+        String(item.name ?? ""),
+        String(item.metricValue ?? ""),
+        rect.width,
+        rect.height,
+      );
+      const overlay = item.name ? overlayByName.get(item.name) : undefined;
+      const baseSize = Number(overlay?.logoSize);
+      const placement =
+        overlay?.logoBaseShow && Number.isFinite(baseSize) && baseSize > 0
+          ? stockTileLogoPlacement(baseSize, rect.width, rect.height)
+          : null;
+      show = fits && placement?.tier !== 2;
+    }
     if (item.label?.show !== show) {
       item.label = { ...item.label, show };
       changed = true;
@@ -357,10 +414,442 @@ export function fitTreemapLabelVisibility(chart: unknown, option: unknown): bool
   return changed;
 }
 
+const STOCK_LOGO_MIN_PX = 16;
+const STOCK_LOGO_MAX_PX = 36;
+// Below this sqrt(value/max) even the unclamped badge would fall under the
+// 16px floor; inflating it to the floor would pin a badge on a tile that
+// cannot carry it, so the tile gets no logo instead (the same "labels that
+// cannot fit get hidden" philosophy as treemapLabelFits).
+const STOCK_LOGO_MIN_SQRT_RATIO = STOCK_LOGO_MIN_PX / STOCK_LOGO_MAX_PX;
+
+/**
+ * Adaptive tile-badge size: sqrt of the tile's area share, clamped to
+ * 16..36px, or null when the tile is too small relative to the largest tile.
+ * Sector stock tiles are uniform-area, so in-sector this resolves to the
+ * 36px ceiling for every tile and the post-layout rect gate below decides
+ * which real rects can carry it; the value gate bites as soon as a caller
+ * sizes tiles by value.
+ */
+export function stockTileLogoSize(value: unknown, maxValue: number): number | null {
+  const v = Number(value);
+  if (!Number.isFinite(v) || !Number.isFinite(maxValue) || v <= 0 || maxValue <= 0) return null;
+  const ratio = Math.sqrt(Math.min(v / maxValue, 1));
+  if (ratio < STOCK_LOGO_MIN_SQRT_RATIO) return null;
+  return Math.min(STOCK_LOGO_MAX_PX, Math.max(STOCK_LOGO_MIN_PX, Math.round(STOCK_LOGO_MAX_PX * ratio)));
+}
+
+// Tier 1 stacks the badge at insideTop (4px padding, matching the overlay)
+// over two centred 13px label lines. The text block is centred, so its top
+// edge is (height-26)/2 — the badge fits above it (plus a 4px gap) only when
+// height >= 2*(4+size+4)+26 = 2*size+42. Summing badge+text+padding instead
+// put a 36px badge on the text of every tile under 114px tall.
+const STOCK_LOGO_TOP_PAD_PX = 4;
+const STOCK_LOGO_TEXT_GAP_PX = 4;
+const STOCK_LOGO_TEXT_HEIGHT_PX = 26;
+
+export function stockTileLogoFits(size: number, width: number, height: number): boolean {
+  if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return false;
+  }
+  const minHeight =
+    2 * (STOCK_LOGO_TOP_PAD_PX + size + STOCK_LOGO_TEXT_GAP_PX) + STOCK_LOGO_TEXT_HEIGHT_PX;
+  return width >= size + 8 && height >= minHeight;
+}
+
+// Tier 2 (logo-only) band: a tile that cannot carry badge + label lines but
+// can carry a lone centred badge. 18px caps the badge on the ~28px uniform
+// sector tiles (5px breathing room each side, tooltip/avatar scale, and the
+// tile colour still reads around it); 14px is the smallest legible brand
+// mark — below that the initials-placeholder and most letterform logos turn
+// into specks, so the tile honestly shows nothing. The 6px inset is 3px per
+// side at the unclamped size.
+const STOCK_LOGO_TIER2_MIN_PX = 14;
+const STOCK_LOGO_TIER2_MAX_PX = 18;
+const STOCK_LOGO_TIER2_INSET_PX = 6;
+
+export function stockTileLogoTier2Size(width: number, height: number): number | null {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  const side = Math.min(width, height);
+  const size = Math.min(
+    STOCK_LOGO_TIER2_MAX_PX,
+    Math.max(STOCK_LOGO_TIER2_MIN_PX, Math.round(side - STOCK_LOGO_TIER2_INSET_PX)),
+  );
+  return side >= size + 4 ? size : null;
+}
+
+export type StockTileLogoPlacement =
+  | { tier: 1; size: number; position: "insideTop" }
+  | { tier: 2; size: number; position: "inside" };
+
+/**
+ * Badge placement for a real rect. Tier 1 keeps the badge above the centred
+ * label lines, shrinking toward the 16px floor when the rect cannot carry
+ * the full size (the market twin's fit-shrink); only when even 16px cannot
+ * stack over the text does it fall through. Tier 2 discards the label lines
+ * (fitTreemapLabelVisibility hides text on Tier 2 tiles, so a centred badge
+ * collides with nothing) and keys purely off rect size; the value-derived
+ * size remains a ceiling so a small-value tile is never inflated either.
+ */
+export function stockTileLogoPlacement(
+  baseSize: number,
+  width: number,
+  height: number,
+): StockTileLogoPlacement | null {
+  if (!Number.isFinite(baseSize) || baseSize <= 0) return null;
+  if (stockTileLogoFits(baseSize, width, height)) {
+    return { tier: 1, size: baseSize, position: "insideTop" };
+  }
+  const fitByHeight = Math.floor(
+    (height - STOCK_LOGO_TEXT_HEIGHT_PX) / 2 - STOCK_LOGO_TOP_PAD_PX - STOCK_LOGO_TEXT_GAP_PX,
+  );
+  const shrunk = Math.min(baseSize, fitByHeight, Math.floor(width) - 8);
+  if (shrunk >= STOCK_LOGO_MIN_PX) {
+    return { tier: 1, size: shrunk, position: "insideTop" };
+  }
+  const tier2 = stockTileLogoTier2Size(width, height);
+  if (tier2 == null) return null;
+  const size = Math.min(tier2, baseSize);
+  if (size < STOCK_LOGO_TIER2_MIN_PX) return null;
+  return { tier: 2, size, position: "inside" };
+}
+
+type StockLogoLabel = {
+  show?: boolean;
+  position?: string;
+  rich?: {
+    logo?: { width?: number; height?: number; [key: string]: unknown };
+    badge?: {
+      width?: number;
+      height?: number;
+      fontSize?: number;
+      fontWeight?: number;
+      color?: string;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+type StockLogoDatum = {
+  name?: unknown;
+  value?: unknown;
+  logoid?: unknown;
+  logoUrl?: unknown;
+  logoBaseShow?: boolean;
+  logoSize?: number;
+  label?: StockLogoLabel;
+  [key: string]: unknown;
+};
+
+function stockTileValue(datum: StockLogoDatum): number {
+  const raw = Array.isArray(datum.value) ? datum.value[0] : datum.value;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Image badges exist only for rows with a valid stored logoid (or the
+ * builder's derived `logoUrl` for one). HeatmapStock carries no logoid
+ * (see api/heatmap.ts), so sector tiles fall through to text initials
+ * below instead of firing one symbol-endpoint request per tile — in this
+ * DB that endpoint has no mappings, so those ~500 requests all returned
+ * the same 312-byte initials placeholder the text now renders locally.
+ */
+function stockTileLogoImageUrl(datum: StockLogoDatum): string | null {
+  if (typeof datum.logoUrl === "string" && datum.logoUrl.trim() !== "") return datum.logoUrl;
+  if (hasLogo(datum.logoid)) return logoUrl(datum.logoid);
+  return null;
+}
+
+/** First two letters of the symbol (SymbolAvatar's initials rule); "" when none. */
+export function stockTileInitials(symbol: unknown): string {
+  const raw = typeof symbol === "string" ? symbol : "";
+  const letters = raw.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (letters) return letters.slice(0, 2);
+  return raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 2);
+}
+
+function stockTileBadgeFontSize(size: number): number {
+  return Math.max(1, Math.round(size * 0.55));
+}
+
+/**
+ * Initials ink sits directly on the tile fill, so it takes the same
+ * AA-checked ink as the tile text (sectorTileTextColor clears 4.5:1 at
+ * every stop of the ramp). VIZ_TEXT is only the no-fill fallback.
+ */
+function stockTileBadgeInk(datum: StockLogoDatum): string {
+  const fill = (datum.itemStyle as { color?: unknown } | undefined)?.color;
+  return typeof fill === "string" && fill.trim() !== "" ? sectorTileTextColor(fill) : VIZ_TEXT;
+}
+
+/**
+ * Silent transparent second treemap series carrying only the logo badges,
+ * mirroring MarketMapView's logo overlay: identical data/order/values to the
+ * main series so ECharts lays it out over the same rects, `insideTop` so the
+ * badge is horizontally centred near the tile top. Implemented here (wrapping
+ * the shared builder's option) rather than in stockTreemap.ts so the shared
+ * builder's output — and the market heatmap built on it — stay unchanged.
+ * Badges are emitted at Tier-1 size/position; fitStockLogoVisibility
+ * downgrades tiles whose real rects are smaller (Tier 2 / hidden) after layout.
+ */
+export function buildStockLogoOverlaySeries(
+  mainData: readonly StockLogoDatum[],
+  logosReady: boolean,
+) {
+  const maxValue = mainData.reduce((max, datum) => Math.max(max, stockTileValue(datum)), 0);
+  const data = mainData.map((datum) => {
+    const { itemStyle: _itemStyle, label: _label, ...base } = datum;
+    const size = logosReady ? stockTileLogoSize(stockTileValue(datum), maxValue) : null;
+    const imageUrl = size != null ? stockTileLogoImageUrl(datum) : null;
+    const initials = size != null && !imageUrl ? stockTileInitials(datum.name) : "";
+    if (size == null || (!imageUrl && !initials)) {
+      return { ...base, logoBaseShow: false, label: { show: false } };
+    }
+    if (imageUrl) {
+      return {
+        ...base,
+        logoBaseShow: true,
+        logoSize: size,
+        label: {
+          show: true,
+          position: "insideTop",
+          padding: 4,
+          formatter: "{logo|}",
+          rich: {
+            logo: {
+              backgroundColor: { image: imageUrl },
+              width: size,
+              height: size,
+            },
+          },
+        },
+      };
+    }
+    // No valid logoid: initials as rich text in the identical badge box —
+    // same tier geometry, zero network requests.
+    return {
+      ...base,
+      logoBaseShow: true,
+      logoSize: size,
+      label: {
+        show: true,
+        position: "insideTop",
+        padding: 4,
+        formatter: `{badge|${initials}}`,
+        rich: {
+          badge: {
+            fontSize: stockTileBadgeFontSize(size),
+            fontWeight: 600,
+            color: stockTileBadgeInk(datum),
+            width: size,
+            height: size,
+            align: "center",
+            verticalAlign: "middle",
+          },
+        },
+      },
+    };
+  });
+  return {
+    type: "treemap",
+    sort: false,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    roam: false,
+    nodeClick: false,
+    squareRatio: 1,
+    silent: true,
+    tooltip: { show: false },
+    emphasis: { disabled: true },
+    animation: false,
+    breadcrumb: { show: false },
+    color: ["transparent"],
+    itemStyle: { color: "transparent", borderWidth: 0, gapWidth: 0 },
+    levels: [
+      {
+        itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 },
+        color: ["transparent"],
+        colorMappingBy: "index",
+      },
+      { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+    ],
+    data,
+  };
+}
+
+/**
+ * Post-layout counterpart of fitTreemapLabelVisibility for the logo overlay:
+ * sector stock tiles are uniform-area, so the value gate cannot tell a
+ * 120px tile from a 30px one — the real rect (series 0's layout, identical
+ * for series 1) can. Three tiers per tile, recomputed from the immutable
+ * build-time decision (`logoBaseShow` + Tier-1 `logoSize`, never overwritten
+ * here) so resize moves tiles between tiers in both directions: Tier 1 as
+ * built, Tier 2 centred logo-only on tiles too small for badge + labels,
+ * Tier 3 hidden. Without Tier 2 the all-sectors stock view (~500 uniform
+ * ~28px tiles) rendered completely blank — no labels fit either.
+ */
+export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean {
+  const series = (option as { series?: Array<{ type?: string; data?: StockLogoDatum[] }> }).series;
+  const logoSeries = series?.[1];
+  if (!logoSeries || logoSeries.type !== "treemap" || !Array.isArray(logoSeries.data)) return false;
+  const rects = treemapRects(chart);
+  if (rects.size === 0) return false;
+  let changed = false;
+  for (const item of logoSeries.data) {
+    const rect = typeof item.name === "string" ? rects.get(item.name) : undefined;
+    if (!rect) continue;
+    const baseSize = Number(item.logoSize);
+    if (!Number.isFinite(baseSize) || baseSize <= 0) continue;
+    const placement = item.logoBaseShow
+      ? stockTileLogoPlacement(baseSize, rect.width, rect.height)
+      : null;
+    if (!placement) {
+      if (item.label?.show !== false) {
+        item.label = { ...item.label, show: false };
+        changed = true;
+      }
+      continue;
+    }
+    const logo = item.label?.rich?.logo;
+    const badge = item.label?.rich?.badge;
+    const badgeFontSize = stockTileBadgeFontSize(placement.size);
+    const logoStale =
+      logo != null && (logo.width !== placement.size || logo.height !== placement.size);
+    const badgeStale =
+      badge != null &&
+      (badge.width !== placement.size ||
+        badge.height !== placement.size ||
+        badge.fontSize !== badgeFontSize);
+    if (
+      item.label?.show !== true ||
+      item.label?.position !== placement.position ||
+      logoStale ||
+      badgeStale
+    ) {
+      item.label = {
+        ...item.label,
+        show: true,
+        position: placement.position,
+        rich: {
+          ...item.label?.rich,
+          ...(logo
+            ? { logo: { ...logo, width: placement.size, height: placement.size } }
+            : {}),
+          ...(badge
+            ? {
+                badge: {
+                  ...badge,
+                  width: placement.size,
+                  height: placement.size,
+                  fontSize: badgeFontSize,
+                },
+              }
+            : {}),
+        },
+      };
+      changed = true;
+    }
+  }
+  if (changed) {
+    (chart as { setOption?: (option: unknown, opts?: unknown) => void }).setOption?.(
+      { series: [{ data: series[0]?.data }, { data: logoSeries.data }] },
+      { lazyUpdate: false },
+    );
+  }
+  return changed;
+}
+
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const { isDark } = useColorScheme();
   const compact = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
   const descriptionId = `sector-heatmap-description-${createUniqueId()}`;
+
+  // Decodable narrow default: an all-sectors stock mosaic at phone width is
+  // ~14px tiles whose badges the legibility gate correctly hides, leaving
+  // colour alone. Entering Stocks on a narrow screen therefore lands on one
+  // sector (the real filter, so the header select stays honest), and an
+  // explicit "All sectors" choice on narrow opens a sector picker instead
+  // of the mosaic. The all-sectors mosaic remains the desktop behaviour.
+  const [innerSectorFilter, setInnerSectorFilter] = createSignal<string | null>(null);
+  const rawSectorFilter = createMemo(() =>
+    props.sectorFilter === undefined ? innerSectorFilter() : props.sectorFilter,
+  );
+  const applySectorFilter = (sector: string | null) => {
+    if (props.sectorFilter === undefined) setInnerSectorFilter(sector);
+    else props.onSectorFilterChange?.(sector);
+  };
+  const [explicitAllSector, setExplicitAllSector] = createSignal(false);
+  let explicitAllFlag = false;
+  const setExplicitAll = (value: boolean) => {
+    explicitAllFlag = value;
+    setExplicitAllSector(value);
+  };
+  const defaultSector = createMemo(() => sectorHeatmapDefaultSector(props.sectors));
+  const narrowStockMode = createMemo(() => compact() && props.viewMode === "stock");
+  const pickerOpen = createMemo(() =>
+    props.sectorPickerOpen === undefined ? explicitAllSector() : props.sectorPickerOpen,
+  );
+  const showSectorPicker = createMemo(
+    () =>
+      narrowStockMode() &&
+      rawSectorFilter() == null &&
+      (pickerOpen() || props.sectors.length === 0),
+  );
+  const effectiveStockSector = createMemo<string | null>(() => {
+    const filter = rawSectorFilter();
+    if (filter != null) return filter;
+    if (narrowStockMode() && !pickerOpen()) return defaultSector();
+    return null;
+  });
+  const visibleStocks = createMemo<HeatmapStock[]>(() => {
+    const sector = effectiveStockSector();
+    if (!sector) return props.stocks;
+    const filtered = props.stocks.filter((stock) => stock.sector === sector);
+    // The owner's fetch is authoritative: in the sector page it already
+    // returns only this sector's stocks, and other consumers' stocks may
+    // carry no sector taxonomy at all. Filtering to nothing then would
+    // blank a surface the gate was never meant for, so keep the payload.
+    return filtered.length > 0 ? filtered : props.stocks;
+  });
+
+  // Entry transitions only: entering narrow stock mode (mount, Stocks
+  // toggle, or shrinking into narrow) applies the default sector once; an
+  // explicit all-sectors choice while already narrow-stock opens the
+  // picker and is not overridden until the next entry transition.
+  let prevNarrowStockMode: boolean | undefined;
+  let prevSectorFilter: string | null | undefined;
+  let entryDefaultPending = false;
+  createEffect(() => {
+    const narrowStock = compact() && props.viewMode === "stock";
+    const filter = rawSectorFilter();
+    const fallback = defaultSector();
+    // Parent-owned mode: transitions live above this view so they survive
+    // the remounts its owner performs; instance state here would reset.
+    if (props.sectorPickerOpen !== undefined) return;
+    const entered = narrowStock && prevNarrowStockMode !== true;
+    if (entered) {
+      setExplicitAll(false);
+      entryDefaultPending = filter == null;
+    }
+    if (prevNarrowStockMode === true && narrowStock && prevSectorFilter != null && filter == null) {
+      setExplicitAll(true);
+    }
+    if (filter != null) {
+      entryDefaultPending = false;
+      if (explicitAllFlag) setExplicitAll(false);
+    }
+    if (!narrowStock) entryDefaultPending = false;
+    prevNarrowStockMode = narrowStock;
+    prevSectorFilter = filter;
+    if (entryDefaultPending && narrowStock && filter == null && fallback) {
+      entryDefaultPending = false;
+      applySectorFilter(fallback);
+    }
+  });
 
   const isSectorMode = () => props.viewMode === "sector";
   const sectorMin = createMemo(() => {
@@ -377,7 +866,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
     if (isSectorMode()) return null;
     if (props.loading) return "loading";
     if (props.error) return "error";
-    if (props.stocks.length === 0) return "empty";
+    if (visibleStocks().length === 0) return "empty";
     return null;
   });
   const stockStateMessage = createMemo(() => {
@@ -399,7 +888,10 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         ? `Sector heatmap showing average change and stock count for ${count} sector${count === 1 ? "" : "s"}. Green tiles are positive and red tiles are negative; the same values follow in a text table.`
         : "Sector heatmap with no sector data available.";
     }
-    const count = props.stocks.length;
+    if (showSectorPicker()) {
+      return "Pick a sector to see its stock tiles; showing every sector at once is too small to label on this screen.";
+    }
+    const count = visibleStocks().length;
     return count
       ? `Stock heatmap showing ${count} stock${count === 1 ? "" : "s"} coloured by ${props.metric}.`
       : "Stock heatmap with no stock data available.";
@@ -410,12 +902,56 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   let appliedOption: ReturnType<typeof option> | undefined;
   let disposed = false;
 
+  // Logo badges reveal on idle (requestIdleCallback, 400ms timeout fallback),
+  // mirroring MarketMapView: this view re-renders on every poll and on every
+  // period/metric switch, and loading hundreds of badge images in the same
+  // frame as the layout thrashes both.
+  const [logosReady, setLogosReady] = createSignal(false);
+  let logoIdleHandle: number | undefined;
+  let logoIdleTimer: number | undefined;
+  const cancelLogoIdle = () => {
+    if (typeof window === "undefined") return;
+    const w = window as Window & { cancelIdleCallback?: (handle: number) => void };
+    if (logoIdleHandle !== undefined && typeof w.cancelIdleCallback === "function") {
+      w.cancelIdleCallback(logoIdleHandle);
+    }
+    logoIdleHandle = undefined;
+    if (logoIdleTimer !== undefined) {
+      window.clearTimeout(logoIdleTimer);
+      logoIdleTimer = undefined;
+    }
+  };
+  const scheduleLogos = () => {
+    cancelLogoIdle();
+    setLogosReady(false);
+    const run = () => {
+      logoIdleHandle = undefined;
+      logoIdleTimer = undefined;
+      if (!disposed) setLogosReady(true);
+    };
+    if (typeof window === "undefined") return;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      logoIdleHandle = w.requestIdleCallback(run, { timeout: 400 });
+    } else {
+      logoIdleTimer = window.setTimeout(run, 400);
+    }
+  };
+  createEffect(() => {
+    void props.viewMode;
+    void props.metric;
+    void visibleStocks();
+    scheduleLogos();
+  });
+
   const option = createMemo(() => {
     const base = withReadableTileInk(
       props.viewMode === "sector"
         ? buildSectorTreemapOption(props.sectors, isDark(), compact())
         : buildStockTreemapOption(
-            props.stocks,
+            visibleStocks(),
             props.metric,
             SECTOR_STOCK_METRICS,
             isDark(),
@@ -434,6 +970,18 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         return typeof out === "string" ? logoHtml + out : out;
       };
     }
+    if (props.viewMode === "stock") {
+      const series = base.series as Array<Record<string, unknown>>;
+      const mainData = series[0]?.data;
+      if (Array.isArray(mainData)) {
+        series.push(
+          buildStockLogoOverlaySeries(
+            mainData as unknown as StockLogoDatum[],
+            logosReady(),
+          ) as unknown as Record<string, unknown>,
+        );
+      }
+    }
     return base;
   });
 
@@ -443,7 +991,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   const railSymbols = createMemo(() => {
     if (props.viewMode !== "stock") return [];
     const seen = new Set<string>();
-    return [...props.stocks]
+    return [...visibleStocks()]
       .sort((a, b) => Math.abs(b.change_pct ?? 0) - Math.abs(a.change_pct ?? 0))
       .map((stock) => stock.symbol)
       .filter((symbol) => {
@@ -460,6 +1008,13 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   async function applyOption(next: ReturnType<typeof option>) {
     const lib = await loadEcharts();
     if (disposed || !chartEl || !lib) return;
+    // The picker swaps the chart node out of the tree; a chart bound to the
+    // detached node would paint into nowhere when the tiles come back.
+    const boundDom = (chart as unknown as { getDom?: () => unknown } | undefined)?.getDom?.();
+    if (chart && boundDom && boundDom !== chartEl) {
+      chart.dispose();
+      chart = undefined;
+    }
     if (!chart) {
       chart = lib.init(chartEl, null, { renderer: "canvas" }) as ECharts.ECharts;
       chart.on("click", (params: unknown) => {
@@ -479,10 +1034,12 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
       requestAnimationFrame(() => {
         if (!disposed && chart && appliedOption) {
           fitTreemapLabelVisibility(chart, appliedOption);
+          fitStockLogoVisibility(chart, appliedOption);
         }
       });
     } else {
       fitTreemapLabelVisibility(chart, next);
+      fitStockLogoVisibility(chart, next);
     }
   }
 
@@ -497,6 +1054,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         requestAnimationFrame(() => {
           if (!disposed && chart && appliedOption) {
             fitTreemapLabelVisibility(chart, appliedOption);
+            fitStockLogoVisibility(chart, appliedOption);
           }
         });
       }
@@ -507,6 +1065,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
 
   onCleanup(() => {
     disposed = true;
+    cancelLogoIdle();
     chart?.dispose();
     chart = undefined;
   });
@@ -517,60 +1076,126 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
       className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
       style={{ height: "100%" }}
     >
-      <Show when={props.onSymbolClick && railSymbols().length > 0}>
+      <Show when={!showSectorPicker()}>
+        <Show when={props.onSymbolClick && railSymbols().length > 0}>
+          <Box
+            data-testid="sector-heatmap-symbol-rail"
+            role="group"
+            aria-label="Stock tiles: choose a symbol to open its chart"
+            tabIndex={0}
+            className="flex w-full min-w-0 max-w-full shrink-0 items-center gap-1 overflow-x-auto border-b border-fin-border px-2 py-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+          >
+            <Text c="dimmed" className="text-ui-micro whitespace-nowrap">Symbols</Text>
+            <Text
+              c="dimmed"
+              aria-hidden="true"
+              data-testid="sector-heatmap-symbol-rail-cue"
+              className="shrink-0 text-ui-micro whitespace-nowrap lg:hidden"
+            >
+              Scroll sideways →
+            </Text>
+            <For each={railSymbols()}>
+              {(symbol) => (
+                <button
+                  type="button"
+                  data-testid={`sector-heatmap-symbol-${symbol}`}
+                  aria-label={`Open ${symbol} chart`}
+                  onClick={() => activate(symbol)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    // Native buttons also fire click on these keys; preventing
+                    // the default keeps the dock from opening twice.
+                    event.preventDefault();
+                    activate(symbol);
+                  }}
+                  className="shrink-0 rounded-fin border border-fin-border bg-transparent px-1.5 py-0.5 text-ui-micro text-fin-text hover:text-fin-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+                >
+                  {symbol}
+                </button>
+              )}
+            </For>
+          </Box>
+        </Show>
         <Box
-          data-testid="sector-heatmap-symbol-rail"
-          role="group"
-          aria-label="Stock tiles: choose a symbol to open its chart"
-          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-fin-border px-2 py-1"
+          className="relative flex min-h-0 w-full flex-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+          data-testid="sector-heatmap-chart"
+          role="img"
+          aria-label={chartLabel()}
+          aria-describedby={descriptionId}
+          tabIndex={0}
         >
-          <Text c="dimmed" className="text-ui-micro whitespace-nowrap">Symbols</Text>
-          <For each={railSymbols()}>
-            {(symbol) => (
-              <button
-                type="button"
-                data-testid={`sector-heatmap-symbol-${symbol}`}
-                aria-label={`Open ${symbol} chart`}
-                onClick={() => activate(symbol)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  // Native buttons also fire click on these keys; preventing
-                  // the default keeps the dock from opening twice.
-                  event.preventDefault();
-                  activate(symbol);
-                }}
-                className="shrink-0 rounded-fin border border-fin-border bg-transparent px-1.5 py-0.5 text-ui-micro text-fin-text hover:text-fin-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
-              >
-                {symbol}
-              </button>
-            )}
-          </For>
+          <div
+            ref={(el) => (chartEl = el)}
+            class="h-full w-full"
+            style={{ "min-width": 0 }}
+            aria-hidden="true"
+            data-testid="sector-heatmap-canvas"
+          />
+          <Show when={stockState()}>
+            <div
+              data-testid={`sector-heatmap-state-${stockState()}`}
+              role={stockState() === "error" ? "alert" : "status"}
+              class="absolute inset-0 z-10 flex items-center justify-center bg-fin-surface px-4 text-center text-ui-micro text-fin-text-muted"
+            >
+              {stockStateMessage()}
+            </div>
+          </Show>
         </Box>
       </Show>
-      <Box
-        className="relative flex min-h-0 w-full flex-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
-        data-testid="sector-heatmap-chart"
-        role="img"
-        aria-label={chartLabel()}
-        aria-describedby={descriptionId}
-        tabIndex={0}
-      >
-        <div
-          ref={(el) => (chartEl = el)}
-          class="h-full w-full"
-          style={{ "min-width": 0 }}
-          aria-hidden="true"
-        />
-        <Show when={stockState()}>
-          <div
-            data-testid={`sector-heatmap-state-${stockState()}`}
-            role={stockState() === "error" ? "alert" : "status"}
-            class="absolute inset-0 z-10 flex items-center justify-center bg-fin-surface px-4 text-center text-ui-micro text-fin-text-muted"
+      <Show when={showSectorPicker()}>
+        <Box
+          data-testid="sector-heatmap-sector-picker"
+          role="group"
+          aria-label="Pick a sector to show its stock tiles"
+          tabIndex={0}
+          className="flex min-h-0 w-full max-w-full flex-1 flex-col overflow-y-auto px-2 py-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+        >
+          <h2 class="text-ui-label font-semibold text-fin-text">Pick a sector</h2>
+          <p class="mt-1 text-ui-micro text-fin-text-muted">
+            Showing every stock at once is too small to label on this screen. Pick a sector to see
+            readable stock tiles.
+          </p>
+          <Show
+            when={props.sectors.length > 0}
+            fallback={
+              <p role="status" class="mt-2 text-ui-micro text-fin-text-muted" data-testid="sector-heatmap-sector-picker-empty">
+                No sectors available yet.
+              </p>
+            }
           >
-            {stockStateMessage()}
-          </div>
-        </Show>
-      </Box>
+            <div class="mt-2 divide-y divide-fin-border" data-testid="sector-heatmap-sector-picker-list">
+              <For each={props.sectors}>
+                {(sector) => (
+                  <button
+                    type="button"
+                    data-testid={`sector-heatmap-sector-picker-${sector.sector}`}
+                    aria-label={`Show ${sector.sector} stocks`}
+                    onClick={() => applySectorFilter(sector.sector)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      applySectorFilter(sector.sector);
+                    }}
+                    className="flex w-full min-w-0 items-center gap-2 px-1 py-1.5 text-left text-ui-micro text-fin-text hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+                  >
+                    <span class="min-w-0 flex-1 truncate font-semibold">{sector.sector}</span>
+                    <span class="shrink-0 tabular-nums text-fin-text-muted">
+                      {sector.stock_count} stocks
+                    </span>
+                    <span
+                      class={`shrink-0 font-mono tabular-nums ${
+                        sector.avg_change >= 0 ? "text-fin-positive" : "text-fin-negative"
+                      }`}
+                    >
+                      {formatPercentage(sector.avg_change)}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Box>
+      </Show>
       <p id={descriptionId} class="sr-only" data-testid="sector-heatmap-description">
         {chartDescription()}
       </p>

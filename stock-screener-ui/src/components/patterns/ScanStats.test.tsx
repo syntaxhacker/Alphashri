@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { ScanStats } from "./ScanStats";
 
@@ -102,16 +102,55 @@ describe("ScanStats", () => {
     expect(bear.tagName).toBe("BUTTON");
     expect(bull).toHaveAccessibleName("Filter to bullish patterns (7)");
     expect(bear).toHaveAccessibleName("Filter to bearish patterns (3)");
+    // The cell wrapper stays a plain container: a button container would nest
+    // the two direction buttons inside it.
+    expect(screen.getByTestId("patterns-stat-bull_bear").tagName).not.toBe("BUTTON");
     bull.click();
     bear.click();
     expect(onSelect).toHaveBeenNthCalledWith(1, "bullish");
     expect(onSelect).toHaveBeenNthCalledWith(2, "bearish");
   });
 
+  test("confirmed is a real button that Enter activates", () => {
+    const onSelect = vi.fn();
+    render(() => <ScanStats summary={SUMMARY} onSelect={onSelect} />);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed.tagName).toBe("BUTTON");
+    expect(confirmed).toHaveAccessibleName("Filter to confirmed patterns (5)");
+
+    confirmed.focus();
+    expect(confirmed).toHaveFocus();
+    // Native <button>: Enter activates via click in browsers (user-event is
+    // banned by the no-react guard; NavLink.test.tsx uses the same idiom).
+    fireEvent.keyDown(confirmed, { key: "Enter" });
+    fireEvent.click(confirmed);
+    expect(onSelect).toHaveBeenCalledWith("confirmed");
+  });
+
+  test("confirmed stays a plain cell when no filter handler is wired", () => {
+    render(() => <ScanStats summary={SUMMARY} />);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed.tagName).toBe("DIV");
+    expect(confirmed).not.toHaveAttribute("aria-label");
+  });
+
   test("shows the relative age of the last scan", () => {
     const twelveMinAgo = new Date(Date.now() - 12 * 60_000).toISOString();
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: twelveMinAgo }} />);
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
+  });
+
+  test("reads a naive backend scan stamp as UTC, not local/IST wall time", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-03T10:00:00Z").getTime());
+      render(() => (
+        <ScanStats summary={{ ...SUMMARY, last_scan_at: "2026-10-03 09:48:00" }} />
+      ));
+      expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("shows 'just now' for a fresh scan and placeholders for a missing one", () => {

@@ -11,7 +11,12 @@
  */
 
 import { fetchWithAuth } from "../state/auth";
-import { ApiError, retryAfterMsOf, type ApiErrorKind } from "./apiError";
+import {
+  ApiError,
+  humanMessageForApiCode,
+  retryAfterMsOf,
+  type ApiErrorKind,
+} from "./apiError";
 import { API_BASE } from "./config";
 import { finiteNumber } from "./wireParse";
 
@@ -44,7 +49,7 @@ export interface UnderlyingInfo {
 
 export type DockErrorKind = Extract<
   ApiErrorKind,
-  "not_fno" | "auth" | "rate_limited" | "upstream" | "network" | "timeout"
+  "not_fno" | "auth" | "rate_limited" | "upstream" | "network" | "timeout" | "credential_missing"
 >;
 
 /** Kept as a named export for existing panels; now a shared-contract subclass. */
@@ -56,8 +61,9 @@ export class OptionDockError extends ApiError {
     message: string,
     status: number | null = null,
     retryAfterMs: number | null = null,
+    code: string | null = null,
   ) {
-    super(message, status, retryAfterMs, kind);
+    super(message, status, retryAfterMs, kind, code);
     this.name = "OptionDockError";
   }
 }
@@ -393,20 +399,24 @@ function isAbort(error: unknown): boolean {
 
 async function toDockError(response: Response, fallback: string): Promise<OptionDockError> {
   const { code, detail } = await readDetail(response);
-  const message = detail || fallback;
+  const message = humanMessageForApiCode(code || null, detail, response.status, fallback);
   if (response.status === 401) {
-    return new OptionDockError("auth", "Reconnect Upstox in Settings", 401);
+    return new OptionDockError("auth", "Reconnect Upstox in Settings", 401, null, code || null);
   }
-  if (response.status === 404 && (code === "not_fno" || /not_fno/i.test(message))) {
-    return new OptionDockError("not_fno", message || "No listed options", 404);
+  // A missing server token cannot be fixed by retrying or reconnecting a broker.
+  if (code === "upstox_credential_missing") {
+    return new OptionDockError("credential_missing", message, response.status, null, code);
+  }
+  if (response.status === 404 && (code === "not_fno" || /not_fno|unknown underlying/i.test(detail))) {
+    return new OptionDockError("not_fno", message, 404, null, code || "not_fno");
   }
   if (response.status === 429) {
-    return new OptionDockError("rate_limited", message || "Rate limited", 429, retryAfterMsOf(response));
+    return new OptionDockError("rate_limited", detail || "Rate limited", 429, retryAfterMsOf(response), code || null);
   }
   if (response.status === 404) {
-    return new OptionDockError("not_fno", message || "No listed options", 404);
+    return new OptionDockError("not_fno", message || "No listed options", 404, null, code || null);
   }
-  return new OptionDockError("upstream", message || fallback, response.status);
+  return new OptionDockError("upstream", message, response.status, null, code || null);
 }
 
 function isRetryable(error: OptionDockError): boolean {

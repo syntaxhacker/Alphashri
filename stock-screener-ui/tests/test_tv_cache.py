@@ -301,7 +301,9 @@ def test_cache_401_refreshes_cookies_and_retries(monkeypatch):
 
 
 def test_cache_delayed_feed_refreshes_and_retries(monkeypatch):
-    frame = pd.DataFrame({"close": [1.0]})  # no update_mode -> shared status decides
+    # The frame itself reports delayed; a stale/shared streaming status from
+    # another scan must not suppress the heal (return-value-driven only).
+    frame = pd.DataFrame({"close": [1.0], "update_mode": ["delayed_streaming_900"]})
     calls, refreshes = [], []
 
     def scan(**kwargs):
@@ -310,8 +312,7 @@ def test_cache_delayed_feed_refreshes_and_retries(monkeypatch):
 
     monkeypatch.setattr(tv_cache, "scan_frame", scan)
     monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True))
-    monkeypatch.setattr(tv_cache, "tv_feed_status",
-                        lambda: {"mode": "delayed_streaming_900"})
+    monkeypatch.setattr(tv_cache, "tv_feed_status", lambda: {"mode": "streaming"})
 
     assert scan_frame_cached(_desc()) is frame
     assert len(calls) == 2

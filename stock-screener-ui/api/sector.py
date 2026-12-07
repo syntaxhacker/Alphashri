@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from typing import List, Dict, Optional, Any, Tuple
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -33,6 +34,8 @@ from api.utils import (
 import time  # for test patching symmetry
 
 router = APIRouter(prefix="/api/sector", tags=["sector"])
+
+logger = logging.getLogger(__name__)
 
 class SectorItem(BaseModel):
     sector: str
@@ -239,13 +242,24 @@ async def get_sector_performance(
                     stale is not None
                     and time.monotonic() - stale[0] <= SECTOR_CACHE_STALE_MAX_SECONDS
                 ):
+                    logger.warning(
+                        "sector refresh failed for market=%s; serving stale snapshot",
+                        market, exc_info=True,
+                    )
                     return stale[1]
                 raise
 
             _sector_cache[key] = (time.monotonic(), response)
             return response
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("sector performance fetch failed for market=%s", market)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "sector_unavailable",
+                "detail": "Sector performance data is temporarily unavailable. Retry shortly.",
+            },
+        )
 
 
 # ===== Sector Correlation & Rotation =====
@@ -287,6 +301,7 @@ def _get_instrument_key_map() -> Dict[str, str]:
                     mapping[name] = key
         return mapping
     except Exception:
+        logger.warning("sector instrument key map unavailable", exc_info=True)
         return {}
 
 
@@ -330,6 +345,7 @@ async def _fetch_upstox_index_data(
         return frame.tail(lookback_days)
 
     except Exception:
+        logger.warning("Upstox index history failed for %s", instrument_key, exc_info=True)
         return None
 
 
@@ -347,8 +363,10 @@ async def _fetch_yfinance_data(
         df = df.rename(columns={"Close": "close"})
         return df[["close"]].dropna()
     except ImportError:
+        logger.warning("yfinance unavailable for %s", symbol, exc_info=True)
         return None
     except Exception:
+        logger.warning("yfinance history failed for %s", symbol, exc_info=True)
         return None
 
 
@@ -380,6 +398,9 @@ async def _fetch_sector_data_for_market(
             if not api.instruments:
                 api._download_and_cache_instruments()
         except Exception:
+            # Includes the missing-credential 503 from the resolver: logged
+            # here, then every descriptor falls back to yfinance below.
+            logger.warning("Upstox sector client unavailable; using yfinance fallback", exc_info=True)
             api = None
 
         fallback_map = {
@@ -462,6 +483,7 @@ def _compute_betas(
             beta = round(float(cov / var), 3) if var > 0 else 0.0
             betas[name] = beta
         except Exception:
+            logger.debug("beta compute failed for %s", name, exc_info=True)
             betas[name] = 0.0
 
     return betas
@@ -510,6 +532,7 @@ def _compute_relative_strength(
                 "rs_3m": round(float(s_rs_3m - b_rs_3m), 2),
             }
         except Exception:
+            logger.debug("relative strength compute failed for %s", name, exc_info=True)
             rs_data[name] = {"rs_5d": 0.0, "rs_1m": 0.0, "rs_3m": 0.0}
 
     return rs_data
@@ -796,6 +819,7 @@ def _load_theme_membership(db_session=None) -> Tuple[Dict[str, Dict[str, Any]], 
             db_session = SessionLocal()
             close = True
         except Exception:
+            logger.warning("theme membership DB session unavailable", exc_info=True)
             return {}, {}
     try:
         themes = db_session.query(Theme).filter(Theme.is_active.is_(True)).all()
@@ -816,6 +840,7 @@ def _load_theme_membership(db_session=None) -> Tuple[Dict[str, Dict[str, Any]], 
         }
         return info, slug_to_members
     except Exception:
+        logger.warning("theme membership load failed", exc_info=True)
         return {}, {}
     finally:
         if close:
@@ -936,6 +961,10 @@ def _aggregate_theme_groups(
         items.sort(key=lambda g: g.change, reverse=True)
         return items
     except Exception:
+        # Fail-soft contract (see /sector/groups): empty groups, but logged —
+        # a silent [] here made aggregation bugs indistinguishable from an
+        # empty market.
+        logger.exception("theme group aggregation failed; returning empty groups")
         return []
 
 
@@ -1068,6 +1097,13 @@ async def get_group_performance(
         )
         return response_obj
     except Exception:
+        # Documented fail-soft: frontend falls back to its local list on an
+        # empty `groups`. The exception is logged so an upstream outage is
+        # observable server-side instead of looking like a quiet empty market.
+        logger.exception(
+            "sector groups fetch failed classify=%s period=%s market=%s; returning empty groups",
+            classify, period, market,
+        )
         return GroupPerformanceResponse(
             classify=classify,
             period=period,

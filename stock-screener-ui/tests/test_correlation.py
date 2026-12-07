@@ -368,9 +368,14 @@ class TestCorrelationEndpoint:
         assert response.status_code == 200
         assert seen["api_client"] is None
 
-    def test_missing_analytics_token_returns_503(self, client, monkeypatch, isolated_cache):
+    def test_missing_analytics_token_returns_503(self, auth_client, monkeypatch, isolated_cache):
+        # Full-app client (root conftest): the structured shape comes from the
+        # app-level handler in api_server_fastapi.py, which the isolated
+        # router-only app above does not carry.
         monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
 
-        response = client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
+        response = auth_client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
         assert response.status_code == 503
-        assert "UPSTOX_ANALYTICS_TOKEN" in response.json()["detail"]
+        # Structured by the app-level handler: stable code + human guidance.
+        assert response.json()["detail"]["code"] == "upstox_credential_missing"
+        assert "UPSTOX_ANALYTICS_TOKEN" in response.json()["detail"]["detail"]

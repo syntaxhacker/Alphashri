@@ -145,6 +145,24 @@ describe("ScanProgress", () => {
     }
   });
 
+  test("reads a naive backend started_at as UTC when computing ETA", () => {
+    vi.useFakeTimers();
+    try {
+      // now is 10:00Z; a naive 09:59:00 must be 60s ago (UTC), not 5h30m.
+      vi.setSystemTime(new Date("2026-10-03T10:00:00Z").getTime());
+      render(() => (
+        <ScanProgress
+          job={makeJob({ started_at: "2026-10-03 09:59:00", done: 25, total: 50 })}
+          scanning
+          variant="inline"
+        />
+      ));
+      expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("~1 min left");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("omits ETA before any stock finishes", () => {
     render(() => <ScanProgress job={makeJob({ total: 0, done: 0 })} scanning variant="inline" />);
     expect(screen.getByTestId("patterns-scan-progress")).not.toHaveTextContent("left");
@@ -204,6 +222,44 @@ describe("ScanProgress", () => {
 
     setJob(makeJob({ done: 40, total: 50 }));
     expect(screen.getByTestId("patterns-scan-progress-count")).toHaveTextContent("40 / 50 stocks");
+  });
+
+  test("exposes a polite live summary separate from the progressbar", () => {
+    render(() => <ScanProgress job={makeJob()} scanning universe="nifty50" timeframe="1h" />);
+    const live = screen.getByTestId("patterns-scan-progress-live");
+    expect(live).toHaveAttribute("role", "status");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveAttribute("aria-atomic", "true");
+    expect(live.className).toContain("sr-only");
+    expect(live).toHaveTextContent("Scanning NIFTY 50 · 1h");
+    expect(live).toHaveTextContent("23 of 50 stocks, 46%");
+
+    // The bar itself must not be the live region — it would announce each tick.
+    expect(screen.getByTestId("patterns-scan-progress-bar")).not.toHaveAttribute("aria-live");
+  });
+
+  test("the live summary announces progress changes", () => {
+    const [job, setJob] = createSignal(makeJob({ done: 23, total: 50 }));
+    render(() => <ScanProgress job={job()} scanning universe="nifty50" timeframe="1h" />);
+    const live = screen.getByTestId("patterns-scan-progress-live");
+    expect(live).toHaveTextContent("23 of 50 stocks");
+
+    setJob(makeJob({ done: 40, total: 50 }));
+    expect(live).toHaveTextContent("40 of 50 stocks");
+  });
+
+  test("the queued variant announces its queue position", () => {
+    render(() => (
+      <ScanProgress
+        job={makeJob({ status: "queued", done: 0, queue_position: 2 })}
+        scanning={false}
+        universe="nifty50"
+        timeframe="1h"
+      />
+    ));
+    expect(screen.getByTestId("patterns-scan-progress-live")).toHaveTextContent(
+      "Queued — NIFTY 50 · 1h (position 2)",
+    );
   });
 });
 

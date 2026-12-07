@@ -17,6 +17,7 @@ from chart_patterns.detectors.common import (
     PATTERN_CATALOG,
     classify_status,
     compute_levels,
+    make_hit,
     score_quality,
 )
 
@@ -304,7 +305,24 @@ def test_compute_levels_uses_opposite_extreme_when_tighter_than_cap():
 
 def test_compute_levels_rejects_non_positive_rr():
     _, _, rr = compute_levels("bullish", 100.0, 0.0, 90.0, atr_val=2.0)
-    assert rr == 0.0
+    assert rr is None
+
+
+def test_pattern_hit_base_days_defaults_to_none():
+    from chart_patterns.detectors.common import PatternHit
+
+    # Only consolidation sets a real base; every other hit leaves it
+    # unknown (None), never a fabricated 0.
+    hit = PatternHit(
+        pattern_id="falling_wedge", pattern_name="Falling Wedge",
+        family="reversal", direction="bullish", status="forming",
+        quality="fair", confidence=50.0, start_date="2026-01-01",
+        end_date="2026-02-01", start_price=100.0, end_price=101.0,
+        breakout_level=102.0, target=110.0, stop=95.0, rr=None,
+        bars_ago=1, volume_confirmed=False,
+    )
+    assert hit.base_days is None
+    assert hit.rr is None
 
 
 def test_classify_status_transitions():
@@ -472,3 +490,26 @@ def test_poly_curvature_sign():
     down = [130 - 0.02 * (i - 20) ** 2 for i in range(40)]
     _, coeffs_down = F.polyfit_values(down, degree=2)
     assert F.curvature_sign(coeffs_down) == -1
+
+
+def _make_hit_with_ranges(range_pct, range_pos):
+    df = frame(np.linspace(100.0, 110.0, 80))
+    return make_hit(
+        "double_bottom", df,
+        start_pos=5, end_pos=70, breakout_level=110.0, opposite_extreme=95.0,
+        pattern_height=10.0, touches=2, r2=0.9, volume_confirmed=True,
+        range_pct=range_pct, range_pos=range_pos,
+    )
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), "nan", "inf"])
+def test_make_hit_rejects_non_finite_range_fields(value):
+    hit = _make_hit_with_ranges(value, value)
+    assert hit.range_pct is None
+    assert hit.range_pos is None
+
+
+def test_make_hit_keeps_finite_range_fields():
+    hit = _make_hit_with_ranges(12.3456, 42.0)
+    assert hit.range_pct == pytest.approx(12.346)
+    assert hit.range_pos == pytest.approx(42.0)

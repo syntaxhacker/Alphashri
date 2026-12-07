@@ -213,6 +213,55 @@ describe("PatternsContainer", () => {
     expect(vi.mocked(applyFilters)).not.toHaveBeenCalled();
   });
 
+  test("writes the setup-state filter as a comma list", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: { ...state.filters, display_statuses: ["armed", "breakout"] },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("setup=armed%2Cbreakout");
+  });
+
+  test("writes the sequence params and clears them when the toggle turns off", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: {
+        ...state.filters,
+        sequence: true,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        sequence_step_status: ["confirmed"],
+      },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("seq=1"));
+    const on = navCalls.at(-1)!;
+    expect(on.to).toContain("seqgap=5");
+    expect(on.to).toContain("seqbars=3");
+    expect(on.to).toContain("seqstatus=confirmed");
+
+    mockGetState.mockReturnValue(makeState());
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).not.toContain("seq=1"));
+    const off = navCalls.at(-1)!;
+    expect(off.to).not.toContain("seqgap=");
+    expect(off.to).not.toContain("seqbars=");
+    expect(off.to).not.toContain("seqstatus=");
+  });
+
   test("popstate adopts back/forward URL state", async () => {
     mockGetState.mockReturnValue(makeState());
     renderContainer();
@@ -223,6 +272,136 @@ describe("PatternsContainer", () => {
 
     await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("grid"));
     expect(screen.getByTestId("tab-probe")).toHaveTextContent("watch");
+  });
+
+  test("writes the selection keys and repeated filter arrays", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      universe: "nifty50",
+      selectedTimeframes: ["5m", "15m"],
+      timeframe: "5m",
+      lookbackBars: 250,
+      filters: {
+        ...state.filters,
+        pattern_id: ["double_bottom"],
+        family: ["reversal"],
+        direction: ["bullish"],
+        status: ["confirmed"],
+        sort: "newest",
+        formed_within_bars: 3,
+        q: "bank",
+      },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("universe=nifty50");
+    expect(write.to).toContain("tf=5m%2C15m");
+    expect(write.to).toContain("lookback=250");
+    expect(write.to).toContain("pattern=double_bottom");
+    expect(write.to).toContain("family=reversal");
+    expect(write.to).toContain("direction=bullish");
+    expect(write.to).toContain("status=confirmed");
+    expect(write.to).toContain("sort=newest");
+    expect(write.to).toContain("within=3");
+    expect(write.to).toContain("q=bank");
+  });
+
+  test("writes from/to and omits them when cleared", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: { ...state.filters, from_date: "2026-06-01", to_date: "2026-09-30T14:30" },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("from=2026-06-01"));
+    const dated = navCalls.at(-1)!;
+    expect(dated.to).toContain("to=2026-09-30T14%3A30");
+
+    mockGetState.mockReturnValue(makeState());
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).not.toContain("from="));
+    const cleared = navCalls.at(-1)!;
+    expect(cleared.to).not.toContain("to=");
+  });
+
+  test("writes tab/view/igroup/members adopted from a back/forward URL", async () => {
+    mockGetState.mockReturnValue(makeState());
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    window.history.replaceState({}, "", "/patterns?tab=watch&view=grid&igroup=big&members=NIFTY");
+    window.dispatchEvent(new Event("popstate"));
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tab=watch"));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("view=grid");
+    expect(write.to).toContain("igroup=big");
+    expect(write.to).toContain("members=NIFTY");
+  });
+
+  test("writes volume_confirmed, min_rr and the singular symbol", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: {
+        ...state.filters,
+        volume_confirmed: true,
+        min_rr: 1.5,
+        symbol: "IRCON",
+      },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("volume_confirmed=true"));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("min_rr=1.5");
+    expect(write.to).toContain("symbol=IRCON");
+  });
+
+  test("writes the numeric result floors and volume filters", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    mockGetState.mockReturnValue(makeState({
+      filters: {
+        ...state.filters,
+        max_52w_gap: 3,
+        min_range_pos: 80,
+        min_confidence: 70,
+        min_breakout_score: 60,
+        min_rel_volume: 1.5,
+        min_volume_m: 5,
+        min_avg_volume_10d: 150,
+        history: 3,
+      },
+    }));
+    harness.listeners.forEach((cb) => cb());
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("gap52=3"));
+    const write = navCalls.at(-1)!;
+    expect(write.to).toContain("pos=80");
+    expect(write.to).toContain("score=70");
+    expect(write.to).toContain("breakout=60");
+    expect(write.to).toContain("relvol=1.5");
+    expect(write.to).toContain("volm=5");
+    expect(write.to).toContain("avgvol=150");
+    expect(write.to).toContain("hist=3");
   });
 
   afterEach(() => cleanup());

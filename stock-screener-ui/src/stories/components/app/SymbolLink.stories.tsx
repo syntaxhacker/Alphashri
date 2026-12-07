@@ -114,10 +114,10 @@ export const ActionVariations: Story = {
                   {last() === "none" ? "No symbol action yet · click a glyph or symbol to record one" : `Last action: ${last()} · handled locally`}
                 </Text>
                 <LinkRow caption="Chart glyph → local chart handler">
-                  <SymbolLink symbol="NIFTY" onOpen={act("chart")} testId="story-symbol-chart" />
+                  <SymbolLink symbol="NIFTY" onOpen={act("chart")} showOptions={false} testId="story-symbol-chart" />
                 </LinkRow>
                 <LinkRow caption="Copy glyph + chart → local clipboard and chart handlers">
-                  <SymbolLink symbol="RELIANCE" onOpen={act("chart")} showCopy testId="story-symbol-copy" />
+                  <SymbolLink symbol="RELIANCE" onOpen={act("chart")} showCopy showOptions={false} testId="story-symbol-copy" />
                 </LinkRow>
                 <LinkRow caption="TCS text and chart → local in-app handlers">
                   <SymbolLink
@@ -125,6 +125,7 @@ export const ActionVariations: Story = {
                     inAppText
                     onOpen={act("in-app")}
                     onTextClick={act("text")}
+                    showOptions={false}
                     ariaLabel="Open TCS chart in app"
                     testId="story-symbol-inapp"
                   />

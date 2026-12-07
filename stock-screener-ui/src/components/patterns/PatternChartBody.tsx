@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -19,6 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
+import { patternAgeLabel } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -181,7 +182,19 @@ export interface PatternChartBodyProps {
   /** Precomputed LevelBook; authoritative source for all reference levels. */
   levelBook?: LevelBookPayload | null;
   asOf?: string | null;
+  /**
+   * As-of frame actually painted by the chart. While a replay fetch is in
+   * flight the request may be newer than this, so the banner must not claim the
+   * requested date until the frame lands.
+   */
+  appliedAsOf?: string | null;
   loading?: boolean;
+  /**
+   * Pattern-detection phase still running (candles may already be painted).
+   * Keeps the docked panel slot reserved until detection settles, so the
+   * hit panel swapping in cannot shrink the chart a second time.
+   */
+  patternsLoading?: boolean;
   /** Chart endpoint failure code, shown under the empty state. */
   chartError?: string | null;
   chartNote?: string | null;
@@ -366,31 +379,41 @@ function FullscreenPanel(props: {
       className="flex h-full min-w-0 flex-col overflow-y-auto"
     >
       <Box className="flex flex-col gap-3 px-3 py-3">
-        <Box className="flex items-start justify-between gap-2">
-          <Box className="flex min-w-0 flex-col gap-1">
-            <Box className="flex items-baseline gap-2">
-              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
-              <SymbolTvLink
-                symbol={props.hit.symbol}
-                testId="patterns-chart-symbol-link"
-                className="min-w-0"
-              >
-                <Text fw={700} className="truncate text-ui-body leading-none">
-                  {props.hit.symbol}
-                </Text>
-              </SymbolTvLink>
-              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro">
-                {props.hit.timeframe} · {props.hit.bars_ago} bar
-                {props.hit.bars_ago === 1 ? "" : "s"} ago
+        <Box className="flex flex-col gap-1">
+          <Box data-testid="patterns-panel-identity" className="flex items-baseline gap-2">
+            <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
+            <SymbolTvLink
+              symbol={props.hit.symbol}
+              testId="patterns-chart-symbol-link"
+              className="min-w-0 flex-1"
+            >
+              <Text fw={700} className="truncate text-ui-body leading-none">
+                {props.hit.symbol}
               </Text>
-            </Box>
-            <Text size="xs" c="dimmed" className="truncate text-ui-micro">
-              {props.hit.pattern_name}
+            </SymbolTvLink>
+            {/* The date anchor + relative age must stay whole; it used to sit
+                in the same row as two shrink-0 badges and got pushed under
+                them, collapsing the symbol to zero width. */}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 whitespace-nowrap text-ui-micro"
+              data-testid="patterns-panel-age"
+            >
+              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
             </Text>
           </Box>
-          <Box className="flex flex-shrink-0 items-center gap-1">
-            <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
-            <QualityBadge quality={props.hit.quality} />
+          <Box
+            data-testid="patterns-panel-meta"
+            className="flex min-w-0 items-center justify-between gap-1"
+          >
+            <Text size="xs" c="dimmed" className="min-w-0 truncate text-ui-micro">
+              {props.hit.pattern_name}
+            </Text>
+            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
+              <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
+              <QualityBadge quality={props.hit.quality} />
+            </Box>
           </Box>
         </Box>
 
@@ -421,7 +444,7 @@ function FullscreenPanel(props: {
                 size="xs"
                 fw={600}
                 className="font-mono tabular-nums text-ui-micro"
-                c={getPnLTextColor(series().changePct ?? 0)}
+                c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
               >
                 {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
               </Text>
@@ -575,15 +598,16 @@ function FullscreenTV(props: {
   );
 
   // Per-series show/hide via the legend. Reset whenever the inspected pattern
-  // (or symbol) changes so toggles don't leak between charts.
+  // (or symbol) or the chart's timeframe changes so toggles don't leak between
+  // frames — a stored hit keeps its id across a timeframe switch.
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(
     new Set<string>([PIVOT_LEGEND_NAME]),
   );
+  const chartHitKey = () => (props.hit ? fullscreenHitKey(props.hit) : "");
   createEffect(() => {
-    // Track the inspected pattern identity so toggles reset per chart.
-    void props.hit?.symbol;
-    void props.hit?.pattern_id;
-    void props.hit?.start_date;
+    // Track the inspected pattern identity and timeframe so toggles reset.
+    void chartHitKey();
+    void props.timeframe;
     setHidden(new Set<string>([PIVOT_LEGEND_NAME]));
   });
   const toggle = (name: string) => {
@@ -697,6 +721,18 @@ function FullscreenTV(props: {
     );
   });
 
+  // Reserved-space loading: while no candles are painted and the chart fetch
+  // is still in flight, skeleton rows occupy the exact strip rows the loaded
+  // legend (20px) and chip rail (18px) will take, so the chart area above
+  // does not resize when they swap in. `loading` distinguishes this from a
+  // loaded payload whose indicators are legitimately null — that collapses
+  // cleanly instead of leaving permanent skeleton bars. Painted candles
+  // (refresh/timeframe reload) never blank to skeleton.
+  const chartPending = () => props.candles.length === 0 && props.loading === true;
+  const indicatorsPending = () => chartPending() && props.indicators == null;
+  const hasLegendEntries = () =>
+    data().lines.length > 0 || guideLegendEntries().length > 0 || markerEntries().length > 0;
+
   return (
     <div
       ref={(el) => {
@@ -729,6 +765,9 @@ function FullscreenTV(props: {
               maxEntries={isCompact() ? undefined : legendBudget()}
               wrap={isCompact()}
             />
+            <Show when={indicatorsPending() && !hasLegendEntries()}>
+              <Skeleton h={20} w="45%" />
+            </Show>
           </Box>
           <Show when={chipSpecs().length > 0}>
             <Box
@@ -766,6 +805,19 @@ function FullscreenTV(props: {
               </Show>
             </Box>
           </Show>
+          <Show when={indicatorsPending()}>
+            <Box
+              data-testid="dock-indicators-skeleton"
+              aria-hidden="true"
+              className={
+                isCompact()
+                  ? "flex h-[18px] w-full shrink-0 items-center"
+                  : "flex h-[18px] shrink-0 items-center"
+              }
+            >
+              <Skeleton h={18} w={120} />
+            </Box>
+          </Show>
         </Box>
         <ChartIndicatorsMenu
           timeframe={props.timeframe}
@@ -778,7 +830,41 @@ function FullscreenTV(props: {
         />
       </Box>
       <SRZoneSummary zones={visibleZones()} market={props.market} />
-      <Box className="flex min-h-0 flex-1">
+      {/* Painted candles stay authoritative: a failed refresh must not blank the
+          chart, but the stale frame has to be visibly labelled. */}
+      <Show when={props.candles.length > 0 && props.chartError}>
+        <Box
+          data-testid="chart-error-banner"
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <span
+            aria-hidden="true"
+            class="size-1.5 shrink-0 rounded-full"
+            style={{ "background-color": WARNING }}
+          />
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="chart-error-banner-reason"
+            className="font-mono text-ui-micro opacity-80"
+          >
+            {props.chartError}
+          </Text>
+          <Show when={props.chartNote}>
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="chart-error-banner-note"
+              className="min-w-0 text-ui-micro opacity-70"
+            >
+              {props.chartNote}
+            </Text>
+          </Show>
+        </Box>
+      </Show>
+      <Box className="relative flex min-h-0 flex-1">
         <PatternTradingViewChart
           hit={props.hit}
           candles={props.candles}
@@ -791,6 +877,15 @@ function FullscreenTV(props: {
           timeZone={props.timeZone}
           impliedMove={props.impliedMove}
         />
+        <Show when={chartPending()}>
+          <Box
+            data-testid="dock-chart-skeleton"
+            aria-hidden="true"
+            className="absolute inset-0 z-10 p-2"
+          >
+            <Skeleton h="100%" w="100%" />
+          </Box>
+        </Show>
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
         <Box className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center">
@@ -826,9 +921,20 @@ function FullscreenTV(props: {
  */
 export function PatternChartBody(props: PatternChartBodyProps) {
   const timeZone = () => props.timeZone ?? MARKET_TIME_ZONE[props.market ?? "india"];
-  const asOfLabel = () => {
-    const asOf = props.asOf;
-    return typeof asOf === "string" && asOf !== "" ? asOf.replace("T", " ") : null;
+  const labelFor = (value: string | null | undefined) =>
+    typeof value === "string" && value !== "" ? value.replace("T", " ") : null;
+  // `appliedAsOf` absent means the caller only forwards the requested frame;
+  // treat it as applied so existing hosts keep the historical banner.
+  const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
+  const asOfPending = () =>
+    props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
+  const bannerLabel = () => {
+    if (asOfPending()) {
+      const requested = labelFor(props.asOf);
+      return requested ? `Loading as-of ${requested}` : "Loading live";
+    }
+    const applied = labelFor(appliedAsOf());
+    return applied ? `Viewing as of ${applied}` : null;
   };
   const [historyCount, setHistoryCount] = createSignal(1);
   const historyHits = createMemo(() => selectLastN(props.hits ?? [], historyCount(), true));
@@ -838,6 +944,24 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // Without it the chart must own the full width instead of keeping an 80%
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
+  // Docked/fill layouts reserve the panel column while the chart or pattern
+  // detection is still pending: the skeleton column carries the identical
+  // flex basis as the loaded panel (34% docked), so the hit panel swaps in
+  // at the same rect instead of shrinking the chart on arrival. When
+  // detection settles with no hit the slot collapses exactly once.
+  const panelPending = () =>
+    !props.hit &&
+    !props.emptyState &&
+    (docked() || fill()) &&
+    (props.loading === true || props.patternsLoading === true);
+  // Cold-open identity: the reserved slot names the instrument being loaded
+  // instead of showing anonymous skeleton blocks. The hint comes from the
+  // host's selected symbol/timeframe, not from a hit that has not arrived.
+  const identitySymbol = () => (props.symbol ?? props.hit?.symbol ?? "").trim();
+  const identityFrame = () => {
+    const asOf = labelFor(props.asOf);
+    return [props.timeframe?.trim(), asOf ? `as of ${asOf}` : null].filter(Boolean).join(" · ");
+  };
 
   // Implied move (ATM straddle) for F&O symbols
   const impliedMove = useImpliedMove(
@@ -878,10 +1002,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
         fill() ? (docked() ? "flex-1" : "flex-none lg:flex-1") : ""
       }`}
     >
-      <Show when={asOfLabel()}>
+      <Show when={bannerLabel()}>
         <Box className="px-4 pt-4">
-          <Alert color="info" data-testid="patterns-fullscreen-asof-banner">
-            {`Viewing as of ${asOfLabel()}`}
+          <Alert
+            color="info"
+            data-testid="patterns-fullscreen-asof-banner"
+            aria-live={asOfPending() ? "polite" : undefined}
+          >
+            {bannerLabel()}
           </Alert>
         </Box>
       </Show>
@@ -975,6 +1103,56 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 />
               )}
             </Show>
+          </Box>
+        </Show>
+
+        <Show when={panelPending()}>
+          <Box
+            data-testid="dock-panel-identity"
+            role="status"
+            aria-live="polite"
+            className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-3 py-3 ${
+              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+            }`}
+          >
+            <Show when={identitySymbol()}>
+              {(symbol) => (
+                <Box className="flex min-w-0 items-center gap-2">
+                  <SymbolAvatar
+                    symbol={symbol()}
+                    name={symbol()}
+                    logo={symbolLogoUrl(symbol())}
+                    size={16}
+                  />
+                  <Text fw={700} className="min-w-0 truncate text-ui-body leading-none">
+                    {symbol()}
+                  </Text>
+                </Box>
+              )}
+            </Show>
+            <Show when={identityFrame()}>
+              {(frame) => (
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid="dock-panel-identity-frame"
+                  className="text-ui-micro uppercase tracking-[0.4px]"
+                >
+                  {frame()}
+                </Text>
+              )}
+            </Show>
+            <Box className="flex items-center gap-2">
+              <Loader size="xs" />
+              <Text
+                size="xs"
+                c="dimmed"
+                data-testid="dock-panel-identity-status"
+                className="min-w-0 truncate"
+              >
+                Loading chart…
+              </Text>
+            </Box>
           </Box>
         </Show>
       </Box>

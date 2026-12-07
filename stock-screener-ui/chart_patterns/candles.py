@@ -250,11 +250,15 @@ def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
     unchanged. An optional ``variant`` (e.g. ``"lb250"``) namespaces scans that
     fetch a different history window so they cannot poison the default cache.
     """
+    safe_symbol = "".join(
+        c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
+        for c in str(symbol).upper()
+    )
     if as_of_date:
         safe = "".join(c for c in str(as_of_date) if c.isalnum() or c in ("-", "_"))
-        base = f"{symbol.upper()}.{safe or 'nodate'}"
+        base = f"{safe_symbol}.{safe or 'nodate'}"
     else:
-        base = symbol.upper()
+        base = safe_symbol
     if variant:
         base = f"{base}.{variant}"
     return CACHE_DIR / str(tf_id) / f"{base}.v{CACHE_VERSION}.pkl"

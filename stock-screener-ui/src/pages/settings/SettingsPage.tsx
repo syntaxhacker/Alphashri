@@ -140,7 +140,7 @@ export function SettingsPage() {
           data-testid="settings-form-column"
           class="grid w-full min-w-0 grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
         >
-          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16}>
+          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-broker-connections">
             <Stack gap={8}>
               <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
                 Broker connections
@@ -162,7 +162,7 @@ export function SettingsPage() {
             </Stack>
           </Paper>
 
-          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16}>
+          <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-display-preferences">
             <Stack gap={8}>
               <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
                 Display preferences
@@ -231,6 +231,7 @@ export function SettingsPage() {
                       {(item) => (
                         <button
                           type="button"
+                          data-testid={`density-option-${item.value}`}
                           class={cn(
                             "h-5 rounded-sm border px-2 text-ui-micro leading-none transition-colors duration-150",
                             density() === item.value

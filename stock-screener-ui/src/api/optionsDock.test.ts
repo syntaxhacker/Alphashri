@@ -122,7 +122,45 @@ describe("fetchUnderlying", () => {
       name: "OptionDockError",
       kind: "not_fno",
       status: 404,
+      message: "Not an F&O underlying: RELIANCE",
     });
+  });
+
+  it("maps a 503 credential body to plain words and does not retry a missing token", async () => {
+    mockedFetch.mockResolvedValue(
+      errorResponse(503, {
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+        },
+      }),
+    );
+
+    const err = await fetchUnderlying("NIFTY").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(OptionDockError);
+    expect(err).toMatchObject({
+      kind: "credential_missing",
+      status: 503,
+      code: "upstox_credential_missing",
+      message: "Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart",
+    });
+    expect((err as Error).message).not.toContain("{");
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a network failure to a typed network error after one retry", async () => {
+    vi.useFakeTimers();
+    mockedFetch.mockRejectedValue(new TypeError("fetch failed"));
+
+    const settled = fetchUnderlying("NIFTY").catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(300);
+    const err = await settled;
+
+    expect(err).toBeInstanceOf(OptionDockError);
+    expect(err).toMatchObject({ kind: "network", message: "Could not reach the options service" });
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 
   it("maps 401 to the reconnect message and does not retry", async () => {
