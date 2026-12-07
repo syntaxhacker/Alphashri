@@ -37,8 +37,9 @@ from trading.week52.job import (
     start_job,
     update_job_progress,
 )
+from trading.week52.math import build_trailing_52w_range
 from trading.week52.upsert import upsert_52w_ranges
-from trading.week52_utils import build_52w_range_from_ohlc, days_since_52w_high_touch_from_df
+from trading.week52_utils import days_since_52w_high_touch_from_df
 
 NSE_INSTRUMENTS_JSON = (
     _project_root.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
@@ -398,11 +399,20 @@ def fetch_daily_frame(
 
 
 def range_from_frame(df) -> dict | None:
-    """Compute the existing 52W range from an already-fetched frame."""
+    """Compute the published 52W range from an already-fetched frame.
+
+    One definition feeds both the ``*_52w`` columns (via upsert / the ranges
+    payload) and the LevelBook ``week52`` detector level (via
+    ``levels_from_frame``): trailing 252 trading bars INCLUDING the latest
+    completed bar — max high / min low, ``close`` = latest bar close (see
+    ``trading.week52.math.build_trailing_52w_range``). ``days_ago`` keeps its
+    existing semantics: calendar days since the last bar whose high reached
+    the 98% touch band of that high (0 when the latest bar is the high).
+    """
     highs = df["high"].astype(float).tolist()
     lows = df["low"].astype(float).tolist()
     closes = df["close"].astype(float).tolist()
-    entry = build_52w_range_from_ohlc(highs, lows, closes)
+    entry = build_trailing_52w_range(highs, lows, closes)
     if entry:
         days = days_since_52w_high_touch_from_df(df, entry["high"])
         if days is not None:
@@ -535,23 +545,23 @@ def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
     return target
 
 
-def persist_ranges(data: dict, redis: bool) -> tuple[int, int]:
+def persist_ranges(data: dict, redis: bool, as_of: str | None = None) -> tuple[int, int]:
     """Persist one change-only batch; Redis is refreshed once by main()."""
     if not data:
         return 0, 0
 
-    added, updated = upsert_52w_ranges(SessionLocal, data)
+    added, updated = upsert_52w_ranges(SessionLocal, data, as_of=as_of)
 
     # Redis write is deferred to the merge step in main() so the bulk key is
     # written ONCE with the complete merged data, not once per chunk.
     return added, updated
 
 
-def flush_pending(pending: dict) -> tuple[int, int]:
+def flush_pending(pending: dict, as_of: str | None = None) -> tuple[int, int]:
     """Persist and clear the buffered chunk. Never re-writes already-flushed rows."""
     if not pending:
         return 0, 0
-    added, updated = persist_ranges(pending, redis=False)
+    added, updated = persist_ranges(pending, redis=False, as_of=as_of)
     pending.clear()
     return added, updated
 
@@ -561,10 +571,11 @@ def queue_range(
     symbol: str,
     info: dict,
     flush_every: int = DB_FLUSH_EVERY,
+    as_of: str | None = None,
 ) -> tuple[int, int]:
     pending[symbol] = info
     if len(pending) >= flush_every:
-        return flush_pending(pending)
+        return flush_pending(pending, as_of=as_of)
     return 0, 0
 
 
@@ -843,7 +854,7 @@ def main() -> None:
                     else:
                         levels_failed += 1
                 if db_writes:
-                    a, u = queue_range(pending, symbol, entry)
+                    a, u = queue_range(pending, symbol, entry, as_of=run_as_of)
                     total_added += a
                     total_updated += u
                 if JOB_STATUS_ENABLED and (done <= 5 or done % 25 == 0 or done == len(symbols)):

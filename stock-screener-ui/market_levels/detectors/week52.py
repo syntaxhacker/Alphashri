@@ -2,7 +2,11 @@
 
 The 52W math is owned by ``trading/week52`` and the EOD release. This adapter
 does not recompute the range; it projects the already-computed high/low (and
-optional touch count/day-age) into the LevelBook contract.
+optional touch count/day-age) into the LevelBook contract. Batch callers pass
+the trailing-252-including-latest entry from
+``trading.week52.math.build_trailing_52w_range``, so this level's price equals
+the ``high_52w``/``low_52w`` columns written from the same entry; the live
+levels path passes those columns instead.
 """
 
 from __future__ import annotations
