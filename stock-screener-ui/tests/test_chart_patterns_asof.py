@@ -244,11 +244,17 @@ def test_store_end_date_range_filter(cp_store):
     assert total_both == 1
     assert items[0]["symbol"] == "MID"
     assert summary["patterns"] == 1
-    # Datetime input is normalized to its date part.
+    # Datetime input honours its time part (75f55076): a date-only (midnight)
+    # hit on 2026-09-25 precedes a 10:00 from_date, so only NEW remains.
     _, total_dt, _ = store.query_results(
         {"job_id": "cpj_dt", "from_date": "2026-09-25T10:00:00"}
     )
-    assert total_dt == 2
+    assert total_dt == 1
+    # Midnight datetime keeps the date-normalisation coverage: MID + NEW.
+    _, total_midnight, _ = store.query_results(
+        {"job_id": "cpj_dt", "from_date": "2026-09-25T00:00:00"}
+    )
+    assert total_midnight == 2
     # Absent bounds return everything.
     _, total_all, _ = store.query_results({"job_id": "cpj_dt"})
     assert total_all == 3
