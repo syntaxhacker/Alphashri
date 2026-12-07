@@ -4042,6 +4042,12 @@ async def get_symbol_chart(
         "include_partial_today": timeframe == "1D",
         "force_refresh": bool(refresh),
     }
+    if timeframe == "1D":
+        # The live chart must never draw a completed session older than the
+        # last one. The read side tolerates one lagged session by default for
+        # analytical readers; after the close that serves yesterday's bar as
+        # "current" (a Monday chart showing Friday until the cache is forced).
+        fetch_kwargs["max_lag_sessions"] = 0
     # With detection on, keep the normal fetch window: the engine needs the
     # history before `from_date`. With detection off the window itself can
     # start at `from_date` (display is clipped either way below).
