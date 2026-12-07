@@ -19,7 +19,7 @@ import { triggerDistancePct } from "./triggerDistance";
 import { directionGlyph, directionTone } from "./symbolMatrix";
 import { qualityBadgeTone, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
-import { formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
+import { formatScore, formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
 import { PatternTags, hasTag, rowTags } from "./rowBadges";
 
 export interface PatternListViewProps {
@@ -232,7 +232,8 @@ export function PatternListView(props: PatternListViewProps) {
       size: 70,
       meta: { align: "right" },
       cell: (ctx) => (
-        <NumCell value={ctx.row.original.confidence} format={(v) => v.toFixed(1)} fw={600} />
+        // Confidence policy: one decimal via `formatScore`, no "%" suffix.
+        <NumCell value={ctx.row.original.confidence} format={formatScore} fw={600} />
       ),
     },
     {

@@ -139,6 +139,19 @@ describe("ScanStats", () => {
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
   });
 
+  test("reads a naive backend scan stamp as UTC, not local/IST wall time", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-03T10:00:00Z").getTime());
+      render(() => (
+        <ScanStats summary={{ ...SUMMARY, last_scan_at: "2026-10-03 09:48:00" }} />
+      ));
+      expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("shows 'just now' for a fresh scan and placeholders for a missing one", () => {
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: new Date().toISOString() }} />);
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("just now");

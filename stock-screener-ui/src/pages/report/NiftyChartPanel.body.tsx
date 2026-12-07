@@ -368,7 +368,9 @@ export function PatternStrip(props: PatternStripProps) {
                     : scan.hits[0].direction === "bearish"
                       ? " ↓"
                       : " ·"}{" "}
-                  {Math.round(scan.hits[0].confidence)}%
+                  {scan.hits[0].confidence == null
+                    ? "—"
+                    : `${Math.round(scan.hits[0].confidence)}%`}
                 </span>
                 <span style={{ opacity: 0.8 }}>
                   {scan.hits[0].status}

@@ -39,6 +39,7 @@ import {
   streamResults,
 } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
@@ -832,7 +833,9 @@ export async function loadActiveJobs(): Promise<void> {
 function isScanStale(): boolean {
   const last = state.summary?.last_scan_at;
   if (!last) return true;
-  const ts = Date.parse(last);
+  // Scan stamps are naive UTC from the DB; a bare `Date.parse` would read them
+  // as browser-local (or IST) and skew the staleness window.
+  const ts = parseUtcTimestampMs(last);
   if (Number.isNaN(ts)) return true;
   return Date.now() - ts > STALE_SCAN_MINUTES * 60_000;
 }
