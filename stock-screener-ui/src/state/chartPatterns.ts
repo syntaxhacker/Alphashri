@@ -50,10 +50,9 @@ export const DEFAULT_TIMEFRAME = "1D";
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
- * Page size when a page-local setup-state filter is active on an intraday
- * timeframe. That filter runs after the page is fetched, so a 200-row page can
- * hide matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
- * 1D filters server-side, so it keeps the normal page.
+ * Page size when a page-local setup-state filter is active (any timeframe).
+ * That filter runs after the page is fetched, so a 200-row page can hide
+ * matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
  */
 const SETUP_FILTER_RESULTS_LIMIT = 1000;
 /**
@@ -428,16 +427,6 @@ export function setSelectedSymbol(selectedSymbol: string | null): void {
   void loadSymbolDetail(selectedSymbol);
 }
 
-/**
- * Setup-state filtering has one source of truth per timeframe: the server owns
- * 1D (LevelBook spot exists only for daily hits) and the client owns intraday
- * (no LevelBook close, so the server's raw-label fallback would drop every
- * armed/breakout/extended/invalid match).
- */
-function isServerDisplayTimeframe(timeframe: string | null | undefined): boolean {
-  return timeframe === DEFAULT_TIMEFRAME;
-}
-
 function baseQuery(): PatternsQuery {
   const custom = state.universe === CUSTOM_UNIVERSE;
   return {
@@ -449,11 +438,6 @@ function baseQuery(): PatternsQuery {
     pattern_id: state.filters.pattern_id,
     direction: state.filters.direction,
     status: state.filters.status,
-    // Server-classified on 1D only; intraday omits it so raw labels never zero
-    // out the setup filter (the client mirrors the derivation instead).
-    ...(isServerDisplayTimeframe(state.timeframe)
-      ? { display_statuses: state.filters.display_statuses }
-      : {}),
     quality: state.filters.quality,
     formed_within_bars: state.filters.formed_within_bars,
     volume_confirmed: state.filters.volume_confirmed,
@@ -549,15 +533,20 @@ export function ensureCatalogLoaded(force = false): Promise<void> {
  * `breakout_score`). Missing scores never pass an active bound (null =
  * unknown conviction, not zero conviction).
  *
- * The display-status mirror is applied only when the client owns the setup
- * classification: with no timeframe (back-compat) or any non-1D timeframe.
- * On 1D the server already filtered, so re-deriving here could drop a row at
- * the LevelBook-close / enriched-close boundary.
+ * Setup-state filtering is client-side page-local by design on every
+ * timeframe: the server can only classify 1D from the previous completed
+ * session's LevelBook close, which disagrees with the card pill (enriched live
+ * last_close) intraday. Deriving the label here uses the same last_close as the
+ * pill, so filter and pill always agree. The server would need candle-frame
+ * closes pre-pagination to achieve that parity itself.
+ *
+ * `timeframe` is kept for external callers' backward compatibility and is
+ * intentionally unused.
  */
 export function passesResultFilters(
   hit: PatternHitDTO,
   filters: PatternFilters,
-  timeframe?: string | null,
+  _timeframe?: string | null,
 ): boolean {
   if (filters.min_confidence != null && (hit.confidence ?? -Infinity) < filters.min_confidence)
     return false;
@@ -567,7 +556,7 @@ export function passesResultFilters(
   )
     return false;
   const displayStatuses = filters.display_statuses ?? [];
-  if (displayStatuses.length > 0 && !isServerDisplayTimeframe(timeframe)) {
+  if (displayStatuses.length > 0) {
     const label = displayStatusForHit(hit).label.toLowerCase();
     if (!displayStatuses.includes(label)) return false;
   }
@@ -580,8 +569,7 @@ export function applyResultFilters(
   filters: PatternFilters,
   timeframe?: string | null,
 ): PatternHitDTO[] {
-  const clientDisplayActive =
-    !isServerDisplayTimeframe(timeframe) && (filters.display_statuses ?? []).length > 0;
+  const clientDisplayActive = (filters.display_statuses ?? []).length > 0;
   if (
     filters.min_confidence == null &&
     filters.min_breakout_score == null &&
@@ -594,12 +582,12 @@ export function applyResultFilters(
 /** True when any client-only result-level filter is active (server `total` is stale). */
 function hasClientResultFilter(
   filters: PatternFilters,
-  timeframe?: string | null,
+  _timeframe?: string | null,
 ): boolean {
   return (
     filters.min_confidence != null ||
     filters.min_breakout_score != null ||
-    (!isServerDisplayTimeframe(timeframe) && (filters.display_statuses ?? []).length > 0)
+    (filters.display_statuses ?? []).length > 0
   );
 }
 
@@ -621,12 +609,9 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
   const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
-  // Intraday setup filtering runs client-side after the page is fetched, so it
-  // needs the larger page; 1D filters server-side pre-pagination.
-  const limit =
-    setupFilterActive && !isServerDisplayTimeframe(timeframe)
-      ? SETUP_FILTER_RESULTS_LIMIT
-      : DEFAULT_RESULTS_LIMIT;
+  // Setup filtering runs client-side after the page is fetched on every
+  // timeframe, so it needs the larger page before narrowing it.
+  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
   const query = {
     ...baseQuery(),
     limit,

@@ -753,6 +753,13 @@ def run_job(job_id: str) -> None:
             except Exception:
                 prev_by_symbol = {}
 
+    # The symbol load + TV prefilter above can take seconds of network time; a
+    # cancel or supersede landing during it must not be overwritten by the
+    # "running" write below (that would resurrect a cancelled job and let it
+    # complete, superseding the previous job's hits).
+    if _is_cancelled(job_id):
+        jobs_mod.update_state(job_id, status="cancelled", finished_at=_now())
+        return
     _running_state: dict = {"status": "running", "total": total}
     if prefilter_message:
         _running_state["message"] = prefilter_message

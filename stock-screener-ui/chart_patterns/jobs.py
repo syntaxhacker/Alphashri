@@ -289,12 +289,16 @@ def update_state(job_id: str, persist: bool = True, **fields: Any) -> Optional[d
             row.pop("created_at", None)
             job = _overlay_persisted_extras(row)
             _jobs[job_id] = job
-        # A cancelled job is terminal: a late worker completion must never
-        # resurrect it as completed/failed. The check runs under the same
-        # lock as cancel(), so the refusal is atomic against a racing
-        # cancel — either cancel landed first (refused here) or this
-        # update landed first (cancel() then sees a terminal status).
-        if job.get("status") == "cancelled" and fields.get("status") in ("completed", "failed"):
+        # A cancelled job is terminal: no later write may move it out of
+        # cancelled. A late worker's "running" (written after a slow prefilter)
+        # would resurrect the job, let it complete and supersede the previous
+        # job's hits — so every status except "cancelled" is refused, not just
+        # completed/failed. A cancelled→cancelled touch (counters, finish time)
+        # stays allowed. The check runs under the same lock as cancel(), so the
+        # refusal is atomic against a racing cancel — either cancel landed first
+        # (refused here) or this update landed first (cancel() then sees a
+        # terminal status).
+        if job.get("status") == "cancelled" and "status" in fields and fields["status"] != "cancelled":
             return dict(job)
         job.update(fields)
         _mirror(job)
