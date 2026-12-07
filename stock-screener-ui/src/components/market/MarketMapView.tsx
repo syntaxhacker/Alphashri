@@ -734,7 +734,16 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }} data-testid="market-map-canvas-host">
+      {/* Desktop widths cap the canvas at 520px (the sector page table
+          scroller's cap): uncapped, the flex-1 host fills a tall laptop
+          viewport and mcap shares paint as poster-sized squares. This is a
+          max, not a fixed height — below the cap the host still fills its
+          flex container, and below 900px it keeps the uncapped sizing. */}
+      <Box
+        className="relative flex-1 w-full flex p-2 min-[900px]:max-h-[520px]"
+        style={{ "min-height": "320px" }}
+        data-testid="market-map-canvas-host"
+      >
         <div
           ref={(el) => (chartEl = el)}
           role="img"

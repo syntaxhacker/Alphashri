@@ -903,6 +903,23 @@ describe("MarketMapView — narrow legend keeps notes visible at 390", () => {
   });
 });
 
+describe("MarketMapView — canvas height cap keeps laptop tiles bounded", () => {
+  test("canvas host is capped at desktop widths but uncapped below 900px", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
+    const host = screen.getByTestId("market-map-canvas-host");
+    const classes = host.className.split(/\s+/);
+    expect(classes).toContain("min-[900px]:max-h-[520px]");
+    // No ungated cap: narrow/mobile keeps the previous uncapped flex sizing.
+    expect(classes.filter((c) => c.includes("max-h"))).toEqual(["min-[900px]:max-h-[520px]"]);
+    expect(classes).toContain("flex-1");
+    expect(host).toHaveStyle({ "min-height": "320px" });
+    // The cap is container-side only: option geometry is untouched.
+    expect(captured.option.series[0].top).toBe(44);
+    expect(captured.option.series[0].squareRatio).toBe(1);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+  });
+});
+
 /** The flat-only gate must not leak into the two shared treemap callers. */
 describe("shared-code guard — NSE heatmap and sector treemap stay byte-identical", () => {
   const guardStyle = {
