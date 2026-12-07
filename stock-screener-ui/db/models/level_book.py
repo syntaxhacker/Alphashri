@@ -26,6 +26,9 @@ class StockLevelBook(Base):
     sources_json = Column(Text, nullable=False, default="[]")
     levels_json = Column(Text, nullable=False, default="[]")
     source_hash = Column(String(64), nullable=True)
+    # Trailing-252 snapshot incl. latest completed bar (trading/week52/math.py):
+    # high = max intraday high, low = min intraday low, close_52w = latest bar
+    # close, so low_52w <= close_52w <= high_52w by construction.
     high_52w = Column(Float, nullable=True)
     low_52w = Column(Float, nullable=True)
     close_52w = Column(Float, nullable=True)
