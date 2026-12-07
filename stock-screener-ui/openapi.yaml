@@ -7637,7 +7637,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: integer
+          - minimum: 0
+            type: integer
           - type: 'null'
           title: Min Base Days
       - in: query
@@ -7645,7 +7646,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: number
+          - minimum: 0
+            type: number
           - type: 'null'
           title: Max Range Pct
       - in: query
@@ -7653,6 +7655,7 @@ paths:
         required: false
         schema:
           default: 0.7
+          minimum: 0
           title: Min Rel Volume
           type: number
       responses:
@@ -7739,7 +7742,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: integer
+          - minimum: 0
+            type: integer
           - type: 'null'
           title: Min Base Days
       - in: query
@@ -7747,7 +7751,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: number
+          - minimum: 0
+            type: number
           - type: 'null'
           title: Max Range Pct
       - in: query
@@ -7755,6 +7760,7 @@ paths:
         required: false
         schema:
           default: 0.7
+          minimum: 0
           title: Min Rel Volume
           type: number
       responses:

@@ -269,3 +269,70 @@ def test_queue_full_counts_running_and_coalesced_bypasses(cp_store):
     finally:
         jobs.configure(max_queue=8, max_workers=3)
         release.set()
+
+
+def test_update_state_refuses_cancelled_to_completed_and_failed(cp_store):
+    release = threading.Event()
+    started = threading.Event()
+
+    def runner(job_id):
+        started.set()
+        release.wait(5)
+
+    jobs.configure(max_queue=4, max_workers=1, runner=runner)
+    try:
+        dto = jobs.submit("nifty50", "1D")
+        assert started.wait(5)
+        jobs.cancel(dto["job_id"])
+        assert jobs.get_job(dto["job_id"])["status"] == "cancelled"
+
+        out = jobs.update_state(dto["job_id"], status="completed")
+        assert out["status"] == "cancelled"
+        out = jobs.update_state(dto["job_id"], status="failed", error="late failure")
+        assert out["status"] == "cancelled"
+        assert jobs.get_job(dto["job_id"])["status"] == "cancelled"
+        assert store.get_job(dto["job_id"])["status"] == "cancelled"
+    finally:
+        release.set()
+
+
+def test_submit_supersedes_all_same_combo_actives(cp_store):
+    jobs.configure(max_queue=8, max_workers=1, runner=lambda job_id: None)
+    # Two actives for the same combo can exist (e.g. rehydrated / inserted
+    # out-of-band); a scope change must supersede every one of them.
+    for jid, status, lookback in (
+        ("cpj_multi_a", "queued", 250),
+        ("cpj_multi_b", "running", 300),
+    ):
+        with jobs._lock:
+            jobs._jobs[jid] = {
+                "job_id": jid, "universe": "nifty50", "timeframe": "1D",
+                "status": status, "params": {"lookback_bars": lookback},
+            }
+
+    dto = jobs.submit("nifty50", "1D", params={"lookback_bars": 500})
+
+    assert dto["job_id"] not in ("cpj_multi_a", "cpj_multi_b")
+    assert jobs.get_job("cpj_multi_a")["status"] == "cancelled"
+    assert jobs.get_job("cpj_multi_b")["status"] == "cancelled"
+
+
+def test_queue_size_excludes_cancelled_running(cp_store):
+    release = threading.Event()
+    started = threading.Event()
+
+    def runner(job_id):
+        started.set()
+        release.wait(5)
+
+    jobs.configure(max_queue=4, max_workers=1, runner=runner)
+    try:
+        dto = jobs.submit("nifty50", "1D")
+        assert started.wait(5)
+        assert jobs.queue_size() == 1
+        jobs.cancel(dto["job_id"])
+        # The worker thread is still unwinding, but a cancelled job no
+        # longer occupies a queue slot.
+        assert jobs.queue_size() == 0
+    finally:
+        release.set()

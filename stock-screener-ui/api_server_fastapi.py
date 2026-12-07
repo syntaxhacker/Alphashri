@@ -236,7 +236,12 @@ async def watch_snapshot_task():
     """
     import os
 
-    interval = int(os.environ.get("WATCH_SNAPSHOT_INTERVAL_SEC", "60"))
+    try:
+        interval = int(os.environ.get("WATCH_SNAPSHOT_INTERVAL_SEC", "60"))
+    except (TypeError, ValueError):
+        interval = 60
+    # Floor clamp: a 0/negative interval would busy-loop the refresh.
+    interval = max(5, interval)
 
     first = True
     while True:

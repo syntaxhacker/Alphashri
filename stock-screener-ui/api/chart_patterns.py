@@ -1625,9 +1625,14 @@ def _valid_timeframe_ids() -> set:
 
 
 def _normalize_universe(uid: str) -> str:
-    """Map legacy aliases (e.g. "all") to registry ids ("all_equity")."""
+    """Map legacy aliases (e.g. "all") to registry ids ("all_equity").
+
+    Returns the canonical id: stripped/lowercased, with aliases resolved,
+    so ``" NIFTY50 "`` and ``"all"`` validate against the registry instead
+    of only matching in their exact original casing.
+    """
     key = (uid or "").strip().lower()
-    return _UNIVERSE_ALIASES.get(key, uid)
+    return _UNIVERSE_ALIASES.get(key, key)
 
 
 def _count_universe(module, uid: str) -> int:
@@ -1944,7 +1949,14 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
             _close_bar_date(df),
         )
         _enrichment_cache_put(enrich_key, cached)
-    item["candles"], item["last_close"], item["day_change_pct"], item["close_bar_date"] = cached
+    series, last_close, day_change, close_bar_date = cached
+    # Hand out copied candle dicts: the cached series is shared across
+    # items/requests, and a caller mutating its candles (e.g. marking the
+    # last bar partial) must never poison the cache for the next item.
+    item["candles"] = [dict(candle) for candle in series]
+    item["last_close"] = last_close
+    item["day_change_pct"] = day_change
+    item["close_bar_date"] = close_bar_date
     _remember_frame(key, df, item["last_close"], item["day_change_pct"])
     return item
 
@@ -2192,11 +2204,17 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     symbol = (request.symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=422, detail="symbol is required")
+    if any(char in "/\\" or char.isspace() for char in symbol):
+        raise HTTPException(
+            status_code=422,
+            detail="symbol must not contain '/', '\\' or whitespace",
+        )
     tf = request.timeframe
     if tf not in _valid_timeframe_ids():
         raise HTTPException(status_code=422, detail=f"unknown timeframe {tf!r}")
-    lookback = request.lookback_bars if isinstance(request.lookback_bars, int) else 150
-    lookback = max(config.LOOKBACK_MIN, min(config.LOOKBACK_MAX, lookback))
+    lookback = _validate_lookback(request.lookback_bars)
+    if lookback is None:
+        lookback = 150
     try:
         df = candles.fetch_for_timeframe(symbol, tf, lookback_bars=lookback)
     except Exception as exc:  # noqa: BLE001 - surface a clean 502
@@ -2251,6 +2269,23 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
             detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
         )
     symbols = _normalize_symbol_list(request.symbols)
+    if request.symbols and request.as_of_date is None and request.from_date is None:
+        # Live custom scans reject an oversized scope (422, matching the
+        # replay cap below) instead of silently truncating it to
+        # MAX_CUSTOM_SYMBOLS. Count unique symbols before truncation.
+        # Replay scopes keep their existing 400 cap further below.
+        unique_requested = {
+            str(item or "").strip().upper() for item in request.symbols
+        }
+        unique_requested.discard("")
+        if len(unique_requested) > MAX_CUSTOM_SYMBOLS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"custom scan is capped at {MAX_CUSTOM_SYMBOLS} symbols "
+                    f"(requested {len(unique_requested)})"
+                ),
+            )
     if symbols:
         # Explicit symbol scope: scan only these, under the reserved universe.
         universe = "custom"
@@ -2278,18 +2313,25 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
             status_code=422,
             detail=f"unknown timeframe {request.timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
         )
+    _as_of_dt = None
+    _from_dt = None
     if request.as_of_date is not None:
         try:
-            candles.parse_asof_datetime(request.as_of_date)
+            _as_of_dt = candles.parse_asof_datetime(request.as_of_date)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         params["as_of_date"] = request.as_of_date
     if request.from_date is not None:
         try:
-            candles.parse_asof_datetime(request.from_date)
+            _from_dt = candles.parse_asof_datetime(request.from_date)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         params["from_date"] = request.from_date
+    if _as_of_dt is not None and _from_dt is not None and _from_dt > _as_of_dt:
+        raise HTTPException(
+            status_code=422,
+            detail="from_date must not be after as_of_date",
+        )
     if "as_of_date" in params or "from_date" in params:
         # Replays fetch explicit historical windows per symbol — cap the
         # resolved scope so one request cannot enqueue a universe-sized job.
@@ -2356,6 +2398,13 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
 @router.get("/jobs")
 async def list_jobs(active: int = Query(0, ge=0, le=1)):
     rows = jobs.list_active() if active else store.list_jobs(limit=50)
+    # Overlay persisted reuse/signature/provenance extras from params_json
+    # onto the top level, exactly like GET /jobs/{id} (jobs.get_job) — a
+    # DB-only row carries them only inside params.
+    rows = [
+        jobs._overlay_persisted_extras(dict(row)) if isinstance(row, dict) else row
+        for row in rows or []
+    ]
     return _json_response({"jobs": rows})
 
 
@@ -2872,6 +2921,11 @@ async def get_symbol(
     limit: int = Query(0, ge=0, le=50),
     non_overlapping: bool = Query(False),
 ):
+    if timeframe not in _valid_timeframe_ids():
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown timeframe {timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
+        )
     detail = store.get_symbol_detail(
         symbol, timeframe, limit=limit or None, non_overlapping=non_overlapping
     )
@@ -4257,14 +4311,59 @@ def _watch_snapshot(setup: str, universe: Optional[str], timeframe: str) -> Opti
     return snap
 
 
+def _watch_snapshot_matches(snap, setup: str, *, min_rel_volume,
+                            min_base_days=None, max_range_pct=None) -> bool:
+    """True only when the request matches the snapshot's build params.
+
+    Snapshots are built with the setup defaults (``arm`` with no base/range
+    overrides, ``live`` at the setup's default rel-volume). Any override —
+    a different ``min_rel_volume``, or a ``min_base_days``/``max_range_pct``
+    at all (for ``near_52w``, ``max_range_pct`` doubles as the max-gap
+    override) — must bypass the snapshot and run the live path. A payload
+    without a recorded rel-volume falls back to the setup default it was
+    built with. Never raises.
+    """
+    if not isinstance(snap, dict):
+        return False
+    if min_base_days is not None or max_range_pct is not None:
+        return False
+    build_rel = snap.get("min_rel_volume")
+    if build_rel is None:
+        try:
+            build_rel = float((watch_mod.SETUPS.get(setup) or {}).get(
+                "default_min_rel_volume", 0.7))
+        except (TypeError, ValueError):
+            build_rel = 0.7
+    try:
+        return float(build_rel) == float(min_rel_volume)
+    except (TypeError, ValueError):
+        return False
+
+
+def _watch_rank_key(item) -> tuple:
+    """Live ``/watch`` ordering: triggered, armed, invalidated, then by
+    proximity to the trigger (closest first)."""
+    if not isinstance(item, dict):
+        return (3, 1e9)
+    rank = {"triggered": 0, "armed": 1, "invalidated": 2}.get(item.get("state"), 3)
+    pct = item.get("pct_to_trigger")
+    try:
+        distance = abs(float(pct)) if pct is not None else 1e9
+        if distance != distance or distance in (float("inf"), float("-inf")):
+            distance = 1e9
+    except (TypeError, ValueError):
+        distance = 1e9
+    return (rank, distance)
+
+
 @router.get("/watch")
 async def get_watch(
     setup: str = Query("breakout"),
     universe: Optional[str] = Query(None),
     timeframe: str = Query("1D"),
-    min_base_days: Optional[int] = Query(None),
-    max_range_pct: Optional[float] = Query(None),
-    min_rel_volume: float = Query(0.7),
+    min_base_days: Optional[int] = Query(None, ge=0),
+    max_range_pct: Optional[float] = Query(None, ge=0),
+    min_rel_volume: float = Query(0.7, ge=0),
 ):
     if setup not in watch_mod.SETUPS:
         raise HTTPException(
@@ -4272,10 +4371,16 @@ async def get_watch(
             detail=f"unknown setup {setup!r}. Known: {sorted(watch_mod.SETUPS)}",
         )
     # Fast path: a fresh precomputed snapshot (rebuilt by a background job)
-    # returns instantly; only a miss/stale cache falls through to arm + live.
+    # returns instantly — but only when the request matches the params the
+    # snapshot was built with; any override falls through to arm + live.
     snap = _watch_snapshot(setup, universe, timeframe)
-    if snap is not None:
-        return _json_response(snap)
+    if snap is not None and _watch_snapshot_matches(
+        snap, setup, min_rel_volume=min_rel_volume,
+        min_base_days=min_base_days, max_range_pct=max_range_pct,
+    ):
+        payload = dict(snap)
+        payload["items"] = sorted(snap.get("items") or [], key=_watch_rank_key)
+        return _json_response(payload)
     # Store reads + price/volume fan-out can block — keep them off the loop.
     rows = await run_in_threadpool(
         watch_mod.arm,
@@ -4288,11 +4393,7 @@ async def get_watch(
     items = await run_in_threadpool(watch_mod.live, rows, min_rel_volume=min_rel_volume)
     # Surface the actionable rows first: triggered, then armed, then invalidated,
     # each ordered by proximity to the trigger (closest to 0% first).
-    _rank = {"triggered": 0, "armed": 1, "invalidated": 2}
-    items.sort(key=lambda it: (
-        _rank.get(it.get("state"), 3),
-        abs(it["pct_to_trigger"]) if it.get("pct_to_trigger") is not None else 1e9,
-    ))
+    items.sort(key=_watch_rank_key)
     return _json_response({
         "setup": setup,
         "min_rel_volume": min_rel_volume,
@@ -4361,9 +4462,12 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
         snap = _watch_snapshot(setup, universe, timeframe)
     except Exception:
         snap = None
-    if snap is not None:
+    if snap is not None and _watch_snapshot_matches(
+        snap, setup, min_rel_volume=min_rel_volume,
+        min_base_days=min_base_days, max_range_pct=max_range_pct,
+    ):
         try:
-            for row in list(snap.get("items") or [])[:_stream_max_items()]:
+            for row in sorted(snap.get("items") or [], key=_watch_rank_key)[:_stream_max_items()]:
                 yield _sse_event("item", _sanitize_for_json(row))
             yield _sse_event("done", {})
         except Exception as exc:
@@ -4423,9 +4527,9 @@ async def stream_watch(
     setup: str = Query("breakout"),
     universe: Optional[str] = Query(None),
     timeframe: str = Query("1D"),
-    min_base_days: Optional[int] = Query(None),
-    max_range_pct: Optional[float] = Query(None),
-    min_rel_volume: float = Query(0.7),
+    min_base_days: Optional[int] = Query(None, ge=0),
+    max_range_pct: Optional[float] = Query(None, ge=0),
+    min_rel_volume: float = Query(0.7, ge=0),
 ):
     """SSE twin of ``GET /watch`` (same query params, read-only, open).
 
@@ -4566,8 +4670,8 @@ def _matrix_rows(pairs) -> list[dict]:
                 row["name"] = item.get("name")
             hit_tf = str(item.get("timeframe") or timeframe or "")
             # A stored hit may carry a close captured at an older frame. A known
-            # frame is usable only as a whole triple (date + close + change from
-            # that same frame). Some frames have an identity but no bar date
+            # frame is usable only as a dated pair (date + close from that same
+            # frame; the change may be None). Some frames have an identity but no bar date
             # (e.g. a non-datetime index); taking their fresh close while falling
             # back to the item's stale date would fabricate a cross-frame pair.
             # In that case use the item's own triple in full instead.
@@ -4583,7 +4687,6 @@ def _matrix_rows(pairs) -> list[dict]:
             if (
                 isinstance(current_bar_date, str) and current_bar_date
                 and current_close is not None
-                and current_change is not None
             ):
                 row["_candidates"].append((current_bar_date, current_close, current_change))
             row["_candidates"].append((
@@ -4601,9 +4704,11 @@ def _matrix_rows(pairs) -> list[dict]:
         candidates = row.pop("_candidates")
         # The newest frame's date wins together with the close/change from that
         # same frame, so a stale item can lend neither an older date to a
-        # current close nor a current date to an older close. With no dated
-        # frame, keep the legacy first-non-null close for backwards compat and
-        # leave the date unset (never fabricate one).
+        # current close nor a current date to an older close. The dated gate
+        # is date+close (day_change may legitimately be None). With no dated
+        # frame there is no LTP at all: an undated close or a pattern's
+        # end_price is a different bar's price and must never be fabricated
+        # into a current LTP.
         dated = [
             c for c in candidates
             if isinstance(c[0], str) and c[0] and _matrix_number(c[1]) is not None
@@ -4614,14 +4719,6 @@ def _matrix_rows(pairs) -> list[dict]:
             row["ltp"] = _matrix_number(close)
             if change is not None:
                 row["day_change_pct"] = change
-        else:
-            for _bar_date, close, change in candidates:
-                if row["ltp"] is None:
-                    number = _matrix_number(close)
-                    if number is not None:
-                        row["ltp"] = number
-                if row["day_change_pct"] is None and change is not None:
-                    row["day_change_pct"] = change
         cells: dict[str, dict] = {}
         latest_hits: list[dict] = []
         for timeframe, group in groups.items():
@@ -4637,9 +4734,6 @@ def _matrix_rows(pairs) -> list[dict]:
                 "best_id": latest.get("id"),
             }
         best_hit = min(latest_hits, key=_matrix_rank_key) if latest_hits else None
-        if row["ltp"] is None and hits:
-            freshest = min(hits, key=lambda hit: _matrix_asc(hit.get("bars_ago")))
-            row["ltp"] = _matrix_number(freshest.get("end_price"))
         row["timeframes"] = cells
         row["hits"] = [_matrix_slim(hit) for hit in latest_hits[:_MATRIX_MAX_HITS]]
         row["best"] = _matrix_slim(best_hit) if best_hit is not None else None
@@ -4656,6 +4750,12 @@ async def get_matrix(
     timeframes: Optional[list[str]] = Query(None),
 ):
     """One row per symbol, one compact cell per timeframe, from stored hits."""
+    universe = _normalize_universe(universe)
+    if universe != "custom" and universe not in _valid_universe_ids():
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown universe {universe!r}. Known: {sorted(_valid_universe_ids())}",
+        )
     tf_ids = _matrix_timeframes(timeframes)
     cache_key = _matrix_cache_key(universe, tf_ids, limit)
     cached = _read_cache_get(_matrix_cache, cache_key)
@@ -4663,17 +4763,23 @@ async def get_matrix(
         return JSONResponse(content=cached)
     pairs: list[tuple[str, list]] = []
     through_values: list = []
+    truncated = False
     for tf in tf_ids:
         try:
-            items, _total, summary = store.query_results(
+            items, total, summary = store.query_results(
                 {"universe": universe, "timeframe": tf, "sort": "confidence"},
                 limit=limit,
                 offset=0,
             )
         except Exception:
-            items, summary = [], {}
+            items, total, summary = [], 0, {}
         if not isinstance(summary, dict):
             summary = {}
+        try:
+            if total is not None and int(total) > int(limit):
+                truncated = True
+        except (TypeError, ValueError):
+            pass
         if summary.get("data_through") is not None:
             through_values.append(summary["data_through"])
         pairs.append((tf, items or []))
@@ -4681,6 +4787,7 @@ async def get_matrix(
         "universe": universe,
         "timeframes": tf_ids,
         "rows": _matrix_rows(pairs),
+        "truncated": truncated,
         "data_through": max(through_values, key=str) if through_values else None,
     })
     _read_cache_put(_matrix_cache, cache_key, payload)
@@ -4710,7 +4817,9 @@ def _lookup_pattern(hit: dict) -> dict:
     out = {key: hit.get(key) for key in _LOOKUP_HIT_KEYS}
     # Matrix cells label a hit by ``pattern_name``; the same field travels here
     # so the column and the matrix can never describe one row differently.
-    out["name"] = hit.get("pattern_name") or hit.get("name")
+    # Fall back to the pattern_id when pattern_name is empty — never to the
+    # hit's company ``name``, which would label a pattern with a company.
+    out["name"] = hit.get("pattern_name") or hit.get("pattern_id")
     return out
 
 
@@ -4740,7 +4849,9 @@ def _lookup_items(items, symbols: list[str]) -> list[dict]:
         {
             "symbol": symbol,
             "patterns": groups[symbol][:_LOOKUP_HITS_PER_SYMBOL],
-            "count": min(len(groups[symbol]), _LOOKUP_HITS_PER_SYMBOL),
+            # The group is already fully fetched, so its uncapped size is
+            # free to report alongside the capped pattern list.
+            "count": len(groups[symbol]),
         }
         for symbol in symbols
         if symbol in groups

@@ -209,6 +209,33 @@ def test_latest_completed_job_returns_newest(cp_store):
     assert store.latest_completed_job("nifty50", "15m") is None
 
 
+def test_job_scan_stamps_serialize_with_utc_offset(cp_store):
+    """Naive DB timestamps must reach the client with an explicit UTC offset."""
+    store.save_job({
+        "job_id": "cpj_stamp", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed",
+        "started_at": "2026-09-30T09:00:00",
+        "finished_at": "2026-09-30T10:00:00",
+    })
+
+    row = store.get_job("cpj_stamp")
+    assert row is not None
+    assert row["started_at"].endswith("+00:00")
+    assert row["finished_at"].endswith("+00:00")
+    assert row["finished_at"].startswith("2026-09-30T10:00:00")
+
+    session = cp_store()
+    try:
+        stamp = store._last_scan_at(
+            session, {"universe": "nifty50", "timeframe": "1D"}
+        )
+        many = store._last_scan_at_many(session, "nifty50", ["1D"])
+    finally:
+        session.close()
+    assert stamp is not None and stamp.endswith("+00:00")
+    assert many["1D"] is not None and many["1D"].endswith("+00:00")
+
+
 def test_save_job_round_trip_params(cp_store):
     dto = store.save_job({
         "job_id": "cpj_p", "universe": "nifty50", "timeframe": "1D",
@@ -988,3 +1015,141 @@ def test_display_filter_absent_keeps_unfiltered_path(cp_store):
     assert total == 2
     assert len(items) == 2
     assert summary["patterns"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Cycle-2 audit: P2-2 universe dedupe, P2-3 NULL start_date, P2-5 1D-only
+# display closes, P2-9/P2-11/P2-16.
+# ---------------------------------------------------------------------------
+
+def test_dedupe_applies_to_universe_scoped_query(cp_store):
+    store.save_job({"job_id": "cpj_uni1", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_uni1", [_hit("AAA")])
+    store.save_job({"job_id": "cpj_uni2", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_uni2", [_hit("AAA", end_date="2026-09-27")])
+
+    items, total, _ = store.query_results({"universe": "nifty50", "timeframe": "1D"})
+
+    assert total == 1
+    assert items[0]["job_id"] == "cpj_uni2"
+
+
+def test_null_start_date_rows_not_collapsed_in_results(cp_store):
+    store.save_job({"job_id": "cpj_null1", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_null1", [
+        _hit("AAA", start_date=None, confidence=90.0),
+        _hit("AAA", start_date="", confidence=80.0),
+        _hit("AAA", start_date="2026-04-26", confidence=70.0),
+    ])
+    store.save_job({"job_id": "cpj_null2", "universe": "nifty500", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_null2", [_hit("AAA", start_date=None, confidence=60.0)])
+
+    items, total, _ = store.query_results({})
+
+    # NULL/empty start_date rows are distinct rows, never collapsed;
+    # the dated row dedupes normally (only one such row here).
+    assert total == 4
+    assert {i["confidence"] for i in items} == {90.0, 80.0, 70.0, 60.0}
+
+
+def test_null_start_date_rows_not_collapsed_in_symbol_detail(cp_store):
+    store.save_job({"job_id": "cpj_nulld", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_nulld", [
+        _hit("AAA", start_date=None, confidence=90.0),
+        _hit("AAA", start_date=None, confidence=80.0),
+        _hit("AAA", start_date="", confidence=70.0),
+    ])
+
+    detail = store.get_symbol_detail("AAA", "1D")
+
+    assert detail["patterns_total"] == 3
+    assert len(detail["patterns"]) == 3
+
+
+def test_display_closes_ignored_for_non_daily_timeframe(cp_store):
+    # A 5m LevelBook row must never price a 5m hit either: the code-level
+    # contract records closes only for timeframe == "1D".
+    _seed_level_close(cp_store, [("FIVEM", 120.0)], timeframe="5m")
+    store.save_job({"job_id": "cpj_disp5m", "universe": "nifty50", "timeframe": "5m", "status": "completed"})
+    store.save_hits("cpj_disp5m", [_box_hit("FIVEM", timeframe="5m", status="confirmed")])
+
+    _, armed_total, _ = store.query_results({"job_id": "cpj_disp5m", "display_statuses": ["armed"]})
+    items, raw_total, _ = store.query_results({"job_id": "cpj_disp5m", "display_statuses": ["confirmed"]})
+
+    assert armed_total == 0
+    assert raw_total == 1 and items[0]["symbol"] == "FIVEM"
+
+
+def test_symbol_detail_counts_are_pre_limit(cp_store):
+    store.save_job({"job_id": "cpj_prelimit", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_prelimit", [
+        _hit("AAA", pattern_id="falling_wedge", status="confirmed", start_date="2026-01-01"),
+        _hit("AAA", pattern_id="rising_wedge", status="forming", start_date="2026-02-01"),
+        _hit("AAA", pattern_id="double_bottom", status="confirmed", start_date="2026-03-01"),
+    ])
+
+    detail = store.get_symbol_detail("AAA", "1D", limit=1)
+
+    assert len(detail["patterns"]) == 1
+    assert detail["patterns_total"] == 3
+    assert detail["counts"] == {"confirmed": 2, "forming": 1}
+
+
+def test_symbol_detail_error_dict_has_patterns_total(cp_store, monkeypatch):
+    store.save_job({"job_id": "cpj_err", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_err", [_hit("AAA")])
+
+    def boom(_raw):
+        raise RuntimeError("payload boom")
+
+    monkeypatch.setattr(store, "_payload_dict", boom)
+    detail = store.get_symbol_detail("AAA", "1D")
+
+    assert detail["patterns"] == []
+    assert detail["patterns_total"] == 0
+
+
+def test_hit_to_dict_coerces_payload_shapes():
+    import json
+
+    from db.models.chart_patterns import PatternHit
+
+    row = PatternHit(
+        job_id="cpj_shape", symbol="AAA", timeframe="1D",
+        pattern_id="falling_wedge", pattern_name="Falling Wedge",
+        family="reversal", direction="bullish", status="confirmed",
+    )
+    row.payload_json = json.dumps({
+        "trendlines": {"not": "a list"}, "pivots": "nope", "notes": 123,
+    })
+
+    dto = row.to_dict()
+
+    assert dto["trendlines"] == []
+    assert dto["pivots"] == []
+    assert dto["notes"] == ""
+
+    row.payload_json = json.dumps({
+        "trendlines": [[{"price": 1.0}]], "pivots": [{"price": 2.0}], "notes": "ok",
+    })
+    dto = row.to_dict()
+    assert dto["trendlines"] == [[{"price": 1.0}]]
+    assert dto["pivots"] == [{"price": 2.0}]
+    assert dto["notes"] == "ok"
+
+
+def test_min_breakout_score_filter_uses_rounded_score(cp_store):
+    store.save_job({"job_id": "cpj_score", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    # Raw score: 20 (confirmed) + 10 (bullish) + 0.45*44.4 = 49.98, which
+    # displays as 50.0. The SQL filter must match the displayed score.
+    store.save_hits("cpj_score", [
+        _hit("EDGE", status="confirmed", direction="bullish", confidence=0.0, range_pos=44.4),
+    ])
+
+    items, total, _ = store.query_results({"job_id": "cpj_score"})
+    assert items[0]["breakout_score"] == 50.0
+
+    items, total, _ = store.query_results(
+        {"job_id": "cpj_score", "min_breakout_score": 50.0}
+    )
+    assert total == 1
