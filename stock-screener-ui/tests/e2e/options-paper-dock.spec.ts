@@ -350,13 +350,20 @@ async function assertIvBadge(page: Page) {
 }
 
 /**
- * PAYOFF is the default workstation view: one dock-style workbench with a
+ * PATH is the default workstation view (f843edf7 — the P&L path moves during
+ * the day); selecting PAYOFF then shows one dock-style workbench with a
  * single payoff line, one KPI strip and finite values throughout.
  */
 async function assertWorkbenchDefault(page: Page) {
+  await expect(
+    page.locator('[data-testid="replay-view-tab-path"]'),
+    "PATH is the default view",
+  ).toHaveAttribute("aria-selected", "true");
+
   const tab = page.locator('[data-testid="replay-view-tab-payoff"]');
   await expect(tab).toBeVisible();
-  await expect(tab, "PAYOFF is the default view").toHaveAttribute("aria-selected", "true");
+  await tab.click();
+  await expect(tab, "PAYOFF selected after click").toHaveAttribute("aria-selected", "true");
 
   await expect(page.locator('[data-testid="replay-payoff-workbench"]')).toBeVisible();
   const payoff = page.locator('[data-testid="replay-payoff-chart"]');
@@ -379,7 +386,7 @@ async function assertWorkbenchDefault(page: Page) {
   );
 }
 
-/** PAYOFF is the default; TABLE/MATRIX/PATH stay reachable as advanced tabs. */
+/** PATH defaults; PAYOFF/TABLE/MATRIX stay reachable as advanced tabs. */
 async function assertWorkstation(page: Page) {
   await assertWorkbenchDefault(page);
   await assertIvBadge(page);
@@ -433,7 +440,9 @@ test.describe("Options dock — paper order band", () => {
     await page.locator('[data-testid="options-positions-chip"]').click();
     await expect(page.locator('[data-testid="option-positions-panel"]')).toBeVisible();
     await expect(page.locator('[data-testid="option-positions-header"]')).toContainText("PAPER BOOK");
-    await expect(page.locator('[data-testid="option-positions-scroll-hint"]')).toHaveCount(1);
+    // The scroll hint renders only at compact widths when the table overflows
+    // (44cf7672); at this desktop viewport it is absent from the DOM.
+    await expect(page.locator('[data-testid="option-positions-scroll-hint"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="option-positions-row-7"]')).toContainText("RELIANCE");
   });
 
@@ -454,7 +463,8 @@ test.describe("Options dock — paper order band", () => {
     expect(url.searchParams.get("underlying")).toBe("RELIANCE");
     expect(url.searchParams.get("expiry")).toBe("2026-11-26");
     await expect(page.locator('[data-testid="replay-symbol-chip"]')).toContainText("RELIANCE");
-    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("2026-11-26");
+    // fmtDay renders the expiry as a friendly date, not the ISO wire value.
+    await expect(page.locator('[data-testid="replay-expiry-chip"]')).toContainText("Thu, 26 Nov 2026");
     await assertWorkstation(page);
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     expect(paper.orderBodies[0]).toMatchObject({ source: "replay", dryRun: true });
