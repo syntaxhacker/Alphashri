@@ -800,7 +800,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/deepseek-v4.1-flash` (DeepSeek V4.1 Flash, the current session model).** Every subagent call MUST pass `model: "opencode-go/deepseek-v4.1-flash"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `opencode/*`, `commandcode/*`, or any other provider/model without explicit approval. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/tinsel-alpha-free` (Tinsel Alpha Free, the current session model).** Every subagent call MUST pass `model: "opencode/tinsel-alpha-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model (beyond the mandated `opencode/tinsel-alpha-free`) without explicit approval. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -824,7 +824,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    lane that is already running, and never let two lanes own the same file set.
 3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
    user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode-go/deepseek-v4.1-flash"`). Give
+   two owners touch one file. Pass the model explicitly (`model: "opencode/tinsel-alpha-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.

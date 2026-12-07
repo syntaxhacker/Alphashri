@@ -116,7 +116,11 @@ function renderEmptyAlerts() {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  window.localStorage.clear();
 });
+
+/** Storage key the hook persists its trail under for one session. */
+const oiStorageKey = (sessionKey: string) => `nifty.oiTrail.${sessionKey}`;
 
 describe("useNiftyOiAlerts", () => {
   test("opening mid-session never toasts history — but the trail is seeded", () => {
@@ -744,5 +748,61 @@ describe("useNiftyOiAlerts non-trade wall and coil rows", () => {
     expect(a.metrics?.find((m) => m.label === "ΔOI")?.value).toBe("-1.48M");
     expect(hasPlan(a)).toBe(false);
     expect(a.actionable).toBe(false);
+  });
+});
+
+describe("useNiftyOiAlerts trail persistence", () => {
+  test("trail persists across remount with the same sessionKey", () => {
+    const first = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-remount" });
+    const ids = first.result.trail().map((a) => a.id);
+    expect(ids.length).toBeGreaterThan(0);
+    cleanup();
+
+    const second = useAlerts({ bursts: [], sessionKey: "live:persist-remount" });
+    expect(second.result.trail().map((a) => a.id)).toEqual(ids);
+    // Toasts/banners are ephemeral: only the trail is restored.
+    expect(second.result.toasts()).toEqual([]);
+    expect(second.result.banners()).toEqual([]);
+  });
+
+  test("corrupt stored trail JSON is ignored and seeding still works", () => {
+    window.localStorage.setItem(oiStorageKey("live:corrupt"), "{not-json");
+    const { result } = useAlerts({ bursts: HISTORY, sessionKey: "live:corrupt" });
+    expect(result.trail()).toHaveLength(HISTORY.length);
+    cleanup();
+
+    // Valid JSON that is not an array is ignored too.
+    window.localStorage.setItem(oiStorageKey("live:corrupt-arr"), JSON.stringify({ nope: true }));
+    const second = useAlerts({ bursts: [], sessionKey: "live:corrupt-arr" });
+    expect(second.result.trail()).toEqual([]);
+  });
+
+  test("clearTrail removes the persisted trail", () => {
+    const key = oiStorageKey("live:persist-clear");
+    const { result } = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-clear" });
+    expect(result.trail().length).toBeGreaterThan(0);
+    expect(window.localStorage.getItem(key)).not.toBeNull();
+
+    result.clearTrail();
+    expect(result.trail()).toEqual([]);
+    expect(window.localStorage.getItem(key)).toBeNull();
+    cleanup();
+
+    const remounted = useAlerts({ bursts: [], sessionKey: "live:persist-clear" });
+    expect(remounted.result.trail()).toEqual([]);
+  });
+
+  test("different sessionKeys restore their own trails", () => {
+    const a = useAlerts({ bursts: HISTORY, sessionKey: "live:persist-a" });
+    const aIds = a.result.trail().map((x) => x.id);
+    expect(aIds.length).toBeGreaterThan(0);
+    cleanup();
+
+    const b = useAlerts({ bursts: [], sessionKey: "live:persist-b" });
+    expect(b.result.trail()).toEqual([]);
+    cleanup();
+
+    const a2 = useAlerts({ bursts: [], sessionKey: "live:persist-a" });
+    expect(a2.result.trail().map((x) => x.id)).toEqual(aIds);
   });
 });
