@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
+import requests
 
 import config
 from api.agri import registry, store
@@ -373,3 +374,141 @@ def test_provenance_columns_and_arrival_unit_conversion(
     assert with_arrivals["arrivals_qtl"] == 20.0
     assert with_arrivals["arrival_units"] == "Metric Tonnes"
     assert with_arrivals["arrivals_source"] == "daily"
+
+
+# --------------------------------------------------------------------------- #
+# Network resilience: retries, per-page continuation, preflight
+# --------------------------------------------------------------------------- #
+
+def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    sleeps: list[float] = []
+    monkeypatch.setattr(collect.time, "sleep", sleeps.append)
+    return sleeps
+
+
+class FailingOffsetAPI(FakeAPI):
+    """FakeAPI that raises a network error for chosen page offsets."""
+
+    def __init__(self, *args: Any, failing_offsets: set[int], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.failing_offsets = failing_offsets
+
+    def __call__(self, url: str, params: Optional[dict[str, Any]] = None,
+                 headers: Optional[dict[str, str]] = None, timeout: Any = None) -> FakeResponse:
+        query = dict(params or {})
+        if "offset" in query and int(query["offset"]) in self.failing_offsets:
+            self.calls.append(query)
+            raise requests.ConnectionError("No route to host")
+        return super().__call__(url, params=params, headers=headers, timeout=timeout)
+
+
+def test_get_retries_connect_timeout_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    calls: list[Any] = []
+
+    def flaky(url: str, params: Optional[dict[str, Any]] = None,
+              headers: Optional[dict[str, str]] = None, timeout: Any = None) -> FakeResponse:
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise requests.ConnectTimeout("connect timed out")
+        return FakeResponse(200, {
+            "total": "1", "updated_date": "2026-11-22 05:12:00",
+            "records": [raw()],
+        })
+
+    monkeypatch.setattr(collect.requests, "get", flaky)
+    sleeps = _record_sleeps(monkeypatch)
+
+    total, _updated = collect.probe_date(DATE, api_key="test")
+
+    assert total == 1
+    # Connect timeout is generous on flaky runner routes; read timeout for the page.
+    assert calls == [(30, 60), (30, 60)]
+    assert sleeps == [2]
+
+
+def _collect_with_failing_first_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, workers: int, name: str,
+):
+    records = [raw(market=f"M{index:04d}") for index in range(1500)]
+    api = FailingOffsetAPI(records, failing_offsets={0})
+    install(monkeypatch, api)
+    _record_sleeps(monkeypatch)
+    db = tmp_path / name
+    result = collect.collect_date(
+        DATE, keys=["onion"], api_key="test", db_path=db, fetch_workers=workers,
+    )
+    return result, api, db
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_failed_page_does_not_abort_other_pages_and_marks_partial(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, workers: int,
+):
+    result, api, db = _collect_with_failing_first_page(
+        monkeypatch, tmp_path, workers=workers, name=f"partial-{workers}.db",
+    )
+
+    assert result.status == "partial"
+    assert result.failed_offsets == (0,)
+    assert result.unique_rows == 500  # the succeeding page is still collected
+    assert {int(call["offset"]) for call in api.page_calls} == {0, 1000}
+    assert any("offset 0" in reason and "failed" in reason for reason in result.reasons)
+    assert partition(db)["status"] == "partial"
+
+
+def test_all_pages_failing_is_failed_not_partial(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+):
+    db = tmp_path / "all-fail.db"
+    install(monkeypatch, FailingOffsetAPI([raw()], total=1, failing_offsets={0}))
+    _record_sleeps(monkeypatch)
+
+    with pytest.raises(collect.FetchError, match=r"all page.*failed|offset 0"):
+        collect.collect_date(DATE, keys=["onion"], api_key="test", db_path=db)
+
+    assert partition(db)["status"] == "failed"
+
+
+def test_preflight_probe_retries_then_succeeds(monkeypatch: pytest.MonkeyPatch):
+    calls: list[dict[str, Any]] = []
+
+    def flaky(url: str, params: Optional[dict[str, Any]] = None,
+              headers: Optional[dict[str, str]] = None, timeout: Any = None) -> FakeResponse:
+        calls.append(dict(params or {}))
+        if len(calls) == 1:
+            raise requests.ConnectTimeout("connect timed out")
+        return FakeResponse(200, {"total": "7", "records": []})
+
+    monkeypatch.setattr(collect.requests, "get", flaky)
+    sleeps = _record_sleeps(monkeypatch)
+
+    payload = collect.preflight_probe(api_key="test")
+
+    assert payload["total"] == "7"
+    assert len(calls) == 2
+    assert calls[0]["limit"] == 1
+    assert "filters[Arrival_Date]" not in calls[0]
+    assert sleeps == [2]
+
+
+def test_preflight_probe_persistent_network_failure_fails_fast(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    attempts = 0
+
+    def down(url: str, params: Optional[dict[str, Any]] = None,
+             headers: Optional[dict[str, str]] = None, timeout: Any = None) -> FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        raise requests.ConnectionError("No route to host")
+
+    monkeypatch.setattr(collect.requests, "get", down)
+    sleeps = _record_sleeps(monkeypatch)
+
+    with pytest.raises(collect.FetchError, match="preflight"):
+        collect.preflight_probe(api_key="test")
+
+    assert attempts == 3
+    assert sleeps == [2, 4]  # backoff between attempts, never after the last one
