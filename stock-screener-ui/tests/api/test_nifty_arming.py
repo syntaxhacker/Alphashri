@@ -134,6 +134,102 @@ class TestScorePreMoveGolden:
         assert nifty_arming.score_pre_move(points=_points()[:4])["state"] == "quiet"
 
 
+def _down_points(mode: str = "sold") -> list[dict]:
+    """Port of the frontend downside fixture: put premium bid throughout;
+    after sample 24 call OI moves by ``mode`` with the call premium falling
+    (``sold``/``unwound``) or rising (``sold-prem-up``)."""
+    out: list[dict] = []
+    ce_oi = 100_000_000
+    pe_oi = 100_000_000
+    ce_prem = 130.0
+    pe_prem = 95.0
+    for i in range(37):
+        minute = 12 + i // 6
+        second = (i % 6) * 10
+        t = f"2026-10-26T13:{minute:02d}:{second:02d}+05:30"
+        pe_oi += 50_000
+        pe_prem += 0.3
+        if i >= 24:
+            ce_oi += -50_000 if mode == "unwound" else 50_000
+            ce_prem += 1.5 if mode == "sold-prem-up" else -1.0
+        out.append({
+            "t": t,
+            "ce": ce_oi,
+            "pe": pe_oi,
+            "spot": 22_613 + i * 0.5,
+            "cePrem": ce_prem,
+            "pePrem": pe_prem,
+        })
+    return out
+
+
+def _down_input(**over) -> dict:
+    base = {
+        "points": _down_points(),
+        "rows": [
+            {"t": "13:13", "net_gex": 30},
+            {"t": "13:14", "net_gex": 20},
+            {"t": "13:15", "net_gex": 10},
+            {"t": "13:16", "net_gex": -5},
+            {"t": "13:17", "net_gex": -12},
+            {"t": "13:18", "net_gex": -20},
+        ],
+        "pressure": {"lastRatio": 1.6, "last3Ratio": 1.9},
+        "regime": {"iv": 22.9, "rv": 18.5},
+    }
+    base.update(over)
+    return base
+
+
+class TestScorePreMoveDownGolden:
+    def test_anchor_equivalent_case_arms_at_seven(self):
+        result = nifty_arming.score_pre_move_down(**_down_input())
+        keys = _keys(result)
+        for key in ("put-buying", "calls-sold", "puts-bid", "gex", "rvol"):
+            assert key in keys
+        # positives 2+2+1+1+1 = 7 (the 2026-12-07 12:18:30 shape) -> armed
+        assert result["score"] == 7
+        assert result["max"] == 11
+        assert result["state"] == "armed"
+        assert "puts bought" in result["reasons"]
+        assert "calls sold" in result["reasons"]
+        assert "puts bid" in result["reasons"]
+
+    def test_positives_six_arms_five_is_watch_no_iv_rich_badge(self):
+        six = nifty_arming.score_pre_move_down(**_down_input(rows=[]))
+        assert six["score"] == 6
+        assert six["state"] == "armed"
+        five = nifty_arming.score_pre_move_down(**_down_input(
+            rows=[], pressure={"lastRatio": 0.8, "last3Ratio": 0.8}))
+        assert five["score"] == 5
+        assert five["state"] == "watch"
+        for result in (six, five):
+            assert "iv-rich" not in _keys(result)
+            assert all(c["points"] > 0 for c in result["components"])
+            assert result["reasons"] == [c["label"] for c in result["components"]]
+
+    def test_calls_unwound_when_ce_oi_falls_while_premium_falls(self):
+        result = nifty_arming.score_pre_move_down(
+            points=_down_points("unwound"), rows=[], pressure=None, regime=None)
+        assert "calls-unwound" in _keys(result)
+        assert "calls unwound" in result["reasons"]
+        assert "calls-sold" not in _keys(result)
+
+    def test_calls_sold_not_awarded_when_premium_rises(self):
+        result = nifty_arming.score_pre_move_down(
+            points=_down_points("sold-prem-up"), rows=[], pressure=None, regime=None)
+        assert "calls-sold" not in _keys(result)
+
+    def test_flat_tape_and_short_history_are_quiet(self):
+        flat = [{**p, "ce": 100_000_000, "pe": 100_000_000, "spot": 22_613.0,
+                 "cePrem": 130.0, "pePrem": 95.0} for p in _down_points()]
+        result = nifty_arming.score_pre_move_down(**_down_input(
+            points=flat, rows=[], pressure={"lastRatio": 0.8, "last3Ratio": 0.7}))
+        assert result["state"] == "quiet"
+        assert result["score"] == 0
+        assert nifty_arming.score_pre_move_down(points=_down_points()[:4])["state"] == "quiet"
+
+
 class TestScoreCallCover:
     def test_arms_when_ce_oi_falls_while_premium_is_bid(self):
         result = _score_call_cover(0.2)
@@ -193,6 +289,7 @@ class TestArmingEvents:
         assert event["date"] == "2026-11-30"
         assert event["score"] == 5 and event["max"] == 11
         assert event["phase"] == "historical"
+        assert event["side"] == "up"
         assert event["reasons"] == ["test armed"]
 
     def test_cooldown_suppresses_a_second_pair(self, fake_score):
@@ -230,6 +327,41 @@ class TestArmingEvents:
         assert len(events) == 1
         # 09:15:00 sees no row; 09:15:10 sees the 09:15:05 row only.
         assert captured == [0, 1]
+
+
+@pytest.fixture
+def fake_down_score(monkeypatch):
+    """Downside score driven by an ``arm`` flag on the newest point."""
+    def _score(points, rows=None, pressure=None, regime=None):
+        armed = bool(points[-1].get("arm"))
+        return {
+            "score": 6 if armed else 1,
+            "max": 11,
+            "state": "armed" if armed else "quiet",
+            "components": [],
+            "reasons": ["test armed down"] if armed else [],
+        }
+    monkeypatch.setattr(nifty_arming, "score_pre_move_down", _score)
+    return _score
+
+
+class TestArmingEventsDown:
+    def test_single_armed_point_is_not_an_event(self, fake_down_score):
+        assert nifty_arming.arming_events_down(_flag_points([True]), []) == []
+
+    def test_two_consecutive_armed_points_emit_one_down_event(self, fake_down_score):
+        events = nifty_arming.arming_events_down(_flag_points([True, True]), [])
+        assert len(events) == 1
+        event = events[0]
+        assert event["side"] == "down"
+        assert event["id"] == "arm:2026-11-30:09:15:10:down"
+        assert event["date"] == "2026-11-30"
+        assert event["score"] == 6 and event["max"] == 11
+        assert event["reasons"] == ["test armed down"]
+
+    def test_cooldown_suppresses_a_second_pair(self, fake_down_score):
+        flags = [True, True, False, True, True]
+        assert len(nifty_arming.arming_events_down(_flag_points(flags), [])) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +405,26 @@ class TestPersistence:
         assert any("duplicate id" in e for e in errors)
         assert any("score outside" in e for e in errors)
         assert any("chronological" in e for e in errors)
+
+    def test_validate_accepts_missing_side_as_up_and_rejects_bad_side(self):
+        legacy = {"id": "arm:2026-11-30:10:00:00",
+                  "t": "2026-11-30T10:00:00+05:30", "score": 6}
+        assert nifty_arming.validate_events([legacy], "2026-11-30") == []
+        down = {**legacy, "id": "arm:2026-11-30:10:00:00:down", "side": "down"}
+        assert nifty_arming.validate_events([legacy, down], "2026-11-30") == []
+        bad = {**legacy, "side": "sideways"}
+        errors = nifty_arming.validate_events([bad], "2026-11-30")
+        assert any("bad side" in e for e in errors)
+
+    def test_reader_passes_legacy_events_through_without_injecting_side(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(nifty_arming, "ARMING_DIR", tmp_path)
+        legacy = [{"id": "arm:2026-11-30:10:00:00",
+                   "t": "2026-11-30T10:00:00+05:30", "score": 6}]
+        nifty_arming.write_events("2026-11-30", legacy)
+        read_back = nifty_arming.read_events("2026-11-30")
+        assert read_back == legacy
+        assert "side" not in read_back[0]
 
     def test_real_golden_points_produce_a_valid_event(self, tmp_path, monkeypatch):
         monkeypatch.setattr(nifty_arming, "ARMING_DIR", tmp_path)
@@ -382,6 +534,39 @@ class TestPersistForDate:
         events = nifty_arming.read_events("2026-10-26", data_root=tmp_path)
         assert count == len(events) > 0
         assert nifty_arming.validate_events(events, "2026-10-26") == []
+
+
+    def test_persist_merges_up_and_down_sorted_by_t_then_side(self, tmp_path, monkeypatch):
+        _write_recorded_day(tmp_path)
+
+        def _fake(score, reason):
+            def _score(points, rows=None, pressure=None, regime=None):
+                armed = len(points) >= 22
+                return {"score": score if armed else 1, "max": 11,
+                        "state": "armed" if armed else "quiet",
+                        "components": [], "reasons": [reason] if armed else []}
+            return _score
+
+        monkeypatch.setattr(nifty_arming, "score_pre_move", _fake(7, "up fake"))
+        monkeypatch.setattr(nifty_arming, "score_pre_move_down", _fake(6, "down fake"))
+        count = nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path)
+        events = nifty_arming.read_events("2026-10-26", data_root=tmp_path)
+        assert count == len(events) == 2
+        assert [event["side"] for event in events] == ["down", "up"]
+        assert events[0]["t"] == events[1]["t"]
+        assert len({event["id"] for event in events}) == 2
+        assert events[0]["id"].endswith(":down")
+        assert nifty_arming.validate_events(events, "2026-10-26") == []
+
+        # Identical re-persist must not rewrite the combined file.
+        path = nifty_arming.events_path("2026-10-26", data_root=tmp_path)
+        before = path.read_bytes()
+        old_ns = path.stat().st_mtime_ns - 10_000_000_000
+        os.utime(path, ns=(old_ns, old_ns))
+        assert nifty_arming.persist_arming_for_date(
+            "2026-10-26", data_root=tmp_path) == count
+        assert path.read_bytes() == before
+        assert path.stat().st_mtime_ns == old_ns
 
 
 class TestArmingEndpoint:

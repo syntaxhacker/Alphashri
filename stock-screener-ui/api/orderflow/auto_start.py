@@ -256,7 +256,12 @@ def _run_eod_backfill(date_str: str) -> bool:
         return False
     tape = nifty_arming.load_tape(date_str)
     regime = nifty_arming.read_regime(date_str)
-    events = nifty_arming.arming_events(points, tape, regime)
+    # Combined up+down, sorted as in persist_arming_for_date: an up-only
+    # overwrite here would truncate downside events the intraday writer
+    # already persisted during the session.
+    events = nifty_arming.arming_events(points, tape, regime) \
+        + nifty_arming.arming_events_down(points, tape, regime)
+    events.sort(key=lambda event: (str(event.get("t") or ""), str(event.get("side") or "up")))
     errors = nifty_arming.validate_events(events, date_str)
     if errors:
         raise RuntimeError(f"arming backfill validation failed: {errors}")

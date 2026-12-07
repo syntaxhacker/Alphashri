@@ -31,16 +31,21 @@ reasons:
 | Frontend source | Python |
 |---|---|
 | `niftyPreMove.ts` `scorePreMove` | `score_pre_move` (0-11, armed ≥6, watch ≥3) |
+| `niftyPreMove.ts` `scorePreMoveDown` | `score_pre_move_down` (0-11 shape, fuel mirror, no penalty) |
 | `niftyFlowRead.ts` `OiPoint` / `readFlow` / `indexAgo` / `rollingRead` / `premiumResidual` | `read_flow` / `index_ago` / `rolling_read` / `premium_residual` (noise 100,000) |
 | `niftyPressure.ts` `buildPressure` | `build_pressure` (20-row window, ref strike = median spot rounded to 50, last3/last ratios) |
 | `niftyPreMove.test.ts` golden cases | `tests/api/test_nifty_arming.py::TestScorePreMoveGolden` / `TestScoreCallCover` |
-| `niftyReportStore.effectsReplay.ts` trigger | `arming_events` |
+| `niftyReportStore.effectsReplay.ts` trigger | `arming_events` / `arming_events_down` |
 
 Component keys: `put-writing`, `call-build`, `call-cover`, `put-unwind`,
 `call-premium`, `gex`, `rvol`, `iv-rich`. Max 11 = the attainable positive
 points (2+2+2+2+1+1+1). `iv-rich` is a **chase-risk badge only**: it is still
 emitted (and shown in the tooltip/reasons) but its `−2` is **excluded from the
 score**, so a rich-IV regime can never lower the arming score.
+
+Downside-mirror keys: `put-buying`, `calls-sold`, `calls-unwound`, `puts-bid`,
+`gex`, `rvol` (see "Downside mirror" below). The mirror has **no** `iv-rich`
+badge and no penalty component — positives only, like the upside score.
 
 `put-unwind`: over the same 2-minute window as `call-cover`, `dPe <= -500_000`
 (PE OI unwound by ≥0.5M) with both PE premiums present and
@@ -70,6 +75,60 @@ Penalty-free `≥ 5` catches more rallies (45/107) but fires ~448 events (16.6/d
 at event level and added ~nothing out-of-sample, so neither was adopted. This
 module and the frontend both score positives-only with `PREMOVE_ARMED = 6`.
 
+## Downside mirror (2026-12-07)
+
+`scorePreMoveDown` / `score_pre_move_down` is the exact downside mirror of the
+upside fuel score, validated in Phase-1 evaluation (27 sessions, canonical
+event rule) before implementation. Same `PreMoveScore` shape (max 11, armed
+≥6, watch ≥3, positives-only scoring), components:
+
+| Key | Pts | Rule (2-minute window unless stated) |
+|---|---|---|
+| `put-buying` | 2 | rolling read `puts bought` ≥8 of the last 30 samples (same 1m rolling read + sample convention as `put-writing`) |
+| `calls-sold` | 2 | CE OI Δ2m ≥ +500k **and** CE premium fell over 2m (both premiums present) |
+| `calls-unwound` | 2 | CE OI Δ2m ≤ −500k **and** CE premium fell ≥1 over 2m (mirror of `put-unwind`) |
+| `puts-bid` | 1 | PE premium residual > 0.01 over 2m (`premiumResidual(..., "pe")`) |
+| `gex` | 1 | net GEX negative flip (last <0 with any >0 in the last 6 tape rows) **or** fall ≥10 vs 6 rows ago |
+| `rvol` | 1 | `max(pressure.lastRatio, pressure.last3Ratio) ≥ 1.8` (shared with upside) |
+
+Reasons are the positive component labels (`puts bought`, `calls sold`,
+`calls unwound`, `puts bid`, `GEX flipped negative`/`GEX falling`,
+`volume expanding`). Fewer than 8 points → quiet 0, same guard as upside.
+Anchor: the 2026-12-07 12:18:30 point (put-buying 12/30, calls-sold CE +0.55M
+with premium down, puts-bid +9.4%, GEX −34.2 was −1.3, rvol 3.3×) scores
+**7 → armed-down** in both implementations.
+
+**Ignition gating was evaluated and rejected.** Phase-1 also tested an
+ignition gate on top of the fuel mirror (velocity / wall-break / futures-volume
+confirmation after a fuel event, causal variants). Every variant held out at
+or below fuel-only precision, so **no ignition gating is implemented** — this
+lane ships the honest fuel-only mirror, labelled as such downstream. Held-out
+precision is modest (12% on the final-third split vs 17% over all sessions);
+treat down-arming as positioning fuel, not a trigger.
+
+Replay (`scripts/market/premove_backtest.py`, downside section; cascade =
+peak→trough ≥40 pts within 5 min, clustered ≤15 min, score-independent):
+
+| Sessions | Events | /day | precision-pre | cascade pre/post/miss | median lead |
+|---|---|---|---|---|---|
+| 27 | 169 | 6.26 | 17% | 19 / 27 / 46 of 92 | 426 s |
+
+Phase-1's canonical snapshot was 170 events / 17% / 19/27/46 of 92; the
+one-event drift is the still-recording 2026-12-07 session (2,552 → 2,681
+points) plus the canonical session filter in `arming_events_down`.
+
+Events from both sides share the per-date JSONL with a `side` field (`"up"` /
+`"down"`), merged sorted by `(t, side)` (down first at equal timestamps,
+alphabetical). Down ids carry a `:down` suffix (`arm:2026-12-07:12:18:30:down`)
+so an up and a down event at the same second never collide; up ids are
+unchanged from before. Each side derives its armed streak and cooldown
+independently. Legacy files without `side` still read and validate (missing
+side = `"up"`); `validate_events` rejects any other side value. The EOD
+writer (`api/orderflow/auto_start.py`) now writes the combined derivation —
+an up-only overwrite there would have truncated intraday downside events.
+⚠️ `scripts/backfill_nifty_arming.py` still derives upside only: do not run
+it over a day with persisted down events until it is updated.
+
 ## Event rule
 
 An event is emitted only when:
@@ -95,7 +154,8 @@ Event shape:
   "max": 11,
   "reasons": ["puts sold", "calls bought", "calls bid"],
   "spot": 23589.6,
-  "phase": "historical"
+  "phase": "historical",
+  "side": "up"
 }
 ```
 
@@ -109,9 +169,10 @@ Event shape:
 ## Backfill
 
 Today's file is also written automatically after the cash close by the order-flow
-autostart task (`api/orderflow/auto_start.py`), so a manual run is no longer
-needed for today. The script below remains the path for historical/backfill
-repair and dry-run validation.
+autostart task (`api/orderflow/auto_start.py`, combined up+down derivation), so
+a manual run is no longer needed for today. The script below remains the path
+for historical/backfill repair and dry-run validation — note it still derives
+upside events only (see the downside-mirror ⚠️ above).
 
 ```bash
 .venv/bin/python scripts/backfill_nifty_arming.py --dry-run   # compute + validate only
@@ -137,6 +198,9 @@ repair and dry-run validation.
 
 ## Out of scope
 
-No live/stream/WebSocket path and no frontend changes. Adding the route changes
+No live/stream/WebSocket path. The downside mirror's live panel wiring is a
+follow-up lane (the TS/Python scores and persistence here are its backend);
+ignition gating is deliberately not implemented (negative result above).
+Adding the route changes
 the OpenAPI surface, so `openapi.yaml` must be regenerated by the owning
 integration step (`scripts/export_openapi.py`) — this module does not hand-edit it.
