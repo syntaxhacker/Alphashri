@@ -470,9 +470,6 @@ export function ThemeBoard(props: VisRenderProps) {
     );
     return { quoted, noQuote };
   });
-  const memberExtent = createMemo(() =>
-    Math.max(0.5, ...members().quoted.map((member) => Math.abs(member.change ?? 0))),
-  );
 
   // Real components: the registry panel polls `rows` every few seconds. Calling
   // these as functions inside JSX would re-run them on each poll, replace the
@@ -790,15 +787,14 @@ export function ThemeBoard(props: VisRenderProps) {
               }}
               data-testid="theme-board-member-tiles"
             >
-              {/* Index keeps the tile (and its symbol button) nodes across a poll. `members()` returns
+              {/* Index keeps the tile (and its symbol text) nodes across a poll. `members()` returns
                   fresh objects on every snapshot, so a keyed For would replace
                   every tile and drop the keyboard focus mid-interaction. */}
               <Index each={members().quoted}>
                 {(member) => {
-                  const accent = () => themeBarColor(member().change ?? 0, memberExtent());
                   // Semantic P&L tones clear 4.5:1 as text on VIZ_PANEL where
                   // VIZ_DOWN (4.19:1) and mid-ramp fills do not — the signed
-                  // text and the accent border carry the value, colour reinforces it.
+                  // text carries the value, colour reinforces it.
                   const changeTone = () => {
                     const change = member().change;
                     if (change === null) return VIZ_MUTED;
@@ -809,18 +805,17 @@ export function ThemeBoard(props: VisRenderProps) {
                   const label = () =>
                     `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
                   return (
-                    <div
+                    <button
+                      type="button"
                       title={label()}
                       aria-label={label()}
                       data-testid={`theme-board-member-${member().symbol}`}
-                      className={`flex w-full min-w-0 flex-col justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
+                      onClick={() => props.onSymbolClick?.(member().symbol)}
+                      className={`flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-fin px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
                         desktop() ? "min-h-[60px]" : "min-h-[44px]"
                       }`}
                       style={{
                         "background-color": VIZ_PANEL,
-                        "border-color": VIZ_GRID,
-                        "border-left-color": accent(),
-                        "border-left-width": "3px",
                       }}
                     >
                       {/* Two rows, never one: on a single row the mono numbers
@@ -842,19 +837,17 @@ export function ThemeBoard(props: VisRenderProps) {
                             className="min-w-0 flex-1"
                             title={displaySymbol(member().symbol)}
                           >
-                            {/* onOpen ignores SymbolLink's display symbol and forwards the
-                                raw constituent, preserving the tile's existing contract. */}
+                            {/* The tile button owns the action; the symbol keeps
+                                SymbolLink's presentation without a nested control. */}
                             <SymbolLink
                               symbol={member().symbol}
-                              inAppText
                               tvLink={false}
                               showChart={false}
                               showOptions={false}
                               size="xs"
                               weight={700}
+                              textClassName="text-fin-text"
                               testId={`theme-board-member-symbol-${member().symbol}`}
-                              ariaLabel={`Open ${displaySymbol(member().symbol)} chart`}
-                              onOpen={() => props.onSymbolClick?.(member().symbol)}
                             />
                           </Box>
                         </Box>
@@ -877,7 +870,7 @@ export function ThemeBoard(props: VisRenderProps) {
                           </Text>
                         </Box>
                       </Box>
-                    </div>
+                    </button>
                   );
                 }}
               </Index>
