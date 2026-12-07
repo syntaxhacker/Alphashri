@@ -326,8 +326,16 @@ async function assertDenseTable(page: Page) {
   await expect(page.locator('[data-testid="replay-range-slider"]')).toBeVisible();
   await expect(page.locator('[data-testid="replay-iv-readout"]')).toBeVisible();
   await expect(page.locator('[data-testid="replay-table-controls"]')).toBeVisible();
-  await expect(page.locator('[data-testid="replay-table-table-range"]')).toBeVisible();
-  await expect(page.locator('[data-testid="replay-table-table-iv"]')).toBeVisible();
+  // The table's own range slider is suppressed in replay (86ce9b39 single
+  // slider readout — range lives on replay-range-slider above); its IV
+  // slider renders only when the chain supplies a recorded IV.
+  await expect(page.locator('[data-testid="replay-table-table-range"]')).toHaveCount(0);
+  const ivReadout = (await page.locator('[data-testid="replay-iv-readout"]').innerText()).trim();
+  if (/No IV recorded/.test(ivReadout)) {
+    await expect(page.locator('[data-testid="replay-table-table-iv"]')).toHaveCount(0);
+  } else {
+    await expect(page.locator('[data-testid="replay-table-table-iv"]')).toBeVisible();
+  }
   for (const id of TABLE_VIEW_IDS) {
     await expect(page.locator(`[data-testid="replay-table-view-tab-${id}"]`)).toBeVisible();
   }
