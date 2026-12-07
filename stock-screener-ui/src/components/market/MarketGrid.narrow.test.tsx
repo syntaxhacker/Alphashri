@@ -182,6 +182,8 @@ describe("MarketGrid narrow columns", () => {
     expect(screen.queryByTestId("market-chart-RELIANCE")).toBeNull();
     expect(screen.queryByTestId("symbol-tv-RELIANCE")).toBeNull();
     expect(screen.queryByTestId("symbol-options-RELIANCE")).toBeNull();
-    expect(screen.getByTestId("market-fno-RELIANCE")).toBeInTheDocument();
+    // F&O badge is narrow-gated with the other affordances (b5618764: 390px
+    // badge overlap), like the tv/chart/options icons above.
+    expect(screen.queryByTestId("market-fno-RELIANCE")).toBeNull();
   });
 });

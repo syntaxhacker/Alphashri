@@ -1,6 +1,6 @@
 import { createMemo, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Checkbox, ActionIcon, CopyButton, Tooltip, Badge, Group, Text, Box, Stack } from "@/ui";
-import { IconCopy, IconCheck } from "../common/Icons";
+import { IconCopy, IconCheck, IconPlayerPlay } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { TanStackTable, type TableColumnDef } from "../common/TanStackTable";
 import { useTablePrefs } from "../common/useTablePrefs";
@@ -21,6 +21,8 @@ interface ScreenerTableProps {
   scoreFormula?: string;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
+  /** Opens the options flow for the symbol on the replay path. */
+  onReplayOptions?: (symbol: string) => void;
   testId?: string;
   /** Saved-config key. Falls back to `screener.${testId ?? "table"}`. */
   tableId?: string;
@@ -212,6 +214,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                   inAppText
                   tvIcon
                   showChart={false}
+                  showOptions={false}
                   onTextClick={(sym) => props.onSymbolClick(sym)}
                   onPreview={(value: string) => {
                     props.onSymbolHover?.(value);
@@ -238,6 +241,25 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                     </ActionIcon>
                   )}
                 </CopyButton>
+                <Show when={props.onReplayOptions}>
+                  <Tooltip label="Replay options">
+                    <ActionIcon
+                      variant="subtle"
+                      color="info"
+                      size="xs"
+                      aria-label={`Replay options for ${displaySymbol(stock.symbol)}`}
+                      title="Replay options"
+                      style={{ width: "16px", height: "16px", "min-height": "16px", padding: 0 }}
+                      onClick={(e: MouseEvent) => {
+                        e.stopPropagation();
+                        props.onReplayOptions?.(stock.symbol);
+                      }}
+                      data-testid={`replay-options-${stock.symbol}`}
+                    >
+                      <IconPlayerPlay size={12} />
+                    </ActionIcon>
+                  </Tooltip>
+                </Show>
                 <Show when={props.touchedSymbols.has(stock.symbol) && props.badgeLabel}>
                   <Badge size="xs" variant="light" color="primary" data-testid={`touched-badge-${stock.symbol}`}>
                     {props.badgeLabel}

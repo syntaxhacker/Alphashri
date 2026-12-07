@@ -25,10 +25,11 @@ export function StrategyRunnerStats(props: Props) {
       trades={props.trades}
       summary={props.summary}
       isRunning={props.isRunning}
+      testId="strategy-runner-stats"
       emptyText="Run a strategy comparison to see stats"
       extraStats={
         totalCosts() > 0 ? (
-          <CompactStat label="Total Costs" value={formatCurrencySigned(totalCosts())} tone="error" />
+          <CompactStat testId="strategy-runner-total-costs" label="Total Costs" value={formatCurrencySigned(totalCosts())} tone="error" />
         ) : undefined
       }
       progressStat={

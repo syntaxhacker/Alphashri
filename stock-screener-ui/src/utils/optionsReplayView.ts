@@ -35,6 +35,20 @@ export interface OptionsReplayView {
   maxDrawdown: number;
   priced: boolean;
   coverageFrames: number;
+  /** Any leg filled at the playhead; legacy frames without `active` count as filled. */
+  anyActive: boolean;
+}
+
+/**
+ * Per-leg fill state at a frame: `true` when some leg has filled, `false` when
+ * the payload says none has, and `null` when the payload carries no `active`
+ * map at all (legacy frames are treated as already filled by callers).
+ */
+export function frameAnyActive(frame: ReplayFrame | null | undefined): boolean | null {
+  if (!frame?.active) return null;
+  const values = Object.values(frame.active);
+  if (values.length === 0) return null;
+  return values.some((value) => value === true);
 }
 
 function drawdown(frames: readonly ReplayFrame[]): number {
@@ -67,22 +81,27 @@ export function optionsReplayViewAt(
       maxDrawdown: 0,
       priced: false,
       coverageFrames: 0,
+      anyActive: false,
     };
   }
   const frames = sliceFramesAt(result.frames, asOf);
   const current = frames.at(-1) ?? null;
+  // Before the first fill no leg is held, so no P&L exists at the playhead —
+  // the payload's pre-fill numbers must never surface as a held position.
+  const anyActive = current === null ? false : (frameAnyActive(current) ?? true);
   return {
     frames,
     current,
-    total: finite(current?.netPnl),
-    gross: finite(current?.grossPnl),
+    total: anyActive ? finite(current?.netPnl) : 0,
+    gross: anyActive ? finite(current?.grossPnl) : 0,
     // A committed replay position stays open until expiry, so all movement at
     // the playhead is unrealized. Realized P&L only exists after an exit.
     realized: 0,
-    unrealized: finite(current?.netPnl),
+    unrealized: anyActive ? finite(current?.netPnl) : 0,
     maxDrawdown: drawdown(frames),
     priced: current?.priced ?? false,
     coverageFrames: frames.length,
+    anyActive,
   };
 }
 

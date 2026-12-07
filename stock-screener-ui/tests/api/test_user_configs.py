@@ -81,6 +81,7 @@ DEFAULTS = {
     "view": "table",
     "colorBy": "change_pct",
     "sizeBy": "change_pct",
+    "railCollapsed": None,
 }
 
 SAMPLE = {
@@ -127,6 +128,7 @@ SAMPLE = {
     "view": "map",
     "colorBy": "rsi",
     "sizeBy": "rsi",
+    "railCollapsed": None,
 }
 
 
@@ -419,6 +421,45 @@ class TestRoundTrip:
         assert got.json()["config"] == payload
         db.expire_all()
         assert db.query(UserSavedConfig).one().config["view"] == "value"
+
+    @pytest.mark.parametrize("collapsed", [True, False])
+    def test_rail_collapsed_round_trips_through_put_get(self, user_client, db, collapsed):
+        # The panel autosave persists the rail toggle; both booleans must save
+        # (this used to 422 as `unknown_key`) and `false` must stay
+        # distinguishable from absent (pinned-open is an explicit choice).
+        payload = SAMPLE | {"railCollapsed": collapsed}
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200
+        assert put.json()["config"]["railCollapsed"] is collapsed
+        assert user_client.get(URL).json()["config"]["railCollapsed"] is collapsed
+        db.expire_all()
+        assert db.query(UserSavedConfig).one().config["railCollapsed"] is collapsed
+
+    def test_rail_collapsed_absent_defaults_to_none(self, user_client):
+        # No saved pref: the default payload carries no true/false preference
+        # (None), which the frontend reads as "viewport-derived default".
+        body = user_client.get(URL).json()
+        assert body["saved"] is False
+        assert body["config"]["railCollapsed"] is None
+
+        put = user_client.put(URL, json={"config": SAMPLE, "version": 1})
+        assert put.status_code == 200
+        assert user_client.get(URL).json()["config"]["railCollapsed"] is None
+
+    def test_rail_collapsed_string_is_422(self, user_client, db):
+        # Literal booleans only (mirrors the frontend parser): a string must
+        # not be coerced into a layout preference.
+        response = user_client.put(URL, json={"config": _with(railCollapsed="yes")})
+        assert response.status_code == 422
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_unknown_key_still_422_beside_rail_collapsed(self, user_client, db):
+        response = user_client.put(
+            URL, json={"config": _with(railCollapsed=True, notAField=1)}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "unknown_key"
+        assert db.query(UserSavedConfig).count() == 0
 
 
 class TestMarketViewValues:

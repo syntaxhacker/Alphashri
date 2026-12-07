@@ -16,6 +16,60 @@ export const OI_ALERT_COOLDOWN_MS = 10 * 60_000;
 export const OI_SOUND_GAP_MS = 15_000;
 export const OI_ALERT_SEEN_MAX = 600;
 
+/** One localStorage key per session so a reload keeps that session's trail. */
+export function oiTrailStorageKey(sessionKey: string): string {
+  return `nifty.oiTrail.${sessionKey}`;
+}
+
+function isStoredAlert(value: unknown): value is MarketAlert {
+  if (typeof value !== "object" || value === null) return false;
+  const a = value as Record<string, unknown>;
+  return (
+    typeof a.id === "string" &&
+    a.id !== "" &&
+    typeof a.ts === "number" &&
+    Number.isFinite(a.ts) &&
+    typeof a.title === "string" &&
+    typeof a.severity === "string"
+  );
+}
+
+/** Restore a persisted trail. Corrupt/blocked storage starts empty, never throws. */
+function loadStoredOiTrail(key: string): MarketAlert[] {
+  try {
+    if (typeof window === "undefined") return [];
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isStoredAlert).slice(0, OI_ALERT_TRAIL_MAX);
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredOiTrail(key: string, value: MarketAlert[]): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (value.length === 0) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    window.localStorage.setItem(key, JSON.stringify(value.slice(0, OI_ALERT_TRAIL_MAX)));
+  } catch {
+    /* localStorage can be blocked */
+  }
+}
+
+function removeStoredOiTrail(key: string): void {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(key);
+  } catch {
+    /* localStorage can be blocked */
+  }
+}
+
 export interface NiftyOiAlerts {
   trail: () => MarketAlert[];
   toasts: () => MarketAlert[];
@@ -36,7 +90,9 @@ export function useNiftyOiAlerts(
   sessionKey: () => string,
   seedTrail = true,
 ): NiftyOiAlerts {
-  const [trail, setTrail] = createSignal<MarketAlert[]>([]);
+  const [trail, setTrail] = createSignal<MarketAlert[]>(
+    loadStoredOiTrail(oiTrailStorageKey(sessionKey())),
+  );
   const [toasts, setToasts] = createSignal<MarketAlert[]>([]);
   const [banners, setBanners] = createSignal<MarketAlert[]>([]);
   let seen = new Set<string>();
@@ -135,10 +191,17 @@ export function useNiftyOiAlerts(
     for (const t of bannerTimers.values()) clearTimeout(t);
     bannerTimers.clear();
     batch(() => {
-      setTrail([]);
+      setTrail(loadStoredOiTrail(oiTrailStorageKey(key)));
       setToasts([]);
       setBanners([]);
     });
+  });
+
+  // Persist the trail only — toasts, banners and cooldowns stay ephemeral.
+  // `sessionRef` (not the `sessionKey()` accessor) keys the write so a session
+  // switch can never save the old trail under the new session's key.
+  createEffect(() => {
+    saveStoredOiTrail(oiTrailStorageKey(sessionRef), trail());
   });
 
   createEffect(() => {
@@ -162,7 +225,22 @@ export function useNiftyOiAlerts(
           .slice(-OI_ALERT_TRAIL_MAX)
           .map((b) => toAlert(b, chainNow, spotNow))
           .reverse();
-        setTrail(seeded);
+        // Merge with any trail restored from storage (a reload mid-session):
+        // rows already persisted win, seeded rows fill the gaps, newest first.
+        const restored = untrack(trail);
+        if (restored.length > 0) {
+          const byId = new Map<string, MarketAlert>();
+          for (const a of [...restored, ...seeded]) {
+            if (!byId.has(a.id)) byId.set(a.id, a);
+          }
+          setTrail(
+            [...byId.values()]
+              .sort((a, b) => b.ts - a.ts)
+              .slice(0, OI_ALERT_TRAIL_MAX),
+          );
+        } else {
+          setTrail(seeded);
+        }
         // A critical already on the tape must be impossible to miss — but only
         // if it is still FRESH. Seeding every critical on load made a 09:58
         // unwind reappear as a live banner at 10:45 (entry price long gone).
@@ -282,6 +360,7 @@ export function useNiftyOiAlerts(
       setTrail([]);
       setBanners([]);
     });
+    removeStoredOiTrail(oiTrailStorageKey(sessionKey()));
     for (const t of bannerTimers.values()) clearTimeout(t);
     bannerTimers.clear();
   };

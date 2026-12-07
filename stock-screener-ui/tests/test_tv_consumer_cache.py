@@ -20,6 +20,7 @@ import api.rotation as rotation
 import api.sector as sector
 import api.tv.cache as tv_cache
 from api.tv import PERFORMANCE_FIELDS
+from api.tv import status as tv_status
 from api.tv.cache import FrameDescriptor, invalidate
 
 
@@ -66,6 +67,7 @@ def _sector_frame() -> pd.DataFrame:
 def _heatmap_frame() -> pd.DataFrame:
     return pd.DataFrame({
         "name": ["NSE:AAA", "BSE:AAA", "NSE:BBB"],
+        "logoid": ["aaa-logo", "aaa-logo", None],
         "close": [100.0, 100.0, 50.0],
         "change": [1.5, 1.5, -0.5],
         "sector": ["Tech", "Tech", "Energy"],
@@ -122,9 +124,12 @@ def clients(monkeypatch):
     )
 
     # Start from the real clock and no in-flight entries, so a prior test's
-    # fake clock cannot be mistaken for a cache age.
+    # fake clock cannot be mistaken for a cache age. Reset the shared feed
+    # status too (as test_tv_cache's autouse fixture does): a delayed mode
+    # left by an earlier test in this worker must not leak into these counts.
     monkeypatch.setattr(tv_cache, "_monotonic", time.monotonic)
     tv_cache.clear()
+    tv_status._last.update(mode=None, at=None, rows=0)
     with tv_cache._inflight_lock:
         tv_cache._inflight.clear()
     sector.clear_sector_cache()
@@ -139,6 +144,7 @@ def clients(monkeypatch):
         yield client, scanner
 
     tv_cache.clear()
+    tv_status._last.update(mode=None, at=None, rows=0)
     sector.clear_sector_cache()
     sector._group_cache.clear()
     rotation.clear_cache()
@@ -213,6 +219,25 @@ def test_group_limit_still_caps_the_aggregation_input(clients):
     # A second caller with a different limit reuses the same upstream scan.
     assert len(sector._fetch_group_data("india", 5)) == 5
     assert len(scanner.calls) == 1
+
+
+def test_stale_delayed_status_does_not_trigger_second_scan(clients, monkeypatch):
+    """A delayed mode left by an earlier scan/test must not heal this frame.
+
+    Regression for the shard-2 flake (assert 2 == 1): the shared group frame
+    carries no ``update_mode`` column, so the self-heal may only act on a mode
+    produced by *this* scan's frame -- never on stale global status.
+    """
+    _, scanner = clients
+    refreshes: list[bool] = []
+    monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True))
+    tv_status._last.update(mode="delayed_streaming_900", at=time.time(), rows=999)
+
+    assert len(sector._fetch_group_data("india", 2)) == 2
+    assert len(scanner.calls) == 1
+    assert len(sector._fetch_group_data("india", 5)) == 5
+    assert len(scanner.calls) == 1
+    assert refreshes == []
 
 
 def test_market_is_part_of_the_descriptor(clients):
@@ -319,3 +344,40 @@ def test_descriptors_are_stable_keys(clients):
     ).cache_key
     assert heatmap.HEATMAP_FRAME.cache_key != india.cache_key
     assert sector._sector_descriptor("india", 500).cache_key != india.cache_key
+
+
+# --------------------------------------------------------------------------- #
+# Heatmap P/E rows carry the TradingView logoid
+# --------------------------------------------------------------------------- #
+
+def test_heatmap_pe_rows_carry_logoid(clients):
+    """Rows expose the frame`s `logoid` (same TV column the market snapshot
+    emits) so tiles need no placeholder-logo round trip; count/order and the
+    NSE-only de-dup are unchanged, and a missing logoid is null, not an error.
+    """
+    client, scanner = clients
+    resp = _heatmap(client)
+    assert resp.status_code == 200
+    stocks = resp.json()["stocks"]
+
+    assert [s["symbol"] for s in stocks] == ["AAA", "BBB"]  # BSE dup dropped
+    assert resp.json()["count"] == 2
+    assert stocks[0]["logoid"] == "aaa-logo"
+    assert stocks[1]["logoid"] is None
+    # The column must be requested from TradingView, not derived client-side.
+    assert "logoid" in scanner.calls[-1]["columns"]
+
+
+def test_heatmap_pe_logoid_null_when_frame_lacks_column(clients, monkeypatch):
+    """Fail-soft: a frame without the logoid column (stale cache shape) still
+    serves 200 rows with `logoid: null` instead of erroring the endpoint."""
+    client, _scanner = clients
+    frame = _heatmap_frame().drop(columns=["logoid"])
+    monkeypatch.setattr(heatmap, "scan_frame_cached", lambda *a, **k: frame)
+    heatmap._heatmap_cache = {"data": None, "timestamp": None}
+
+    resp = _heatmap(client)
+    assert resp.status_code == 200
+    stocks = resp.json()["stocks"]
+    assert [s["symbol"] for s in stocks] == ["AAA", "BBB"]
+    assert all(s["logoid"] is None for s in stocks)

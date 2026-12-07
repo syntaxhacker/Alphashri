@@ -65,7 +65,48 @@ describe("Badge — status label", () => {
     expect(screen.getByTestId("os").style.backgroundColor).toBe("transparent");
     expect(screen.getByTestId("os").style.borderColor).toBe("var(--ui-badge-positive-main)");
     expect(screen.getByTestId("ls").style.backgroundColor).toBe("var(--ui-badge-positive-wash)");
-    expect(screen.getByTestId("ls").style.color).toBe(palette.TEXT);
+    expect(screen.getByTestId("ls").style.color).toBe("var(--ui-badge-positive-text)");
+  });
+
+  test("light named tones paint distinct per-tone inks, never palette.TEXT", () => {
+    const cases = [
+      ["primary", "primary"],
+      ["success", "positive"],
+      ["error", "negative"],
+      ["warning", "warning"],
+      ["info", "info"],
+      ["default", "muted"],
+    ] as const;
+    render(() => (
+      <>
+        {cases.map(([color]) => (
+          <Badge variant="light" color={color} data-testid={`lt-${color}`}>
+            t
+          </Badge>
+        ))}
+      </>
+    ));
+
+    const colors = cases.map(([color, tone]) => {
+      const el = screen.getByTestId(`lt-${color}`);
+      expect(el.style.color).toBe(`var(--ui-badge-${tone}-text)`);
+      expect(el.style.color).not.toBe(palette.TEXT);
+      return el.style.color;
+    });
+    // Tones must not collapse onto one ink (the regression: all were TEXT).
+    expect(new Set(colors).size).toBe(cases.length);
+  });
+
+  test("a raw light fill keeps the contrast-picked ink", () => {
+    render(() => (
+      <Badge variant="light" color={palette.PRIMARY} data-testid="b-raw-light">
+        raw
+      </Badge>
+    ));
+    const el = screen.getByTestId("b-raw-light");
+    const wash = palette.alpha(palette.PRIMARY, 0.12);
+    expect(el.style.backgroundColor).toBe(wash);
+    expect(el.style.color).toBe(pickTextColor(wash, palette.PRIMARY, palette.TEXT));
   });
 
   test("non-filled badge foreground stays the tone colour", () => {

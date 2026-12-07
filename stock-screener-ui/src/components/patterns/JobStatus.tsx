@@ -58,9 +58,11 @@ export function JobStatus(props: JobStatusProps) {
 
   return (
     <Box data-testid="patterns-job-status" className="flex min-w-[200px] max-w-[320px] flex-col gap-1">
-      <Text size="xs" c="dimmed" truncate>
-        {view().message}
-      </Text>
+      <Box role="status" aria-live="polite" aria-atomic="true">
+        <Text size="xs" c="dimmed" truncate>
+          {view().message}
+        </Text>
+      </Box>
       {view().showBar ? (
         <Progress value={view().pct} size="sm" color="primary" aria-label="pattern scan progress" />
       ) : null}

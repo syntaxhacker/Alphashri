@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { NiftyReplayMeta } from "@/api/reportNifty";
 import type { NiftyReport } from "@/types/niftyReport";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
-import { scorePreMove } from "./niftyPreMove";
+import { scorePreMove, scorePreMoveDown } from "./niftyPreMove";
 import { PREMOVE_ALERT_COOLDOWN_MS, BLAST_TRAIL_MAX } from "./niftyReportStore.types";
 
 const { showErrorMock } = vi.hoisted(() => ({ showErrorMock: vi.fn() }));
@@ -37,8 +37,8 @@ vi.mock("./niftyStreamSolid", () => ({
   useNiftySpotTick: () => () => null,
 }));
 
-// Every pre-move evaluation reads armed so the 2-consecutive-read path can be
-// driven purely by flipping the session mode.
+// Every pre-move evaluation reads armed so the spell trigger can be driven
+// purely by flipping the session mode / mocked scores.
 const armedScore = {
   score: 7,
   max: 11,
@@ -46,11 +46,28 @@ const armedScore = {
   components: [],
   reasons: ["puts sold", "pressure up"],
 };
+const quietDownScore = {
+  score: 0,
+  max: 11,
+  state: "quiet" as const,
+  components: [],
+  reasons: [] as string[],
+};
+const downArmedScore = {
+  score: 8,
+  max: 11,
+  state: "armed" as const,
+  components: [],
+  reasons: ["puts bought", "puts bid"],
+};
+const quietUpScore = { ...armedScore, state: "quiet" as const, reasons: [] as string[] };
+
 vi.mock("./niftyPreMove", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./niftyPreMove")>();
   return {
     ...actual,
     scorePreMove: vi.fn(() => armedScore),
+    scorePreMoveDown: vi.fn(() => quietDownScore),
   };
 });
 
@@ -436,6 +453,7 @@ describe("createNiftyReportStore", () => {
     expect(entry.score).toBe(7);
     expect(entry.max).toBe(11);
     expect(entry.reasons).toEqual(["puts sold", "pressure up"]);
+    expect(entry.ignition).toBe(false);
 
     store.alerts.clearArmingTrail();
     expect(store.alerts.armingTrail()).toEqual([]);
@@ -465,9 +483,10 @@ describe("createNiftyReportStore", () => {
         store.data.refresh();
         await vi.advanceTimersByTimeAsync(0);
       };
-      // Streak math: quiet resets to 0, two armed evaluations append once.
+      // Spell math: 4 quiet polls split the fired spell (dip tolerance is
+      // 3 polls), then two armed evaluations append once.
       const appendOnce = async () => {
-        await pulse("quiet");
+        for (let q = 0; q < 4; q++) await pulse("quiet");
         await vi.advanceTimersByTimeAsync(PREMOVE_ALERT_COOLDOWN_MS + 1_000);
         await pulse("armed");
         await pulse("armed");
@@ -488,6 +507,239 @@ describe("createNiftyReportStore", () => {
 
       dispose();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("down arming trail appends one side:down entry after 2 consecutive armed reads", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      const pulse = async () => {
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      await pulse(); // quiet: streak reset
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...downArmedScore }));
+      await pulse(); // streak 1: nothing yet
+      expect(store.alerts.armingTrail()).toEqual([]);
+      await pulse(); // streak 2: one down entry
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].score).toBe(8);
+      expect(trail[0].max).toBe(11);
+      expect(trail[0].reasons).toEqual(["puts bought", "puts bid"]);
+      expect(trail[0].id).toMatch(/^report-arm-\d+-\d+$/);
+
+      await pulse(); // streak 3: still one entry, not one per armed poll
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("down cooldown is separate: an up event within 10m does not suppress a down event", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      const pulse = async () => {
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      await pulse(); // both quiet: streaks reset
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...downArmedScore }));
+      await pulse(); // both streak 1
+      await pulse(); // both streak 2: up fires, then down must fire despite the shared instant
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(2);
+      expect(trail.some((entry) => entry.side === "down")).toBe(true);
+      expect(trail.some((entry) => entry.side !== "down")).toBe(true);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("up spell: 2-poll dip merges and fires on the second armed poll after the dip", async () => {
+    vi.useFakeTimers();
+    try {
+      // Const-returning mocks (the module default): a fresh object per call
+      // would let the bootstrap recompute count a spurious second poll.
+      vi.mocked(scorePreMove).mockImplementation(() => armedScore);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => quietDownScore);
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      const pulse = async (state: "armed" | "quiet") => {
+        vi.mocked(scorePreMove).mockImplementation(() =>
+          state === "armed" ? { ...armedScore } : { ...quietUpScore });
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      // Split any build-time spell first (default mock reads armed at build).
+      for (let q = 0; q < 4; q++) await pulse("quiet");
+      await pulse("armed"); // spell armed count 1
+      await pulse("quiet");
+      await pulse("quiet"); // 2-poll dip: spell survives
+      expect(store.alerts.armingTrail()).toEqual([]);
+      await pulse("armed"); // count 2 -> fires
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("up spell: 4-poll dip splits, so one armed poll after the dip does not fire", async () => {
+    vi.useFakeTimers();
+    try {
+      // Const-returning mocks (the module default): a fresh object per call
+      // would let the bootstrap recompute count a spurious second poll.
+      vi.mocked(scorePreMove).mockImplementation(() => armedScore);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => quietDownScore);
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      const pulse = async (state: "armed" | "quiet") => {
+        vi.mocked(scorePreMove).mockImplementation(() =>
+          state === "armed" ? { ...armedScore } : { ...quietUpScore });
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      for (let q = 0; q < 4; q++) await pulse("quiet");
+      await pulse("armed"); // spell count 1
+      for (let q = 0; q < 4; q++) await pulse("quiet"); // dip of 4 splits the spell
+      await pulse("armed"); // new spell count 1: no fire (a merged spell would fire here)
+      expect(store.alerts.armingTrail()).toEqual([]);
+      await pulse("armed"); // new spell count 2: fires
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("up spell completing inside cooldown fires at the first armed poll after expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      // Const-returning mocks (the module default): a fresh object per call
+      // would let the bootstrap recompute count a spurious second poll.
+      vi.mocked(scorePreMove).mockImplementation(() => armedScore);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => quietDownScore);
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      const pulse = async (state: "armed" | "quiet") => {
+        vi.mocked(scorePreMove).mockImplementation(() =>
+          state === "armed" ? { ...armedScore } : { ...quietUpScore });
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      for (let q = 0; q < 4; q++) await pulse("quiet");
+      await pulse("armed");
+      await pulse("armed"); // fires #1
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      for (let q = 0; q < 4; q++) await pulse("quiet"); // split the fired spell
+      await pulse("armed");
+      await pulse("armed"); // 2nd armed point inside cooldown: spell qualifies, must not be discarded
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(PREMOVE_ALERT_COOLDOWN_MS);
+      await pulse("armed"); // spell still active at expiry -> fires now
+      expect(store.alerts.armingTrail()).toHaveLength(2);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("arming entry carries ignition from 3m spot velocity: >=10pts true, below false", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      const rowsFor = (spots: number[]) =>
+        spots.map((spot, i) => ({
+          t: i === 0 ? "2026-11-20T09:15:00+05:30" : "2026-11-20T09:18:00+05:30",
+          ce_oi: 1,
+          pe_oi: 1,
+          spot,
+          ce_prem: 100,
+          pe_prem: 100,
+        }));
+      const runCase = async (spots: number[]) => {
+        vi.mocked(api.fetchChain10sSummary).mockResolvedValue(
+          rowsFor(spots) as unknown as Awaited<ReturnType<typeof api.fetchChain10sSummary>>,
+        );
+        const { store, dispose } = build();
+        await vi.advanceTimersByTimeAsync(0);
+        vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+        store.data.refresh();
+        await vi.advanceTimersByTimeAsync(0);
+        const trail = store.alerts.armingTrail();
+        dispose();
+        return trail;
+      };
+      expect((await runCase([23_000, 23_015]))[0]?.ignition).toBe(true);
+      expect((await runCase([23_000, 23_005]))[0]?.ignition).toBe(false);
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
+      vi.useRealTimers();
+    }
+  });
+
+  test("down arming effect does not append in EOD mode", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...quietUpScore }));
+      // Const-returning mocks (the module default): a fresh object per call
+      // would let the bootstrap recompute count a spurious second poll.
+      vi.mocked(scorePreMove).mockImplementation(() => armedScore);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => quietDownScore);
+      const { store, dispose } = build();
+      vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+      await vi.advanceTimersByTimeAsync(0);
+
+      store.selection.setMode("eod");
+      await vi.advanceTimersByTimeAsync(0);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...downArmedScore }));
+      store.data.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      store.data.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.alerts.armingTrail().some((entry) => entry.side === "down")).toBe(false);
+      dispose();
+    } finally {
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...quietDownScore }));
       vi.useRealTimers();
     }
   });

@@ -43,7 +43,7 @@ function renderLink(props: { onOpen?: (symbol: string) => void } = {}) {
       <SymbolDockContext.Provider
         value={{ open, close, preview: vi.fn(), endPreview: vi.fn(), pinned: false, setOutlet: vi.fn() }}
       >
-        <SymbolLink symbol="RELIANCE" testId="sym-tv" onOpen={props.onOpen} />
+        <SymbolLink symbol="RELIANCE" showOptions testId="sym-tv" onOpen={props.onOpen} />
       </SymbolDockContext.Provider>
     </UIProvider>
   ));
@@ -78,7 +78,7 @@ describe("SymbolLink options affordance", () => {
           value={{ open, close, preview: vi.fn(), endPreview: vi.fn(), pinned: false, setOutlet: vi.fn() }}
         >
           <div onClick={row}>
-            <SymbolLink symbol="SBIN" testId="sym-tv" />
+            <SymbolLink symbol="SBIN" showOptions testId="sym-tv" />
           </div>
         </SymbolDockContext.Provider>
       </UIProvider>

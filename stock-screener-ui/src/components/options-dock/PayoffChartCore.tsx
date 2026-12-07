@@ -198,7 +198,12 @@ function buildOption(
 ) {
   const split = splitPayoffSeries(snapshot.points, visuals.breakevens ?? snapshot.breakevens);
   const maxProb = density.reduce((max, cell) => Math.max(max, cell.prob), 0);
-  const scale = Math.max(0.15, Math.abs(snapshot.maxProfit ?? 1));
+  // An unbounded basket has no maxProfit: falling back to ₹1 collapsed the
+  // density to a flat zero line while its label still rendered. Scale from
+  // the plotted payoff high instead so the bell keeps a visible height.
+  const plottedHigh = snapshot.points.reduce((max, point) => Math.max(max, point.pnl), 0);
+  const scaleBase = snapshot.maxProfit ?? (plottedHigh > 0 ? plottedHigh : (snapshot.maxLoss ?? -1));
+  const scale = Math.max(0.15, Math.abs(scaleBase));
   const densityAt = (x: number): number => {
     if (density.length === 0) return 0;
     let best = density[0];
@@ -210,6 +215,10 @@ function buildOption(
   // One value per category: the split axis has an extra breakeven column, so a
   // raw density array would shift every point after the crossing by one column.
   const densityValues = split.xs.map(densityAt);
+  const densityPeak = densityValues.reduce((max, value) => Math.max(max, value), 0);
+  // The density caption must not float over a series that renders flat: no
+  // density rows, no probability mass, or a peak that rounds away to zero.
+  const showDensity = maxProb > 0 && density.length > 0 && densityPeak >= 1;
   const spotLabel = Math.round(spot).toString();
   // Two series over one grid: both meet at the exact breakeven inserted by
   // `splitPayoffSeries`, so the crossing is continuous instead of a one-sample
@@ -217,52 +226,136 @@ function buildOption(
   const profit = split.profit;
   const loss = split.loss;
 
-  // Rotated strike captions are unreadable when two guides land in the same
-  // column on a short chart. The narrow option keeps the lines and hands the
-  // numbers to the footer cells; wide charts keep the captions.
+  // The ±1σ markArea caption yields at narrow widths (its footer cell carries
+  // the value); the horizontal BE/spot/strike captions below stay, staggered.
   const showCaptions = !narrow;
-  // The breakeven is a single horizontal caption, so it stays legible at 390;
-    // only the (now removed) rotated strike guides needed the narrow guard.
+  // The breakeven is a single horizontal caption, so it stays legible at 390.
     const labelledBe = visuals.breakevens != null;
   const beSource = visuals.breakevens ?? snapshot.breakevens;
-  const beLines = beSource.map((be) => ({
-    xAxis: Math.round(be).toString(),
-    lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
-    ...(labelledBe
-      ? {
-          label: {
-            show: true,
-            formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
-            color: mutedInk,
-            fontSize: CHART_LABEL_FONT_SIZE,
-            fontFamily: palette.MONO,
-            // Inside the plot: `end` painted the caption above the canvas when
-            // the guide sat near the top of a short payoff band. Horizontal:
-            // ECharts rotates an x-markLine caption 90°, which printed it over
-            // the guide line and made the digits hard to read.
-            position: "insideEndTop" as const,
-            rotate: 0,
-            // Start at the guide and read right: centring printed the line
-            // through the middle of the value. Second row clears the P(S) label.
-            align: "left" as const,
-            offset: [6, 16],
-          },
-        }
-      : {}),
-  }));
+  // Approximate the pixel gap from the sampled x domain: two BE captions
+  // closer than 24px overprint each other, so the later one yields.
+  const xFirst = Number(split.xs[0] ?? 0);
+  const xLast = Number(split.xs[split.xs.length - 1] ?? 0);
+  const xSpan = xLast - xFirst || 1;
+  const assumedPlotWidth = narrow ? 300 : 520;
+  let lastLabelPx = Number.NEGATIVE_INFINITY;
+  const beLines = beSource.map((be) => {
+    const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
+    const showLabel = labelledBe && px - lastLabelPx >= 24;
+    if (showLabel) lastLabelPx = px;
+    // A BE caption near the right edge would spill past the plot reading
+    // left-to-right; flip it to read left from the guide so it stays inside.
+    const nearRight = px > assumedPlotWidth - 96;
+    return {
+      xAxis: Math.round(be).toString(),
+      lineStyle: { color: palette.WARNING, width: 1, type: "dotted" },
+      ...(showLabel
+        ? {
+            label: {
+              show: true,
+              formatter: `BE ₹${Math.round(be).toLocaleString("en-IN")}`,
+              color: mutedInk,
+              fontSize: CHART_LABEL_FONT_SIZE,
+              fontFamily: palette.MONO,
+              // Inside the plot: `end` painted the caption above the canvas when
+              // the guide sat near the top of a short payoff band. Horizontal:
+              // ECharts rotates an x-markLine caption 90°, which printed it over
+              // the guide line and made the digits hard to read.
+              position: "insideEndTop" as const,
+              rotate: 0,
+              // Start at the guide and read right: centring printed the line
+              // through the middle of the value. Second row clears the P(S) label.
+              align: (nearRight ? "right" : "left") as "left" | "right",
+              offset: [nearRight ? -6 : 6, 16],
+            },
+          }
+        : labelledBe
+          ? { label: { show: false } }
+          : {}),
+    };
+  });
+
+  // Spot/strike captions are pinned flat (rotate: 0, like the BE labels above)
+  // instead of ECharts' default rotated markLine text, which clipped at the
+  // plot top. They are staggered over fixed rows and flipped to read left
+  // from the guide near the right edge (mirroring the BE flip), so a spot and
+  // strike ~15px apart never share a row and a caption cannot spill off the
+  // plot at narrow widths. A caption with no free row is suppressed; its
+  // line and the chips/footer identities remain.
+  const GUIDE_LABEL_ROWS = [1, 16, 31, 46];
+  const placedLabels: { row: number; start: number; end: number }[] = [];
+  const labelWidth = (text: string) => text.length * 7 + 8;
+  if (labelledBe) {
+    for (const be of beSource) {
+      const px = ((be - xFirst) / xSpan) * assumedPlotWidth;
+      const width = labelWidth(`BE ₹${Math.round(be).toLocaleString("en-IN")}`);
+      const start = px > assumedPlotWidth - 96 ? px - 6 - width : px + 6;
+      placedLabels.push({ row: 1, start, end: start + width });
+    }
+  }
+  const placedGuideLabels = new Map<string, { offsetY: number; align: "left" | "right" }>();
+  const guideCandidates = [
+    { key: "spot", text: "Spot", value: spot },
+    ...guides.map((guide, index) => ({
+      key: `guide:${index}`,
+      text: guide.label || "Strike",
+      value: guide.x,
+    })),
+  ].sort((a, b) => a.value - b.value);
+  for (const candidate of guideCandidates) {
+    if (!Number.isFinite(candidate.value) || !candidate.text) continue;
+    const px = ((candidate.value - xFirst) / xSpan) * assumedPlotWidth;
+    if (!Number.isFinite(px) || px < 0 || px > assumedPlotWidth) continue;
+    const width = labelWidth(candidate.text);
+    const alignRight = px + 6 + width > assumedPlotWidth;
+    const start = alignRight ? px - 6 - width : px + 6;
+    const end = start + width;
+    if (start < 0) continue;
+    let row = -1;
+    for (let rowIndex = 0; rowIndex < GUIDE_LABEL_ROWS.length; rowIndex += 1) {
+      const taken = placedLabels.some(
+        (placed) => placed.row === rowIndex && start < placed.end + 4 && end + 4 > placed.start,
+      );
+      if (!taken) {
+        row = rowIndex;
+        break;
+      }
+    }
+    if (row < 0) continue;
+    placedLabels.push({ row, start, end });
+    placedGuideLabels.set(candidate.key, {
+      offsetY: GUIDE_LABEL_ROWS[row],
+      align: alignRight ? "right" : "left",
+    });
+  }
+  const verticalGuideLabel = (key: string, text: string, color: string) => {
+    const placed = placedGuideLabels.get(key);
+    if (!placed) return { show: false };
+    return {
+      show: true,
+      formatter: text,
+      color,
+      fontSize: CHART_LABEL_FONT_SIZE,
+      fontFamily: palette.MONO,
+      position: "insideEndTop" as const,
+      rotate: 0,
+      align: placed.align,
+      offset: [placed.align === "right" ? -6 : 6, placed.offsetY],
+    };
+  };
 
   const markLineData: any[] = [
     { yAxis: 0, lineStyle: { color: palette.TEXT_MUTED, width: 1, type: "dashed" } },
     ...beLines,
-    { xAxis: spotLabel, lineStyle: { color: palette.INFO, width: 1, type: "solid" } },
-    ...guides.map((guide) => ({
+    {
+      xAxis: spotLabel,
+      lineStyle: { color: palette.INFO, width: 1, type: "solid" },
+      label: verticalGuideLabel("spot", "Spot", palette.INFO),
+    },
+    ...guides.map((guide, index) => ({
       xAxis: Math.round(guide.x).toString(),
       lineStyle: { color: guide.color, width: 1, type: guide.dash },
-      // Leg/max-pain identities live in the chips, KPI strip and legs row. A
-      // rotated caption on the guide was clipped at the plot top (and stacked
-      // on the breakeven when guides sat within a few pixels), so the chart
-      // keeps the labelled breakeven and the lines only.
-      label: { show: false },
+      label: verticalGuideLabel(`guide:${index}`, guide.label || "Strike", guide.color),
     })),
   ];
   const markLine = {
@@ -346,6 +439,9 @@ function buildOption(
       // formatter carries ₹ while staying compact enough for the left gutter.
       axisLabel: {
         ...axisLabelInk(mutedInk),
+        // The lowest ₹ tick lands in the same bottom-left corner as the first
+        // strike tick; the zero line carries the meaning there.
+        showMinLabel: false,
         formatter: (value: number) => `₹${formatNumber(value)}`,
         ...(narrow ? { hideOverlap: true } : {}),
       },
@@ -406,7 +502,9 @@ function buildOption(
         type: "line",
         data: densityValues.map((value) => Math.round(value)),
         showSymbol: false,
-        lineStyle: { width: 0, opacity: 0 },
+        // A 1px outline traces the bell over the translucent payoff fills;
+        // the area-only wash (width 0) was indistinguishable from them.
+        lineStyle: { width: 1, color: palette.INFO },
         areaStyle: { color: palette.alpha(palette.INFO, 0.1) },
         silent: true,
         z: 1,
@@ -427,7 +525,7 @@ function buildOption(
           fontFamily: palette.MONO,
         },
       },
-      ...(maxProb > 0
+      ...(showDensity
         ? [
             {
               type: "text",

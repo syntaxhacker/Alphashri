@@ -11,7 +11,7 @@ import logging
 import math
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, func, literal
+from sqlalchemy import case, func, literal, or_
 
 from trading.week52.math import rounded_gap_pct_to_52w_high
 
@@ -50,6 +50,33 @@ def _coerce_datetime(value):
         return None
 
 
+def _utc_stamp(value) -> str | None:
+    """ISO string for a DB job timestamp, with an explicit UTC offset.
+
+    ``pattern_compute_jobs.started_at/finished_at`` are naive ``Column(DateTime)``
+    values written in UTC, so ``datetime.isoformat()`` emits no zone. A naive
+    stamp then reaches the browser as local/IST wall time and skews age, ETA and
+    the stale-scan guard by the zone offset. Stamp the offset at the boundary:
+    naive values are UTC; values that already carry a zone are left untouched.
+    """
+    if value is None:
+        return None
+    from datetime import datetime
+
+    if hasattr(value, "isoformat") and not isinstance(value, str):
+        iso = value.isoformat()
+        naive = getattr(value, "tzinfo", None) is None
+    else:
+        iso = str(value)
+        try:
+            naive = datetime.fromisoformat(iso).tzinfo is None
+        except ValueError:
+            return iso
+    if naive and not iso.endswith("Z"):
+        return f"{iso}+00:00"
+    return iso
+
+
 def _parse_params(raw) -> dict:
     if raw is None:
         return {}
@@ -65,6 +92,9 @@ def _parse_params(raw) -> dict:
 
 
 def _with_params(row_dict: dict, raw) -> dict:
+    for field in _DATETIME_FIELDS:
+        if field in row_dict:
+            row_dict[field] = _utc_stamp(row_dict[field])
     row_dict["params"] = _parse_params(raw)
     return row_dict
 
@@ -473,6 +503,55 @@ def _payload_source_sig(raw) -> Optional[str]:
     return str(sig) if sig else None
 
 
+def _normalize_date_bound(value, *, upper: bool) -> Optional[str]:
+    """Normalize a user date/time bound for lexicographic ``end_date`` compare.
+
+    Stored ``end_date`` is ``"YYYY-MM-DD"`` for daily hits and
+    ``"YYYY-MM-DD HH:MM"`` for intraday hits. User bounds may use ``T`` or a
+    space and may be date-only or midnight:
+
+    * date-only (or ``00:00[:00]``) lower → the bare day, so a daily row on
+      that day is still ``>=`` the bound;
+    * date-only (or ``00:00[:00]``) upper → ``"<day> 23:59:59"``, so every hit
+      formed on that day is included;
+    * a real time keeps its precision: an upper without seconds is padded to
+      ``:00`` (whole minute inclusive), while a lower without seconds stays at
+      minute precision (a hit stored at that exact minute is included).
+    """
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        return None
+    text = text.replace("T", " ", 1)
+    date_part, _, time_part = text.partition(" ")
+    date_part = date_part[:10].strip()
+    if not date_part:
+        return None
+    time_part = time_part.strip()
+    if "." in time_part:
+        time_part = time_part.split(".", 1)[0].rstrip()
+    for marker in ("Z", "+"):
+        if marker in time_part:
+            time_part = time_part.split(marker, 1)[0].rstrip()
+    pieces = [piece for piece in time_part.split(":") if piece]
+    if pieces and all(piece.isdigit() for piece in pieces):
+        pieces = pieces[:3]
+        hh = pieces[0].zfill(2)
+        mm = pieces[1].zfill(2) if len(pieces) > 1 else "00"
+        ss = pieces[2].zfill(2) if len(pieces) > 2 else None
+        if hh == "00" and mm == "00" and (ss is None or ss == "00"):
+            return f"{date_part} 23:59:59" if upper else date_part
+        if ss is None or (not upper and ss == "00"):
+            # Upper without seconds: include the whole minute. Lower without
+            # seconds: keep minute precision so the stored minute is inclusive.
+            return (
+                f"{date_part} {hh}:{mm}:00"
+                if upper
+                else f"{date_part} {hh}:{mm}"
+            )
+        return f"{date_part} {hh}:{mm}:{ss}"
+    return f"{date_part} 23:59:59" if upper else date_part
+
+
 def _apply_filters(query, filters: dict, session=None):
     join_job = bool(filters.get("universe")) 
     if join_job:
@@ -485,13 +564,13 @@ def _apply_filters(query, filters: dict, session=None):
     if filters.get("timeframe"):
         query = query.filter(PatternHit.timeframe == filters["timeframe"])
     if filters.get("from_date"):
-        from_day = str(filters["from_date"])[:10]
-        if from_day:
-            query = query.filter(PatternHit.end_date >= from_day)
+        from_bound = _normalize_date_bound(filters["from_date"], upper=False)
+        if from_bound:
+            query = query.filter(PatternHit.end_date >= from_bound)
     if filters.get("to_date"):
-        to_day = str(filters["to_date"])[:10]
-        if to_day:
-            query = query.filter(PatternHit.end_date <= to_day)
+        to_bound = _normalize_date_bound(filters["to_date"], upper=True)
+        if to_bound:
+            query = query.filter(PatternHit.end_date <= to_bound)
     symbols = filters.get("symbol")
     if symbols:
         if isinstance(symbols, str):
@@ -533,6 +612,15 @@ def _apply_filters(query, filters: dict, session=None):
         query = query.filter(PatternHit.base_days >= int(filters["min_base_days"]))
     if filters.get("max_range_pct") is not None:
         query = query.filter(PatternHit.range_pct <= float(filters["max_range_pct"]))
+    if filters.get("min_breakout_score") is not None:
+        # Mirrors the displayed/ordered breakout score; range_pos/confidence
+        # NULLs coalesce to 0, so sparse rows are still scored (not dropped).
+        # The displayed score is rounded to 1dp, so the filter wraps the
+        # same round() — a raw 49.98 displays as 50.0 and must pass a
+        # min_breakout_score=50 filter.
+        query = query.filter(
+            func.round(_breakout_score_expr(), 1) >= float(filters["min_breakout_score"])
+        )
     if filters.get("min_range_pos") is not None:
         # NULL range_pos rows compare NULL (not TRUE) and are excluded.
         query = query.filter(PatternHit.range_pos >= float(filters["min_range_pos"]))
@@ -558,13 +646,15 @@ def _apply_filters(query, filters: dict, session=None):
 
 
 def _needs_dedupe(filters: dict) -> bool:
-    """True when hits may repeat across jobs (no explicit job/universe scope).
+    """True when hits may repeat across jobs (no explicit job scope).
 
     A symbol can belong to several scanned universes, so the same detection is
-    stored once per job. With an explicit ``job_id`` or ``universe`` the query
-    is already scoped to one job family and keeps its exact behaviour.
+    stored once per job. A universe scope does not prevent repeats either:
+    several jobs for the same universe store the same pattern identity, so
+    universe-scoped reads dedupe too. Only an explicit ``job_id`` is already
+    scoped to a single job's rows and keeps its exact behaviour.
     """
-    return not filters.get("job_id") and not filters.get("universe")
+    return not filters.get("job_id")
 
 
 def _attach_52w_gaps(session, items: list) -> None:
@@ -618,6 +708,28 @@ def _attach_52w_gaps(session, items: list) -> None:
             item["to_52w_high"] = gaps.get(str(item.get("symbol") or "").upper())
 
 
+def _order_by(filters: dict):
+    if filters.get("sort") == "newest":
+        return (
+            PatternHit.bars_ago.asc(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    if filters.get("sort") == "range_pos":
+        return (
+            PatternHit.range_pos.desc().nullslast(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    if filters.get("sort") == "breakout":
+        return (
+            _breakout_score_expr().desc(),
+            PatternHit.confidence.desc().nullslast(),
+            PatternHit.id.desc(),
+        )
+    return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
+
+
 def _deduped_base(session, base):
     """Restrict ``base`` to the newest row per pattern identity.
 
@@ -625,9 +737,17 @@ def _deduped_base(session, base):
     largest autoincrement ``id`` (later jobs insert later rows). ``end_date`` is
     excluded so a pattern re-detected a bar later in another job collapses to its
     newest instance instead of listing twice.
+
+    Rows with a NULL/empty ``start_date`` have no identity to collapse on:
+    every such row passes through untouched (SQL's GROUP BY would otherwise
+    lump all NULLs into one group and silently drop distinct hits).
     """
     ids_subq = (
         base.with_entities(func.max(PatternHit.id))
+        .filter(
+            PatternHit.start_date.isnot(None),
+            PatternHit.start_date != "",
+        )
         .group_by(
             PatternHit.symbol,
             PatternHit.timeframe,
@@ -636,7 +756,19 @@ def _deduped_base(session, base):
         )
         .subquery()
     )
-    return session.query(PatternHit).filter(PatternHit.id.in_(ids_subq))
+    undated_ids_subq = (
+        base.with_entities(PatternHit.id)
+        .filter(
+            or_(
+                PatternHit.start_date.is_(None),
+                PatternHit.start_date == "",
+            )
+        )
+        .subquery()
+    )
+    return session.query(PatternHit).filter(
+        or_(PatternHit.id.in_(ids_subq), PatternHit.id.in_(undated_ids_subq))
+    )
 
 
 def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
@@ -662,27 +794,8 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
             base = _deduped_base(session, base)
+        order_by = _order_by(filters)
         total = base.count()
-        if filters.get("sort") == "newest":
-            order_by = (
-                PatternHit.bars_ago.asc(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        elif filters.get("sort") == "range_pos":
-            order_by = (
-                PatternHit.range_pos.desc().nullslast(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        elif filters.get("sort") == "breakout":
-            order_by = (
-                _breakout_score_expr().desc(),
-                PatternHit.confidence.desc().nullslast(),
-                PatternHit.id.desc(),
-            )
-        else:
-            order_by = (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
         query = base.order_by(*order_by).offset(max(0, int(offset)))
         if limit is not None:
             query = query.limit(max(0, int(limit)))
@@ -819,12 +932,7 @@ def _last_scan_at(session, filters: dict) -> Optional[str]:
             q = q.filter(PatternComputeJob.universe == filters["universe"])
         if filters.get("timeframe"):
             q = q.filter(PatternComputeJob.timeframe == filters["timeframe"])
-        value = q.scalar()
-        if value is None:
-            return None
-        if hasattr(value, "isoformat"):
-            return value.isoformat()
-        return str(value)
+        return _utc_stamp(q.scalar())
     except Exception:
         return None
 
@@ -851,12 +959,7 @@ def _last_scan_at_many(session, universe, tf_ids) -> dict:
         if universe:
             q = q.filter(PatternComputeJob.universe == universe)
         for tf, value in q.group_by(PatternComputeJob.timeframe).all():
-            if value is None:
-                result[tf] = None
-            elif hasattr(value, "isoformat"):
-                result[tf] = value.isoformat()
-            else:
-                result[tf] = str(value)
+            result[tf] = _utc_stamp(value)
         return result
     except Exception:
         return {}
@@ -965,7 +1068,12 @@ def get_symbol_detail(
         rows = q.order_by(PatternHit.id.desc()).all()
         best: dict[tuple, PatternHit] = {}
         for row in rows:
-            key = (row.pattern_id, row.start_date)
+            # NULL/empty start_date rows carry no identity: key them by row
+            # id so distinct hits are never collapsed into one.
+            if row.start_date:
+                key = (row.pattern_id, row.start_date)
+            else:
+                key = (row.pattern_id, None, row.id)
             if key not in best:
                 best[key] = row
         patterns = []
@@ -981,12 +1089,14 @@ def get_symbol_detail(
             )
         )
         total_patterns = len(patterns)
-        if limit:
-            patterns = select_last_n(patterns, limit, non_overlapping)
+        # Counts describe the symbol's full pattern set, not the trimmed
+        # page: compute them before the limit slice is applied.
         counts = {
             "confirmed": sum(1 for p in patterns if p.get("status") == "confirmed"),
             "forming": sum(1 for p in patterns if p.get("status") == "forming"),
         }
+        if limit:
+            patterns = select_last_n(patterns, limit, non_overlapping)
         all_tf_rows = (
             session.query(func.distinct(PatternHit.timeframe))
             .filter(PatternHit.symbol == symbol_u)
@@ -1011,6 +1121,7 @@ def get_symbol_detail(
             "timeframe": timeframe,
             "counts": {"confirmed": 0, "forming": 0},
             "timeframes": [],
+            "patterns_total": 0,
             "patterns": [],
         }
     finally:

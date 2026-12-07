@@ -256,6 +256,31 @@ def test_results_stream_store_failure_emits_error(cp_client, monkeypatch):
 
 
 
+def test_results_stream_cap_follows_results_max_limit(monkeypatch):
+    """The stream cap tracks ``RESULTS_MAX_LIMIT`` instead of a hard-coded 1000."""
+    monkeypatch.setattr(cp_api, "_item_fetch_key", lambda *a, **k: None)
+    monkeypatch.setattr(cp_api, "_finalize_item", lambda item, df, **kw: item)
+    items = [_hit(f"S{i}") for i in range(1005)]
+
+    def _item_count() -> int:
+        async def _main():
+            frames = [
+                frame
+                async for frame in cp_api._results_sse_events(
+                    items, default_timeframe="1D", lookback_bars=None,
+                    total=len(items), summary={}, data_through=None, request=None,
+                )
+                if frame.startswith("event: item")
+            ]
+            return len(frames)
+
+        return asyncio.run(_main())
+
+    assert _item_count() == 1000
+    monkeypatch.setattr(cp_api.config, "RESULTS_MAX_LIMIT", 2000)
+    assert _item_count() == 1005
+
+
 def test_watch_stream_live_rows(cp_client, monkeypatch):
     monkeypatch.setattr(cp_api.watch_mod, "get_snapshot", lambda *a, **k: None)
     monkeypatch.setattr(

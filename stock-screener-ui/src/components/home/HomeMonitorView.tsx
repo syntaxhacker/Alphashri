@@ -240,7 +240,7 @@ function RegionError(props: { testId: string; message: string; onRetry: () => vo
       <Text size="xs" c="error">
         {props.message}
       </Text>
-      <Button size="xs" variant="subtle" onClick={props.onRetry}>
+      <Button size="xs" variant="subtle" onClick={props.onRetry} data-testid={`${props.testId}-retry`}>
         Retry
       </Button>
     </Box>

@@ -120,7 +120,7 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 | Add a chart | nearest `components/<feature>` + `loadEcharts` mock in unit tests |
 | Open the Options Analytics dashboard (`/options/analytics/:symbol`) | `docs/OPTIONS_ANALYTICS_PLAN.md` → `src/pages/options/OptionsAnalyticsPage.tsx` → pillar tabs in `src/components/options-dashboard/` |
 | Chart a US symbol (`/chart/:symbol?market=usa`) | `src/pages/chart/ChartView.tsx` → `market=usa` feed selector in `src/api/chartPatterns.ts` |
-| Change the Market Value view (`Table / Map / Movers / Value`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
+| Change the Market Value view (`Table / Vis / Deep Value / Sections`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
 | Add E2E coverage | copy the closest `tests/e2e/*.spec.ts` + fixtures above |
 
 ## 7. Reading budget

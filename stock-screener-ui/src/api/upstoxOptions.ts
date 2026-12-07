@@ -1,7 +1,7 @@
 import { fetchWithAuth } from "../state/auth";
 
 import { API_BASE } from "@/api/config";
-import { ApiError, retryAfterMsOf } from "./apiError";
+import { ApiError, apiErrorFromResponse } from "./apiError";
 import { dedupeInFlight } from "./requestDedupe";
 
 export interface OptionGreeks {
@@ -134,8 +134,13 @@ export type PositioningResponse = import("../utils/positioning").PositioningData
 export class PositioningApiError extends ApiError {
   declare readonly status: number;
 
-  constructor(message: string, status: number, retryAfterMs: number | null = null) {
-    super(message, status, retryAfterMs);
+  constructor(
+    message: string,
+    status: number,
+    retryAfterMs: number | null = null,
+    code: string | null = null,
+  ) {
+    super(message, status, retryAfterMs, undefined, code);
     this.name = "PositioningApiError";
   }
 }
@@ -153,10 +158,8 @@ export async function getPositioning(
       { signal },
     );
     if (!res.ok) {
-      if (res.status === 429) {
-        throw new PositioningApiError("Failed to fetch positioning", 429, retryAfterMsOf(res));
-      }
-      throw new PositioningApiError("Failed to fetch positioning", res.status);
+      const err = await apiErrorFromResponse(res, "Failed to fetch positioning");
+      throw new PositioningApiError(err.message, err.status ?? res.status, err.retryAfterMs, err.code);
     }
     return (await res.json()) as PositioningResponse;
   });
@@ -168,14 +171,14 @@ export async function getPositioning(
 
 export async function getUnderlyings(): Promise<Underlying[]> {
   const res = await fetchWithAuth(`${API_BASE}/api/options/underlyings`);
-  if (!res.ok) throw new Error("Failed to fetch underlyings");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch underlyings");
   const data = await res.json();
   return data.underlyings || [];
 }
 
 export async function getExpiries(underlying: string): Promise<Expiry[]> {
   const res = await fetchWithAuth(`${API_BASE}/api/options/expiries/${underlying}`);
-  if (!res.ok) throw new Error("Failed to fetch expiries");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch expiries");
   const data = await res.json();
   return data.expiries || [];
 }
@@ -187,7 +190,7 @@ export async function getOptionChain(
   const res = await fetchWithAuth(
     `${API_BASE}/api/options/chain/${underlying}?expiry=${expiryDate}`,
   );
-  if (!res.ok) throw new Error("Failed to fetch option chain");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch option chain");
   return res.json();
 }
 
@@ -204,18 +207,18 @@ export async function getFyersSymbol(
     option_type: optionType,
   });
   const res = await fetchWithAuth(`${API_BASE}/api/options/fyers-symbol?${params.toString()}`);
-  if (!res.ok) throw new Error("Failed to resolve Fyers symbol");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to resolve Fyers symbol");
   return res.json();
 }
 
 export async function getSpotPrice(underlying: string): Promise<SpotPriceResponse> {
   const res = await fetchWithAuth(`${API_BASE}/api/options/spot/${underlying}`);
-  if (!res.ok) throw new Error("Failed to fetch spot price");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch spot price");
   return res.json();
 }
 
 export async function getPositions(): Promise<PositionsResponse> {
   const res = await fetchWithAuth(`${API_BASE}/api/options/positions`);
-  if (!res.ok) throw new Error("Failed to fetch positions");
+  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch positions");
   return res.json();
 }

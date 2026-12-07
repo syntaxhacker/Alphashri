@@ -10,7 +10,7 @@ export interface PageHeaderProps {
 
 export function PageHeader(props: PageHeaderProps) {
   return (
-    <Box className="flex w-full min-w-0 shrink-0 items-stretch gap-2 border-b border-fin-border">
+    <Box data-testid="patterns-page-header" className="flex w-full min-w-0 shrink-0 items-stretch gap-2 border-b border-fin-border">
       <Tabs.List
         data-testid="patterns-tab-list"
         // The wrapper owns the single bottom rule; the list's own is

@@ -244,6 +244,47 @@ describe("PatternPresets", () => {
     expect(props.applyFilters).not.toHaveBeenCalled();
   });
 
+  test("drops invalid stored presets instead of crashing the rail", () => {
+    localStorage.setItem(
+      PATTERN_PRESETS_STORAGE_KEY,
+      JSON.stringify([
+        { id: "ok", name: "Good", filters: { direction: ["bullish"] } },
+        { id: "missing-filters", name: "No filters" },
+        { id: "null-filters", name: "Null filters", filters: null },
+        { id: "array-filters", name: "Array filters", filters: ["bullish"] },
+        { id: 7, name: "Numeric id", filters: {} },
+        { id: "no-name", filters: {} },
+        null,
+      ]),
+    );
+    const props = makeProps();
+
+    render(() => <PatternPresets {...props} />);
+
+    expect(screen.getByTestId("patterns-preset-apply-ok")).toHaveTextContent("Good");
+    for (const id of ["missing-filters", "null-filters", "array-filters", "no-name"]) {
+      expect(screen.queryByTestId(`patterns-preset-apply-${id}`)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByTestId("patterns-preset-apply-7")).not.toBeInTheDocument();
+    // A valid row still works; the dropped rows never reach the apply path.
+    fireEvent.click(screen.getByTestId("patterns-preset-apply-ok"));
+    expect(props.applyFilters).toHaveBeenCalledWith({ direction: ["bullish"] });
+  });
+
+  test("saved snapshots exclude symbol scope so a preset cannot re-scope the universe", () => {
+    const props = makeProps({ filters: { ...FILTERS, symbols: ["RELIANCE"], symbol: "TCS" } });
+    render(() => <PatternPresets {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-preset-save"));
+    fireEvent.input(screen.getByTestId("patterns-preset-name"), { target: { value: "Scoped" } });
+    fireEvent.click(screen.getByTestId("patterns-preset-name-save"));
+
+    const stored = JSON.parse(localStorage.getItem(PATTERN_PRESETS_STORAGE_KEY) ?? "[]");
+    expect(stored).toHaveLength(1);
+    expect(stored[0].filters).not.toHaveProperty("symbols");
+    expect(stored[0].filters).not.toHaveProperty("symbol");
+    expect(stored[0].filters.direction).toEqual([]);
+  });
+
   test("applies the high_rel_vol built-in preset payload", async () => {
     const props = makeProps();
     render(() => <PatternPresets {...props} />);

@@ -246,7 +246,8 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsA[4]).toHaveTextContent("▼");
     expect(cellsA[5]).toHaveTextContent("—");
     expect(cellsA[6]).toHaveTextContent("82.5");
-    expect(cellsA[7]).toHaveTextContent("88%");
+    // best hit is a reversal, so range_pos is not a real base metric.
+    expect(cellsA[7]).toHaveTextContent("—");
 
     const rowBEl = screen.getByTestId("patterns-matrix-row-BBB");
     const cellsB = within(rowBEl).getAllByRole("cell");
@@ -256,7 +257,60 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[4]).toHaveTextContent("—");
     expect(cellsB[5]).toHaveTextContent("▲");
     expect(cellsB[6]).toHaveTextContent("66.4");
-    expect(cellsB[7]).toHaveTextContent("62%");
+    expect(cellsB[7]).toHaveTextContent("—");
+  });
+
+  test("Pos % shows the real value only when the best hit is a base", () => {
+    const baseHit = makeHit({
+      id: 31,
+      symbol: "BASE",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      base_days: 90,
+      range_pos: 62,
+    });
+    const reversalHit = makeHit({ id: 32, symbol: "REV", range_pos: 0 });
+    const rows = [
+      makeRow({ symbol: "BASE", hits: [baseHit], best: baseHit, hit_count: 1 }),
+      makeRow({ symbol: "REV", hits: [reversalHit], best: reversalHit, hit_count: 1 }),
+    ];
+    render(() => <PatternSymbolMatrix rows={rows} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-matrix-pos-BASE")).toHaveTextContent("62%");
+    expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
+  });
+
+  test("renders a compact No chart marker by symbol when the best hit lacks candles", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-matrix-no-chart-AAA")).toHaveTextContent("No chart");
+  });
+
+  test("omits the No chart marker when the best hit has candles", () => {
+    const hit = makeHit({
+      id: 41,
+      symbol: "CHARTED",
+      candles: [{ t: "2026-02-01", o: 100, h: 110, l: 99, c: 108, v: 1000 }],
+    });
+    const row = makeRow({ symbol: "CHARTED", hits: [hit], best: hit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.queryByTestId("patterns-matrix-no-chart-CHARTED")).not.toBeInTheDocument();
+  });
+
+  test("shows the options icon only for F&O-tagged rows", () => {
+    const tagged = makeHit({
+      id: 51,
+      symbol: "AAA",
+      tags: ["F&O"],
+    } as unknown as Partial<PatternHitDTO>);
+    const plain = makeHit({ id: 52, symbol: "BBB" });
+    const rows = [
+      makeRow({ symbol: "AAA", hits: [tagged], best: tagged, hit_count: 1 }),
+      makeRow({ symbol: "BBB", hits: [plain], best: plain, hit_count: 1 }),
+    ];
+    render(() => <PatternSymbolMatrix rows={rows} timeframes={["1D"]} onSelect={vi.fn()} />);
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
   });
 
   test("orders chips actionable-first and selects the clicked chip, not the row best", async () => {
@@ -344,7 +398,7 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(strong5m);
     const cells = within(screen.getByTestId("patterns-matrix-row-STR")).getAllByRole("cell");
     expect(cells[5]).toHaveTextContent("90.0");
-    expect(cells[6]).toHaveTextContent("90%");
+    expect(cells[6]).toHaveTextContent("—");
   });
 
   test("equal conviction keeps the first hit as best while chips still sort by status", () => {
@@ -496,7 +550,6 @@ describe("PatternSymbolMatrix", () => {
       [1, "₹1,234.50"],
       [2, "+2.50%"],
       [6, "82.5"],
-      [7, "88%"],
     ];
     for (const [index, text] of numeric) {
       const value = within(cells[index]).getByText(text);

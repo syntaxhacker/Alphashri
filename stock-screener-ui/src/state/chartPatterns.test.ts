@@ -92,6 +92,7 @@ const SUMMARY: PatternSummary = {
   patterns: 12,
   in_view: 8,
   confirmed: 5,
+  forming: 0,
   bullish: 4,
   bearish: 1,
   data_through: "2026-09-30",
@@ -123,6 +124,11 @@ function mockDefaults() {
   mocked.fetchActiveJobs.mockResolvedValue([]);
   mocked.fetchResults.mockResolvedValue({ items: [], total: 0, summary: SUMMARY, data_through: "2026-09-30" });
   mocked.fetchSummary.mockResolvedValue(SUMMARY);
+  // Tests that override the stream must not leak that implementation into the
+  // next case: reset to the deterministic non-streaming fallback every time.
+  mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+    handlers.onError?.(new Error("stream unavailable"));
+  });
   // Auto-scan may fire when results are empty; keep the scan queue happy and
   // its poll pending so no timer work runs unexpectedly.
   mocked.startScan.mockResolvedValue({ job_id: "cpj_auto", status: "queued", queue_position: null, queue_size: 8 });
@@ -310,6 +316,18 @@ describe("auto-scan on empty universe|timeframe", () => {
   it("does not auto-scan when results exist and the last scan is fresh", async () => {
     setUniverse("nifty500");
     const recent = new Date(Date.now() - 5 * 60_000).toISOString();
+    stubPopulatedResults(recent);
+
+    selectTimeframe("15m");
+    await flush();
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("reads a recent naive UTC scan stamp as fresh (not IST wall time)", async () => {
+    setUniverse("nifty500");
+    // Backend `finished_at` is naive UTC; stripping the Z must not make a
+    // 5-minute-old scan look 5h35m old and trigger an auto-scan.
+    const recent = new Date(Date.now() - 5 * 60_000).toISOString().replace("Z", "");
     stubPopulatedResults(recent);
 
     selectTimeframe("15m");
@@ -595,9 +613,124 @@ describe("result-level client filters", () => {
     ).toBe(false);
   });
 
+  it("the breakout floor reads breakout_score on production-shaped items", () => {
+    // /results now ships breakout_score while still stripping the four risk
+    // price-level fields; the rail filter must work on that exact shape.
+    const { breakout_level: _bl, target: _t, stop: _s, rr: _r, ...production } =
+      makeHit({ breakout_score: 75 });
+    const item = production as unknown as PatternHitDTO;
+    expect(
+      passesResultFilters(item, { ...DEFAULT_PATTERN_FILTERS, min_breakout_score: 60 }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(item, { ...DEFAULT_PATTERN_FILTERS, min_breakout_score: 80 }),
+    ).toBe(false);
+  });
+
+  // Box top 130 / bottom 100: 120 ARMED, 132 BREAKOUT, 140 EXTENDED, 90 INVALID.
+  const box = [
+    [{ t: "2026-01-01", price: 130 }],
+    [{ t: "2026-01-01", price: 100 }],
+  ];
+  const baseHit = (lastClose: number, overrides: Partial<PatternHitDTO> = {}) =>
+    makeHit({
+      pattern_id: "consolidation",
+      base_days: 60,
+      last_close: lastClose,
+      trendlines: box,
+      ...overrides,
+    });
+
+  it("display_statuses matches the derived pill label exactly", () => {
+    expect(
+      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(120), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["breakout"],
+      }),
+    ).toBe(false);
+    expect(
+      passesResultFilters(baseHit(132), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["breakout"],
+      }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(140), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["extended"],
+      }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["invalid"] }),
+    ).toBe(true);
+    expect(
+      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(false);
+    expect(
+      passesResultFilters(baseHit(120), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["armed", "invalid"],
+      }),
+    ).toBe(true);
+  });
+
+  it("non-base hits never match a setup-state filter", () => {
+    expect(
+      passesResultFilters(makeHit(), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["armed", "breakout", "extended", "invalid"],
+      }),
+    ).toBe(false);
+  });
+
+  it("raw status filters stay server-side and do not affect display_statuses", () => {
+    expect(
+      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, status: ["failed"] }),
+    ).toBe(true);
+  });
+
   it("applyResultFilters is a no-op when both floors are unset", () => {
     const hits = [makeHit({ symbol: "AAA", confidence: 10 })];
     expect(applyResultFilters(hits, DEFAULT_PATTERN_FILTERS)).toBe(hits);
+    expect(
+      applyResultFilters(hits, { ...DEFAULT_PATTERN_FILTERS, display_statuses: [] }),
+    ).toBe(hits);
+  });
+
+  it("applyResultFilters narrows by display_statuses when set", () => {
+    const hits = [baseHit(120), baseHit(132)];
+    expect(
+      applyResultFilters(hits, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toEqual([hits[0]]);
+  });
+
+  it("display filtering is client-authoritative on every timeframe", () => {
+    const breakout = baseHit(132); // client derivation says BREAKOUT, not ARMED
+    const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] };
+    // The server no longer classifies; every timeframe re-derives the pill label
+    // from the same enriched last_close the card shows.
+    expect(passesResultFilters(breakout, filters)).toBe(false);
+    expect(passesResultFilters(breakout, filters, "5m")).toBe(false);
+    expect(passesResultFilters(breakout, filters, "1D")).toBe(false);
+    // Score floors are client-only on every timeframe.
+    expect(
+      passesResultFilters(
+        makeHit({ confidence: 40 }),
+        { ...filters, display_statuses: [], min_confidence: 70 },
+        "1D",
+      ),
+    ).toBe(false);
+  });
+
+  it("applyResultFilters applies the display check on 1D and keeps score floors", () => {
+    const hits = [baseHit(120), baseHit(132), baseHit(120, { confidence: 40 })];
+    const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"], min_confidence: 70 };
+    // The low-confidence row is dropped and BREAKOUT does not pass ARMED on 1D.
+    expect(applyResultFilters(hits, filters, "1D")).toEqual([hits[0]]);
+    expect(applyResultFilters(hits, filters, "5m")).toEqual([hits[0]]);
   });
 
   it("loadResults narrows rows client-side and reports the filtered total", async () => {
@@ -617,7 +750,112 @@ describe("result-level client filters", () => {
     expect(state.total).toBe(1);
   });
 
-  it("min_confidence / min_breakout_score are restrictive but never sent to the API", async () => {
+  it("1D setup-state filtering is client-side: omitted from the wire, 1000-row page, filtered total", async () => {
+    const box = [
+      [{ t: "2026-01-01", price: 130 }],
+      [{ t: "2026-01-01", price: 100 }],
+    ];
+    mocked.fetchResults.mockResolvedValue({
+      items: [
+        makeHit({
+          id: 1,
+          symbol: "ARMED",
+          confidence: 90,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 120,
+          trendlines: box,
+        }),
+        makeHit({
+          id: 2,
+          symbol: "BREAKOUT",
+          confidence: 80,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 132,
+          trendlines: box,
+        }),
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    setFilter("display_statuses", ["armed"]);
+    await flush();
+    const state = getChartPatternsState();
+    // The server no longer classifies 1D; the client mirrors the pill label and
+    // drops BREAKOUT because its enriched last_close derives BREAKOUT, not ARMED.
+    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
+    expect(state.total).toBe(1);
+    // Setup filtering runs after the page is fetched, on every timeframe.
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 1000 }),
+    );
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
+    );
+    expect(mocked.fetchSummary.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
+    );
+  });
+
+  it("5m setup-state filtering is client-side: omitted from the wire, 1000-row page, filtered total", async () => {
+    selectTimeframe("5m");
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("5m");
+    // No setup filter: the normal page size applies on an intraday timeframe.
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 200 }),
+    );
+
+    const box = [
+      [{ t: "2026-01-01", price: 130 }],
+      [{ t: "2026-01-01", price: 100 }],
+    ];
+    mocked.fetchResults.mockResolvedValue({
+      items: [
+        makeHit({
+          id: 1,
+          symbol: "ARMED",
+          confidence: 90,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 120,
+          trendlines: box,
+        }),
+        makeHit({
+          id: 2,
+          symbol: "BREAKOUT",
+          confidence: 80,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 132,
+          trendlines: box,
+        }),
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    setFilter("display_statuses", ["armed"]);
+    await flush();
+    const state = getChartPatternsState();
+    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
+    expect(state.total).toBe(1);
+    // No intraday server classification exists, so the client re-derives and
+    // must fetch the full page before narrowing it.
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 1000 }),
+    );
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
+    );
+    expect(mocked.fetchSummary.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
+    );
+  });
+
+  it("min_confidence stays client-only; min_breakout_score is sent to the API", async () => {
     expect(
       hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, min_confidence: 70, min_avg_volume_10d: null }),
     ).toBe(true);
@@ -634,10 +872,16 @@ describe("result-level client filters", () => {
     await flush();
     expect(getChartPatternsState().filters.min_breakout_score).toBe(60);
     expect(mocked.fetchResults).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
     );
     expect(mocked.fetchSummary).toHaveBeenCalledWith(
-      expect.not.objectContaining({ min_confidence: expect.anything(), min_breakout_score: expect.anything() }),
+      expect.objectContaining({ min_breakout_score: 60 }),
+    );
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(
+      expect.not.objectContaining({ min_confidence: expect.anything() }),
     );
   });
 });
@@ -1243,6 +1487,9 @@ describe("hasRestrictiveFilter exhaustive", () => {
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, family: ["reversal"] })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, direction: ["bullish"] })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, status: ["confirmed"] })).toBe(true);
+    expect(
+      hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, quality: "a" })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, formed_within_bars: 10 })).toBe(true);
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, volume_confirmed: false })).toBe(true);
@@ -1454,7 +1701,53 @@ describe("query coalescing and same-query reload", () => {
     expect(mocked.fetchResults).not.toHaveBeenCalled();
   });
 
-  it("a different query clears results immediately", async () => {
+  it("selecting a different symbol scope keeps painted results until the new load lands", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.fetchResults
+      .mockResolvedValueOnce({
+        items: [{ id: 1, symbol: "IRCON", pattern_id: "falling_wedge" } as never],
+        total: 1,
+        summary: SUMMARY,
+        data_through: "2026-09-30",
+      })
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    await loadResults();
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["IRCON"]);
+
+    selectSymbols(["TCS"]);
+    // The painted grid must stay mounted (no full-results skeleton) while the
+    // new symbol scope loads; the refresh badge owns the pending signal.
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["IRCON"]);
+    expect(getChartPatternsState().streaming).toBe(true);
+    expect(getChartPatternsState().loading).toBe(true);
+  });
+
+  it("re-selecting the same symbol scope does not blank painted results", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.fetchResults.mockResolvedValue({
+      items: [{ id: 1, symbol: "TCS", pattern_id: "flag" } as never],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    selectSymbols(["TCS"]);
+    await flush();
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["TCS"]);
+
+    mocked.fetchResults.mockImplementationOnce(() => new Promise(() => {}));
+    selectSymbols(["TCS"]);
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["TCS"]);
+  });
+
+  it("a different query keeps results mounted until the new load lands", async () => {
     // Prime load returns one hit; the reload's fallback fetch returns none.
     mocked.fetchResults
       .mockResolvedValueOnce({
@@ -1472,10 +1765,11 @@ describe("query coalescing and same-query reload", () => {
     await loadResults();
     expect(getChartPatternsState().results).toHaveLength(1);
 
-    // Genuinely different query: results are blanked at the start of the load.
+    // A genuinely different query keeps the painted grid mounted while it
+    // loads; only the resolved payload replaces the rows.
     setFilters({ ...DEFAULT_PATTERN_FILTERS, q: "bank" });
     const reloading = loadResults();
-    expect(getChartPatternsState().results).toEqual([]);
+    expect(getChartPatternsState().results).toHaveLength(1);
     expect(getChartPatternsState().streaming).toBe(true);
 
     await reloading;

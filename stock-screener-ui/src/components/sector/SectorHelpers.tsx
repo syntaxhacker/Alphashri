@@ -60,6 +60,7 @@ function TreemapTile(props: {
 
   return (
     <Box
+      data-testid={`sector-treemap-tile-${sector().name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
       style={{
         "grid-column": props.span.col,
         "grid-row": props.span.row,
@@ -122,6 +123,7 @@ export function SectorTreemap(props: { sectors: SectorItem[] }) {
 
   return (
     <Box
+      data-testid="sector-treemap"
       style={{
         display: "grid",
         "grid-template-columns": "repeat(4, minmax(0, 1fr))",

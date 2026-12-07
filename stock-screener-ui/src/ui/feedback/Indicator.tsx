@@ -84,7 +84,7 @@ export function Indicator(props: UIIndicatorProps) {
           >
             {known.children}
             <span
-              className="absolute shrink-0"
+              className="pointer-events-none absolute shrink-0"
               style={{ ...anchor, transform }}
             >
               <span

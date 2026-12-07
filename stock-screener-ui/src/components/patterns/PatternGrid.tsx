@@ -12,6 +12,7 @@ export interface PatternGridProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 export function PatternGrid(props: PatternGridProps) {
@@ -63,6 +64,7 @@ export function PatternGrid(props: PatternGridProps) {
             onSymbolPreview={props.onSymbolPreview}
             onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
+            onChartPrefetch={props.onChartPrefetch}
           />
         )}
       </For>

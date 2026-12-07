@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, SegmentedControl, Select, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { fetchWeek52Bulk, type Week52BulkResponse } from "@/api/levels";
@@ -9,19 +9,26 @@ import { isFiniteNumber as finite } from "./vis/visScale";
 import {
   RANGE52_FILTERS,
   RANGE52_SIDES,
+  asOfCivilDate,
+  atCloseWindowLabel,
   buildRange52QuadrantOption,
-  distanceAbsPct,
+  dateWindowCounts,
+  dateWindowForTouch,
+  filterByDateWindow,
   filterDistanceRows,
+  formatPlainDate,
   freshnessLabel,
   mergeRange52Rows,
+  range52SortEntries,
   selectRange52Points,
-  sideDaysAgo,
+  sortRange52Entries,
+  sideLastTouchDate,
   touchCoverage,
+  type Range52DateWindow,
   type Range52Filter,
   type Range52Mode,
-  type Range52Row,
   type Range52Side,
-  type Range52TouchWindow,
+  type Range52SortEntry,
 } from "./range52Metrics";
 import { Range52QuadrantCanvas } from "./Range52QuadrantCanvas";
 import { Range52Histogram } from "./Range52Histogram";
@@ -35,20 +42,12 @@ const INITIAL_ROWS = 150;
 const LOAD_STEP = 150;
 const MAX_CEILING = 600;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function shortDate(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return value;
-  const month = MONTHS[Number(match[2]) - 1] ?? match[2];
-  return `${match[3]} ${month}`;
-}
-
 export const Range52View = (props: VisRenderProps) => {
   const [mode, setMode] = createSignal<Range52Mode>("range");
   const [side, setSide] = createSignal<Range52Side>("high");
   const [distance, setDistance] = createSignal<Range52Filter>("all");
-  const [touchWindow, setTouchWindow] = createSignal<Range52TouchWindow>("all");
+  const [touchWindow, setTouchWindow] = createSignal<Range52DateWindow>("all");
+  const [pinnedPosBin, setPinnedPosBin] = createSignal<number | null>(null);
   const [cap, setCap] = createSignal(INITIAL_ROWS);
   const [bulk, setBulk] = createSignal<Week52BulkResponse | null>(null);
   const [bulkError, setBulkError] = createSignal(false);
@@ -76,86 +75,52 @@ export const Range52View = (props: VisRenderProps) => {
     return typeof value === "string" ? value : null;
   });
 
+  const asOfPlain = createMemo(() => formatPlainDate(asOfCivilDate(asOf())));
   const datesAvailable = createMemo(() =>
-    merged().some((row) => sideDaysAgo(row, side()) !== null),
+    merged().some((row) => sideLastTouchDate(row, side()) !== null),
   );
   const undatedCount = createMemo(() =>
-    merged().filter((row) => sideDaysAgo(row, side()) === null).length,
+    merged().filter((row) => sideLastTouchDate(row, side()) === null).length,
   );
 
   const loading = createMemo(() => bulk() === null && !bulkError());
   const freshnessIssue = createMemo(() => bulkError() || (bulk() !== null && !datesAvailable()));
 
+  // Windows partition the selected side's exact touch DATE by calendar days
+  // vs as-of (see dateWindowForTouch) — the same source as row statements and
+  // group headers, so selector counts match the rows they show. Without an
+  // as-of date or any dated touches, fall back to the range-only list.
   const touchFiltered = createMemo(() => {
-    if (!datesAvailable()) {
+    if (!datesAvailable() || asOfCivilDate(asOf()) === null) {
       return merged();
     }
-    switch (touchWindow()) {
-      case "today":
-        return merged().filter((row) => sideDaysAgo(row, side()) === 0);
-      case "yesterday":
-        return merged().filter((row) => sideDaysAgo(row, side()) === 1);
-      case "last7":
-        return merged().filter((row) => {
-          const value = sideDaysAgo(row, side());
-          return value !== null && value >= 0 && value < 7;
-        });
-      case "last30":
-        return merged().filter((row) => {
-          const value = sideDaysAgo(row, side());
-          return value !== null && value >= 0 && value < 30;
-        });
-      case "30d+":
-        return merged().filter((row) => {
-          const value = sideDaysAgo(row, side());
-          return value !== null && value >= 30;
-        });
-      case "untouched":
-        return merged().filter((row) => sideDaysAgo(row, side()) === null);
-      default:
-        return merged();
-    }
+    return filterByDateWindow(merged(), side(), touchWindow(), asOf());
   });
 
   const filtered = createMemo(() => filterDistanceRows(touchFiltered(), distance(), side()));
-  const coverage = createMemo(() => touchCoverage(merged(), side()));
-  const sorted = createMemo(() => {
-    const rows = [...filtered()];
-    const window = touchWindow();
-    const nearestFirst = window === "30d+" || window === "untouched";
-    if (nearestFirst) {
-      rows.sort((a, b) => {
-        const av = distanceAbsPct(a, side());
-        const bv = distanceAbsPct(b, side());
-        if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
-        if (av === null) return 1;
-        if (bv === null) return -1;
-        if (av !== bv) return av - bv;
-        return a.symbol.localeCompare(b.symbol);
-      });
-      return rows;
-    }
-    rows.sort((a, b) => {
-      const aDays = sideDaysAgo(a, side());
-      const bDays = sideDaysAgo(b, side());
-      const aHas = aDays !== null;
-      const bHas = bDays !== null;
-      if (aHas !== bHas) return aHas ? -1 : 1;
-      if (aHas && bHas) {
-        const diff = (aDays as number) - (bDays as number);
-        if (diff !== 0) return diff;
-      }
-      const av = distanceAbsPct(a, side());
-      const bv = distanceAbsPct(b, side());
-      if (av === null && bv === null) return a.symbol.localeCompare(b.symbol);
-      if (av === null) return 1;
-      if (bv === null) return -1;
-      if (av !== bv) return av - bv;
-      return a.symbol.localeCompare(b.symbol);
-    });
-    return rows;
+  // Decorate once per (rows, side, window, distance) change: touch ordinal,
+  // distance and position bin are precomputed per row, so pinning a histogram
+  // bin below is a predicate over sortEntries — it never re-sorts or
+  // re-derives from raw rows. The histogram itself always reads `filtered()`
+  // so pinning a bin does not collapse the other bins to zero.
+  const sortEntries = createMemo(() => range52SortEntries(filtered(), side(), asOf()));
+  const sortedEntries = createMemo(() =>
+    sortRange52Entries(sortEntries(), touchWindow() === "older30" || touchWindow() === "undated"),
+  );
+  const pinnedEntries = createMemo(() => {
+    const bin = pinnedPosBin();
+    const all = sortedEntries();
+    return bin === null ? all : all.filter((entry) => entry.posBin === bin);
   });
-  const visible = createMemo(() => sorted().slice(0, cap()));
+  createEffect(() => {
+    if (pinnedPosBin() !== null && pinnedEntries().length === 0) {
+      setPinnedPosBin(null);
+    }
+  });
+  const coverage = createMemo(() => touchCoverage(merged(), side()));
+  const sorted = createMemo(() => pinnedEntries().map((entry) => entry.row));
+  const visibleEntries = createMemo(() => pinnedEntries().slice(0, cap()));
+  const visible = createMemo(() => visibleEntries().map((entry) => entry.row));
   const moreAvailable = createMemo(() => sorted().length > visible().length);
   const atCeiling = createMemo(() => cap() >= MAX_CEILING);
 
@@ -169,10 +134,14 @@ export const Range52View = (props: VisRenderProps) => {
     resetCap();
   };
   const changeWindow = (value: string) => {
-    setTouchWindow(value as Range52TouchWindow);
+    setTouchWindow(value as Range52DateWindow);
     resetCap();
   };
   const loadMore = () => setCap((current) => Math.min(MAX_CEILING, current + LOAD_STEP));
+  const changePinnedPosBin = (bin: number | null) => {
+    setPinnedPosBin(bin);
+    resetCap();
+  };
 
   const extent = createMemo(() => {
     let max = 1;
@@ -185,97 +154,68 @@ export const Range52View = (props: VisRenderProps) => {
   const quadrantStats = createMemo(() => selectRange52Points(sorted(), side()));
 
 
-  const countWhere = (predicate: (value: number) => boolean) =>
-    merged().filter((row) => {
-      const value = sideDaysAgo(row, side());
-      return value !== null && predicate(value);
-    }).length;
-  const untouchedCount = createMemo(() =>
-    merged().filter((row) => sideDaysAgo(row, side()) === null).length,
-  );
-  const stale30Count = createMemo(() =>
-    merged().filter((row) => {
-      const value = sideDaysAgo(row, side());
-      return value !== null && value >= 30;
-    }).length,
-  );
-  const windowCounts = createMemo(() => ({
-    today: countWhere((value) => value === 0),
-    yesterday: countWhere((value) => value === 1),
-    last7: countWhere((value) => value >= 0 && value < 7),
-    last30: countWhere((value) => value >= 0 && value < 30),
-    "30d+": stale30Count(),
-    untouched: untouchedCount(),
-    all: merged().length,
-  }));
+  const windowCounts = createMemo(() => dateWindowCounts(merged(), side(), asOf()));
 
-  const timelineOptions = createMemo(() => [
-    { value: "today", label: `Today (${windowCounts().today})` },
-    { value: "yesterday", label: `Yesterday (${windowCounts().yesterday})` },
-    { value: "last7", label: `Last 7d (${windowCounts().last7})` },
-    { value: "last30", label: `Last 30d (${windowCounts().last30})` },
-    { value: "30d+", label: `30d+ (${windowCounts()["30d+"]})` },
-    { value: "untouched", label: `Untouched (${windowCounts().untouched})` },
-    { value: "all", label: `All (${windowCounts().all})` },
-  ]);
+  const timelineOptions = createMemo(() => {
+    const counts = windowCounts();
+    return [
+      { value: "atClose", label: `${atCloseWindowLabel(asOf())} (${counts.atClose})` },
+      { value: "recent7", label: `2–7 days ago (${counts.recent7})` },
+      { value: "recent30", label: `8–29 days ago (${counts.recent30})` },
+      { value: "older30", label: `30+ days ago (${counts.older30})` },
+      { value: "undated", label: `No dated touch (${counts.undated})` },
+      { value: "all", label: `All (${counts.all})` },
+    ];
+  });
 
-  const sessionDateLabel = (age: number) => {
-    const base = asOf()?.slice(0, 10);
-    if (!base) return null;
-    const date = new Date(`${base}T00:00:00Z`);
-    let remaining = age;
-    while (remaining > 0) {
-      date.setUTCDate(date.getUTCDate() - 1);
-      const day = date.getUTCDay();
-      if (day !== 0 && day !== 6) remaining -= 1;
-    }
-    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
-    return shortDate(key);
-  };
-
+  // Group by the selected side's delivered touch DATE (newest first). Grouping
+  // by days_ago labelled a 2%-band near-touch as "Today" beside an exact touch
+  // months earlier; "at close" appears only when the touch date equals the
+  // snapshot as-of date — never from the wall clock, so after close (or on a
+  // later day) the header still names the snapshot date, not a live "today".
   const grouped = createMemo(() => {
-    const groups = new Map<string, { age: number | null; rows: Range52Row[] }>();
-    for (const row of visible()) {
-      const age = sideDaysAgo(row, side());
-      const key = age === null ? "undated" : String(age);
-      if (!groups.has(key)) groups.set(key, { age, rows: [] });
-      groups.get(key)!.rows.push(row);
+    const sideName = side() === "high" ? "High" : "Low";
+    const asOfCivil = asOfCivilDate(asOf());
+    const groups = new Map<string, Range52SortEntry[]>();
+    for (const entry of visibleEntries()) {
+      const key = entry.touchDate ?? "undated";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(entry);
     }
-    const entries = [...groups.entries()];
-    const dated = entries
-      .filter(([key]) => key !== "undated")
-      .sort((a, b) => Number(a[0]) - Number(b[0]));
-    const result = dated.map(([key, value]) => {
-      const age = value.age as number;
-      const dateLabel = sessionDateLabel(age);
+    const datedKeys = [...groups.keys()]
+      .filter((key) => key !== "undated")
+      .sort((a, b) => b.localeCompare(a));
+    const result = datedKeys.map((key) => {
+      const plain = formatPlainDate(key);
+      const atClose = asOfCivil !== null && key === asOfCivil;
       const title =
-        age === 0
-          ? `Today${dateLabel ? ` · ${dateLabel}` : ""}`
-          : age === 1
-            ? `Yesterday${dateLabel ? ` · ${dateLabel}` : ""}`
-            : `${age} sessions ago${dateLabel ? ` · ${dateLabel}` : ""}`;
-      return { date: key, title, rows: value.rows };
+        plain === null
+          ? "No dated touch"
+          : atClose
+            ? `${sideName} touched at close · ${plain}`
+            : `${sideName} touched · ${plain}`;
+      return { date: key, title, rows: groups.get(key)! };
     });
     const undated = groups.get("undated");
     if (undated) {
-      result.push({ date: "undated", title: "Undated", rows: undated.rows });
+      result.push({ date: "undated", title: "No dated touch", rows: undated });
     }
     return result;
   });
 
-  const nearestAge = createMemo(() => {
+  const nearestDate = createMemo(() => {
     if (!datesAvailable()) return null;
-    const ages = merged()
-      .map((row) => sideDaysAgo(row, side()))
-      .filter((value): value is number => value !== null)
-      .sort((a, b) => a - b);
-    return ages[0] ?? null;
+    const dates = merged()
+      .map((row) => sideLastTouchDate(row, side()))
+      .filter((value): value is string => value !== null)
+      .sort((a, b) => b.localeCompare(a));
+    return dates[0] ?? null;
   });
 
   const nearestCount = createMemo(() => {
-    const age = nearestAge();
-    if (age === null) return 0;
-    return merged().filter((row) => sideDaysAgo(row, side()) === age).length;
+    const date = nearestDate();
+    if (date === null) return 0;
+    return merged().filter((row) => sideLastTouchDate(row, side()) === date).length;
   });
 
   const countTitle = () =>
@@ -345,7 +285,7 @@ export const Range52View = (props: VisRenderProps) => {
         style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
         data-testid="range52-timeline-row"
       >
-        <Box className="flex-1 min-w-0">
+        <Box className="flex-1 min-w-0 basis-0">
           <SegmentedControl
             value={touchWindow()}
             onChange={changeWindow}
@@ -358,17 +298,28 @@ export const Range52View = (props: VisRenderProps) => {
             data-testid="range52-touch-selector"
           />
         </Box>
+        <Show when={asOfPlain()}>
+          <Text
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+            data-testid="range52-asof-note"
+            title="Calendar days are counted back from this snapshot date"
+          >
+            as of {asOfPlain()}
+          </Text>
+        </Show>
         <Show when={undatedCount() > 0}>
           <button
             type="button"
             onClick={() => {
-              setTouchWindow("untouched");
+              setTouchWindow("undated");
               resetCap();
             }}
             class="text-xs whitespace-nowrap font-mono tabular-nums flex-shrink-0 underline cursor-pointer"
             style={{ color: VIZ_MUTED }}
             data-testid="range52-undated-note"
-            title="Show never-touched rows"
+            title="Show rows with no dated touch"
           >
             {undatedCount()} undated
           </button>
@@ -376,7 +327,7 @@ export const Range52View = (props: VisRenderProps) => {
         <Text
           size="xs"
           c={VIZ_MUTED}
-          className="whitespace-nowrap font-mono tabular-nums flex-shrink-0"
+          className="hidden whitespace-nowrap font-mono tabular-nums flex-shrink-0 sm:block"
           title={`${coverage().known} of ${coverage().total} rows have a known ${side()} touch`}
           data-testid="range52-touch-count"
         >
@@ -432,7 +383,7 @@ export const Range52View = (props: VisRenderProps) => {
         fallback={
           <Box className={VIS_EMPTY_CLASS} data-testid="range52-empty">
             <Show
-              when={datesAvailable() && touchFiltered().length === 0 && nearestAge() !== null}
+              when={datesAvailable() && touchFiltered().length === 0 && nearestDate() !== null}
               fallback={
                 <Text size="sm" c={VIZ_MUTED}>
                   No 52-week data in the current filter.
@@ -442,19 +393,15 @@ export const Range52View = (props: VisRenderProps) => {
               <button
                 type="button"
                 onClick={() => {
-                  const age = nearestAge();
-                  if (age === 0) setTouchWindow("today");
-                  else if (age === 1) setTouchWindow("yesterday");
-                  else if (age !== null && age < 7) setTouchWindow("last7");
-                  else if (age !== null && age < 30) setTouchWindow("last30");
-                  else setTouchWindow("all");
+                  const date = nearestDate();
+                  setTouchWindow(date === null ? "all" : dateWindowForTouch(date, asOf()));
                   resetCap();
                 }}
                 className="text-sm underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
                 style={{ color: VIZ_TEXT }}
                 data-testid="range52-empty-suggestion"
               >
-                No {sideLabel()} touched today — {nearestCount()} {nearestCount() === 1 ? "stock" : "stocks"} touched {nearestAge() === 1 ? "yesterday" : `${nearestAge()} sessions ago`}
+                No {sideLabel()} in this window — {nearestCount()} {nearestCount() === 1 ? "stock" : "stocks"} most recently touched {formatPlainDate(nearestDate())}
               </button>
             </Show>
           </Box>
@@ -551,15 +498,19 @@ export const Range52View = (props: VisRenderProps) => {
             </Box>
           }
         >
-          <Range52Histogram rows={filtered()} />
+          <Range52Histogram
+            rows={filtered()}
+            pinnedBin={pinnedPosBin()}
+            onPinnedBinChange={changePinnedPosBin}
+          />
 
           <ToolbarRow
             gap={8}
-            className="px-2 h-7 flex-shrink-0"
+            className="px-4 h-7 flex-shrink-0"
             style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
             data-testid="range52-header"
           >
-            <Text span size="xs" c={VIZ_MUTED} className="w-20 flex-shrink-0 sm:w-24">
+            <Text span size="xs" c={VIZ_MUTED} className="w-30 flex-shrink-0">
               Symbol
             </Text>
             <Text span size="xs" c={VIZ_MUTED} className="flex-1 min-w-0">
@@ -569,17 +520,17 @@ export const Range52View = (props: VisRenderProps) => {
               span
               size="xs"
               c={VIZ_MUTED}
-              className="w-20 flex-shrink-0 text-right sm:w-28"
+              className="w-28 flex-shrink-0 text-right sm:w-36"
             >
-              {side() === "high" ? "To high" : "To low"}
+              {side() === "high" ? "Distance to high" : "Distance to low"}
             </Text>
             <Text
               span
               size="xs"
               c={VIZ_MUTED}
-              className="hidden flex-shrink-0 text-right sm:block sm:w-[34rem]"
+              className="hidden flex-shrink-0 text-right sm:block sm:w-44"
             >
-              H / L last touch
+              Last touch
             </Text>
           </ToolbarRow>
 
@@ -603,17 +554,18 @@ export const Range52View = (props: VisRenderProps) => {
                       span
                       size="xs"
                       fw={700}
-                      c={group.date === "0" || group.date === "1" ? VIZ_UP : VIZ_TEXT}
+                      c={group.date !== "undated" && group.date === asOfCivilDate(asOf()) ? VIZ_UP : VIZ_TEXT}
                       className="whitespace-nowrap"
                     >
                       {group.title} · {group.rows.length} {group.rows.length === 1 ? "stock" : "stocks"}
                     </Text>
                   </ToolbarRow>
                   <For each={group.rows}>
-                    {(row, index) => (
+                    {(entry, index) => (
                       <Range52ListItem
-                        row={row}
-                        rowKey={`${index()}-${row.symbol}`}
+                        row={entry.row}
+                        display={entry.display}
+                        rowKey={`${index()}-${entry.symbol}`}
                         side={side()}
                         extent={extent()}
                         onSymbolClick={props.onSymbolClick}

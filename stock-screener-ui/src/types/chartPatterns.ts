@@ -175,20 +175,26 @@ export interface PatternHitDTO {
   family: string;
   direction: PatternDirection;
   status: PatternStatus;
-  quality: PatternQuality;
-  confidence: number;
+  /** Null on legacy rows — the DB column is nullable. */
+  quality: PatternQuality | null;
+  /** Fit confidence 0–100; null when the scan did not compute one. */
+  confidence: number | null;
   start_date: string;
   end_date: string;
-  start_price: number;
-  end_price: number;
+  /** Null when the stored row has no start price (nullable DB columns). */
+  start_price: number | null;
+  end_price: number | null;
   breakout_level: number;
   target: number;
   stop: number;
   rr: number;
-  bars_ago: number;
+  /** Bars between the pattern's last bar and the latest scanned bar. */
+  bars_ago: number | null;
   volume_confirmed: boolean;
   trendlines: Trendline[];
   notes: string;
+  /** Backend symbol tags (e.g. `F&O`); absent on older payloads. */
+  tags?: string[];
   /** Swing pivots used to define the pattern: on-chart markers + manual audit. */
   pivots?: Array<{ t: string; price: number; kind?: "high" | "low" }>;
   /** Real OHLCV window covering the pattern (enriched by the API for card charts). */
@@ -225,6 +231,7 @@ export interface PatternSummary {
   patterns: number;
   in_view: number;
   confirmed: number;
+  forming: number;
   bullish: number;
   bearish: number;
   data_through: string | null;
@@ -380,6 +387,12 @@ export interface PatternFilters {
   pattern_id: string[];
   direction: string[];
   status: string[];
+  /**
+   * Derived card-pill setup state (`armed|breakout|extended|invalid`, empty =
+   * any). RESULT-LEVEL, CLIENT-ONLY: applied in `passesResultFilters`, never
+   * sent to `/results`/`/summary`. Matches `displayStatusForHit` exactly.
+   */
+  display_statuses?: string[];
   quality: string | null;
   formed_within_bars: number | null;
   volume_confirmed: boolean | null;
@@ -420,9 +433,9 @@ export interface PatternFilters {
    */
   min_confidence?: number | null;
   /**
-   * Minimum breakout-conviction score (0..100, null = any). RESULT-LEVEL,
-   * CLIENT-ONLY filter like `min_confidence`: applied in the store's
-   * `applyResultFilters` selector, never sent to the API.
+   * Minimum breakout-conviction score (0..100, null = any). Sent to
+   * `/results`/`/summary` so the server filters before paging; the store's
+   * `passesResultFilters` selector mirrors it for instant client-side UX.
    */
   min_breakout_score?: number | null;
   /**
@@ -502,6 +515,12 @@ export interface WatchRow {
   confidence: number;
   status: string;
   end_date: string;
+  /** Backend symbol tags (e.g. `F&O`); absent on older payloads. */
+  tags?: string[];
+  /** IST session date (YYYY-MM-DD) of the bar that set the trigger high. */
+  trigger_date?: string | null;
+  /** Most recent IST session date the setup level was touched. */
+  last_touch_date?: string | null;
   ltp: number | null;
   rel_volume: number | null;
   /**

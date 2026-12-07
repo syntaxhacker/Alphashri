@@ -1,0 +1,149 @@
+{
+  "feature": "patterns-card-legibility",
+  "route": "/patterns",
+  "head": "bd017163b95caad8c624f98b6846fe6f00d605ee",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "patterns-card-legibility-grid-dark-1600.png": "bacb53ba0cf62c0a36f36efe4cdce53e8d545885bbabac421d6e202835cb5c62",
+    "patterns-card-legibility-grid-light-1600.png": "3f6a29091e67f09b1e3b9794270aa112c93240e138f566d8a0d657eccff74cb2",
+    "patterns-card-legibility-list-dark-1600.png": "133de1a6cb20218326a7ac3bdbcea82a12a59d1c710687c2956d57087c384abb",
+    "patterns-card-legibility-matrix-dark-1600.png": "40792a90eca45302cbc249415aa9be875cc44fd6c394bfdfa48cae5f70c53094",
+    "patterns-card-legibility-narrow-dark-390.png": "5ed133635077cac8e68c2bede8a6b021f09ab01a23831cdfdfaa068033ea38bb",
+    "patterns-card-legibility-narrow-light-390.png": "c194ac9350d6763c28f759a91c2a23d418cbdd8d57cf0266564f58b09da8cb2b",
+    "patterns-card-legibility-filters-dark-1600.png": "349d6f8e3f90ebbdb6e6c83b29eb7053cc6c5d34feb27263e95487e826f68c76",
+    "patterns-card-legibility-setup-armed-dark-1600.png": "d5224752721260083ea3d4ed91b52358bb42aae9fdeb3b989ef3bb17d2da75dd",
+    "patterns-card-legibility-setup-armed-light-1600.png": "7089290eee18ec3b31a6ac5475ab30982724a814fe63bbe58c57931e50039190",
+    "patterns-card-legibility-clicked-card-dark-1600.png": "c5cf4a28f9178444abc92a1bce1ae18924126e90f9cb357151e863d6bb36f4dd",
+    "patterns-card-legibility-fullscreen-dark-1600.png": "1c419e28eca8d2b797f39fc58163bd823facb1726cf910bb38a18b5b9c3db82b",
+    "patterns-card-legibility-fullscreen-dark-390.png": "d67f8052d9a722c16479e018c3b9d01a46ebbce6ac443d757d3a6a437cb77685",
+    "patterns-card-legibility-empty-light-1600.png": "2be4ece020d27e672e079fdef56610f0e2e045e92c0d8ab16736d8d6249c3512",
+    "patterns-card-legibility-error-state-dark-1600.png": "bd84ecc6f033dc3caf3edb8884a150e7e4aa01a3dcc1c4b2ae1e8041f2868739",
+    "patterns-card-legibility-chart-error-banner-dark-1600.png": "9066690bb2896ac555ec2fac01b0a9e1be9f669c6fac2e432f41254f806ea6de"
+  },
+  "states": [
+    {
+      "id": "patterns-card-legibility-grid-dark",
+      "files": {
+        "1600": "patterns-card-legibility-grid-dark-1600.png"
+      },
+      "covers": "Grid cards dark: logos, tone badge ink, date-anchored ages, direction glyphs, Pos gating.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-grid-light",
+      "files": {
+        "1600": "patterns-card-legibility-grid-light-1600.png"
+      },
+      "covers": "Grid cards light theme: badge ink contrast on light washes.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-list-dark",
+      "files": {
+        "1600": "patterns-card-legibility-list-dark-1600.png"
+      },
+      "covers": "List view: Age column, BO scores, ARMED INFY row with real Pos, M&M logo.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-matrix-dark",
+      "files": {
+        "1600": "patterns-card-legibility-matrix-dark-1600.png"
+      },
+      "covers": "Matrix view dark: enriched best hits, Pos gating, logos incl. M&M.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-narrow-dark",
+      "files": {
+        "390": "patterns-card-legibility-narrow-dark-390.png"
+      },
+      "covers": "Narrow 390 dark: status badges, direction, no right-edge clipping.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-narrow-light",
+      "files": {
+        "390": "patterns-card-legibility-narrow-light-390.png"
+      },
+      "covers": "Narrow 390 light: badge ink contrast, no clipping.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-filters-dark",
+      "files": {
+        "1600": "patterns-card-legibility-filters-dark-1600.png"
+      },
+      "covers": "Filters panel: Status plus Setup state sections.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-setup-armed-dark",
+      "files": {
+        "1600": "patterns-card-legibility-setup-armed-dark-1600.png"
+      },
+      "covers": "setup=armed applied: single ARMED INFY card, chip shown.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-setup-armed-light",
+      "files": {
+        "1600": "patterns-card-legibility-setup-armed-light-1600.png"
+      },
+      "covers": "setup=armed applied in light theme.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-clicked-card-dark",
+      "files": {
+        "1600": "patterns-card-legibility-clicked-card-dark-1600.png"
+      },
+      "covers": "Clicked card: dock chart painted, no skeleton.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-fullscreen-dark",
+      "files": {
+        "1600": "patterns-card-legibility-fullscreen-dark-1600.png"
+      },
+      "covers": "Fullscreen modal maximised from expand, chart painted, header readable.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-fullscreen-dark-390",
+      "files": {
+        "390": "patterns-card-legibility-fullscreen-dark-390.png"
+      },
+      "covers": "Fullscreen modal at 390px, no panel overflow.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-empty-light",
+      "files": {
+        "1600": "patterns-card-legibility-empty-light-1600.png"
+      },
+      "covers": "Empty state (setup=invalid) in light theme on painted page background.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-error-state-dark",
+      "files": {
+        "1600": "patterns-card-legibility-error-state-dark-1600.png"
+      },
+      "covers": "Loop delta: failed results load renders dedicated error state with Retry, no generic empty copy.",
+      "mock": false
+    },
+    {
+      "id": "patterns-card-legibility-chart-error-banner-dark",
+      "files": {
+        "1600": "patterns-card-legibility-chart-error-banner-dark-1600.png"
+      },
+      "covers": "Loop delta: failed chart refresh keeps painted candles under a non-blocking error banner.",
+      "mock": false
+    }
+  ],
+  "source": "real-api"
+}

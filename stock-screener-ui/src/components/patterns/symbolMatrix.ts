@@ -1,4 +1,5 @@
 import { selectLastN } from "./selectLastN";
+import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO, PatternMatrixCell, PatternMatrixRow } from "@/types/chartPatterns";
 
 export type MatrixCell = PatternMatrixCell;
@@ -36,20 +37,16 @@ export function formatTfLabel(tf: string): string {
 // Canonical home is `./patternFormat`; re-exported so existing imports keep working.
 export { formatMatrixPrice, formatMatrixPct } from "./patternFormat";
 
+// Both helpers project the canonical direction map in `patternTone`; the
+// wrappers keep the string/string signature existing matrix consumers import.
 export function directionTone(
   direction: string | null | undefined,
 ): "success" | "error" | "dimmed" {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "success";
-  if (key === "bearish") return "error";
-  return "dimmed";
+  return canonicalDirectionGlyph(direction).tone;
 }
 
 export function directionGlyph(direction: string | null | undefined): string {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "▲";
-  if (key === "bearish") return "▼";
-  return "◆";
+  return canonicalDirectionGlyph(direction).glyph;
 }
 
 function tfRank(tf: string): number {
@@ -123,9 +120,10 @@ export function mergeMatrixQuotes(
     const prev = quotes.get(hit.symbol);
     const ltp = hit.last_close ?? hit.end_price ?? null;
     const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
+    const fallback =
+      hit.start_price != null && hit.end_price != null
+        ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
+        : null;
     const change = hit.day_change_pct ?? fallback;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
@@ -139,7 +137,10 @@ export function mergeMatrixQuotes(
     const quote = quotes.get(row.symbol);
     const best = row.best;
     const move =
-      best?.start_price && Number.isFinite(best.start_price) && Number.isFinite(best.end_price)
+      best?.start_price != null &&
+      best.end_price != null &&
+      Number.isFinite(best.start_price) &&
+      Number.isFinite(best.end_price)
         ? ((best.end_price - best.start_price) / best.start_price) * 100
         : null;
     return {
