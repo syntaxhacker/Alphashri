@@ -144,6 +144,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     loading: fullscreen()?.loading ?? false,
     patternsLoading: fullscreen()?.patternsLoading ?? false,
     asOf: fullscreen()?.asOf ?? null,
+    appliedAsOf: fullscreen()?.appliedAsOf ?? null,
     fromDate: fullscreen()?.fromDate ?? null,
     onAsOfChange: changeFullscreenAsOf,
     onRefresh: refreshSymbolChart,
