@@ -39,6 +39,8 @@ export interface ArmedAlert {
   score: number;
   max: number;
   reasons: string[];
+  /** Absent reads as "up" (legacy in-memory entries predate the field). */
+  side?: "up" | "down";
 }
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,
@@ -172,6 +174,7 @@ export interface NiftyReportData {
   pressure: () => ReturnType<typeof buildPressure>;
   setup: () => SetupRead;
   preMove: () => PreMoveScore;
+  preMoveDown: () => PreMoveScore;
   preMoveHistory: () => PreMovePoint[];
   scorePoints: () => OiPoint[];
   oiPoints: () => OiPoint[];

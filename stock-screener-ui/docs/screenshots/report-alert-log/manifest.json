@@ -1,16 +1,16 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "3a79eb60d849f5c5062082f7d5f9bdcbc1cc9592",
+  "head": "1352500125d07a406673d842bf98c9890090ed88",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "437f5b123c42fa4b09f543696742a7fe0f85e9baf3c5980e36d65592d4495ad9",
-    "report-alert-log-live-390.png": "79028f5ee7632802740dd633dc58ccfbfbd6e4ae18667c4ecd8536c09dc5b2a6",
-    "report-alert-log-eod-1600.png": "70ba45c43d41bf7c8c3b81eae81f7aee50b72be4514a2b45bb84827ba888cd18",
-    "report-alert-log-eod-390.png": "2893c253801209509c2ff0f5dd410af54201e7bd12bd4aa8672c49b53a6fb8c4"
+    "report-alert-log-live-1600.png": "09b460ea0bb9ca1bd38ab728cba4c3bd57f18c1f69e4f1c10b80b73b64d63eef",
+    "report-alert-log-live-390.png": "730b843892c6f2faba4975108222f9e989fdd03a8f9454ae3c1f4f1f79fbd204",
+    "report-alert-log-eod-1600.png": "9edb98d3a075a78ed453e3929cd52f2b78ca2c37436bbd3973e853bc092f5f2f",
+    "report-alert-log-eod-390.png": "980901c981c4cb4e178c5861c206dd68d0e60b4def9519005871fdc59cdaa176"
   },
   "states": [
     {
@@ -19,7 +19,7 @@
         "390": "report-alert-log-live-390.png",
         "1600": "report-alert-log-live-1600.png"
       },
-      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE move score explanation, source/date filters, backend-persisted arming/fast moves merged with the in-memory trail (survives reload), and the OI burst log.",
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE and PRE-DOWN move score explanations, source/date filters, backend-persisted UP/DOWN arming/fast rows merged with the in-memory trail (survives reload), and the OI burst log.",
       "mock": false
     },
     {
@@ -28,7 +28,7 @@
         "390": "report-alert-log-eod-390.png",
         "1600": "report-alert-log-eod-1600.png"
       },
-      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history (rows keep the /13 max stored when the session was recorded), full-day fast-move history and the EOD source label.",
+      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history (rows keep the /13 max stored when the session was recorded and render UP, the pre-side default), full-day fast-move history and the EOD source label.",
       "mock": false
     }
   ],

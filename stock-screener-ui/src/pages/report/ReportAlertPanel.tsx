@@ -71,6 +71,13 @@ interface ArmingRow {
   max: number;
   reasons: string[];
   phase: string;
+  side: "up" | "down";
+}
+
+/** Backend events carry `side`; legacy files (and the API mapper until it
+ *  forwards the field) omit it, which reads as upside. */
+function backendSide(event: NiftyArmingEvent): "up" | "down" {
+  return (event as NiftyArmingEvent & { side?: unknown }).side === "down" ? "down" : "up";
 }
 
 /** Fixed right-side drawer. Non-modal: no backdrop, the body behind keeps
@@ -180,6 +187,27 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
       return `PRE ${score.score}/${score.max} ARMED · ${components}`;
     }
     return `PRE ${score.score}/${score.max} ${score.state.toUpperCase()} · needs ${needed} · ${components}`;
+  };
+  const preMoveDown = () => store.data.preMoveDown();
+  const preDownTooltip = () => {
+    const score = preMoveDown();
+    return score.components.length
+      ? score.components
+          .map((c) => `${c.points > 0 ? "+" : ""}${c.points} ${c.label} — ${c.detail}`)
+          .join("\n")
+      : "No qualifying components";
+  };
+  const preDownLine = () => {
+    const score = preMoveDown();
+    const components = score.components
+      .filter((c) => c.points > 0)
+      .map((c) => `${c.label} +${c.points}`)
+      .join(", ") || "no qualifying components";
+    const needed = PREMOVE_ARMED - score.score;
+    if (score.state === "armed") {
+      return `PRE-DOWN ${score.score}/${score.max} ARMED · ${components}`;
+    }
+    return `PRE-DOWN ${score.score}/${score.max} ${score.state.toUpperCase()} · needs ${needed} · ${components}`;
   };
 
   const mode = () => store.selection.mode();
@@ -327,13 +355,17 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           max: event.max,
           reasons: event.reasons,
           phase: event.phase,
+          side: backendSide(event),
         });
       }
-      const backendTimes = backend.map((row) => row.t);
       const memory: ArmingRow[] = arming()
         .filter(
           (alert) =>
-            !backendTimes.some((backendT) => Math.abs(backendT - alert.t) <= 30_000),
+            !backend.some(
+              (row) =>
+                row.side === (alert.side ?? "up") &&
+                Math.abs(row.t - alert.t) <= 30_000,
+            ),
         )
         .map((alert) => ({
           id: alert.id,
@@ -342,6 +374,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           max: alert.max,
           reasons: alert.reasons,
           phase: "",
+          side: alert.side ?? "up",
         }));
       return [...backend, ...memory]
         .sort((a, b) => b.t - a.t)
@@ -357,6 +390,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
         max: event.max,
         reasons: event.reasons,
         phase: event.phase,
+        side: backendSide(event),
       }))
       .filter((row) => afterClear(row.t));
   };
@@ -713,6 +747,25 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           >
             {preLine()}
           </Text>
+
+          <Text
+            data-testid="report-alert-premove-down"
+            data-state={preMoveDown().state}
+            size="xs"
+            span
+            className="min-w-0 whitespace-normal break-words"
+            title={preDownTooltip()}
+            style={{
+              color:
+                preMoveDown().state === "armed"
+                  ? palette.NEGATIVE
+                  : preMoveDown().state === "watch"
+                    ? palette.WARNING
+                    : palette.TEXT_MUTED,
+            }}
+          >
+            {preDownLine()}
+          </Text>
         </Box>
 
         <Box
@@ -780,6 +833,15 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                     >
                       {formatAlertTime(alert.t)}
                     </Text>
+                    <Badge
+                      data-testid="report-alert-arming-side"
+                      size="xs"
+                      variant="filled"
+                      color={alert.side === "down" ? "error" : "success"}
+                      className="shrink-0"
+                    >
+                      {alert.side === "down" ? "DOWN" : "UP"}
+                    </Badge>
                     <Box className="flex-1 min-w-0">
                       <Text data-testid="report-alert-arming-score" size="xs" className="block">
                         {alert.score} / {alert.max}
