@@ -265,7 +265,13 @@ async function clickChainCell(page: Page, testId: string) {
 
 /** A sized canvas is not a painted canvas: a blank frame has zero opaque pixels. */
 const MIN_PAINTED_PIXELS = 1_000;
-const MIN_PAINT_COLOURS = 10;
+// The floor rejects a solid-fill frame (background, or background + one flat
+// colour), not a flat-rect engine: the lightweight-charts contract pane paints
+// candles/volume as snapped rects, so its whole palette is background + up +
+// down + volume blends + the last-price line — 8 colours at 390px and 9 at
+// 1600px measured on the CI failure screenshots. Three is the two-sided
+// minimum (background + up + down) that a real pane must clear.
+const MIN_PAINT_COLOURS = 3;
 
 async function expectChartPainted(page: Page, testId: string, state: string) {
   const viewport = `${page.viewportSize()?.width ?? 0}`;
@@ -274,7 +280,19 @@ async function expectChartPainted(page: Page, testId: string, state: string) {
       async () => {
         const sample = await page.evaluate((id) => {
           const host = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
-          const canvas = host?.querySelector("canvas") as HTMLCanvasElement | null;
+          // First *sized* canvas, like the workspace-evidence probe: engines
+          // mount helper canvases (axis strips, crosshair tops, overlays)
+          // beside the plot, and document order alone is not a contract.
+          const canvases = host
+            ? Array.from(host.querySelectorAll("canvas"))
+            : ([] as HTMLCanvasElement[]);
+          const canvas =
+            canvases.find((candidate) => {
+              const rect = candidate.getBoundingClientRect();
+              return rect.width > 100 && rect.height > 80;
+            }) ??
+            (canvases[0] as HTMLCanvasElement | undefined) ??
+            null;
           if (!canvas || !canvas.width || !canvas.height) return null;
           const ctx = canvas.getContext("2d", { willReadFrequently: true });
           if (!ctx) return null;
