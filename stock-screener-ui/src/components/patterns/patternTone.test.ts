@@ -51,10 +51,12 @@ describe("quality helpers", () => {
     expect(qualityBadgeTone("marginal")).toBe("warning");
   });
 
-  test("honours per-surface fallbacks", () => {
-    expect(qualityLabel(null)).toBe("Unknown");
-    expect(qualityLabel("", "—")).toBe("—");
-    expect(qualityLabel("custom", "—")).toBe("Custom");
+  test("missing or unknown tiers render — everywhere, not a fabricated label", () => {
+    expect(qualityLabel(null)).toBe("—");
+    expect(qualityLabel(undefined)).toBe("—");
+    expect(qualityLabel("")).toBe("—");
+    expect(qualityLabel("custom")).toBe("—");
+    expect(qualityLabel("weird", "—")).toBe("—");
     expect(qualityBadgeTone(undefined)).toBe("default");
   });
 });

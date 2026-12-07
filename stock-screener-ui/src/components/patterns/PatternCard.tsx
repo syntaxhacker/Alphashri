@@ -81,8 +81,9 @@ export function PatternCard(props: PatternCardProps) {
     return { lo: lower, hi: upper };
   });
   const triggerDistance = createMemo(() => {
-    if (!isConsolidation() || bounds()?.hi == null || lastPrice() <= 0) return null;
-    return ((lastPrice() - bounds()!.hi!) / bounds()!.hi!) * 100;
+    const last = lastPrice();
+    if (!isConsolidation() || bounds()?.hi == null || last == null || last <= 0) return null;
+    return ((last - bounds()!.hi!) / bounds()!.hi!) * 100;
   });
   const display = createMemo(() =>
     patternDisplayStatus({

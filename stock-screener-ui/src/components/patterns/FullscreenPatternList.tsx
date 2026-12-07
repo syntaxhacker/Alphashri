@@ -3,7 +3,7 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { patternAgeLabel } from "./patternFormat";
+import { formatScore, patternAgeLabel } from "./patternFormat";
 
 /** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
@@ -21,8 +21,10 @@ export function sortHitsNewest<T extends Pick<PatternHitDTO, "end_date" | "bars_
     const endA = a.end_date ?? "";
     const endB = b.end_date ?? "";
     if (endA !== endB) return endB < endA ? -1 : 1;
-    if (a.bars_ago !== b.bars_ago) return a.bars_ago - b.bars_ago;
-    return (b.confidence ?? 0) - (a.confidence ?? 0);
+    const barsA = a.bars_ago ?? Number.POSITIVE_INFINITY;
+    const barsB = b.bars_ago ?? Number.POSITIVE_INFINITY;
+    if (barsA !== barsB) return barsA - barsB;
+    return (b.confidence ?? Number.NEGATIVE_INFINITY) - (a.confidence ?? Number.NEGATIVE_INFINITY);
   });
 }
 
@@ -58,6 +60,8 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
           {(hit, i) => {
             const key = () => fullscreenHitKey(hit);
             const active = () => props.activeKey != null && key() === props.activeKey;
+            // Confidence policy: `formatScore` (one decimal), `%` appended here.
+            const score = () => formatScore(hit.confidence);
             return (
               <UnstyledButton
                 onClick={() => props.onSelect(hit)}
@@ -79,7 +83,7 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                     {patternAgeLabel(hit)}
                   </Text>
                   <Text size="xs" c="dimmed" lh={1.15}>
-                    {`${Math.round(hit.confidence)}%`}
+                    {score() === "—" ? "—" : `${score()}%`}
                   </Text>
                 </ToolbarRow>
               </UnstyledButton>

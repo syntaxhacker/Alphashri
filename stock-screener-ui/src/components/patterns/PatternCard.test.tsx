@@ -110,6 +110,14 @@ describe("PatternCard", () => {
     expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 2d ago");
   });
 
+  test("missing or unknown quality renders — on the card, matching list/dock", () => {
+    const view = render(() => <PatternCard hit={{ ...HIT, quality: null }} />);
+    expect(view.getByTestId("patterns-quality-unknown")).toHaveTextContent("—");
+    view.unmount();
+    const unknown = render(() => <PatternCard hit={{ ...HIT, quality: "sideways" as never }} />);
+    expect(unknown.getByTestId("patterns-quality-sideways")).toHaveTextContent("—");
+  });
+
   test("clicking the card passes the hit to onClick", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);
@@ -360,10 +368,13 @@ describe("PatternCard missing coverage", () => {
     expect(view.getByText("+2.50%")).toBeInTheDocument();
   });
 
-  test("falls back to end price and since-start change without enrichment", () => {
+  test("falls back to end price and shows — when the day change is missing", () => {
+    // Without enrichment there is no day change; a pattern-window move must
+    // never be presented as today's move.
     const view = render(() => <PatternCard hit={{ ...HIT, end_price: 115.4 }} />);
     expect(view.getByText("₹115.40")).toBeInTheDocument();
-    expect(view.getByText("+15.40%")).toBeInTheDocument();
+    expect(view.queryByText("+15.40%")).not.toBeInTheDocument();
+    expect(view.getAllByText("—").length).toBeGreaterThanOrEqual(1);
   });
 
   test("gain and loss day-change render with different color treatments", () => {

@@ -120,9 +120,10 @@ export function mergeMatrixQuotes(
     const prev = quotes.get(hit.symbol);
     const ltp = hit.last_close ?? hit.end_price ?? null;
     const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
+    const fallback =
+      hit.start_price != null && hit.end_price != null
+        ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
+        : null;
     const change = hit.day_change_pct ?? fallback;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
@@ -136,7 +137,10 @@ export function mergeMatrixQuotes(
     const quote = quotes.get(row.symbol);
     const best = row.best;
     const move =
-      best?.start_price && Number.isFinite(best.start_price) && Number.isFinite(best.end_price)
+      best?.start_price != null &&
+      best.end_price != null &&
+      Number.isFinite(best.start_price) &&
+      Number.isFinite(best.end_price)
         ? ((best.end_price - best.start_price) / best.start_price) * 100
         : null;
     return {

@@ -323,6 +323,18 @@ describe("auto-scan on empty universe|timeframe", () => {
     expect(mocked.startScan).not.toHaveBeenCalled();
   });
 
+  it("reads a recent naive UTC scan stamp as fresh (not IST wall time)", async () => {
+    setUniverse("nifty500");
+    // Backend `finished_at` is naive UTC; stripping the Z must not make a
+    // 5-minute-old scan look 5h35m old and trigger an auto-scan.
+    const recent = new Date(Date.now() - 5 * 60_000).toISOString().replace("Z", "");
+    stubPopulatedResults(recent);
+
+    selectTimeframe("15m");
+    await flush();
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
   it("auto-scans when results exist but the last scan is stale", async () => {
     setUniverse("nifty500");
     const stale = new Date(Date.now() - (STALE_SCAN_MINUTES + 5) * 60_000).toISOString();

@@ -104,9 +104,10 @@ export function buildMatrixRows(
     const prev = quotes.get(hit.symbol);
     const ltp = hit.last_close ?? hit.end_price ?? null;
     const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
+    const fallback =
+      hit.start_price != null && hit.end_price != null
+        ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
+        : null;
     const change = hit.day_change_pct ?? fallback;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
@@ -129,7 +130,8 @@ export function buildMatrixRows(
         ? hitsForSymbol.find((hit) => sameMatrixHit(slimBest, hit)) ?? slimBest
         : slimBest;
       const move =
-        slimBest?.start_price &&
+        slimBest?.start_price != null &&
+        slimBest.end_price != null &&
         Number.isFinite(slimBest.start_price) &&
         Number.isFinite(slimBest.end_price)
           ? ((slimBest.end_price - slimBest.start_price) / slimBest.start_price) * 100

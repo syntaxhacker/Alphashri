@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { Box, Divider, Text } from "@/ui";
 import { cn } from "@/ui/cn";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
-import { formatAgeLong, formatNumberIN } from "@/utils/ui-helpers";
+import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { usePatternsNarrow } from "./narrowLayout";
 
 export interface ScanStatsProps {
@@ -24,7 +24,8 @@ function num(value: number | null | undefined): string {
 
 function relativeAge(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const ts = Date.parse(iso);
+  // Naive scan stamps are UTC (DB `Column(DateTime)`), not local/IST wall time.
+  const ts = parseUtcTimestampMs(iso);
   if (Number.isNaN(ts)) return "—";
   return formatAgeLong(Date.now() - ts);
 }
