@@ -30,9 +30,9 @@ export interface PreMoveScore {
 
 import type { PreMovePoint } from "./niftyPreMoveHistory";
 
-export const PREMOVE_ARMED = 5;
+export const PREMOVE_ARMED = 6;
 export const PREMOVE_WATCH = 3;
-export const PREMOVE_MAX = 13;
+export const PREMOVE_MAX = 11;
 
 const STREAK_SAMPLES = 30;
 const STREAK_MIN = 8;
@@ -179,7 +179,8 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
     });
   }
 
-  // 6) Penalty: rich premium. Buying into IV/RV > 1.2 is the classic chase.
+  // Chase-risk badge, excluded from the score: subtracting IV/RV > 1.2 blinded
+  // cover-squeeze detection, and the morning RV warm-up makes it near-permanent.
   const iv = input.regime?.iv ?? null;
   const rv = input.regime?.rv ?? null;
   if (iv != null && rv != null && rv > 0 && iv / rv > 1.2) {
@@ -191,8 +192,8 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
     });
   }
 
-  // Clamp: a penalty with nothing to penalise is still "quiet", not negative.
-  const score = Math.max(0, components.reduce((sum, c) => sum + c.points, 0));
+  // Positives only: the iv-rich badge is displayed but never subtracts.
+  const score = components.reduce((sum, c) => sum + (c.points > 0 ? c.points : 0), 0);
   const state = score >= PREMOVE_ARMED ? "armed" : score >= PREMOVE_WATCH ? "watch" : "quiet";
   return {
     score,

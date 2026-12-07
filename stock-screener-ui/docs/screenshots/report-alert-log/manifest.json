@@ -1,16 +1,16 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "9ed3ff814557463384f597e414b5708627524e45",
+  "head": "d9b65657f4b944c7d53ed6823495c568e18462b4",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "365f43adf8d11b9009acc1a96bd268b95dc3881e181351aae4bab517029eab44",
-    "report-alert-log-live-390.png": "5480b1473b1fe41e96550a8af3785a02ee958a6fabe4741d21c2f86435a8338d",
-    "report-alert-log-eod-1600.png": "453656cfb2984f14a36f91214c1cdc7c24a84b9ae71338bdb45e0676255b826f",
-    "report-alert-log-eod-390.png": "92b858858b8b25fa61c01b90be6eaebc19ab4929ce4b79f742437e2c4fbb938c"
+    "report-alert-log-live-1600.png": "c7798ac52446d9e68dea27142494a5feb6328178a5e2f570dbbe2f27a6f81221",
+    "report-alert-log-live-390.png": "287494e246d3e0f0530f5f6e69055b6620e61cf30ab8394b0e4257def29e57e9",
+    "report-alert-log-eod-1600.png": "a3b49a80d9fc56dc5ac3fb7cbfaf02d507aa64bcccbd0c3e83a7041540b731ff",
+    "report-alert-log-eod-390.png": "2893c253801209509c2ff0f5dd410af54201e7bd12bd4aa8672c49b53a6fb8c4"
   },
   "states": [
     {
@@ -28,7 +28,7 @@
         "390": "report-alert-log-eod-390.png",
         "1600": "report-alert-log-eod-1600.png"
       },
-      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history, full-day fast-move history and the EOD source label.",
+      "covers": "Recorded 2026-12-04 session: same drawer with backend arming history (rows keep the /13 max stored when the session was recorded), full-day fast-move history and the EOD source label.",
       "mock": false
     }
   ],

@@ -76,18 +76,40 @@ describe("scorePreMove", () => {
     expect(keys).toContain("gex");
     expect(keys).toContain("rvol");
     expect(keys).toContain("iv-rich");
-    // 2+2+1+1+1−2 = 5 → armed
-    expect(s.score).toBe(5);
+    // positives 2+2+1+1+1 = 7; the iv-rich −2 badge is excluded → 7 → armed
+    expect(s.score).toBe(7);
     expect(s.state).toBe("armed");
     expect(s.reasons).toContain("puts sold");
     expect(s.reasons).toContain("calls bought");
   });
 
-  test("rich premium is a real penalty: without it the score is higher", () => {
-    const rich = scorePreMove(input());
-    const cheap = scorePreMove(input({ regime: { iv: 17, rv: 18.5 } }));
-    expect(cheap.score).toBe(rich.score + 2);
+  test("the IV-rich badge never changes the score or the state", () => {
+    const rich = scorePreMove(input()); // IV/RV 22.9/18.5 = 1.24 > 1.2
+    const cheap = scorePreMove(input({ regime: { iv: 17, rv: 18.5 } })); // 0.92
+    expect(rich.components.some((c) => c.key === "iv-rich")).toBe(true);
     expect(cheap.components.some((c) => c.key === "iv-rich")).toBe(false);
+    expect(cheap.score).toBe(rich.score);
+    expect(cheap.state).toBe(rich.state);
+  });
+
+  test("positives 6 arms, positives 5 is only watch; the penalty never subtracts", () => {
+    // put-writing(2) + call-build(2) + call-premium(1) + rvol(1) = 6, iv-rich present
+    const six = scorePreMove(input({ rows: [], regime: { iv: 22.9, rv: 18.5 } }));
+    expect(six.components.map((c) => c.key)).toContain("iv-rich");
+    expect(six.score).toBe(6);
+    expect(six.state).toBe("armed");
+
+    // same minus volume → 5 positives, still carrying the −2 badge
+    const five = scorePreMove(
+      input({
+        rows: [],
+        pressure: { lastRatio: 0.8, last3Ratio: 0.8 },
+        regime: { iv: 22.9, rv: 18.5 },
+      }),
+    );
+    expect(five.components.map((c) => c.key)).toContain("iv-rich");
+    expect(five.score).toBe(5);
+    expect(five.state).toBe("watch");
   });
 
   test("a flat tape is quiet", () => {
@@ -155,8 +177,8 @@ describe("scorePreMove — put unwind (bullish de-risking)", () => {
     expect(s.components.some((c) => c.key === "put-unwind")).toBe(false);
   });
 
-  test("max is 13", () => {
-    expect(scorePreMove(input()).max).toBe(13);
+  test("max is 11", () => {
+    expect(scorePreMove(input()).max).toBe(11);
   });
 });
 
