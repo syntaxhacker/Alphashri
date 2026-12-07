@@ -871,7 +871,7 @@ def main() -> None:
             reporter.update(done, ok, skipped, failed)
 
     if db_writes and pending:
-        a, u = flush_pending(pending)
+        a, u = flush_pending(pending, as_of=run_as_of)
         total_added += a
         total_updated += u
 
