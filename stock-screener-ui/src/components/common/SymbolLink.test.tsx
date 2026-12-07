@@ -35,6 +35,21 @@ describe("SymbolLink", () => {
     expect(screen.getByTestId("symbol-chart-SBIN")).toBeInTheDocument();
   });
 
+  test("does not render the options icon unless showOptions is explicitly true", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" />);
+    expect(screen.queryByTestId("symbol-options-SBIN")).toBeNull();
+  });
+
+  test("showChart={false} no longer cascades into the options icon", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" showChart={false} />);
+    expect(screen.queryByTestId("symbol-options-SBIN")).toBeNull();
+  });
+
+  test("renders the options icon when showOptions is explicitly true", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" showOptions />);
+    expect(screen.getByTestId("symbol-options-SBIN")).toBeInTheDocument();
+  });
+
   test("strips an exchange prefix from the label without changing the TV destination", () => {
     r(<SymbolLink symbol="BSE:TATA" testId="sym-tv" />);
     const link = screen.getByTestId("sym-tv");
@@ -109,7 +124,7 @@ describe("SymbolLink", () => {
       <SymbolDockContext.Provider
         value={{ open, preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
       >
-        <SymbolLink symbol="AAPL" market="NASDAQ" testId="sym-tv" />
+        <SymbolLink symbol="AAPL" market="NASDAQ" showOptions testId="sym-tv" />
       </SymbolDockContext.Provider>,
     );
     await fireEvent.click(screen.getByTestId("symbol-options-AAPL"));
@@ -127,6 +142,50 @@ describe("SymbolLink", () => {
     await fireEvent.click(screen.getByTestId("sym-chart"));
     expect(onOpen).toHaveBeenCalledWith("SBIN");
     expect(parent).not.toHaveBeenCalled();
+  });
+
+  test("chart prefetch fires on mouseenter and focus", () => {
+    const onChartPrefetch = vi.fn();
+    r(
+      <SymbolLink
+        symbol="SBIN"
+        testId="sym-tv"
+        chartTestId="sym-chart"
+        onChartPrefetch={onChartPrefetch}
+      />,
+    );
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledWith("SBIN");
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledTimes(2);
+    expect(onChartPrefetch).toHaveBeenLastCalledWith("SBIN");
+  });
+
+  test("clicking the chart still opens exactly once and never prefetches", async () => {
+    const onOpen = vi.fn();
+    const onChartPrefetch = vi.fn();
+    r(
+      <SymbolLink
+        symbol="SBIN"
+        testId="sym-tv"
+        chartTestId="sym-chart"
+        onOpen={onOpen}
+        onChartPrefetch={onChartPrefetch}
+      />,
+    );
+    await fireEvent.click(screen.getByTestId("sym-chart"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onChartPrefetch).not.toHaveBeenCalled();
+  });
+
+  test("without onChartPrefetch the chart button stays a no-op prefetch target", async () => {
+    const onOpen = vi.fn();
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" chartTestId="sym-chart" onOpen={onOpen} />);
+    const chart = screen.getByTestId("sym-chart");
+    fireEvent.mouseEnter(chart);
+    fireEvent.focus(chart);
+    await fireEvent.click(chart);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   test("hover fires the preview intent and its end", async () => {

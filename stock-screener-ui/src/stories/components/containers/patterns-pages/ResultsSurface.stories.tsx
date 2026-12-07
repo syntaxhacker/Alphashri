@@ -208,6 +208,7 @@ function makeViewModel(opts: {
     requestSymbolPreview: (symbol) => onEvent(`preview ${symbol}`),
     endSymbolPreview: () => onEvent("end preview"),
     openSymbolPinned: (symbol) => onEvent(`pin ${symbol}`),
+    prefetchSymbolChart: async (symbol) => { onEvent(`prefetch ${symbol}`); },
     showRefresh: () => opts.showRefresh ?? false,
     isDesktop: () => false,
     activeTab: () => "scan",

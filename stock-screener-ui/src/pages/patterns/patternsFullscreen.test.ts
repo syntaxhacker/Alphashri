@@ -12,6 +12,7 @@ import type {
 } from "@/types/chartPatterns";
 import {
   __resetFullscreenChartCacheForTests,
+  prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
 import { buildMatrixRows } from "./patternsDerived";
@@ -1119,5 +1120,82 @@ describe("usePatternFullscreen (page) failure surfacing", () => {
     await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
     expect(api.fullscreen()?.chartNote).toContain("Could not load chart");
     expect(api.fullscreen()?.loading).toBe(false);
+  });
+});
+
+describe("usePatternFullscreen (page) chart prefetch", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 100, change: 1 },
+    ]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async (symbol, tf, opts) => ({
+      ...chartPayload(typeof opts === "object" && opts?.detectPatterns ? [makeHit(1, "2026-11-13")] : []),
+      symbol,
+      timeframe: tf,
+    }));
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("prefetch fills the cache but leaves fullscreen untouched", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    await api.prefetchSymbolChart("KAYNES");
+
+    // Page defaults detect live: candles + patterns phases, both cached.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()).toBeNull();
+  });
+
+  test("opening after a prefetch paints without a second fetchSymbolChart call", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    await api.prefetchSymbolChart("KAYNES");
+    vi.mocked(fetchSymbolChart).mockClear();
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).not.toHaveBeenCalled();
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+  });
+
+  test("prefetching during an open chart does not disturb it", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    const before = api.fullscreen();
+
+    await api.prefetchSymbolChart("OTHER");
+
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles).toBe(before?.candles);
+
+    // The prefetch must not bump the request token: a refresh still supersedes.
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.refreshSymbolChart();
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(fetchSymbolChart).toHaveBeenCalled();
+  });
+
+  test("the module export accepts the host frame defaults", async () => {
+    await prefetchSymbolChart("KAYNES", { timeframe: "1h", lookbackBars: 250, detectPatterns: false });
+
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchSymbolChart)).toHaveBeenCalledWith(
+      "KAYNES",
+      "1h",
+      expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
+    );
   });
 });

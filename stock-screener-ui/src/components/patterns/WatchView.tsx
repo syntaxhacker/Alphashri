@@ -133,6 +133,7 @@ export interface WatchViewProps {
   onOpenSymbol?: (symbol: string) => void;
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 function stateColor(state: WatchRow["state"]): "success" | "default" | "dimmed" {
@@ -730,6 +731,7 @@ export function WatchView(props: WatchViewProps) {
                     chartTestId={`watch-chart-${symbol}`}
                     showOptions={hasTag(ctx.row.original, "F&O")}
                     onOpen={props.onOpenSymbol}
+                    onChartPrefetch={props.onChartPrefetch}
                     onPreview={props.onSymbolPreview}
                     onPreviewEnd={props.onSymbolPreviewEnd}
                     showCopy
