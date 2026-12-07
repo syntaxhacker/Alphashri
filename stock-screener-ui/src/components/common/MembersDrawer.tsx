@@ -1,4 +1,4 @@
-import { For, Show, type JSX } from "solid-js";
+import { createEffect, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { ActionIcon, Alert, Box, Loader, Text, TextInput, ToolbarRow } from "@/ui";
 import { Portal } from "@/ui/layout/Portal";
 import { IconChartLine, IconX } from "./Icons";
@@ -7,6 +7,36 @@ import * as palette from "@/ui/palette";
 
 // `solid-js` does not re-export JSX.CSSProperties from its package root.
 type CSSProperties = JSX.CSSProperties;
+
+// Same tab-sequence rules as UniverseBar's paste dialog: hidden, disabled,
+// programmatic and inert controls keep their own path, not a Tab stop.
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "iframe",
+  "object",
+  "embed",
+  "audio[controls]",
+  "video[controls]",
+  "summary",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+function focusablesIn(root: HTMLElement | undefined): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[inert]")) return false;
+    const computed = window.getComputedStyle(el);
+    return computed.display !== "none" && computed.visibility !== "hidden";
+  });
+}
 
 
 /**
@@ -90,6 +120,71 @@ export function MembersDrawer(props: MembersDrawerProps) {
     const r = props.rowRadius ?? 0.5;
     return typeof r === "number" ? `${r}px` : String(r);
   };
+
+  let drawerEl: HTMLDivElement | undefined;
+  let openerEl: HTMLElement | null = null;
+
+  // The drawer is modal: Escape closes it, Tab stays inside, the filter takes
+  // focus on open and the opener gets it back once the portal is gone.
+  createEffect(
+    on(
+      () => props.open,
+      (open, wasOpen) => {
+        if (!open) {
+          if (!wasOpen) return;
+          const opener = openerEl;
+          openerEl = null;
+          queueMicrotask(() => {
+            if (opener?.isConnected) opener.focus();
+          });
+          return;
+        }
+
+        openerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        // Focus after the portal subtree has flushed; the trigger's click
+        // handler can still own the current focus when this effect runs.
+        queueMicrotask(() => {
+          if (!props.open) return;
+          const root = drawerEl;
+          if (!root) return;
+          const search = root.querySelector<HTMLElement>(
+            `[data-testid="${props.ids.search}"]`,
+          );
+          (search ?? root).focus();
+        });
+
+        const onKeyDown = (event: KeyboardEvent) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            props.onClose();
+            return;
+          }
+          if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+          const focusables = focusablesIn(drawerEl);
+          if (focusables.length === 0) {
+            event.preventDefault();
+            drawerEl?.focus();
+            return;
+          }
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (active === last && !event.shiftKey) {
+            event.preventDefault();
+            first.focus();
+          } else if (active === first && event.shiftKey) {
+            event.preventDefault();
+            last.focus();
+          } else if (active == null || !focusables.includes(active)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+          }
+        };
+        document.addEventListener("keydown", onKeyDown, true);
+        onCleanup(() => document.removeEventListener("keydown", onKeyDown, true));
+      },
+    ),
+  );
 
   const drawerStyle: CSSProperties = {
     position: "fixed",
@@ -178,7 +273,12 @@ export function MembersDrawer(props: MembersDrawerProps) {
             }}
           />
           <div
+            ref={(el) => (drawerEl = el)}
             data-testid={props.ids.drawer}
+            role="dialog"
+            aria-modal="true"
+            aria-label={props.title}
+            tabIndex={-1}
             className="flex flex-col h-full min-w-0"
             style={drawerStyle}
           >
