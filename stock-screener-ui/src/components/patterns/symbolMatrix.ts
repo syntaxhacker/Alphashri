@@ -1,4 +1,5 @@
 import { selectLastN } from "./selectLastN";
+import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO, PatternMatrixCell, PatternMatrixRow } from "@/types/chartPatterns";
 
 export type MatrixCell = PatternMatrixCell;
@@ -36,20 +37,16 @@ export function formatTfLabel(tf: string): string {
 // Canonical home is `./patternFormat`; re-exported so existing imports keep working.
 export { formatMatrixPrice, formatMatrixPct } from "./patternFormat";
 
+// Both helpers project the canonical direction map in `patternTone`; the
+// wrappers keep the string/string signature existing matrix consumers import.
 export function directionTone(
   direction: string | null | undefined,
 ): "success" | "error" | "dimmed" {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "success";
-  if (key === "bearish") return "error";
-  return "dimmed";
+  return canonicalDirectionGlyph(direction).tone;
 }
 
 export function directionGlyph(direction: string | null | undefined): string {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "▲";
-  if (key === "bearish") return "▼";
-  return "◆";
+  return canonicalDirectionGlyph(direction).glyph;
 }
 
 function tfRank(tf: string): number {
