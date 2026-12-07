@@ -124,13 +124,16 @@ describe("WatchView", () => {
     await waitFor(() => expect(mockFetchWatchSetups).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
 
-    expect(mockFetchWatch).toHaveBeenCalledWith({
-      setup: "breakout",
-      universe: "nifty500",
-      timeframe: "1D",
-      minBaseDays: 60,
-      minRelVolume: 0.7,
-    });
+    expect(mockFetchWatch).toHaveBeenCalledWith(
+      {
+        setup: "breakout",
+        universe: "nifty500",
+        timeframe: "1D",
+        minBaseDays: 60,
+        minRelVolume: 0.7,
+      },
+      expect.any(AbortSignal),
+    );
 
     // Defaults focus on actionable rows (within 5%, invalidated hidden):
     // clear them to see the full list.
@@ -172,6 +175,7 @@ describe("WatchView", () => {
     await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
     expect(mockFetchWatch).toHaveBeenLastCalledWith(
       expect.objectContaining({ minRelVolume: 0.7 }),
+      expect.any(AbortSignal),
     );
 
     fireEvent.input(within(screen.getByTestId("watch-relvol-input")).getByRole("spinbutton"), {
@@ -180,6 +184,7 @@ describe("WatchView", () => {
     await waitFor(() =>
       expect(mockFetchWatch).toHaveBeenLastCalledWith(
         expect.objectContaining({ minRelVolume: 1.2 }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -214,8 +219,20 @@ describe("WatchView", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" onOpenSymbol={onOpenSymbol} />);
     await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTestId("watch-row-TCS"));
+    const row = screen.getByTestId("watch-row-TCS");
+    expect(row).toHaveAttribute("tabindex", "0");
+    expect(row).toHaveAttribute("data-clickable", "true");
+    fireEvent.click(row);
     expect(onOpenSymbol).toHaveBeenCalledWith("TCS");
+  });
+
+  test("rows are not tab stops when no onOpenSymbol handler is supplied", async () => {
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
+
+    const row = screen.getByTestId("watch-row-TCS");
+    expect(row).not.toHaveAttribute("tabindex");
+    expect(row).not.toHaveAttribute("data-clickable");
   });
 
   test("copies a watch symbol without opening its chart on a dock-backed row", async () => {
@@ -1085,6 +1102,253 @@ describe("WatchView tags and Hide ETFs", () => {
     expect(screen.queryByTestId("watch-row-ETFONE")).not.toBeInTheDocument();
     expect(screen.queryByTestId("watch-row-ETFTWO")).not.toBeInTheDocument();
     expect(screen.getByText("No rows match the filters.")).toBeInTheDocument();
+  });
+});
+
+describe("WatchView missing-value honesty", () => {
+  function row(overrides: Record<string, unknown>): WatchRow {
+    return {
+      symbol: "NULLROW",
+      setup_id: "breakout",
+      trigger_level: 1000,
+      invalidate_level: 900,
+      base_days: 60,
+      range_pct: 5,
+      confidence: 70,
+      status: "forming",
+      end_date: "2026-09-30",
+      ltp: 990,
+      rel_volume: 2,
+      vol_adj: 1.1,
+      pct_to_trigger: 1,
+      state: "armed",
+      ...overrides,
+    } as WatchRow;
+  }
+
+  function payload(items: WatchRow[]): WatchPayload {
+    return {
+      setup: "breakout",
+      min_rel_volume: 0.7,
+      updated_at: "2026-09-30T15:30:00+05:30",
+      items,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetchWatchSetups.mockResolvedValue(SETUPS);
+    mockFetchMarketStatus.mockResolvedValue({
+      open: true,
+      holiday: false,
+      now_ist: "2026-09-30T10:00:00+05:30",
+      reason: "open",
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("null and non-finite breakout cells render — instead of ₹0.00 / +0.00% / NaN", async () => {
+    mockFetchWatch.mockResolvedValue(
+      payload([
+        row({
+          ltp: null,
+          trigger_level: NaN,
+          pct_to_trigger: null,
+          rel_volume: NaN,
+          vol_adj: NaN,
+          base_days: null,
+          status: "",
+        }),
+      ]),
+    );
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    // The default focus gate drops rows whose distance is missing.
+    fireEvent.input(within(screen.getByTestId("watch-within-pct")).getByRole("spinbutton"), {
+      target: { value: "" },
+    });
+
+    await waitFor(() => expect(screen.getByTestId("watch-row-NULLROW")).toBeInTheDocument());
+
+    expect(screen.getByTestId("watch-cell-ltp-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-trigger_level-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-pct_to_trigger-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-pct_to_trigger-NULLROW")).not.toHaveTextContent("+0.00%");
+    expect(screen.getByTestId("watch-cell-rel_volume-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-rel_volume-NULLROW")).not.toHaveTextContent("NaNx");
+    expect(screen.getByTestId("watch-vol-adj-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-vol-adj-NULLROW")).not.toHaveTextContent("NaNx");
+    // Dash glyphs are unified: every missing cell uses "—", never "-".
+    expect(screen.getByTestId("watch-cell-base_days-NULLROW")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-status-unknown")).toHaveTextContent("—");
+
+    const text = screen.getByTestId("watch-row-NULLROW").textContent ?? "";
+    expect(text).not.toContain("₹0.00");
+    expect(text).not.toContain("NaN");
+  });
+
+  test("null/non-finite 52W cells render — and the LTP is never formatted as ₹0.00", async () => {
+    const nearSetups: WatchSetup[] = [
+      ...SETUPS,
+      {
+        id: "near_52w",
+        label: "Near 52W high + accumulation",
+        description: "Near-high accumulation candidates",
+        default_min_rel_volume: 0.7,
+      },
+    ];
+    mockFetchWatchSetups.mockResolvedValue(nearSetups);
+    const breakout = makePayload();
+    const near: WatchPayload = {
+      setup: "near_52w",
+      min_rel_volume: 0.7,
+      updated_at: "2026-09-30T15:30:00+05:30",
+      items: [
+        row({
+          symbol: "NEARNAN",
+          setup_id: "near_52w",
+          ltp: null,
+          trigger_level: null,
+          high_gap: NaN,
+          close_gap: 0,
+          obv_slope: NaN,
+          updown: NaN,
+          vol_ratio: NaN,
+          vol_adj: NaN,
+        }),
+      ],
+    };
+    mockFetchWatch.mockImplementation((query: { setup: string }) =>
+      Promise.resolve(query.setup === "near_52w" ? near : breakout),
+    );
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+
+    fireEvent.change(within(screen.getByTestId("watch-setup-select")).getByRole("combobox"), {
+      target: { value: "near_52w" },
+    });
+    await waitFor(() => expect(screen.getByTestId("watch-row-NEARNAN")).toBeInTheDocument());
+
+    expect(screen.getByTestId("watch-cell-ltp-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-high_52w-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-high_gap-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-obv_slope-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-updown-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-cell-vol_ratio-NEARNAN")).toHaveTextContent("—");
+    expect(screen.getByTestId("watch-vol-adj-NEARNAN")).toHaveTextContent("—");
+
+    const text = screen.getByTestId("watch-row-NEARNAN").textContent ?? "";
+    expect(text).not.toContain("₹0.00");
+    expect(text).not.toContain("NaN");
+  });
+});
+
+describe("WatchView setups consent and gate guards", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetchWatchSetups.mockResolvedValue(SETUPS);
+    mockFetchWatch.mockResolvedValue(makePayload());
+    mockFetchMarketStatus.mockResolvedValue({
+      open: true,
+      holiday: false,
+      now_ist: "2026-09-30T10:00:00+05:30",
+      reason: "open",
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("a failed setups fetch is surfaced instead of silently falling back", async () => {
+    mockFetchWatchSetups.mockRejectedValueOnce(new Error("setups unavailable"));
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-setups-error")).toHaveTextContent("setups unavailable"),
+    );
+    // The breakout fallback still paints, but the failure is visible.
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+  });
+
+  test("a typed vol-adj gate survives a late setups response", async () => {
+    let releaseSetups!: (value: WatchSetup[]) => void;
+    mockFetchWatchSetups.mockReturnValue(
+      new Promise<WatchSetup[]>((resolve) => {
+        releaseSetups = resolve;
+      }),
+    );
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
+
+    fireEvent.input(within(screen.getByTestId("watch-relvol-input")).getByRole("spinbutton"), {
+      target: { value: "1.2" },
+    });
+    await waitFor(() =>
+      expect(mockFetchWatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ minRelVolume: 1.2 }),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    releaseSetups(SETUPS);
+
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("watch-relvol-input")).getByRole("spinbutton"),
+      ).toHaveValue(1.2),
+    );
+    expect(mockFetchWatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ minRelVolume: 1.2 }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  test("a non-finite vol-adj gate is ignored instead of fetching NaN", async () => {
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
+    const callsBefore = mockFetchWatch.mock.calls.length;
+
+    fireEvent.input(within(screen.getByTestId("watch-relvol-input")).getByRole("spinbutton"), {
+      target: { value: "1e-" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(mockFetchWatch).toHaveBeenCalledTimes(callsBefore);
+    for (const [query] of mockFetchWatch.mock.calls) {
+      expect(Number.isFinite((query as { minRelVolume?: number }).minRelVolume ?? 0)).toBe(true);
+    }
+
+    // The guard did not poison the gate: a valid edit still applies.
+    fireEvent.input(within(screen.getByTestId("watch-relvol-input")).getByRole("spinbutton"), {
+      target: { value: "1.4" },
+    });
+    await waitFor(() =>
+      expect(mockFetchWatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ minRelVolume: 1.4 }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  test("a non-finite within-% gate is ignored instead of changing the filter", async () => {
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+
+    fireEvent.input(within(screen.getByTestId("watch-within-pct")).getByRole("spinbutton"), {
+      target: { value: "1e-" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    // The gate remains at its previous value, so the row set is unchanged.
+    expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watch-count")).toHaveTextContent("2 / 3");
   });
 });
 
