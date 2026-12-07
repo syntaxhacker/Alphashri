@@ -1,16 +1,16 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "fd7d4988bcf61a63351839bcaa745d689b5fbfa1",
+  "head": "6f773f628f8d6a46d60a9b9f357dfb62705023a4",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "09b460ea0bb9ca1bd38ab728cba4c3bd57f18c1f69e4f1c10b80b73b64d63eef",
-    "report-alert-log-live-390.png": "730b843892c6f2faba4975108222f9e989fdd03a8f9454ae3c1f4f1f79fbd204",
-    "report-alert-log-eod-1600.png": "9edb98d3a075a78ed453e3929cd52f2b78ca2c37436bbd3973e853bc092f5f2f",
-    "report-alert-log-eod-390.png": "980901c981c4cb4e178c5861c206dd68d0e60b4def9519005871fdc59cdaa176"
+    "report-alert-log-live-1600.png": "46a5af2f1bbbd43969b672524e67db142c61f32b8c0bc423b9ee098d08df0585",
+    "report-alert-log-live-390.png": "2bc4546398a52cfd9616385b1bea50a8bd63ce296f1fedac709b2789ed52cb4b",
+    "report-alert-log-eod-1600.png": "d8ae8d46707ec8eb4f0bda7ddcef2a3ecccbf3defa135fe9020bb7a9d80427df",
+    "report-alert-log-eod-390.png": "bd224b07d7fb80238ca96d4ef52c2f2d7c142a8ef1fcc3eccec40e90a31429e7"
   },
   "states": [
     {
@@ -19,7 +19,7 @@
         "390": "report-alert-log-live-390.png",
         "1600": "report-alert-log-live-1600.png"
       },
-      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE and PRE-DOWN move score explanations, source/date filters, backend-persisted UP/DOWN arming/fast rows merged with the in-memory trail (survives reload), and the OI burst log.",
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE and PRE-DOWN move score explanations, source/date filters, backend-persisted UP/DOWN arming rows (IGNITION badge on velocity-flagged events) merged with the in-memory trail (survives reload), and the OI burst log.",
       "mock": false
     },
     {

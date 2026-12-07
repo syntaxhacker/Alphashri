@@ -1278,6 +1278,8 @@ export interface NiftyArmingEvent {
   phase: string;
   /** Absent on legacy files predating the field; reads as upside. */
   side?: "up" | "down";
+  /** Absent on legacy files predating the field; reads as not ignited. */
+  ignition?: boolean;
 }
 
 export interface NiftyArmingHistory {
@@ -1335,6 +1337,9 @@ export async function fetchNiftyArmingHistory(
           spot: nullNum(row.spot),
           phase: String(row.phase ?? ""),
           ...(row.side === "up" || row.side === "down" ? { side: row.side } : {}),
+          ...(row.ignition === true || row.ignition === false
+            ? { ignition: row.ignition }
+            : {}),
         };
       })
       .filter((event): event is NiftyArmingEvent => event !== null);

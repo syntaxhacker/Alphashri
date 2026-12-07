@@ -51,7 +51,11 @@ badge and no penalty component — positives only, like the upside score.
 (PE OI unwound by ≥0.5M) with both PE premiums present and
 `pePremNow - pePremPrev <= -1` (put premium fell). Awards 2 points; bullish
 de-risking context. Live scoring still runs in the UI; the backend history and
-backfill mirror the same component.
+backfill mirror the same component. Since the T4 trigger fix (below),
+`call-cover`, `put-unwind` and the downside `calls-unwound` are **hysteresis**
+components: they enter on the conditions above and stay active until the 2m OI
+delta recovers above −250k, instead of flickering off the moment the delta
+backs off −500k.
 
 ## Score change (2026-12-07): penalty-free arming, armed ≥ 6
 
@@ -75,6 +79,60 @@ Penalty-free `≥ 5` catches more rallies (45/107) but fires ~448 events (16.6/d
 at event level and added ~nothing out-of-sample, so neither was adopted. This
 module and the frontend both score positives-only with `PREMOVE_ARMED = 6`.
 
+## Trigger fix T4 (2026-12-07): hysteresis + spell trigger + ignition flag
+
+Forensic on 2026-12-07 found two mechanical misses in the old
+`streak == 2` + cooldown trigger: (1) the 2m-delta components flickered around
+−500k, resetting armed spells every few seconds; (2) a spell whose 2nd armed
+point landed inside the 10-minute cooldown was discarded entirely (the
+14:45 rally's spell was the motivating case). T4 fixes both, in the frontend
+score and the Python port identically:
+
+- **Hysteresis** on `call-cover` (up), `put-unwind` (up) and `calls-unwound`
+  (down): enter when the 2m OI delta ≤ −500k with the component's premium
+  condition (CE premium ≥ +1 / PE premium ≤ −1 / CE premium ≤ −1
+  respectively); exit when the delta recovers **> −250k**. Implemented as a
+  backward scan from the scored point (first decisive enter/exit wins) so the
+  stateless per-point score matches the forward state machine. All other
+  components keep their instantaneous conditions.
+- **Spell trigger** (replaces exact `streak == 2`): armed points form spells;
+  gaps of ≤3 below-threshold points merge into one spell. A spell fires
+  **once**, at its first point with ≥2 armed points in the spell **and**
+  ≥600 s since the last event. A spell that qualifies inside the cooldown
+  therefore still fires at the first point at/after expiry while armed. The
+  live TS effect mirrors this on polls (poll-cadence approximation: each poll
+  stands in for one 10 s point, dip tolerance 3 polls, per-side state).
+- **Ignition flag** (display escalation only): every event carries
+  `"ignition": bool` — spot velocity over the prior 3 minutes at the event
+  point (up ≥ +10 pts, down ≤ −10 pts). The panel shows an `IGNITION` badge
+  next to the `UP`/`DOWN` tag on flagged rows. Nothing filters or suppresses
+  on ignition: gating on it **failed validation** (ignition-gated variants
+  held out at or below fuel-only precision — see the downside section), so it
+  is deliberately not a gate.
+
+Replay (`scripts/market/premove_backtest.py`, current derivation; rally =
+trough→peak ≥40 pts within 5 min, clustered ≤15 min):
+
+| Rule | events | /day | precision-pre | rally pre/post/miss |
+|---|---|---|---|---|
+| Pre-T4 canonical (V1@6 snapshot) | 290 | 10.7 | 18% | 36 / 35 / 36 of 107 |
+| **T4 (hysteresis + spell)** | **344** | **12.74** | **17%** | **42 / 34 / 33 of 109** |
+
+(27 sessions; the evaluator's T4 counterfactual read 346 events at the same
+17% precision and 42/34/33 coverage — the −2 drift is the production
+09:15–15:30 session filter plus the still-recording final session growing
+between the two runs. Test-split (final third) precision is 15%, unchanged
+from current.) Downside mirror under T4: **191 events (7.07/day), precision
+17%, cascade pre/post/miss 22/24/46 of 92** — vs the pre-T4 canonical
+169 / 17% / 19/27/46 (more pre-catches, same misses, same precision).
+
+**T5 (windowed-density trigger) was evaluated and rejected:** fire when
+armed points in a trailing 5-minute window reach K (K=6/12/20). Every K
+landed below T0 on both precision and coverage (K=6, the least-bad: 268
+events, 15% precision, 28/30/51 of 109; final-third split 8% precision), so
+the spell trigger above stands. The ignition-as-gate variants were likewise
+rejected (next section) — ignition ships as a flag only.
+
 ## Downside mirror (2026-12-07)
 
 `scorePreMoveDown` / `score_pre_move_down` is the exact downside mirror of the
@@ -86,7 +144,7 @@ event rule) before implementation. Same `PreMoveScore` shape (max 11, armed
 |---|---|---|
 | `put-buying` | 2 | rolling read `puts bought` ≥8 of the last 30 samples (same 1m rolling read + sample convention as `put-writing`) |
 | `calls-sold` | 2 | CE OI Δ2m ≥ +500k **and** CE premium fell over 2m (both premiums present) |
-| `calls-unwound` | 2 | CE OI Δ2m ≤ −500k **and** CE premium fell ≥1 over 2m (mirror of `put-unwind`) |
+| `calls-unwound` | 2 | CE OI Δ2m ≤ −500k **and** CE premium fell ≥1 over 2m (mirror of `put-unwind`); **hysteresis** since T4: stays active until Δ2m > −250k |
 | `puts-bid` | 1 | PE premium residual > 0.01 over 2m (`premiumResidual(..., "pe")`) |
 | `gex` | 1 | net GEX negative flip (last <0 with any >0 in the last 6 tape rows) **or** fall ≥10 vs 6 rows ago |
 | `rvol` | 1 | `max(pressure.lastRatio, pressure.last3Ratio) ≥ 1.8` (shared with upside) |
@@ -107,21 +165,23 @@ precision is modest (12% on the final-third split vs 17% over all sessions);
 treat down-arming as positioning fuel, not a trigger.
 
 Replay (`scripts/market/premove_backtest.py`, downside section; cascade =
-peak→trough ≥40 pts within 5 min, clustered ≤15 min, score-independent):
+peak→trough ≥40 pts within 5 min, clustered ≤15 min, score-independent), under
+the T4 trigger (calls-unwound hysteresis + spell trigger):
 
 | Sessions | Events | /day | precision-pre | cascade pre/post/miss | median lead |
 |---|---|---|---|---|---|
-| 27 | 169 | 6.26 | 17% | 19 / 27 / 46 of 92 | 426 s |
+| 27 | 191 | 7.07 | 17% | 22 / 24 / 46 of 92 | 429.0 s |
 
-Phase-1's canonical snapshot was 170 events / 17% / 19/27/46 of 92; the
-one-event drift is the still-recording 2026-12-07 session (2,552 → 2,681
-points) plus the canonical session filter in `arming_events_down`.
+Pre-T4 canonical snapshot (Phase-1): 169 events / 6.26 per day / 17% /
+19/27/46 of 92, median lead 426 s. T4 adds 22 events (the hysteresis leg —
+downside has no other hysteresis component) at the same precision: cascades
+caught pre-onset rise 19 → 22, misses unchanged at 46.
 
 Events from both sides share the per-date JSONL with a `side` field (`"up"` /
 `"down"`), merged sorted by `(t, side)` (down first at equal timestamps,
 alphabetical). Down ids carry a `:down` suffix (`arm:2026-12-07:12:18:30:down`)
 so an up and a down event at the same second never collide; up ids are
-unchanged from before. Each side derives its armed streak and cooldown
+unchanged from before. Each side derives its spell state and cooldown
 independently. Legacy files without `side` still read and validate (missing
 side = `"up"`); `validate_events` rejects any other side value. The EOD
 writer (`api/orderflow/auto_start.py`) now writes the combined derivation —
@@ -129,19 +189,30 @@ an up-only overwrite there would have truncated intraday downside events.
 ⚠️ `scripts/backfill_nifty_arming.py` still derives upside only: do not run
 it over a day with persisted down events until it is updated.
 
-## Event rule
+## Event rule (T4 spell trigger)
 
-An event is emitted only when:
+Armed points form **spells**: a gap of up to **3 below-threshold points**
+merges into the surrounding spell; a 4th consecutive below-threshold point
+splits it. An event is emitted **once per spell**, at the first point where:
 
-1. the score is `armed` for **two consecutive 10-second points**, and
-2. at least **10 minutes** have passed since the previous event.
+1. the spell has at least **2 armed points**, and
+2. at least **10 minutes** have passed since the previous event
+   (the first event of a session has no cooldown constraint).
 
-The armed streak resets on any non-armed point. After an emitted event the
-streak keeps counting from 2 upward, so a new event requires a reset and a
-fresh pair — this is the frontend's `armedStreak`/`PREMOVE_ALERT_COOLDOWN_MS`
-behaviour, not a re-trigger on every armed poll. Points outside **09:15–15:30
-IST** are ignored, and the tape prefix used for a point only contains rows
-stamped at or before it.
+A spell that reaches its 2nd armed point inside the cooldown is **not**
+discarded: if it is still armed when the cooldown expires, it fires at the
+first such point. After firing, the spell cannot fire again however long it
+lasts; a new event needs a split (4-point dip) and a fresh spell. The live
+frontend effect mirrors this on its polls (≤3 below-armed polls tolerated,
+per-side spell state in closure). Points outside **09:15–15:30 IST** are
+ignored, and the tape prefix used for a point only contains rows stamped at
+or before it.
+
+Every event also carries **`ignition`** (bool): spot velocity over the prior
+3 minutes at the event point (up ≥ +10 pts, down ≤ −10 pts). It is a display
+escalation flag only — the panel badges flagged rows `IGNITION` — and is
+never used to filter or suppress events (the ignition-gate variants failed
+validation; see above).
 
 Event shape:
 
@@ -155,7 +226,8 @@ Event shape:
   "reasons": ["puts sold", "calls bought", "calls bid"],
   "spot": 23589.6,
   "phase": "historical",
-  "side": "up"
+  "side": "up",
+  "ignition": true
 }
 ```
 

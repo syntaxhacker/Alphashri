@@ -14,9 +14,11 @@ score to Python so a recorded session can be re-derived after the day ends:
 * :func:`build_pressure` mirrors ``niftyPressure.ts`` (20-row window, fixed
   reference strike = median spot rounded to the 50-pt ladder).
 * :func:`arming_events` mirrors the live trigger in
-  ``niftyReportStore.effectsReplay.ts``: an event needs **two consecutive
-  armed reads** and a **10-minute cooldown**, and the streak only re-arms
-  after a non-armed read.
+  ``niftyReportStore.effectsReplay.ts`` (T4): armed points form *spells*
+  (gaps of up to 3 below-threshold points merge), an event fires once per
+  spell at its first point with ≥2 armed points and ≥10 minutes since the
+  last event, and the 2m-delta components use hysteresis (enter ≤−500k,
+  exit >−250k). Events carry a display-only ``ignition`` flag.
 
 Events are written to ``experiments/data/nifty_arming/{date}.jsonl``. This is
 a historical record only: nothing here is wired into live notifications,
@@ -52,6 +54,16 @@ PRESSURE_ATM_DELTA = 0.5
 PRESSURE_FLOW_EPS = 0.005
 #: ``niftyReportStore.types.ts`` PREMOVE_ALERT_COOLDOWN_MS = 10 minutes.
 COOLDOWN_MS = 10 * 60 * 1000
+#: Spell trigger (T4): gaps of at most this many below-threshold points merge
+#: into one armed spell; a 4th consecutive below-threshold point splits it.
+SPELL_DIP_TOL = 3
+#: 2m-delta hysteresis band (T4): enter at ≤-500k, exit above -250k.
+HYST_ENTER_OI = -500_000
+HYST_EXIT_OI = -250_000
+#: Ignition flag (display escalation only, never a filter): spot velocity
+#: over 3 minutes at the event point.
+IGNITION_WINDOW_SEC = 180
+IGNITION_MIN_PTS = 10
 #: IST cash session for the index. Chain10s keeps polling through the F&O
 #: close (15:40) but an arming event is a cash-session read.
 SESSION_START_MIN = 9 * 60 + 15
@@ -392,6 +404,39 @@ def build_pressure(rows: Optional[list[dict]], window: int = PRESSURE_WINDOW) ->
 # niftyPreMove.ts port
 # ---------------------------------------------------------------------------
 
+def _hysteresis_active(points: list[dict], oi_key: str, prem_key: str, prem_sign: int) -> bool:
+    """Active state of a 2m-delta component at the last point (T4).
+
+    Backward scan: the first decisive enter/exit at or before the last point
+    wins, which matches the forward state machine without carrying state
+    between the stateless per-point score calls.
+    """
+    for k in range(len(points) - 1, -1, -1):
+        j = index_ago(points, k, 120)
+        d_oi = safe_num(points[k].get(oi_key)) - safe_num(points[j].get(oi_key))
+        if d_oi > HYST_EXIT_OI:
+            return False
+        if d_oi <= HYST_ENTER_OI:
+            prem_now = _finite(points[k].get(prem_key))
+            prem_prev = _finite(points[j].get(prem_key))
+            if prem_now is not None and prem_prev is not None:
+                d_prem = prem_now - prem_prev
+                if (prem_sign > 0 and d_prem >= 1) or (prem_sign < 0 and d_prem <= -1):
+                    return True
+    return False
+
+
+def _ignition(points: list[dict], i: int, side: str) -> bool:
+    """Spot moved ≥10 pts over the prior 3m at point ``i`` (display only)."""
+    j = index_ago(points, i, IGNITION_WINDOW_SEC)
+    now = _finite(points[i].get("spot"))
+    prev = _finite(points[j].get("spot"))
+    if now is None or prev is None:
+        return False
+    velocity = now - prev
+    return velocity >= IGNITION_MIN_PTS if side == "up" else velocity <= -IGNITION_MIN_PTS
+
+
 def score_pre_move(
     points: Optional[list[dict]] = None,
     rows: Optional[list[dict]] = None,
@@ -426,16 +471,12 @@ def score_pre_move(
 
     ce_prem_now = _finite(clean[last].get("cePrem"))
     ce_prem_prev = _finite(clean[i2m].get("cePrem"))
-    if (d_ce <= -500_000 and ce_prem_now is not None and ce_prem_prev is not None
-            and ce_prem_now - ce_prem_prev >= 1):
+    if _hysteresis_active(clean, "ce", "cePrem", 1):
         components.append({"key": "call-cover", "label": "calls covered", "points": 2,
                            "detail": f"CE OI {d_ce / 1e6:.2f}M / 2m, premium bid"})
 
     d_pe = safe_num(clean[last].get("pe")) - safe_num(clean[i2m].get("pe"))
-    pe_prem_now = _finite(clean[last].get("pePrem"))
-    pe_prem_prev = _finite(clean[i2m].get("pePrem"))
-    if (d_pe <= -500_000 and pe_prem_now is not None and pe_prem_prev is not None
-            and pe_prem_now - pe_prem_prev <= -1):
+    if _hysteresis_active(clean, "pe", "pePrem", -1):
         components.append({"key": "put-unwind", "label": "puts unwound", "points": 2,
                             "detail": f"PE OI {d_pe / 1e6:.2f}M / 2m, premium fell"})
     ce_residual = premium_residual(
@@ -524,8 +565,7 @@ def score_pre_move_down(
             and ce_prem_now - ce_prem_prev < 0):
         components.append({"key": "calls-sold", "label": "calls sold", "points": 2,
                            "detail": f"CE OI +{d_ce / 1e6:.2f}M / 2m, premium fell"})
-    if (d_ce <= -500_000 and ce_prem_now is not None and ce_prem_prev is not None
-            and ce_prem_now - ce_prem_prev <= -1):
+    if _hysteresis_active(clean, "ce", "cePrem", -1):
         components.append({"key": "calls-unwound", "label": "calls unwound", "points": 2,
                            "detail": f"CE OI {d_ce / 1e6:.2f}M / 2m, premium fell"})
 
@@ -640,7 +680,14 @@ def _derive_events(
     score_fn: Any,
     side: str,
 ) -> list[dict]:
-    """2-consecutive-armed + cooldown derivation shared by both sides."""
+    """Spell-based derivation (T4) shared by both sides.
+
+    Armed points form spells; gaps of up to ``SPELL_DIP_TOL`` below-threshold
+    points merge into one spell. Each spell fires once, at its first point
+    with ≥2 armed points and ≥``COOLDOWN_MS`` since the previous event — so a
+    spell that qualifies inside the cooldown still fires at the first point
+    at/after expiry while it remains armed, instead of being discarded.
+    """
     clean = [p for p in (points or [])
              if isinstance(p, dict) and isinstance(p.get("t"), str) and _in_session(p["t"])]
     clean.sort(key=lambda p: str(p["t"]))
@@ -651,7 +698,10 @@ def _derive_events(
     tape_ms = [float(_parse_ms(r["t"])) for r in tape]
 
     prefix_cache: dict[int, tuple[list[dict], dict]] = {}
-    armed_streak = 0
+    in_spell = False
+    spell_armed = 0
+    spell_gap = 0
+    spell_fired = False
     last_alert_ms: Optional[float] = None
     events: list[dict] = []
 
@@ -669,17 +719,30 @@ def _derive_events(
 
         score = score_fn(clean[:i + 1], prefix_rows, pressure, regime)
         if score["state"] != "armed":
-            armed_streak = 0
+            if in_spell:
+                spell_gap += 1
+                if spell_gap > SPELL_DIP_TOL:
+                    in_spell = False
+                    spell_armed = 0
+                    spell_gap = 0
+                    spell_fired = False
             continue
-        armed_streak += 1
-        if armed_streak != 2:
+        if not in_spell:
+            in_spell = True
+            spell_armed = 0
+            spell_gap = 0
+            spell_fired = False
+        spell_armed += 1
+        spell_gap = 0
+        if spell_fired or spell_armed < 2:
             continue
         if last_alert_ms is not None and point_ms - last_alert_ms < COOLDOWN_MS:
             continue
-        last_alert_ms = point_ms
         clock = _clock(point["t"])
         if clock is None:
             continue
+        spell_fired = True
+        last_alert_ms = point_ms
         suffix = ":down" if side == "down" else ""
         events.append({
             "id": f"arm:{str(point['t'])[:10]}:{clock}{suffix}",
@@ -691,6 +754,7 @@ def _derive_events(
             "spot": point.get("spot"),
             "phase": "historical",
             "side": side,
+            "ignition": _ignition(clean, i, side),
         })
 
     return events
@@ -701,7 +765,7 @@ def arming_events(
     tape_rows: Optional[list[dict]],
     regime: Optional[dict] = None,
 ) -> list[dict]:
-    """Derive historical upside arming events (2 consecutive armed + cooldown).
+    """Derive historical upside arming events (spell trigger + cooldown).
 
     Points outside the 09:15-15:30 IST cash session are ignored, and the tape
     prefix used for a point only contains rows stamped at or before it.
@@ -831,6 +895,8 @@ def validate_events(events: list[dict], date_str: str) -> list[str]:
         side = event.get("side", "up")
         if side not in ("up", "down"):
             errors.append(f"[{index}] bad side: {side!r}")
+        if "ignition" in event and not isinstance(event.get("ignition"), bool):
+            errors.append(f"[{index}] bad ignition: {event.get('ignition')!r}")
         ms = _parse_ms(t)
         if ms is None:
             errors.append(f"[{index}] unparseable t: {t!r}")

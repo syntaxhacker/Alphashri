@@ -1,8 +1,9 @@
 """Historical NIFTY arming: Python parity with the frontend score + event filter.
 
 Golden cases are ported one-for-one from
-``src/pages/report/niftyPreMove.test.ts``; the event tests pin the
-2-consecutive-read + 10-minute-cooldown contract from ``effectsReplay.ts``.
+``src/pages/report/niftyPreMove.test.ts``; the event tests pin the T4 spell
+trigger (dip tolerance 3, 10-minute cooldown) from ``effectsReplay.ts`` plus
+the 2m-delta hysteresis and the display-only ignition flag.
 """
 
 from __future__ import annotations
@@ -230,6 +231,52 @@ class TestScorePreMoveDownGolden:
         assert nifty_arming.score_pre_move_down(points=_down_points()[:4])["state"] == "quiet"
 
 
+def _hyst_points(ce_prem_step: float = 0.25, pe_prem_step: float = -0.25) -> list[dict]:
+    """Port of the frontend hysteresis fixture: OI Δ2m enters ≤-500k around
+    sample 30, recovers to -300k by sample 36 (held), jumps back at 42 (exit)."""
+    oi = ([100_000_000] * 24
+          + [99_900_000, 99_750_000, 99_650_000, 99_550_000, 99_480_000,
+             99_420_000, 99_400_000]
+          + [99_450_000, 99_500_000, 99_550_000, 99_580_000, 99_590_000,
+             99_600_000]
+          + [99_600_000] * 5 + [100_000_000])
+    return [
+        {"t": f"2026-10-26T13:{i // 6:02d}:{(i % 6) * 10:02d}+05:30",
+         "ce": value, "pe": value, "spot": 22_613.0,
+         "cePrem": 130.0 + i * ce_prem_step, "pePrem": 95.0 + i * pe_prem_step}
+        for i, value in enumerate(oi)
+    ]
+
+
+class TestHysteresis:
+    def test_call_cover_held_at_minus_300k_then_exits(self):
+        pts = _hyst_points()
+        held = nifty_arming.score_pre_move(
+            points=pts[:37], rows=[], pressure=None, regime=None)
+        assert "call-cover" in _keys(held)
+        exited = nifty_arming.score_pre_move(
+            points=pts, rows=[], pressure=None, regime=None)
+        assert "call-cover" not in _keys(exited)
+
+    def test_put_unwind_held_at_minus_300k_then_exits(self):
+        pts = _hyst_points()
+        held = nifty_arming.score_pre_move(
+            points=pts[:37], rows=[], pressure=None, regime=None)
+        assert "put-unwind" in _keys(held)
+        exited = nifty_arming.score_pre_move(
+            points=pts, rows=[], pressure=None, regime=None)
+        assert "put-unwind" not in _keys(exited)
+
+    def test_down_calls_unwound_held_then_exits(self):
+        pts = _hyst_points(-0.25, -0.25)
+        held = nifty_arming.score_pre_move_down(
+            points=pts[:37], rows=[], pressure=None, regime=None)
+        assert "calls-unwound" in _keys(held)
+        exited = nifty_arming.score_pre_move_down(
+            points=pts, rows=[], pressure=None, regime=None)
+        assert "calls-unwound" not in _keys(exited)
+
+
 class TestScoreCallCover:
     def test_arms_when_ce_oi_falls_while_premium_is_bid(self):
         result = _score_call_cover(0.2)
@@ -253,9 +300,10 @@ def _stamp(seconds_from_0915: int) -> str:
     return f"2026-11-30T{hour:02d}:{minute:02d}:{second:02d}+05:30"
 
 
-def _flag_points(flags: list[bool]) -> list[dict]:
+def _flag_points(flags: list[bool], spots: list[float] | None = None) -> list[dict]:
     return [
-        {"t": _stamp(i * 10), "ce": 1.0, "pe": 1.0, "spot": 23000.0,
+        {"t": _stamp(i * 10), "ce": 1.0, "pe": 1.0,
+         "spot": spots[i] if spots is not None else 23000.0,
          "cePrem": 100.0, "pePrem": 100.0, "arm": flag}
         for i, flag in enumerate(flags)
     ]
@@ -291,13 +339,41 @@ class TestArmingEvents:
         assert event["phase"] == "historical"
         assert event["side"] == "up"
         assert event["reasons"] == ["test armed"]
+        assert event["ignition"] is False
 
-    def test_cooldown_suppresses_a_second_pair(self, fake_score):
+    def test_one_event_per_spell_even_after_a_dip(self, fake_score):
         flags = [True, True, False, True, True]
         assert len(nifty_arming.arming_events(_flag_points(flags), [])) == 1
 
-    def test_non_consecutive_armed_points_do_not_emit(self, fake_score):
-        assert nifty_arming.arming_events(_flag_points([True, False, True]), []) == []
+    def test_two_point_dip_merges_spell_and_fires_on_second_armed_point(self, fake_score):
+        events = nifty_arming.arming_events(
+            _flag_points([True, False, False, True]), [])
+        assert len(events) == 1
+        assert events[0]["t"] == _stamp(30)
+
+    def test_four_point_dip_splits_the_spell(self, fake_score):
+        flags = [True, False, False, False, False, True]
+        assert nifty_arming.arming_events(_flag_points(flags), []) == []
+        events = nifty_arming.arming_events(_flag_points(flags + [True]), [])
+        assert len(events) == 1
+        assert events[0]["t"] == _stamp(60)
+
+    def test_spell_completing_inside_cooldown_fires_at_the_expiry_point(self, fake_score):
+        # Spell 1 fires at +10s. A fresh spell (4-point dip splits) reaches its
+        # 2nd armed point at +70s, inside the 10m cooldown, and stays armed:
+        # it must fire at the first point at/after cooldown expiry (+610s,
+        # the 2026-12-07 14:45 pattern) instead of being discarded.
+        flags = [True, True] + [False] * 4 + [True] * 56
+        events = nifty_arming.arming_events(_flag_points(flags), [])
+        assert [event["t"] for event in events] == [_stamp(10), _stamp(610)]
+
+    def test_ignition_flagged_at_plus_10pts_over_3m_not_below(self, fake_score):
+        fast = nifty_arming.arming_events(
+            _flag_points([True, True], spots=[23000.0, 23015.0]), [])
+        assert fast[0]["ignition"] is True
+        slow = nifty_arming.arming_events(
+            _flag_points([True, True], spots=[23000.0, 23005.0]), [])
+        assert slow[0]["ignition"] is False
 
     def test_out_of_session_points_are_excluded(self, fake_score):
         inside = _flag_points([True, True])
@@ -363,6 +439,21 @@ class TestArmingEventsDown:
         flags = [True, True, False, True, True]
         assert len(nifty_arming.arming_events_down(_flag_points(flags), [])) == 1
 
+    def test_two_point_dip_merges_down_spell(self, fake_down_score):
+        events = nifty_arming.arming_events_down(
+            _flag_points([True, False, False, True]), [])
+        assert len(events) == 1
+        assert events[0]["side"] == "down"
+        assert events[0]["t"] == _stamp(30)
+
+    def test_ignition_flagged_at_minus_10pts_over_3m_not_below(self, fake_down_score):
+        fast = nifty_arming.arming_events_down(
+            _flag_points([True, True], spots=[23015.0, 23000.0]), [])
+        assert fast[0]["ignition"] is True
+        slow = nifty_arming.arming_events_down(
+            _flag_points([True, True], spots=[23005.0, 23000.0]), [])
+        assert slow[0]["ignition"] is False
+
 
 # ---------------------------------------------------------------------------
 # persistence + real-score integration
@@ -405,6 +496,14 @@ class TestPersistence:
         assert any("duplicate id" in e for e in errors)
         assert any("score outside" in e for e in errors)
         assert any("chronological" in e for e in errors)
+
+    def test_validate_tolerates_ignition_field_and_rejects_non_boolean(self):
+        event = {"id": "arm:2026-11-30:10:00:00",
+                 "t": "2026-11-30T10:00:00+05:30", "score": 6, "ignition": True}
+        assert nifty_arming.validate_events([event], "2026-11-30") == []
+        bad = {**event, "ignition": "yes"}
+        errors = nifty_arming.validate_events([bad], "2026-11-30")
+        assert any("ignition" in e for e in errors)
 
     def test_validate_accepts_missing_side_as_up_and_rejects_bad_side(self):
         legacy = {"id": "arm:2026-11-30:10:00:00",

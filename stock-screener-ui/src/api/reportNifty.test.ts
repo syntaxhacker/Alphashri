@@ -1067,6 +1067,33 @@ describe("fetchNiftyArmingHistory (recorded EOD arming, never throws)", () => {
 
     expect(history.events.map((event) => event.side)).toEqual(["down", "up", undefined, undefined]);
   });
+
+  test("forwards ignition: boolean true/false pass through, missing or garbage is dropped", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        date: "2026-11-18",
+        count: 5,
+        events: [
+          { id: "arm:ignited", date: "2026-11-18", t: "2026-11-18T10:00:00+05:30", score: 8, max: 11, reasons: ["puts bought"], spot: 24480, phase: "live", ignition: true },
+          { id: "arm:plain", date: "2026-11-18", t: "2026-11-18T10:05:00+05:30", score: 7, max: 11, reasons: ["puts sold"], spot: 24490, phase: "live", ignition: false },
+          { id: "arm:legacy", date: "2026-11-18", t: "2026-11-18T10:10:00+05:30", score: 6, max: 11, reasons: ["puts sold"], spot: 24500, phase: "historical" },
+          { id: "arm:garbage-str", date: "2026-11-18", t: "2026-11-18T10:15:00+05:30", score: 6, max: 11, reasons: [], spot: 24510, phase: "live", ignition: "yes" },
+          { id: "arm:garbage-num", date: "2026-11-18", t: "2026-11-18T10:20:00+05:30", score: 6, max: 11, reasons: [], spot: 24520, phase: "live", ignition: 1 },
+        ],
+      }),
+    } as unknown as Response);
+
+    const history = await fetchNiftyArmingHistory("2026-11-18");
+
+    expect(history.events.map((event) => event.ignition)).toEqual([
+      true,
+      false,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
 });
 
 describe("fetchNiftyBlasts (unified spot/OI/volume feed, never throws)", () => {

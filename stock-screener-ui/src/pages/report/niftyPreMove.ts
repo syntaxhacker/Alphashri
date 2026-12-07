@@ -41,6 +41,36 @@ function readAt(points: OiPoint[], i: number) {
   return rollingRead(points, i);
 }
 
+/** 2m-delta hysteresis band (T4): enter at ≤−500k, exit above −250k. */
+const HYST_ENTER_OI = -500_000;
+const HYST_EXIT_OI = -250_000;
+
+/** Active state of a 2m-delta component at the last point. The backward scan
+ *  returns at the first decisive enter/exit at or before the last point,
+ *  matching the forward state machine without carrying state between the
+ *  stateless per-call scores. */
+function hysteresisActive(
+  points: OiPoint[],
+  oi: "ce" | "pe",
+  prem: "cePrem" | "pePrem",
+  premSign: 1 | -1,
+): boolean {
+  for (let k = points.length - 1; k >= 0; k--) {
+    const j = indexAgo(points, k, 120);
+    const dOi = points[k][oi] - points[j][oi];
+    if (dOi > HYST_EXIT_OI) return false;
+    if (dOi <= HYST_ENTER_OI) {
+      const premNow = points[k][prem];
+      const premPrev = points[j][prem];
+      if (premNow != null && premPrev != null) {
+        const dPrem = premNow - premPrev;
+        if (premSign > 0 ? dPrem >= 1 : dPrem <= -1) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function seedPreMoveHistory(points: OiPoint[]): PreMovePoint[] {
   const out: PreMovePoint[] = [];
   if (!points || points.length < 10) return out;
@@ -98,14 +128,7 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
   // 2b) Call short-covering: OI falls while premium is bid. This is the
   // squeeze fuel the build-only score missed on 2026-10-28: call writers
   // covered 6.6M of CE OI into the 12:58 move while the wall eroded.
-  const cePremNow = points[last].cePrem;
-  const cePremPrev = points[i2m].cePrem;
-  if (
-    dCe <= -500_000 &&
-    cePremNow != null &&
-    cePremPrev != null &&
-    cePremNow - cePremPrev >= 1
-  ) {
+  if (hysteresisActive(points, "ce", "cePrem", 1)) {
     components.push({
       key: "call-cover",
       label: "calls covered",
@@ -117,14 +140,7 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
   // 2c) Put unwind: PE OI falls while put premium falls. Buyers exiting /
   // writers covering into strength — bullish de-risking, not a squeeze.
   const dPe = points[last].pe - points[i2m].pe;
-  const pePremNow = points[last].pePrem;
-  const pePremPrev = points[i2m].pePrem;
-  if (
-    dPe <= -500_000 &&
-    pePremNow != null &&
-    pePremPrev != null &&
-    pePremNow - pePremPrev <= -1
-  ) {
+  if (hysteresisActive(points, "pe", "pePrem", -1)) {
     components.push({
       key: "put-unwind",
       label: "puts unwound",
@@ -249,12 +265,7 @@ export function scorePreMoveDown(input: PreMoveInput): PreMoveScore {
       detail: `CE OI +${(dCe / 1e6).toFixed(2)}M / 2m, premium fell`,
     });
   }
-  if (
-    dCe <= -500_000 &&
-    cePremNow != null &&
-    cePremPrev != null &&
-    cePremNow - cePremPrev <= -1
-  ) {
+  if (hysteresisActive(points, "ce", "cePrem", -1)) {
     components.push({
       key: "calls-unwound",
       label: "calls unwound",

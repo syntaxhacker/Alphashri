@@ -337,6 +337,34 @@ describe("ReportAlertPanel", () => {
     expect(rows[0]).toHaveTextContent("puts bought");
   });
 
+  test("ignition badge renders only on flagged arming rows", async () => {
+    const today = todayIST();
+    const base = {
+      date: today,
+      score: 7,
+      max: 11,
+      reasons: ["puts sold"],
+      spot: 24_480,
+      phase: "live",
+    };
+    const events = [
+      { ...base, id: "arm:ign", t: `${today}T10:00:00+05:30`, ignition: true },
+      { ...base, id: "arm:plain", t: `${today}T09:45:00+05:30` },
+    ] as Array<NiftyArmingEvent & { ignition?: boolean }>;
+    fetchArmingMock.mockResolvedValue({ date: today, count: events.length, events });
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    const badges = screen.getAllByTestId("report-alert-arming-ignition");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveTextContent("IGNITION");
+    // Newest first: the flagged 10:00 row leads and carries the badge.
+    expect(rows[0]).toHaveTextContent("IGNITION");
+    expect(rows[1]).not.toHaveTextContent("IGNITION");
+  });
+
   test("side-aware merge: a memory down row within 30s of a backend UP row still renders", async () => {
     const today = todayIST();
     const backendT = `${today}T10:00:00+05:30`;

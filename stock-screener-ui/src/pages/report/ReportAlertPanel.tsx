@@ -72,12 +72,18 @@ interface ArmingRow {
   reasons: string[];
   phase: string;
   side: "up" | "down";
+  ignition: boolean;
 }
 
 /** Backend events carry `side`; legacy files (and the API mapper until it
  *  forwards the field) omit it, which reads as upside. */
 function backendSide(event: NiftyArmingEvent): "up" | "down" {
   return (event as NiftyArmingEvent & { side?: unknown }).side === "down" ? "down" : "up";
+}
+
+/** Backend events carry `ignition`; absent reads as not ignited. */
+function backendIgnition(event: NiftyArmingEvent): boolean {
+  return (event as NiftyArmingEvent & { ignition?: unknown }).ignition === true;
 }
 
 /** Fixed right-side drawer. Non-modal: no backdrop, the body behind keeps
@@ -356,6 +362,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           reasons: event.reasons,
           phase: event.phase,
           side: backendSide(event),
+          ignition: backendIgnition(event),
         });
       }
       const memory: ArmingRow[] = arming()
@@ -375,6 +382,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           reasons: alert.reasons,
           phase: "",
           side: alert.side ?? "up",
+          ignition: alert.ignition === true,
         }));
       return [...backend, ...memory]
         .sort((a, b) => b.t - a.t)
@@ -391,6 +399,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
         reasons: event.reasons,
         phase: event.phase,
         side: backendSide(event),
+        ignition: backendIgnition(event),
       }))
       .filter((row) => afterClear(row.t));
   };
@@ -842,6 +851,17 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                     >
                       {alert.side === "down" ? "DOWN" : "UP"}
                     </Badge>
+                    <Show when={alert.ignition}>
+                      <Badge
+                        data-testid="report-alert-arming-ignition"
+                        size="xs"
+                        variant="filled"
+                        color="warning"
+                        className="shrink-0"
+                      >
+                        IGNITION
+                      </Badge>
+                    </Show>
                     <Box className="flex-1 min-w-0">
                       <Text data-testid="report-alert-arming-score" size="xs" className="block">
                         {alert.score} / {alert.max}
