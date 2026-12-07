@@ -56,5 +56,7 @@ describe("PatternsPage loading states", () => {
     expect(chip).toBeInTheDocument();
     expect(chip).toHaveAttribute("role", "status");
     expect(chip).toHaveAttribute("aria-live", "polite");
+    // The painted list is stale while the new query loads — say so.
+    expect(chip).toHaveTextContent("Showing previous results");
   });
 });

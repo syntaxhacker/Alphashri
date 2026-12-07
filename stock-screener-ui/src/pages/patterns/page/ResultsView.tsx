@@ -42,6 +42,12 @@ export type ResultsViewModel = Pick<
 /** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
   const m = props.model;
+  // `showRefresh` already means "a reload is pending after the debounce". The
+  // rows are only *stale* when there are painted rows to keep; an empty first
+  // load has nothing previous to show. Matrix rows are the painted list there.
+  const paintedCount = () =>
+    m.view() === "matrix" ? m.filteredMatrixRows().length : m.filteredLatest().length;
+  const staleResults = () => m.showRefresh() && paintedCount() > 0;
   // The modal restores focus to the element that opened it, but maximizing
   // unmounts that dock (and its expand button) — the restored node is detached.
   // Hand focus back to the dock's expand control once it remounts.
@@ -132,7 +138,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
           >
             <Loader size="xs" />
             <Text size="xs" c="dimmed">
-              Refreshing
+              {staleResults() ? "Showing previous results" : "Refreshing"}
             </Text>
           </Box>
         </Show>

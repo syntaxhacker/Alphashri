@@ -712,7 +712,7 @@ describe("result-level client filters", () => {
     expect(state.total).toBe(1);
   });
 
-  it("setup-state filtering narrows the fetched page and raises the page limit", async () => {
+  it("setup-state filtering is sent to the server and keeps the normal page limit", async () => {
     mocked.fetchResults.mockResolvedValue({
       items: [
         makeHit({
@@ -747,11 +747,10 @@ describe("result-level client filters", () => {
     const state = getChartPatternsState();
     expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
     expect(state.total).toBe(1);
+    // The server narrows pre-pagination, so the client no longer bumps the page
+    // size. The local mirror stays only as a harmless display check.
     expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ limit: 1000 }),
-    );
-    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).not.toHaveProperty(
-      "display_statuses",
+      expect.objectContaining({ limit: 200, display_statuses: ["armed"] }),
     );
   });
 

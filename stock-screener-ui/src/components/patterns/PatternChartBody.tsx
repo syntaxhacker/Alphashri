@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -936,6 +936,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     !props.emptyState &&
     (docked() || fill()) &&
     (props.loading === true || props.patternsLoading === true);
+  // Cold-open identity: the reserved slot names the instrument being loaded
+  // instead of showing anonymous skeleton blocks. The hint comes from the
+  // host's selected symbol/timeframe, not from a hit that has not arrived.
+  const identitySymbol = () => (props.symbol ?? props.hit?.symbol ?? "").trim();
+  const identityFrame = () => {
+    const asOf = asOfLabel();
+    return [props.timeframe?.trim(), asOf ? `as of ${asOf}` : null].filter(Boolean).join(" · ");
+  };
 
   // Implied move (ATM straddle) for F&O symbols
   const impliedMove = useImpliedMove(
@@ -1078,24 +1086,50 @@ export function PatternChartBody(props: PatternChartBodyProps) {
 
         <Show when={panelPending()}>
           <Box
-            data-testid="dock-panel-skeleton"
-            aria-hidden="true"
-            className={`flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden px-3 py-3 ${
+            data-testid="dock-panel-identity"
+            role="status"
+            aria-live="polite"
+            className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-3 py-3 ${
               docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
-            <Box className="flex flex-col gap-2">
-              <Skeleton h={20} w="55%" />
-              <Skeleton h={16} w="35%" />
-            </Box>
-            <Skeleton h={28} w="70%" />
-            {/* Implied-move / OI readout rows are 24px each in the loaded panel. */}
-            <Skeleton h={24} w="60%" />
-            <Skeleton h={24} w="45%" />
-            <Box className="flex flex-col gap-1 border-t border-fin-border pt-2">
-              <Skeleton h={16} w="25%" />
-              <Skeleton h={16} w="85%" />
-              <Skeleton h={16} w="70%" />
+            <Show when={identitySymbol()}>
+              {(symbol) => (
+                <Box className="flex min-w-0 items-center gap-2">
+                  <SymbolAvatar
+                    symbol={symbol()}
+                    name={symbol()}
+                    logo={symbolLogoUrl(symbol())}
+                    size={16}
+                  />
+                  <Text fw={700} className="min-w-0 truncate text-ui-body leading-none">
+                    {symbol()}
+                  </Text>
+                </Box>
+              )}
+            </Show>
+            <Show when={identityFrame()}>
+              {(frame) => (
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid="dock-panel-identity-frame"
+                  className="text-ui-micro uppercase tracking-[0.4px]"
+                >
+                  {frame()}
+                </Text>
+              )}
+            </Show>
+            <Box className="flex items-center gap-2">
+              <Loader size="xs" />
+              <Text
+                size="xs"
+                c="dimmed"
+                data-testid="dock-panel-identity-status"
+                className="min-w-0 truncate"
+              >
+                Loading chart…
+              </Text>
             </Box>
           </Box>
         </Show>

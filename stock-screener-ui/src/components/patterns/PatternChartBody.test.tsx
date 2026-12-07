@@ -1348,9 +1348,18 @@ describe("PatternChartBody", () => {
     expect(screen.queryByText("Levels")).toBeNull();
   });
 
-  test("docked loading reserves chart, indicator and panel skeleton slots", () => {
+  test("docked loading reserves chart, indicator and panel identity slots", () => {
     render(() => (
-      <PatternChartBody hit={null} candles={[]} loading indicators={null} docked fill />
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        loading
+        indicators={null}
+        docked
+        fill
+        symbol="IRCON"
+        timeframe="1D"
+      />
     ));
     const chartSkeleton = screen.getByTestId("dock-chart-skeleton");
     expect(chartSkeleton).toBeInTheDocument();
@@ -1359,10 +1368,16 @@ describe("PatternChartBody", () => {
     const indicatorsSkeleton = screen.getByTestId("dock-indicators-skeleton");
     expect(indicatorsSkeleton).toBeInTheDocument();
     expect(indicatorsSkeleton.className).toContain("h-[18px]");
-    const panelSkeleton = screen.getByTestId("dock-panel-skeleton");
-    expect(panelSkeleton).toBeInTheDocument();
+
+    const identity = screen.getByTestId("dock-panel-identity");
     // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
-    expect(panelSkeleton.className).toContain("flex-[0_1_34%]");
+    expect(identity.className).toContain("flex-[0_1_34%]");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).getByText("1D")).toBeInTheDocument();
+    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
+      "Loading chart…",
+    );
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByText("No chart data")).toBeNull();
   });
 
@@ -1380,6 +1395,7 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
   });
 
   test("loaded-empty indicators (null after load) collapse skeletons, no permanent bars", () => {
@@ -1416,7 +1432,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
-  test("patterns pending after candles paint keeps only the panel skeleton reserved", () => {
+  test("patterns pending after candles paint keeps only the panel identity slot reserved", () => {
     render(() => (
       <PatternChartBody
         hit={null}
@@ -1426,10 +1442,20 @@ describe("PatternChartBody", () => {
         indicators={INDICATORS}
         docked
         fill
+        symbol="IRCON"
+        timeframe="1D"
       />
     ));
     expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
-    expect(screen.getByTestId("dock-panel-skeleton")).toBeInTheDocument();
+    const identity = screen.getByTestId("dock-panel-identity");
+    // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
+    expect(identity.className).toContain("flex-[0_1_34%]");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).getByText("1D")).toBeInTheDocument();
+    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
+      "Loading chart…",
+    );
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
@@ -1446,12 +1472,23 @@ describe("PatternChartBody", () => {
       />
     ));
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
   test("modal (non-fill) loading shows chart skeleton but reserves no panel column", () => {
-    render(() => <PatternChartBody hit={null} candles={[]} loading indicators={null} />);
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        loading
+        indicators={null}
+        symbol="IRCON"
+        timeframe="1D"
+      />
+    ));
     expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
   });
 });
