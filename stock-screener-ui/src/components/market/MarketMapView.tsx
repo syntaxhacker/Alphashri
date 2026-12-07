@@ -734,15 +734,13 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      {/* Desktop widths cap the canvas in both dimensions: height at
-          min(520px, 58vh) so a short laptop viewport shrinks it too (a flat
-          520px only bites on tall screens), width at 1600px centred so a 4K
-          pane does not paint poster-sized mcap squares on width alone. The
-          caps sit on this host — the flex-col item whose 100%x100% child is
-          the ECharts box — so they constrain the canvas with no wrapper, and
-          below 900px they do not apply at all. Maxima, not fixed sizes. */}
+      {/* The canvas host fills the available main-column space at every
+          width (flex-1, 320px floor below): no height/width caps, so no
+          empty bands above or beside the map on tall or 4K panes. Tile
+          legibility at the resulting sizes is the label gate's job
+          (`suppressTinyFlatLabels` in marketTreemap.ts), not a smaller box. */}
       <Box
-        className="relative flex-1 w-full flex p-2 min-[900px]:max-h-[min(520px,58vh)] min-[900px]:max-w-[1600px] min-[900px]:mx-auto"
+        className="relative flex-1 w-full flex p-2"
         style={{ "min-height": "320px" }}
         data-testid="market-map-canvas-host"
       >
