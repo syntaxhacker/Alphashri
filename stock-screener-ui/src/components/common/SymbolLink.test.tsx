@@ -286,6 +286,14 @@ describe("SymbolLink inAppText — symbol body / ↗ inversion", () => {
     expect(row).not.toHaveBeenCalled();
   });
 
+  test("symbol body is width-bound to its clipped container, never spilling onto sibling icons", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym" inAppText onOpen={vi.fn()} />);
+    const text = screen.getByTestId("sym");
+    expect(text.className).toContain("w-full");
+    expect(text.className).toContain("max-w-full");
+    expect(text.parentElement?.className).toContain("overflow-hidden");
+  });
+
   test("onTextClick is the in-app action and wins over onOpen", async () => {
     const onTextClick = vi.fn();
     const onOpen = vi.fn();

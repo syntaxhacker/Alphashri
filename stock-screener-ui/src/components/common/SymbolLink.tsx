@@ -184,7 +184,7 @@ export function SymbolLink(props: SymbolLinkProps) {
       className={cn("flex min-w-0 items-center gap-[2px]", local.className)}
       style={local.style}
     >
-      <Box className="min-w-0 flex-1">
+      <Box className="min-w-0 flex-1 overflow-hidden">
         <Show when={inAppText()}>
           <Box
             component="button"
@@ -193,7 +193,7 @@ export function SymbolLink(props: SymbolLinkProps) {
             data-testid={local.testId}
             onClick={handleInAppTextClick}
             className={cn(
-              "block min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-left text-fin-text no-underline hover:text-fin-primary hover:underline focus-visible:underline",
+              "block w-full max-w-full min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-left text-fin-text no-underline hover:text-fin-primary hover:underline focus-visible:underline",
               local.size === "xs" ? "text-xs" : local.size === "sm" || local.size === undefined ? "text-sm" : "text-base",
               local.textClassName,
             )}
@@ -210,7 +210,7 @@ export function SymbolLink(props: SymbolLinkProps) {
             data-testid={local.testId}
             onClick={handleTextClick}
             className={cn(
-              "block min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-fin-text no-underline hover:text-fin-primary",
+              "block w-full max-w-full min-w-0 cursor-pointer overflow-hidden whitespace-nowrap text-ellipsis border-0 bg-transparent p-0 text-fin-text no-underline hover:text-fin-primary",
               local.size === "xs" ? "text-xs" : local.size === "sm" || local.size === undefined ? "text-sm" : "text-base",
               local.textClassName,
             )}
