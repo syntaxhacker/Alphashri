@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js";
-import { Alert, Box } from "@/ui";
+import { Alert, Box, Button } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
 import type { PatternsPageModel } from "./usePatternsPage";
@@ -30,7 +30,7 @@ export interface ResultsSurfaceProps {
 export function ResultsSurface(props: ResultsSurfaceProps) {
   const m = props.model;
   return (
-    <Box className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden">
+    <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       <AppliedFilters
         filters={m.filters()}
         patterns={m.patterns()}
@@ -48,7 +48,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         />
       ) : null}
 
-      {m.error() ? (
+      {m.error() && m.hasRows() ? (
         <Alert color="error" data-testid="patterns-error">
           {m.error()}
         </Alert>
@@ -60,7 +60,28 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         </Alert>
       ) : null}
 
-      {(m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() ? (
+      {m.error() && !m.hasRows() ? (
+        // A failed scan has no rows to describe, so the generic zero-result
+        // copy would claim the filters matched nothing. The failure owns the
+        // surface and offers the same scan action as its retry.
+        <Box
+          data-testid="patterns-error-state"
+          className="flex flex-col items-center justify-center gap-2"
+        >
+          <Alert color="error" data-testid="patterns-error">
+            {m.error()}
+          </Alert>
+          <Button
+            size="xs"
+            variant="filled"
+            onClick={m.scan}
+            disabled={m.scanning()}
+            data-testid="patterns-error-retry"
+          >
+            Retry
+          </Button>
+        </Box>
+      ) : (m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading />
       ) : !m.hasRows() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading={false} />

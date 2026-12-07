@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
-import { Box, Text } from "@/ui";
+import { Badge, Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -66,6 +66,16 @@ function rank(map: Record<string, number>, value: unknown): number {
   return map[String(value ?? "").toLowerCase()] ?? 3;
 }
 
+/** range_pct/range_pos describe a consolidation box only. */
+function isBaseHit(hit: PatternHitDTO | null | undefined): boolean {
+  if (!hit) return false;
+  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
+}
+
+function missingCandles(hit: PatternHitDTO | null | undefined): boolean {
+  return Boolean(hit) && (hit!.candles ?? []).length === 0;
+}
+
 function sortHits(hits: PatternHitDTO[]): PatternHitDTO[] {
   // Decorate once: the original comparator recomputed lowercased ranks on every
   // pairwise comparison, which dominated rows with many chips.
@@ -126,9 +136,18 @@ function NumText(props: {
   value: number | null | undefined;
   format: (value: number) => string;
   tone?: "success" | "error" | "dimmed" | "default";
+  testId?: string;
 }) {
   matrixStats.numTextRenders += 1;
-  return <NumCell value={props.value} format={props.format} tone={props.tone} fw={600} />;
+  return (
+    <NumCell
+      value={props.value}
+      format={props.format}
+      tone={props.tone}
+      fw={600}
+      testId={props.testId}
+    />
+  );
 }
 
 /**
@@ -170,6 +189,18 @@ function SymbolCell(props: {
             size={14}
             iconSize={11}
           />
+        </Show>
+        <Show when={missingCandles(row().best)}>
+          <Badge
+            color="error"
+            size="xs"
+            variant="light"
+            data-testid={`patterns-matrix-no-chart-${row().symbol}`}
+            title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
+            style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+          >
+            No chart
+          </Badge>
         </Show>
       </Box>
       <Show when={row().name}>
@@ -393,7 +424,18 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         accessorFn: (row) => row.best?.range_pos ?? null,
         size: 64,
         meta: { align: "right" },
-        cell: (ctx) => <NumText value={ctx.row.original.best?.range_pos} format={formatRangePos} />,
+        cell: (ctx) => {
+          const best = ctx.row.original.best;
+          return (
+            <NumText
+              // accessorFn stays numeric for sorting; only the rendered cell
+              // is gated because non-base rows have no meaningful range_pos.
+              value={isBaseHit(best) ? best?.range_pos : null}
+              format={formatRangePos}
+              testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
+            />
+          );
+        },
       },
       {
         id: "patterns",

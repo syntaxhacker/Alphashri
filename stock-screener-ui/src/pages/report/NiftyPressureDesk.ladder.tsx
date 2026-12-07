@@ -48,7 +48,7 @@ export function WallList(props: WallListProps) {
         <span style={{ "text-align": "right" }}>30m</span>
         <span style={{ "text-align": "right" }}>Fuel</span>
       </div>
-      <div class="overflow-auto min-h-0 max-h-[430px]">
+      <div data-testid="pressure-wall-list-scroll" class="overflow-auto min-h-0 max-h-[430px]">
         <For each={view()}>{(group) => (
           <div>
             <div

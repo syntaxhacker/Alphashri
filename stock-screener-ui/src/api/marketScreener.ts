@@ -9,7 +9,7 @@ import {
 } from "../config/marketIntraday";
 import { MARKET_EXTRA_COLUMNS } from "../config/marketExtraColumns";
 import type { MarketRow, MarketSnapshot, MarketUniverse } from "../types/marketScreener";
-import { apiErrorFromResponse } from "./apiError";
+import { ApiError, apiErrorFromResponse } from "./apiError";
 import { isRecord } from "../utils/isRecord";
 
 const MARKET_API = `${API_BASE}/api/market`;
@@ -439,33 +439,158 @@ function isPlainSnapshotPayload(payload: unknown): payload is RawMarketSnapshot 
   return isRecord(payload) && Array.isArray(payload.rows);
 }
 
+/**
+ * Last successful result per request URL, keyed by hash of the raw body.
+ * Polls re-download the same multi-MB body while nothing changed; returning
+ * the previous object (same reference) lets consumers' memos and Solid
+ * signals see an unchanged identity instead of re-parsing and re-shaping
+ * ~3,600 rows on every tick. The entry also carries the body's ETag so a
+ * poll can revalidate conditionally and skip the download altogether (304).
+ */
+const MARKET_SNAPSHOT_PAYLOAD_CACHE_MAX = 8;
+interface CachedSnapshotPayload {
+  hash: number;
+  length: number;
+  result: MarketSnapshot;
+  etag: string | null;
+}
+const snapshotPayloadCache = new Map<string, CachedSnapshotPayload>();
+
+/** FNV-1a over the URL key and body — cheap enough per poll, never crypto. Length is stored beside it. */
+function hashSnapshotText(cacheKey: string, text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < cacheKey.length; i += 1) {
+    hash ^= cacheKey.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  hash ^= 0;
+  hash = Math.imul(hash, 0x01000193);
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function cacheSnapshotPayload(
+  cacheKey: string,
+  hash: number,
+  length: number,
+  result: MarketSnapshot,
+  etag: string | null,
+): void {
+  snapshotPayloadCache.delete(cacheKey);
+  snapshotPayloadCache.set(cacheKey, { hash, length, result, etag });
+  while (snapshotPayloadCache.size > MARKET_SNAPSHOT_PAYLOAD_CACHE_MAX) {
+    const oldest = snapshotPayloadCache.keys().next().value;
+    if (oldest === undefined) break;
+    snapshotPayloadCache.delete(oldest);
+  }
+}
+
+/** Re-marks an entry most-recently used (a 304 hit is still a use) and adopts a newer etag if one arrived. */
+function touchSnapshotPayload(
+  cacheKey: string,
+  entry: CachedSnapshotPayload,
+  etag: string | null,
+): void {
+  if (!snapshotPayloadCache.has(cacheKey)) return; // evicted mid-flight — do not resurrect
+  snapshotPayloadCache.delete(cacheKey);
+  snapshotPayloadCache.set(cacheKey, etag === entry.etag ? entry : { ...entry, etag });
+}
+
+/**
+ * Merges our validator into the caller's init — normalized to a plain record,
+ * which is the shape `fetchWithAuth` spreads before adding Authorization, so
+ * it reaches the wire intact. A caller-supplied If-None-Match wins: it is
+ * their condition to send. Signal and other init fields pass through untouched.
+ */
+function withIfNoneMatch(init: RequestInit | undefined, etag: string | null): RequestInit | undefined {
+  if (!etag) return init;
+  const record: Record<string, string> = {};
+  const headers = init?.headers;
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      record[key] = value;
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) record[key] = value;
+  } else if (headers) {
+    Object.assign(record, headers);
+  }
+  if (Object.keys(record).some((key) => key.toLowerCase() === "if-none-match")) return init;
+  record["If-None-Match"] = etag;
+  return { ...init, headers: record };
+}
+
+function responseHeader(response: Response, name: string): string | null {
+  return response.headers?.get?.(name) ?? null;
+}
+
 export async function fetchMarketSnapshot(
   params: MarketSnapshotParams = {},
   init?: RequestInit,
 ): Promise<MarketSnapshot> {
-  const response = await fetchWithAuth(buildMarketSnapshotUrl(params), init);
+  const url = buildMarketSnapshotUrl(params);
+  // `force` is a bypass, not part of the identity: a forced refresh must update
+  // the entry the next unforced poll reads.
+  const cacheKey = params.force ? buildMarketSnapshotUrl({ ...params, force: false }) : url;
+  // Captured before the await: a 304 below answers for this entry even if
+  // other keys evicted it while the request was in flight. Force never revalidates.
+  const cached = params.force ? undefined : snapshotPayloadCache.get(cacheKey);
+  const response = await fetchWithAuth(url, withIfNoneMatch(init, cached?.etag ?? null));
+  // Ordering: status first, body second (a Response body is single-use). 304
+  // is not `ok`, so it must be checked before the !ok delegation, which reads
+  // the body itself via apiErrorFromResponse.
+  if (response.status === 304) {
+    // Guard for a validator we did not send from this entry (caller-supplied
+    // If-None-Match, or a middlebox): without a cached result there is nothing
+    // honest to return, so fail typed instead of fabricating an empty snapshot.
+    if (!cached) {
+      throw new ApiError(
+        "Market snapshot returned an invalid response (HTTP 304 with no cached snapshot)",
+        304,
+      );
+    }
+    touchSnapshotPayload(cacheKey, cached, cached.etag);
+    return cached.result;
+  }
   if (!response.ok) {
     throw await apiErrorFromResponse(response, `Market snapshot failed (HTTP ${response.status})`);
   }
-  const payload = (await response.json()) as unknown;
+  const etag = responseHeader(response, "ETag");
+  const text = await response.text();
+  const hash = hashSnapshotText(cacheKey, text);
+  if (cached && cached.hash === hash && cached.length === text.length) {
+    if (etag !== cached.etag) touchSnapshotPayload(cacheKey, cached, etag);
+    return cached.result;
+  }
+  const payload = JSON.parse(text) as unknown;
+  let result: MarketSnapshot;
   // A columnar body is decoded even when the caller did not ask for it — mapping
   // it as plain rows would yield an empty table.
-  if (isColumnarPayload(payload)) return decodeColumnarSnapshot(payload);
-  // A `format=columns` request may still be answered by a backend (or a mock)
-  // that only speaks the plain envelope; that is the documented JSON fallback,
-  // not a broken payload. Anything else routed here is left to the decoder so
-  // it fails with the precise malformed-columnar reason.
-  if (params.format === "columns" && !isPlainSnapshotPayload(payload)) {
-    return decodeColumnarSnapshot(payload);
+  if (isColumnarPayload(payload)) {
+    result = decodeColumnarSnapshot(payload);
+  } else if (params.format === "columns" && !isPlainSnapshotPayload(payload)) {
+    // A `format=columns` request may still be answered by a backend (or a mock)
+    // that only speaks the plain envelope; that is the documented JSON fallback,
+    // not a broken payload. Anything else routed here is left to the decoder so
+    // it fails with the precise malformed-columnar reason.
+    result = decodeColumnarSnapshot(payload);
+  } else {
+    // A 200 without either envelope used to map to an empty snapshot, so a proxy
+    // error page or a truncated body rendered as "no rows for this universe".
+    if (!isPlainSnapshotPayload(payload)) {
+      console.error(
+        `[api] Market snapshot returned no rows array (universe=${params.universe ?? DEFAULT_MARKET_UNIVERSE}, status=${response.status})`,
+      );
+    }
+    result = mapMarketSnapshot(payload as RawMarketSnapshot);
   }
-  // A 200 without either envelope used to map to an empty snapshot, so a proxy
-  // error page or a truncated body rendered as "no rows for this universe".
-  if (!isPlainSnapshotPayload(payload)) {
-    console.error(
-      `[api] Market snapshot returned no rows array (universe=${params.universe ?? DEFAULT_MARKET_UNIVERSE}, status=${response.status})`,
-    );
-  }
-  return mapMarketSnapshot(payload as RawMarketSnapshot);
+  // Reached only on a fully-shaped success: errors and aborts never cache and
+  // never evict the previous good entry for this key.
+  cacheSnapshotPayload(cacheKey, hash, text.length, result, etag);
+  return result;
 }
 
 

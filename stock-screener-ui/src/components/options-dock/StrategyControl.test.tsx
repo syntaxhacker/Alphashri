@@ -133,6 +133,58 @@ describe("StrategyControl", () => {
     expect(screen.getByTestId("options-strategy")).toHaveTextContent("No strategy");
   });
 
+  test("strategy is the compact, accent-railed action band — the chain band is unchanged", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    // Compact + differentiated: 28px solid header, raised surface, primary rail.
+    const header = screen.getByTestId("dock-section-strategy");
+    expect(header.className).toContain("h-7");
+    expect(header.className).not.toContain("h-10");
+    expect(header.className).toContain("bg-fin-surface-alt");
+    expect(header.className).not.toContain("bg-fin-surface-alt/40");
+    expect(header).toHaveTextContent("STRATEGY");
+    expect(header).toHaveTextContent("preset");
+
+    const section = screen.getByTestId("options-strategy-row");
+    expect(section.className).toContain("border-l-2");
+    expect(section.className).toContain("border-l-fin-primary");
+    expect(section.className).toContain("bg-fin-surface-alt");
+
+    // The chain keeps the full 40px translucent band: visually quieter data.
+    const chainHeader = screen.getByTestId("dock-section-chain");
+    expect(chainHeader.className).toContain("h-10");
+    expect(chainHeader.className).toContain("bg-fin-surface-alt/40");
+
+    // Full-width trigger at the xs control height, no inline 22px height.
+    const trigger = screen.getByTestId("options-strategy");
+    expect(trigger.className).toContain("h-6");
+    expect(trigger.className).toContain("flex-1");
+    expect(trigger.className).toContain("min-w-0");
+    expect(trigger.style.height).toBe("");
+    expect(trigger).toHaveAttribute("aria-haspopup", "listbox");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-label", "Option strategy");
+  });
+
+  test("the description and preset name carry their full text as a title when truncated to one line", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    await pick("bull_call_spread");
+    const description = screen.getByTestId("options-strategy-description");
+    expect(description.className).toContain("truncate");
+    expect(description.getAttribute("title")).toBe(description.textContent);
+    expect(description.getAttribute("title")!.length).toBeGreaterThan(10);
+
+    const nameSpan = screen.getByTestId("options-strategy").querySelector("span");
+    expect(nameSpan?.className).toContain("truncate");
+    expect(nameSpan?.textContent).toBe("Bull call spread");
+    expect(nameSpan?.getAttribute("title")).toBe(nameSpan?.textContent);
+  });
+
   test("selecting a bullish preset builds one or two legs and shows the risk badge", async () => {
     open("NIFTY");
     renderPanel();
@@ -200,6 +252,10 @@ describe("StrategyControl", () => {
     const condor = screen.getByTestId("options-strategy-iron_condor");
     expect(condor).toHaveAttribute("aria-disabled", "true");
     expect(condor).toHaveAttribute("title", "chain too narrow for this spread");
+    // The reason is legible at a glance, not hover-only, and the text is not
+    // dimmed below AA contrast by an opacity wash.
+    expect(condor).toHaveTextContent("chain too narrow for this spread");
+    expect(condor.className).not.toContain("opacity-60");
     // The simple preset still works on the same narrow chain.
     expect(screen.getByTestId("options-strategy-long_call")).not.toHaveAttribute("aria-disabled");
   });

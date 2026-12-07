@@ -7,6 +7,7 @@ import {
 } from "solid-js";
 import { Box } from "@/ui";
 
+import { apiErrorFromResponse } from "@/api/apiError";
 import { API_BASE } from "@/api/config";
 import { fetchWithAuth } from "@/state/auth";
 const TOKEN_KEY = "alphashri_token";
@@ -82,7 +83,15 @@ function clearStoredAuth(): void {
 async function fetchMe(fetchFn: (url: string) => Promise<Response>): Promise<User | null> {
   const res = await fetchFn(`${API_BASE}/api/auth/me`);
   if (!res.ok) return null;
-  const data: User = await res.json();
+  let data: User;
+  try {
+    data = await res.json();
+  } catch {
+    // An unparseable /me body is a failed /me, not an exception: callers fall
+    // back to the stored user (or their existing null handling) as they do
+    // for a non-ok response.
+    return null;
+  }
   setStoredUser(data);
   return data;
 }
@@ -157,9 +166,25 @@ export function AuthProvider(props: { children?: JSX.Element }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        const data = await res.json();
+        // Check ok before parsing: a response body can be read only once, and
+        // the error branch must go through apiErrorFromResponse, which
+        // tolerates an unparseable body (a dead API behind the Vite proxy is
+        // a 502 with an empty body — its SyntaxError must never reach state).
         if (!res.ok) {
-          const msg = data.detail || fallback;
+          const apiError = await apiErrorFromResponse(res, fallback);
+          // The bare fallback means the body carried no readable detail at all.
+          const msg =
+            apiError.message === fallback
+              ? `${fallback} — the server could not be reached or returned an unexpected response. Please try again.`
+              : apiError.message;
+          setError(msg);
+          return { success: false, error: msg };
+        }
+        let data: { access_token: string; refresh_token: string };
+        try {
+          data = await res.json();
+        } catch {
+          const msg = `${fallback} — the server returned an unexpected response`;
           setError(msg);
           return { success: false, error: msg };
         }

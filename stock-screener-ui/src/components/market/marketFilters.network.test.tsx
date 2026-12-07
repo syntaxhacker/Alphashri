@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel } from "./MarketScreenerPanel";
 import { useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
-import { fetchScreenerDashboard } from "../../api/screenerDashboard";
 import { valueScan } from "../../api/valueScan";
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import { defaultMarketConfig, serializeMarketConfig } from "./useMarketConfig";
@@ -21,7 +20,6 @@ vi.mock("./useMarketSnapshotSolid", () => ({
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: () => true,
 }));
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/valueScan")>();
   return { ...actual, valueScan: vi.fn() };
@@ -48,7 +46,6 @@ vi.mock("../../utils/loadEcharts", () => ({
 }));
 
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
-const mockFetchDashboard = vi.mocked(fetchScreenerDashboard);
 const mockValueScan = vi.mocked(valueScan);
 const mockGetUserConfig = vi.mocked(getUserConfig);
 const mockPutUserConfig = vi.mocked(putUserConfig);
@@ -131,12 +128,6 @@ beforeEach(() => {
     ageSec: () => null,
     warming: () => false,
   } as never);
-  mockFetchDashboard.mockResolvedValue({
-    sections: [],
-    universe: "nifty500",
-    as_of: new Date().toISOString(),
-    total: 0,
-  } as never);
   mockValueScan.mockResolvedValue({
     market: "india",
     currency: "INR",
@@ -156,12 +147,15 @@ beforeEach(() => {
     data_through: "2026-11-14",
     items: [],
   });
+  // Pin the rail open: with no saved preference the panel defaults to a
+  // collapsed rail (main-column-first), which would unmount the value-filter
+  // toggle these network tests drive.
   mockGetUserConfig.mockResolvedValue({
     scope: "market.filters",
     version: 1,
-    saved: false,
-    updated_at: null,
-    config: serializeMarketConfig(defaultMarketConfig()),
+    saved: true,
+    updated_at: "2026-11-15T09:41:22.192Z",
+    config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
   } as never);
   mockPutUserConfig.mockImplementation(async (_scope, config) => ({
     scope: "market.filters",
@@ -184,7 +178,6 @@ describe("value filters are local to the cached snapshot", () => {
     const callsBefore = {
       snapshotHook: mockUseMarketSnapshot.mock.calls.length,
       refresh: refresh.mock.calls.length,
-      dashboard: mockFetchDashboard.mock.calls.length,
       valueScan: mockValueScan.mock.calls.length,
       configGet: mockGetUserConfig.mock.calls.length,
     };
@@ -199,7 +192,6 @@ describe("value filters are local to the cached snapshot", () => {
 
     expect(mockUseMarketSnapshot.mock.calls).toHaveLength(callsBefore.snapshotHook);
     expect(refresh.mock.calls).toHaveLength(callsBefore.refresh);
-    expect(mockFetchDashboard.mock.calls).toHaveLength(callsBefore.dashboard);
     expect(mockValueScan.mock.calls).toHaveLength(callsBefore.valueScan);
     expect(mockGetUserConfig.mock.calls).toHaveLength(callsBefore.configGet);
   });
@@ -211,12 +203,13 @@ describe("value filters are local to the cached snapshot", () => {
       await waitFor(() => expect(mockLookupPatterns).toHaveBeenCalled());
       const snapshotCalls = mockUseMarketSnapshot.mock.calls.length;
 
-      expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("2");
+      // Desktop cluster form (§8.3 compact at this harness width): both advance.
+      expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("2▲");
       fireEvent.click(screen.getByTestId("market-value-toggle"));
       fireEvent.input(screen.getByTestId("market-filter-peMax-input"), { target: { value: "15" } });
 
       expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
-      expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("2");
+      expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("2▲");
       expect(mockUseMarketSnapshot.mock.calls).toHaveLength(snapshotCalls);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

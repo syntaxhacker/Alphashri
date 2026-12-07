@@ -15,9 +15,9 @@ const meta: Meta = {
       description: {
         component:
           "Frozen 11-column chain grid: CE/PE side ramps, ATM window, OI/volume bars and " +
-          "keyboard row activation. All quotes are local fixtures. OptionChainPanel is not " +
-          "staged separately — its LiveSpotChart fetches `/api/options/spot-history/:underlying`; " +
-          "the table, summary and deep-analysis surfaces are staged on their own.",
+          "keyboard row activation. All quotes are local fixtures. The composed OptionChainPanel " +
+          "is staged separately with a scoped spot-history fetch stub; this story keeps the table " +
+          "on its own so the grid states stay reviewable without the panel chrome.",
       },
     },
   },

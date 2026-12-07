@@ -1,5 +1,5 @@
 import { formatNumberIN } from "@/utils/ui-helpers";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
 import { cn } from "@/ui/cn";
@@ -40,6 +40,36 @@ function Spinner() {
   );
 }
 
+// Same tab-sequence rules as the shared Modal: hidden, disabled, programmatic
+// and inert controls keep their own path, not a Tab stop.
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "iframe",
+  "object",
+  "embed",
+  "audio[controls]",
+  "video[controls]",
+  "summary",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+function focusablesIn(root: HTMLElement | undefined): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+    if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[inert]")) return false;
+    const computed = window.getComputedStyle(el);
+    return computed.display !== "none" && computed.visibility !== "hidden";
+  });
+}
+
 /**
  * Scan-scope toolbar.
  *
@@ -55,21 +85,75 @@ export function UniverseBar(props: UniverseBarProps) {
   const parsed = createMemo(() => parseSymbolList(pasteText()));
   const customUniverse = () => props.customUniverse ?? "custom";
   const customSymbolCount = () => props.customSymbolCount ?? 0;
+  let pasteTriggerEl: HTMLButtonElement | undefined;
+  let pasteDialogEl: HTMLDivElement | undefined;
+  let pasteOpenerEl: HTMLElement | null = null;
+
+  const closePaste = () => {
+    setPasteOpen(false);
+    // The opener is restored after the dialog subtree is gone, so focus does
+    // not fall back to <body>.
+    const opener = pasteOpenerEl;
+    pasteOpenerEl = null;
+    queueMicrotask(() => opener?.focus());
+  };
+
+  const openPaste = () => {
+    pasteOpenerEl = pasteTriggerEl ?? (document.activeElement as HTMLElement | null);
+    setPasteOpen(true);
+  };
 
   // `UITextareaProps` has no `autoFocus` (and `Textarea` drops unknown props),
-  // so focus the paste box imperatively once the dialog mounts.
+  // so focus the paste box imperatively once the dialog mounts. This effect also
+  // owns the dialog keyboard contract: Escape closes, Tab cycles the panel, and
+  // the background cannot scroll while it is open.
   createEffect(() => {
     if (!pasteOpen()) return;
     const el = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="patterns-paste-symbols-input"]',
     );
     el?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePaste();
+        return;
+      }
+      if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+      const focusables = focusablesIn(pasteDialogEl);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        pasteDialogEl?.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (active === last && !event.shiftKey) {
+        event.preventDefault();
+        first.focus();
+      } else if (active === first && event.shiftKey) {
+        event.preventDefault();
+        last.focus();
+      } else if (active == null || !focusables.includes(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = previousOverflow;
+    });
   });
 
   const applyPaste = () => {
     if (!parsed().length) return;
     props.onPasteSymbols?.(parsed());
-    setPasteOpen(false);
+    closePaste();
     setPasteText("");
   };
 
@@ -175,7 +259,8 @@ export function UniverseBar(props: UniverseBarProps) {
             <button
               type="button"
               aria-label="Paste symbols"
-              onClick={() => setPasteOpen(true)}
+              ref={(el) => (pasteTriggerEl = el)}
+              onClick={openPaste}
               data-testid="patterns-paste-symbols"
               className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-fin-border bg-transparent text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
             >
@@ -228,13 +313,15 @@ export function UniverseBar(props: UniverseBarProps) {
 
       <Show when={pasteOpen()}>
         <div
+          ref={(el) => (pasteDialogEl = el)}
           data-testid="patterns-paste-modal"
           role="dialog"
           aria-modal="true"
           aria-label="Paste symbols"
+          tabIndex={-1}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setPasteOpen(false);
+            if (e.target === e.currentTarget) closePaste();
           }}
         >
           <div className="flex w-full max-w-md flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface p-3 shadow-2xl">
@@ -245,7 +332,7 @@ export function UniverseBar(props: UniverseBarProps) {
               <button
                 type="button"
                 aria-label="Close"
-                onClick={() => setPasteOpen(false)}
+                onClick={closePaste}
                 className="inline-flex size-6 items-center justify-center rounded text-fin-text-muted hover:bg-fin-surface-alt"
               >
                 <IconX size={14} />
@@ -265,7 +352,7 @@ export function UniverseBar(props: UniverseBarProps) {
             <Box className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setPasteOpen(false)}
+                onClick={closePaste}
                 className="inline-flex h-6 items-center rounded-fin px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
               >
                 Cancel

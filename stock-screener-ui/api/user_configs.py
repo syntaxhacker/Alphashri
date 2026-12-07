@@ -41,7 +41,7 @@ from typing import Annotated, Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -172,6 +172,12 @@ class MarketFiltersV1(BaseModel):
     # The Vis panel persists its sizing metric separately from colour. The
     # frontend writes both fields; `colorBy` stays for older builds.
     sizeBy: MarketColorBy = "change_pct"
+    # Rail collapse is a frontend layout preference only (no filtering
+    # semantics). Absent/None means "no explicit choice": the panel derives
+    # the rail state from the viewport. StrictBool mirrors the frontend
+    # parser, which restores literal true/false only — `false` is a
+    # pinned-open choice and must stay distinguishable from absent.
+    railCollapsed: Optional[StrictBool] = None
 
     @field_validator("sectors", "capTiers")
     @classmethod

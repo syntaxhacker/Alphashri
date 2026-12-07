@@ -272,41 +272,47 @@ export function buildRotationRrgOption(
           scale: 1.15,
           label: { show: true },
         },
+        // ECharts markArea data is pairs of opposite corners; the
+        // single-object {coord: [from, to]} form throws in its markArea
+        // filter and the scatter never paints.
         markArea: {
           silent: true,
+          // Quadrant names stay in the data as metadata; the graphic
+          // captions above are the visible labels.
+          label: { show: false },
           data: [
-            {
-              name: "IMPROVING",
-              itemStyle: { color: safeTint(ROTATION_IMPROVING, 0.055) },
-              coord: [
-                [xDomain.lo, 50],
-                [50, yDomain.hi],
-              ],
-            },
-            {
-              name: "LEADING",
-              itemStyle: { color: safeTint(ROTATION_LEADING, 0.055) },
-              coord: [
-                [50, 50],
-                [xDomain.hi, yDomain.hi],
-              ],
-            },
-            {
-              name: "LAGGING",
-              itemStyle: { color: safeTint(ROTATION_LAGGING, 0.055) },
-              coord: [
-                [xDomain.lo, yDomain.lo],
-                [50, 50],
-              ],
-            },
-            {
-              name: "WEAKENING",
-              itemStyle: { color: safeTint(ROTATION_WEAKENING, 0.055) },
-              coord: [
-                [50, yDomain.lo],
-                [xDomain.hi, 50],
-              ],
-            },
+            [
+              {
+                name: "IMPROVING",
+                itemStyle: { color: safeTint(ROTATION_IMPROVING, 0.055) },
+                coord: [xDomain.lo, 50],
+              },
+              { coord: [50, yDomain.hi] },
+            ],
+            [
+              {
+                name: "LEADING",
+                itemStyle: { color: safeTint(ROTATION_LEADING, 0.055) },
+                coord: [50, 50],
+              },
+              { coord: [xDomain.hi, yDomain.hi] },
+            ],
+            [
+              {
+                name: "LAGGING",
+                itemStyle: { color: safeTint(ROTATION_LAGGING, 0.055) },
+                coord: [xDomain.lo, yDomain.lo],
+              },
+              { coord: [50, 50] },
+            ],
+            [
+              {
+                name: "WEAKENING",
+                itemStyle: { color: safeTint(ROTATION_WEAKENING, 0.055) },
+                coord: [50, yDomain.lo],
+              },
+              { coord: [xDomain.hi, 50] },
+            ],
           ],
         },
         markLine: {

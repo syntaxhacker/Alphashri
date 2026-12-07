@@ -29,11 +29,60 @@ describe("PatternNarrowResults", () => {
     expect(within(row).getByTestId("patterns-narrow-score-IRCON-falling_wedge-1")).toHaveTextContent(
       "78.4",
     );
+    // A reversal has no base position; legacy rows store 0.0.
     expect(within(row).getByTestId("patterns-narrow-pos-IRCON-falling_wedge-1")).toHaveTextContent(
-      "68%",
+      "—",
     );
     expect(within(row).getByTestId("patterns-narrow-chg-IRCON-falling_wedge-1")).toHaveTextContent(
       "+1.42%",
+    );
+  });
+
+  test("shows the real position for a consolidation base", () => {
+    const hit = makeIRCONHit({
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      base_days: 80,
+      range_pos: 68,
+    });
+    render(() => <PatternNarrowResults hits={[hit]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-narrow-pos-IRCON-consolidation-1")).toHaveTextContent("68%");
+  });
+
+  test("renders the derived display status; a failed bullish hit shows FAILED/error", () => {
+    const hit = makeIRCONHit({ status: "failed", direction: "bullish" });
+    render(() => <PatternNarrowResults hits={[hit]} onSelect={vi.fn()} />);
+    const status = screen.getByTestId("patterns-narrow-status-IRCON-falling_wedge-1");
+    expect(status).toHaveTextContent("FAILED");
+    expect(status).toHaveAttribute("data-tone", "error");
+    // Direction stays a separate glyph.
+    expect(screen.getByText("▲")).toBeInTheDocument();
+  });
+
+  test("consolidation inside its box shows ARMED, not the raw DB status", () => {
+    const box = [
+      [{ t: "2026-01-01", price: 110 }],
+      [{ t: "2026-01-01", price: 100 }],
+    ];
+    const hit = makeIRCONHit({
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      base_days: 80,
+      direction: "neutral",
+      status: "forming",
+      last_close: 105,
+      trendlines: box,
+    });
+    render(() => <PatternNarrowResults hits={[hit]} onSelect={vi.fn()} />);
+    const status = screen.getByTestId("patterns-narrow-status-IRCON-consolidation-1");
+    expect(status).toHaveTextContent("ARMED");
+    expect(status).toHaveAttribute("data-tone", "info");
+  });
+
+  test("renders a No chart badge when candles are missing", () => {
+    render(() => <PatternNarrowResults hits={[makeIRCONHit()]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-narrow-no-chart-IRCON-falling_wedge-1")).toHaveTextContent(
+      "No chart",
     );
   });
 

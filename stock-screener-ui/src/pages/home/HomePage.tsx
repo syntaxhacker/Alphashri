@@ -481,7 +481,7 @@ export function HomePage(props: HomePageProps) {
       </Show>
 
       <Show when={deskKey()} keyed>
-        <Box className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Box data-testid="home-desk-canvas" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <WindowManager
             layout={activeLayout()}
             context={context}

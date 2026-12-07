@@ -740,6 +740,7 @@ def run_job(job_id: str) -> None:
     max_date = None
     lock = threading.Lock()
     pending_hits: list[dict] = []
+    success_symbols: set[str] = set()
     last_mirror = time.monotonic()
 
     def _flush_hits(force: bool = False) -> None:
@@ -849,6 +850,9 @@ def run_job(job_id: str) -> None:
                 skipped += 1
             elif status == "empty":
                 no_hits += 1
+                success_symbols.add(symbol)
+            elif status == "ok":
+                success_symbols.add(symbol)
             from_cache = result.get("from_cache")
             if from_cache is True:
                 candles_cached += 1
@@ -982,24 +986,6 @@ def run_job(job_id: str) -> None:
                     "provenance": _cancel_provenance},
         )
     else:
-        # Flush pending hits first so this job's rows are durable before old
-        # hits are superseded.
-        _flush_hits(force=True)
-        # Supersede previous hits now that this job's own hits are durable.
-        # ``keep_job_id=job_id`` preserves the rows this job just wrote, so the
-        # stored hits always belong to this (about-to-be) completed job. Old
-        # hits stay visible while the scan runs (no empty result list mid
-        # scan) and survive a cancel/failure, since the new job produced
-        # nothing durable to replace them with.
-        try:
-            if universe == "custom":
-                store.delete_hits_for(
-                    universe, timeframe, keep_job_id=job_id, symbols=symbols
-                )
-            else:
-                store.delete_hits_for(universe, timeframe, keep_job_id=job_id)
-        except Exception:
-            pass
         _done_provenance = _provenance(
             False, candles_cached, candles_fetched, prefilter_dropped, max_date,
             reused=reused,
@@ -1009,6 +995,8 @@ def run_job(job_id: str) -> None:
             # Reporting "completed, 0 patterns" here is a confident lie, and
             # the fresh-scan gate would reuse it as success all session long.
             # A failed job is excluded from reuse by latest_completed_job().
+            # Nothing was produced, so flush nothing and leave the previous
+            # job's hits intact.
             error_msg = (
                 f"all {failed}/{total} symbols failed during fetch/detect; "
                 "no data produced (upstream auth, rate limit or feed failure)"
@@ -1022,6 +1010,33 @@ def run_job(job_id: str) -> None:
                 params={**params, "reused": reused, "provenance": _done_provenance},
             )
             return
+        # Flush pending hits first so this job's rows are durable before old
+        # hits are superseded.
+        _flush_hits(force=True)
+        # Supersede previous hits now that this job's own hits are durable.
+        # ``keep_job_id=job_id`` preserves the rows this job just wrote, so the
+        # stored hits always belong to this (about-to-be) completed job.
+        # When some symbols failed, only symbols this job actually processed
+        # (status ok/empty) may replace their previous row: a failed/skipped
+        # symbol produced nothing durable, so its old hit must survive. When
+        # no symbol succeeded there is nothing to supersede at all — an empty
+        # symbol scope would otherwise be read as a full-scope delete.
+        delete_symbols = None
+        should_delete = True
+        if failed > 0:
+            if success_symbols:
+                delete_symbols = set(success_symbols)
+            else:
+                should_delete = False
+        elif universe == "custom":
+            delete_symbols = symbols
+        if should_delete:
+            try:
+                store.delete_hits_for(
+                    universe, timeframe, keep_job_id=job_id, symbols=delete_symbols
+                )
+            except Exception:
+                pass
         _done_det_sig = _detector_signature(max_date)
         _done_state: dict = {
             "status": "completed", "done": done, "failed": failed,

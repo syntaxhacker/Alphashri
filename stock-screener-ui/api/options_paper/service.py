@@ -245,13 +245,29 @@ def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     summary["costs"] = summary.get("costsTotal", _r2(result.costs_total))
     payload["summary"] = summary
     payload.setdefault("frames", [])
-    payload.setdefault(
-        "coverage", {"frames": 0, "first": None, "last": None, "gaps": 0}
-    )
+    # Coverage truth fields are additive: fill only keys a producer did not
+    # supply, never overwrite a producer's measured value (including None).
+    coverage = dict(payload.get("coverage") or {})
+    for key, default in (
+        ("frames", 0),
+        ("first", None),
+        ("last", None),
+        ("gaps", 0),
+        ("gapList", []),
+        ("expectedFrames", None),
+        ("cadenceSec", None),
+        ("distinctDays", 0),
+        ("marketState", None),
+        ("source", payload.get("source") or ""),
+    ):
+        coverage.setdefault(key, default)
+    payload["coverage"] = coverage
+    summary["coverage"] = coverage
     payload.setdefault("payoff", {"spots": [], "expiry": []})
     payload.setdefault("breakevens", [])
     payload.setdefault("legCandles", {})
     payload.setdefault("skipped", None)
+    payload.setdefault("skippedCode", None)
     payload.setdefault("source", "")
     return payload
 
@@ -316,9 +332,14 @@ def parse_order(order: OptionPaperOrderRequest):
 
 def _replay_pricing(
     db, specs, underlying: str, expiry: str, entry_ts: datetime,
-    slippage_ticks: float,
+    slippage_ticks: float, end_ts: datetime | None = None,
 ):
-    """Price a backdated structure from the provider at the requested time."""
+    """Price a backdated structure from the provider at the requested time.
+
+    ``end_ts`` bounds the replay (preview close valuation); when omitted the
+    bound is ``_now()`` exactly as before, so live/position callers that pass
+    nothing keep their existing behaviour.
+    """
     lot_size = _lot_size(db, underlying)
     provider = make_provider(db)
     try:
@@ -353,7 +374,7 @@ def _replay_pricing(
     replay = build_replay(
         legs=duck_legs,
         entry_ts=_as_ist(entry_ts),
-        end_ts=_now(),
+        end_ts=_as_ist(end_ts) if end_ts is not None else _now(),
         provider=provider,
         lot_size=lot_size,
         slippage_ticks=slippage_ticks,
@@ -445,21 +466,28 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
         second=0, microsecond=0
     )
     slippage = _finite(order.slippage_ticks)
+    requested_end = (
+        _as_ist(order.end_ts) if getattr(order, "end_ts", None) else None
+    )
 
     if order.source == "replay":
         if upstox_history_enabled():
             # The async Upstox seams use asyncio.run(); keep them off the
             # event-loop thread. Flag-off keeps the original in-thread path.
             entry_spot, resolved, replay = await asyncio.to_thread(
-                _replay_pricing, db, specs, underlying, expiry, entry_ts, slippage
+                _replay_pricing, db, specs, underlying, expiry, entry_ts,
+                slippage, requested_end,
             )
         else:
             entry_spot, resolved, replay = _replay_pricing(
-                db, specs, underlying, expiry, entry_ts, slippage
+                db, specs, underlying, expiry, entry_ts, slippage,
+                requested_end,
             )
         if replay.skipped:
             payload = _shape_replay(replay)
             if order.dry_run:
+                if requested_end is not None:
+                    payload["endTs"] = requested_end.isoformat()
                 return {"dryRun": True, "position": None, "replay": payload}
             raise OrderError(f"entryTs: replay could not be built ({replay.skipped})")
 
@@ -513,14 +541,36 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             max_loss=metrics["max_loss"],
             breakevens=metrics["breakevens"],
             costs_total=metrics["costs"],
-            coverage={"frames": 0, "first": None, "last": None, "gaps": 0},
+            coverage={
+                "frames": 0, "first": None, "last": None, "gaps": 0,
+                "gapList": [], "expectedFrames": None, "cadenceSec": None,
+                "distinctDays": 0, "marketState": None, "source": "live",
+            },
             payoff={"spots": metrics["spots"], "expiry": metrics["payoff"]},
             source="live",
         )
+        payload = _shape_replay(preview)
+        if replay is not None:
+            # A replay preview carries the same close-bound view as
+            # ``replay_for_position``: exit costs booked at the requested
+            # bound (``endTs``), or at the last frame when none was supplied
+            # (deterministic, minute-granular — no wall-clock leak).
+            view_end = requested_end
+            if view_end is None and preview.frames:
+                try:
+                    view_end = _as_ist(
+                        datetime.fromisoformat(preview.frames[-1]["t"])
+                    )
+                except (TypeError, ValueError, KeyError):
+                    view_end = None
+            if view_end is not None:
+                payload["summary"].update(_closed_at_view(preview, view_end))
+            if requested_end is not None:
+                payload["endTs"] = requested_end.isoformat()
         return {
             "dryRun": True,
             "position": None,
-            "replay": _shape_replay(preview),
+            "replay": payload,
         }
 
     position = OptionPaperPosition(
@@ -1066,6 +1116,7 @@ def _closed_at_view(result: ReplayResult, end: datetime) -> dict:
         "netIfClosed": _r2(net_if_closed),
         "closedAt": end.isoformat(),
         "markAt": last.get("t"),
+        "markPriced": bool(last.get("priced")),
     }
 
 
@@ -1098,6 +1149,7 @@ def replay_for_position(
     )
     if not legs:
         empty.skipped = "no legs"
+        empty.skipped_code = "no_legs"
         return _shape_replay(empty, position.id)
     try:
         result = build_replay(
@@ -1121,6 +1173,7 @@ def replay_for_position(
             underlying=position.underlying, expiry=position.expiry,
             entry_time=_as_ist(position.entry_ts), source=position.source,
             skipped=f"replay unavailable: {exc}",
+            skipped_code="provider_unavailable",
         )
     if explicit_end:
         if result.skipped or not result.frames:
@@ -1152,6 +1205,9 @@ def replay_sessions(db) -> list[dict]:
     number of snapshot rows: one timestamp carries a full ladder, so row
     counts overstate a session by an order of magnitude. Only sessions the
     replay engine can actually fill and mark are advertised.
+    ``usableFrames``/``firstTs``/``lastTs`` are per-expiry: distinct priced
+    timestamps for that expiry that day (and their bounds), where ``frames``
+    stays pooled across expiries for compatibility.
     """
     provider = FileChainProvider()
     underlyings = set()
@@ -1188,6 +1244,7 @@ def replay_sessions(db) -> list[dict]:
         )
         by_date: dict[str, set[str]] = {}
         marks: dict[str, dict[str, bool]] = {}
+        usable_by_day_expiry: dict[str, dict[str, set[datetime]]] = {}
         for row in rows:
             day = row.session_date or (_wall(row.ts).date().isoformat() if row.ts else "")
             if not day:
@@ -1198,21 +1255,38 @@ def replay_sessions(db) -> list[dict]:
                 priced = _finite(row.ltp) > 0
                 day_marks = marks.setdefault(day, {})
                 day_marks[ts_key] = day_marks.get(ts_key, False) or priced
+                if priced:
+                    usable_by_day_expiry.setdefault(day, {}).setdefault(
+                        str(row.expiry or ""), set()
+                    ).add(_as_ist(row.ts))
 
         dates = available_sessions(
             underlying, session_factory=lambda: _BorrowedSession(db)
         )
         for day in dates:
+            usable_by_expiry: dict[str, list[str]] = {}
             if day in marks:
                 frames = len(marks[day])
                 replayable = _session_replayable(marks[day])
+                usable_by_expiry = {
+                    exp: [_as_ist(ts).isoformat() for ts in sorted(stamps)]
+                    for exp, stamps in usable_by_day_expiry.get(day, {}).items()
+                }
             else:
                 try:
                     frames, replayable = provider.session_stats(
                         underlying, date.fromisoformat(day)
                     )
+                    file_usable = provider.session_usable_by_expiry(
+                        underlying, date.fromisoformat(day)
+                    )
                 except (TypeError, ValueError):
                     frames, replayable = 0, False
+                    file_usable = {}
+                usable_by_expiry = {
+                    exp: [_as_ist(ts).isoformat() for ts in stamps]
+                    for exp, stamps in file_usable.items()
+                }
             if not replayable:
                 continue
             expiries = {e for e in by_date.get(day, set()) if e}
@@ -1224,12 +1298,16 @@ def replay_sessions(db) -> list[dict]:
                 except (TypeError, ValueError):
                     expiries = set()
             for expiry in sorted(expiries or {""}):
+                stamps = usable_by_expiry.get(expiry, [])
                 sessions.append({
                     "underlying": underlying,
                     "expiry": expiry,
                     "date": day,
                     "source": "snapshot" if by_date.get(day) else "chain10s",
                     "frames": frames,
+                    "usableFrames": len(stamps),
+                    "firstTs": stamps[0] if stamps else None,
+                    "lastTs": stamps[-1] if stamps else None,
                     "replayable": True,
                 })
                 if len(sessions) >= MAX_SESSIONS:

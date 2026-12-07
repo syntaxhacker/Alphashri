@@ -354,8 +354,48 @@ describe("OptionsWorkspaceContainer", () => {
     renderContainer();
 
     await waitFor(() => expect(screen.getByTestId("workspace-chain-error")).toHaveTextContent("Broker offline"));
+    // The long credential sentence must wrap at 390px on the cold panel too,
+    // not ellipsize behind WorkspaceState's single-line truncate.
+    expect(screen.getByTestId("workspace-chain-error").className).toContain("whitespace-normal");
+    // Retry stays pinned right regardless of message length.
+    expect(screen.getByTestId("workspace-chain-error").className).toContain("[&>span]:flex-1");
     fireEvent.click(screen.getByTestId("workspace-state-action"));
     await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
+  });
+
+  it("keeps the painted chain on a failed refresh and offers an inline retry", async () => {
+    renderContainer();
+    await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
+
+    mocks.fetchChain.mockRejectedValueOnce(
+      new Error("Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart"),
+    );
+    fireEvent.click(screen.getByTestId("options-toolbar-refresh"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("workspace-chain-refresh-error")).toHaveTextContent(
+        "UPSTOX_ANALYTICS_TOKEN",
+      ),
+    );
+    // The long credential sentence must wrap at 390px, not ellipsize: the
+    // refresh-error variant overrides WorkspaceState's single-line truncate.
+    expect(screen.getByTestId("workspace-chain-refresh-error").className).toContain(
+      "whitespace-normal",
+    );
+    // Retry stays pinned right regardless of message length.
+    expect(screen.getByTestId("workspace-chain-refresh-error").className).toContain("[&>span]:flex-1");
+    // The working frame stays painted behind the inline notice (no blanking).
+    expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument();
+
+    const before = mocks.fetchChain.mock.calls.length;
+    fireEvent.click(
+      within(screen.getByTestId("workspace-chain-refresh-error")).getByTestId("workspace-state-action"),
+    );
+    await waitFor(() => expect(mocks.fetchChain.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(screen.queryByTestId("workspace-chain-refresh-error")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument();
   });
 
   it("shows the chain's empty state instead of a stale frame", async () => {
@@ -686,6 +726,29 @@ describe("OptionsWorkspaceContainer", () => {
     expect(mocks.previewReplay).toHaveBeenCalledWith(
       expect.objectContaining({ source: "replay", entryTs: "2026-11-17T09:15:00+05:30" }),
     );
+  });
+
+  it("hides the static risk strip in replay view while keeping it in build", async () => {
+    const store = storeWithLegs();
+    mocks.fetchReplaySessions.mockResolvedValue([recordedSession()]);
+    renderContainer(store);
+    await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
+    // Build view: the bottom RiskStrip is present.
+    expect(screen.getByTestId("risk-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("risk-pop")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("options-view-tab-replay"));
+
+    await waitFor(() => expect(screen.getByTestId("options-replay-panel")).toBeInTheDocument());
+    // Replay view: neither the shell bottom strip nor the static greeks strip
+    // inside ReplayWorkspace renders — only playhead-driven KPIs remain.
+    expect(screen.queryByTestId("risk-strip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("risk-pop")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("replay-workspace-greeks")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("POP flat vol");
+
+    fireEvent.click(screen.getByTestId("options-view-tab-build"));
+    await waitFor(() => expect(screen.getByTestId("risk-strip")).toBeInTheDocument());
   });
 
   it("shows a Build empty state instead of the replay self-link when there are no legs", async () => {

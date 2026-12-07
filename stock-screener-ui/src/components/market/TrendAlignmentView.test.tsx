@@ -379,6 +379,34 @@ describe("TrendAlignmentView", () => {
     expect(domRows()).toHaveLength(150);
   });
 
+  test("rows with a missing symbol or a null entry are dropped instead of crashing the tie-break sort", () => {
+    const onClick = vi.fn();
+    renderView(
+      [
+        row(null as unknown as string, { close: 120, sma20: 110, sma50: 100, sma200: 90, change: 2 }),
+        null as unknown as MarketRow,
+        row("AAA", { close: 120, sma20: 110, sma50: 100, sma200: 90, change: 2 }),
+      ],
+      onClick,
+    );
+    expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual(["AAA"]);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 1 of 1");
+    fireEvent.click(findRow("AAA"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith("AAA");
+  });
+
+  test("a NaN day change renders a dash while the MA dots still show, and a null close has no alignment", () => {
+    renderView([
+      row("NAN", { close: 120, sma20: 110, sma50: 100, sma200: 90, change: Number.NaN }),
+      row("NOCLOSE", { close: null, sma20: 110, sma50: 100, sma200: 90, change: 5 }),
+    ]);
+    expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual(["NAN"]);
+    expect(within(findRow("NAN")).getByTestId("trend-change")).toHaveTextContent("—");
+    expect(dots("NAN").map((dot) => dot.dataset.state)).toEqual(["above", "above", "above"]);
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
   test("row buttons contain no <p> elements", () => {
     renderView(ROWS);
     const view = screen.getByTestId("trend-alignment-view");
@@ -436,6 +464,17 @@ describe("trend alignment helpers", () => {
     expect(filterTrendRows(rows, "3/3")).toEqual([]);
     expect(filterTrendRows(rows, "2+").map((item) => item.symbol)).toEqual(["MID", "TOP"]);
     expect(filterTrendRows(rows, "below200")).toHaveLength(3);
+  });
+
+  test("sort and row builders survive a missing symbol or row instead of reading localeCompare on null", () => {
+    const rows = [
+      aligned(null as unknown as string, 2, 1),
+      aligned("AAA", 2, 1),
+    ];
+    expect(() => sortTrendRows(rows)).not.toThrow();
+    expect(sortTrendRows(rows).map((item) => item.symbol)).toEqual([null, "AAA"]);
+    expect(toAlignmentRow(null as unknown as MarketRow).hasData).toBe(false);
+    expect(toAlignmentRow(null as unknown as MarketRow).symbol).toBe("");
   });
 
   test("change formatting has no -0.00% and dashes for missing quotes", () => {

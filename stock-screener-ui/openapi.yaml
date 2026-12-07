@@ -135,6 +135,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1506,6 +1507,12 @@ components:
           default: false
           title: Dry Run
           type: boolean
+        end_ts:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: End Ts
         entry_ts:
           anyOf:
           - format: date-time
@@ -1753,6 +1760,11 @@ components:
           - type: string
           - type: 'null'
           title: Skipped
+        skippedCode:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Skippedcode
         source:
           default: ''
           title: Source
@@ -2349,10 +2361,20 @@ components:
           default: ''
           title: Expiry
           type: string
+        firstTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Firstts
         frames:
           default: 0
           title: Frames
           type: integer
+        lastTs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastts
         replayable:
           default: false
           title: Replayable
@@ -2369,6 +2391,10 @@ components:
           default: ''
           title: Underlying
           type: string
+        usableFrames:
+          default: 0
+          title: Usableframes
+          type: integer
       title: ReplaySessionOut
       type: object
     ResetRequest:
@@ -6894,6 +6920,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7123,6 +7157,14 @@ paths:
           - type: 'null'
           title: Min Range Pos
       - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
+      - in: query
         name: from_date
         required: false
         schema:
@@ -7336,6 +7378,14 @@ paths:
           - type: number
           - type: 'null'
           title: Min Range Pos
+      - in: query
+        name: min_breakout_score
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Breakout Score
       - in: query
         name: from_date
         required: false
@@ -9644,7 +9694,14 @@ paths:
 
         ``{"symbol", "fyToken", "oi", "oich"}`` or 404 when the contract is not
 
-        on the Fyers chain. Never changes the ``/chain`` response shape.'
+        on the Fyers chain. Never changes the ``/chain`` response shape.
+
+
+        Malformed inputs are structured 400s (validated here, before any Fyers
+
+        call); a well-formed request with no matching contract is a structured
+
+        404. ``resolve_fyers_option_symbol`` logs upstream failures itself.'
       operationId: get_fyers_symbol_api_options_fyers_symbol_get
       parameters:
       - description: Underlying symbol, e.g. NIFTY

@@ -39,31 +39,32 @@ const quoteCurrency = (currency?: CurrencyCode): string | undefined =>
   typeof currency === "string" ? currency : undefined;
 
 export function toTreemapRow(row: MarketRow, currency?: CurrencyCode): MarketTreemapRow {
+  const safeRow = row ?? ({} as MarketRow);
   const spec = currencyFor(quoteCurrency(currency));
-  const cap = marketCapOf(row, descriptorForCurrency(quoteCurrency(currency)));
+  const cap = marketCapOf(safeRow, descriptorForCurrency(quoteCurrency(currency)));
   return {
-    symbol: row.symbol,
-    name: row.name,
-    sector: row.sector ?? "—",
-    market_cap: cap != null ? cap * spec.mcapScale : 0,
-    pe_ratio: num(row.peRatio) ?? Number.NaN,
-    pb_ratio: num(row.pbRatio),
-    dividend_yield: num(row.dividendYield),
+    symbol: typeof safeRow.symbol === "string" ? safeRow.symbol : "",
+    name: typeof safeRow.name === "string" ? safeRow.name : "",
+    sector: typeof safeRow.sector === "string" ? safeRow.sector : "—",
+    market_cap: cap != null && cap > 0 ? cap * spec.mcapScale : 0,
+    pe_ratio: num(safeRow.peRatio) ?? Number.NaN,
+    pb_ratio: num(safeRow.pbRatio),
+    dividend_yield: num(safeRow.dividendYield),
     // The market snapshot has no 1-year return. It used to put perf1m here,
     // so a "1Y Return" read was silently a 1-month number.
     perf_1y: null,
-    roe: num(row.roe),
-    high_52w: num(row.high52w),
-    low_52w: num(row.low52w),
-    price: num(row.close) ?? Number.NaN,
-    change_pct: num(row.change) ?? Number.NaN,
-    rsi: num(row.rsi),
-    adx: num(row.adx),
-    relative_volume: num(row.relativeVolume),
-    pos_52w: num(row.pos52w),
-    perf_w: num(row.perfW),
-    perf_1m: num(row.perf1m),
-    logoid: row.logoid,
+    roe: num(safeRow.roe),
+    high_52w: num(safeRow.high52w),
+    low_52w: num(safeRow.low52w),
+    price: num(safeRow.close) ?? Number.NaN,
+    change_pct: num(safeRow.change) ?? Number.NaN,
+    rsi: num(safeRow.rsi),
+    adx: num(safeRow.adx),
+    relative_volume: num(safeRow.relativeVolume),
+    pos_52w: num(safeRow.pos52w),
+    perf_w: num(safeRow.perfW),
+    perf_1m: num(safeRow.perf1m),
+    logoid: safeRow.logoid,
   };
 }
 
@@ -162,9 +163,10 @@ export function usableSizeMetrics(
   stocks: HeatmapStock[],
   options: MarketMetricOption[],
 ): MarketMetricOption[] {
-  if (!stocks.length) return options;
+  const usableStocks = (stocks ?? []).filter((stock) => !!stock);
+  if (!usableStocks.length) return options;
   return options.map((option) => {
-    const usable = stocks.some((stock) => {
+    const usable = usableStocks.some((stock) => {
       const value = getRawMetricValue(stock, option.value);
       return value !== null && Math.abs(value) > 0;
     });
@@ -270,7 +272,7 @@ function percentileSorted(sorted: number[], p: number): number {
  * value is identical, which tells `marketColorDomain` not to clamp at all.
  */
 export function robustColorBounds(values: number[], signed: boolean): RobustColorBounds {
-  const finite = values.filter((v) => Number.isFinite(v));
+  const finite = (values ?? []).filter((v) => Number.isFinite(v));
   if (!finite.length) return { low: Number.NEGATIVE_INFINITY, high: Number.POSITIVE_INFINITY };
 
   const sorted = [...finite].sort((a, b) => a - b);
@@ -304,7 +306,8 @@ export function robustColorBounds(values: number[], signed: boolean): RobustColo
  * zero-filled into the median, and the underlying data is never rewritten.
  */
 export function marketColorDomain(stocks: HeatmapStock[], metric: string): MarketColorDomain {
-  const values = stocks
+  const values = (stocks ?? [])
+    .filter((stock) => !!stock)
     .map((stock) => getRawMetricValue(stock, metric))
     .filter((value): value is number => value !== null && Number.isFinite(value));
   if (!values.length) return { min: 0, max: 1, clampedLow: false, clampedHigh: false };
@@ -488,7 +491,7 @@ export function maxStocksPerSector(width?: number): number {
  * bare "S…" that identifies no stock.
  */
 export function shortTreemapSymbol(symbol: string): string {
-  return symbol.trim().slice(0, NARROW_SYMBOL_MAX_CHARS);
+  return (typeof symbol === "string" ? symbol.trim() : "").slice(0, NARROW_SYMBOL_MAX_CHARS);
 }
 
 /** Rows with no usable sector land here, never in a phantom sector named "—". */
@@ -682,7 +685,7 @@ export function labelPolicy(
   // ECharts squarifies into strips, so the short edge — not the width — is what
   // clips two lines. Gate on the smaller side and require the worst tolerated
   // aspect to clear both typography floors.
-  const shortSide = Math.min(rect.width, rect.height);
+  const shortSide = rect ? Math.min(rect.width, rect.height) : Number.NaN;
   const show =
     symbol.length > 0 &&
     Number.isFinite(shortSide) &&
@@ -812,7 +815,7 @@ export function buildSectorTreemapOption(
   // Tie-break on name so a tie cannot fall back to input order — which is what
   // made the block order look different at 1600 and 390.
   const bySizeThenName = (a: SectorTreemapTile, b: SectorTreemapTile) =>
-    b.value - a.value || a.name.localeCompare(b.name);
+    b.value - a.value || String(a.name ?? "").localeCompare(String(b.name ?? ""));
 
   const parents: SectorTreemapTile[] = Array.from(groups, ([name, members]) => {
     const sorted = [...members].sort(bySizeThenName);

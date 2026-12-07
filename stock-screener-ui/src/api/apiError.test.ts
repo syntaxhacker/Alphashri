@@ -58,6 +58,71 @@ describe("apiErrorFromResponse", () => {
     expect(err.kind).toBe("server");
     expect(err.message).toBe("Server unavailable");
   });
+
+  test("maps a nested 503 credential body to plain words, never raw JSON", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+        },
+      }),
+      { status: 503 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.status).toBe(503);
+    expect(err.code).toBe("upstox_credential_missing");
+    expect(err.kind).toBe("credential_missing");
+    expect(err.message).toBe(
+      "Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart",
+    );
+    expect(err.message).not.toContain("{");
+    expect(err.message).not.toContain("upstox_credential_missing");
+  });
+
+  test("maps a top-level 404 not_fno body to a plain-words message", async () => {
+    const response = new Response(
+      JSON.stringify({ code: "not_fno", detail: "Unknown underlying: RELIANCE" }),
+      { status: 404 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("not_fno");
+    expect(err.kind).toBe("not_fno");
+    expect(err.message).toBe("Not an F&O underlying: RELIANCE");
+  });
+
+  test("maps a nested 404 not_fno body the same way", async () => {
+    const response = new Response(
+      JSON.stringify({ detail: { code: "not_fno", detail: "Unknown underlying: RELIANCE" } }),
+      { status: 404 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("not_fno");
+    expect(err.message).toBe("Not an F&O underlying: RELIANCE");
+  });
+
+  test("an unknown structured code keeps the server sentence but never the code/JSON", async () => {
+    const response = new Response(
+      JSON.stringify({ detail: { code: "weird_upstream_code", detail: "Something broke upstream" } }),
+      { status: 502 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("weird_upstream_code");
+    expect(err.status).toBe(502);
+    expect(err.message).toBe("Something broke upstream");
+    expect(err.message).not.toContain("weird_upstream_code");
+    expect(err.message).not.toContain("{");
+  });
+
+  test("an unknown structured code without a sentence falls back with the HTTP status", async () => {
+    const response = new Response(JSON.stringify({ detail: { code: "weird_upstream_code" } }), {
+      status: 502,
+    });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.message).toContain("Request failed");
+    expect(err.message).toContain("502");
+    expect(err.message).not.toContain("weird_upstream_code");
+  });
 });
 
 describe("isAbortError / asApiError", () => {

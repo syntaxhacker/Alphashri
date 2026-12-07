@@ -206,7 +206,9 @@ export function buildStockTreemapOption(
       textStyle: { color: tooltipText },
       formatter: (params: { data?: Record<string, unknown> }) => {
         const d = params.data;
-        if (!d) return "";
+        // Hovering empty treemap space yields an empty datum — never render
+        // "undefined" fields into the tooltip.
+        if (!d || typeof d.name !== "string" || !d.name) return "";
         const logoHtml = hasLogo(d.logoid)
           ? `<img src="${logoUrl(String(d.logoid))}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
           : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${String(

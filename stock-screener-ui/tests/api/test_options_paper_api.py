@@ -195,6 +195,12 @@ def test_live_order_writes_no_db_on_dry_run(auth_client, monkeypatch, db):
     assert first["replay"] is not None
     assert first["replay"]["frames"] == []
     assert first["replay"]["source"] == "live"
+    assert first["replay"]["coverage"]["expectedFrames"] is None
+    assert first["replay"]["coverage"]["cadenceSec"] is None
+    assert first["replay"]["coverage"]["distinctDays"] == 0
+    assert first["replay"]["coverage"]["marketState"] is None
+    assert first["replay"]["coverage"]["source"] == "live"
+    assert first["replay"]["skippedCode"] is None
     assert db.query(OptionPaperPosition).count() == 0
     assert db.query(OptionPaperLeg).count() == 0
 
@@ -440,6 +446,56 @@ def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
         summary["total"] - summary["exitCosts"], abs=0.05
     )
     assert summary["netIfClosed"] < summary["total"]
+    assert summary["markPriced"] is True
+    assert summary["markAt"] == f"{SESSION}T09:50:00+05:30"
+
+
+def test_order_request_parses_end_ts_camel_and_snake():
+    from api.options_paper.schemas import OptionPaperOrderRequest
+
+    base = _replay_order()
+    camel = OptionPaperOrderRequest(**{**base, "endTs": "2026-11-17T09:49:00+05:30"})
+    snake = OptionPaperOrderRequest(
+        **{**base, "end_ts": "2026-11-17T09:49:00+05:30"})
+    assert camel.end_ts.isoformat() == "2026-11-17T09:49:00+05:30"
+    assert snake.end_ts == camel.end_ts
+    assert OptionPaperOrderRequest(**base).end_ts is None
+
+
+def test_preview_end_ts_bounds_frames_and_carries_closed_view(auth_client, chain, db):
+    unbounded = _place(auth_client, _replay_order(dryRun=True))["replay"]
+    assert len(unbounded["frames"]) == 4
+    assert unbounded["summary"]["markAt"] == unbounded["frames"][-1]["t"]
+    assert unbounded["summary"]["markAt"].startswith(f"{SESSION}T09:50")
+
+    end = f"{SESSION}T09:49:00+05:30"
+    result = _place(auth_client, _replay_order(dryRun=True, endTs=end))
+    replay = result["replay"]
+    assert result["dryRun"] is True
+    assert replay["endTs"] == end
+    assert len(replay["frames"]) == 3
+    assert all(frame["t"] <= end for frame in replay["frames"])
+    assert replay["frames"][-1]["t"].startswith(f"{SESSION}T09:49")
+
+    summary = replay["summary"]
+    assert summary["closedAt"] == end
+    assert summary["markAt"] == replay["frames"][-1]["t"]
+    assert summary["markPriced"] is True
+    assert summary["exitCosts"] > 0
+    assert summary["netIfClosed"] == pytest.approx(
+        summary["total"] - summary["exitCosts"], abs=0.05
+    )
+    assert summary["netIfClosed"] < summary["total"]
+
+    coverage = replay["coverage"]
+    assert coverage["frames"] == 3
+    assert coverage["expectedFrames"] == 3
+    assert coverage["cadenceSec"] == 60
+    assert coverage["distinctDays"] == 1
+    assert coverage["marketState"] == "open"
+    assert "snapshot" in coverage["source"]
+    assert replay["skippedCode"] is None
+    assert db.query(OptionPaperPosition).count() == 0
 
 
 def test_marks_never_use_a_print_after_as_of(auth_client, chain, db):
@@ -488,7 +544,54 @@ def test_replay_sessions_reports_distinct_frames(auth_client, chain):
     )
     # Four timestamps carry a 2-strike x 2-side ladder (16 rows).
     assert row["frames"] == 4
+    assert row["usableFrames"] == 4
+    assert row["firstTs"] == f"{SESSION}T09:47:00+05:30"
+    assert row["lastTs"] == f"{SESSION}T09:50:00+05:30"
     assert row["replayable"] is True
+
+
+def test_replay_sessions_usable_frames_are_per_expiry(auth_client, db):
+    other_expiry = "2026-11-30"
+    unpriced_expiry = "2026-12-07"
+
+    def add(minute, expiry, ltp):
+        db.add(OptionChainSnapshot(
+            ts=datetime.fromisoformat(f"{SESSION}T09:{minute}:00"),
+            underlying=UNDERLYING, expiry=expiry, strike=82.5, side="CE",
+            ltp=ltp, iv=18.0, oi=1200, volume=80, spot=83.0,
+            session_date=SESSION, quotes_live=False, iv_source="upstox",
+        ))
+
+    for minute in ("47", "48", "49", "50"):
+        add(minute, EXPIRY, 2.5)
+    for minute in ("48", "50"):
+        add(minute, other_expiry, 1.1)
+    add("47", other_expiry, 0.0)
+    add("51", other_expiry, 0.0)
+    for minute in ("47", "49"):
+        add(minute, unpriced_expiry, 0.0)
+    db.commit()
+
+    sessions = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    by_expiry = {
+        s["expiry"]: s for s in sessions
+        if s["underlying"] == UNDERLYING and s["date"] == SESSION
+    }
+    # `frames` stays pooled across expiries: five distinct timestamps that day.
+    assert by_expiry[EXPIRY]["frames"] == 5
+    assert by_expiry[EXPIRY]["usableFrames"] == 4
+    assert by_expiry[EXPIRY]["firstTs"] == f"{SESSION}T09:47:00+05:30"
+    assert by_expiry[EXPIRY]["lastTs"] == f"{SESSION}T09:50:00+05:30"
+
+    assert by_expiry[other_expiry]["frames"] == 5
+    assert by_expiry[other_expiry]["usableFrames"] == 2
+    assert by_expiry[other_expiry]["firstTs"] == f"{SESSION}T09:48:00+05:30"
+    assert by_expiry[other_expiry]["lastTs"] == f"{SESSION}T09:50:00+05:30"
+
+    assert by_expiry[unpriced_expiry]["frames"] == 5
+    assert by_expiry[unpriced_expiry]["usableFrames"] == 0
+    assert by_expiry[unpriced_expiry]["firstTs"] is None
+    assert by_expiry[unpriced_expiry]["lastTs"] is None
 
 
 def test_replay_sessions_omits_non_replayable_session(auth_client, db):

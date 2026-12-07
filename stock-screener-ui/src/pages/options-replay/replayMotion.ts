@@ -14,7 +14,7 @@
  */
 import * as palette from "@/ui/palette";
 
-export type ReplayMotionKind = "playhead" | "tile" | "panel" | "button" | "state";
+export type ReplayMotionKind = "playhead" | "tile" | "button" | "state" | "flow";
 
 /** Playhead highlight ink, imported from the single colour source, never restated. */
 export const PLAYHEAD_ACCENT = palette.PRIMARY;
@@ -29,13 +29,22 @@ const NO_TRANSITION = "motion-reduce:transition-none motion-reduce:transform-non
 const PRESETS: Record<ReplayMotionKind, string> = {
   playhead: `duration-150 ease-out will-change-transform ${NO_TRANSITION}`,
   tile: `duration-200 ease-out will-change-transform ${NO_TRANSITION}`,
-  panel: `duration-300 ease-out ${NO_TRANSITION}`,
   button: `duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100`,
   state: `duration-200 ease-out will-change-transform ${NO_TRANSITION}`,
+  // One-shot frame-change pulse for the clock readout: the element remounts
+  // per playhead frame (keyed by asOf), restarting the existing flash-chg
+  // keyframe (style.css) exactly once — never an infinite animation. The
+  // JS gate in transitionClass plus motion-reduce:animate-none keep it off
+  // for reduced-motion users.
+  flow: `duration-200 ease-out will-change-transform [animation:flash-chg_600ms_ease-out] ${NO_TRANSITION} motion-reduce:animate-none`,
 };
 
-/** Pure: the static preset for a kind. No window / matchMedia access. */
+/**
+ * The preset for a kind, or "" when the user prefers reduced motion — parity
+ * shimmer must never reach the DOM for them, not merely lose its transition.
+ */
 export function transitionClass(kind: ReplayMotionKind): string {
+  if (prefersReducedMotion()) return "";
   return PRESETS[kind] ?? "";
 }
 

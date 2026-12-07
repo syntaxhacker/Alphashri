@@ -54,5 +54,7 @@ describe("PatternsPage loading states", () => {
     expect(screen.queryByTestId("patterns-loading")).not.toBeInTheDocument();
     const chip = await screen.findByTestId("patterns-refreshing", {}, { timeout: 1000 });
     expect(chip).toBeInTheDocument();
+    expect(chip).toHaveAttribute("role", "status");
+    expect(chip).toHaveAttribute("aria-live", "polite");
   });
 });

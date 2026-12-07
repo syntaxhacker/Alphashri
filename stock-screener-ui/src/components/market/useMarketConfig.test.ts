@@ -430,3 +430,37 @@ describe("mover preset persistence", () => {
     expect(parsed.filters.to52wHighMax).toBe(0.5);
   });
 });
+
+describe("railCollapsed persistence", () => {
+  test("absent reads as unset (undefined) and serializes without the key", () => {
+    // Pre-existing saved configs have no railCollapsed: unset means the panel
+    // derives its default from the viewport, and the wire must stay key-free
+    // so the auto-default is never persisted as a user preference.
+    const parsed = parseMarketConfig(payload())!;
+    expect(parsed.railCollapsed).toBeUndefined();
+    expect(defaultMarketConfig().railCollapsed).toBeUndefined();
+    expect(serializeMarketConfig(defaultMarketConfig())).not.toHaveProperty("railCollapsed");
+    expect(serializeMarketConfig(parsed)).not.toHaveProperty("railCollapsed");
+  });
+
+  test.each([true, false] as const)("railCollapsed=%s survives a serialize -> parse round-trip", (pref) => {
+    const value = { ...defaultMarketConfig(), railCollapsed: pref };
+    const wire = JSON.parse(JSON.stringify(serializeMarketConfig(value)));
+    expect(wire.railCollapsed).toBe(pref);
+    // `false` (pinned open) must stay distinguishable from absent, or the
+    // viewport auto-collapse would override an explicit user choice.
+    expect(parseMarketConfig(wire)!.railCollapsed).toBe(pref);
+  });
+
+  test("hostile non-boolean values read as unset, never as a pinned preference", () => {
+    for (const hostile of ["true", "false", 1, 0, null]) {
+      expect(parseMarketConfig(payload({ railCollapsed: hostile }))!.railCollapsed).toBeUndefined();
+    }
+  });
+
+  test("railCollapsed inside the nested {universe, filters} sketch restores too", () => {
+    const nested = payload({ railCollapsed: true });
+    const parsed = parseMarketConfig({ universe: "nifty500", filters: nested })!;
+    expect(parsed.railCollapsed).toBe(true);
+  });
+});

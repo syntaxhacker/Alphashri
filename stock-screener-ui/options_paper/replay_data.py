@@ -177,6 +177,9 @@ def _candle_bucket_start(ts, interval_min: int = _CANDLE_INTERVAL_MIN) -> dateti
 def _bucket_bars(bars: Sequence[tuple], interval_min: int = _CANDLE_INTERVAL_MIN) -> list[dict]:
     """Bucket real ``(t, o, h, l, c)`` bars into OHLC candles.
 
+    Grouping is by the floored ``interval_min`` bucket start, but the emitted
+    ``t`` is the first print in the bucket (the chronologically earliest bar
+    fed into it), never the floored start at which no print may exist.
     ``open`` is the first bar's open of the window, ``high``/``low`` the window
     extremes and ``close`` the last bar's close; windows without a bar are
     skipped, never fabricated.
@@ -186,7 +189,7 @@ def _bucket_bars(bars: Sequence[tuple], interval_min: int = _CANDLE_INTERVAL_MIN
         start = _candle_bucket_start(t, interval_min)
         bucket = buckets.get(start)
         if bucket is None:
-            buckets[start] = {"t": start, "o": o, "h": h, "l": l, "c": c}
+            buckets[start] = {"t": _ist(t), "o": o, "h": h, "l": l, "c": c}
             continue
         bucket["h"] = max(bucket["h"], h)
         bucket["l"] = min(bucket["l"], l)
@@ -435,6 +438,16 @@ class FileChainProvider:
                                 "rows": row.get("rows") or []})
         return out
 
+    def _frame_priced(self, row: dict) -> bool:
+        for entry in row["rows"]:
+            if not isinstance(entry, (list, tuple)):
+                continue
+            for idx in (self.CE_LTP, self.PE_LTP):
+                px = _finite(entry[idx]) if len(entry) > idx else None
+                if px is not None and px > 0:
+                    return True
+        return False
+
     def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
         """Distinct frame count and whether the engine can replay the session.
 
@@ -443,19 +456,24 @@ class FileChainProvider:
         """
         by_ts: dict[datetime, bool] = {}
         for row in self._read(underlying, day):
-            priced = False
-            for entry in row["rows"]:
-                if not isinstance(entry, (list, tuple)):
-                    continue
-                for idx in (self.CE_LTP, self.PE_LTP):
-                    px = _finite(entry[idx]) if len(entry) > idx else None
-                    if px is not None and px > 0:
-                        priced = True
-                        break
-                if priced:
-                    break
-            by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or self._frame_priced(row)
         return len(by_ts), _replayable_marks(by_ts)
+
+    def session_usable_by_expiry(
+        self, underlying: str, day: date
+    ) -> dict[str, list[datetime]]:
+        """Sorted priced timestamps per expiry in ``day``'s recorded file.
+
+        A timestamp counts for an expiry only when that expiry's frame at the
+        timestamp carries at least one priced (CE or PE, any strike) leg.
+        """
+        by_expiry: dict[str, set[datetime]] = {}
+        for row in self._read(underlying, day):
+            if self._frame_priced(row):
+                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
+        return {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
 
     def session_expiries(self, underlying: str, day: date) -> set[str]:
         """Contract expiries actually recorded in ``day``'s file rows.
@@ -920,7 +938,10 @@ class CompositeChainProvider:
 
         Same precedence contract as :meth:`premium_series`: the earlier provider
         wins a duplicate bucket, later ones only add buckets nobody else saw.
-        No price is invented and no bucket is fabricated.
+        Buckets are keyed by their floored start (a candle's ``t`` is its first
+        print, so providers serving one bucket rarely share a label); the
+        winning candle keeps its own ``t``. No price is invented and no bucket
+        is fabricated.
         """
         merged: dict[datetime, dict] = {}
         contributed: list[str] = []
@@ -941,7 +962,9 @@ class CompositeChainProvider:
             if source not in contributed:
                 contributed.append(source)
             for candle in candles:
-                start = candle["t"]
+                raw_t = candle["t"]
+                start = (_candle_bucket_start(raw_t, interval_min)
+                         if isinstance(raw_t, datetime) else raw_t)
                 if start in merged:
                     continue
                 merged[start] = candle

@@ -8,6 +8,7 @@ Provides chart data integration between news articles and Upstox historical data
 
 import asyncio
 import json
+import logging
 import urllib.parse
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -20,6 +21,8 @@ from api.auth import get_current_user
 from db.models import User
 
 router = APIRouter(prefix="/api/news", tags=["news-charts"])
+
+logger = logging.getLogger(__name__)
 
 UPSTOX_BASE_URL = "https://api.upstox.com/v3"
 
@@ -68,27 +71,50 @@ async def get_chart_for_symbol(
     if not mapping.is_mapped:
         raise HTTPException(
             status_code=404,
-            detail=f"Symbol '{symbol}' could not be mapped to a valid instrument. "
-                   f"Method tried: {mapping.method}"
+            detail={
+                "code": "symbol_not_mapped",
+                "detail": f"Symbol '{symbol}' could not be mapped to a valid instrument. "
+                          f"Method tried: {mapping.method}",
+            },
         )
-    
+
     instrument_key = mapping.instrument_key
     encoded_key = urllib.parse.quote(instrument_key, safe='')
-    
+
     to_date = datetime.now(config.IST).strftime("%Y-%m-%d")
     from_date = (datetime.now(config.IST) - timedelta(days=days)).strftime("%Y-%m-%d")
-    
+
     url = f"{UPSTOX_BASE_URL}/historical-candle/{encoded_key}/days/1/{to_date}/{from_date}"
-    
-    headers = {'Accept': 'application/json'}
-    
+
+    # The V3 candle endpoint needs the single analytics credential; without
+    # it every call 401s upstream and reads as an opaque chart failure.
+    from api.upstox_token import get_upstox_token
+
+    try:
+        token = await asyncio.to_thread(get_upstox_token)
+    except HTTPException:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "upstox_credential_missing",
+                "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+            },
+        )
+    headers = {'Accept': 'application/json', 'Authorization': f'Bearer {token}'}
+
     try:
         data = await asyncio.to_thread(_sync_fetch_chart, url, headers)
 
         if data.get('status') != 'success' or 'data' not in data:
+            logger.warning(
+                "news chart upstream status=%s for %s", data.get('status'), symbol
+            )
             raise HTTPException(
-                status_code=500,
-                detail=f"Upstox API error: {data.get('message', 'Unknown error')}"
+                status_code=502,
+                detail={
+                    "code": "news_chart_unavailable",
+                    "detail": "Chart data is temporarily unavailable. Retry shortly.",
+                },
             )
         
         candles = data['data'].get('candles', [])
@@ -113,8 +139,17 @@ async def get_chart_for_symbol(
         cache_set(_nc_key, result, ttl=300)
         return result
         
-    except requests.RequestException as e:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch chart data: {str(e)}")
+    except HTTPException:
+        raise
+    except requests.RequestException:
+        logger.warning("news chart fetch failed for %s", symbol, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "news_chart_unavailable",
+                "detail": "Chart data is temporarily unavailable. Retry shortly.",
+            },
+        )
 
 
 @router.get("/symbols/{symbol}/articles")
@@ -370,8 +405,12 @@ async def add_manual_mapping(
             "trading_symbol": trading_symbol.upper(),
             "message": f"Mapping added: {code} -> {trading_symbol}"
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save mapping: {e}")
+    except Exception:
+        logger.exception("failed to save manual mapping %s", code)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "internal_error", "detail": "Failed to save mapping."},
+        )
 
 
 @router.delete("/mappings/{code}")
@@ -404,8 +443,12 @@ async def remove_manual_mapping(code: str, user: User = Depends(get_current_user
             "code": code,
             "message": f"Mapping removed for {code}"
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to remove mapping: {e}")
+    except Exception:
+        logger.exception("failed to remove manual mapping %s", code)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "internal_error", "detail": "Failed to remove mapping."},
+        )
 
 
 @router.post("/mappings/blacklist/{code}")
@@ -436,5 +479,9 @@ async def add_to_blacklist(code: str, user: User = Depends(get_current_user)):
             "code": code,
             "message": f"Added {code} to blacklist"
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to add to blacklist: {e}")
+    except Exception:
+        logger.exception("failed to add %s to blacklist", code)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "internal_error", "detail": "Failed to add to blacklist."},
+        )

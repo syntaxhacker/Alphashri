@@ -287,10 +287,13 @@ export function TanStackTable<T>(props: TableProps<T>) {
       </ScrollArea>
       <Show when={win.hiddenCount() > 0}>
         <div
-          class="flex items-center justify-between gap-2 px-2 h-[22px] shrink-0 border-t border-fin-border text-ui-micro text-fin-text-muted font-mono tabular-nums"
+          class="flex items-center justify-between gap-2 px-2 min-h-[22px] shrink-0 border-t border-fin-border text-ui-micro text-fin-text-muted font-mono tabular-nums"
           data-testid="table-window-footer"
         >
-          <span>
+          <span
+            class="min-w-0 truncate"
+            title={`showing ${win.visibleItems().length} of ${win.bodyItems().length} · ${win.hiddenCount()} not rendered`}
+          >
             showing {win.visibleItems().length} of {win.bodyItems().length} · {win.hiddenCount()} not rendered
           </span>
           <Button

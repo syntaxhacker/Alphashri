@@ -4,7 +4,9 @@ import "@testing-library/jest-dom/vitest";
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
   const { typeSize } = await import("@/ui/typography");
-  return { ...mockSolidUi(), typeSize };
+  // The real Button so `disabled` is observable on the native element.
+  const { Button } = await import("@/ui/inputs/Button");
+  return { ...mockSolidUi({ Button }), typeSize };
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
@@ -54,11 +56,30 @@ describe("ReplayScanControl", () => {
     });
   });
 
-  test("Run replay with empty inputs calls back with nulls (live)", async () => {
+  test("Run replay is disabled until an as-of date is chosen", () => {
     const onReplayScan = vi.fn();
     render(() => <ReplayScanControl onReplayScan={onReplayScan} />);
     fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
-    fireEvent.click(screen.getByTestId("patterns-replay-run"));
-    expect(onReplayScan).toHaveBeenCalledWith({ asOf: null, from: null });
+
+    const run = screen.getByTestId("patterns-replay-run");
+    expect(run).toBeDisabled();
+    expect(screen.getByTestId("patterns-replay-asof-hint")).toHaveTextContent("Choose an as-of date");
+    fireEvent.click(run);
+    expect(onReplayScan).not.toHaveBeenCalled();
+  });
+
+  test("choosing an as-of date enables Run replay", () => {
+    const onReplayScan = vi.fn();
+    render(() => <ReplayScanControl onReplayScan={onReplayScan} />);
+    fireEvent.click(screen.getByTestId("patterns-replay-toggle"));
+    fireEvent.input(screen.getByTestId("patterns-replay-asof"), {
+      target: { value: "2026-09-30T14:30" },
+    });
+
+    const run = screen.getByTestId("patterns-replay-run");
+    expect(run).not.toBeDisabled();
+    expect(screen.queryByTestId("patterns-replay-asof-hint")).not.toBeInTheDocument();
+    fireEvent.click(run);
+    expect(onReplayScan).toHaveBeenCalledWith({ asOf: "2026-09-30T14:30", from: null });
   });
 });

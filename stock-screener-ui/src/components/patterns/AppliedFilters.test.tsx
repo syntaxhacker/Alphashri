@@ -71,6 +71,24 @@ describe("buildAppliedFilterChips", () => {
     expect(chips[2].nextValue).toEqual([]);
   });
 
+  test("builds setup-state chips with readable labels and drop-one nextValue", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({ display_statuses: ["armed", "breakout"], min_avg_volume_10d: null }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      { id: "display_statuses:armed", group: "Setup", label: "Armed", key: "display_statuses" },
+      {
+        id: "display_statuses:breakout",
+        group: "Setup",
+        label: "Breakout",
+        key: "display_statuses",
+      },
+    ]);
+    expect(chips[0].nextValue).toEqual(["breakout"]);
+    expect(chips[1].nextValue).toEqual(["armed"]);
+  });
+
   test("falls back to title case for unknown family and pattern ids", () => {
     const chips = buildAppliedFilterChips(
       makeFilters({
@@ -142,6 +160,42 @@ describe("buildAppliedFilterChips", () => {
     ]);
     const chip = chips.find((c) => c.id === "max_52w_gap");
     expect(chip?.key).toBe("max_52w_gap");
+  });
+
+  test("builds an In order sequence chip with a terse gap/bars suffix", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({
+        sequence: true,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        min_avg_volume_10d: null,
+      }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      {
+        id: "sequence",
+        group: "Sequence",
+        label: "In order · gap 5d · last ≤ 3 bars",
+        key: "sequence",
+        nextValue: false,
+      },
+    ]);
+  });
+
+  test("labels a bare sequence chip without suffix and omits it when off", () => {
+    expect(
+      buildAppliedFilterChips(
+        makeFilters({ sequence: true, sequence_gap_days: null, min_avg_volume_10d: null }),
+        PATTERNS,
+      ),
+    ).toMatchObject([{ id: "sequence", label: "In order", nextValue: false }]);
+    expect(
+      buildAppliedFilterChips(
+        makeFilters({ sequence: false, sequence_gap_days: 5, min_avg_volume_10d: null }),
+        PATTERNS,
+      ),
+    ).toEqual([]);
   });
 
   test("builds a range-pos chip that resets to null", () => {
@@ -341,6 +395,22 @@ describe("AppliedFilters", () => {
     expect(setFilter).toHaveBeenCalledWith("status", ["forming"]);
   });
 
+  test("removing a setup-state chip drops only that value", () => {
+    const setFilter = vi.fn();
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ display_statuses: ["armed", "breakout"] })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />);
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-display_statuses:armed").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("display_statuses", ["breakout"]);
+  });
+
   test.each([
     ["formed_within_bars", "patterns-applied-filter-formed_within_bars", "formed_within_bars", null],
     ["volume", "patterns-applied-filter-volume_confirmed", "volume_confirmed", null],
@@ -384,6 +454,23 @@ describe("AppliedFilters", () => {
       ) as Element,
     );
     expect(setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("removing the In order chip toggles sequence off", () => {
+    const setFilter = vi.fn();
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ sequence: true, sequence_gap_days: 5 })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />);
+    expect(screen.getByText("Sequence: In order · gap 5d")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-sequence").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("sequence", false);
   });
 
   test("removing the range-pos chip clears it", () => {

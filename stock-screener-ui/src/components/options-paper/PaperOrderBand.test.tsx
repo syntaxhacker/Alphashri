@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import { PaperOrderBand } from "./PaperOrderBand";
 import { fetchReplaySessions, placeOptionPaperOrder, previewOptionPaperOrder } from "@/api/optionsPaper";
 import { getOptionsPaperState, resetOptionsPaper } from "@/state/optionsPaper";
+import { __resetOptionsDock } from "@/state/optionsDock";
 import { showSuccess } from "@/ui/notifications";
 import type { OptionPaperPosition, OptionReplayResult } from "@/types/optionsPaper";
 import type { OrderLegInput } from "./optionOrder.spec";
@@ -108,6 +109,7 @@ function renderBand(props: Partial<{ legs: OrderLegInput[] }> = {}) {
 
 beforeEach(() => {
   resetOptionsPaper();
+  __resetOptionsDock();
   vi.resetAllMocks();
   placeMock.mockResolvedValue({ dryRun: false, position: position(), replay: null });
   previewMock.mockResolvedValue(replay());
@@ -157,7 +159,13 @@ describe("PaperOrderBand", () => {
     expect(summary.className).toContain("pt-1");
     expect(screen.getByTestId("paper-order-debit").className).toContain("font-mono");
     expect(screen.getByTestId("paper-order-debit").className).toContain("tabular-nums");
-    expect(screen.getByTestId("paper-order-margin-warning").style.fontSize).toBe("12px");
+    const marginWarning = screen.getByTestId("paper-order-margin-warning");
+    expect(marginWarning.style.fontSize).toBe("12px");
+    // The warning copy must wrap at 390px instead of clipping off-canvas: the
+    // shrink-0 badge sizes to max-content unless capped to the row width.
+    expect(marginWarning.style.whiteSpace).toBe("normal");
+    expect(marginWarning.style.maxWidth).toBe("100%");
+    expect(marginWarning.style.minWidth).toBe("0");
 
     const actions = screen.getByTestId("paper-order-actions");
     expect(actions.className).toContain("justify-end");
@@ -185,6 +193,51 @@ describe("PaperOrderBand", () => {
   it("omits the margin warning for a buy-only structure", () => {
     renderBand({ legs: [legs[0]] });
     expect(screen.queryByTestId("paper-order-margin-warning")).not.toBeInTheDocument();
+  });
+
+  it("warns about undefined risk for synthetic legs with no preset active", () => {
+    renderBand({
+      legs: [
+        { side: "buy", type: "CE", strike: 1420, premium: 12.5, lots: 1, lotSize: 75 },
+        { side: "sell", type: "PE", strike: 1420, premium: 11.1, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("Undefined-risk structure — margin + stop-loss discipline required");
+    expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
+  });
+
+  it("shows defined-risk copy for a bull put credit spread", () => {
+    renderBand({
+      legs: [
+        { side: "sell", type: "PE", strike: 1420, premium: 18.4, lots: 1, lotSize: 75 },
+        { side: "buy", type: "PE", strike: 1380, premium: 9.1, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("SELL legs need margin — defined-risk structure, loss capped");
+    expect(warning).not.toHaveTextContent("Undefined-risk structure");
+  });
+
+  it("shows defined-risk copy for a bear call credit spread", () => {
+    renderBand({
+      legs: [
+        { side: "sell", type: "CE", strike: 1420, premium: 12.5, lots: 1, lotSize: 75 },
+        { side: "buy", type: "CE", strike: 1450, premium: 6.2, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("SELL legs need margin — defined-risk structure, loss capped");
+    expect(warning).not.toHaveTextContent("Undefined-risk structure");
+  });
+
+  it("warns about undefined risk for a naked short put", () => {
+    renderBand({
+      legs: [{ side: "sell", type: "PE", strike: 1420, premium: 18.4, lots: 1, lotSize: 75 }],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("Undefined-risk structure — margin + stop-loss discipline required");
+    expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
   });
 
   it("places a live order, upserts the position and toasts", async () => {

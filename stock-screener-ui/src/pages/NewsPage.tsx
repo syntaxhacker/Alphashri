@@ -159,6 +159,7 @@ function NewsPageDesktop(props: { articleDetailProps: ArticleDetailProps; compac
     <Box
       role="region"
       aria-label="Article reader"
+      data-testid="news-article-region"
       className={`${paneClassName}${props.compact ? " self-start h-[240px]" : ""}`}
     >
       <ArticleDetail {...props.articleDetailProps} />
@@ -234,6 +235,7 @@ export default function NewsPage() {
         when={isMobile()}
         fallback={
           <Box
+            data-testid="news-workspace"
             className="flex-1 min-h-0 grid gap-2 p-2"
             style={{ "grid-template-columns": "minmax(300px, 0.78fr) minmax(0, 1.22fr)" }}
           >

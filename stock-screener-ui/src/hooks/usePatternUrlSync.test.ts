@@ -193,6 +193,15 @@ describe("parsePatternParams", () => {
     expect(parsed.filters.status).toEqual(["confirmed", "forming"]);
   });
 
+  it("parses the comma-separated setup= state list", () => {
+    const parsed = parsePatternParams(new URLSearchParams("setup=armed,breakout"));
+    expect(parsed.filters.display_statuses).toEqual(["armed", "breakout"]);
+    expect(
+      parsePatternParams(new URLSearchParams("setup=Armed,INVALID")).filters.display_statuses,
+    ).toEqual(["armed", "invalid"]);
+    expect(parsePatternParams(new URLSearchParams("setup=")).filters.display_statuses).toBeUndefined();
+  });
+
   it("maps volume_confirmed=false and min_rr", () => {
     const parsed = parsePatternParams(
       new URLSearchParams("volume_confirmed=false&min_rr=2"),
@@ -326,6 +335,34 @@ describe("parsePatternParams", () => {
     expect(parsePatternParams(new URLSearchParams("hist=abc")).filters.history).toBeUndefined();
     expect(parsePatternParams(new URLSearchParams("hist=0")).filters.history).toBeUndefined();
   });
+
+  it("parses the sequence params, lowercasing the step-status CSV", () => {
+    const parsed = parsePatternParams(
+      new URLSearchParams("seq=1&seqgap=5&seqbars=3&seqstatus=Confirmed,forming"),
+    );
+    expect(parsed.filters.sequence).toBe(true);
+    expect(parsed.filters.sequence_gap_days).toBe(5);
+    expect(parsed.filters.sequence_max_bars).toBe(3);
+    expect(parsed.filters.sequence_step_status).toEqual(["confirmed", "forming"]);
+  });
+
+  it("treats only seq=1/true as on and ignores blank/non-numeric sequence ints", () => {
+    expect(parsePatternParams(new URLSearchParams("seq=true")).filters.sequence).toBe(true);
+    expect(parsePatternParams(new URLSearchParams("seq=0")).filters.sequence).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("seq=yes")).filters.sequence).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("seqgap=abc")).filters.sequence_gap_days).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("seqbars=")).filters.sequence_max_bars).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("seqstatus=")).filters.sequence_step_status).toBeUndefined();
+  });
+
+  it("accepts only on-ladder lookback values and treats the rest as Auto", () => {
+    expect(parsePatternParams(new URLSearchParams("lookback=250")).lookback).toBe(250);
+    expect(parsePatternParams(new URLSearchParams("lookback=60")).lookback).toBe(60);
+    expect(parsePatternParams(new URLSearchParams("lookback=1000")).lookback).toBe(1000);
+    expect(parsePatternParams(new URLSearchParams("lookback=1")).lookback).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("lookback=99999")).lookback).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("lookback=750")).lookback).toBeNull();
+  });
 });
 
 describe("filterValuesEqual", () => {
@@ -351,6 +388,25 @@ describe("buildPatternParams", () => {
     expect(
       buildPatternParams({ universe: "", timeframe: "1D", lookbackBars: 250, filters: { ...DEFAULT_PATTERN_FILTERS } }).get("lookback"),
     ).toBe("250");
+  });
+
+  it("round-trips setup= as a comma list and omits it when empty", () => {
+    const params = buildPatternParams({
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null,
+      filters: { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed", "breakout"] },
+    });
+    expect(params.get("setup")).toBe("armed,breakout");
+    expect(parsePatternParams(params).filters.display_statuses).toEqual(["armed", "breakout"]);
+
+    const empty = buildPatternParams({
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null,
+      filters: { ...DEFAULT_PATTERN_FILTERS, display_statuses: [] },
+    });
+    expect(empty.has("setup")).toBe(false);
   });
 
   it("serializes non-default selection and repeated symbols", () => {
@@ -535,6 +591,50 @@ describe("buildPatternParams", () => {
       filters: { ...DEFAULT_PATTERN_FILTERS, min_avg_volume_10d: null },
     });
     expect(cleared.has("avgvol")).toBe(false);
+  });
+
+  it("round-trips the sequence params when sequencing is on", () => {
+    const state = {
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null as number | null,
+      filters: {
+        ...DEFAULT_PATTERN_FILTERS,
+        sequence: true,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        sequence_step_status: ["confirmed"],
+      },
+    };
+    const params = buildPatternParams(state);
+    expect(params.get("seq")).toBe("1");
+    expect(params.get("seqgap")).toBe("5");
+    expect(params.get("seqbars")).toBe("3");
+    expect(params.get("seqstatus")).toBe("confirmed");
+    const parsed = parsePatternParams(params);
+    expect(parsed.filters.sequence).toBe(true);
+    expect(parsed.filters.sequence_gap_days).toBe(5);
+    expect(parsed.filters.sequence_max_bars).toBe(3);
+    expect(parsed.filters.sequence_step_status).toEqual(["confirmed"]);
+  });
+
+  it("omits every sequence param when sequencing is off", () => {
+    const params = buildPatternParams({
+      universe: "",
+      timeframe: "1D",
+      lookbackBars: null,
+      filters: {
+        ...DEFAULT_PATTERN_FILTERS,
+        sequence: false,
+        sequence_gap_days: 5,
+        sequence_max_bars: 3,
+        sequence_step_status: ["confirmed"],
+      },
+    });
+    expect(params.has("seq")).toBe(false);
+    expect(params.has("seqgap")).toBe(false);
+    expect(params.has("seqbars")).toBe(false);
+    expect(params.has("seqstatus")).toBe(false);
   });
 
 });

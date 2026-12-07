@@ -163,11 +163,22 @@ export function normalizeOptionPaperPosition(raw: unknown): OptionPaperPosition 
 
 function normalizeCoverage(raw: unknown): ReplayCoverage {
   const row = asRecord(raw);
+  const gapList = arr(pick(row, "gapList", "gap_list"))
+    .map((entry) =>
+      typeof entry === "string" || typeof entry === "number"
+        ? str(entry).trim()
+        : str(pick(asRecord(entry), "t", "time", "ts")).trim(),
+    )
+    .filter((entry) => entry !== "");
   return {
     frames: num(row.frames),
     first: nullableStr(pick(row, "first", "first_t")),
     last: nullableStr(pick(row, "last", "last_t")),
     gaps: num(row.gaps),
+    gapList,
+    expectedFrames: nullableNum(pick(row, "expectedFrames", "expected_frames")),
+    cadenceSec: nullableNum(pick(row, "cadenceSec", "cadence_sec")),
+    distinctDays: nullableNum(pick(row, "distinctDays", "distinct_days")),
   };
 }
 
@@ -224,13 +235,20 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
   const row = asRecord(raw);
   const payoff = asRecord(row.payoff);
   const summary = asRecord(row.summary);
+  // A recorded snapshot/file replay is still a replay: only an explicit live
+  // provider stays "live", and the raw provider string is kept beside it
+  // instead of being remapped away.
+  const rawSource = nullableStr(pick(row, "source", "provider"));
   return {
     positionId: nullableStr(pick(row, "positionId", "position_id")) === null
       ? null
       : num(pick(row, "positionId", "position_id")),
     underlying: str(pick(row, "underlying", "symbol")),
     expiry: str(row.expiry).slice(0, 10),
-    source: source(pick(row, "source")),
+    source: rawSource === null ? source(pick(row, "source")) : rawSource.toLowerCase() === "live" ? "live" : "replay",
+    rawSource,
+    entryTime: nullableStr(pick(row, "entryTime", "entry_time")),
+    fillTime: nullableStr(pick(row, "fillTime", "fill_time")),
     endTs: nullableStr(pick(row, "endTs", "end_ts")),
     legCandles: normalizeLegCandles(pick(row, "legCandles", "leg_candles")),
     frames: arr(pick(row, "frames", "timeline")).map(normalizeFrame),
@@ -243,6 +261,8 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
         lots: num(leg.lots),
         qty: num(pick(leg, "qty", "quantity")),
         entryPremium: num(pick(leg, "entryPremium", "entry_premium")),
+        entryTime: nullableStr(pick(leg, "entryTime", "entry_time")),
+        fillTime: nullableStr(pick(leg, "fillTime", "fill_time")),
       };
     }),
     netDebit: num(pick(row, "netDebit", "net_debit")),
@@ -266,6 +286,7 @@ export function normalizeOptionReplayResult(raw: unknown): OptionReplayResult {
     maxProfit: num(pick(row, "maxProfit", "max_profit")),
     maxLoss: num(pick(row, "maxLoss", "max_loss")),
     skipped: nullableStr(row.skipped),
+    skippedCode: nullableStr(pick(row, "skippedCode", "skipped_code")),
   };
 }
 
@@ -297,6 +318,9 @@ function normalizeReplaySession(raw: unknown): ReplaySession {
         : "snapshot";
     })(),
     frames: num(pick(row, "frames", "count")),
+    usableFrames: nullableNum(pick(row, "usableFrames", "usable_frames")) ?? undefined,
+    firstTs: nullableStr(pick(row, "firstTs", "first_ts")),
+    lastTs: nullableStr(pick(row, "lastTs", "last_ts")),
   };
 }
 
@@ -402,7 +426,9 @@ export async function previewOptionPaperOrder(
   signal?: AbortSignal,
 ): Promise<OptionReplayResult> {
   const result = await placeOptionPaperOrder({ ...req, dryRun: true }, signal);
-  if (!result.replay || result.replay.frames.length === 0) {
+  // A skipped replay with zero frames is a result the panel renders honestly,
+  // not a transport failure: only a missing replay is an error here.
+  if (!result.replay || (result.replay.frames.length === 0 && !result.replay.skipped)) {
     throw new Error("The paper order preview returned no replay frames");
   }
   return result.replay;
