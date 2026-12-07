@@ -49,12 +49,6 @@ export const DEFAULT_TIMEFRAME = "1D";
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
- * Page size when the page-local setup-state filter is active. That filter runs
- * after the page is fetched, so a 200-row page can hide matches; 1000 is the
- * backend's `PATTERN_RESULTS_MAX_LIMIT` default.
- */
-const SETUP_FILTER_RESULTS_LIMIT = 1000;
-/**
  * A combo whose last completed scan is older than this (or that has never been
  * scanned) is considered stale and gets an automatic background refresh, even
  * when it currently has hits. Keeps stored payloads (pivots) fresh.
@@ -437,6 +431,7 @@ function baseQuery(): PatternsQuery {
     pattern_id: state.filters.pattern_id,
     direction: state.filters.direction,
     status: state.filters.status,
+    display_statuses: state.filters.display_statuses,
     quality: state.filters.quality,
     formed_within_bars: state.filters.formed_within_bars,
     volume_confirmed: state.filters.volume_confirmed,
@@ -586,9 +581,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   const uiSort = state.filters.sort;
   const query = {
     ...baseQuery(),
-    limit: (state.filters.display_statuses ?? []).length
-      ? SETUP_FILTER_RESULTS_LIMIT
-      : DEFAULT_RESULTS_LIMIT,
+    limit: DEFAULT_RESULTS_LIMIT,
     offset: 0,
     ...overrides,
   };

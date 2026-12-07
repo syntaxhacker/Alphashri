@@ -82,3 +82,51 @@ describe("ResultsView dock focus return", () => {
     );
   });
 });
+
+describe("ResultsView refresh honesty", () => {
+  afterEach(() => cleanup());
+
+  const painted = () => [{ id: 1, symbol: "IRCON" } as never];
+
+  test("painted results during a pending reload are labelled as previous results", () => {
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          showRefresh: () => true,
+          filteredLatest: painted,
+        })}
+      />
+    ));
+
+    const chip = screen.getByTestId("patterns-refreshing");
+    expect(chip).toHaveTextContent("Showing previous results");
+    expect(chip).toHaveAttribute("role", "status");
+    expect(chip).toHaveAttribute("aria-live", "polite");
+  });
+
+  test("painted matrix rows during a pending reload are labelled as previous results", () => {
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          showRefresh: () => true,
+          view: () => "matrix",
+          filteredMatrixRows: () => [{ symbol: "IRCON", best: null } as never],
+        })}
+      />
+    ));
+
+    expect(screen.getByTestId("patterns-refreshing")).toHaveTextContent(
+      "Showing previous results",
+    );
+  });
+
+  test("a first load with nothing painted keeps the plain refreshing copy", () => {
+    render(() => (
+      <ResultsView model={makeModel({ showRefresh: () => true })} />
+    ));
+
+    const chip = screen.getByTestId("patterns-refreshing");
+    expect(chip).toHaveTextContent("Refreshing");
+    expect(chip).not.toHaveTextContent("Showing previous results");
+  });
+});
