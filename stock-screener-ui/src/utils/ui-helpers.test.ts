@@ -218,12 +218,22 @@ describe("formatDateTimeHuman", () => {
     const result = formatDateTimeHuman("invalid");
     expect(typeof result).toBe("string");
   });
+
+  test("spells September as Sep", () => {
+    const result = formatDateTimeHuman("2025-09-15T10:30:00+05:30");
+    expect(result).toContain("Sep");
+    expect(result).not.toContain("Sept");
+  });
 });
 
 describe("formatDateTimeCompact", () => {
   test("formats ISO string compactly", () => {
     const result = formatDateTimeCompact("2025-06-20T14:45:00Z");
     expect(result).toBe("20th Jun 14:45");
+  });
+
+  test("spells September as Sep", () => {
+    expect(formatDateTimeCompact("2025-09-20T14:45:00Z")).toBe("20th Sep 14:45");
   });
 
   test("handles ordinal suffixes correctly", () => {
@@ -245,6 +255,12 @@ describe("formatTradeTime", () => {
   test("formats trade time with seconds", () => {
     const result = formatTradeTime("2026-02-24T10:38:36Z");
     expect(result).toMatch(/\d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}/);
+  });
+
+  test("spells September as Sep", () => {
+    const result = formatTradeTime("2026-09-26T10:38:36+05:30");
+    expect(result).toContain(" Sep ");
+    expect(result).not.toContain("Sept");
   });
 
   test("handles empty string", () => {

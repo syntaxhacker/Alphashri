@@ -256,6 +256,14 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument();
   });
 
+  test("dock confidence goes through formatScore: one decimal, no raw float", () => {
+    render(() => (
+      <PatternChartBody hit={{ ...HIT, confidence: 78.4367 }} candles={CANDLES} />
+    ));
+    expect(screen.getByTestId("patterns-fullscreen-panel")).toHaveTextContent("78.4%");
+    expect(screen.getByTestId("patterns-fullscreen-panel")).not.toHaveTextContent("78.4367");
+  });
+
   test("emptyState keeps the side column instead of collapsing the chart", () => {
     render(() => <PatternChartBody hit={null} candles={[]} emptyState={<div data-testid="panel-empty">No pattern selected</div>} />);
     const column = screen.getByTestId("patterns-chart-column");

@@ -116,6 +116,24 @@ describe("PatternsPage symbol hover", () => {
     }
   });
 
+  test("unmount cancels a pending hover preview timer", async () => {
+    vi.stubGlobal("matchMedia", dockMatchMedia);
+    try {
+      const first = makeHit({ id: 11, symbol: "IRCON", pattern_id: "falling_wedge" });
+      const { unmount } = r(() => <PatternsPage {...makeProps({ results: [first], total: 1 })} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.mouseEnter(screen.getByTestId(/^patterns-list-tv-IRCON-wrap/));
+      // The 300ms preview debounce is pending; disposing the page must clear
+      // it so no chart fetch fires after unmount.
+      expect(fetchSymbolChart).not.toHaveBeenCalled();
+      unmount();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(fetchSymbolChart).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("hover does not override a pinned chart", async () => {
     vi.stubGlobal("matchMedia", dockMatchMedia);
     try {
