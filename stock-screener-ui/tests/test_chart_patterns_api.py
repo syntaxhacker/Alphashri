@@ -4521,3 +4521,166 @@ def test_results_display_status_raw_passthrough_for_non_base(cp_client, test_db_
 
     assert armed.json()["total"] == 0
     assert raw.json()["total"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Cycle-2 audit: P2-6 _finalize_item copies, P2-7 /detect, P2-9 symbol
+# timeframe, P2-10 jobs list overlay, P2-13 universe/scan validation.
+# ---------------------------------------------------------------------------
+
+def test_finalize_item_cache_hit_returns_copied_candles(cp_client):
+    cp_api._clear_chart_caches()
+    df = _make_df(80)
+    item_a = cp_api._finalize_item(
+        {"symbol": "AAA"}, df, key=("AAA", "1D"), lookback_bars=None, max_bars=10,
+    )
+    pristine = [dict(c) for c in item_a["candles"]]
+    item_a["candles"][0]["c"] = -999.0
+
+    item_b = cp_api._finalize_item(
+        {"symbol": "AAA"}, df, key=("AAA", "1D"), lookback_bars=None, max_bars=10,
+    )
+
+    assert item_b["candles"] == pristine
+    item_b["candles"][0]["c"] = -111.0
+    item_c = cp_api._finalize_item(
+        {"symbol": "AAA"}, df, key=("AAA", "1D"), lookback_bars=None, max_bars=10,
+    )
+    assert item_c["candles"] == pristine
+
+
+def test_detect_requires_auth(test_db_engine):
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    app = FastAPI()
+    app.include_router(router)
+
+    def override_get_db():
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            resp = client.post(
+                "/api/chart-patterns/detect",
+                json={"symbol": "AAA", "timeframe": "1D"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 401
+
+
+def test_detect_blank_symbol_and_unknown_timeframe_422(cp_client):
+    resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "  ", "timeframe": "1D"})
+    assert resp.status_code == 422
+    resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "AAA", "timeframe": "bogus"})
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("symbol", ["AA/BB", "AA\\BB", "AA BB", "AA\tBB", "../EVIL"])
+def test_detect_rejects_path_or_whitespace_symbols(cp_client, symbol):
+    resp = cp_client.post(
+        "/api/chart-patterns/detect", json={"symbol": symbol, "timeframe": "1D"},
+    )
+    assert resp.status_code == 422
+
+
+def test_detect_lookback_out_of_range_422(cp_client, monkeypatch):
+    calls: list = []
+
+    def fake_fetch(symbol, timeframe, lookback_bars=None, **kw):
+        calls.append(lookback_bars)
+        return _make_df(80)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    resp = cp_client.post("/api/chart-patterns/detect", json={
+        "symbol": "AAA", "timeframe": "1D", "lookback_bars": 1,
+    })
+    assert resp.status_code == 422
+    assert calls == []
+
+
+def test_detect_none_lookback_defaults_to_150(cp_client, monkeypatch):
+    calls: dict = {}
+
+    def fake_fetch(symbol, timeframe, lookback_bars=None, **kw):
+        calls["lookback"] = lookback_bars
+        return pd.DataFrame()
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    resp = cp_client.post("/api/chart-patterns/detect", json={
+        "symbol": "AAA", "timeframe": "1D", "lookback_bars": None,
+    })
+
+    assert resp.status_code == 200
+    assert calls["lookback"] == 150
+    body = resp.json()
+    assert body["hits"] == [] and body["count"] == 0 and body["data_through"] is None
+
+
+def test_detect_empty_frame_returns_no_hits(cp_client, monkeypatch):
+    monkeypatch.setattr(
+        cp_api.candles, "fetch_for_timeframe",
+        lambda *a, **k: pd.DataFrame(),
+    )
+    resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "AAA", "timeframe": "1D"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["symbol"] == "AAA" and body["timeframe"] == "1D"
+    assert body["hits"] == [] and body["count"] == 0
+
+
+def test_symbol_detail_unknown_timeframe_422(cp_client):
+    resp = cp_client.get("/api/chart-patterns/symbol/AAA", params={"timeframe": "bogus"})
+    assert resp.status_code == 422
+
+
+def test_jobs_list_overlays_persisted_extras(cp_client):
+    store.save_job({
+        "job_id": "cpj_list_overlay", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 3, "done": 3,
+        "params": {
+            "reused": True, "reused_from": "cpj_prev", "reused_age_sec": 12,
+            "reused_finished_at": "2026-12-07T00:00:00+00:00",
+            "reused_signature": "v6", "scan_signature": "v6",
+            "provenance": {"reused": 1},
+        },
+    })
+
+    resp = cp_client.get("/api/chart-patterns/jobs")
+
+    assert resp.status_code == 200
+    row = next(j for j in resp.json()["jobs"] if j["job_id"] == "cpj_list_overlay")
+    assert row["reused"] is True
+    assert row["reused_from"] == "cpj_prev"
+    assert row["reused_age_sec"] == 12
+    assert row["scan_signature"] == "v6"
+    assert row["provenance"] == {"reused": 1}
+
+
+def test_normalize_universe_returns_canonical_id():
+    assert cp_api._normalize_universe("all") == "all_equity"
+    assert cp_api._normalize_universe("ALL_EQUITY") == "all_equity"
+    assert cp_api._normalize_universe(" NIFTY50 ") == "nifty50"
+    assert cp_api._normalize_universe("custom") == "custom"
+
+
+def test_scan_custom_scope_over_max_symbols_422(cp_client, monkeypatch):
+    monkeypatch.setattr(cp_api.candles, "clear_cache", lambda **k: None)
+    symbols = [f"SYM{i:04d}" for i in range(cp_api.MAX_CUSTOM_SYMBOLS + 1)]
+    resp = cp_client.post("/api/chart-patterns/scan", json={
+        "timeframe": "1D", "symbols": symbols,
+    })
+    assert resp.status_code == 422
+
+
+def test_scan_from_date_after_as_of_date_422(cp_client):
+    resp = cp_client.post("/api/chart-patterns/scan", json={
+        "universe": "nifty50", "timeframe": "1D",
+        "from_date": "2026-02-01", "as_of_date": "2026-01-01",
+    })
+    assert resp.status_code == 422

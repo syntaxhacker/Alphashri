@@ -44,7 +44,7 @@ class PatternHit:
     breakout_level: float
     target: float
     stop: float
-    rr: float
+    rr: float | None
     bars_ago: int
     volume_confirmed: bool
     trendlines: list[list[dict]] = field(default_factory=list)
@@ -56,7 +56,7 @@ class PatternHit:
     # ``range_pct``/``range_pos`` describe a consolidation box; they stay None
     # for every other pattern. A 0.0 default is indistinguishable from a real
     # base sitting at the bottom of its range.
-    base_days: int = 0
+    base_days: int | None = None
     range_pct: float | None = None
     range_pos: float | None = None
 
@@ -501,13 +501,14 @@ def compute_levels(
     opposite_extreme: float,
     atr_val: float,
     k: float = ATR_STOP_K,
-) -> tuple[float, float, float]:
+) -> tuple[float, float, float | None]:
     """Measured-move target, ATR-capped stop and reward:risk.
 
     * target = breakout +/- pattern height (measured move),
     * stop = opposite pattern extreme, capped so its distance from entry never
       exceeds ``k * ATR``,
-    * rr = reward / risk (0.0 when risk is non-positive).
+    * rr = reward / risk (``None`` when reward or risk is non-positive —
+      a fabricated 0.0 would read as a real, tradeable ratio).
 
     For ``neutral`` the breakout is treated as the upper edge (long geometry).
     """
@@ -530,7 +531,7 @@ def compute_levels(
         reward = target - entry
 
     if risk <= 0 or reward <= 0:
-        return float(target), float(stop), 0.0
+        return float(target), float(stop), None
     return float(target), float(stop), float(reward / risk)
 
 
@@ -715,9 +716,9 @@ def make_hit(
     # Consolidation trailer metrics stay None for every non-consolidation hit;
     # only the consolidation detector passes real box values.
     try:
-        base_days = int(base_days) if base_days is not None else 0
+        base_days = int(base_days) if base_days is not None else None
     except (TypeError, ValueError):
-        base_days = 0
+        base_days = None
 
     range_pct = _optional_float(range_pct)
     range_pos = _optional_float(range_pos)
@@ -756,13 +757,13 @@ def make_hit(
         breakout_level=round(float(breakout_level), 4),
         target=round(float(target), 4),
         stop=round(float(stop), 4),
-        rr=round(float(rr), 3),
+        rr=round(float(rr), 3) if rr is not None else None,
         bars_ago=int(len(df) - 1 - end_pos),
         volume_confirmed=bool(volume_confirmed),
         trendlines=trendlines or [],
         notes=notes,
         pivots=pivots or [],
-        base_days=int(base_days),
+        base_days=base_days,
         range_pct=round(range_pct, 3) if range_pct is not None else None,
         range_pos=round(range_pos, 3) if range_pos is not None else None,
     )

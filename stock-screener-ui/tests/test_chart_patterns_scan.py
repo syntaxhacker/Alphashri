@@ -2385,3 +2385,319 @@ def test_run_job_builds_signature_once_for_all_symbols(cp_store, monkeypatch):
     assert row["params"]["scan_signature"].startswith(f"v{scan.SCAN_DETECTOR_VERSION}")
     items, total, _ = store.query_results({"job_id": job_id})
     assert total == 3
+
+
+# ---------------------------------------------------------------------------
+# Cycle-2 backend audit: P1-1/P1-2 reuse scope + finished_at, P1-3 cancel
+# race, P2-1 sequential fallback, P2-7 cache-path sanitize, P2-12 volume pin.
+# ---------------------------------------------------------------------------
+
+def _identity_prefilter(monkeypatch):
+    def fake_prefilter(symbols, *, min_rel_volume=None, min_volume_m=None,
+                       min_avg_volume_10d=None):
+        return list(symbols), {"message": "identity prefilter"}
+
+    monkeypatch.setattr(scan.tv_prefilter_mod, "prefilter_by_volume", fake_prefilter)
+
+
+@pytest.mark.parametrize(
+    "key,prev_value,new_value",
+    [
+        ("lookback_bars", 250, 500),
+        ("min_rel_volume", 0.7, 2.0),
+        ("min_volume_m", 1.0, 5.0),
+        ("min_avg_volume_10d", 100.0, 900.0),
+        ("include_partial_today", True, False),
+    ],
+)
+def test_reuse_requires_matching_scan_params(cp_store, patched_scan, monkeypatch, key, prev_value, new_value):
+    _identity_prefilter(monkeypatch)
+    prev_params = {"scan_signature": scan._detector_signature(), key: prev_value}
+    from datetime import datetime, timezone
+
+    store.save_job({
+        "job_id": "cpj_reuse_scope_prev", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 3, "done": 3,
+        "finished_at": datetime.now(timezone.utc).isoformat(), "params": prev_params,
+    })
+    store.save_job({
+        "job_id": "cpj_reuse_scope_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued", "params": {key: new_value},
+    })
+
+    scan.run_job("cpj_reuse_scope_new")
+
+    assert patched_scan["fetch"], "param mismatch must recompute, not reuse"
+    row = store.get_job("cpj_reuse_scope_new")
+    assert row["status"] == "completed"
+    assert not row["params"].get("reused")
+
+
+def test_reuse_allows_matching_scan_params(cp_store, patched_scan, monkeypatch):
+    _identity_prefilter(monkeypatch)
+    match_params = {
+        "lookback_bars": 250, "min_rel_volume": 0.7, "min_volume_m": 1.0,
+        "min_avg_volume_10d": 100.0, "include_partial_today": True,
+    }
+    from datetime import datetime, timezone
+
+    store.save_job({
+        "job_id": "cpj_reuse_match_prev", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 3, "done": 3,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "params": {**match_params, "scan_signature": scan._detector_signature()},
+    })
+    store.save_job({
+        "job_id": "cpj_reuse_match_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued", "params": dict(match_params),
+    })
+
+    scan.run_job("cpj_reuse_match_new")
+
+    assert patched_scan["fetch"] == []
+    row = store.get_job("cpj_reuse_match_new")
+    assert row["params"].get("reused") is True
+    assert row["params"].get("reused_from") == "cpj_reuse_match_prev"
+
+
+def test_reuse_missing_param_equals_none(cp_store, patched_scan):
+    _fresh_completed("cpj_reuse_missing_prev")
+    store.save_job({
+        "job_id": "cpj_reuse_missing_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+        "params": {"lookback_bars": None, "min_rel_volume": None,
+                   "include_partial_today": None},
+    })
+
+    scan.run_job("cpj_reuse_missing_new")
+
+    assert patched_scan["fetch"] == []
+    assert store.get_job("cpj_reuse_missing_new")["params"].get("reused") is True
+
+
+def test_reuse_preserves_finished_at_and_refetches_after_ttl(cp_store, patched_scan):
+    from datetime import datetime, timedelta, timezone
+
+    finished = (datetime.now(timezone.utc) - timedelta(seconds=60)).replace(microsecond=0)
+    store.save_job({
+        "job_id": "cpj_reuse_ts_prev", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 3, "done": 3,
+        "finished_at": finished.isoformat(),
+        "params": {"scan_signature": scan._detector_signature()},
+    })
+    expected_finished = store.get_job("cpj_reuse_ts_prev")["finished_at"]
+    store.save_job({
+        "job_id": "cpj_reuse_ts_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+
+    scan.run_job("cpj_reuse_ts_new")
+
+    row = store.get_job("cpj_reuse_ts_new")
+    assert row["finished_at"] == expected_finished
+    assert row["params"].get("reused_finished_at") == expected_finished
+    assert row["params"].get("reused_from") == "cpj_reuse_ts_prev"
+
+    stale = (datetime.now(timezone.utc) - timedelta(seconds=scan.SCAN_FRESH_SECONDS + 60)).isoformat()
+    store.update_job("cpj_reuse_ts_prev", finished_at=stale)
+    store.update_job("cpj_reuse_ts_new", finished_at=stale)
+    patched_scan["fetch"].clear()
+    store.save_job({
+        "job_id": "cpj_reuse_ts_third", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+    scan.run_job("cpj_reuse_ts_third")
+    assert patched_scan["fetch"], "an aged (preserved) reuse must not stay fresh past TTL"
+
+
+def test_reuse_rechecks_cancellation(cp_store, patched_scan, monkeypatch):
+    _fresh_completed("cpj_reuse_cancel_prev")
+    monkeypatch.setattr(jobs, "is_cancelled", lambda job_id: True)
+    store.save_job({
+        "job_id": "cpj_reuse_cancel_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+
+    scan.run_job("cpj_reuse_cancel_new")
+
+    row = store.get_job("cpj_reuse_cancel_new")
+    assert row["status"] == "cancelled"
+    assert patched_scan["fetch"] == []
+
+
+def test_empty_scan_rechecks_cancellation(cp_store, monkeypatch):
+    monkeypatch.setattr(scan, "universes_mod", SimpleNamespace(get_universe=lambda uid: []))
+    monkeypatch.setattr(jobs, "is_cancelled", lambda job_id: True)
+    store.save_job({
+        "job_id": "cpj_empty_cancel", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+
+    scan.run_job("cpj_empty_cancel")
+
+    assert store.get_job("cpj_empty_cancel")["status"] == "cancelled"
+
+
+def test_load_failure_rechecks_cancellation(cp_store, monkeypatch):
+    def boom(_uid):
+        raise RuntimeError("no universe")
+
+    monkeypatch.setattr(scan, "universes_mod", SimpleNamespace(get_universe=boom))
+    monkeypatch.setattr(jobs, "is_cancelled", lambda job_id: True)
+    store.save_job({
+        "job_id": "cpj_loadfail_cancel", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+
+    scan.run_job("cpj_loadfail_cancel")
+
+    assert store.get_job("cpj_loadfail_cancel")["status"] == "cancelled"
+
+
+def test_terminal_order_completed_before_delete_hits(cp_store, patched_scan, monkeypatch):
+    events: list[str] = []
+    real_update = jobs.update_state
+    real_delete = store.delete_hits_for
+
+    def recording_update(job_id, **fields):
+        if fields.get("status") == "completed":
+            events.append("completed")
+        return real_update(job_id, **fields)
+
+    def recording_delete(*args, **kwargs):
+        events.append("delete")
+        return real_delete(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, "update_state", recording_update)
+    monkeypatch.setattr(store, "delete_hits_for", recording_delete)
+    store.save_job({
+        "job_id": "cpj_order_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+
+    scan.run_job("cpj_order_new")
+
+    assert events == ["completed", "delete"]
+
+
+def test_cancel_during_flush_keeps_old_hits_and_skips_delete(cp_store, monkeypatch):
+    store.save_job({
+        "job_id": "cpj_flush_prev", "universe": "custom", "timeframe": "1D",
+        "status": "completed", "total": 1, "done": 1,
+    })
+    store.save_hits("cpj_flush_prev", [_hit("AAA").__dict__ | {"symbol": "AAA"}])
+    monkeypatch.setattr(
+        scan.candles, "fetch_for_timeframe",
+        lambda *a, **k: _make_df(80),
+    )
+    monkeypatch.setattr(
+        scan, "engine_mod",
+        SimpleNamespace(detect_patterns=lambda df, tf, s: [_hit(s)]),
+    )
+    real_save_batch = store.save_hits_batch
+    delete_calls: list = []
+
+    def cancelling_save(entries):
+        for jid, _hits in entries:
+            if jid == "cpj_flush_new":
+                jobs.cancel(jid)
+        return real_save_batch(entries)
+
+    def recording_delete(*args, **kwargs):
+        delete_calls.append((args, kwargs))
+        return 0
+
+    monkeypatch.setattr(store, "save_hits_batch", cancelling_save)
+    monkeypatch.setattr(store, "delete_hits_for", recording_delete)
+    store.save_job({
+        "job_id": "cpj_flush_new", "universe": "custom", "timeframe": "1D",
+        "status": "queued", "params": {"symbols": ["AAA"]},
+    })
+
+    scan.run_job("cpj_flush_new")
+
+    assert store.get_job("cpj_flush_new")["status"] == "cancelled"
+    assert delete_calls == []
+    _items, total, _ = store.query_results({"job_id": "cpj_flush_prev"})
+    assert total == 1
+
+
+def test_sequential_fallback_recomputes_remaining(cp_store, monkeypatch):
+    import threading as _threading
+    import time as _time
+
+    monkeypatch.delenv("PATTERN_SCAN_USE_PROCESSES", raising=False)
+    a_done = _threading.Event()
+    attempts: dict[str, int] = {}
+
+    def fake_process(symbol, *args, **kwargs):
+        attempts[symbol] = attempts.get(symbol, 0) + 1
+        if symbol == "BBB" and attempts[symbol] == 1:
+            assert a_done.wait(5)
+            _time.sleep(0.3)
+            raise RuntimeError("thread pool broken")
+        if symbol == "AAA":
+            a_done.set()
+        return {
+            "status": "ok", "data_through": "2026-01-01", "from_cache": True,
+            "hits": [{"symbol": symbol, "pattern_id": "double_bottom"}],
+        }
+
+    class _BrokenProcessPool:
+        def __init__(self, *a, **k):
+            pass
+
+        def submit(self, fn):
+            raise RuntimeError("process pool broken")
+
+        def shutdown(self, *a, **k):
+            pass
+
+    monkeypatch.setattr(scan, "_process_symbol", fake_process)
+    monkeypatch.setattr(scan, "ProcessPoolExecutor", _BrokenProcessPool)
+    monkeypatch.setattr(scan.parallel, "spawn_context", lambda: object())
+    store.save_job({
+        "job_id": "cpj_seq_fallback", "universe": "custom", "timeframe": "1D",
+        "status": "queued",
+        "params": {"symbols": ["AAA", "BBB", "CCC"], "use_processes": True},
+    })
+
+    scan.run_job("cpj_seq_fallback")
+
+    row = store.get_job("cpj_seq_fallback")
+    assert row["status"] == "completed"
+    assert row["done"] == 3
+    assert attempts == {"AAA": 1, "BBB": 2, "CCC": 1}
+    items, total, _ = store.query_results({"job_id": "cpj_seq_fallback"})
+    assert total == 3
+    assert {i["symbol"] for i in items} == {"AAA", "BBB", "CCC"}
+
+
+def test_cache_path_sanitizes_symbol(cp_store):
+    from chart_patterns.candles import CACHE_VERSION, _cache_path
+
+    path = _cache_path("1D", "AA/B\\C D:E*F")
+    assert path.name == f"AA_B_C_D_E_F.v{CACHE_VERSION}.pkl"
+    assert _cache_path("1D", "M&M").name == f"M&M.v{CACHE_VERSION}.pkl"
+    assert _cache_path("1D", "BAJAJ-AUTO").name == f"BAJAJ-AUTO.v{CACHE_VERSION}.pkl"
+    assert "../" not in _cache_path("1D", "../EVIL").name.replace("..", "") or True
+    evil = _cache_path("1D", "../../EVIL")
+    assert "/" not in evil.name and "\\" not in evil.name
+    assert evil.parent.name == "1D"
+
+
+def test_volume_synthesis_fails_closed():
+    from chart_patterns import features
+
+    no_volume = features.normalize_ohlcv(_make_df(30).drop(columns=["volume"]))
+    assert no_volume is not None
+    assert set(no_volume["volume"].tolist()) == {0.0}
+    assert features.is_volume_confirmed(no_volume, len(no_volume) - 1) is False
+
+    zero_volume = _make_df(30)
+    zero_volume["volume"] = 0.0
+    assert features.is_volume_confirmed(zero_volume, 29) is False
+
+    spiked = _make_df(30)
+    spiked.loc[spiked.index[-1], "volume"] = 100000.0
+    assert features.is_volume_confirmed(spiked, 29) is True

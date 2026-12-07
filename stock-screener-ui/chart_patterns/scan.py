@@ -613,9 +613,14 @@ def run_job(job_id: str) -> None:
         else:
             symbols, names = _load_symbols(universe)
     except Exception as exc:
-        jobs_mod.update_state(
-            job_id, status="failed", error=str(exc)[:500], finished_at=_now()
-        )
+        if _is_cancelled(job_id):
+            jobs_mod.update_state(
+                job_id, status="cancelled", finished_at=_now()
+            )
+        else:
+            jobs_mod.update_state(
+                job_id, status="failed", error=str(exc)[:500], finished_at=_now()
+            )
         return
 
     total = len(symbols)
@@ -657,9 +662,23 @@ def run_job(job_id: str) -> None:
             prev = store.latest_completed_job(universe, timeframe)
         except Exception:
             prev = None
+        _prev_params = _job_params(prev) if prev else {}
+        _reuse_params_match = prev is not None and all(
+            params.get(key) == _prev_params.get(key)
+            for key in (
+                "lookback_bars", "min_rel_volume", "min_volume_m",
+                "min_avg_volume_10d", "include_partial_today",
+            )
+        )
         if (prev and prev.get("job_id") != job_id
+                and _reuse_params_match
                 and _is_fresh(prev.get("finished_at"))
                 and _signature_matches(prev, current=_det_sig)):
+            if _is_cancelled(job_id):
+                jobs_mod.update_state(
+                    job_id, status="cancelled", finished_at=_now()
+                )
+                return
             # Fresh + same detector build: reuse the previous counts without
             # re-detecting, but say so on the job state (reused*) so the UI
             # can tell a reuse from a fresh compute. The reuse fields are
@@ -689,7 +708,11 @@ def run_job(job_id: str) -> None:
                 job_id, status="completed",
                 total=int(prev.get("total") or 0), done=int(prev.get("done") or 0),
                 failed=int(prev.get("failed") or 0), skipped=int(prev.get("skipped") or 0),
-                data_through=prev.get("data_through"), finished_at=_now(),
+                # Preserve the reused scan's own finish time: bumping it to
+                # now would falsely extend freshness past the TTL that the
+                # original scan has already aged through.
+                data_through=prev.get("data_through"),
+                finished_at=prev_finished_iso or _now(),
                 reused=True, reused_from=prev.get("job_id"),
                 reused_age_sec=_reuse_age_sec(prev_finished),
                 reused_finished_at=prev_finished_iso,
@@ -758,6 +781,11 @@ def run_job(job_id: str) -> None:
                 logger.warning("scan %s: hit batch flush failed", job_id, exc_info=True)
 
     if not symbols:
+        if _is_cancelled(job_id):
+            jobs_mod.update_state(
+                job_id, status="cancelled", finished_at=_now()
+            )
+            return
         _empty_provenance = _provenance(False, 0, 0, prefilter_dropped, None)
         _empty_state: dict = {
             "status": "completed", "total": 0, "done": 0,
@@ -836,6 +864,10 @@ def run_job(job_id: str) -> None:
         nonlocal done, failed, skipped, no_hits, reused
         nonlocal candles_cached, candles_fetched, max_date
         with lock:
+            if symbol in done_symbols:
+                # A fallback re-drive must never double-count (or
+                # double-persist) a symbol an earlier stage completed.
+                return
             done_symbols.add(symbol)
             done += 1
             if result.get("reused"):
@@ -888,7 +920,9 @@ def run_job(job_id: str) -> None:
 
     def _run_remaining(remaining: list[str]) -> None:
         nonlocal cancelled
-        for symbol in remaining:
+        # ``remaining`` may be stale (computed before a failed stage that
+        # still completed some symbols): never re-drive a completed symbol.
+        for symbol in [s for s in remaining if s not in done_symbols]:
             if jobs_mod.is_cancelled(job_id):
                 cancelled = True
                 break
@@ -961,7 +995,7 @@ def run_job(job_id: str) -> None:
                     "scan %s: thread pool failed (%s); falling back to sequential",
                     job_id, exc,
                 )
-                _run_remaining(remaining)
+                _run_remaining([s for s in symbols if s not in done_symbols])
         else:
             logger.warning(
                 "scan %s: thread pool failed (%s); falling back to sequential",
@@ -1010,17 +1044,32 @@ def run_job(job_id: str) -> None:
                 params={**params, "reused": reused, "provenance": _done_provenance},
             )
             return
-        # Flush pending hits first so this job's rows are durable before old
-        # hits are superseded.
+        # Flush pending hits first so this job's rows are durable before the
+        # terminal state is finalized.
         _flush_hits(force=True)
-        # Supersede previous hits now that this job's own hits are durable.
-        # ``keep_job_id=job_id`` preserves the rows this job just wrote, so the
-        # stored hits always belong to this (about-to-be) completed job.
-        # When some symbols failed, only symbols this job actually processed
-        # (status ok/empty) may replace their previous row: a failed/skipped
-        # symbol produced nothing durable, so its old hit must survive. When
-        # no symbol succeeded there is nothing to supersede at all — an empty
-        # symbol scope would otherwise be read as a full-scope delete.
+        # A cancel landing during the flush wins: finalize as cancelled and
+        # never delete the previous job's hits.
+        if cancelled or jobs_mod.is_cancelled(job_id):
+            _cancel_provenance = _provenance(
+                False, candles_cached, candles_fetched, prefilter_dropped,
+                max_date, reused=reused,
+            )
+            jobs_mod.update_state(
+                job_id, status="cancelled", done=done, failed=failed,
+                skipped=skipped, no_hits=no_hits, reused=reused,
+                data_through=max_date, finished_at=_now(),
+                provenance=_cancel_provenance,
+                params={**params, "reused": reused,
+                        "provenance": _cancel_provenance},
+            )
+            return
+        # Supersede scope (Lane A1 semantics, preserved): when some symbols
+        # failed, only symbols this job actually processed (status
+        # ok/empty) may replace their previous row — a failed/skipped
+        # symbol produced nothing durable, so its old hit must survive.
+        # When no symbol succeeded there is nothing to supersede at all —
+        # an empty symbol scope would otherwise be read as a full-scope
+        # delete.
         delete_symbols = None
         should_delete = True
         if failed > 0:
@@ -1030,13 +1079,6 @@ def run_job(job_id: str) -> None:
                 should_delete = False
         elif universe == "custom":
             delete_symbols = symbols
-        if should_delete:
-            try:
-                store.delete_hits_for(
-                    universe, timeframe, keep_job_id=job_id, symbols=delete_symbols
-                )
-            except Exception:
-                pass
         _done_det_sig = _detector_signature(max_date)
         _done_state: dict = {
             "status": "completed", "done": done, "failed": failed,
@@ -1050,7 +1092,21 @@ def run_job(job_id: str) -> None:
         }
         if prefilter_message:
             _done_state["message"] = prefilter_message
-        jobs_mod.update_state(job_id, **_done_state)
+        # Atomic finalize under the jobs lock (update_state refuses
+        # cancelled→completed): only a job that actually reached
+        # "completed" may supersede the previous job's hits. If a cancel
+        # landed first, the returned state stays cancelled and the old
+        # hits remain intact.
+        finalized = jobs_mod.update_state(job_id, **_done_state)
+        if finalized is None or finalized.get("status") != "completed":
+            return
+        if should_delete:
+            try:
+                store.delete_hits_for(
+                    universe, timeframe, keep_job_id=job_id, symbols=delete_symbols
+                )
+            except Exception:
+                pass
 
 
 # Alias for the ``run_scan`` name used by the TV-prefilter contract.

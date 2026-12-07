@@ -271,10 +271,11 @@ def test_matrix_stale_item_cannot_pair_old_date_with_new_close():
 
 
 def test_matrix_without_frame_has_no_bar_date():
-    """Legacy stored close is kept, but no date is invented."""
+    """No dated frame means no LTP at all: an undated stored close must
+    never be presented as a current price (and no date is invented)."""
     rows = cp_api._matrix_rows([("1D", [_stale_item()])])
 
-    assert rows[0]["ltp"] == 3382.0
+    assert rows[0]["ltp"] is None
     assert rows[0].get("close_bar_date") is None
 
 

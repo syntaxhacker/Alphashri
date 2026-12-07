@@ -132,7 +132,7 @@ def test_matrix_groups_symbol_across_timeframes(matrix_client, monkeypatch):
             _hit(
                 "AAA", "5m", 4, 70.0, 80.0, bars_ago=2,
                 pattern_id="rectangle", pattern_name="Rectangle",
-                last_close=155.5, day_change_pct=1.25,
+                last_close=155.5, day_change_pct=1.25, close_bar_date="2026-09-26",
             ),
         ],
     }
@@ -165,7 +165,9 @@ def test_matrix_groups_symbol_across_timeframes(matrix_client, monkeypatch):
     bbb = body["rows"][1]
     assert bbb["hit_count"] == 1
     assert bbb["best"]["id"] == 3
-    assert bbb["ltp"] == 113.0
+    # No dated frame: the stale end_price (113.0) must never be fabricated
+    # into an LTP.
+    assert bbb["ltp"] is None
     assert bbb["day_change_pct"] is None
 
 
@@ -285,3 +287,81 @@ def test_matrix_defaults_to_registry_timeframes(matrix_client, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["timeframes"] == expected
     assert [call["filters"]["timeframe"] for call in calls] == expected
+
+
+def test_matrix_dated_close_without_day_change_still_sets_ltp(matrix_client, monkeypatch):
+    """The dated gate is date+close: a frame with no day-change still dates
+    its close (day_change stays None, never fabricated)."""
+    data = {"1D": [_hit(
+        "AAA", "1D", 1, 80.0, 70.0,
+        last_close=141.25, day_change_pct=None, close_bar_date="2026-09-26",
+    )]}
+    _fake_store(monkeypatch, data)
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["ltp"] == 141.25
+    assert row["close_bar_date"] == "2026-09-26"
+    assert row["day_change_pct"] is None
+
+
+def test_matrix_truncated_flag_when_total_exceeds_limit(matrix_client, monkeypatch):
+    items = [_hit("AAA", "1D", 1, 80.0, 70.0)]
+
+    def fake_query(filters, limit=100, offset=0):
+        return list(items), 999, {"data_through": None, "patterns": 999}
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+
+    resp = _get(matrix_client, ["1D"], limit=10)
+
+    assert resp.status_code == 200
+    assert resp.json()["truncated"] is True
+
+
+def test_matrix_not_truncated_when_total_within_limit(matrix_client, monkeypatch):
+    _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"], limit=400)
+
+    assert resp.status_code == 200
+    assert resp.json().get("truncated") is False
+
+
+def test_matrix_unknown_universe_rejected(matrix_client, monkeypatch):
+    _fake_store(monkeypatch, {})
+
+    resp = _get(matrix_client, ["1D"], universe="bogus_universe")
+
+    assert resp.status_code == 422
+
+
+def test_matrix_known_frame_close_without_day_change(matrix_client, monkeypatch):
+    """A remembered frame with date+close but no day-change still dates its
+    close (the known-frame gate relaxes to date+close)."""
+    with cp_api._enrichment_lock:
+        cp_api._known_frame[("AAA", "1D")] = ("fid", 141.0, None, "2026-09-26")
+    try:
+        _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+        resp = _get(matrix_client, ["1D"])
+    finally:
+        with cp_api._enrichment_lock:
+            cp_api._known_frame.pop(("AAA", "1D"), None)
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["ltp"] == 141.0
+    assert row["close_bar_date"] == "2026-09-26"
+    assert row["day_change_pct"] is None
+
+
+def test_matrix_custom_universe_allowed(matrix_client, monkeypatch):
+    calls = _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"], universe="custom")
+
+    assert resp.status_code == 200
+    assert resp.json()["universe"] == "custom"
+    assert calls and calls[0]["filters"]["universe"] == "custom"

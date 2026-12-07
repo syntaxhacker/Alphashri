@@ -68,9 +68,24 @@ def _max_workers() -> int:
     return max(1, int(PATTERN_SCAN_MAX_WORKERS))
 
 
+def _occupancy_locked() -> int:
+    """Queue slots in use: pending + running ids that are not cancelled.
+
+    A cancelled running job's worker thread may still be unwinding (it
+    stays in ``_running`` until the thread exits), but it no longer
+    occupies a queue slot for admission purposes.
+    """
+    count = 0
+    for jid in list(_pending) + list(_running):
+        job = _jobs.get(jid)
+        if job is None or job.get("status") != "cancelled":
+            count += 1
+    return count
+
+
 def queue_size() -> int:
     with _lock:
-        return len(_pending) + len(_running)
+        return _occupancy_locked()
 
 
 def _mirror(job: dict) -> None:
@@ -179,22 +194,28 @@ def submit(universe: str, timeframe: str, requested_by=None, params: Optional[di
     """
     with _lock:
         new_scope = _scope_signature(params)
-        supersede_id: Optional[str] = None
-        for job_id, job in _jobs.items():
+        matched_id: Optional[str] = None
+        supersede_ids: list[str] = []
+        for job_id, job in list(_jobs.items()):
             if (
                 job.get("status") in ("queued", "running")
                 and job.get("universe") == universe
                 and job.get("timeframe") == timeframe
             ):
-                if _scope_signature(job.get("params")) == new_scope:
-                    return dict(job)
-                supersede_id = job_id
-                break
-        if supersede_id is not None:
+                if _scope_signature(job.get("params")) == new_scope and matched_id is None:
+                    matched_id = job_id
+                else:
+                    supersede_ids.append(job_id)
+        # Every same-combo active with a different scope is superseded:
+        # leaving one running would race this job's hit writes.
+        for supersede_id in supersede_ids:
             cancel(supersede_id)
-        if len(_pending) + len(_running) >= _max_queue():
+        if matched_id is not None:
+            return dict(_jobs[matched_id])
+        occupancy = _occupancy_locked()
+        if occupancy >= _max_queue():
             raise QueueFullError(
-                f"queue full ({len(_pending) + len(_running)}/{_max_queue()})"
+                f"queue full ({occupancy}/{_max_queue()})"
             )
         job_id = f"cpj_{uuid.uuid4().hex}"
         job = {
@@ -268,6 +289,13 @@ def update_state(job_id: str, persist: bool = True, **fields: Any) -> Optional[d
             row.pop("created_at", None)
             job = _overlay_persisted_extras(row)
             _jobs[job_id] = job
+        # A cancelled job is terminal: a late worker completion must never
+        # resurrect it as completed/failed. The check runs under the same
+        # lock as cancel(), so the refusal is atomic against a racing
+        # cancel — either cancel landed first (refused here) or this
+        # update landed first (cancel() then sees a terminal status).
+        if job.get("status") == "cancelled" and fields.get("status") in ("completed", "failed"):
+            return dict(job)
         job.update(fields)
         _mirror(job)
         if persist:
