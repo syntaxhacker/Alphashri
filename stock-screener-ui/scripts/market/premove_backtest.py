@@ -5,11 +5,15 @@ Read-only: derives canonical arming events with the **current** backend scoring
 (``api.reports_api.nifty_arming`` — positives only, ``armed >= 6``, 2-consecutive
 + 10-minute cooldown, exactly as :func:`arming_events`), labels up-rallies
 score-independently, and prints precision / coverage / cover-squeeze split.
-No DB writes and no files written; output is stdout only.
+It also derives the downside mirror events (:func:`arming_events_down`) and
+labels down-cascades (peak→trough fall >= 40 pts / 5m, clustered <= 15m) the
+same way. No DB writes and no files written; output is stdout only.
 
 The rally ground truth matches the quant audit: a rally is a trough→peak rise of
 at least 40 points within 5 minutes, peaks clustered when less than 15 minutes
 apart. Mechanism is ``cover`` when CE OI falls by >= 0.5M from onset to onset+3m.
+A down-cascade is the mirror image: peak→trough fall of at least 40 points
+within 5 minutes, troughs clustered when less than 15 minutes apart.
 
 Usage::
 
@@ -85,6 +89,35 @@ def find_rallies(pts: list[dict], ms: list[float]) -> list[dict]:
     return rallies
 
 
+def find_cascades(pts: list[dict], ms: list[float]) -> list[dict]:
+    """Score-independent down-cascades: peak→trough >= 40 pts / 5m, clustered <= 15m.
+
+    ``peak_ms`` carries the (updated) trough time so the shared ``evaluate``
+    post-window ends at the cascade extreme, mirroring the rally side.
+    """
+    spot = [p.get("spot") or 0 for p in pts]
+    cands: list[tuple[int, int]] = []
+    for j in range(len(pts)):
+        if spot[j] <= 0:
+            continue
+        lo = bisect.bisect_left(ms, ms[j] - RALLY_WINDOW_MS)
+        peak_i = max(range(lo, j + 1), key=lambda i: spot[i])
+        if spot[peak_i] - spot[j] >= RALLY_MIN_PTS:
+            cands.append((j, peak_i))
+    cascades: list[dict] = []
+    for j, pi in cands:
+        if cascades and ms[j] - cascades[-1]["extreme_ms"] <= RALLY_CLUSTER_MS:
+            ev = cascades[-1]
+            if spot[j] < ev["extreme_spot"]:
+                ev["extreme_spot"], ev["extreme_ms"] = spot[j], ms[j]
+                ev["peak_ms"] = ms[j]
+        else:
+            cascades.append({"onset_ms": ms[pi], "onset_idx": pi,
+                             "peak_ms": ms[j], "extreme_ms": ms[j],
+                             "extreme_spot": spot[j], "mech": "down"})
+    return cascades
+
+
 def evaluate(dates: list[str], events_by_date: dict, rallies_by_date: dict) -> dict:
     events = [(d, tms, spot) for d in dates for (d, tms, spot) in events_by_date.get(d, [])]
     rallies = [r for d in dates for r in rallies_by_date.get(d, [])]
@@ -149,6 +182,8 @@ def evaluate(dates: list[str], events_by_date: dict, rallies_by_date: dict) -> d
 def main() -> int:
     events_by_date: dict = {}
     rallies_by_date: dict = {}
+    down_events_by_date: dict = {}
+    cascades_by_date: dict = {}
     covered: list[str] = []
     for d in session_dates():
         pts_all = A.points_for_date(d)
@@ -165,16 +200,28 @@ def main() -> int:
             if tms is not None:
                 events.append((d, tms, ev.get("spot")))
         events_by_date[d] = events
+        down_events = []
+        for ev in A.arming_events_down(pts, tape, regime):
+            tms = A._parse_ms(ev["t"])
+            if tms is not None:
+                down_events.append((d, tms, ev.get("spot")))
+        down_events_by_date[d] = down_events
         rallies = find_rallies(pts, ms)
         for r in rallies:
             r["date"] = d
         rallies_by_date[d] = rallies
+        cascades = find_cascades(pts, ms)
+        for r in cascades:
+            r["date"] = d
+        cascades_by_date[d] = cascades
         covered.append(d)
-        print(f"{d}: points={len(pts)} rallies={len(rallies)} events={len(events)}", flush=True)
+        print(f"{d}: points={len(pts)} rallies={len(rallies)} events={len(events)} "
+              f"down_events={len(down_events)} cascades={len(cascades)}", flush=True)
 
     result = evaluate(covered, events_by_date, rallies_by_date)
+    down_result = evaluate(covered, down_events_by_date, cascades_by_date)
     if "--json" in sys.argv:
-        print(json.dumps(result, indent=2))
+        print(json.dumps({**result, "downside": down_result}, indent=2))
         return 0
 
     print()
@@ -187,6 +234,14 @@ def main() -> int:
           f"{result['rally_missed']} of {result['rallies']}")
     print(f"cover-mechanism pre/post/miss = {result['cover_pre']}/{result['cover_post']}/"
           f"{result['cover_missed']} of {result['cover_total']}")
+    print()
+    print(f"=== downside mirror (fuel only, armed >= {A.PREMOVE_ARMED}, max {A.PREMOVE_MAX}) ===")
+    print(f"sessions={down_result['sessions']} events={down_result['events']} "
+          f"events/day={down_result['events_per_day']}")
+    print(f"precision-pre={down_result['precision_pre']:.0%} pre_hit={down_result['pre_hit']} "
+          f"false={down_result['false']} median_lead={down_result['median_lead_s']}s")
+    print(f"cascade coverage pre/post/miss = {down_result['rally_pre']}/{down_result['rally_post']}/"
+          f"{down_result['rally_missed']} of {down_result['rallies']}")
     return 0
 
 

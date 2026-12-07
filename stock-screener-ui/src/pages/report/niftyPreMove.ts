@@ -203,3 +203,114 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
     reasons: components.filter((c) => c.points > 0).map((c) => c.label),
   };
 }
+
+/** Downside mirror of `scorePreMove` (fuel only, no penalty component):
+ *  put-buying streak, calls sold/unwound, put-premium bid, negative GEX flip
+ *  or fall, shared volume expansion. Same 0-11 shape and thresholds. */
+export function scorePreMoveDown(input: PreMoveInput): PreMoveScore {
+  const points = (input.points ?? []).filter((p) => p && typeof p.t === "string");
+  const components: PreMoveComponent[] = [];
+  if (points.length < 8) {
+    return { score: 0, max: PREMOVE_MAX, state: "quiet", components, reasons: [] };
+  }
+
+  const last = points.length - 1;
+
+  let putBought = 0;
+  let samples = 0;
+  for (let i = Math.max(0, last - STREAK_SAMPLES + 1); i <= last; i++) {
+    samples++;
+    const r = readAt(points, i);
+    if (r?.reason === "puts bought") putBought++;
+  }
+  if (samples > 0 && putBought >= STREAK_MIN) {
+    components.push({
+      key: "put-buying",
+      label: "puts bought",
+      points: 2,
+      detail: `${putBought}/${samples} of the last 5 min`,
+    });
+  }
+
+  const i2m = indexAgo(points, last, 120);
+  const dCe = points[last].ce - points[i2m].ce;
+  const cePremNow = points[last].cePrem;
+  const cePremPrev = points[i2m].cePrem;
+  if (
+    dCe >= 500_000 &&
+    cePremNow != null &&
+    cePremPrev != null &&
+    cePremNow - cePremPrev < 0
+  ) {
+    components.push({
+      key: "calls-sold",
+      label: "calls sold",
+      points: 2,
+      detail: `CE OI +${(dCe / 1e6).toFixed(2)}M / 2m, premium fell`,
+    });
+  }
+  if (
+    dCe <= -500_000 &&
+    cePremNow != null &&
+    cePremPrev != null &&
+    cePremNow - cePremPrev <= -1
+  ) {
+    components.push({
+      key: "calls-unwound",
+      label: "calls unwound",
+      points: 2,
+      detail: `CE OI ${(dCe / 1e6).toFixed(2)}M / 2m, premium fell`,
+    });
+  }
+
+  const peResidual = premiumResidual(
+    points[last].pePrem,
+    points[i2m].pePrem,
+    points[last].spot,
+    points[i2m].spot,
+    "pe",
+  );
+  if (peResidual != null && peResidual > 0.01) {
+    components.push({
+      key: "puts-bid",
+      label: "puts bid",
+      points: 1,
+      detail: `premium ${(peResidual * 100).toFixed(1)}% over implied`,
+    });
+  }
+
+  const rows = (input.rows ?? []).filter((r) => r && typeof r.net_gex === "number");
+  if (rows.length >= 3) {
+    const gexLast = Number(rows[rows.length - 1].net_gex);
+    const gexPrev = Number(rows[Math.max(0, rows.length - 6)].net_gex);
+    const flipped = gexLast < 0 && rows.slice(-6).some((r) => Number(r.net_gex) > 0);
+    if (flipped || gexPrev - gexLast >= 10) {
+      components.push({
+        key: "gex",
+        label: flipped ? "GEX flipped negative" : "GEX falling",
+        points: 1,
+        detail: `net GEX ${gexLast.toFixed(1)} (was ${gexPrev.toFixed(1)})`,
+      });
+    }
+  }
+
+  const rvol = Math.max(input.pressure?.last3Ratio ?? 0, input.pressure?.lastRatio ?? 0);
+  if (rvol >= 1.8) {
+    components.push({
+      key: "rvol",
+      label: "volume expanding",
+      points: 1,
+      detail: `${rvol.toFixed(1)}× the 20-min median`,
+    });
+  }
+
+  const score = components.reduce((sum, c) => sum + (c.points > 0 ? c.points : 0), 0);
+  const state = score >= PREMOVE_ARMED ? "armed" : score >= PREMOVE_WATCH ? "watch" : "quiet";
+  return {
+    score,
+    max: PREMOVE_MAX,
+    state,
+    components,
+    reasons: components.filter((c) => c.points > 0).map((c) => c.label),
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { scorePreMove, type PreMoveInput } from "./niftyPreMove";
+import { scorePreMove, scorePreMoveDown, type PreMoveInput } from "./niftyPreMove";
 import type { OiPoint } from "./niftyFlowRead";
 
 function points(): OiPoint[] {
@@ -179,6 +179,126 @@ describe("scorePreMove — put unwind (bullish de-risking)", () => {
 
   test("max is 11", () => {
     expect(scorePreMove(input()).max).toBe(11);
+  });
+});
+
+type DownMode = "sold" | "unwound" | "sold-prem-up";
+
+/** Downside-mirror fixture: put OI builds with the put premium bid throughout;
+ *  after sample 24 call OI moves by `mode` while the call premium falls (sold /
+ *  unwound) or rises (sold-prem-up). Spot rises 0.5/step as in `points()`. */
+function downPoints(mode: DownMode = "sold"): OiPoint[] {
+  const out: OiPoint[] = [];
+  let ceOi = 100_000_000;
+  let peOi = 100_000_000;
+  let cePrem = 130;
+  let pePrem = 95;
+  for (let i = 0; i <= 36; i++) {
+    const minute = 12 + Math.floor(i / 6);
+    const sec = (i % 6) * 10;
+    const t = `2026-10-26T13:${String(minute).padStart(2, "0")}:${String(sec).padStart(2, "0")}+05:30`;
+    peOi += 50_000;
+    pePrem += 0.3;
+    if (i >= 24) {
+      ceOi += mode === "unwound" ? -50_000 : 50_000;
+      cePrem += mode === "sold-prem-up" ? 1.5 : -1.0;
+    }
+    out.push({ t, ce: ceOi, pe: peOi, spot: 22_613 + i * 0.5, cePrem, pePrem });
+  }
+  return out;
+}
+
+function downInput(over: Partial<PreMoveInput> = {}): PreMoveInput {
+  return {
+    points: downPoints(),
+    rows: [
+      { t: "13:13", net_gex: 30 },
+      { t: "13:14", net_gex: 20 },
+      { t: "13:15", net_gex: 10 },
+      { t: "13:16", net_gex: -5 },
+      { t: "13:17", net_gex: -12 },
+      { t: "13:18", net_gex: -20 },
+    ],
+    pressure: { lastRatio: 1.6, last3Ratio: 1.9 },
+    regime: { iv: 22.9, rv: 18.5 },
+    ...over,
+  };
+}
+
+describe("scorePreMoveDown — downside mirror", () => {
+  test("anchor-equivalent case arms at 7: puts bought + calls sold + puts bid + GEX + volume", () => {
+    const s = scorePreMoveDown(downInput());
+    const keys = s.components.map((c) => c.key);
+    expect(keys).toContain("put-buying");
+    expect(keys).toContain("calls-sold");
+    expect(keys).toContain("puts-bid");
+    expect(keys).toContain("gex");
+    expect(keys).toContain("rvol");
+    // positives 2+2+1+1+1 = 7 (the 2026-12-07 12:18:30 shape) -> armed
+    expect(s.score).toBe(7);
+    expect(s.state).toBe("armed");
+    expect(s.max).toBe(11);
+    expect(s.reasons).toContain("puts bought");
+    expect(s.reasons).toContain("calls sold");
+    expect(s.reasons).toContain("puts bid");
+  });
+
+  test("positives 6 arms, positives 5 is only watch; no iv-rich badge ever", () => {
+    // put-buying(2)+calls-sold(2)+puts-bid(1)+rvol(1) = 6, rich IV regime present
+    const six = scorePreMoveDown(downInput({ rows: [] }));
+    expect(six.score).toBe(6);
+    expect(six.state).toBe("armed");
+
+    const five = scorePreMoveDown(
+      downInput({ rows: [], pressure: { lastRatio: 0.8, last3Ratio: 0.8 } }),
+    );
+    expect(five.score).toBe(5);
+    expect(five.state).toBe("watch");
+
+    for (const s of [six, five]) {
+      expect(s.components.some((c) => c.key === "iv-rich")).toBe(false);
+      expect(s.components.every((c) => c.points > 0)).toBe(true);
+      expect(s.reasons).toEqual(s.components.map((c) => c.label));
+    }
+  });
+
+  test("calls-unwound awards 2 when CE OI falls while the call premium falls", () => {
+    const s = scorePreMoveDown({
+      points: downPoints("unwound"),
+      rows: [],
+      pressure: null,
+      regime: null,
+    });
+    expect(s.components.some((c) => c.key === "calls-unwound")).toBe(true);
+    expect(s.reasons).toContain("calls unwound");
+    expect(s.components.some((c) => c.key === "calls-sold")).toBe(false);
+  });
+
+  test("calls-sold is not awarded when the call premium rises", () => {
+    const s = scorePreMoveDown({
+      points: downPoints("sold-prem-up"),
+      rows: [],
+      pressure: null,
+      regime: null,
+    });
+    expect(s.components.some((c) => c.key === "calls-sold")).toBe(false);
+  });
+
+  test("a flat tape is quiet and short history says nothing", () => {
+    const flat = downPoints().map((p) => ({
+      ...p,
+      ce: 100_000_000,
+      pe: 100_000_000,
+      spot: 22_613,
+      cePrem: 130,
+      pePrem: 95,
+    }));
+    const s = scorePreMoveDown(
+      downInput({ points: flat, rows: [], pressure: { lastRatio: 0.8, last3Ratio: 0.7 } }),
+    );
+    expect(s.state).toBe("quiet");
+    expect(s.score).toBe(0);
+    expect(scorePreMoveDown({ points: downPoints().slice(0, 4) }).state).toBe("quiet");
   });
 });
 

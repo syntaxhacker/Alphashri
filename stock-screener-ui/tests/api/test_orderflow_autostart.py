@@ -322,6 +322,47 @@ class TestEodBackfill:
         assert autostart.backfilled_date is None
 
 
+class TestRunEodBackfillCombined:
+    """The EOD writer must not truncate downside events written intraday."""
+
+    def test_eod_backfill_writes_combined_up_and_down_sorted(self, tmp_path, monkeypatch):
+        from api.reports_api import nifty_arming
+
+        (tmp_path / "nifty_chain10s").mkdir(parents=True)
+        (tmp_path / "nifty_tape").mkdir(parents=True)
+        report_dir = tmp_path / "nifty_reports"
+        report_dir.mkdir(parents=True)
+        (tmp_path / "nifty_chain10s" / f"{TODAY}.jsonl").write_text("")
+        (tmp_path / "nifty_tape" / f"{TODAY}.jsonl").write_text("")
+        (report_dir / f"{TODAY}.json").write_text("{}")
+        monkeypatch.setattr(nifty_arming, "DATA_ROOT", tmp_path)
+        monkeypatch.setattr(nifty_arming, "REPORT_DIR", report_dir)
+        monkeypatch.setattr(
+            nifty_arming, "points_for_date",
+            lambda _date: [{"t": f"{TODAY}T10:00:00+05:30", "spot": 23000.0}])
+        monkeypatch.setattr(nifty_arming, "load_tape", lambda _date: [])
+        monkeypatch.setattr(nifty_arming, "read_regime", lambda _date: None)
+        monkeypatch.setattr(nifty_arming, "arming_events", lambda *_a: [{
+            "id": f"arm:{TODAY}:10:00:00", "date": TODAY,
+            "t": f"{TODAY}T10:00:00+05:30", "score": 7, "max": 11,
+            "reasons": ["up fake"], "spot": 23000.0,
+            "phase": "historical", "side": "up",
+        }])
+        monkeypatch.setattr(nifty_arming, "arming_events_down", lambda *_a: [{
+            "id": f"arm:{TODAY}:09:50:00:down", "date": TODAY,
+            "t": f"{TODAY}T09:50:00+05:30", "score": 6, "max": 11,
+            "reasons": ["down fake"], "spot": 23000.0,
+            "phase": "historical", "side": "down",
+        }])
+        written: dict = {}
+        monkeypatch.setattr(
+            nifty_arming, "write_events",
+            lambda date_str, events, **_kw: written.update(events=list(events)))
+
+        assert autostart._run_eod_backfill(TODAY) is True
+        assert [event["side"] for event in written["events"]] == ["down", "up"]
+
+
 class TestArmingPersist:
     """Intraday arming persistence piggybacks on the 60 s poll."""
 
