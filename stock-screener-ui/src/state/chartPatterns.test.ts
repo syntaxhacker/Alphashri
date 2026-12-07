@@ -124,6 +124,11 @@ function mockDefaults() {
   mocked.fetchActiveJobs.mockResolvedValue([]);
   mocked.fetchResults.mockResolvedValue({ items: [], total: 0, summary: SUMMARY, data_through: "2026-09-30" });
   mocked.fetchSummary.mockResolvedValue(SUMMARY);
+  // Tests that override the stream must not leak that implementation into the
+  // next case: reset to the deterministic non-streaming fallback every time.
+  mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+    handlers.onError?.(new Error("stream unavailable"));
+  });
   // Auto-scan may fire when results are empty; keep the scan queue happy and
   // its poll pending so no timer work runs unexpectedly.
   mocked.startScan.mockResolvedValue({ job_id: "cpj_auto", status: "queued", queue_position: null, queue_size: 8 });
@@ -1596,7 +1601,53 @@ describe("query coalescing and same-query reload", () => {
     expect(mocked.fetchResults).not.toHaveBeenCalled();
   });
 
-  it("a different query clears results immediately", async () => {
+  it("selecting a different symbol scope keeps painted results until the new load lands", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.fetchResults
+      .mockResolvedValueOnce({
+        items: [{ id: 1, symbol: "IRCON", pattern_id: "falling_wedge" } as never],
+        total: 1,
+        summary: SUMMARY,
+        data_through: "2026-09-30",
+      })
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    await loadResults();
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["IRCON"]);
+
+    selectSymbols(["TCS"]);
+    // The painted grid must stay mounted (no full-results skeleton) while the
+    // new symbol scope loads; the refresh badge owns the pending signal.
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["IRCON"]);
+    expect(getChartPatternsState().streaming).toBe(true);
+    expect(getChartPatternsState().loading).toBe(true);
+  });
+
+  it("re-selecting the same symbol scope does not blank painted results", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.fetchResults.mockResolvedValue({
+      items: [{ id: 1, symbol: "TCS", pattern_id: "flag" } as never],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    selectSymbols(["TCS"]);
+    await flush();
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["TCS"]);
+
+    mocked.fetchResults.mockImplementationOnce(() => new Promise(() => {}));
+    selectSymbols(["TCS"]);
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["TCS"]);
+  });
+
+  it("a different query keeps results mounted until the new load lands", async () => {
     // Prime load returns one hit; the reload's fallback fetch returns none.
     mocked.fetchResults
       .mockResolvedValueOnce({
@@ -1614,10 +1665,11 @@ describe("query coalescing and same-query reload", () => {
     await loadResults();
     expect(getChartPatternsState().results).toHaveLength(1);
 
-    // Genuinely different query: results are blanked at the start of the load.
+    // A genuinely different query keeps the painted grid mounted while it
+    // loads; only the resolved payload replaces the rows.
     setFilters({ ...DEFAULT_PATTERN_FILTERS, q: "bank" });
     const reloading = loadResults();
-    expect(getChartPatternsState().results).toEqual([]);
+    expect(getChartPatternsState().results).toHaveLength(1);
     expect(getChartPatternsState().streaming).toBe(true);
 
     await reloading;

@@ -396,6 +396,37 @@ describe("usePatternFullscreen refreshSymbolChart", () => {
   });
 });
 
+describe("usePatternFullscreen preview → click coalescing", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("a click during an in-flight hover preview joins the preview fetch", async () => {
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    api.openFromSymbol("KAYNES");
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    pending.resolve(chartPayload(1000, [makeHit(1, "2026-11-13")]));
+    await settled(api);
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+    // One shared candle fetch; the hit-only payload needs no detection phase.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("usePatternFullscreen timeframe options and cache identity", () => {
   beforeEach(() => {
     framePrice = 1000;
