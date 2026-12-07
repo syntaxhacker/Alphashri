@@ -207,15 +207,49 @@ class TestOptionsEndpoints:
         assert "underlyings" in data
         assert any(u["symbol"] == "NIFTY" for u in data["underlyings"])
 
-    def test_get_expiries(self, client: TestClient):
+    def test_get_expiries(self, client: TestClient, monkeypatch):
         """
-        Test retrieving expiry dates for NIFTY.
+        Test retrieving expiry dates for NIFTY (mocked upstream, no live call).
         """
-        response = client.get("/api/options/expiries/NIFTY")
+        from datetime import datetime, timedelta
+        from unittest.mock import AsyncMock, patch
+
+        import config
+
+        base = datetime.now(config.IST).date()
+        dates = [(base + timedelta(days=n)).isoformat() for n in (10, 30)]
+        mock_data = {
+            "status": "success",
+            "data": [
+                {"expiry": d, "weekly": i == 0, "instrument_type": "CE"}
+                for i, d in enumerate(dates)
+            ],
+        }
+        # Avoid the instrument-master load; the contract shape is what matters.
+        monkeypatch.setattr(
+            "api.options.get_instrument_key", lambda s: "NSE_INDEX|Nifty 50"
+        )
+        with patch("api.options.fetch_upstox", new_callable=AsyncMock, return_value=mock_data):
+            response = client.get("/api/options/expiries/NIFTY")
         assert response.status_code == 200
         data = response.json()
-        assert "expiries" in data
-        assert "underlying" in data
+        assert data["underlying"] == "NIFTY"
+        assert [e["date"] for e in data["expiries"]] == dates
+
+    def test_get_expiries_missing_token_is_503(self, client: TestClient, monkeypatch):
+        """
+        No UPSTOX_ANALYTICS_TOKEN and no cached listing -> structured 503.
+        """
+        # Distinct underlying so a listing cached by an earlier test cannot mask it.
+        monkeypatch.setattr(
+            "api.options.get_instrument_key", lambda s: "NSE_INDEX|Nifty 50"
+        )
+        monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+        response = client.get("/api/options/expiries/ZZZNOTOKEN")
+        assert response.status_code == 503
+        detail = response.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
 
     def test_get_option_chain_structure(self, client: TestClient):
         """
