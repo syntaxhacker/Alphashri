@@ -695,6 +695,33 @@ describe("result-level client filters", () => {
     ).toEqual([hits[0]]);
   });
 
+  it("1D keeps server-included rows even when the client label disagrees", () => {
+    const breakout = baseHit(132); // client derivation says BREAKOUT, not ARMED
+    const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] };
+    // Default/back-compat and non-1D stay client-authoritative.
+    expect(passesResultFilters(breakout, filters)).toBe(false);
+    expect(passesResultFilters(breakout, filters, "5m")).toBe(false);
+    // 1D trusts the server's LevelBook-based classification.
+    expect(passesResultFilters(breakout, filters, "1D")).toBe(true);
+    // Score floors are client-only on every timeframe.
+    expect(
+      passesResultFilters(
+        makeHit({ confidence: 40 }),
+        { ...filters, display_statuses: [], min_confidence: 70 },
+        "1D",
+      ),
+    ).toBe(false);
+  });
+
+  it("applyResultFilters skips the display check on 1D but keeps score floors", () => {
+    const hits = [baseHit(120), baseHit(132), baseHit(120, { confidence: 40 })];
+    const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"], min_confidence: 70 };
+    // 1D drops only the low-confidence row; both server-included rows survive.
+    expect(applyResultFilters(hits, filters, "1D")).toEqual([hits[0], hits[1]]);
+    // Intraday also re-derives the display label and keeps only ARMED.
+    expect(applyResultFilters(hits, filters, "5m")).toEqual([hits[0]]);
+  });
+
   it("loadResults narrows rows client-side and reports the filtered total", async () => {
     mocked.fetchResults.mockResolvedValue({
       items: [
@@ -712,30 +739,83 @@ describe("result-level client filters", () => {
     expect(state.total).toBe(1);
   });
 
-  it("setup-state filtering is sent to the server and keeps the normal page limit", async () => {
+  it("1D setup-state filtering is server-authoritative: sent, rows kept, total from server", async () => {
+    const box = [
+      [{ t: "2026-01-01", price: 130 }],
+      [{ t: "2026-01-01", price: 100 }],
+    ];
     mocked.fetchResults.mockResolvedValue({
       items: [
         makeHit({
           id: 1,
           symbol: "ARMED",
+          confidence: 90,
           pattern_id: "consolidation",
           base_days: 60,
           last_close: 120,
-          trendlines: [
-            [{ t: "2026-01-01", price: 130 }],
-            [{ t: "2026-01-01", price: 100 }],
-          ],
+          trendlines: box,
         }),
         makeHit({
           id: 2,
           symbol: "BREAKOUT",
+          confidence: 80,
           pattern_id: "consolidation",
           base_days: 60,
           last_close: 132,
-          trendlines: [
-            [{ t: "2026-01-01", price: 130 }],
-            [{ t: "2026-01-01", price: 100 }],
-          ],
+          trendlines: box,
+        }),
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    setFilter("display_statuses", ["armed"]);
+    await flush();
+    const state = getChartPatternsState();
+    // The server included both rows (LevelBook close); the client must not drop
+    // BREAKOUT just because its enriched last_close derives a different label.
+    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED", "BREAKOUT"]);
+    expect(state.total).toBe(2);
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 200, display_statuses: ["armed"] }),
+    );
+    expect(mocked.fetchSummary.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ display_statuses: ["armed"] }),
+    );
+  });
+
+  it("5m setup-state filtering is client-side: omitted from the wire, 1000-row page, filtered total", async () => {
+    selectTimeframe("5m");
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("5m");
+    // No setup filter: the normal page size applies on an intraday timeframe.
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ limit: 200 }),
+    );
+
+    const box = [
+      [{ t: "2026-01-01", price: 130 }],
+      [{ t: "2026-01-01", price: 100 }],
+    ];
+    mocked.fetchResults.mockResolvedValue({
+      items: [
+        makeHit({
+          id: 1,
+          symbol: "ARMED",
+          confidence: 90,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 120,
+          trendlines: box,
+        }),
+        makeHit({
+          id: 2,
+          symbol: "BREAKOUT",
+          confidence: 80,
+          pattern_id: "consolidation",
+          base_days: 60,
+          last_close: 132,
+          trendlines: box,
         }),
       ],
       total: 2,
@@ -747,10 +827,16 @@ describe("result-level client filters", () => {
     const state = getChartPatternsState();
     expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
     expect(state.total).toBe(1);
-    // The server narrows pre-pagination, so the client no longer bumps the page
-    // size. The local mirror stays only as a harmless display check.
+    // No intraday server classification exists, so the client re-derives and
+    // must fetch the full page before narrowing it.
     expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ limit: 200, display_statuses: ["armed"] }),
+      expect.objectContaining({ limit: 1000 }),
+    );
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
+    );
+    expect(mocked.fetchSummary.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
     );
   });
 

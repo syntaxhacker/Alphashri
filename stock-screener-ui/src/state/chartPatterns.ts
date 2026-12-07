@@ -49,6 +49,13 @@ export const DEFAULT_TIMEFRAME = "1D";
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
+ * Page size when a page-local setup-state filter is active on an intraday
+ * timeframe. That filter runs after the page is fetched, so a 200-row page can
+ * hide matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
+ * 1D filters server-side, so it keeps the normal page.
+ */
+const SETUP_FILTER_RESULTS_LIMIT = 1000;
+/**
  * A combo whose last completed scan is older than this (or that has never been
  * scanned) is considered stale and gets an automatic background refresh, even
  * when it currently has hits. Keeps stored payloads (pivots) fresh.
@@ -420,6 +427,16 @@ export function setSelectedSymbol(selectedSymbol: string | null): void {
   void loadSymbolDetail(selectedSymbol);
 }
 
+/**
+ * Setup-state filtering has one source of truth per timeframe: the server owns
+ * 1D (LevelBook spot exists only for daily hits) and the client owns intraday
+ * (no LevelBook close, so the server's raw-label fallback would drop every
+ * armed/breakout/extended/invalid match).
+ */
+function isServerDisplayTimeframe(timeframe: string | null | undefined): boolean {
+  return timeframe === DEFAULT_TIMEFRAME;
+}
+
 function baseQuery(): PatternsQuery {
   const custom = state.universe === CUSTOM_UNIVERSE;
   return {
@@ -431,7 +448,11 @@ function baseQuery(): PatternsQuery {
     pattern_id: state.filters.pattern_id,
     direction: state.filters.direction,
     status: state.filters.status,
-    display_statuses: state.filters.display_statuses,
+    // Server-classified on 1D only; intraday omits it so raw labels never zero
+    // out the setup filter (the client mirrors the derivation instead).
+    ...(isServerDisplayTimeframe(state.timeframe)
+      ? { display_statuses: state.filters.display_statuses }
+      : {}),
     quality: state.filters.quality,
     formed_within_bars: state.filters.formed_within_bars,
     volume_confirmed: state.filters.volume_confirmed,
@@ -526,8 +547,17 @@ export function ensureCatalogLoaded(force = false): Promise<void> {
  * (`min_confidence` on `confidence`, `min_breakout_score` on
  * `breakout_score`). Missing scores never pass an active bound (null =
  * unknown conviction, not zero conviction).
+ *
+ * The display-status mirror is applied only when the client owns the setup
+ * classification: with no timeframe (back-compat) or any non-1D timeframe.
+ * On 1D the server already filtered, so re-deriving here could drop a row at
+ * the LevelBook-close / enriched-close boundary.
  */
-export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters): boolean {
+export function passesResultFilters(
+  hit: PatternHitDTO,
+  filters: PatternFilters,
+  timeframe?: string | null,
+): boolean {
   if (filters.min_confidence != null && (hit.confidence ?? -Infinity) < filters.min_confidence)
     return false;
   if (
@@ -536,7 +566,7 @@ export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters)
   )
     return false;
   const displayStatuses = filters.display_statuses ?? [];
-  if (displayStatuses.length > 0) {
+  if (displayStatuses.length > 0 && !isServerDisplayTimeframe(timeframe)) {
     const label = displayStatusForHit(hit).label.toLowerCase();
     if (!displayStatuses.includes(label)) return false;
   }
@@ -544,22 +574,31 @@ export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters)
 }
 
 /** Narrow a result page to the client-only result-level filters (no-op when unset). */
-export function applyResultFilters(hits: PatternHitDTO[], filters: PatternFilters): PatternHitDTO[] {
+export function applyResultFilters(
+  hits: PatternHitDTO[],
+  filters: PatternFilters,
+  timeframe?: string | null,
+): PatternHitDTO[] {
+  const clientDisplayActive =
+    !isServerDisplayTimeframe(timeframe) && (filters.display_statuses ?? []).length > 0;
   if (
     filters.min_confidence == null &&
     filters.min_breakout_score == null &&
-    (filters.display_statuses ?? []).length === 0
+    !clientDisplayActive
   )
     return hits;
-  return hits.filter((hit) => passesResultFilters(hit, filters));
+  return hits.filter((hit) => passesResultFilters(hit, filters, timeframe));
 }
 
 /** True when any client-only result-level filter is active (server `total` is stale). */
-function hasClientResultFilter(filters: PatternFilters): boolean {
+function hasClientResultFilter(
+  filters: PatternFilters,
+  timeframe?: string | null,
+): boolean {
   return (
     filters.min_confidence != null ||
     filters.min_breakout_score != null ||
-    (filters.display_statuses ?? []).length > 0
+    (!isServerDisplayTimeframe(timeframe) && (filters.display_statuses ?? []).length > 0)
   );
 }
 
@@ -579,9 +618,17 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // query (`query.sort`, from `baseQuery`) has `distance` coerced away, so it
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
+  const timeframe = state.timeframe;
+  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
+  // Intraday setup filtering runs client-side after the page is fetched, so it
+  // needs the larger page; 1D filters server-side pre-pagination.
+  const limit =
+    setupFilterActive && !isServerDisplayTimeframe(timeframe)
+      ? SETUP_FILTER_RESULTS_LIMIT
+      : DEFAULT_RESULTS_LIMIT;
   const query = {
     ...baseQuery(),
-    limit: DEFAULT_RESULTS_LIMIT,
+    limit,
     offset: 0,
     ...overrides,
   };
@@ -670,7 +717,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         },
         onItem: (item) => {
           if (generation !== resultsGeneration) return;
-          if (!passesResultFilters(item, state.filters)) return;
+          if (!passesResultFilters(item, state.filters, timeframe)) return;
           pendingItems.push(item);
           scheduleFlush();
         },
@@ -697,7 +744,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
       // narrows the rows, so the visible total is the filtered length.
       patch({
         streaming: false,
-        ...(hasClientResultFilter(state.filters) ? { total: state.results.length } : {}),
+        ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
       return;
     }
@@ -709,10 +756,10 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
     try {
       const data = await fetchResults(query);
       if (generation !== resultsGeneration) return;
-      const items = applyResultFilters(data.items, state.filters);
+      const items = applyResultFilters(data.items, state.filters, timeframe);
       patch({
         results: sortStreamedHits(items, uiSort),
-        total: hasClientResultFilter(state.filters) ? items.length : data.total,
+        total: hasClientResultFilter(state.filters, timeframe) ? items.length : data.total,
         dataThrough: data.data_through ?? null,
         streaming: false,
       });
