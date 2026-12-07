@@ -117,6 +117,15 @@ describe("patternsDerived", () => {
     expect(buildMatrixRows(rows, [], 1)).toEqual([]);
   });
 
+  test("buildMatrixRows never fabricates a day change from the pattern-window move", () => {
+    const active = makeHit({
+      id: 1, symbol: "AAA", start_price: 100, end_price: 110, day_change_pct: null,
+    });
+    const out = buildMatrixRows([matrixRow("AAA", active)], [active], 1);
+    expect(out[0].ltp).toBe(110);
+    expect(out[0].day_change_pct).toBeNull();
+  });
+
   const CANDLES = [
     { t: "2026-09-25", o: 100, h: 105, l: 99, c: 102, v: 1000 },
     { t: "2026-09-26", o: 102, h: 106, l: 101, c: 104, v: 1200 },
