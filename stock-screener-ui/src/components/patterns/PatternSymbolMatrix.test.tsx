@@ -296,6 +296,23 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.queryByTestId("patterns-matrix-no-chart-CHARTED")).not.toBeInTheDocument();
   });
 
+  test("shows the options icon only for F&O-tagged rows", () => {
+    const tagged = makeHit({
+      id: 51,
+      symbol: "AAA",
+      tags: ["F&O"],
+    } as unknown as Partial<PatternHitDTO>);
+    const plain = makeHit({ id: 52, symbol: "BBB" });
+    const rows = [
+      makeRow({ symbol: "AAA", hits: [tagged], best: tagged, hit_count: 1 }),
+      makeRow({ symbol: "BBB", hits: [plain], best: plain, hit_count: 1 }),
+    ];
+    render(() => <PatternSymbolMatrix rows={rows} timeframes={["1D"]} onSelect={vi.fn()} />);
+
+    expect(screen.getByTestId("symbol-options-AAA")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-BBB")).not.toBeInTheDocument();
+  });
+
   test("orders chips actionable-first and selects the clicked chip, not the row best", async () => {
     const onSelect = vi.fn();
     const { rowA, rowB, hit1d } = fixtureRows();

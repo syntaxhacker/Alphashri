@@ -260,6 +260,17 @@ describe("PatternCard", () => {
       expect(screen.getByTestId("patterns-status-marginal")).toHaveTextContent("MARGINAL");
     });
   });
+
+  test("shows the options icon only for F&O-tagged signs", () => {
+    const tagged = { ...HIT, tags: ["F&O"] } as unknown as PatternHitDTO;
+    render(() => <PatternCard hit={tagged} />);
+    expect(screen.getByTestId("symbol-options-IRCON")).toBeInTheDocument();
+  });
+
+  test("hides the options icon for a symbol without the F&O tag", () => {
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("symbol-options-IRCON")).not.toBeInTheDocument();
+  });
 });
 
 describe("PatternCard missing coverage", () => {
