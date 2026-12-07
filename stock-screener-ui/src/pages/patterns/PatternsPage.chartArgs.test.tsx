@@ -134,10 +134,12 @@ describe("PatternsPage chart args stay live after mount", () => {
         await screen.findByTestId("patterns-chart-dock", {}, { timeout: 3000 }),
       ).toBeInTheDocument();
 
-      expect(fetchSymbolChart).toHaveBeenCalledWith(
-        "IRCON",
-        "15m",
-        expect.objectContaining({ detectPatterns: true, lookbackBars: 250 }),
+      await vi.waitFor(() =>
+        expect(fetchSymbolChart).toHaveBeenCalledWith(
+          "IRCON",
+          "15m",
+          expect.objectContaining({ detectPatterns: true, lookbackBars: 250 }),
+        ),
       );
     } finally {
       vi.unstubAllGlobals();
