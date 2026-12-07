@@ -45,18 +45,29 @@ export async function fetchWeek52Bulk(options?: RequestInit): Promise<Week52Bulk
   return (await response.json()) as Week52BulkResponse;
 }
 
+export type LevelBookSource = "auto" | "live" | "snapshot";
+
+export interface FetchLevelBookOptions extends RequestInit {
+  /**
+   * `auto` reads the precomputed book (falling back live); `live` forces a
+   * candle fetch and detector run; `snapshot` returns 404 without one.
+   */
+  source?: LevelBookSource;
+}
+
 export async function fetchLevelBook(
   symbol: string,
   timeframe = "1D",
-  options?: RequestInit,
+  options?: FetchLevelBookOptions,
 ): Promise<LevelBookPayload | null> {
+  const { source = "auto", ...init } = options ?? {};
   const params = new URLSearchParams({
     timeframe,
-    source: "auto",
+    source,
     include_patterns: "false",
   });
   const url = `${API_BASE}/api/levels/${encodeURIComponent(symbol)}?${params}`;
-  const response = await fetchWithAuth(url, options);
+  const response = await fetchWithAuth(url, init);
   if (response.status === 404) return null;
   if (!response.ok) {
     throw await apiErrorFromResponse(response, "Failed to load the LevelBook");

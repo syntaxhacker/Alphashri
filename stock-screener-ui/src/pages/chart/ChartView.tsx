@@ -716,6 +716,14 @@ const ChartView = () => {
     market,
   });
 
+  // The fullscreen refresh must bypass the candle cache *and* recompute the
+  // daily LevelBook from candles; otherwise reference levels stay on the
+  // previous session's snapshot while candles are fresh.
+  const refreshChartAndLevels = () => {
+    chart.reload();
+    levelBook.refreshLive();
+  };
+
   const livePrice = createMemo(() => {
     if (asOf()) return null;
     const candles = chart.state().candles;
@@ -1092,6 +1100,7 @@ const ChartView = () => {
           <PatternFullscreenView
             opened
             onClose={() => setExpanded(false)}
+            onRefresh={refreshChartAndLevels}
             symbol={symbol().toUpperCase()}
             hit={chart.state().hit}
             candles={chart.state().candles}
