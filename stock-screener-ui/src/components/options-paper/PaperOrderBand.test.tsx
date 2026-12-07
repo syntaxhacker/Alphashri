@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import { PaperOrderBand } from "./PaperOrderBand";
 import { fetchReplaySessions, placeOptionPaperOrder, previewOptionPaperOrder } from "@/api/optionsPaper";
 import { getOptionsPaperState, resetOptionsPaper } from "@/state/optionsPaper";
+import { __resetOptionsDock } from "@/state/optionsDock";
 import { showSuccess } from "@/ui/notifications";
 import type { OptionPaperPosition, OptionReplayResult } from "@/types/optionsPaper";
 import type { OrderLegInput } from "./optionOrder.spec";
@@ -108,6 +109,7 @@ function renderBand(props: Partial<{ legs: OrderLegInput[] }> = {}) {
 
 beforeEach(() => {
   resetOptionsPaper();
+  __resetOptionsDock();
   vi.resetAllMocks();
   placeMock.mockResolvedValue({ dryRun: false, position: position(), replay: null });
   previewMock.mockResolvedValue(replay());
@@ -123,7 +125,9 @@ describe("PaperOrderBand", () => {
   it("renders the order controls, quote and margin warning", () => {
     renderBand();
     expect(screen.getByTestId("paper-order-band")).toBeInTheDocument();
-    expect(screen.getByTestId("paper-order-type")).toBeInTheDocument();
+    expect(screen.getByTestId("paper-order-type")).toHaveTextContent("MARKET");
+    expect(screen.getByTestId("paper-order-type")).toHaveTextContent("LIVE LTP");
+    expect(screen.getByTestId("paper-order-type-source")).toHaveTextContent("· LIVE LTP");
     expect(screen.getByTestId("paper-order-lots")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-slippage")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-debit")).toHaveTextContent("NET DEBIT");
@@ -133,34 +137,107 @@ describe("PaperOrderBand", () => {
     expect(screen.getByTestId("paper-order-replay")).toBeInTheDocument();
   });
 
-  it("uses a spaced intro/controls/summary layout with full-width 34px actions", () => {
+  it("uses a compact weighted controls grid with unclipped TYPE and 30px right-aligned actions", () => {
     renderBand();
     expect(screen.getByTestId("dock-section-paper-order")).toBeInTheDocument();
     expect(screen.getByTestId("paper-order-band").textContent).toContain("No real funds");
 
     const controls = screen.getByTestId("paper-order-controls");
-    expect(controls.style.gap).toBe("12px");
-    expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-1");
+    expect(controls.className).toContain("grid-cols-2");
+    expect(controls.className).toContain("sm:grid-cols-[1.35fr_0.8fr_0.8fr_1fr]");
+    expect(controls.className).toContain("gap-2");
+    expect(screen.getByTestId("paper-order-lots-field").className).toContain("gap-0.5");
+
+    const typeField = screen.getByTestId("paper-order-type");
+    expect(typeField.className).toContain("h-[30px]");
+    expect(typeField.className).toContain("overflow-hidden");
+    expect(screen.getByTestId("paper-order-type-source").className).toContain("truncate");
 
     const summary = screen.getByTestId("paper-order-summary");
     expect(summary.style.gap).toBe("8px");
     expect(summary.className).toContain("border-fin-border-subtle");
+    expect(summary.className).toContain("pt-1");
     expect(screen.getByTestId("paper-order-debit").className).toContain("font-mono");
     expect(screen.getByTestId("paper-order-debit").className).toContain("tabular-nums");
-    expect(screen.getByTestId("paper-order-margin-warning").style.fontSize).toBe("12px");
+    const marginWarning = screen.getByTestId("paper-order-margin-warning");
+    expect(marginWarning.style.fontSize).toBe("12px");
+    // The warning copy must wrap at 390px instead of clipping off-canvas: the
+    // shrink-0 badge sizes to max-content unless capped to the row width.
+    expect(marginWarning.style.whiteSpace).toBe("normal");
+    expect(marginWarning.style.maxWidth).toBe("100%");
+    expect(marginWarning.style.minWidth).toBe("0");
 
     const actions = screen.getByTestId("paper-order-actions");
-    expect(actions.style.gap).toBe("8px");
-    for (const id of ["paper-order-place", "paper-order-replay"]) {
-      const button = screen.getByTestId(id);
-      expect(button.className).toContain("h-[34px]");
-      expect(button.className).toContain("w-full");
-    }
+    expect(actions.className).toContain("justify-end");
+    expect(actions.className).toContain("gap-2");
+    // Mobile bottom-sheet: actions pin to the dock viewport bottom while the
+    // controls/summary scroll; desktop keeps the plain right-aligned row.
+    expect(actions.className).toContain("max-sm:sticky");
+    expect(actions.className).toContain("max-sm:bottom-0");
+    expect(actions.className).toContain("max-sm:z-10");
+    expect(actions.className).toContain("max-sm:border-t");
+    expect(actions.className).toContain("max-sm:border-fin-border-subtle");
+    expect(actions.className).toContain("max-sm:bg-fin-surface");
+    const place = screen.getByTestId("paper-order-place");
+    expect(place.className).toContain("h-[30px]");
+    expect(place.className).not.toContain("w-full");
+    expect(place.className).toContain("sm:min-w-[170px]");
+    expect(place).toHaveTextContent("PLACE PAPER TRADE");
+    const replayButton = screen.getByTestId("paper-order-replay");
+    expect(replayButton.className).toContain("h-[30px]");
+    expect(replayButton.className).not.toContain("w-full");
+    expect(replayButton.className).toContain("sm:min-w-[160px]");
+    expect(replayButton).toHaveTextContent("REPLAY THIS STRUCTURE");
   });
 
   it("omits the margin warning for a buy-only structure", () => {
     renderBand({ legs: [legs[0]] });
     expect(screen.queryByTestId("paper-order-margin-warning")).not.toBeInTheDocument();
+  });
+
+  it("warns about undefined risk for synthetic legs with no preset active", () => {
+    renderBand({
+      legs: [
+        { side: "buy", type: "CE", strike: 1420, premium: 12.5, lots: 1, lotSize: 75 },
+        { side: "sell", type: "PE", strike: 1420, premium: 11.1, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("Undefined-risk structure — margin + stop-loss discipline required");
+    expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
+  });
+
+  it("shows defined-risk copy for a bull put credit spread", () => {
+    renderBand({
+      legs: [
+        { side: "sell", type: "PE", strike: 1420, premium: 18.4, lots: 1, lotSize: 75 },
+        { side: "buy", type: "PE", strike: 1380, premium: 9.1, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("SELL legs need margin — defined-risk structure, loss capped");
+    expect(warning).not.toHaveTextContent("Undefined-risk structure");
+  });
+
+  it("shows defined-risk copy for a bear call credit spread", () => {
+    renderBand({
+      legs: [
+        { side: "sell", type: "CE", strike: 1420, premium: 12.5, lots: 1, lotSize: 75 },
+        { side: "buy", type: "CE", strike: 1450, premium: 6.2, lots: 1, lotSize: 75 },
+      ],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("SELL legs need margin — defined-risk structure, loss capped");
+    expect(warning).not.toHaveTextContent("Undefined-risk structure");
+  });
+
+  it("warns about undefined risk for a naked short put", () => {
+    renderBand({
+      legs: [{ side: "sell", type: "PE", strike: 1420, premium: 18.4, lots: 1, lotSize: 75 }],
+    });
+    const warning = screen.getByTestId("paper-order-margin-warning");
+    expect(warning).toHaveTextContent("Undefined-risk structure — margin + stop-loss discipline required");
+    expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
   });
 
   it("places a live order, upserts the position and toasts", async () => {
@@ -212,7 +289,7 @@ describe("PaperOrderBand", () => {
     await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
     const request = previewMock.mock.calls[0][0];
     expect(request).toMatchObject({ source: "replay", underlying: "RELIANCE" });
-    expect(request.entryTs).toMatch(/T09:47:00\+05:30$/);
+    expect(request.entryTs).toMatch(/T09:15:00\+05:30$/);
     await waitFor(() =>
       expect(routerMocks.navigate).toHaveBeenCalledWith(
         "/options/replay?underlying=RELIANCE&expiry=2026-11-26",
@@ -230,8 +307,24 @@ describe("PaperOrderBand", () => {
 
     await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
     // Naive five-session date is 2026-11-16; the only recording is 2026-11-17.
-    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T09:47:00+05:30");
+    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T09:15:00+05:30");
     await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalled());
+  });
+
+  it("lets the ticket override the replay entry time on the chosen session", async () => {
+    pinClock();
+    sessionsMock.mockResolvedValueOnce([
+      { underlying: "RELIANCE", expiry: "2026-11-26", date: "2026-11-17", source: "snapshot", frames: 20 },
+    ]);
+    renderBand();
+
+    const entry = screen.getByTestId("paper-order-entry-time");
+    expect(entry).toHaveValue("09:15");
+    fireEvent.input(entry, { target: { value: "10:05" } });
+    fireEvent.click(screen.getByTestId("paper-order-replay"));
+
+    await waitFor(() => expect(previewMock).toHaveBeenCalledTimes(1));
+    expect(previewMock.mock.calls[0][0].entryTs).toBe("2026-11-17T10:05:00+05:30");
   });
 
   it("blocks a doomed preview with actionable guidance when no chain is recorded", async () => {

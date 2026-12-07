@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { payoffAt, payoffCurve } from "./optionsMath";
 import {
   buildPreset,
   STRATEGY_PRESETS,
@@ -24,6 +25,19 @@ function row(strike: number, ceLtp = 120, peLtp = 110): ChainRow {
 function fullChain(): ChainRow[] {
   const rows: ChainRow[] = [];
   for (let strike = 23_700; strike <= 24_300; strike += 50) rows.push(row(strike));
+  return rows;
+}
+
+/**
+ * Narrower chain with realistic wing decay so credit spreads actually credit:
+ * CE falls 30/step above the 24 050 pin, PE falls 30/step below it.
+ */
+function realisticChain(): ChainRow[] {
+  const rows: ChainRow[] = [];
+  for (let strike = 23_900; strike <= 24_200; strike += 50) {
+    const steps = (strike - 24_050) / 50;
+    rows.push(row(strike, 120 - steps * 30, 110 + steps * 30));
+  }
   return rows;
 }
 
@@ -71,16 +85,30 @@ describe("STRATEGY_PRESETS registry", () => {
     }
   });
 
-  test("naked short options and short vol structures are flagged undefined", () => {
+  test("naked shorts, short vol and synthetic futures are flagged undefined", () => {
     const undefinedRisk = STRATEGY_PRESETS.filter((p) => p.risk === "undefined").map((p) => p.id);
-    expect(undefinedRisk.sort()).toEqual(["short_call", "short_put", "short_straddle", "short_strangle"]);
+    expect(undefinedRisk.sort()).toEqual([
+      "long_synthetic_future",
+      "short_call",
+      "short_put",
+      "short_straddle",
+      "short_strangle",
+      "short_synthetic_future",
+    ]);
   });
 
-  test("strategiesFor groups exactly: 3 bullish, 3 bearish, 5 neutral", () => {
+  test("credit spreads are flagged defined risk", () => {
+    for (const id of ["bull_put_credit_spread", "bear_call_credit_spread"]) {
+      const preset = STRATEGY_PRESETS.find((p) => p.id === id);
+      expect(preset?.risk).toBe("defined");
+    }
+  });
+
+  test("strategiesFor groups exactly: 5 bullish, 5 bearish, 5 neutral", () => {
     const counts = ["bullish", "bearish", "neutral"].map(
       (outlook) => strategiesFor(outlook as Outlook).length,
     );
-    expect(counts).toEqual([3, 3, 5]);
+    expect(counts).toEqual([5, 5, 5]);
     expect(counts.reduce((a, b) => a + b, 0)).toBe(STRATEGY_PRESETS.length);
   });
 
@@ -92,6 +120,15 @@ describe("STRATEGY_PRESETS registry", () => {
       "long_call",
       "bull_call_spread",
       "short_put",
+      "long_synthetic_future",
+      "bull_put_credit_spread",
+    ]);
+    expect(strategiesFor("bearish").map((p) => p.id)).toEqual([
+      "long_put",
+      "bear_put_spread",
+      "short_call",
+      "short_synthetic_future",
+      "bear_call_credit_spread",
     ]);
   });
 });
@@ -135,6 +172,26 @@ describe("bullish presets", () => {
     expect(legs[0]).toMatchObject({ side: "sell", type: "PE", strike: 23_700 });
     expect(legs[0].strike).toBeLessThan(SPOT);
   });
+
+  test("long_synthetic_future buys the ATM call and sells the ATM put at one strike", () => {
+    const legs = expectValidLegs(buildPreset("long_synthetic_future", ctx()), fullChain());
+    expect(legs).toHaveLength(2);
+    expect(new Set(legs.map((l) => l.strike))).toEqual(new Set([24_050]));
+    expect(legs.find((l) => l.type === "CE")).toMatchObject({ side: "buy", type: "CE", strike: 24_050 });
+    expect(legs.find((l) => l.type === "PE")).toMatchObject({ side: "sell", type: "PE", strike: 24_050 });
+  });
+
+  test("bull_put_credit_spread sells the higher put and buys the put two strikes lower", () => {
+    const legs = expectValidLegs(buildPreset("bull_put_credit_spread", ctx()), fullChain());
+    expect(legs).toHaveLength(2);
+    const sold = legs.find((l) => l.side === "sell") as OptionLeg;
+    const bought = legs.find((l) => l.side === "buy") as OptionLeg;
+    expect(sold.type).toBe("PE");
+    expect(bought.type).toBe("PE");
+    expect(sold.strike).toBe(24_050);
+    expect(bought.strike).toBe(23_950);
+    expect(sold.strike).toBeGreaterThan(bought.strike);
+  });
 });
 
 describe("bearish presets", () => {
@@ -161,6 +218,26 @@ describe("bearish presets", () => {
     expect(legs).toHaveLength(1);
     expect(legs[0]).toMatchObject({ side: "sell", type: "CE" });
     expect(legs[0].strike).toBeGreaterThan(SPOT);
+  });
+
+  test("short_synthetic_future sells the ATM call and buys the ATM put at one strike", () => {
+    const legs = expectValidLegs(buildPreset("short_synthetic_future", ctx()), fullChain());
+    expect(legs).toHaveLength(2);
+    expect(new Set(legs.map((l) => l.strike))).toEqual(new Set([24_050]));
+    expect(legs.find((l) => l.type === "CE")).toMatchObject({ side: "sell", type: "CE", strike: 24_050 });
+    expect(legs.find((l) => l.type === "PE")).toMatchObject({ side: "buy", type: "PE", strike: 24_050 });
+  });
+
+  test("bear_call_credit_spread sells the lower call and buys the call two strikes higher", () => {
+    const legs = expectValidLegs(buildPreset("bear_call_credit_spread", ctx()), fullChain());
+    expect(legs).toHaveLength(2);
+    const sold = legs.find((l) => l.side === "sell") as OptionLeg;
+    const bought = legs.find((l) => l.side === "buy") as OptionLeg;
+    expect(sold.type).toBe("CE");
+    expect(bought.type).toBe("CE");
+    expect(sold.strike).toBe(24_050);
+    expect(bought.strike).toBe(24_150);
+    expect(bought.strike).toBeGreaterThan(sold.strike);
   });
 });
 
@@ -230,6 +307,108 @@ describe("neutral presets", () => {
   });
 });
 
+describe("synthetic futures and credit spreads — payoff", () => {
+  const context = ctx(realisticChain());
+
+  test("bull put credit spread: profit capped at the credit, loss at width minus credit", () => {
+    const legs = buildPreset("bull_put_credit_spread", context) as OptionLeg[];
+    // Sell PE 24 050 @110, buy PE 23 950 @50 → 60 pts credit, 100 pts wide.
+    const credit = 60 * LOT;
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBeCloseTo(credit, 6);
+    expect(curve.maxProfit).toBeCloseTo(credit, 6);
+    expect(curve.maxLoss).toBeCloseTo(-(100 * LOT - credit), 6);
+    expect(curve.breakevens).toHaveLength(1);
+    expect(curve.breakevens[0]).toBeCloseTo(24_050 - 60, 6);
+  });
+
+  test("bear call credit spread mirrors the bull put bounds", () => {
+    const legs = buildPreset("bear_call_credit_spread", context) as OptionLeg[];
+    // Sell CE 24 050 @120, buy CE 24 150 @60 → 60 pts credit, 100 pts wide.
+    const credit = 60 * LOT;
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBeCloseTo(credit, 6);
+    expect(curve.maxProfit).toBeCloseTo(credit, 6);
+    expect(curve.maxLoss).toBeCloseTo(-(100 * LOT - credit), 6);
+    expect(curve.breakevens[0]).toBeCloseTo(24_050 + 60, 6);
+  });
+
+  test("long synthetic future pays like a future: linear, unbounded upside, breakeven past strike", () => {
+    const legs = buildPreset("long_synthetic_future", context) as OptionLeg[];
+    // Buy CE 24 050 @120, sell PE 24 050 @110 → 10 pts net debit per unit.
+    const strike = legs[0].strike;
+    const slope = (payoffAt(SPOT + 200, legs) - payoffAt(SPOT - 200, legs)) / 400;
+    expect(slope).toBeCloseTo(LOT, 6);
+
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBeCloseTo(-10 * LOT, 6);
+    // Tail slope is +1 lot, so the upside bound is unbounded (∞ in payoffCurve terms).
+    expect(curve.maxProfit).toBeNull();
+    expect(curve.breakevens).toHaveLength(1);
+    expect(curve.breakevens[0]).toBeCloseTo(strike + 10, 6);
+    expect(payoffAt(curve.breakevens[0], legs)).toBeCloseTo(0, 6);
+  });
+
+  test("short synthetic future mirrors it: linear downward, unbounded downside", () => {
+    const legs = buildPreset("short_synthetic_future", context) as OptionLeg[];
+    // Sell CE 24 050 @120, buy PE 24 050 @110 → 10 pts net credit per unit.
+    const strike = legs[0].strike;
+    const slope = (payoffAt(SPOT + 200, legs) - payoffAt(SPOT - 200, legs)) / 400;
+    expect(slope).toBeCloseTo(-LOT, 6);
+
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBeCloseTo(10 * LOT, 6);
+    expect(curve.maxLoss).toBeNull();
+    expect(curve.breakevens).toHaveLength(1);
+    // Exact negation of the long synthetic, so the root is unchanged: the
+    // 10 pts of net credit offset a 10 pt rise above the strike.
+    expect(curve.breakevens[0]).toBeCloseTo(strike + 10, 6);
+    expect(payoffAt(curve.breakevens[0], legs)).toBeCloseTo(0, 6);
+  });
+
+  test("synthetic futures keep a finite bound at the spot-0 floor", () => {
+    const longLegs = buildPreset("long_synthetic_future", context) as OptionLeg[];
+    const longCurve = payoffCurve(longLegs, SPOT);
+    // PayoffCurve's unbounded side is the right tail only; at spot 0 the sold
+    // put is fully exercised, so the floor is -(strike + net debit) per unit.
+    expect(longCurve.maxProfit).toBeNull();
+    expect(longCurve.maxLoss).toBeCloseTo(-(24_050 + 10) * LOT, 6);
+    expect(payoffAt(0, longLegs)).toBeCloseTo(longCurve.maxLoss as number, 6);
+
+    const shortLegs = buildPreset("short_synthetic_future", context) as OptionLeg[];
+    const shortCurve = payoffCurve(shortLegs, SPOT);
+    expect(shortCurve.maxLoss).toBeNull();
+    expect(shortCurve.maxProfit).toBeCloseTo((24_050 + 10) * LOT, 6);
+    expect(payoffAt(0, shortLegs)).toBeCloseTo(shortCurve.maxProfit as number, 6);
+  });
+
+  test("bull put credit spread on a flat chain caps profit at zero and loses the full width", () => {
+    const legs = buildPreset("bull_put_credit_spread", ctx(fullChain())) as OptionLeg[];
+    // Every PE prints 110, so the spread collects nothing: credit 0, width 100.
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBe(0);
+    expect(curve.maxProfit).toBe(0);
+    expect(curve.maxLoss).toBeCloseTo(-100 * LOT, 6);
+    expect(curve.breakevens).toEqual([24_050]);
+  });
+
+  test("bull put credit spread with a crossed wing never profits and has no breakeven", () => {
+    // Bought wing PE 23 950 @150 costs more than the sold PE 24 050 @110 earns:
+    // a 40 pt net debit whose payoff stays negative at every spot.
+    const rows = fullChain().map((r) =>
+      r.strike === 23_950 ? { ...r, pe: { ...r.pe, ltp: 150 } } : r,
+    );
+    const legs = buildPreset("bull_put_credit_spread", ctx(rows)) as OptionLeg[];
+    const curve = payoffCurve(legs, SPOT);
+    expect(curve.netPremium).toBeCloseTo(-40 * LOT, 6);
+    expect(curve.maxProfit as number).toBeLessThan(0);
+    expect(curve.maxProfit).toBeCloseTo(-40 * LOT, 6);
+    expect(curve.maxLoss).toBeCloseTo(-(100 + 40) * LOT, 6);
+    expect(curve.breakevens).toEqual([]);
+    expect(curve.breakevens).not.toContain(24_050);
+  });
+});
+
 describe("premium sourcing", () => {
   test("premium is the chain ltp for that side and type", () => {
     const rows = fullChain().map((r) =>
@@ -286,6 +465,51 @@ describe("premium sourcing", () => {
     expect(legs[0].strike).not.toBe(24_050);
     expect(legs.every((l) => l.premium > 0)).toBe(true);
   });
+
+  test("a synthetic future moves both legs to the pin when ATM PE is dead", () => {
+    const rows = fullChain().map((r) =>
+      r.strike === 24_050 ? { ...r, pe: { ...r.pe, ltp: 0 } } : r,
+    );
+    for (const id of ["long_synthetic_future", "short_synthetic_future"] as const) {
+      const legs = expectValidLegs(buildPreset(id, ctx(rows)), rows);
+      expect(legs).toHaveLength(2);
+      // findPin walks ATM−1 before ATM+1, and both sides trade there.
+      expect(legs.map((l) => l.strike)).toEqual([24_000, 24_000]);
+      expect(legs.every((l) => l.premium > 0)).toBe(true);
+    }
+  });
+
+  test("a bull put credit spread walks a dead lower wing quote to the next live put", () => {
+    // Target wing is PE 23 950; with its quote dead, pickAt walks target−1
+    // before target+1, landing on PE 23 900.
+    const rows = fullChain().map((r) =>
+      r.strike === 23_950 ? { ...r, pe: { ...r.pe, ltp: 0 } } : r,
+    );
+    const legs = expectValidLegs(buildPreset("bull_put_credit_spread", ctx(rows)), rows);
+    expect(legs).toHaveLength(2);
+    const sold = legs.find((l) => l.side === "sell") as OptionLeg;
+    const bought = legs.find((l) => l.side === "buy") as OptionLeg;
+    expect(sold).toMatchObject({ side: "sell", type: "PE", strike: 24_050 });
+    expect(bought).toMatchObject({ side: "buy", type: "PE", strike: 23_900 });
+    expect(sold.strike).toBeGreaterThan(bought.strike);
+    // Width is measured from the strikes actually built, not the target wing.
+    expect(sold.strike - bought.strike).toBe(150);
+  });
+
+  test("a bear call credit spread walks a dead upper wing quote to the next live call", () => {
+    // Target wing is CE 24 150; with its quote dead, pickAt walks to 24 100.
+    const rows = fullChain().map((r) =>
+      r.strike === 24_150 ? { ...r, ce: { ...r.ce, ltp: 0 } } : r,
+    );
+    const legs = expectValidLegs(buildPreset("bear_call_credit_spread", ctx(rows)), rows);
+    expect(legs).toHaveLength(2);
+    const sold = legs.find((l) => l.side === "sell") as OptionLeg;
+    const bought = legs.find((l) => l.side === "buy") as OptionLeg;
+    expect(sold).toMatchObject({ side: "sell", type: "CE", strike: 24_050 });
+    expect(bought).toMatchObject({ side: "buy", type: "CE", strike: 24_100 });
+    expect(bought.strike).toBeGreaterThan(sold.strike);
+    expect(bought.strike - sold.strike).toBe(50);
+  });
 });
 
 describe("missing strikes are null, not fabricated", () => {
@@ -299,6 +523,49 @@ describe("missing strikes are null, not fabricated", () => {
     // has nothing below it to sell.
     const narrow = [24_050, 24_100, 24_150].map((k) => row(k));
     expect(buildPreset("bear_put_spread", ctx(narrow))).toBeNull();
+  });
+
+  test("credit spreads compress to one strike apart when the chain stops one step short", () => {
+    const narrow = [24_000, 24_050, 24_100].map((k) => row(k));
+
+    const bullPut = expectValidLegs(buildPreset("bull_put_credit_spread", ctx(narrow)), narrow);
+    const soldPut = bullPut.find((l) => l.side === "sell") as OptionLeg;
+    const boughtPut = bullPut.find((l) => l.side === "buy") as OptionLeg;
+    expect(soldPut).toMatchObject({ type: "PE", strike: 24_050 });
+    expect(boughtPut).toMatchObject({ type: "PE", strike: 24_000 });
+
+    const bearCall = expectValidLegs(buildPreset("bear_call_credit_spread", ctx(narrow)), narrow);
+    const soldCall = bearCall.find((l) => l.side === "sell") as OptionLeg;
+    const boughtCall = bearCall.find((l) => l.side === "buy") as OptionLeg;
+    expect(soldCall).toMatchObject({ type: "CE", strike: 24_050 });
+    expect(boughtCall).toMatchObject({ type: "CE", strike: 24_100 });
+  });
+
+  test("a credit spread is null when its wing strike does not exist", () => {
+    // ATM at the floor: no lower put wing for the bull put credit spread.
+    const atFloor = [24_050, 24_100, 24_150].map((k) => row(k));
+    expect(buildPreset("bull_put_credit_spread", ctx(atFloor))).toBeNull();
+
+    // ATM at the ceiling: no higher call wing for the bear call credit spread.
+    const atCeiling = [23_900, 23_950, 24_000, 24_050].map((k) => row(k));
+    expect(buildPreset("bear_call_credit_spread", ctx(atCeiling))).toBeNull();
+  });
+
+  test("a synthetic future is null when no strike near ATM trades both sides", () => {
+    const rows = fullChain().map((r) => ({ ...r, pe: { ...r.pe, ltp: 0 } }));
+    expect(buildPreset("long_synthetic_future", ctx(rows))).toBeNull();
+    expect(buildPreset("short_synthetic_future", ctx(rows))).toBeNull();
+  });
+
+  test("a synthetic future is null when both sides only trade three strikes from ATM", () => {
+    // Every strike within ±2 of the 24 050 pin lacks a live PE; the nearest
+    // both-sides-live strikes (23 900, 24 200) sit outside the ±2 pin drift.
+    const deadBand = new Set([23_950, 24_000, 24_050, 24_100, 24_150]);
+    const rows = fullChain().map((r) =>
+      deadBand.has(r.strike) ? { ...r, pe: { ...r.pe, ltp: 0 } } : r,
+    );
+    expect(buildPreset("long_synthetic_future", ctx(rows))).toBeNull();
+    expect(buildPreset("short_synthetic_future", ctx(rows))).toBeNull();
   });
 
   test("a chain with one strike per side cannot build an iron condor", () => {

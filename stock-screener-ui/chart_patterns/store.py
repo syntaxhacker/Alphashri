@@ -473,6 +473,55 @@ def _payload_source_sig(raw) -> Optional[str]:
     return str(sig) if sig else None
 
 
+def _normalize_date_bound(value, *, upper: bool) -> Optional[str]:
+    """Normalize a user date/time bound for lexicographic ``end_date`` compare.
+
+    Stored ``end_date`` is ``"YYYY-MM-DD"`` for daily hits and
+    ``"YYYY-MM-DD HH:MM"`` for intraday hits. User bounds may use ``T`` or a
+    space and may be date-only or midnight:
+
+    * date-only (or ``00:00[:00]``) lower → the bare day, so a daily row on
+      that day is still ``>=`` the bound;
+    * date-only (or ``00:00[:00]``) upper → ``"<day> 23:59:59"``, so every hit
+      formed on that day is included;
+    * a real time keeps its precision: an upper without seconds is padded to
+      ``:00`` (whole minute inclusive), while a lower without seconds stays at
+      minute precision (a hit stored at that exact minute is included).
+    """
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        return None
+    text = text.replace("T", " ", 1)
+    date_part, _, time_part = text.partition(" ")
+    date_part = date_part[:10].strip()
+    if not date_part:
+        return None
+    time_part = time_part.strip()
+    if "." in time_part:
+        time_part = time_part.split(".", 1)[0].rstrip()
+    for marker in ("Z", "+"):
+        if marker in time_part:
+            time_part = time_part.split(marker, 1)[0].rstrip()
+    pieces = [piece for piece in time_part.split(":") if piece]
+    if pieces and all(piece.isdigit() for piece in pieces):
+        pieces = pieces[:3]
+        hh = pieces[0].zfill(2)
+        mm = pieces[1].zfill(2) if len(pieces) > 1 else "00"
+        ss = pieces[2].zfill(2) if len(pieces) > 2 else None
+        if hh == "00" and mm == "00" and (ss is None or ss == "00"):
+            return f"{date_part} 23:59:59" if upper else date_part
+        if ss is None or (not upper and ss == "00"):
+            # Upper without seconds: include the whole minute. Lower without
+            # seconds: keep minute precision so the stored minute is inclusive.
+            return (
+                f"{date_part} {hh}:{mm}:00"
+                if upper
+                else f"{date_part} {hh}:{mm}"
+            )
+        return f"{date_part} {hh}:{mm}:{ss}"
+    return f"{date_part} 23:59:59" if upper else date_part
+
+
 def _apply_filters(query, filters: dict, session=None):
     join_job = bool(filters.get("universe")) 
     if join_job:
@@ -485,13 +534,13 @@ def _apply_filters(query, filters: dict, session=None):
     if filters.get("timeframe"):
         query = query.filter(PatternHit.timeframe == filters["timeframe"])
     if filters.get("from_date"):
-        from_day = str(filters["from_date"])[:10]
-        if from_day:
-            query = query.filter(PatternHit.end_date >= from_day)
+        from_bound = _normalize_date_bound(filters["from_date"], upper=False)
+        if from_bound:
+            query = query.filter(PatternHit.end_date >= from_bound)
     if filters.get("to_date"):
-        to_day = str(filters["to_date"])[:10]
-        if to_day:
-            query = query.filter(PatternHit.end_date <= to_day)
+        to_bound = _normalize_date_bound(filters["to_date"], upper=True)
+        if to_bound:
+            query = query.filter(PatternHit.end_date <= to_bound)
     symbols = filters.get("symbol")
     if symbols:
         if isinstance(symbols, str):
@@ -533,6 +582,12 @@ def _apply_filters(query, filters: dict, session=None):
         query = query.filter(PatternHit.base_days >= int(filters["min_base_days"]))
     if filters.get("max_range_pct") is not None:
         query = query.filter(PatternHit.range_pct <= float(filters["max_range_pct"]))
+    if filters.get("min_breakout_score") is not None:
+        # Mirrors the displayed/ordered breakout score; range_pos/confidence
+        # NULLs coalesce to 0, so sparse rows are still scored (not dropped).
+        query = query.filter(
+            _breakout_score_expr() >= float(filters["min_breakout_score"])
+        )
     if filters.get("min_range_pos") is not None:
         # NULL range_pos rows compare NULL (not TRUE) and are excluded.
         query = query.filter(PatternHit.range_pos >= float(filters["min_range_pos"]))

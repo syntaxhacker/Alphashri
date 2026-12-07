@@ -33,6 +33,7 @@ function ReplayPageContent(
       {/* One chrome band: page identity and every replay control on the same line. The
           controls used to sit in three bordered rows (identity, config, stats). */}
       <div
+        data-testid="replay-toolbar"
         className="flex items-start flex-none border-b border-fin-border-subtle"
         style={{
           display: "flex",
@@ -75,11 +76,11 @@ function ReplayPageContent(
         />
       </Box>
       <Show when={state().openPositions.length > 0}>
-        <Box flex="0 0 auto" px="sm" py="xs" style={{ overflow: "auto", "max-height": "180px" }}>
+        <Box data-testid="replay-positions-wrap" flex="0 0 auto" px="sm" py="xs" style={{ overflow: "auto", "max-height": "180px" }}>
           <ReplayPositions positions={state().openPositions} />
         </Box>
       </Show>
-      <Box flex="1" mih={0} miw={0} px="sm" py="xs" style={{ overflow: "hidden", display: "flex", "flex-direction": "column" }}>
+      <Box data-testid="replay-main" flex="1" mih={0} miw={0} px="sm" py="xs" style={{ overflow: "hidden", display: "flex", "flex-direction": "column" }}>
         <ReplayMainView
           candlesBySymbol={state().candlesBySymbol}
           trades={state().trades}
@@ -108,7 +109,7 @@ function ReplayPageContent(
       </Box>
       <Show when={state().summary}>
         {(summary) => (
-          <Box flex="0 0 auto" px="sm" py="xs" className="border-t border-fin-border-subtle" style={{ overflow: "auto", "max-height": "180px" }}>
+          <Box data-testid="replay-summary-wrap" flex="0 0 auto" px="sm" py="xs" className="border-t border-fin-border-subtle" style={{ overflow: "auto", "max-height": "180px" }}>
             <ReplaySummaryPanel summary={summary()} />
           </Box>
         )}

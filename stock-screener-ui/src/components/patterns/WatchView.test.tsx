@@ -1023,13 +1023,15 @@ describe("WatchView tags and Hide ETFs", () => {
         breakoutRow("PLAIN", { tags: [] }),
       ]),
     );
-    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    render(() => <WatchView universe="nifty500" timeframe="1D" onOpenSymbol={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
     expect(screen.getByTestId("watch-tag-fno-RELIANCE")).toHaveTextContent("F&O");
     expect(screen.queryByTestId("watch-tag-etf-RELIANCE")).not.toBeInTheDocument();
     expect(screen.queryByTestId("watch-tag-fno-PLAIN")).not.toBeInTheDocument();
     expect(screen.queryByTestId("watch-tag-etf-PLAIN")).not.toBeInTheDocument();
+    expect(screen.getByTestId("symbol-options-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-options-PLAIN")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("watch-hide-etfs"));
     await waitFor(() => expect(screen.getByTestId("watch-row-ETFONE")).toBeInTheDocument());
@@ -1038,6 +1040,8 @@ describe("WatchView tags and Hide ETFs", () => {
     expect(screen.getByTestId("watch-tag-etf-ETFONE")).toHaveTextContent("ETF");
     expect(screen.getByTestId("watch-tag-fno-BOTH")).toHaveTextContent("F&O");
     expect(screen.getByTestId("watch-tag-etf-BOTH")).toHaveTextContent("ETF");
+    expect(screen.queryByTestId("symbol-options-ETFONE")).not.toBeInTheDocument();
+    expect(screen.getByTestId("symbol-options-BOTH")).toBeInTheDocument();
   });
 
   test("hide-ETFs is on by default and the count reflects the filtered rows; toggling reveals ETF rows", async () => {

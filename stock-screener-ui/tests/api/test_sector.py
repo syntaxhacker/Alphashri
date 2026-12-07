@@ -235,8 +235,11 @@ class TestSectorEndpoints:
 
         response = sector_client.get("/api/sector", params={"market": "india"})
 
-        assert response.status_code == 500
-        assert "Connection timeout" in response.json()["detail"]
+        # Upstream failure with no stale snapshot: structured 502, and the
+        # upstream exception text stays server-side (logged, not leaked).
+        assert response.status_code == 502
+        assert response.json()["detail"]["code"] == "sector_unavailable"
+        assert "Connection timeout" not in response.text
 
     @patch('api.tv.cache.scan_frame')
     def test_get_sector_performance_deduplicates_stocks(self, mock_scan, sector_client):
@@ -348,5 +351,7 @@ class TestSectorResponseCache:
 
         response = sector_client.get("/api/sector", params={"market": "india"})
 
-        assert response.status_code == 500
-        assert "TradingView timeout" in response.json()["detail"]
+        # Renamed behaviour: structured 502 (was plain 500 leaking str(exc)).
+        assert response.status_code == 502
+        assert response.json()["detail"]["code"] == "sector_unavailable"
+        assert "TradingView timeout" not in response.text

@@ -41,19 +41,31 @@ beforeEach(() => {
 });
 
 describe("fetchContractCandles", () => {
-  it("GETs the contract-chart endpoint with the encoded key, interval and days", async () => {
+  it("GETs the contract-chart endpoint with the encoded key, interval, days and chain identity", async () => {
     mockedFetch.mockResolvedValue(okResponse(rawPayload()));
 
-    await fetchContractCandles({ instrumentKey: KEY, interval: "5m", days: 2 });
+    await fetchContractCandles({
+      instrumentKey: KEY,
+      interval: "5m",
+      days: 2,
+      underlying: "NIFTY",
+      expiry: "2026-12-08",
+      strike: 25700,
+      side: "CE",
+    });
 
     const url = String(mockedFetch.mock.calls[0][0]);
     expect(new URL(url, "http://localhost:8765").pathname).toBe("/api/options/contract-chart");
     expect(queryOf().get("instrument_key")).toBe(KEY);
     expect(queryOf().get("interval")).toBe("5m");
     expect(queryOf().get("days")).toBe("2");
+    expect(queryOf().get("underlying")).toBe("NIFTY");
+    expect(queryOf().get("expiry")).toBe("2026-12-08");
+    expect(queryOf().get("strike")).toBe("25700");
+    expect(queryOf().get("side")).toBe("CE");
   });
 
-  it("defaults days to 1 and forwards the caller's init/signal", async () => {
+  it("defaults days to 1, omits absent identity fields and forwards the caller's init/signal", async () => {
     const controller = new AbortController();
     const init = { signal: controller.signal };
     mockedFetch.mockResolvedValue(okResponse(rawPayload()));
@@ -61,6 +73,10 @@ describe("fetchContractCandles", () => {
     await fetchContractCandles({ instrumentKey: KEY, interval: "1m" }, init);
 
     expect(queryOf().get("days")).toBe("1");
+    expect(queryOf().get("underlying")).toBeNull();
+    expect(queryOf().get("expiry")).toBeNull();
+    expect(queryOf().get("strike")).toBeNull();
+    expect(queryOf().get("side")).toBeNull();
     expect(mockedFetch.mock.calls[0][1]).toBe(init);
   });
 
@@ -106,6 +122,18 @@ describe("fetchContractCandles", () => {
     await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
       status: 429,
       message: "Option chart is rate limited — try again shortly",
+    });
+
+    mockedFetch.mockResolvedValueOnce(errorResponse(400, { detail: "invalid_underlying" }));
+    await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
+      status: 400,
+      message: "This contract's underlying is not valid",
+    });
+
+    mockedFetch.mockResolvedValueOnce(errorResponse(400, { detail: "invalid_side" }));
+    await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
+      status: 400,
+      message: "This contract's side is not valid",
     });
   });
 
@@ -205,6 +233,24 @@ describe("decodeContractCandles", () => {
     expect(frame.candles[0].oi).toBe(0);
     expect(frame.cached).toBe(true);
     expect(frame.emptyReason).toBe("no_session");
+  });
+
+  it("keeps a chain10s payload's source and null OI as zero counts", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse(
+        rawPayload({
+          source: "chain10s",
+          candles: [rawCandle({ v: 0, oi: null })],
+        }),
+      ),
+    );
+
+    const frame = await fetchContractCandles({ instrumentKey: KEY, interval: "1m" });
+
+    expect(frame.source).toBe("chain10s");
+    expect(frame.emptyReason).toBeNull();
+    expect(frame.candles[0].volume).toBe(0);
+    expect(frame.candles[0].oi).toBe(0);
   });
 
   it("rejects an unreadable envelope instead of returning an empty chart", () => {

@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Query
 
+from config import IST
 from api.reports_api._time import now_iso as _now_iso, today_str as _today_ist
 from api.reports_api.report_io import read_jsonl
 
@@ -195,7 +196,8 @@ def _spot_blasts(rows: list[dict], lookback_min: int) -> list[dict]:
                 continue
             out.append({
                 "kind": "spot",
-                "t": datetime.fromtimestamp(t).astimezone().isoformat(),
+                # Always render in IST, never the runner's local zone (CI is UTC).
+                "t": datetime.fromtimestamp(t, tz=IST).isoformat(),
                 "side": None,
                 "delta": round(delta, 2),
                 "label": f"SPOT {'↑' if delta > 0 else '↓'} {delta:+.1f} pts / {window}s",

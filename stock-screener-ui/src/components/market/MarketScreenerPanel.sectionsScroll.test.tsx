@@ -60,7 +60,6 @@ vi.mock("./usePatternSummary", () => ({
   usePatternSummary: () => ({ summary: () => new Map(), loading: () => false }),
 }));
 
-vi.mock("../../api/screenerDashboard", () => ({ fetchScreenerDashboard: vi.fn() }));
 vi.mock("../../api/valueScan", () => ({
   valueScan: vi.fn(async () => ({
     market: "india", currency: "INR", as_of: "2026-11-25T09:00:00+05:30",

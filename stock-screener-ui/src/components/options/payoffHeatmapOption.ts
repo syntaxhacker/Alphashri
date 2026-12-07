@@ -89,6 +89,11 @@ export interface PayoffOptionInput {
    * range or spot slider — only a change of legs is allowed to re-anchor it.
    */
   domain?: PnlDomain | null;
+  /**
+   * Narrow host: guide captions move off the canvas (the host renders them as
+   * a legend line) because at ~113px columns the chip covered cell values.
+   */
+  narrow?: boolean;
 }
 
 /** Axis ticks, cell labels, legend and disclosure text all share this floor. */
@@ -418,36 +423,60 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
     return best;
   };
 
-  const guideLine = (label: string, strikeIndex: number, color: string, dash: "solid" | "dashed" | "dotted") =>
-    strikeIndex < 0
-      ? null
-      : {
-          yAxis: strikeLabels[strikeIndex],
-          lineStyle: { color, width: 1, type: dash },
-          label: {
-            show: true,
-            formatter: label,
-            position: "insideEndTop" as const,
-            color: palette.TEXT,
-            fontSize: PAYOFF_LABEL_FONT_SIZE,
-            fontFamily: palette.MONO,
-            backgroundColor: palette.SURFACE,
-            padding: [1, 3],
-            borderRadius: 2,
-          },
-        };
-
-  const markData = [
-    guideLine("SPOT", nearestStrikeIndex(input.spot), palette.INFO, "solid"),
-    ...legs.map((leg) =>
-      guideLine(
-        `${leg.action} ${formatStrikeAxis(leg.strike)} ${leg.opt}`,
-        nearestStrikeIndex(leg.strike),
-        palette.PRIMARY,
-        "dotted",
-      ),
-    ),
-  ].filter((line): line is NonNullable<typeof line> => line !== null);
+  // One guide per strike row: SPOT and a leg on the same strike used to paint
+  // stacked captions (and lines) exactly on top of each other. Merged captions
+  // keep a solid surface chip behind the text, and guide-row cell values are
+  // lifted (see the series labels) so the line never crosses glyphs.
+  const guideGroups = new Map<
+    number,
+    { labels: string[]; color: string; dash: "solid" | "dashed" | "dotted" }
+  >();
+  const addGuide = (
+    label: string,
+    strikeIndex: number,
+    color: string,
+    dash: "solid" | "dashed" | "dotted",
+  ) => {
+    if (strikeIndex < 0) return;
+    const group = guideGroups.get(strikeIndex) ?? { labels: [], color, dash };
+    if (!group.labels.includes(label)) group.labels.push(label);
+    guideGroups.set(strikeIndex, group);
+  };
+  addGuide("SPOT", nearestStrikeIndex(input.spot), palette.INFO, "solid");
+  for (const leg of legs) {
+    addGuide(
+      `${leg.action} ${formatStrikeAxis(leg.strike)} ${leg.opt}`,
+      nearestStrikeIndex(leg.strike),
+      palette.PRIMARY,
+      "dotted",
+    );
+  }
+  const markData = [...guideGroups.entries()].map(([strikeIndex, group]) => {
+    // Short merged caption: a full join ("SPOT · SELL 25.7k CE · SELL 25.7k PE")
+    // is wide enough to cover the last column's cell value behind the chip.
+    const legLabels = group.labels.filter((label) => label !== "SPOT");
+    const formatter =
+      group.labels.includes("SPOT") && legLabels.length > 0
+        ? `SPOT · LEGS ${legLabels[0].split(" ")[1]}`
+        : group.labels.join(" · ");
+    return {
+    yAxis: strikeLabels[strikeIndex],
+    // Narrow: guides are invisible on canvas (legend line only) so no line or
+    // lifted label can touch a cell glyph; entries stay for the legend text.
+    lineStyle: { color: group.color, width: 1, type: group.dash, opacity: input.narrow ? 0 : 1 },
+    label: {
+      show: !input.narrow,
+      formatter,
+      position: "insideEndTop" as const,
+      color: palette.TEXT,
+      fontSize: PAYOFF_LABEL_FONT_SIZE,
+      fontFamily: palette.MONO,
+      backgroundColor: palette.SURFACE,
+      padding: [1, 3],
+      borderRadius: 2,
+    },
+    };
+  });
 
   const selectedLabel = selectedExpiry ? formatExpiryLabel(selectedExpiry, asOf) : null;
   const selectedIndex = selectedLabel ? expiryLabels.indexOf(selectedLabel) : -1;
@@ -513,6 +542,9 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
       splitArea: { show: false },
     },
     visualMap: {
+      // Hidden: rendered as a vertical scale inside the plot (±domain labels
+      // over cells). Colour mapping still applies; values are printed per cell.
+      show: false,
       type: "continuous",
       min: domain.min,
       max: domain.max,
@@ -542,7 +574,15 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
       {
         name: "P&L",
         type: "heatmap",
-        data: priced.map((datum) => ({ ...datum, label: { color: labelInk(datum.pnl) } })),
+        // Guide rows lift their values 5px so the SPOT/LEGS line (drawn at row
+        // centre) passes below the glyphs instead of through them.
+        data: priced.map((datum) => ({
+          ...datum,
+          label: {
+            color: labelInk(datum.pnl),
+            offset: !input.narrow && guideGroups.has(datum.y) ? [0, -5] : [0, 0],
+          },
+        })),
         label: {
           show: true,
           fontSize: PAYOFF_LABEL_FONT_SIZE,
@@ -559,7 +599,10 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
           ...datum,
           // Readable ink on the raised surface; the hatch is decoration, the
           // number is real intrinsic P&L and must remain legible.
-          label: { color: pickTextColor(palette.SURFACE_ALT) },
+          label: {
+            color: pickTextColor(palette.SURFACE_ALT),
+            offset: !input.narrow && guideGroups.has(datum.y) ? [0, -5] : [0, 0],
+          },
           tooltip: {
             formatter: () => payoffTooltipHtml(
               {
@@ -611,24 +654,19 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
           : {}),
       },
     ],
+    // The visualMap bar is hidden (it rendered as a vertical scale inside the
+    // plot, colliding with cell values); every cell prints its own value, so
+    // no legend bar or midpoint tick is needed.
     graphic: [
-      {
-        type: "text",
-        left: "center",
-        bottom: 10,
-        style: {
-          text: "0",
-          fill: palette.CHART_MUTED,
-          fontSize: PAYOFF_LABEL_FONT_SIZE,
-          fontFamily: palette.MONO,
-        },
-      },
       {
         type: "text",
         right: 8,
         top: 0,
         style: {
-          text: `spot ${formatRupees(input.spot)} · ${isNum(input.iv) && input.iv > 0 ? `IV ${Number(input.iv.toFixed(1))}%` : NO_IV_NOTE}`,
+          // Short form when IV is missing: the full NO_IV_NOTE sentence is
+          // wider than a 390px plot and clipped at the left edge; the legend
+          // badge beside the chart carries the intrinsic-only disclosure.
+          text: `spot ${formatRupees(input.spot)} · ${isNum(input.iv) && input.iv > 0 ? `IV ${Number(input.iv.toFixed(1))}%` : "no IV"}`,
           fill: palette.CHART_MUTED,
           fontSize: PAYOFF_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,

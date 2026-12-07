@@ -19,6 +19,16 @@ const status = {
   },
   fetched_at: "2026-12-02T21:00:00",
   run_hint: "python scripts/compute_52w_ranges_upstox.py --redis",
+  release_sync: {
+    last_synced_at: "2026-12-02T20:00:00",
+    status: "ok",
+    levels_as_of: "2026-12-02",
+    levels_symbols: 2776,
+    week52_dates: ["2026-12-02"],
+    agri_dates: [],
+    errors: [],
+    next_poll_sec: 900,
+  },
   schedule: {
     interval_sec: 3600,
     mode: "manual",
@@ -58,6 +68,7 @@ async function mockAdmin(page: Page) {
         release: { week52_dates: ["2026-12-02"], agri_dates: [] },
         levels: { status: "applied", symbols: 2776, as_of: "2026-12-02" },
         errors: [],
+        synced_at: "2026-12-02T21:00:00",
       }),
     }),
   );

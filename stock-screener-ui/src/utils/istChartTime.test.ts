@@ -78,6 +78,33 @@ describe("formatChartTimestamp / formatChartTick (ISO inputs)", () => {
     expect(formatChartTick("2026-05-04T09:20:00+05:30")).toBe("04 May 09:20");
   });
 
+  it("reads a naive datetime as IST wall time, never browser-local time", () => {
+    // Backend pattern hits carry fmt_date()'s "%Y-%m-%d %H:%M" IST wall time.
+    // A UTC client used to shift 15:15 to 20:45 IST.
+    expect(formatChartTimestamp("2026-12-04 15:15")).toBe("04 Dec, 15:15");
+    expect(formatChartTick("2026-12-04 15:15")).toBe("04 Dec 15:15");
+    expect(formatChartTimestamp("2026-12-04T15:15")).toBe("04 Dec, 15:15");
+    expect(formatChartTick("2026-12-04T15:15")).toBe("04 Dec 15:15");
+    expect(formatChartTimestamp("2026-12-04 09:20:30")).toBe("04 Dec, 09:20");
+    // The same wall time with an explicit IST offset: an IST client's old
+    // host-local parse produced exactly this instant, so parity is pinned.
+    expect(formatChartTimestamp("2026-12-04 15:15")).toBe(
+      formatChartTimestamp("2026-12-04T15:15:00+05:30"),
+    );
+    expect(formatChartTick("2026-12-04 15:15")).toBe(
+      formatChartTick("2026-12-04T15:15:00+05:30"),
+    );
+  });
+
+  it("keeps a naive IST wall time on its own calendar date across the UTC rollover", () => {
+    // 01:00 IST is 19:30Z on the previous UTC day; the IST date must not slip.
+    expect(formatChartTimestamp("2026-12-04 01:00")).toBe("04 Dec, 01:00");
+    expect(formatChartTick("2026-12-04 01:00")).toBe("04 Dec 01:00");
+    // Naive IST midnight is the daily boundary in IST.
+    expect(formatChartTimestamp("2026-12-04 00:00")).toBe("04 Dec 2026");
+    expect(formatChartTick("2026-12-04 00:00")).toBe("04 Dec");
+  });
+
   it("falls back to the raw string when unparseable", () => {
     expect(formatChartTimestamp("not-a-date")).toBe("not-a-date");
     expect(formatChartTimestamp("")).toBe("");

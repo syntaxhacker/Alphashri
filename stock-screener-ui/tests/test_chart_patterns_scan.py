@@ -1199,9 +1199,9 @@ def test_run_job_supersedes_old_hits_after_completion_not_at_start(cp_store, mon
     real_delete = store.delete_hits_for
     real_save_batch = store.save_hits_batch
 
-    def recording_delete(universe, timeframe, keep_job_id=None):
+    def recording_delete(universe, timeframe, keep_job_id=None, symbols=None):
         order.append(("delete", keep_job_id))
-        return real_delete(universe, timeframe, keep_job_id=keep_job_id)
+        return real_delete(universe, timeframe, keep_job_id=keep_job_id, symbols=symbols)
 
     def recording_save_batch(entries):
         job_id = entries[0][0] if entries else None
@@ -1282,6 +1282,119 @@ def test_cancelled_job_does_not_delete_old_hits(cp_store, monkeypatch):
     assert delete_calls == []  # nothing superseded when a job produces nothing durable
     items, total, _ = store.query_results({"job_id": "cpj_old"})
     assert total == 1  # old hit intact
+
+
+def test_all_failed_scan_keeps_previous_hits(cp_store, monkeypatch):
+    """An all-failed scan has nothing to replace the previous rows with."""
+    monkeypatch.setattr(scan.candles, "_today_is_session", lambda: False)
+    store.save_job({
+        "job_id": "cpj_prev_allfail", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 2, "done": 2,
+    })
+    store.save_hits("cpj_prev_allfail", [_dupe_hit("AAA"), _dupe_hit("BBB")])
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    monkeypatch.setattr(
+        scan, "universes_mod", SimpleNamespace(get_universe=lambda uid: ["AAA", "BBB"])
+    )
+    store.save_job({
+        "job_id": "cpj_allfail", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+    scan.run_job("cpj_allfail")
+
+    row = store.get_job("cpj_allfail")
+    assert row["status"] == "failed"
+    assert row["failed"] == 2
+    # The failed job wrote nothing ...
+    _, new_total, _ = store.query_results({"job_id": "cpj_allfail"})
+    assert new_total == 0
+    # ... and the previous job's hits for both symbols survive.
+    items, total, _ = store.query_results({"job_id": "cpj_prev_allfail"})
+    assert total == 2
+    assert {i["symbol"] for i in items} == {"AAA", "BBB"}
+
+
+def test_partial_failure_keeps_failed_symbol_previous_hit(cp_store, monkeypatch):
+    """Only successfully processed symbols supersede their previous rows."""
+    monkeypatch.setattr(scan.candles, "_today_is_session", lambda: False)
+    store.save_job({
+        "job_id": "cpj_prev_partial", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 3, "done": 3,
+    })
+    store.save_hits(
+        "cpj_prev_partial", [_dupe_hit("AAA"), _dupe_hit("BBB"), _dupe_hit("CCC")]
+    )
+
+    def fake_fetch(symbol, timeframe, as_of_date=None, api_client=None,
+                   lookback_bars=None, include_partial_today=None, partial_bar=None):
+        if symbol == "BBB":
+            return None
+        if symbol == "CCC":
+            return _make_df(5)  # below min_bars -> skipped
+        return _make_df(80)
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(
+        scan, "engine_mod", SimpleNamespace(detect_patterns=lambda df, tf, s: [_hit(s)])
+    )
+    monkeypatch.setattr(
+        scan, "universes_mod",
+        SimpleNamespace(get_universe=lambda uid: ["AAA", "BBB", "CCC"]),
+    )
+    store.save_job({
+        "job_id": "cpj_partial", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+    scan.run_job("cpj_partial")
+
+    row = store.get_job("cpj_partial")
+    assert row["status"] == "completed"
+    assert row["failed"] == 1
+    assert row["skipped"] == 1
+    # The success symbol's hit was replaced: the new job owns AAA ...
+    items, total, _ = store.query_results({"job_id": "cpj_partial"})
+    assert total == 1
+    assert items[0]["symbol"] == "AAA"
+    # ... the old AAA row is gone, but failed and skipped symbols keep theirs.
+    prev_items, prev_total, _ = store.query_results({"job_id": "cpj_prev_partial"})
+    assert prev_total == 2
+    assert {i["symbol"] for i in prev_items} == {"BBB", "CCC"}
+
+
+def test_partial_failure_with_only_failures_and_skips_keeps_all_previous_hits(
+    cp_store, monkeypatch
+):
+    """No successful symbol -> no delete scope; every previous row survives."""
+    monkeypatch.setattr(scan.candles, "_today_is_session", lambda: False)
+    store.save_job({
+        "job_id": "cpj_prev_nosucc", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 2, "done": 2,
+    })
+    store.save_hits("cpj_prev_nosucc", [_dupe_hit("AAA"), _dupe_hit("BBB")])
+
+    def fake_fetch(symbol, timeframe, as_of_date=None, api_client=None,
+                   lookback_bars=None, include_partial_today=None, partial_bar=None):
+        return None if symbol == "AAA" else _make_df(5)
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(
+        scan, "universes_mod",
+        SimpleNamespace(get_universe=lambda uid: ["AAA", "BBB"]),
+    )
+    store.save_job({
+        "job_id": "cpj_nosucc", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+    scan.run_job("cpj_nosucc")
+
+    row = store.get_job("cpj_nosucc")
+    assert row["status"] == "completed"
+    assert row["failed"] == 1
+    assert row["skipped"] == 1
+    items, total, _ = store.query_results({"job_id": "cpj_prev_nosucc"})
+    assert total == 2
+    assert {i["symbol"] for i in items} == {"AAA", "BBB"}
 
 
 # ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@ export type WallsView = "MAP" | "DATA";
 export function WallsModalHeader(props: { walls: WallsPayload }) {
   const stateColor = () => wallsStateColor(props.walls);
   return (
-    <div class="flex flex-wrap items-center" style={{ "row-gap": "4px" }}>
+    <div data-testid="walls-expanded-header" class="flex flex-wrap items-center" style={{ "row-gap": "4px" }}>
       <Text
         size="lg"
         span
@@ -72,10 +72,11 @@ export function WallsViewToggle(props: {
       >
         VIEW
       </Text>
-      <div class="flex items-center gap-[4px]">
+      <div data-testid="walls-expanded-view-toggle" class="flex items-center gap-[4px]">
         <For each={["MAP", "DATA"] as const}>{(mode) => (
           <Button
             size="xs"
+            data-testid={`walls-expanded-view-${mode.toLowerCase()}`}
             aria-pressed={props.active === mode}
             disabled={mode === "MAP" && !props.hasMap}
             onClick={() => props.onChoose(mode)}

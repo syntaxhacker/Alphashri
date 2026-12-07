@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -19,6 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
+import { patternAgeLabel } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -182,6 +183,12 @@ export interface PatternChartBodyProps {
   levelBook?: LevelBookPayload | null;
   asOf?: string | null;
   loading?: boolean;
+  /**
+   * Pattern-detection phase still running (candles may already be painted).
+   * Keeps the docked panel slot reserved until detection settles, so the
+   * hit panel swapping in cannot shrink the chart a second time.
+   */
+  patternsLoading?: boolean;
   /** Chart endpoint failure code, shown under the empty state. */
   chartError?: string | null;
   chartNote?: string | null;
@@ -366,31 +373,41 @@ function FullscreenPanel(props: {
       className="flex h-full min-w-0 flex-col overflow-y-auto"
     >
       <Box className="flex flex-col gap-3 px-3 py-3">
-        <Box className="flex items-start justify-between gap-2">
-          <Box className="flex min-w-0 flex-col gap-1">
-            <Box className="flex items-baseline gap-2">
-              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
-              <SymbolTvLink
-                symbol={props.hit.symbol}
-                testId="patterns-chart-symbol-link"
-                className="min-w-0"
-              >
-                <Text fw={700} className="truncate text-ui-body leading-none">
-                  {props.hit.symbol}
-                </Text>
-              </SymbolTvLink>
-              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro">
-                {props.hit.timeframe} · {props.hit.bars_ago} bar
-                {props.hit.bars_ago === 1 ? "" : "s"} ago
+        <Box className="flex flex-col gap-1">
+          <Box data-testid="patterns-panel-identity" className="flex items-baseline gap-2">
+            <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
+            <SymbolTvLink
+              symbol={props.hit.symbol}
+              testId="patterns-chart-symbol-link"
+              className="min-w-0 flex-1"
+            >
+              <Text fw={700} className="truncate text-ui-body leading-none">
+                {props.hit.symbol}
               </Text>
-            </Box>
-            <Text size="xs" c="dimmed" className="truncate text-ui-micro">
-              {props.hit.pattern_name}
+            </SymbolTvLink>
+            {/* The date anchor + relative age must stay whole; it used to sit
+                in the same row as two shrink-0 badges and got pushed under
+                them, collapsing the symbol to zero width. */}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="shrink-0 whitespace-nowrap text-ui-micro"
+              data-testid="patterns-panel-age"
+            >
+              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
             </Text>
           </Box>
-          <Box className="flex flex-shrink-0 items-center gap-1">
-            <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
-            <QualityBadge quality={props.hit.quality} />
+          <Box
+            data-testid="patterns-panel-meta"
+            className="flex min-w-0 items-center justify-between gap-1"
+          >
+            <Text size="xs" c="dimmed" className="min-w-0 truncate text-ui-micro">
+              {props.hit.pattern_name}
+            </Text>
+            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
+              <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
+              <QualityBadge quality={props.hit.quality} />
+            </Box>
           </Box>
         </Box>
 
@@ -697,6 +714,18 @@ function FullscreenTV(props: {
     );
   });
 
+  // Reserved-space loading: while no candles are painted and the chart fetch
+  // is still in flight, skeleton rows occupy the exact strip rows the loaded
+  // legend (20px) and chip rail (18px) will take, so the chart area above
+  // does not resize when they swap in. `loading` distinguishes this from a
+  // loaded payload whose indicators are legitimately null — that collapses
+  // cleanly instead of leaving permanent skeleton bars. Painted candles
+  // (refresh/timeframe reload) never blank to skeleton.
+  const chartPending = () => props.candles.length === 0 && props.loading === true;
+  const indicatorsPending = () => chartPending() && props.indicators == null;
+  const hasLegendEntries = () =>
+    data().lines.length > 0 || guideLegendEntries().length > 0 || markerEntries().length > 0;
+
   return (
     <div
       ref={(el) => {
@@ -729,6 +758,9 @@ function FullscreenTV(props: {
               maxEntries={isCompact() ? undefined : legendBudget()}
               wrap={isCompact()}
             />
+            <Show when={indicatorsPending() && !hasLegendEntries()}>
+              <Skeleton h={20} w="45%" />
+            </Show>
           </Box>
           <Show when={chipSpecs().length > 0}>
             <Box
@@ -766,6 +798,19 @@ function FullscreenTV(props: {
               </Show>
             </Box>
           </Show>
+          <Show when={indicatorsPending()}>
+            <Box
+              data-testid="dock-indicators-skeleton"
+              aria-hidden="true"
+              className={
+                isCompact()
+                  ? "flex h-[18px] w-full shrink-0 items-center"
+                  : "flex h-[18px] shrink-0 items-center"
+              }
+            >
+              <Skeleton h={18} w={120} />
+            </Box>
+          </Show>
         </Box>
         <ChartIndicatorsMenu
           timeframe={props.timeframe}
@@ -778,7 +823,41 @@ function FullscreenTV(props: {
         />
       </Box>
       <SRZoneSummary zones={visibleZones()} market={props.market} />
-      <Box className="flex min-h-0 flex-1">
+      {/* Painted candles stay authoritative: a failed refresh must not blank the
+          chart, but the stale frame has to be visibly labelled. */}
+      <Show when={props.candles.length > 0 && props.chartError}>
+        <Box
+          data-testid="chart-error-banner"
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <span
+            aria-hidden="true"
+            class="size-1.5 shrink-0 rounded-full"
+            style={{ "background-color": WARNING }}
+          />
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="chart-error-banner-reason"
+            className="font-mono text-ui-micro opacity-80"
+          >
+            {props.chartError}
+          </Text>
+          <Show when={props.chartNote}>
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="chart-error-banner-note"
+              className="min-w-0 text-ui-micro opacity-70"
+            >
+              {props.chartNote}
+            </Text>
+          </Show>
+        </Box>
+      </Show>
+      <Box className="relative flex min-h-0 flex-1">
         <PatternTradingViewChart
           hit={props.hit}
           candles={props.candles}
@@ -791,6 +870,15 @@ function FullscreenTV(props: {
           timeZone={props.timeZone}
           impliedMove={props.impliedMove}
         />
+        <Show when={chartPending()}>
+          <Box
+            data-testid="dock-chart-skeleton"
+            aria-hidden="true"
+            className="absolute inset-0 z-10 p-2"
+          >
+            <Skeleton h="100%" w="100%" />
+          </Box>
+        </Show>
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
         <Box className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center">
@@ -838,6 +926,16 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // Without it the chart must own the full width instead of keeping an 80%
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
+  // Docked/fill layouts reserve the panel column while the chart or pattern
+  // detection is still pending: the skeleton column carries the identical
+  // flex basis as the loaded panel (34% docked), so the hit panel swaps in
+  // at the same rect instead of shrinking the chart on arrival. When
+  // detection settles with no hit the slot collapses exactly once.
+  const panelPending = () =>
+    !props.hit &&
+    !props.emptyState &&
+    (docked() || fill()) &&
+    (props.loading === true || props.patternsLoading === true);
 
   // Implied move (ATM straddle) for F&O symbols
   const impliedMove = useImpliedMove(
@@ -975,6 +1073,30 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 />
               )}
             </Show>
+          </Box>
+        </Show>
+
+        <Show when={panelPending()}>
+          <Box
+            data-testid="dock-panel-skeleton"
+            aria-hidden="true"
+            className={`flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden px-3 py-3 ${
+              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+            }`}
+          >
+            <Box className="flex flex-col gap-2">
+              <Skeleton h={20} w="55%" />
+              <Skeleton h={16} w="35%" />
+            </Box>
+            <Skeleton h={28} w="70%" />
+            {/* Implied-move / OI readout rows are 24px each in the loaded panel. */}
+            <Skeleton h={24} w="60%" />
+            <Skeleton h={24} w="45%" />
+            <Box className="flex flex-col gap-1 border-t border-fin-border pt-2">
+              <Skeleton h={16} w="25%" />
+              <Skeleton h={16} w="85%" />
+              <Skeleton h={16} w="70%" />
+            </Box>
           </Box>
         </Show>
       </Box>

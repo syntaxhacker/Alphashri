@@ -43,6 +43,7 @@ export default function AdminPage() {
       <Show when={isAdmin()} fallback={<AdminDenied />}>
         <Tabs defaultValue="llm" className="flex min-h-0 flex-1 flex-col">
           <ToolbarRow
+            data-testid="admin-toolbar"
             gap={8}
             wrap={false}
             className="shrink-0 border-b border-fin-border px-1"
@@ -63,13 +64,14 @@ export default function AdminPage() {
               Admin
             </Text>
             <Box
+              data-testid="admin-tabs-scroll"
               className="min-w-0 flex-1 overflow-x-auto"
               role="region"
               aria-label="Admin tabs"
               tabIndex={0}
             >
               <Tabs.List data-testid="admin-tabs">
-                <Tabs.Tab value="llm">LLM stats</Tabs.Tab>
+                <Tabs.Tab value="llm" data-testid="admin-tab-llm">LLM stats</Tabs.Tab>
                 <Tabs.Tab value="52w" data-testid="admin-tab-52w">
                   LevelBook refresh
                 </Tabs.Tab>
@@ -85,25 +87,25 @@ export default function AdminPage() {
               </Tabs.List>
             </Box>
           </ToolbarRow>
-          <Tabs.Panel value="llm" className={PANEL_CLASS}>
+          <Tabs.Panel value="llm" data-testid="admin-panel-llm" className={PANEL_CLASS}>
             <Box className={PANEL_BODY_CLASS}>
               <LLMStatsPanel />
             </Box>
           </Tabs.Panel>
-          <Tabs.Panel value="52w" className={PANEL_CLASS}>
+          <Tabs.Panel value="52w" data-testid="admin-panel-52w" className={PANEL_CLASS}>
             <Box className={PANEL_BODY_CLASS}>
               <Admin52wRangePanel />
             </Box>
           </Tabs.Panel>
-          <Tabs.Panel value="news-queue" className={PANEL_CLASS}>
+          <Tabs.Panel value="news-queue" data-testid="admin-panel-news-queue" className={PANEL_CLASS}>
             <Box className={PANEL_BODY_CLASS}>
               <NewsQueuePanel />
             </Box>
           </Tabs.Panel>
-          <Tabs.Panel value="pattern-timeframes" className={PANEL_CLASS}>
+          <Tabs.Panel value="pattern-timeframes" data-testid="admin-panel-pattern-timeframes" className={PANEL_CLASS}>
             <AdminPatternTimeframesPanel />
           </Tabs.Panel>
-          <Tabs.Panel value="pattern-images" className={PANEL_CLASS}>
+          <Tabs.Panel value="pattern-images" data-testid="admin-panel-pattern-images" className={PANEL_CLASS}>
             <Box className="min-h-0 flex-1 overflow-auto px-1 pb-1">
               <PatternImageManager />
             </Box>

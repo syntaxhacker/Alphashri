@@ -51,6 +51,9 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
   let playingRef = props.playing;
   let clockRefVal = props.clock;
   let paintScheduled = false;
+  // Set first in each chart cleanup (reset on recreate) so queued observer,
+  // range-change and imperative paint/fit calls never reach a removed chart.
+  let disposed = false;
   // incremental paint cursors (reset per data set / on scrub-back)
   const progRef = { n: 0, v: 0, mkey: "", subPtr: 0, lastNow: 0 };
 
@@ -59,7 +62,9 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
 
   const handle: ReplayChartHandle = {
     paint: (now: number) => paintRef(now),
-    fitContent: () => chartRef?.timeScale().fitContent(),
+    fitContent: () => {
+      if (!disposed) chartRef?.timeScale().fitContent();
+    },
   };
   if (typeof props.ref === "function") props.ref(handle);
   else if (props.ref) props.ref = handle;
@@ -93,6 +98,8 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
       },
     });
     chartRef = chart;
+    disposed = false;
+    let instanceDisposed = false;
     const cs = chart.addSeries(CandlestickSeries, { upColor: palette.NT_CANDLE_BULL, downColor: palette.NT_CANDLE_BEAR, borderVisible: false });
     const vs = chart.addSeries(LineSeries, { color: palette.SERIES_VWAP, lineWidth: 1, priceLineVisible: false, lastValueVisible: true });
     seriesRef = cs;
@@ -117,12 +124,13 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
     boxRef.appendChild(rr);
     rrBoxRef = rr;
     const ro = new ResizeObserver(() => {
-      if (!boxRef) return;
+      if (instanceDisposed || !boxRef) return;
       chart.applyOptions({ width: boxRef.clientWidth });
       requestAnimationFrame(() => paintRef?.(clockRefVal));
     });
     ro.observe(boxRef);
     const onVis = () => {
+      if (instanceDisposed) return;
       // Break the onVis -> paint -> scroll -> onVis feedback loop: while playing the
       // RAF loop already paints at 10fps, so a range-change repaint is only needed
       // when paused (keeps the R:R overlay aligned after a manual pan/zoom).
@@ -131,24 +139,32 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
       paintScheduled = true;
       requestAnimationFrame(() => {
         paintScheduled = false;
-        paintRef?.(clockRefVal);
+        if (!instanceDisposed) paintRef?.(clockRefVal);
       });
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onVis);
     onCleanup(() => {
+      instanceDisposed = true;
+      disposed = true;
       ro.disconnect();
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVis);
+      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVis); } catch { /* chart already disposed */ }
       try { (cs as any).detachPrimitive?.(markersRef); } catch { /* already gone */ }
       markersRef = null;
       rr.remove();
       rrBoxRef = null;
-      chart.remove();
+      try {
+        chart.remove();
+      } catch {
+        /* Chart already disposed (e.g. portal/outlet teardown ran this
+           cleanup twice); lightweight-charts remove() is not idempotent. */
+      }
       chartRef = null;
     });
   });
 
   // paint: completed 1m bars + live-forming bar built from 5s subs
   const paint = (now: number) => {
+    if (disposed) return;
     const cs = seriesRef, vs = vwapRef, chart = chartRef;
     if (!cs || !chart || now <= 0) return;
     const bars = props.bars;

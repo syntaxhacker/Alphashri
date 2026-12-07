@@ -41,8 +41,8 @@ export interface SymbolLinkProps {
   showChart?: boolean;
   /**
    * Show the options-chain icon (default true). Opens the dock's options mode.
-   * Non-F&O symbols are not pre-checked in P1 — the panel owns its own
-   * "No listed options" state.
+   * Callers gate this on the row's F&O eligibility (e.g. `hasTag(row, "F&O")`);
+   * the panel still owns its own "No listed options" state.
    */
   showOptions?: boolean;
   /** Copy the symbol to the clipboard (default false). Rendered after the symbol text. */

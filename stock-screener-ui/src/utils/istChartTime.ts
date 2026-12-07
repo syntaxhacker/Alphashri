@@ -1,4 +1,4 @@
-import { MARKET_TIME_ZONE, formatChartTimeLabel } from "@/utils/chart/time";
+import { MARKET_TIME_ZONE, formatChartTimeLabel, toEpochMs } from "@/utils/chart/time";
 
 /**
  * Chart-time formatters for lightweight-charts axes and crosshairs.
@@ -115,6 +115,8 @@ interface ParsedTimestamp {
 /**
  * Parse an ISO timestamp defensively. Date-only strings are anchored at UTC
  * noon so the calendar date survives the timezone conversion unchanged.
+ * Naive datetimes (no offset) are IST wall time from the backend's `fmt_date`,
+ * so they are pinned to Asia/Kolkata rather than the browser's local zone.
  * Returns null when the value cannot be parsed.
  */
 function parseTimestamp(iso: string): ParsedTimestamp | null {
@@ -128,7 +130,7 @@ function parseTimestamp(iso: string): ParsedTimestamp | null {
     return Number.isNaN(date.getTime()) ? null : { date, dateOnly: true };
   }
 
-  const ms = Date.parse(trimmed);
+  const ms = toEpochMs(trimmed, MARKET_TIME_ZONE.india);
   if (Number.isNaN(ms)) return null;
   return { date: new Date(ms), dateOnly: false };
 }

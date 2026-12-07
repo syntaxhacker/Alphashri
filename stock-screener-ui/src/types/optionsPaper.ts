@@ -30,6 +30,8 @@ export interface OptionPaperOrderRequest {
   source: OptionPaperSource;
   /** ISO timestamp, required when source is "replay". */
   entryTs?: string;
+  /** Optional close bound for the replay preview; the order endpoint ignores it. */
+  endTs?: string;
   legs: OptionPaperLegInput[];
   slippageTicks?: number;
   name?: string;
@@ -102,6 +104,14 @@ export interface ReplayCoverage {
   first: string | null;
   last: string | null;
   gaps: number;
+  /** Unpriced-after-fill frame times, when the backend carries them. */
+  gapList?: string[];
+  /** Expected one-minute frames for the window, when the backend sends it. */
+  expectedFrames?: number | null;
+  /** Recording cadence in seconds, when the backend sends it. */
+  cadenceSec?: number | null;
+  /** Distinct recording days in the window, when the backend sends it. */
+  distinctDays?: number | null;
 }
 
 export interface ReplayFrame {
@@ -117,11 +127,30 @@ export interface ReplayFrame {
   equity: number;
 }
 
+/** 5-minute real OHLC for one leg; gaps are omitted by the backend. */
+export interface ReplayLegCandle {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
 export interface OptionReplayResult {
   positionId: number | null;
   underlying: string;
   expiry: string;
   source: OptionPaperSource;
+  /** Raw provider source as sent by the backend (e.g. snapshot/file), never remapped. */
+  rawSource?: string | null;
+  /** Requested/signal entry time of the replay, when the backend carries it. */
+  entryTime?: string | null;
+  /** First fill time across legs, when the backend carries it. */
+  fillTime?: string | null;
+  /** Echo of the requested close bound, when one was supplied. */
+  endTs?: string | null;
+  /** Per-leg candles keyed like the marks: `${strike}-${CE|PE}`. */
+  legCandles?: Record<string, ReplayLegCandle[]>;
   frames: ReplayFrame[];
   legs: Array<{
     action: OptionAction;
@@ -130,6 +159,8 @@ export interface OptionReplayResult {
     lots: number;
     qty: number;
     entryPremium: number;
+    entryTime?: string | null;
+    fillTime?: string | null;
   }>;
   netDebit: number;
   summary: {
@@ -138,6 +169,11 @@ export interface OptionReplayResult {
     total: number;
     maxDrawdown: number;
     costs: number;
+    /** Close-bound fields: present only when the request supplied `endTs`. */
+    closedAt?: string | null;
+    markAt?: string | null;
+    exitCosts?: number | null;
+    netIfClosed?: number | null;
   };
   coverage: ReplayCoverage;
   payoff: { spots: number[]; expiry: number[] };
@@ -145,6 +181,8 @@ export interface OptionReplayResult {
   maxProfit: number;
   maxLoss: number;
   skipped: string | null;
+  /** Machine code behind `skipped` (e.g. `no_fill_bar`), when the backend sends it. */
+  skippedCode?: string | null;
 }
 
 export interface ReplaySession {
@@ -153,6 +191,10 @@ export interface ReplaySession {
   date: string;
   source: "snapshot" | "chain10s" | "upstox";
   frames: number;
+  /** Frames usable for this expiry (backend); absent on older payloads. */
+  usableFrames?: number;
+  firstTs?: string | null;
+  lastTs?: string | null;
 }
 
 export interface ChainSnapshotLeg {

@@ -1,6 +1,6 @@
 """Tests for stored logo endpoint + helpers."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -12,10 +12,13 @@ from sqlalchemy.pool import StaticPool
 from api.logo_routes import router as logo_router
 from api.logo_store import (
     clear_logo_cache,
+    clear_symbol_logo_cache,
     get_or_fetch_logo,
+    get_symbol_logoid,
     is_valid_logoid,
     placeholder_svg,
     upsert_logo,
+    upsert_symbol_logo,
 )
 from db.database import Base, get_db
 from db.models import StockLogo  # noqa: F401
@@ -170,6 +173,29 @@ def test_get_or_fetch_logo_failed_row_no_network(api_env, monkeypatch):
     assert calls["n"] == 0
 
 
+def test_get_or_fetch_logo_releases_request_session_before_fetch(monkeypatch):
+    """A slow remote logo fetch must not hold the request's DB connection."""
+    clear_logo_cache()
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    order: list[str] = []
+    db.close.side_effect = lambda: order.append("close")
+
+    def fetcher(logoid):
+        order.append("fetch")
+        return ("image/svg+xml", b"<svg>fetched</svg>")
+
+    write_db = MagicMock()
+    monkeypatch.setattr("api.logo_store.SessionLocal", lambda: write_db)
+
+    result = get_or_fetch_logo("release-session", db, fetcher=fetcher)
+
+    assert result == ("image/svg+xml", b"<svg>fetched</svg>")
+    assert order == ["close", "fetch"]
+    write_db.commit.assert_called_once()
+    write_db.close.assert_called_once()
+
+
 def test_placeholder_svg_valid():
     svg = placeholder_svg("some-logoid")
     assert svg.startswith("<svg")
@@ -231,3 +257,210 @@ def test_symbol_endpoint_invalid_404(api_env):
     client = api_env["client"]
     assert client.get("/api/logos/symbol/.svg").status_code == 404
     assert client.get("/api/logos/symbol/ .svg").status_code == 404
+
+
+def _assert_short_cache(response):
+    cache = response.headers["cache-control"].lower()
+    assert "private" in cache
+    assert "max-age=60" in cache
+    assert "must-revalidate" in cache
+    assert "immutable" not in cache
+
+
+def test_unmapped_symbol_placeholder_is_short_cached(api_env):
+    client = api_env["client"]
+    clear_logo_cache()
+    r = client.get("/api/logos/symbol/UNKNOWN.svg")
+    assert r.status_code == 200
+    assert r.content == placeholder_svg("UNKNOWN").encode("utf-8")
+    _assert_short_cache(r)
+
+
+def test_stored_logo_keeps_immutable_cache(api_env):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        upsert_logo(db, "stored-cache", content_type="image/svg+xml",
+                    data=b"<svg>stored</svg>", status="stored")
+        db.commit()
+    finally:
+        db.close()
+    clear_logo_cache()
+    r = api_env["client"].get("/api/logos/stored-cache.svg")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "public, max-age=2592000, immutable"
+
+
+def test_failed_logoid_placeholder_is_short_cached(api_env):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        upsert_logo(db, "failed-cache", content_type="image/svg+xml",
+                    data=placeholder_svg("failed-cache").encode("utf-8"),
+                    status="failed")
+        db.commit()
+    finally:
+        db.close()
+    clear_logo_cache()
+    r = api_env["client"].get("/api/logos/failed-cache.svg")
+    assert r.status_code == 200
+    assert r.content == placeholder_svg("failed-cache").encode("utf-8")
+    _assert_short_cache(r)
+
+
+def test_symbol_mapped_to_failed_logoid_placeholder_is_short_cached(api_env):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        upsert_symbol_logo(db, "FAILSYM", "failed-mapped-logo")
+        upsert_logo(db, "failed-mapped-logo", content_type="image/svg+xml",
+                    data=placeholder_svg("failed-mapped-logo").encode("utf-8"),
+                    status="failed")
+        db.commit()
+    finally:
+        db.close()
+    clear_logo_cache()
+    r = api_env["client"].get("/api/logos/symbol/FAILSYM.svg")
+    assert r.status_code == 200
+    assert r.content == placeholder_svg("failed-mapped-logo").encode("utf-8")
+    _assert_short_cache(r)
+
+
+def test_symbol_endpoint_m_m_unmapped_placeholder(api_env):
+    clear_logo_cache()
+    r = api_env["client"].get("/api/logos/symbol/M%26M.svg")
+    assert r.status_code == 200
+    assert r.content == placeholder_svg("M&M").encode("utf-8")
+    _assert_short_cache(r)
+
+
+def test_symbol_endpoint_m_m_mapped_serves_real_logo(api_env, monkeypatch):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        upsert_logo(db, "mahindra", content_type="image/svg+xml",
+                    data=b"<svg>mahindra</svg>", status="stored")
+        upsert_symbol_logo(db, "M&M", "mahindra")
+        db.commit()
+    finally:
+        db.close()
+
+    monkeypatch.setattr("api.logo_store.fetch_remote_logo", lambda x: None)
+    monkeypatch.setattr("api.logo_routes.fetch_remote_logo", lambda x: None)
+    clear_logo_cache()
+    r = api_env["client"].get("/api/logos/symbol/M%26M.svg")
+    assert r.status_code == 200
+    assert r.content == b"<svg>mahindra</svg>"
+    assert r.headers["cache-control"] == "public, max-age=2592000, immutable"
+
+
+def test_collect_symbol_logo_pairs_accepts_ampersand(monkeypatch):
+    import pandas as pd
+    from scripts import sync_stock_logos as sync
+
+    frame = pd.DataFrame([
+        {"name": "M&M", "description": "Mahindra & Mahindra Ltd.", "logoid": "mahindra"},
+        {"name": "M_M", "description": "Mahindra & Mahindra Ltd.", "logoid": "mahindra"},
+    ])
+    monkeypatch.setattr(sync, "scan_frame", lambda *args, **kwargs: frame)
+    assert sync.collect_symbol_logo_pairs(symbols=["M&M"]) == [("M&M", "mahindra")]
+
+
+def test_upsert_symbol_logo_invalidates_negative_cache(api_env):
+    factory = api_env["factory"]
+    db = factory()
+    try:
+        clear_symbol_logo_cache()
+        assert get_symbol_logoid(db, "FRESH") is None
+        upsert_symbol_logo(db, "FRESH", "fresh-logo")
+        db.commit()
+        assert get_symbol_logoid(db, "FRESH") == "fresh-logo"
+
+        upsert_symbol_logo(db, "FRESH", None)
+        db.commit()
+        assert get_symbol_logoid(db, "FRESH") is None
+    finally:
+        db.close()
+
+
+def test_sync_database_url_resolution(monkeypatch, tmp_path):
+    from db.database import SQLALCHEMY_DATABASE_URL
+    from scripts.sync_stock_logos import resolve_database_url
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert resolve_database_url() == SQLALCHEMY_DATABASE_URL
+
+    override = f"sqlite:///{tmp_path / 'override.db'}"
+    monkeypatch.setenv("DATABASE_URL", override)
+    assert resolve_database_url() == override
+
+
+def test_process_one_stores_symbol_on_success(test_engine, monkeypatch):
+    from db.models import StockLogo
+    from scripts import sync_stock_logos as sync
+
+    monkeypatch.setattr(
+        sync, "fetch_remote_logo", lambda logoid: ("image/svg+xml", b"<svg>ok</svg>")
+    )
+    assert sync.process_one("acme-corp", test_engine, False, symbol="ACME") == "stored"
+
+    Session = sessionmaker(bind=test_engine)
+    db = Session()
+    try:
+        row = db.query(StockLogo).filter(StockLogo.logoid == "acme-corp").first()
+        assert row is not None
+        assert row.symbol == "ACME"
+        assert row.status == "stored"
+    finally:
+        db.close()
+
+
+def test_process_one_missing_persists_failed_row(test_engine, monkeypatch):
+    from db.models import StockLogo
+    from scripts import sync_stock_logos as sync
+
+    monkeypatch.setattr(sync, "fetch_remote_logo", lambda logoid: None)
+    assert sync.process_one("ghost-corp", test_engine, False, symbol="GHOST") == "missing"
+
+    Session = sessionmaker(bind=test_engine)
+    db = Session()
+    try:
+        row = db.query(StockLogo).filter(StockLogo.logoid == "ghost-corp").first()
+        assert row is not None
+        assert row.status == "failed"
+        assert row.symbol == "GHOST"
+        assert row.content_type == "image/svg+xml"
+        assert row.bytes == placeholder_svg("ghost-corp").encode("utf-8")
+    finally:
+        db.close()
+
+
+def test_run_sync_threads_first_symbol_per_logoid(tmp_path, monkeypatch):
+    from db.models import StockLogo
+    from scripts import sync_stock_logos as sync
+
+    db_path = tmp_path / "logo-sync.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
+    monkeypatch.setattr(
+        sync,
+        "collect_symbol_logo_pairs",
+        lambda **_: [("ACME", "shared-logo"), ("ACME2", "shared-logo")],
+    )
+    monkeypatch.setattr(
+        sync, "fetch_remote_logo", lambda logoid: ("image/svg+xml", b"<svg>shared</svg>")
+    )
+
+    counts = sync.run_sync(concurrency=1)
+    assert counts["stored"] == 1
+    assert counts["mappings"] == 2
+
+    engine = create_engine(f"sqlite:///{db_path}")
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    try:
+        row = db.query(StockLogo).filter(StockLogo.logoid == "shared-logo").first()
+        assert row is not None
+        assert row.symbol == "ACME"
+    finally:
+        db.close()
+        engine.dispose()

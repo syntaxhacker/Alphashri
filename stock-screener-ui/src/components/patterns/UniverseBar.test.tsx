@@ -165,4 +165,42 @@ describe("UniverseBar", () => {
     expect(within(bar).getByTestId("patterns-universe-nifty50")).toBeInTheDocument();
     expect(within(bar).getByTestId("patterns-scan-again")).toBeInTheDocument();
   });
+
+  test("Escape closes the paste dialog", async () => {
+    render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
+    fireEvent.click(screen.getByTestId("patterns-paste-symbols"));
+    expect(await screen.findByTestId("patterns-paste-modal")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("patterns-paste-modal")).not.toBeInTheDocument();
+  });
+
+  test("Tab wraps inside the paste dialog", async () => {
+    render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
+    fireEvent.click(screen.getByTestId("patterns-paste-symbols"));
+    const textarea = await screen.findByTestId("patterns-paste-symbols-input");
+    fireEvent.input(textarea, { target: { value: "TCS, INFY" } });
+
+    const apply = screen.getByTestId("patterns-paste-symbols-apply") as HTMLButtonElement;
+    expect(apply).toBeEnabled();
+    apply.focus();
+    fireEvent.keyDown(apply, { key: "Tab" });
+    expect(screen.getByLabelText("Close")).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab", shiftKey: true });
+    expect(apply).toHaveFocus();
+  });
+
+  test("closing the paste dialog returns focus to its trigger", async () => {
+    render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
+    const trigger = screen.getByTestId("patterns-paste-symbols");
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(await screen.findByTestId("patterns-paste-modal")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await Promise.resolve();
+    expect(screen.queryByTestId("patterns-paste-modal")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
 });

@@ -2,7 +2,33 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { cleanup } from "@solidjs/testing-library";
 import type { Range52Row } from "./range52Metrics";
-import { filterTouchRows, latestTouch, latestTouchText } from "./range52Metrics";
+import {
+  asOfCivilDate,
+  atCloseWindowLabel,
+  dateWindowCounts,
+  dateWindowForTouch,
+  distancePlainText,
+  filterByDateWindow,
+  filterByPosBin,
+  filterByTouchDate,
+  filterByTouchWindow,
+  filterTouchRows,
+  formatPlainDate,
+  hasTouchData,
+  latestTouch,
+  latestTouchText,
+  posBinIndex,
+  posBinRange,
+  posHistogram,
+  range52RowDisplay,
+  range52SortEntries,
+  sortRange52Entries,
+  selectedTouchStatement,
+  sideLastTouchDate,
+  sortByTouchThenDistance,
+  touchDateBuckets,
+  type Range52TouchWindow,
+} from "./range52Metrics";
 
 function makeRow(overrides: Partial<Range52Row> = {}): Range52Row {
   return {
@@ -137,9 +163,9 @@ describe("latestTouch", () => {
 });
 
 describe("latestTouchText", () => {
-  test("returns 'Latest n/a' when neither side has data", () => {
+  test("returns 'No dated touch' when neither side has data", () => {
     const row = makeRow({ highDaysAgo: null, lowDaysAgo: null });
-    expect(latestTouchText(row)).toBe("Latest n/a");
+    expect(latestTouchText(row)).toBe("No dated touch");
   });
 
   test("returns 'Latest H 5d' when high is latest", () => {
@@ -155,6 +181,139 @@ describe("latestTouchText", () => {
   test("returns 'Latest H 7d' on tie (high wins)", () => {
     const row = makeRow({ highDaysAgo: 7, lowDaysAgo: 7 });
     expect(latestTouchText(row)).toBe("Latest H 7d");
+  });
+});
+
+describe("distancePlainText", () => {
+  test("below high in words (default makeRow: close 100, high 120)", () => {
+    expect(distancePlainText(makeRow(), "high")).toBe("16.7% below high");
+  });
+
+  test("above high when close exceeds the high", () => {
+    expect(distancePlainText(makeRow({ close: 124, high52w: 120 }), "high")).toBe("3.3% above high");
+  });
+
+  test("above low on the low side (close 100, low 80)", () => {
+    expect(distancePlainText(makeRow(), "low")).toBe("25.0% above low");
+  });
+
+  test("below low when close is under the low", () => {
+    expect(distancePlainText(makeRow({ close: 76, low52w: 80 }), "low")).toBe("5.0% below low");
+  });
+
+  test("at the level reads 'at high'/'at low', never -0.0%", () => {
+    expect(distancePlainText(makeRow({ close: 120, high52w: 120 }), "high")).toBe("at high");
+    expect(distancePlainText(makeRow({ close: 119.99, high52w: 120 }), "high")).toBe("at high");
+    expect(distancePlainText(makeRow({ close: 80, low52w: 80 }), "low")).toBe("at low");
+  });
+
+  test("missing range reads n/a", () => {
+    expect(distancePlainText(makeRow({ close: null, high52w: null, low52w: null }), "high")).toBe("n/a");
+    expect(distancePlainText(makeRow({ high52w: 80, low52w: 120 }), "low")).toBe("n/a");
+  });
+});
+
+describe("selectedTouchStatement", () => {
+  test("date === as-of reads 'touched at close' with the plain date", () => {
+    const row = makeRow({ highLastTouch: "2026-12-05" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched at close · 5 Dec");
+  });
+
+  test("DRREDDY regression: days_ago=0 with an old exact touch date stays a plain date, never 'at close'", () => {
+    const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-06-29" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 29 Jun");
+  });
+
+  test("TECHM regression: days_ago=0, exact touch 1 Dec, as-of 5 Dec", () => {
+    const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-01", lowDaysAgo: 183, lowLastTouch: "2026-03-09" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 1 Dec");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low touched 9 Mar");
+  });
+
+  test("missing/invalid dates fall back honestly per side", () => {
+    const row = makeRow({ highLastTouch: null, lowLastTouch: "not-a-date" });
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("No dated high touch");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("No dated low touch");
+  });
+
+  test("date without days_ago still states the date; no relative count is invented", () => {
+    const row = makeRow({ highDaysAgo: null, highLastTouch: "2026-11-25" });
+    expect(selectedTouchStatement(row, "high", null)).toBe("High touched 25 Nov");
+  });
+
+  test("formatPlainDate / asOfCivilDate formatting", () => {
+    expect(formatPlainDate("2026-12-01")).toBe("1 Dec");
+    expect(formatPlainDate("2026-03-09")).toBe("9 Mar");
+    expect(formatPlainDate("2026-02-30")).toBeNull();
+    expect(formatPlainDate(null)).toBeNull();
+    expect(asOfCivilDate("2026-12-05")).toBe("2026-12-05");
+    expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
+    expect(asOfCivilDate(null)).toBeNull();
+  });
+});
+
+describe("date windows (calendar partition vs as-of)", () => {
+  const satAsOf = "2026-12-05"; // Saturday bulk as-of; last session Fri 4 Dec
+
+  test("weekend as-of: Fri touch lands in the freshest (atClose) bucket", () => {
+    expect(dateWindowForTouch("2026-12-05", satAsOf)).toBe("atClose");
+    expect(dateWindowForTouch("2026-12-04", satAsOf)).toBe("atClose");
+    expect(dateWindowForTouch("2026-12-03", satAsOf)).toBe("recent7");
+  });
+
+  test("bucket boundaries are calendar days vs as-of", () => {
+    expect(dateWindowForTouch("2026-11-28", satAsOf)).toBe("recent7"); // 7
+    expect(dateWindowForTouch("2026-11-27", satAsOf)).toBe("recent30"); // 8
+    expect(dateWindowForTouch("2026-11-06", satAsOf)).toBe("recent30"); // 29
+    expect(dateWindowForTouch("2026-11-05", satAsOf)).toBe("older30"); // 30
+    expect(dateWindowForTouch("2026-06-29", satAsOf)).toBe("older30"); // DRREDDY exact touch
+  });
+
+  test("missing touch is undated; dated touch without as-of counts as older30 (counting only)", () => {
+    expect(dateWindowForTouch(null, satAsOf)).toBe("undated");
+    expect(dateWindowForTouch("not-a-date", satAsOf)).toBe("undated");
+    expect(dateWindowForTouch("2026-12-04", null)).toBe("older30");
+  });
+
+  test("counts partition All exactly (DRREDDY-style row included)", () => {
+    const rows = [
+      makeRow({ symbol: "FRI", highLastTouch: "2026-12-04" }),
+      makeRow({ symbol: "SAT", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "WEEK", highLastTouch: "2026-11-30" }),
+      makeRow({ symbol: "MONTH", highLastTouch: "2026-11-20" }),
+      makeRow({ symbol: "DRREDDY", highDaysAgo: 0, highLastTouch: "2026-06-29" }),
+      makeRow({ symbol: "NONE", highLastTouch: null }),
+    ];
+    const counts = dateWindowCounts(rows, "high", satAsOf);
+    expect(counts).toEqual({ atClose: 2, recent7: 1, recent30: 1, older30: 1, undated: 1, all: 6 });
+    expect(counts.atClose + counts.recent7 + counts.recent30 + counts.older30 + counts.undated).toBe(counts.all);
+    expect(dateWindowCounts(rows, "high", satAsOf).atClose).toBe(
+      filterByDateWindow(rows, "high", "atClose", satAsOf).length,
+    );
+  });
+
+  test("filterByDateWindow selects exactly its bucket; all keeps dated and undated", () => {
+    const rows = [
+      makeRow({ symbol: "FRI", highLastTouch: "2026-12-04" }),
+      makeRow({ symbol: "JUN", highDaysAgo: 0, highLastTouch: "2026-06-29" }),
+      makeRow({ symbol: "NONE", highLastTouch: null }),
+    ];
+    expect(filterByDateWindow(rows, "high", "atClose", satAsOf).map((r) => r.symbol)).toEqual(["FRI"]);
+    expect(filterByDateWindow(rows, "high", "older30", satAsOf).map((r) => r.symbol)).toEqual(["JUN"]);
+    expect(filterByDateWindow(rows, "high", "undated", satAsOf).map((r) => r.symbol)).toEqual(["NONE"]);
+    expect(filterByDateWindow(rows, "high", "all", satAsOf)).toHaveLength(3);
+  });
+
+  test("atClose label names its actual calendar range; no 'Today' wording", () => {
+    expect(atCloseWindowLabel("2026-12-05")).toBe("At close · 4–5 Dec");
+    expect(atCloseWindowLabel("2026-12-01")).toBe("At close · 30 Nov–1 Dec");
+    expect(atCloseWindowLabel(null)).toBe("At close");
+    expect(atCloseWindowLabel("2026-12-05")).not.toContain("Today");
+  });
+
+  test("hasTouchData follows the exact date, not days_ago", () => {
+    expect(hasTouchData(makeRow({ highDaysAgo: 0, highLastTouch: null }), "high")).toBe(false);
+    expect(hasTouchData(makeRow({ highDaysAgo: null, highLastTouch: "2026-06-29" }), "high")).toBe(true);
   });
 });
 
@@ -252,5 +411,397 @@ describe("filterTouchRows - latest/recent filters", () => {
       const result = filterTouchRows(baseRows, "recent30", "high");
       expect(result.map((r) => r.symbol)).not.toContain("F");
     });
+  });
+});
+
+/*__TIMELINE_TESTS__*/
+
+describe("sideLastTouchDate", () => {
+  test("reads highLastTouch for high side", () => {
+    const row = makeRow({ highLastTouch: "2026-11-25", lowLastTouch: "2026-11-18" });
+    expect(sideLastTouchDate(row, "high")).toBe("2026-11-25");
+  });
+
+  test("reads lowLastTouch for low side", () => {
+    const row = makeRow({ highLastTouch: "2026-11-25", lowLastTouch: "2026-11-18" });
+    expect(sideLastTouchDate(row, "high")).not.toBe(sideLastTouchDate(row, "low"));
+    expect(sideLastTouchDate(row, "low")).toBe("2026-11-18");
+  });
+
+  test("normalizes ISO instants to an IST civil date", () => {
+    const row = makeRow({ highLastTouch: "2026-11-25T23:30:00+05:30" });
+    expect(sideLastTouchDate(row, "high")).toBe("2026-11-25");
+  });
+
+  test("returns null for missing/invalid touches", () => {
+    const row = makeRow({ highLastTouch: null, lowLastTouch: "not-a-date" });
+    expect(sideLastTouchDate(row, "high")).toBeNull();
+    expect(sideLastTouchDate(row, "low")).toBeNull();
+  });
+});
+
+describe("touchDateBuckets", () => {
+  const asOf = "2026-12-02";
+  const rows = [
+    makeRow({ symbol: "A", highLastTouch: "2026-12-02" }),
+    makeRow({ symbol: "B", highLastTouch: "2026-12-02" }),
+    makeRow({ symbol: "C", highLastTouch: "2026-12-01" }),
+    makeRow({ symbol: "D", highLastTouch: null }),
+  ];
+
+  test("excludes null touches and counts per date", () => {
+    const buckets = touchDateBuckets(rows, "high", asOf);
+    expect(buckets).toEqual([
+      { date: "2026-12-02", count: 2 },
+      { date: "2026-12-01", count: 1 },
+    ]);
+  });
+
+  test("newest first", () => {
+    const buckets = touchDateBuckets(rows, "high", asOf);
+    expect(buckets.map((b) => b.date)).toEqual(["2026-12-02", "2026-12-01"]);
+  });
+
+  test("excludes touch dates after the reference session", () => {
+    const futureRows = [
+      makeRow({ symbol: "FUTURE", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "TODAY", highLastTouch: "2026-12-02" }),
+    ];
+    const buckets = touchDateBuckets(futureRows, "high", asOf);
+    expect(buckets.map((b) => b.date)).toEqual(["2026-12-02"]);
+  });
+
+  test("missing/invalid asOf keeps all dated buckets", () => {
+    const mixedRows = [
+      makeRow({ symbol: "FUTURE", highLastTouch: "2026-12-05" }),
+      makeRow({ symbol: "TODAY", highLastTouch: "2026-12-02" }),
+    ];
+    const buckets = touchDateBuckets(mixedRows, "high", null);
+    expect(buckets.map((b) => b.date)).toEqual(["2026-12-05", "2026-12-02"]);
+  });
+
+  test("side independence", () => {
+    const sideRows = [
+      makeRow({ symbol: "A", highLastTouch: "2026-12-02", lowLastTouch: null }),
+      makeRow({ symbol: "B", highLastTouch: null, lowLastTouch: "2026-12-02" }),
+    ];
+    const highBuckets = touchDateBuckets(sideRows, "high", asOf);
+    const lowBuckets = touchDateBuckets(sideRows, "low", asOf);
+    expect(highBuckets).toEqual([{ date: "2026-12-02", count: 1 }]);
+    expect(lowBuckets).toEqual([{ date: "2026-12-02", count: 1 }]);
+  });
+});
+
+describe("filterByTouchDate", () => {
+  const rows = [
+    makeRow({ symbol: "A", highLastTouch: "2026-12-02" }),
+    makeRow({ symbol: "B", highLastTouch: "2026-12-01" }),
+    makeRow({ symbol: "C", highLastTouch: null }),
+  ];
+
+  test("exact date match", () => {
+    const result = filterByTouchDate(rows, "high", "2026-12-02");
+    expect(result.map((r) => r.symbol)).toEqual(["A"]);
+  });
+
+  test("null/invalid date returns empty", () => {
+    expect(filterByTouchDate(rows, "high", null)).toEqual([]);
+    expect(filterByTouchDate(rows, "high", "nope")).toEqual([]);
+  });
+
+  test("side independence", () => {
+    const sideRows = [
+      makeRow({ symbol: "A", highLastTouch: "2026-12-02", lowLastTouch: "2026-11-01" }),
+      makeRow({ symbol: "B", highLastTouch: "2026-11-01", lowLastTouch: "2026-12-02" }),
+    ];
+    expect(filterByTouchDate(sideRows, "high", "2026-12-02").map((r) => r.symbol)).toEqual(["A"]);
+    expect(filterByTouchDate(sideRows, "low", "2026-12-02").map((r) => r.symbol)).toEqual(["B"]);
+  });
+});
+
+describe("filterByTouchWindow", () => {
+  const asOf = "2026-12-02";
+  const rows = [
+    makeRow({ symbol: "TODAY", highLastTouch: "2026-12-02" }),
+    makeRow({ symbol: "YEST", highLastTouch: "2026-12-01" }),
+    makeRow({ symbol: "WEEK", highLastTouch: "2026-11-26" }),
+    makeRow({ symbol: "MONTH", highLastTouch: "2026-11-03" }),
+    makeRow({ symbol: "OLD", highLastTouch: "2026-09-01" }),
+    makeRow({ symbol: "NULL", highLastTouch: null }),
+  ];
+
+  test("today", () => {
+    expect(filterByTouchWindow(rows, "high", "today", asOf).map((r) => r.symbol)).toEqual(["TODAY"]);
+  });
+
+  test("yesterday", () => {
+    expect(filterByTouchWindow(rows, "high", "yesterday", asOf).map((r) => r.symbol)).toEqual(["YEST"]);
+  });
+
+  test("last7", () => {
+    expect(filterByTouchWindow(rows, "high", "last7", asOf).map((r) => r.symbol)).toEqual(["TODAY", "YEST", "WEEK"]);
+  });
+
+  test("last30", () => {
+    expect(filterByTouchWindow(rows, "high", "last30", asOf).map((r) => r.symbol)).toEqual(["TODAY", "YEST", "WEEK", "MONTH"]);
+  });
+
+  test("all excludes null touches", () => {
+    expect(filterByTouchWindow(rows, "high", "all", asOf).map((r) => r.symbol)).toEqual(["TODAY", "YEST", "WEEK", "MONTH", "OLD"]);
+  });
+
+  test("last7 boundary: 6 days included, 7/8 excluded", () => {
+    const boundaryRows = [
+      makeRow({ symbol: "SIX", highLastTouch: "2026-11-26" }),
+      makeRow({ symbol: "SEVEN", highLastTouch: "2026-11-25" }),
+      makeRow({ symbol: "EIGHT", highLastTouch: "2026-11-24" }),
+    ];
+    expect(filterByTouchWindow(boundaryRows, "high", "last7", asOf).map((r) => r.symbol)).toEqual(["SIX"]);
+  });
+
+  test("last30 boundary: 29 days included, 30/31 excluded", () => {
+    const boundaryRows = [
+      makeRow({ symbol: "TWENTYNINE", highLastTouch: "2026-11-03" }),
+      makeRow({ symbol: "THIRTY", highLastTouch: "2026-11-02" }),
+      makeRow({ symbol: "THIRTYONE", highLastTouch: "2026-11-01" }),
+    ];
+    expect(filterByTouchWindow(boundaryRows, "high", "last30", asOf).map((r) => r.symbol)).toEqual(["TWENTYNINE"]);
+  });
+
+  test("null touches excluded from every window", () => {
+    for (const w of ["today", "yesterday", "last7", "last30", "all"] as Range52TouchWindow[]) {
+      const result = filterByTouchWindow(rows, "high", w, asOf);
+      expect(result.map((r) => r.symbol)).not.toContain("NULL");
+    }
+  });
+
+  test("invalid asOf returns empty for date windows but all still works", () => {
+    expect(filterByTouchWindow(rows, "high", "today", "not-a-date")).toEqual([]);
+    expect(filterByTouchWindow(rows, "high", "all", "not-a-date").map((r) => r.symbol)).toEqual(["TODAY", "YEST", "WEEK", "MONTH", "OLD"]);
+  });
+
+  test("side independence", () => {
+    const sideRows = [
+      makeRow({ symbol: "HIGH", highLastTouch: asOf, lowLastTouch: "2026-01-01" }),
+      makeRow({ symbol: "LOW", highLastTouch: "2026-01-01", lowLastTouch: asOf }),
+    ];
+    expect(filterByTouchWindow(sideRows, "high", "today", asOf).map((r) => r.symbol)).toEqual(["HIGH"]);
+    expect(filterByTouchWindow(sideRows, "low", "today", asOf).map((r) => r.symbol)).toEqual(["LOW"]);
+  });
+
+  test("DST/IST: ISO instant stays on the same IST day", () => {
+    const isoRows = [makeRow({ symbol: "ISO", highLastTouch: "2026-12-02T23:30:00+05:30" })];
+    expect(filterByTouchWindow(isoRows, "high", "today", asOf).map((r) => r.symbol)).toEqual(["ISO"]);
+  });
+});
+
+describe("sortByTouchThenDistance", () => {
+  test("latest touch first", () => {
+    const rows = [
+      makeRow({ symbol: "OLD", highLastTouch: "2026-11-01", highDaysAgo: 31, close: 100, high52w: 120, low52w: 80 }),
+      makeRow({ symbol: "NEW", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 100, high52w: 120, low52w: 80 }),
+    ];
+    const sorted = sortByTouchThenDistance(rows, "high");
+    expect(sorted.map((r) => r.symbol)).toEqual(["NEW", "OLD"]);
+  });
+
+  test("nearest distance as tiebreak on same touch date", () => {
+    const near = makeRow({ symbol: "NEAR", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 119, high52w: 120, low52w: 80 });
+    const far = makeRow({ symbol: "FAR", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 108, high52w: 120, low52w: 80 });
+    const sorted = sortByTouchThenDistance([far, near], "high");
+    expect(sorted.map((r) => r.symbol)).toEqual(["NEAR", "FAR"]);
+  });
+
+  test("null touches sort last", () => {
+    const rows = [
+      makeRow({ symbol: "NULL", highLastTouch: null, highDaysAgo: null }),
+      makeRow({ symbol: "KNOWN", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 100, high52w: 120, low52w: 80 }),
+    ];
+    const sorted = sortByTouchThenDistance(rows, "high");
+    expect(sorted.map((r) => r.symbol)).toEqual(["KNOWN", "NULL"]);
+  });
+
+  test("sort stability for identical keys", () => {
+    const rows = [
+      makeRow({ symbol: "A", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 100, high52w: 120, low52w: 80 }),
+      makeRow({ symbol: "B", highLastTouch: "2026-12-02", highDaysAgo: 0, close: 100, high52w: 120, low52w: 80 }),
+    ];
+    const sorted = sortByTouchThenDistance(rows, "high");
+    expect(sorted.map((r) => r.symbol)).toEqual(["A", "B"]);
+  });
+
+  test("side independence", () => {
+    const rows = [
+      makeRow({ symbol: "H", highLastTouch: "2026-12-02", lowLastTouch: "2026-01-01" }),
+      makeRow({ symbol: "L", highLastTouch: "2026-01-01", lowLastTouch: "2026-12-02" }),
+    ];
+    expect(sortByTouchThenDistance(rows, "high").map((r) => r.symbol)).toEqual(["H", "L"]);
+    expect(sortByTouchThenDistance(rows, "low").map((r) => r.symbol)).toEqual(["L", "H"]);
+  });
+});
+
+describe("range52SortEntries / sortRange52Entries (decorated view sort)", () => {
+  const rows = [
+    makeRow({ symbol: "NEW_FAR", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80, pos52w: 50 }),
+    makeRow({ symbol: "NEW_NEAR", highLastTouch: "2026-12-02", close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+    makeRow({ symbol: "OLD", highLastTouch: "2026-11-01", close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+    makeRow({ symbol: "UNDATED", highLastTouch: null, close: 119, high52w: 120, low52w: 80, pos52w: 97 }),
+  ];
+
+  test("entries precompute touch ordinal, distance and posBin once per row", () => {
+    const entries = range52SortEntries(rows, "high");
+    expect(entries[0]).toMatchObject({ symbol: "NEW_FAR", touchDate: "2026-12-02", posBin: 5 });
+    expect(entries[0]!.touchMs).toBe(Date.UTC(2026, 11, 2));
+    expect(entries[0]!.distanceAbs).toBeCloseTo(16.67, 1);
+    expect(entries[3]).toMatchObject({ touchDate: null, touchMs: null });
+    const bare = range52SortEntries([makeRow({ close: null, high52w: null, low52w: null, pos52w: null, highLastTouch: null })], "high")[0]!;
+    expect(bare).toMatchObject({ touchDate: null, distanceAbs: null, posBin: null });
+  });
+
+  test("date branch: dated desc, then distance, undated last (legacy order)", () => {
+    const sorted = sortRange52Entries(range52SortEntries(rows, "high"), false);
+    expect(sorted.map((e) => e.symbol)).toEqual(["NEW_NEAR", "NEW_FAR", "OLD", "UNDATED"]);
+  });
+
+  test("nearestFirst branch: distance asc regardless of date, symbol tiebreak", () => {
+    const sorted = sortRange52Entries(range52SortEntries(rows, "high"), true);
+    expect(sorted.map((e) => e.symbol)).toEqual(["NEW_NEAR", "OLD", "UNDATED", "NEW_FAR"]);
+  });
+
+  test("identical keys keep input order (stable, as the legacy sort did)", () => {
+    const dups = [
+      makeRow({ symbol: "DUP", name: "first", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80 }),
+      makeRow({ symbol: "DUP", name: "second", highLastTouch: "2026-12-02", close: 100, high52w: 120, low52w: 80 }),
+    ];
+    for (const nearestFirst of [false, true]) {
+      const sorted = sortRange52Entries(range52SortEntries(dups, "high"), nearestFirst);
+      expect(sorted.map((e) => e.row.name)).toEqual(["first", "second"]);
+    }
+  });
+
+  test("posBin on entries matches posBinIndex(positionPct) incl. 100 -> last bin", () => {
+    const entries = range52SortEntries(
+      [makeRow({ symbol: "LO", pos52w: 5 }), makeRow({ symbol: "HI", pos52w: 100 }), makeRow({ symbol: "MID", pos52w: 50 })],
+      "high",
+    );
+    expect(entries.map((e) => e.posBin)).toEqual([0, 9, 5]);
+    expect(entries.filter((e) => e.posBin === 9).map((e) => e.symbol)).toEqual(["HI"]);
+  });
+});
+
+describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () => {
+  test("ranged INR row: labels, distance, recency and both titles byte-identical to the legacy ListItem composition", () => {
+    const row = makeRow({
+      symbol: "TEST", name: "Test Corp", close: 100, high52w: 120, low52w: 80, pos52w: 50, change: 1,
+      highDaysAgo: 5, highLastTouch: "2026-11-25", highTouches: 3,
+      lowDaysAgo: 171, lowLastTouch: "2026-03-23", lowTouches: 1, currency: "INR",
+    });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display.lowLabel).toBe("L₹80");
+    expect(display.highLabel).toBe("H₹120");
+    expect(display.distanceText).toBe("16.7% below high");
+    expect(display.recencyText).toBe("High touched 25 Nov");
+    expect(display.dotPct).toBe(50);
+    expect(display.trackTitle).toBe("Low ₹80 · High ₹120 · width 50% · pos 50%");
+    expect(display.rowTitle).toBe(
+      "TEST · Test Corp · change +1.00% · 16.7% below high · position 50% · " +
+      "H 5d · 2026-11-25 · 3 touches · L 171d · 2026-03-23 · 1 touches",
+    );
+  });
+
+  test("USD row uses the descriptor symbol + grouping (legacy descriptor calls, once)", () => {
+    const row = makeRow({ symbol: "US", currency: "USD", close: 1100, high52w: 1234, low52w: 1000, pos52w: 43 });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display.lowLabel).toBe("L$1,000");
+    expect(display.highLabel).toBe("H$1,234");
+    expect(display.trackTitle).toContain("Low $1,000 · High $1,234");
+  });
+
+  test("unranged row: empty labels, null dot, n/a distance — legacy n/a branch inputs", () => {
+    const row = makeRow({ symbol: "NONE", close: null, high52w: null, low52w: null, pos52w: null, highLastTouch: null });
+    const display = range52RowDisplay(row, "high", "2026-12-05");
+    expect(display).toMatchObject({ lowLabel: "", highLabel: "", dotPct: null, distanceText: "n/a", recencyText: "No dated high touch" });
+    expect(display.trackTitle).toBe("Low ₹0 · High ₹0 · width n/a · pos n/a");
+  });
+
+  test("decorated entries carry the display computed for their side/as-of", () => {
+    const row = makeRow({ symbol: "TEST", close: 100, high52w: 120, low52w: 80, pos52w: 50, highLastTouch: "2026-11-25" });
+    const [entry] = range52SortEntries([row], "high", "2026-12-05");
+    expect(entry!.display.lowLabel).toBe("L₹80");
+    expect(entry!.display.recencyText).toBe("High touched 25 Nov");
+    const [lowEntry] = range52SortEntries([row], "low", "2026-12-05");
+    expect(lowEntry!.display.distanceText).toBe("25.0% above low");
+  });
+});
+
+describe("posBinIndex / filterByPosBin / posHistogram", () => {
+  test("bins are left-inclusive with 100 folding into the last bin", () => {
+    expect(posBinIndex(0)).toBe(0);
+    expect(posBinIndex(9.99)).toBe(0);
+    expect(posBinIndex(10)).toBe(1);
+    expect(posBinIndex(50)).toBe(5);
+    expect(posBinIndex(99.99)).toBe(9);
+    expect(posBinIndex(100)).toBe(9);
+  });
+
+  test("unknown and out-of-range positions never land in a wrong bin", () => {
+    expect(posBinIndex(null)).toBeNull();
+    expect(posBinIndex(undefined)).toBeNull();
+    expect(posBinIndex(Number.NaN)).toBeNull();
+    expect(posBinIndex(-5)).toBe(0);
+    expect(posBinIndex(140)).toBe(9);
+  });
+
+  test("posBinRange names percent bounds", () => {
+    expect(posBinRange(0)).toEqual({ low: 0, high: 10 });
+    expect(posBinRange(4)).toEqual({ low: 40, high: 50 });
+    expect(posBinRange(9)).toEqual({ low: 90, high: 100 });
+  });
+
+  test("filterByPosBin keeps only the pinned bin; null keeps all rows", () => {
+    const rows = [
+      makeRow({ symbol: "LO", pos52w: 5 }),
+      makeRow({ symbol: "MID", pos52w: 45 }),
+      makeRow({ symbol: "EDGE", pos52w: 50 }),
+      makeRow({ symbol: "HI", pos52w: 100 }),
+    ];
+    expect(filterByPosBin(rows, null).map((r) => r.symbol)).toEqual(["LO", "MID", "EDGE", "HI"]);
+    expect(filterByPosBin(rows, 0).map((r) => r.symbol)).toEqual(["LO"]);
+    expect(filterByPosBin(rows, 4).map((r) => r.symbol)).toEqual(["MID"]);
+    expect(filterByPosBin(rows, 5).map((r) => r.symbol)).toEqual(["EDGE"]);
+    expect(filterByPosBin(rows, 9).map((r) => r.symbol)).toEqual(["HI"]);
+    expect(filterByPosBin(rows, 1)).toEqual([]);
+  });
+
+  test("posHistogram counts through the same binning (100 in the last bin)", () => {
+    const rows = [
+      makeRow({ symbol: "A", pos52w: 0 }),
+      makeRow({ symbol: "B", pos52w: 9.99 }),
+      makeRow({ symbol: "C", pos52w: 10 }),
+      makeRow({ symbol: "D", pos52w: 100 }),
+    ];
+    const hist = posHistogram(rows);
+    expect(hist.bins).toEqual([2, 1, 0, 0, 0, 0, 0, 0, 0, 1]);
+    expect(hist.total).toBe(4);
+    expect(posHistogram([])).toEqual({ bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], median: null, total: 0 });
+  });
+});
+
+describe("range52 timeline benchmark", () => {
+  test("filters 2792 rows within budget", () => {
+    const asOf = "2026-12-02";
+    const rows = Array.from({ length: 2792 }, (_, i) => {
+      const day = (i % 28) + 1;
+      const iso = `2026-11-${String(day).padStart(2, "0")}`;
+      return makeRow({ symbol: `S${i}`, highLastTouch: i % 5 === 0 ? null : iso });
+    });
+    const start = performance.now();
+    const filtered = filterByTouchWindow(rows, "high", "last30", asOf);
+    const buckets = touchDateBuckets(rows, "high", asOf);
+    const sorted = sortByTouchThenDistance(rows, "high");
+    const elapsed = performance.now() - start;
+    // eslint-disable-next-line no-console
+    console.log(`range52 timeline 2792 rows: filter=${filtered.length} buckets=${buckets.length} sorted=${sorted.length} elapsed=${elapsed.toFixed(2)}ms`);
+    expect(elapsed).toBeLessThan(100);
   });
 });

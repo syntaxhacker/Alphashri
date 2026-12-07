@@ -134,7 +134,9 @@ class PaperTrader:
     def calculate_costs(self, price: float, quantity: int, side: OrderSide) -> dict:
         trade_value = price * quantity
 
-        brokerage = min(self.min_brokerage, trade_value * self.brokerage_pct)  # Lower of ₹20 or 0.03%
+        # Keep every cost a float: min() returns the int cap when brokerage is
+        # capped, which leaked an int into the API payload.
+        brokerage = float(min(self.min_brokerage, trade_value * self.brokerage_pct))
         stt = trade_value * self.stt_pct if side == OrderSide.SELL else 0
         exchange = trade_value * self.exchange_pct
         sebi = trade_value * self.sebi_pct
