@@ -2433,29 +2433,13 @@ def _validate_lookback(lookback_bars: Optional[int]) -> Optional[int]:
     return lookback_bars
 
 
-def _normalize_display_statuses(values) -> list[str]:
-    """Lower-case setup-state ids, dropping blanks/duplicates.
-
-    Unknown ids are kept: like ``status`` today, they are not a 422 — they flow
-    to the store and match no row because no display label equals them.
-    """
-    if isinstance(values, str):
-        values = [values]
-    out: list[str] = []
-    for value in values or []:
-        key = str(value or "").strip().lower()
-        if key and key not in out:
-            out.append(key)
-    return out
-
-
 def _build_filters(
     job_id=None, universe=None, timeframe=None, family=None, direction=None,
     status=None, quality=None, formed_within_bars=None, volume_confirmed=None,
     min_rr=None, symbol=None, pattern_id=None,
     min_base_days=None, max_range_pct=None, q=None, sort="confidence",
     max_52w_gap=None, min_range_pos=None, min_breakout_score=None,
-    from_date=None, to_date=None, display_statuses=None,
+    from_date=None, to_date=None,
 ) -> dict:
     return {
         "job_id": job_id,
@@ -2479,7 +2463,6 @@ def _build_filters(
         "min_breakout_score": min_breakout_score,
         "from_date": from_date,
         "to_date": to_date,
-        "display_statuses": _normalize_display_statuses(display_statuses),
     }
 
 
@@ -2517,7 +2500,6 @@ def _results_query(
     min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
-    display_statuses: Optional[list[str]] = Query(None),
 ) -> _ResultsQuery:
     """Query params shared by ``/results`` and ``/results/stream``.
 
@@ -2533,7 +2515,6 @@ def _results_query(
             min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
             min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
             from_date=from_date, to_date=to_date,
-            display_statuses=display_statuses,
         ),
         limit=limit,
         offset=offset,
@@ -2563,7 +2544,6 @@ def _summary_filters(
     min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
-    display_statuses: Optional[list[str]] = Query(None),
 ) -> dict:
     """Query params for ``/summary`` (same filter set, no paging/chart knobs)."""
     return _build_filters(
@@ -2572,7 +2552,6 @@ def _summary_filters(
         min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
         min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
         from_date=from_date, to_date=to_date,
-        display_statuses=display_statuses,
     )
 
 

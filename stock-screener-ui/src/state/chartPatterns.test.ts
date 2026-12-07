@@ -707,14 +707,14 @@ describe("result-level client filters", () => {
     ).toEqual([hits[0]]);
   });
 
-  it("1D keeps server-included rows even when the client label disagrees", () => {
+  it("display filtering is client-authoritative on every timeframe", () => {
     const breakout = baseHit(132); // client derivation says BREAKOUT, not ARMED
     const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] };
-    // Default/back-compat and non-1D stay client-authoritative.
+    // The server no longer classifies; every timeframe re-derives the pill label
+    // from the same enriched last_close the card shows.
     expect(passesResultFilters(breakout, filters)).toBe(false);
     expect(passesResultFilters(breakout, filters, "5m")).toBe(false);
-    // 1D trusts the server's LevelBook-based classification.
-    expect(passesResultFilters(breakout, filters, "1D")).toBe(true);
+    expect(passesResultFilters(breakout, filters, "1D")).toBe(false);
     // Score floors are client-only on every timeframe.
     expect(
       passesResultFilters(
@@ -725,12 +725,11 @@ describe("result-level client filters", () => {
     ).toBe(false);
   });
 
-  it("applyResultFilters skips the display check on 1D but keeps score floors", () => {
+  it("applyResultFilters applies the display check on 1D and keeps score floors", () => {
     const hits = [baseHit(120), baseHit(132), baseHit(120, { confidence: 40 })];
     const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"], min_confidence: 70 };
-    // 1D drops only the low-confidence row; both server-included rows survive.
-    expect(applyResultFilters(hits, filters, "1D")).toEqual([hits[0], hits[1]]);
-    // Intraday also re-derives the display label and keeps only ARMED.
+    // The low-confidence row is dropped and BREAKOUT does not pass ARMED on 1D.
+    expect(applyResultFilters(hits, filters, "1D")).toEqual([hits[0]]);
     expect(applyResultFilters(hits, filters, "5m")).toEqual([hits[0]]);
   });
 
@@ -751,7 +750,7 @@ describe("result-level client filters", () => {
     expect(state.total).toBe(1);
   });
 
-  it("1D setup-state filtering is server-authoritative: sent, rows kept, total from server", async () => {
+  it("1D setup-state filtering is client-side: omitted from the wire, 1000-row page, filtered total", async () => {
     const box = [
       [{ t: "2026-01-01", price: 130 }],
       [{ t: "2026-01-01", price: 100 }],
@@ -784,15 +783,19 @@ describe("result-level client filters", () => {
     setFilter("display_statuses", ["armed"]);
     await flush();
     const state = getChartPatternsState();
-    // The server included both rows (LevelBook close); the client must not drop
-    // BREAKOUT just because its enriched last_close derives a different label.
-    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED", "BREAKOUT"]);
-    expect(state.total).toBe(2);
+    // The server no longer classifies 1D; the client mirrors the pill label and
+    // drops BREAKOUT because its enriched last_close derives BREAKOUT, not ARMED.
+    expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
+    expect(state.total).toBe(1);
+    // Setup filtering runs after the page is fetched, on every timeframe.
     expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ limit: 200, display_statuses: ["armed"] }),
+      expect.objectContaining({ limit: 1000 }),
+    );
+    expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
     );
     expect(mocked.fetchSummary.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ display_statuses: ["armed"] }),
+      expect.not.objectContaining({ display_statuses: expect.anything() }),
     );
   });
 

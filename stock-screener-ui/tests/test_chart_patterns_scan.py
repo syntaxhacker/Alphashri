@@ -1284,7 +1284,57 @@ def test_cancelled_job_does_not_delete_old_hits(cp_store, monkeypatch):
     assert total == 1  # old hit intact
 
 
-def test_all_failed_scan_keeps_previous_hits(cp_store, monkeypatch):
+def test_cancel_during_prefilter_does_not_resurrect_job(cp_store, monkeypatch):
+    """A cancel landing during the blocking TV prefilter stays terminal.
+
+    The prefilter runs after symbol load and before the "running" write; a
+    cancel/supersede during that network window used to be overwritten,
+    resurrecting the job so it completed and superseded the previous hits.
+    """
+    store.save_job({"job_id": "cpj_prev_pf", "universe": "custom", "timeframe": "1D",
+                    "status": "completed", "total": 1, "done": 1})
+    store.save_hits("cpj_prev_pf", [_dupe_hit("OLD")])
+
+    delete_calls = []
+    real_delete = store.delete_hits_for
+
+    def recording_delete(universe, timeframe, keep_job_id=None, symbols=None):
+        delete_calls.append(keep_job_id)
+        return real_delete(universe, timeframe, keep_job_id=keep_job_id, symbols=symbols)
+
+    monkeypatch.setattr(store, "delete_hits_for", recording_delete)
+
+    def cancelling_prefilter(symbols, **kwargs):
+        # Simulate a cancel/supersede arriving while the network call is open.
+        jobs.cancel("cpj_resurrect")
+        return list(symbols), {"message": "TV prefilter: 1 → 1"}
+
+    fetched = []
+    monkeypatch.setattr(
+        scan.candles, "fetch_for_timeframe",
+        lambda symbol, *a, **k: fetched.append(symbol) or _make_df(80),
+    )
+    monkeypatch.setattr(scan, "engine_mod", SimpleNamespace(detect_patterns=lambda df, tf, s: [_hit(s)]))
+    monkeypatch.setattr(scan, "universes_mod", SimpleNamespace(get_universe=lambda uid: ["AAA"]))
+    monkeypatch.setattr(scan.tv_prefilter_mod, "prefilter_by_volume", cancelling_prefilter)
+
+    store.save_job({
+        "job_id": "cpj_resurrect", "universe": "custom", "timeframe": "1D",
+        "status": "queued", "params": {"symbols": ["AAA"], "min_rel_volume": 1.0},
+    })
+    scan.run_job("cpj_resurrect")
+
+    assert jobs.get_job("cpj_resurrect")["status"] == "cancelled"
+    assert store.get_job("cpj_resurrect")["status"] == "cancelled"
+    # The recheck before the running write stops all symbol work.
+    assert fetched == []
+    # A cancelled job never supersedes the previous job's hits.
+    assert delete_calls == []
+    items, total, _ = store.query_results({"job_id": "cpj_prev_pf"})
+    assert total == 1 and items[0]["symbol"] == "OLD"
+
+
+
     """An all-failed scan has nothing to replace the previous rows with."""
     monkeypatch.setattr(scan.candles, "_today_is_session", lambda: False)
     store.save_job({
@@ -2475,9 +2525,12 @@ def test_reuse_missing_param_equals_none(cp_store, patched_scan):
     assert store.get_job("cpj_reuse_missing_new")["params"].get("reused") is True
 
 
-def test_reuse_preserves_finished_at_and_refetches_after_ttl(cp_store, patched_scan):
+def test_reuse_preserves_finished_at_and_refetches_after_ttl(cp_store, patched_scan, monkeypatch):
     from datetime import datetime, timedelta, timezone
 
+    # Pin market-open so the TTL branch applies regardless of when this runs
+    # (closed-market freshness is same-session, not wall-clock age).
+    monkeypatch.setattr("trading.utils.is_market_open", lambda *a, **k: True)
     finished = (datetime.now(timezone.utc) - timedelta(seconds=60)).replace(microsecond=0)
     store.save_job({
         "job_id": "cpj_reuse_ts_prev", "universe": "nifty50", "timeframe": "1D",
