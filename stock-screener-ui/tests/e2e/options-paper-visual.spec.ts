@@ -121,8 +121,11 @@ async function workbenchDefaultVisible(page: Page): Promise<void> {
   await expect
     .soft(page.getByTestId("replay-projected-note"), "matrix-only note stays off the payoff tab")
     .toHaveCount(0);
+  // The KPI strip lives in the chart card (the overflow-hidden ancestor that
+  // can clip it); replay-playback is the sibling transport strip above it,
+  // so measuring against that wrong ancestor always reports false clipping.
   const boxes = await page.evaluate(() => {
-    const panel = document.querySelector('[data-testid="replay-playback"]');
+    const panel = document.querySelector('[data-testid="replay-chart-card"]');
     const kpis = document.querySelector('[data-testid="replay-matrix-kpis"]');
     if (!panel || !kpis) return null;
     return {
@@ -132,7 +135,7 @@ async function workbenchDefaultVisible(page: Page): Promise<void> {
   });
   expect.soft(boxes, "KPI strip measured").not.toBeNull();
   expect
-    .soft(boxes!.kpiBottom, "BE / MAX P/L strip is not clipped by the panel")
+    .soft(boxes!.kpiBottom, "BE / MAX P/L strip is not clipped by the chart card")
     .toBeLessThanOrEqual(boxes!.panelBottom + 1);
   await clean(page, "replay-payoff-workbench");
   await clean(page, "options-replay-panel");
@@ -201,16 +204,23 @@ async function denseTableVisible(page: Page, ivSliderVisible: boolean): Promise<
   await clean(page, "options-replay-panel");
 }
 
-/** The intrinsic-only badge appears exactly when the recorded chain has no IV quote. */
+/**
+ * Missing IV is disclosed exactly once, by the compact playback readout
+ * (full explanation as its tooltip) — there is no separate banner or badge.
+ */
 async function intrinsicOnlyBadge(page: Page, expected: boolean): Promise<void> {
   const badge = page.getByTestId("replay-table-intrinsic-badge");
   const banner = page.getByTestId("replay-iv-banner");
   const readout = (await page.getByTestId("replay-iv-readout").innerText()).trim();
   if (expected) {
-    await expect.soft(readout, "IV readout discloses the missing quote").toBe("IV unavailable");
-    await expect.soft(badge, "intrinsic-only badge visible").toBeVisible();
-    await expect.soft(badge, "intrinsic-only badge copy").toContainText("INTRINSIC ONLY");
-    await expect.soft(banner, "IV banner explains the fallback").toContainText("intrinsic P&L only");
+    await expect.soft(readout, "IV readout discloses the missing quote").toBe(
+      "No IV recorded — intrinsic value only",
+    );
+    await expect
+      .soft(page.getByTestId("replay-iv-readout"), "IV readout carries the full explanation as tooltip")
+      .toHaveAttribute("title", /intrinsic value only/);
+    await expect.soft(badge, "no separate intrinsic badge (single readout contract)").toHaveCount(0);
+    await expect.soft(banner, "no IV banner (single readout contract)").toHaveCount(0);
     await expect.soft(page.getByTestId("replay-table-intrinsic-note"), "sr-only intrinsic note").toHaveCount(1);
   } else {
     expect.soft(readout, "IV readout is a finite percentage").toMatch(/\d+\.\d+% IV/);
