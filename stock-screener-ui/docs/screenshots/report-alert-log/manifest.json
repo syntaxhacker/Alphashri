@@ -1,15 +1,15 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "a004d6930f5cc662d36d0da3a498640a9615a947",
+  "head": "3a79eb60d849f5c5062082f7d5f9bdcbc1cc9592",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "report-alert-log-live-1600.png": "bd6c31b339c8751dde5540c7f8aa391ba7211b227b5fffe9df0ac6c414db0d1e",
-    "report-alert-log-live-390.png": "860ca969ebea69edeb56772cd464b9f75b830c33c4aea248ce492502d7e9ac5c",
-    "report-alert-log-eod-1600.png": "46b892d9d8edd8e27ee49bbea202b6fbf745b6a824b5f4c7cd9ce5ecc8095bac",
+    "report-alert-log-live-1600.png": "437f5b123c42fa4b09f543696742a7fe0f85e9baf3c5980e36d65592d4495ad9",
+    "report-alert-log-live-390.png": "79028f5ee7632802740dd633dc58ccfbfbd6e4ae18667c4ecd8536c09dc5b2a6",
+    "report-alert-log-eod-1600.png": "70ba45c43d41bf7c8c3b81eae81f7aee50b72be4514a2b45bb84827ba888cd18",
     "report-alert-log-eod-390.png": "2893c253801209509c2ff0f5dd410af54201e7bd12bd4aa8672c49b53a6fb8c4"
   },
   "states": [
@@ -19,7 +19,7 @@
         "390": "report-alert-log-live-390.png",
         "1600": "report-alert-log-live-1600.png"
       },
-      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE move score explanation, source/date filters and the OI burst log.",
+      "covers": "Live Index Report alert drawer: spot sparkline, CE/PE 1m OI strip, cumulative flow/GEX lane, PRE move score explanation, source/date filters, backend-persisted arming/fast moves merged with the in-memory trail (survives reload), and the OI burst log.",
       "mock": false
     },
     {
