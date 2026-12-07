@@ -18,7 +18,12 @@ from .config import (
     touched_52w_gap_threshold_pct,
 )
 
+#: Trading bars in the trailing 52-week window for published range snapshots.
+WEEK52_WINDOW_BARS = 252
+
 __all__ = [
+    "WEEK52_WINDOW_BARS",
+    "build_trailing_52w_range",
     "is_likely_etf",
     "classify_approach",
     "has_live_data",
@@ -46,6 +51,33 @@ _ETF_EXACT_SYMBOLS = frozenset({
     'HDFCLIQUID',
     'SBILIQETF',
 })
+
+
+def build_trailing_52w_range(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    *,
+    window_bars: int = WEEK52_WINDOW_BARS,
+) -> Optional[dict]:
+    """Published 52W snapshot over the trailing window, latest bar included.
+
+    ``high``/``low`` are the max intraday high / min intraday low over the last
+    ``window_bars`` bars (the latest completed bar included); ``close`` is that
+    latest bar's close. Including the latest bar is what keeps the snapshot
+    invariant ``low <= close <= high`` true by construction — excluding it
+    while still taking its close lets a new-high close exceed the range high.
+    Signal/backtest look-aheads keep their own exclude-current helpers; this
+    builder is only for the EOD/published range (columns + LevelBook levels).
+    """
+    if not highs or not lows or not closes or window_bars < 1:
+        return None
+    high = float(max(float(value) for value in highs[-window_bars:]))
+    low = float(min(float(value) for value in lows[-window_bars:]))
+    close = float(closes[-1])
+    if not all(math.isfinite(value) for value in (high, low, close)):
+        return None
+    return {"high": high, "low": low, "close": close}
 
 
 def is_likely_etf(symbol: Optional[str]) -> bool:
