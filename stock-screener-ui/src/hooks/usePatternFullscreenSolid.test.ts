@@ -1213,3 +1213,45 @@ describe("usePatternFullscreen timeframe switch integrity", () => {
     expect(api.fullscreen()?.indicators?.series[0].values).toHaveLength(101);
   });
 });
+
+describe("usePatternFullscreen (dock) chart prefetch", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 1000, change: 1 },
+    ]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async (symbol, tf, opts) => ({
+      ...chartPayload(1000, typeof opts === "object" && opts?.detectPatterns ? [] : [makeHit(1, "2026-11-13")]),
+      symbol,
+      timeframe: tf,
+    }));
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("prefetch uses the stored-first candle phase only, then the open paints from cache", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.prefetchSymbolChart("KAYNES");
+    await vi.waitFor(() => expect(fetchSymbolChart).toHaveBeenCalledTimes(1));
+    expect(fetchSymbolChart).toHaveBeenCalledWith(
+      "KAYNES",
+      "1D",
+      expect.objectContaining({ detectPatterns: false }),
+    );
+    expect(api.fullscreen()).toBeNull();
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).not.toHaveBeenCalled();
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+    expect(api.fullscreen()?.candles[0].c).toBe(1000);
+  });
+});

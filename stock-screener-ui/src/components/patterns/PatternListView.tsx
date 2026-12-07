@@ -33,6 +33,7 @@ export interface PatternListViewProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 function sortingFor(sort?: string): { id: string; desc: boolean }[] {
@@ -169,6 +170,7 @@ export function PatternListView(props: PatternListViewProps) {
               chartTestId={`patterns-list-chart-${symbol}`}
               showOptions={hasTag(hit, "F&O")}
               onOpen={props.onSymbolOpen}
+              onChartPrefetch={props.onChartPrefetch}
               onPreview={props.onSymbolPreview}
               onPreviewEnd={props.onSymbolPreviewEnd}
               showCopy

@@ -24,6 +24,7 @@ export type ResultsViewModel = Pick<
   | "requestSymbolPreview"
   | "endSymbolPreview"
   | "openSymbolPinned"
+  | "prefetchSymbolChart"
   | "showRefresh"
   | "isDesktop"
   | "activeTab"
@@ -88,6 +89,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onSymbolPreview={m.requestSymbolPreview}
             onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
+            onChartPrefetch={m.prefetchSymbolChart}
           />
         ) : m.view() === "list" ? (
           <PatternListView
@@ -100,6 +102,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onSymbolPreview={m.requestSymbolPreview}
             onSymbolPreviewEnd={m.endSymbolPreview}
             onSymbolOpen={m.openSymbolPinned}
+            onChartPrefetch={m.prefetchSymbolChart}
           />
         ) : (
           <div
@@ -122,6 +125,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
               onSymbolPreview={m.requestSymbolPreview}
               onSymbolPreviewEnd={m.endSymbolPreview}
               onSymbolOpen={m.openSymbolPinned}
+              onChartPrefetch={m.prefetchSymbolChart}
             />
           </div>
             )

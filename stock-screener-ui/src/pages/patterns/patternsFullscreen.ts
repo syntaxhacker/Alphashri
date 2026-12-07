@@ -152,10 +152,72 @@ function fetchSymbolChartJoined(
   return promise;
 }
 
+/**
+ * Keys warmed by a hover/focus prefetch. A click inside the cache TTL may paint
+ * the prefetched frame without the usual background revalidation; the marker is
+ * consumed once so later opens keep the SWR behaviour.
+ */
+const prefetchedChartKeys = new Map<string, number>();
+
+function markChartPrefetched(key: string): void {
+  prefetchedChartKeys.set(key, Date.now());
+}
+
+function consumeChartPrefetch(key: string): boolean {
+  const ts = prefetchedChartKeys.get(key);
+  if (ts === undefined) return false;
+  prefetchedChartKeys.delete(key);
+  return Date.now() - ts < SYMBOL_CHART_CACHE_MS;
+}
+
+export interface PrefetchSymbolChartOptions {
+  timeframe?: string;
+  lookbackBars?: number | null;
+  /** True when the host's next open would run live detection (the page). */
+  detectPatterns?: boolean;
+}
+
+/**
+ * Cache-only warm-up for a chart-icon hover/focus. Joins any in-flight request
+ * for the same key, writes the shared module cache, and never touches the
+ * fullscreen signal or its request token. Best-effort: failures are swallowed.
+ */
+export function prefetchSymbolChart(
+  symbol: string,
+  options: PrefetchSymbolChartOptions = {},
+): Promise<void> {
+  const tf = options.timeframe ?? "1D";
+  const lookbackBars = options.lookbackBars ?? null;
+  const cacheOptions = lookbackBars != null ? { lookbackBars } : {};
+  const fetchOptions = lookbackBars != null ? { lookbackBars } : {};
+  const tasks: Promise<unknown>[] = [];
+
+  const warm = (phase: "l" | "p", detectPatterns: boolean) => {
+    const key = fullscreenChartCacheKey(symbol, tf, phase, cacheOptions);
+    if (readCachedSymbolChart(key)) {
+      markChartPrefetched(key);
+      return;
+    }
+    tasks.push(
+      fetchSymbolChartJoined(key, () =>
+        fetchSymbolChart(symbol, tf, { detectPatterns, ...fetchOptions }),
+      ).then(
+        () => markChartPrefetched(key),
+        () => undefined,
+      ),
+    );
+  };
+
+  warm("l", false);
+  if (options.detectPatterns !== false) warm("p", true);
+  return Promise.all(tasks).then(() => undefined);
+}
+
 /** Test-only: module-wide cache must not leak between cases. */
 export function __resetFullscreenChartCacheForTests(): void {
   symbolChartCache.clear();
   inFlightSymbolCharts.clear();
+  prefetchedChartKeys.clear();
 }
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -687,6 +749,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       const cached = readCachedSymbolChart(key);
       // Paint the warm frame immediately, then revalidate in the background.
       if (cached) applyPatterns(cached);
+      if (cached && !extra.refresh && consumeChartPrefetch(key)) return;
       try {
         const fetchChart = () => fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
         const chart = extra.refresh
@@ -705,6 +768,14 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       const cached = readCachedSymbolChart(key);
       // Paint the warm frame immediately, then revalidate in the background.
       if (cached) applyCandles(cached);
+      if (cached && !extra.refresh && consumeChartPrefetch(key)) {
+        if (detectPatterns || (storedFirst && ((cached.hits ?? []).length === 0 || extra.asOf != null))) {
+          await phase2();
+        } else if (storedFirst) {
+          applyPatterns(cached);
+        }
+        return;
+      }
       try {
         const fetchChart = () =>
           fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts });
@@ -1089,11 +1160,19 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     chartRequest += 1;
   });
 
+  const prefetchForHost = (symbol: string) =>
+    prefetchSymbolChart(symbol, {
+      timeframe: readTimeframe(),
+      lookbackBars: readLookbackBars(),
+      detectPatterns: readDetectByDefault(),
+    });
+
   return {
     fullscreen,
     openFromCard,
     openFromSymbol,
     previewFromSymbol,
+    prefetchSymbolChart: prefetchForHost,
     pinFullscreen,
     changeFullscreenTimeframe,
     changeFullscreenAsOf,

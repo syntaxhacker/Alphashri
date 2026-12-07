@@ -271,6 +271,13 @@ describe("PatternCard", () => {
     render(() => <PatternCard hit={HIT} />);
     expect(screen.queryByTestId("symbol-options-IRCON")).not.toBeInTheDocument();
   });
+
+  test("hovering the chart icon prefetches that symbol", () => {
+    const onChartPrefetch = vi.fn();
+    render(() => <PatternCard hit={HIT} onChartPrefetch={onChartPrefetch} />);
+    fireEvent.mouseEnter(screen.getByTestId("patterns-card-chart-IRCON-falling_wedge"));
+    expect(onChartPrefetch).toHaveBeenCalledWith("IRCON");
+  });
 });
 
 describe("PatternCard missing coverage", () => {
