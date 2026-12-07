@@ -728,6 +728,7 @@ export function WatchView(props: WatchViewProps) {
                     symbol={symbol}
                     testId={`watch-tv-${symbol}`}
                     chartTestId={`watch-chart-${symbol}`}
+                    showOptions={hasTag(ctx.row.original, "F&O")}
                     onOpen={props.onOpenSymbol}
                     onPreview={props.onSymbolPreview}
                     onPreviewEnd={props.onSymbolPreviewEnd}

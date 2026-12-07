@@ -20,7 +20,7 @@ import { directionGlyph, directionTone } from "./symbolMatrix";
 import { qualityBadgeTone, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
 import { formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
-import { PatternTags, rowTags } from "./rowBadges";
+import { PatternTags, hasTag, rowTags } from "./rowBadges";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
@@ -167,6 +167,7 @@ export function PatternListView(props: PatternListViewProps) {
               symbol={symbol}
               testId={`patterns-list-tv-${symbol}`}
               chartTestId={`patterns-list-chart-${symbol}`}
+              showOptions={hasTag(hit, "F&O")}
               onOpen={props.onSymbolOpen}
               onPreview={props.onSymbolPreview}
               onPreviewEnd={props.onSymbolPreviewEnd}

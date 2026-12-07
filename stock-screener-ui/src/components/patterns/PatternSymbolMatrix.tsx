@@ -23,6 +23,7 @@ import {
 } from "./symbolMatrix";
 import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
+import { hasTag } from "./rowBadges";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
@@ -173,6 +174,7 @@ function SymbolCell(props: {
           symbol={row().symbol}
           testId={`patterns-matrix-tv-${row().symbol}`}
           chartTestId={`patterns-matrix-chart-${row().symbol}`}
+          showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
           onPreview={props.onSymbolPreview}
           onPreviewEnd={props.onSymbolPreviewEnd}
