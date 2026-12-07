@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js";
-import { Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { Box, Loader, Text, TextInput, ToolbarRow } from "@/ui";
 import type { TFSpec } from "@/types/chartPatterns";
 import { ChartTimeframeSelect } from "./ChartTimeframeSelect";
@@ -29,6 +29,75 @@ export interface PatternChartToolbarProps {
 export function PatternChartToolbar(props: PatternChartToolbarProps) {
   const titleSize = () => props.titleSize ?? "sm";
 
+  // Drafts are local so a partial/cleared datetime never reaches the parent
+  // mid-edit: `datetime-local` fires onChange for every keystroke, and an empty
+  // segment is indistinguishable from "clear the filter" until commit.
+  const [fromDraft, setFromDraft] = createSignal(props.fromDate ?? "");
+  const [asOfDraft, setAsOfDraft] = createSignal(props.asOf ?? "");
+  let lastCommitted = `${props.asOf ?? ""}\u0000${props.fromDate ?? ""}`;
+  let commitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  createEffect(() => {
+    const from = props.fromDate ?? "";
+    const asOf = props.asOf ?? "";
+    setFromDraft(from);
+    setAsOfDraft(asOf);
+    lastCommitted = `${asOf}\u0000${from}`;
+  });
+
+  const timestamp = (value: string): number | null => {
+    if (value === "") return null;
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? null : ms;
+  };
+  const orderInvalidFor = (fromValue: string, asOfValue: string): boolean => {
+    const from = timestamp(fromValue);
+    const asOf = timestamp(asOfValue);
+    return from != null && asOf != null && from > asOf;
+  };
+  const orderInvalid = () => orderInvalidFor(fromDraft(), asOfDraft());
+  const clearTimer = () => {
+    if (commitTimer !== null) {
+      clearTimeout(commitTimer);
+      commitTimer = null;
+    }
+  };
+  const commit = (fromValue: string, asOfValue: string): boolean => {
+    if (fromValue !== "" && timestamp(fromValue) == null) return false;
+    if (asOfValue !== "" && timestamp(asOfValue) == null) return false;
+    if (orderInvalidFor(fromValue, asOfValue)) return false;
+    const from = fromValue === "" ? null : fromValue;
+    const asOf = asOfValue === "" ? null : asOfValue;
+    const signature = `${asOf ?? ""}\u0000${from ?? ""}`;
+    if (signature === lastCommitted) return true;
+    lastCommitted = signature;
+    props.onAsOfChange?.(asOf, from);
+    return true;
+  };
+  const handleInput = (field: "from" | "asOf", raw: string) => {
+    clearTimer();
+    if (field === "from") setFromDraft(raw);
+    else setAsOfDraft(raw);
+    // A cleared segment waits for blur/Enter; a timer firing mid-edit would
+    // commit `null` while the user is still replacing the value.
+    if (raw === "" || timestamp(raw) == null) return;
+    if (orderInvalid()) return;
+    commitTimer = setTimeout(() => {
+      commitTimer = null;
+      commit(fromDraft(), asOfDraft());
+    }, 300);
+  };
+  const handleCommit = () => {
+    clearTimer();
+    commit(fromDraft(), asOfDraft());
+  };
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    handleCommit();
+  };
+  onCleanup(clearTimer);
+
   return (
     <ToolbarRow
       gap={8}
@@ -57,8 +126,10 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
             </Text>
             <TextInput
               type="datetime-local"
-              value={props.fromDate ?? ""}
-              onChange={(v) => props.onAsOfChange?.(props.asOf ?? null, v ? String(v) : null)}
+              value={fromDraft()}
+              onChange={(v) => handleInput("from", v ? String(v) : "")}
+              onBlur={handleCommit}
+              onKeyDown={handleKeyDown}
               size="sm"
               w={190}
               data-testid="patterns-fullscreen-asof-from"
@@ -70,13 +141,25 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
             </Text>
             <TextInput
               type="datetime-local"
-              value={props.asOf ?? ""}
-              onChange={(v) => props.onAsOfChange?.(v ? String(v) : null, props.fromDate ?? null)}
+              value={asOfDraft()}
+              onChange={(v) => handleInput("asOf", v ? String(v) : "")}
+              onBlur={handleCommit}
+              onKeyDown={handleKeyDown}
               size="sm"
               w={190}
               data-testid="patterns-fullscreen-asof-to"
             />
           </Box>
+          <Show when={orderInvalid()}>
+            <Text
+              size="xs"
+              c="dimmed"
+              data-testid="patterns-fullscreen-asof-hint"
+              className="text-ui-micro"
+            >
+              From must be on or before As of
+            </Text>
+          </Show>
         </ToolbarRow>
       </Show>
       <Show when={props.loading}>
