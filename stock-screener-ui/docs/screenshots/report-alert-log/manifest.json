@@ -1,7 +1,7 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "6f773f628f8d6a46d60a9b9f357dfb62705023a4",
+  "head": "29c16cf860de2c4f2e84878664109c19fe967014",
   "viewports": [
     1600,
     390
