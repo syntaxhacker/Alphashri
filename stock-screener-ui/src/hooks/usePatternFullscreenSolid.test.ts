@@ -9,7 +9,11 @@ import type {
   PatternHitDTO,
   SRZone,
 } from "@/types/chartPatterns";
-import { fullscreenChartCacheKey, usePatternFullscreen } from "./usePatternFullscreenSolid";
+import {
+  __resetFullscreenChartCacheForTests,
+  fullscreenChartCacheKey,
+  usePatternFullscreen,
+} from "./usePatternFullscreenSolid";
 
 // The session gate must be deterministic — never let the wall clock decide
 // whether a quote poll is armed.
@@ -35,6 +39,9 @@ vi.mock("@/components/patterns/FullscreenPatternList", () => ({
 
 let framePrice = 1000;
 let hook: ReturnType<typeof renderSolidHook<ReturnType<typeof usePatternFullscreen>>> | undefined;
+
+// The cache is now module-level (shared with the page), so isolate cases.
+beforeEach(() => __resetFullscreenChartCacheForTests());
 
 const chartPayload = (price: number, hits: PatternHitDTO[] = []): ChartPayload => ({
   symbol: "KAYNES",
@@ -1103,7 +1110,9 @@ describe("usePatternFullscreen timeframe switch integrity", () => {
     expect(api.fullscreen()?.timeframe).toBe("5m");
     expect(api.fullscreen()?.hit).toBeNull();
     expect(api.fullscreen()?.hits).toEqual([]);
-    expect(api.fullscreen()?.candles).toEqual([]);
+    // The old series stays painted until the new frame lands (shared SWR
+    // behaviour with the page), so the chart never blanks mid-switch.
+    expect(api.fullscreen()?.candles).toHaveLength(1);
 
     // Phase 1 echoes the old daily hit: the candles-only patch must not adopt it.
     phase1.resolve({
