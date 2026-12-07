@@ -151,13 +151,13 @@ describe("mergeMatrixQuotes", () => {
     expect(merged[0].day_change_pct).toBe(2.25);
   });
 
-  test("falls back to the pattern-window move when the day change is unavailable", () => {
+  test("never fabricates a day change from the pattern-window move when unavailable", () => {
     const rows = [row({ ltp: null, day_change_pct: null })];
     const merged = mergeMatrixQuotes(rows, [
       hit({ last_close: null, end_price: 110, start_price: 100, day_change_pct: null }),
     ]);
     expect(merged[0].ltp).toBe(110);
-    expect(merged[0].day_change_pct).toBeCloseTo(10);
+    expect(merged[0].day_change_pct).toBeNull();
   });
 
   test("keeps the existing quote when a symbol has no active result", () => {
@@ -166,7 +166,7 @@ describe("mergeMatrixQuotes", () => {
     expect(merged[0]).toEqual(rows[0]);
   });
 
-  test("falls back to the best hit's pattern move for a row without an active result", () => {
+  test("falls back to the best hit's end price for ltp but never its pattern move for day change", () => {
     const rows = [
       row({
         symbol: "CCC",
@@ -175,10 +175,10 @@ describe("mergeMatrixQuotes", () => {
     ];
     const merged = mergeMatrixQuotes(rows, [hit({ symbol: "AAA", last_close: 10 })]);
     expect(merged[0].ltp).toBe(210);
-    expect(merged[0].day_change_pct).toBeCloseTo(5);
+    expect(merged[0].day_change_pct).toBeNull();
   });
 
-  test("prefers a non-null day change over a fallback move", () => {
+  test("prefers a non-null day change from any hit for the symbol", () => {
     const rows = [row()];
     const merged = mergeMatrixQuotes(rows, [
       hit({ id: 1, day_change_pct: null, start_price: 100, end_price: 105 }),
