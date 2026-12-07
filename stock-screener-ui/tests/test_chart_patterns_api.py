@@ -668,6 +668,29 @@ def test_symbol_chart_reports_ist_close_bar_date(cp_client, monkeypatch, tmp_pat
     assert chart.json()["close_bar_date"] == "2026-11-17"
 
 
+def test_symbol_chart_daily_fetch_has_zero_session_lag_tolerance(
+    cp_client, monkeypatch, no_stale_first,
+):
+    """The live chart must not accept a cache one completed session behind.
+
+    The read side defaults to tolerating one lagged session for analytical
+    readers; after the close that drew the previous session's bar as current
+    (a Monday chart showing Friday until an explicit refresh).
+    """
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return _make_daily_frame("2026-11-16T18:30:00+00:00")
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    chart = cp_client.get(
+        "/api/chart-patterns/symbol/IRCON/chart", params={"timeframe": "1D"},
+    )
+    assert chart.status_code == 200
+    assert seen.get("max_lag_sessions") == 0
+
+
 def test_symbol_chart_vwap_uses_pre_window_session_bars(
     cp_client, monkeypatch, no_stale_first,
 ):
