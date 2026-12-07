@@ -367,7 +367,10 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        size: 160,
+        // 192 = dense padding (12) + avatar/copy/chart/options (~72) + row
+        // badges (members/No-chart) + symbol text; at 160 a No-chart row left
+        // the symbol ~38px and the triple-badge row ~0px.
+        size: 192,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell
