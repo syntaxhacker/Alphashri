@@ -88,7 +88,7 @@ describe("PatternsPage cold load", () => {
       </UIProvider>
     ));
     expect(screen.getByTestId("patterns-skeleton")).toBeInTheDocument();
-    expect(screen.getAllByTestId("patterns-skeleton-card")).toHaveLength(8);
+    expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
     expect(screen.queryByTestId("patterns-page")).not.toBeInTheDocument();
   });
 });

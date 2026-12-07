@@ -7,6 +7,7 @@ import {
   OPTIONS_WARN,
 } from "@/ui/palette";
 import type { JSX } from "solid-js";
+import { formatChainAsOf } from "@/utils/ui-helpers";
 
 const STATUS_INK: Record<string, string> = {
   live: OPTIONS_PROFIT,
@@ -33,7 +34,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
   return (
     <ToolbarRow
       data-testid={props["data-testid"] ?? "options-toolbar"}
-      className={`min-h-[30px] w-full flex-wrap px-2 lg:flex-nowrap ${props.className ?? ""}`}
+      className={`min-h-[30px] w-full flex-wrap px-2 xl:flex-nowrap ${props.className ?? ""}`}
       gap={8}
     >
       <Text
@@ -58,7 +59,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
       </Text>
       <Box
         data-testid="options-toolbar-meta"
-        className="flex min-w-0 flex-wrap items-center gap-1 lg:flex-nowrap"
+        className="flex min-w-0 flex-wrap items-center gap-1 xl:flex-nowrap"
       >
         <Box className="flex min-w-0 items-center gap-1">
           <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase">
@@ -70,8 +71,9 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
             size="xs"
             c={OPTIONS_TEXT}
             className="font-mono tabular-nums whitespace-nowrap"
+            title={props.asOf ?? undefined}
           >
-            {props.asOf ?? "—"}
+            {formatChainAsOf(props.asOf)}
           </Text>
         </Box>
         <Box className="flex min-w-0 items-center gap-1">

@@ -24,8 +24,12 @@ class EMACrossSignalGenerator(BaseSignalGenerator):
         self.sl_pct = float(config.get("sl_pct", 1.0))
         self.tp_pct = float(config.get("tp_pct", 1.5))
         self.enable_shorts = bool(config.get("enable_shorts", False))
-        cd_minutes = int(config.get("cooldown_minutes", config.get("cooldown_bars", 3)))
-        self.cooldown_bars = max(1, cd_minutes // self.ema_interval_minutes)  # convert minutes to bars
+        if "cooldown_minutes" in config:
+            cd_minutes = int(config["cooldown_minutes"])
+            self.cooldown_bars = max(1, cd_minutes // self.ema_interval_minutes)
+        else:
+            # Backward-compatible configs express the cooldown directly in bars.
+            self.cooldown_bars = max(1, int(config.get("cooldown_bars", 3)))
         eod_hour = int(config.get("eod_exit_hour", 14))
         eod_minute = int(config.get("eod_exit_minute", 45))
         super().__init__(sl_pct=self.sl_pct, tp_pct=self.tp_pct,

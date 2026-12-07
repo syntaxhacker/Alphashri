@@ -164,6 +164,68 @@ describe("options paper API client", () => {
     expect(preview.payoff.expiry).toEqual([-2400, 100, 2600]);
   });
 
+  test("replay normalizer plumbs entry/fill times, per-leg active, gapList and raw source", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        source: "snapshot",
+        entry_time: "2026-11-17T09:15:00+05:30",
+        fill_time: "2026-11-17T13:16:00+05:30",
+        frames: [
+          {
+            ...replayPayload.frames[0],
+            active: { "82.5:CE": false, "85:CE": false },
+          },
+        ],
+        legs: [
+          {
+            action: "BUY",
+            opt: "CE",
+            strike: 82.5,
+            lots: 1,
+            qty: 500,
+            entry_premium: 4.8,
+            entry_time: "2026-11-17T12:15:00+05:30",
+            fill_time: "2026-11-17T13:16:00+05:30",
+          },
+        ],
+        coverage: {
+          ...replayPayload.coverage,
+          gapList: ["2026-11-17T10:00:00+05:30", "2026-11-17T10:01:00+05:30"],
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7);
+
+    expect(result.entryTime).toBe("2026-11-17T09:15:00+05:30");
+    expect(result.fillTime).toBe("2026-11-17T13:16:00+05:30");
+    expect(result.rawSource).toBe("snapshot");
+    // A snapshot replay is not relabelled "live".
+    expect(result.source).toBe("replay");
+    expect(result.frames[0].active).toEqual({ "82.5:CE": false, "85:CE": false });
+    expect(result.coverage.gapList).toEqual([
+      "2026-11-17T10:00:00+05:30",
+      "2026-11-17T10:01:00+05:30",
+    ]);
+    expect(result.legs[0].fillTime).toBe("2026-11-17T13:16:00+05:30");
+  });
+
+  test("preview returns a skipped zero-frame replay instead of throwing", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        dry_run: true,
+        position: null,
+        replay: { ...replayPayload, frames: [], skipped: "no marks after entry" },
+      }),
+    );
+
+    const preview = await previewOptionPaperOrder(request);
+
+    expect(preview.frames).toEqual([]);
+    expect(preview.skipped).toBe("no marks after entry");
+  });
+
   test("preview throws a readable error when the backend returns no frames", async () => {
     mockedFetch.mockResolvedValueOnce(ok({ dry_run: true, position: null, replay: null }));
     await expect(previewOptionPaperOrder(request)).rejects.toThrow("no replay frames");
@@ -184,6 +246,55 @@ describe("options paper API client", () => {
     expect(result.summary.maxDrawdown).toBe(125);
     expect(result.frames[0].marks["85:CE"]).toBe(0);
     expect(result.skipped).toBeNull();
+  });
+
+  test("fetchReplayFrames passes per-leg candles through, sorted and filtered", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        leg_candles: {
+          "82.5-CE": [
+            { t: "2026-11-17T15:00:00+05:30", o: 4.9, h: 5.1, l: 4.8, c: 5 },
+            { t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 },
+            { t: "2026-11-17T09:20:00+05:30", o: null, h: 5, l: 4.6, c: 4.9 },
+          ],
+          "85-CE": [],
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7);
+
+    expect(Object.keys(result.legCandles ?? {})).toEqual(["82.5-CE"]);
+    expect(result.legCandles!["82.5-CE"]).toEqual([
+      { t: "2026-11-17T09:15:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 },
+      { t: "2026-11-17T15:00:00+05:30", o: 4.9, h: 5.1, l: 4.8, c: 5 },
+    ]);
+  });
+
+  test("fetchReplayFrames forwards endTs and normalizes the close-bound summary", async () => {
+    const endTs = "2026-11-17T15:00:00+05:30";
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        end_ts: endTs,
+        summary: {
+          ...replayPayload.summary,
+          closed_at: endTs,
+          mark_at: "2026-11-17T14:59:00+05:30",
+          exit_costs: 12.5,
+          net_if_closed: 340,
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7, undefined, endTs);
+
+    expect(mockedFetch.mock.calls[0][0]).toBe(`${BASE}/replay/7?endTs=${encodeURIComponent(endTs)}`);
+    expect(result.endTs).toBe(endTs);
+    expect(result.summary.netIfClosed).toBe(340);
+    expect(result.summary.exitCosts).toBe(12.5);
+    expect(result.summary.markAt).toBe("2026-11-17T14:59:00+05:30");
   });
 
   test("addOptionPaperLeg posts a staggered leg with its own entry time", async () => {

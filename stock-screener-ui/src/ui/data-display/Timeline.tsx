@@ -121,7 +121,7 @@ export function TimelineItem(props: UITimelineItemProps) {
   const lineCls = createMemo(() =>
     cn(
       "ui-timeline-line",
-      "shrink-0 mt-[4px]",
+      "shrink-0 mt-1",
       borderStyle() === "solid" || !known.lineVariant
         ? `w-[${lineW()}px] bg-fin-border`
         : `w-[${lineW()}px] border-l-[${lineW()}px] border-l-${borderStyle()} border-l-fin-border bg-transparent`,
@@ -150,7 +150,7 @@ export function TimelineItem(props: UITimelineItemProps) {
       </div>
       <div className="flex-1 flex flex-col">
         <Show when={known.title}>
-          <h3 className="ui-timeline-title font-semibold text-ui-label mb-[2px]">{known.title}</h3>
+          <h3 className="ui-timeline-title font-semibold text-ui-label mb-0.5">{known.title}</h3>
         </Show>
         <div className="ui-timeline-body text-ui-body text-fin-text-muted">{known.children}</div>
       </div>

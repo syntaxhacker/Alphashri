@@ -1,5 +1,6 @@
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { descriptorForCurrency } from "@/config/marketUniverses";
 import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
@@ -172,6 +173,16 @@ export function distanceText(row: MarketRow, side: Range52Side = "high"): string
   return value === null ? "n/a" : `${formatPct(value)} to ${side}`;
 }
 
+/** Plain-language selected-side distance: `16.7% below high`, `25.0% above low`, `at high`, or `n/a`. */
+export function distancePlainText(row: MarketRow, side: Range52Side = "high"): string {
+  const signed = distancePct(row, side);
+  if (signed === null) return "n/a";
+  if (Number(Math.abs(signed).toFixed(1)) === 0) return `at ${side}`;
+  const direction =
+    side === "high" ? (signed < 0 ? "below" : "above") : signed > 0 ? "above" : "below";
+  return `${formatPct(Math.abs(signed))} ${direction} ${side}`;
+}
+
 export function positionText(row: MarketRow): string {
   const value = positionPct(row);
   return value === null ? "n/a" : formatPct(value, 0);
@@ -196,15 +207,42 @@ export interface PosHistogram {
   total: number;
 }
 
-const BIN_COUNT = 10;
+export const POS_BIN_COUNT = 10;
+
+/**
+ * The one position bin for a 0–100 position value: bins are left-inclusive
+ * ([0,10), [10,20), …) except 100, which folds into the last bin. The
+ * histogram counts and the pinned-bin list filter both go through here so
+ * they can never disagree about which bin a stock is in.
+ */
+export function posBinIndex(value: number | null | undefined): number | null {
+  if (!finite(value)) return null;
+  const clamped = Math.min(100, Math.max(0, value));
+  return Math.min(POS_BIN_COUNT - 1, Math.floor(clamped / (100 / POS_BIN_COUNT)));
+}
+
+/** Percent bounds of a bin: bin 4 → { low: 40, high: 50 }, read as "40–50%". */
+export function posBinRange(binIndex: number): { low: number; high: number } {
+  const index = Math.max(0, Math.min(POS_BIN_COUNT - 1, Math.trunc(binIndex)));
+  const low = index * (100 / POS_BIN_COUNT);
+  return { low, high: low + 100 / POS_BIN_COUNT };
+}
+
+/** Rows whose position falls in `binIndex`; null keeps every row (including unknown positions). */
+export function filterByPosBin<T extends MarketRow>(rows: readonly T[], binIndex: number | null): T[] {
+  if (binIndex === null) return [...rows];
+  return [...rows].filter((row) => posBinIndex(positionPct(row)) === binIndex);
+}
+
 export function posHistogram(rows: MarketRow[]): PosHistogram {
   const values = rows
     .map(positionPct)
     .filter((value): value is number => value !== null)
     .sort((a, b) => a - b);
-  const bins = Array.from({ length: BIN_COUNT }, () => 0);
+  const bins = Array.from({ length: POS_BIN_COUNT }, () => 0);
   for (const value of values) {
-    bins[Math.min(BIN_COUNT - 1, Math.floor(value / (100 / BIN_COUNT)))] += 1;
+    const bin = posBinIndex(value);
+    if (bin !== null) bins[bin] += 1;
   }
   const middle = Math.floor(values.length / 2);
   const median =
@@ -214,6 +252,124 @@ export function posHistogram(rows: MarketRow[]): PosHistogram {
         ? values[middle]
         : (values[middle - 1] + values[middle]) / 2;
   return { bins, median, total: values.length };
+}
+
+/**
+ * Per-row sort/filter keys, computed ONCE per row set: touch date (+ordinal),
+ * selected-side distance and position bin. Sorting, grouping and histogram
+ * pin-filtering then only compare/copy these numbers — pinning a bin never
+ * re-derives a date or distance, and the comparator does no function calls.
+ */
+export interface Range52SortEntry<T extends Range52Row = Range52Row> {
+  row: T;
+  index: number;
+  symbol: string;
+  touchDate: string | null;
+  touchMs: number | null;
+  distanceAbs: number | null;
+  posBin: number | null;
+  display: Range52RowDisplay;
+}
+
+/**
+ * Display-ready strings for one list row, computed ONCE during decoration so
+ * mounting 150 rows on a pin toggle does no currency-descriptor, Intl or
+ * formatter work. Byte-identical to the strings Range52ListItem used to
+ * compose per mount; `lowLabel`/`highLabel` are "" exactly when the row has
+ * no usable range (the n/a fallback renders instead).
+ */
+export interface Range52RowDisplay {
+  lowLabel: string;
+  highLabel: string;
+  distanceText: string;
+  recencyText: string;
+  rowTitle: string;
+  trackTitle: string;
+  dotPct: number | null;
+}
+
+export function range52RowDisplay(
+  row: Range52Row,
+  side: Range52Side,
+  asOf?: string | null,
+): Range52RowDisplay {
+  const descriptor = descriptorForCurrency(row.currency);
+  const fmt = (value: unknown): string =>
+    Number(value).toLocaleString(descriptor.priceLocale, { maximumFractionDigits: 0 });
+  const symbol = descriptor.currencySymbol;
+  const ranged = hasRange(row);
+  const change = finite(row.change)
+    ? `${row.change > 0 ? "+" : ""}${formatPct(row.change, 2)}`
+    : "n/a";
+  const distanceText = distancePlainText(row, side);
+  const position = positionText(row);
+  return {
+    lowLabel: ranged ? `L${symbol}${fmt(row.low52w)}` : "",
+    highLabel: ranged ? `H${symbol}${fmt(row.high52w)}` : "",
+    distanceText,
+    recencyText: selectedTouchStatement(row, side, asOf),
+    rowTitle:
+      `${displaySymbol(row.symbol)} · ${row.name} · change ${change} · ` +
+      `${distanceText} · position ${position} · ${touchTooltip(row)}`,
+    trackTitle:
+      `Low ${symbol}${fmt(row.low52w)} · High ${symbol}${fmt(row.high52w)} · ` +
+      `width ${rangeWidthText(row)} · pos ${position}`,
+    dotPct: dotOffsetPct(row),
+  };
+}
+
+export function range52SortEntries<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  asOf?: string | null,
+): Range52SortEntry<T>[] {
+  return (rows ?? []).map((row, index) => {
+    const touchDate = sideLastTouchDate(row, side);
+    const touchMs = touchDate ? civilDateMs(touchDate) : null;
+    return {
+      row,
+      index,
+      symbol: row.symbol,
+      touchDate,
+      touchMs: touchMs !== null && Number.isFinite(touchMs) ? touchMs : null,
+      distanceAbs: distanceAbsPct(row, side),
+      posBin: posBinIndex(positionPct(row)),
+      display: range52RowDisplay(row, side, asOf),
+    };
+  });
+}
+
+/**
+ * The view's two orderings over decorated entries, numbers only:
+ * nearestFirst (older30/undated windows) = distance asc, nulls last, symbol;
+ * otherwise dated first by touch date desc, then distance asc, symbol.
+ * The final index tiebreak reproduces the old stable-sort result exactly.
+ */
+export function sortRange52Entries<T extends Range52Row>(
+  entries: readonly Range52SortEntry<T>[],
+  nearestFirst: boolean,
+): Range52SortEntry<T>[] {
+  const out = [...entries];
+  const byDistanceThenSymbol = (a: Range52SortEntry<T>, b: Range52SortEntry<T>): number => {
+    const av = a.distanceAbs;
+    const bv = b.distanceAbs;
+    if (av === null && bv === null) return a.symbol.localeCompare(b.symbol) || a.index - b.index;
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    return av - bv || a.symbol.localeCompare(b.symbol) || a.index - b.index;
+  };
+  out.sort((a, b) => {
+    if (nearestFirst) return byDistanceThenSymbol(a, b);
+    const aHas = a.touchMs !== null;
+    const bHas = b.touchMs !== null;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas) {
+      const dateDiff = (b.touchMs as number) - (a.touchMs as number);
+      if (dateDiff !== 0) return dateDiff;
+    }
+    return byDistanceThenSymbol(a, b);
+  });
+  return out;
 }
 
 /** Known touch history outranks distance; then nearest-to-side, then symbol. */
@@ -250,10 +406,322 @@ export function sideDaysAgo(row: Range52Row, side: Range52Side): number | null {
   return side === "high" ? row.highDaysAgo : row.lowDaysAgo;
 }
 
-/** True when the selected side has a dated touch in the merged bulk data. */
+export type Range52TouchWindow =
+  | "today"
+  | "yesterday"
+  | "last7"
+  | "last30"
+  | "30d+"
+  | "untouched"
+  | "all";
+
+export interface Range52TouchBucket {
+  date: string;
+  count: number;
+}
+
+const RANGE52_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidCivilDate(key: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+const normalizeRange52DateCache = new Map<string, string | null>();
+
+/** Normalize a LevelBook touch/as-of value (date-only or ISO instant) to a civil YYYY-MM-DD key in IST. */
+function normalizeRange52Date(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (normalizeRange52DateCache.has(trimmed)) {
+    return normalizeRange52DateCache.get(trimmed) ?? null;
+  }
+  if (RANGE52_DATE_ONLY_RE.test(trimmed)) {
+    const result = isValidCivilDate(trimmed) ? trimmed : null;
+    normalizeRange52DateCache.set(trimmed, result);
+    return result;
+  }
+  let ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) {
+    const naive = trimmed.replace(" ", "T");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(naive)) {
+      ms = Date.parse(naive + "+05:30");
+    }
+  }
+  if (!Number.isFinite(ms)) {
+    const prefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+    if (prefix && isValidCivilDate(prefix[1])) {
+      normalizeRange52DateCache.set(trimmed, prefix[1]);
+      return prefix[1];
+    }
+    normalizeRange52DateCache.set(trimmed, null);
+    return null;
+  }
+  const ist = new Date(ms + 5.5 * 60 * 60 * 1000);
+  const key = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, "0")}-${String(ist.getUTCDate()).padStart(2, "0")}`;
+  const result = isValidCivilDate(key) ? key : null;
+  normalizeRange52DateCache.set(trimmed, result);
+  return result;
+}
+
+const civilDateMsCache = new Map<string, number>();
+
+function civilDateMs(key: string): number {
+  const cached = civilDateMsCache.get(key);
+  if (cached !== undefined) return cached;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!match) return Number.NaN;
+  const value = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  civilDateMsCache.set(key, value);
+  return value;
+}
+
+export function sideLastTouchDate(row: Range52Row, side: Range52Side): string | null {
+  const record = row as Partial<Range52Row>;
+  const value = side === "high" ? record.highLastTouch : record.lowLastTouch;
+  return normalizeRange52Date(value);
+}
+
+/** Civil YYYY-MM-DD for a bulk snapshot `as_of` stamp, or null when unusable. */
+export function asOfCivilDate(asOf: string | null | undefined): string | null {
+  return normalizeRange52Date(asOf);
+}
+
+const PLAIN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `2026-12-01` → `1 Dec`; null/invalid → null. Pure formatting of a delivered civil date. */
+export function formatPlainDate(civil: string | null | undefined): string | null {
+  if (!civil || !isValidCivilDate(civil)) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(civil);
+  return match ? `${Number(match[3])} ${PLAIN_MONTHS[Number(match[2]) - 1]}` : null;
+}
+
+/**
+ * The one plain-language recency statement for a row, from the selected side's
+ * delivered touch DATE. `days_ago` is deliberately not printed here: the high
+ * field is calendar days since a bar within 2% of the 52W high
+ * (trading/week52_utils.days_since_52w_high_touch_from_df), while the low
+ * field is bars since an exact touch — the two disagree with the exact-touch
+ * dates (e.g. days_ago=0 beside a Jun exact high touch), so a relative
+ * "sessions ago" count derived in the UI would invent session semantics the
+ * backend owns. "At close" is used only on exact equality of the two
+ * delivered fields (touch date === snapshot as-of date); the technical
+ * fields remain available in the row tooltip.
+ */
+export function selectedTouchStatement(
+  row: Range52Row,
+  side: Range52Side,
+  asOf?: string | null,
+): string {
+  const sideName = side === "high" ? "High" : "Low";
+  const date = sideLastTouchDate(row, side);
+  if (!date) return `No dated ${side} touch`;
+  const plain = formatPlainDate(date);
+  if (!plain) return `No dated ${side} touch`;
+  return date === asOfCivilDate(asOf)
+    ? `${sideName} touched at close · ${plain}`
+    : `${sideName} touched ${plain}`;
+}
+
+/**
+ * Timeline windows are a CALENDAR-DAY partition of the selected side's exact
+ * touch date against the snapshot as-of date — never trading sessions (the UI
+ * owns no session/holiday calendar, and bulk as-of can fall on a Saturday
+ * after Friday's close). Buckets are disjoint and exhaustive over dated rows
+ * plus undated: atClose (0–1 calendar days before as-of, labelled with its
+ * actual date range), recent7 (2–7), recent30 (8–29), older30 (30+), undated.
+ * With no usable as-of, dated rows fall in older30 for counting only; the
+ * view guards filtering off in that case.
+ */
+export type Range52DateWindow = "atClose" | "recent7" | "recent30" | "older30" | "undated" | "all";
+export type Range52DateBucket = Exclude<Range52DateWindow, "all">;
+
+function shiftCivilDate(key: string, deltaDays: number): string {
+  const date = new Date(civilDateMs(key) + deltaDays * 86_400_000);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+export function dateWindowForTouch(
+  touchDate: string | null | undefined,
+  asOf: string | null | undefined,
+): Range52DateBucket {
+  const touch = normalizeRange52Date(touchDate);
+  if (!touch) return "undated";
+  const ref = asOfCivilDate(asOf);
+  if (!ref) return "older30";
+  const diffDays = Math.round((civilDateMs(ref) - civilDateMs(touch)) / 86_400_000);
+  if (diffDays <= 1) return "atClose";
+  if (diffDays <= 7) return "recent7";
+  if (diffDays < 30) return "recent30";
+  return "older30";
+}
+
+export function filterByDateWindow<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  window: Range52DateWindow,
+  asOf: string | null | undefined,
+): T[] {
+  if (window === "all") return [...(rows ?? [])];
+  return [...(rows ?? [])].filter(
+    (row) => dateWindowForTouch(sideLastTouchDate(row as Range52Row, side), asOf) === window,
+  );
+}
+
+export function dateWindowCounts(
+  rows: readonly Range52Row[],
+  side: Range52Side,
+  asOf: string | null | undefined,
+): Record<Range52DateWindow, number> {
+  const counts: Record<Range52DateWindow, number> = {
+    atClose: 0,
+    recent7: 0,
+    recent30: 0,
+    older30: 0,
+    undated: 0,
+    all: (rows ?? []).length,
+  };
+  for (const row of rows ?? []) {
+    counts[dateWindowForTouch(sideLastTouchDate(row, side), asOf)] += 1;
+  }
+  return counts;
+}
+
+/** `2026-12-05` (Sat) → `At close · 4–5 Dec`; `2026-12-01` → `At close · 30 Nov–1 Dec`; no as-of → `At close`. */
+export function atCloseWindowLabel(asOf: string | null | undefined): string {
+  const ref = asOfCivilDate(asOf);
+  if (!ref) return "At close";
+  const start = shiftCivilDate(ref, -1);
+  const startPlain = formatPlainDate(start);
+  const refPlain = formatPlainDate(ref);
+  if (!startPlain || !refPlain) return "At close";
+  const sameMonth = start.slice(0, 7) === ref.slice(0, 7);
+  const range = sameMonth
+    ? `${Number(start.slice(8, 10))}–${refPlain}`
+    : `${startPlain}–${refPlain}`;
+  return `At close · ${range}`;
+}
+
+export function touchDateBuckets(
+  rows: readonly Range52Row[],
+  side: Range52Side,
+  asOf?: string | null,
+): Range52TouchBucket[] {
+  const ref = normalizeRange52Date(asOf);
+  const refMs = ref ? civilDateMs(ref) : null;
+  const counts = new Map<string, number>();
+  for (const row of rows ?? []) {
+    const date = sideLastTouchDate(row, side);
+    if (!date) continue;
+    if (refMs !== null && civilDateMs(date) > refMs) continue;
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  const dates = [...counts.keys()].sort((a, b) => civilDateMs(b) - civilDateMs(a));
+  return dates.map((date) => ({ date, count: counts.get(date) as number }));
+}
+
+export function filterByTouchDate<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  date: string | null | undefined,
+): T[] {
+  const target = normalizeRange52Date(date);
+  if (!target) return [];
+  return [...(rows ?? [])].filter(
+    (row) => sideLastTouchDate(row as Range52Row, side) === target,
+  );
+}
+
+export function filterByTouchWindow<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+  window: Range52TouchWindow,
+  asOf: string | null | undefined,
+): T[] {
+  const ref = normalizeRange52Date(asOf);
+  return [...(rows ?? [])].filter((row) => {
+    const touchDate = sideLastTouchDate(row as Range52Row, side);
+    if (window === "untouched") return touchDate === null;
+    if (!touchDate) return false;
+    if (window === "all") return true;
+    if (!ref) return false;
+    const diffDays = Math.round((civilDateMs(ref) - civilDateMs(touchDate)) / 86_400_000);
+    if (diffDays < 0) return false;
+    switch (window) {
+      case "today":
+        return diffDays === 0;
+      case "yesterday":
+        return diffDays === 1;
+      case "last7":
+        return diffDays < 7;
+      case "last30":
+        return diffDays < 30;
+      case "30d+":
+        return diffDays >= 30;
+      default:
+        return true;
+    }
+  });
+}
+
+export function sortByTouchThenDistance<T extends Range52Row>(
+  rows: readonly T[],
+  side: Range52Side,
+): T[] {
+  // Decorate once: parsing touch dates inside the comparator is O(n log n) work
+  // and dominates the 2,792-row case. Civil-date ms and distance are precomputed
+  // so the sort itself only compares numbers.
+  const decorated = [...(rows ?? [])].map((row, index) => {
+    const touch = sideLastTouchDate(row as Range52Row, side);
+    return {
+      row,
+      index,
+      touch,
+      touchMs: touch ? civilDateMs(touch) : null,
+      distance: distanceAbsPct(row as unknown as MarketRow, side),
+    };
+  });
+  decorated.sort((a, b) => {
+    const aHas = a.touchMs !== null;
+    const bHas = b.touchMs !== null;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas) {
+      const dateDiff = (b.touchMs as number) - (a.touchMs as number);
+      if (dateDiff !== 0) return dateDiff;
+    }
+    const av = a.distance;
+    const bv = b.distance;
+    if (av === null && bv === null) {
+      const as = String((a.row as { symbol?: unknown }).symbol ?? "");
+      const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
+      if (as !== bs) return as.localeCompare(bs);
+      return a.index - b.index;
+    }
+    if (av === null) return 1;
+    if (bv === null) return -1;
+    if (av !== bv) return av - bv;
+    const as = String((a.row as { symbol?: unknown }).symbol ?? "");
+    const bs = String((b.row as { symbol?: unknown }).symbol ?? "");
+    if (as !== bs) return as.localeCompare(bs);
+    return a.index - b.index;
+  });
+  return decorated.map((entry) => entry.row);
+}
+
+/** True when the selected side has a dated touch in the merged bulk data (exact touch date, not days_ago). */
 export function hasTouchData(row: MarketRow, side: Range52Side = "high"): boolean {
-  const value = (row as Partial<Range52Row>)[side === "high" ? "highDaysAgo" : "lowDaysAgo"];
-  return finite(value);
+  return sideLastTouchDate(row as Range52Row, side) !== null;
 }
 
 /** Selected-side coverage, used by the toolbar count and the default filter. */
@@ -369,7 +837,7 @@ export function latestTouch(row: Range52Row): { side: "high" | "low"; days: numb
 /** Compact text: `Latest H 5d` / `Latest L 22d` / `Latest n/a`. */
 export function latestTouchText(row: Range52Row): string {
   const lt = latestTouch(row);
-  if (!lt) return "Latest n/a";
+  if (!lt) return "No dated touch";
   return `Latest ${lt.side === "high" ? "H" : "L"} ${lt.days}d`;
 }
 
@@ -543,7 +1011,7 @@ export function buildRange52QuadrantOption(
         const point = params?.data;
         if (!point) return "";
         const logoImg = hasLogo(point.logoid)
-          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" style="vertical-align:middle;margin-right:4px" />`
+          ? `<img src="${logoUrl(point.logoid as string)}" width="16" height="16" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:4px" />`
           : "";
         return (
           `${logoImg}<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +

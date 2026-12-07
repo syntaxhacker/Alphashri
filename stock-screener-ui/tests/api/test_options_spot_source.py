@@ -116,4 +116,8 @@ async def test_get_spot_price_reports_both_failures(monkeypatch):
     monkeypatch.setattr(options_module, "fetch_upstox", _fake)
     with pytest.raises(HTTPException) as exc:
         await options_module.get_spot_price("NIFTY")
-    assert exc.value.status_code == 500
+    # Both REST sources down -> structured 502 (was a plain-string 500 that
+    # leaked the upstream error text).
+    assert exc.value.status_code == 502
+    assert exc.value.detail["code"] == "upstream_unavailable"
+    assert "down" not in str(exc.value.detail)

@@ -481,7 +481,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                   size="xs"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap tabular-nums font-mono"
                 >
                   {spotText(spark().last)}
                 </Text>
@@ -490,7 +490,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                   size="xs"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap tabular-nums font-mono"
                   style={{
                     color: spark().change >= 0 ? palette.POSITIVE : palette.NEGATIVE,
                   }}

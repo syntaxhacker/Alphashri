@@ -1,32 +1,29 @@
 /** Shared JSON helpers for report API clients (event watch, profitability). */
 
 import { fetchWithAuth } from "../state/auth";
-
-async function reportRequestError(response: Response, fallback: string): Promise<never> {
-  let detail = `HTTP ${response.status}`;
-  try {
-    const error = await response.json();
-    if (error?.detail) detail = String(error.detail);
-  } catch {
-    // keep status fallback
-  }
-  throw new Error(detail || fallback);
-}
+import { apiErrorFromResponse, asApiError, isAbortError } from "./apiError";
 
 export async function parseReportJson<T>(
   response: Response,
   fallback: string,
 ): Promise<T> {
-  if (!response.ok) await reportRequestError(response, fallback);
+  if (!response.ok) throw await apiErrorFromResponse(response, fallback);
   return response.json();
 }
 
-/** Fetch a JSON report endpoint, parsing `{ detail }` error bodies into the thrown Error. */
+/** Fetch a JSON report endpoint, surfacing failures as the shared typed ApiError. */
 export async function fetchReportJson<T>(
   url: string,
   signal: AbortSignal | undefined,
   fallback: string,
 ): Promise<T> {
-  const response = await fetchWithAuth(url, { signal });
+  let response: Response;
+  try {
+    response = await fetchWithAuth(url, { signal });
+  } catch (error) {
+    // An abort keeps its own semantics; a network failure becomes typed.
+    if (isAbortError(error)) throw error;
+    throw asApiError(error, fallback);
+  }
   return parseReportJson(response, fallback);
 }

@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { afterEach, describe, expect, test } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { VIZ_SCALE_PNL } from "@/ui/palette";
+import { Range52Histogram, range52HistogramBinColor } from "./Range52Histogram";
+import type { Range52Row } from "./range52Metrics";
+
+function makeRow(symbol: string, pos52w: number): Range52Row {
+  return {
+    symbol,
+    name: `${symbol} Corp`,
+    sector: "Technology",
+    exchange: "NSE",
+    close: 100,
+    change: 1,
+    relativeVolume: 1,
+    marketCapCr: 1000,
+    capTier: "mid",
+    rsi: 50,
+    adx: 20,
+    sma20: null,
+    sma50: null,
+    sma200: null,
+    perfW: null,
+    perf1m: null,
+    high52w: 120,
+    low52w: 80,
+    pos52w,
+    peRatio: null,
+    pbRatio: null,
+    dividendYield: null,
+    roe: null,
+    psRatio: null,
+    fcfYield: null,
+    revenue: null,
+    netIncome: null,
+    debtToEquity: null,
+    currentRatio: null,
+    grossMargin: null,
+    operatingMargin: null,
+    revYoy: null,
+    epsYoy: null,
+    volume: 1000,
+    avgVolume: 1000,
+    gap: null,
+    atr: null,
+    high: null,
+    low: null,
+    valueTraded: null,
+    to52wHighPct: -16.66,
+    from52wLowPct: 25,
+    rangeVsAtr: null,
+    fno: false,
+    etf: false,
+    currency: "INR",
+    logoid: null,
+    highDaysAgo: null,
+    lowDaysAgo: null,
+    highTouches: null,
+    lowTouches: null,
+    highLastTouch: null,
+    lowLastTouch: null,
+  };
+}
+
+// Bins: 0→2 (pos 2, 8), 4→1 (45), 5→1 (55), 9→2 (92, 100); median 50, total 6.
+const ROWS = [
+  makeRow("A", 2),
+  makeRow("B", 8),
+  makeRow("C", 45),
+  makeRow("D", 55),
+  makeRow("E", 92),
+  makeRow("F", 100),
+];
+
+function renderHistogram() {
+  renderWithProviders(() => <Range52Histogram rows={ROWS} />);
+}
+
+const bin = (index: number) => screen.getByTestId(`range52-histogram-bin-${index}`);
+const bar = (index: number) => screen.getByTestId(`range52-histogram-bar-${index}`);
+const detail = () => screen.getByTestId("range52-histogram-detail");
+
+afterEach(cleanup);
+
+describe("Range52Histogram", () => {
+  test("colours each bin from its nearest VIZ_SCALE_PNL stop (red low → green high)", () => {
+    renderHistogram();
+
+    const expectedStops = [0, 1, 2, 3, 4, 4, 5, 6, 7, 8];
+    for (const [index, stop] of expectedStops.entries()) {
+      expect(bar(index)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[stop]);
+      expect(range52HistogramBinColor(index)).toBe(VIZ_SCALE_PNL[stop]);
+    }
+    expect(bar(0)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[0]);
+    expect(bar(9)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[8]);
+    expect(bar(4)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[4]);
+    expect(bar(5)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[4]);
+  });
+
+  test("keeps the median marker, count header, 0/100 axis and bin heights", () => {
+    renderHistogram();
+
+    expect(screen.getByTestId("range52-histogram-count")).toHaveTextContent("6 stocks · median 50%");
+    expect(screen.getByTestId("range52-histogram-median")).toHaveAttribute("data-median", "50.00");
+    const panel = screen.getByTestId("range52-histogram-panel");
+    expect(panel).toHaveTextContent("0");
+    expect(panel).toHaveTextContent("100");
+    expect(bar(0)).toHaveAttribute("data-count", "2");
+    expect(bar(0)).toHaveStyle({ height: "100.0%" });
+    expect(bar(1)).toHaveStyle({ height: "2px" });
+    expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+  });
+
+  test("bins are native buttons with position/count aria-labels and a focus ring", () => {
+    renderHistogram();
+
+    const mid = bin(4);
+    expect(mid.tagName).toBe("BUTTON");
+    expect(mid).toHaveAttribute("aria-label", "40 to 50 percent of range, 1 stock");
+    expect(mid).toHaveAttribute("aria-pressed", "false");
+    expect(mid).toHaveClass("focus-visible:ring-1", "focus-visible:ring-fin-text");
+  });
+
+  test("hover peeks the bin detail and leaving reverts to the median summary", () => {
+    renderHistogram();
+
+    fireEvent.mouseEnter(bin(4));
+    expect(detail()).toHaveTextContent("40–50% of range · 1 of 6 stocks (17%)");
+
+    fireEvent.mouseLeave(bin(4));
+    expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+  });
+
+  test("focus peeks the bin detail and blur reverts", () => {
+    renderHistogram();
+
+    fireEvent.focus(bin(9));
+    expect(detail()).toHaveTextContent("90–100% of range · 2 of 6 stocks (33%)");
+
+    fireEvent.blur(bin(9));
+    expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+  });
+
+  test("click pins a bin (detail sticks after leave) and clicking again clears", () => {
+    renderHistogram();
+
+    fireEvent.click(bin(4));
+    expect(bin(4)).toHaveAttribute("aria-pressed", "true");
+    expect(bin(4)).toHaveAttribute("data-pinned", "true");
+    expect(screen.getByTestId("range52-histogram-clear")).toHaveTextContent("clear");
+
+    fireEvent.mouseEnter(bin(9));
+    expect(detail()).toHaveTextContent("90–100% of range · 2 of 6 stocks (33%)");
+    fireEvent.mouseLeave(bin(9));
+    expect(detail()).toHaveTextContent("40–50% of range · 1 of 6 stocks (17%)");
+
+    fireEvent.click(bin(4));
+    expect(bin(4)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("range52-histogram-clear")).not.toBeInTheDocument();
+    expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+  });
+
+  test("the clear affordance unpins without a second bin click", () => {
+    renderHistogram();
+
+    fireEvent.click(bin(9));
+    expect(bin(9)).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("range52-histogram-clear"));
+    expect(bin(9)).toHaveAttribute("aria-pressed", "false");
+    expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+  });
+
+  test("Enter on a focused bin pins it, Escape while focused clears", async () => {
+    renderHistogram();
+    const user = userEvent.setup();
+    const target = bin(5);
+
+    target.focus();
+    await user.keyboard("{Enter}");
+    expect(target).toHaveAttribute("aria-pressed", "true");
+    expect(detail()).toHaveTextContent("50–60% of range · 1 of 6 stocks (17%)");
+
+    fireEvent.keyDown(target, { key: "Escape" });
+    expect(target).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("range52-histogram-clear")).not.toBeInTheDocument();
+  });
+
+  // Empty bins are peekable but cannot pin: focusable + aria-disabled, so the
+  // "0 stocks" detail is reachable by keyboard while a pin has nothing to show.
+  test("empty bins peek 0 stocks with aria-disabled and never pin", () => {
+    renderHistogram();
+    const empty = bin(1);
+
+    expect(empty).toHaveAttribute("aria-disabled", "true");
+    expect(empty).not.toHaveAttribute("disabled");
+    expect(empty).toHaveAttribute("aria-label", "10 to 20 percent of range, 0 stocks");
+
+    fireEvent.mouseEnter(empty);
+    expect(detail()).toHaveTextContent("10–20% of range · 0 of 6 stocks (0%)");
+
+    fireEvent.click(empty);
+    expect(empty).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("range52-histogram-clear")).not.toBeInTheDocument();
+  });
+});

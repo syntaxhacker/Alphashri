@@ -28,14 +28,15 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
     <Tabs
       value={props.activeTab}
       onChange={props.setActiveTab}
+      data-testid="backtest-left-panel"
       className="flex h-full min-h-0 flex-col overflow-hidden"
     >
       <Box className="shrink-0 flex items-center justify-center p-2" style={{ flex: "0 0 auto", display: "flex", "align-items": "center", "justify-content": "center", padding: "8px" }}>
-        <Tabs.List>
-          <Tabs.Tab value="results" leftSection={<IconTable size={14} />}>
+        <Tabs.List data-testid="backtest-left-tabs">
+          <Tabs.Tab value="results" data-testid="backtest-tab-results" leftSection={<IconTable size={14} />}>
             Results
           </Tabs.Tab>
-          <Tabs.Tab value="history" leftSection={<IconHistory size={14} />}>
+          <Tabs.Tab value="history" data-testid="backtest-tab-history" leftSection={<IconHistory size={14} />}>
             History
           </Tabs.Tab>
         </Tabs.List>
@@ -43,11 +44,12 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
 
       <Tabs.Panel
         value="results"
+        data-testid="backtest-panel-results"
         className="backtest-results-panel min-h-0 overflow-hidden"
         style={{ flex: 1, "min-height": 0, overflow: "hidden" }}
       >
         {props.isRunning ? (
-          <Box className="flex items-center justify-center p-2" style={{ display: "flex", "align-items": "center", "justify-content": "center", padding: "16px" }}>
+          <Box data-testid="backtest-running" className="flex items-center justify-center p-2" style={{ display: "flex", "align-items": "center", "justify-content": "center", padding: "16px" }}>
             <BacktestProgress
               progress={{
                 current: props.progress.current,
@@ -78,10 +80,10 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
             className="backtest-results-content min-h-0 gap-2"
             style={{ "min-height": 0, gap: "8px" }}
           >
-            <Box className="shrink-0 flex items-center" style={{ flex: "0 0 auto", display: "flex", "align-items": "center" }}>
+            <Box data-testid="backtest-summary-wrap" className="shrink-0 flex items-center" style={{ flex: "0 0 auto", display: "flex", "align-items": "center" }}>
               <BacktestSummary totals={props.totals} />
             </Box>
-            <Box flex={1} className="min-h-0 overflow-auto flex flex-col" style={{ "min-height": 0, overflow: "auto", display: "flex", "flex-direction": "column" }}>
+            <Box data-testid="backtest-results-scroll" flex={1} className="min-h-0 overflow-auto flex flex-col" style={{ "min-height": 0, overflow: "auto", display: "flex", "flex-direction": "column" }}>
               <BacktestResultsTable
                 results={props.sortedResults}
                 selectedSymbol={props.selectedChartSymbol}
@@ -97,6 +99,7 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
 
       <Tabs.Panel
         value="history"
+        data-testid="backtest-panel-history"
         className="backtest-history-panel min-h-0 min-w-0 overflow-auto flex flex-col"
         style={{ flex: 1, "min-height": 0, "min-width": 0, overflow: "auto", display: "flex", "flex-direction": "column" }}
       >

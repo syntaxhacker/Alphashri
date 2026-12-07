@@ -1,6 +1,6 @@
 import { Box } from "@/ui";
-import { OPTIONS_BG, OPTIONS_BORDER, OPTIONS_TEXT } from "@/ui/palette";
-import type { JSX } from "solid-js";
+import { OPTIONS_BG, OPTIONS_BORDER, OPTIONS_MUTED, OPTIONS_SURFACE, OPTIONS_TEXT } from "@/ui/palette";
+import { Show, type JSX } from "solid-js";
 import { WorkspaceViewTabs, type OptionsView } from "./WorkspaceViewTabs";
 
 export { OPTIONS_VIEWS, type OptionsView } from "./WorkspaceViewTabs";
@@ -20,6 +20,9 @@ export interface OptionsWorkspaceShellProps {
 export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
   const testId = () => props["data-testid"] ?? "options-workspace-shell";
   const isBuild = () => props.view === "build";
+  const scrollToChain = () => {
+    document.getElementById("options-workspace-right-slot")?.scrollIntoView?.({ block: "start" });
+  };
   // A one-row grid gives the single non-build pane a definite height; the
   // three-column build grid keeps its mobile floors and desktop chain widths.
   const contentClass = () =>
@@ -57,6 +60,27 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
         data-testid="options-workspace-content"
         className={contentClass()}
       >
+        {/* At 390 the chain sits below the payoff in this scroller, outside
+            the first fold. The hint makes that scroll target discoverable;
+            it scrolls to the right slot instead of duplicating the chain. */}
+        <Show when={isBuild()}>
+          <Box
+            data-testid="options-workspace-chain-hint"
+            className="order-0 min-w-0 border-b lg:hidden"
+            style={{ "border-color": OPTIONS_BORDER, "background-color": OPTIONS_SURFACE }}
+          >
+            <button
+              type="button"
+              data-testid="options-workspace-chain-link"
+              onClick={scrollToChain}
+              className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left font-mono text-ui-micro focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+              style={{ color: OPTIONS_MUTED }}
+            >
+              <span>Option chain below</span>
+              <span aria-hidden="true">↓</span>
+            </button>
+          </Box>
+        </Show>
         {/* The picker's h-full needs a definite flex-column parent at 390. */}
         <Box
           data-testid="options-workspace-left-slot"
@@ -79,6 +103,7 @@ export function OptionsWorkspaceShell(props: OptionsWorkspaceShellProps) {
         {/* Fixed-height chain and leg children overflow an auto-sized row onto
             the picker unless this slot is a flex column with a matching floor. */}
         <Box
+          id="options-workspace-right-slot"
           data-testid="options-workspace-right-slot"
           className={
             isBuild()

@@ -340,8 +340,8 @@ export function OrderFlowPage() {
   };
 
   return (
-    <div class="flex h-full min-h-0 w-full flex-col gap-2 p-2">
-      <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <div data-testid="orderflow-page" class="flex h-full min-h-0 w-full flex-col gap-2 p-2">
+      <div data-testid="orderflow-header" class="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <Text size="sm" fw={600}>Order Flow</Text>
           <Text size="xs" c="dimmed" className={compact() ? "hidden" : ""}>
@@ -440,10 +440,11 @@ export function OrderFlowPage() {
         </Show>
       </CompactStatGrid>
 
-      <ToolbarRow>
+      <ToolbarRow data-testid="orderflow-controls">
         <Select
           size="sm"
           w={130}
+          data-testid="orderflow-underlying-select"
           data={UNDERLYINGS}
           value={underlying()}
           onChange={(value) => setUnderlying(value ?? "NIFTY")}
@@ -454,6 +455,7 @@ export function OrderFlowPage() {
           <Select
             size="sm"
             w={180}
+            data-testid="orderflow-feed-select"
             data={FEEDS}
             value={feed()}
             onChange={(value) => setFeed(value ?? "upstox")}
@@ -464,6 +466,7 @@ export function OrderFlowPage() {
         <Select
           size="sm"
           w={140}
+          data-testid="orderflow-window-select"
           data={WINDOWS}
           value={minutes()}
           onChange={(value) => setMinutes(value ?? "240")}
@@ -473,6 +476,7 @@ export function OrderFlowPage() {
           <Select
             size="sm"
             w={130}
+            data-testid="orderflow-row-size-select"
             data={ROWS}
             value={rowSize()}
             onChange={(value) => setRowSize(value ?? "auto")}
@@ -483,6 +487,7 @@ export function OrderFlowPage() {
           <Select
             size="sm"
             w={190}
+            data-testid="orderflow-session-select"
             data={sessionOptions()}
             value={replay()}
             onChange={(value) => setReplay(value ?? "")}
@@ -492,6 +497,7 @@ export function OrderFlowPage() {
         <Select
           size="sm"
           w={110}
+          data-testid="orderflow-candle-tf-select"
           data={CANDLE_TFS}
           value={candleMinutes()}
           onChange={(value) => setCandleMinutes(value ?? "5")}
@@ -501,6 +507,7 @@ export function OrderFlowPage() {
           <Select
             size="sm"
             w={120}
+            data-testid="orderflow-cell-mode-select"
             data={CELL_MODES}
             value={cellMode()}
             onChange={(value) => setCellMode((value as FootprintMode) ?? "split")}
@@ -508,7 +515,7 @@ export function OrderFlowPage() {
           />
         </Show>
         <Show when={payload()}>
-          <Button size="sm" variant="subtle" onClick={() => void refresh()} loading={loading()}>
+          <Button size="sm" variant="subtle" onClick={() => void refresh()} loading={loading()} data-testid="orderflow-refresh">
             Refresh
           </Button>
         </Show>
@@ -532,9 +539,9 @@ export function OrderFlowPage() {
         </Alert>
       </Show>
 
-      <div class="flex min-h-0 flex-1 gap-2">
-      <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface">
-        <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-fin-border px-2 py-1">
+      <div data-testid="orderflow-main" class="flex min-h-0 flex-1 gap-2">
+      <div data-testid="orderflow-chart-panel" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface">
+        <div data-testid="orderflow-chart-header" class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-fin-border px-2 py-1">
           <div class="flex items-center gap-2">
             <Text size="xs" fw={600}>{payload()?.contract ?? "No contract"}</Text>
             <Show when={payload()}>
@@ -583,7 +590,7 @@ export function OrderFlowPage() {
             </Text>
           </div>
         </div>
-        <div class="min-h-0 flex-1">
+        <div data-testid="orderflow-chart-host" class="min-h-0 flex-1">
           <p
             id="orderflow-canvas-help"
             data-testid="orderflow-canvas-help"
@@ -644,7 +651,7 @@ export function OrderFlowPage() {
         </Show>
       </div>
 
-      <div class="hidden min-h-0 w-[214px] shrink-0 min-[1280px]:flex">
+      <div data-testid="orderflow-big-orders-rail" class="hidden min-h-0 w-[214px] shrink-0 min-[1280px]:flex">
         <Show when={model()}>
           {(current) => <BigOrdersPanel orders={current().bigOrders} />}
         </Show>
@@ -652,7 +659,7 @@ export function OrderFlowPage() {
       </div>
 
       <Show when={payload()}>
-        <div class="flex flex-wrap gap-x-4 gap-y-1 px-1">
+        <div data-testid="orderflow-limits" class="flex flex-wrap gap-x-4 gap-y-1 px-1">
           <For each={Object.values(payload()?.limits ?? {})}>
             {(note) => <Text size="xs" c="dimmed">{note}</Text>}
           </For>

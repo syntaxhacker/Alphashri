@@ -37,6 +37,10 @@ class OptionPaperOrderRequest(_Loose):
         default=None,
         validation_alias=AliasChoices("entry_ts", "entryTs", "entry_time", "entryTime"),
     )
+    end_ts: datetime | None = Field(
+        default=None,
+        validation_alias=AliasChoices("end_ts", "endTs", "end_time", "endTime"),
+    )
     legs: list[OptionLegInput] = Field(default_factory=list)
     slippage_ticks: float = Field(
         default=0.0, validation_alias=AliasChoices("slippage_ticks", "slippageTicks")
@@ -129,6 +133,10 @@ class OptionReplayResultOut(_Loose):
     maxProfit: float = 0.0
     maxLoss: float = 0.0
     skipped: str | None = None
+    skippedCode: str | None = None
+    # True per-leg OHLC candles ("<strike>-<CE|PE>") from the leg fill through the
+    # replay end bound; an unpriced leg contributes no bars rather than fakes.
+    legCandles: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class OptionPaperOrderResultOut(_Loose):
@@ -147,6 +155,10 @@ class ReplaySessionOut(_Loose):
     date: str = ""
     source: Literal["snapshot", "chain10s", "upstox"] = "snapshot"
     frames: int = 0
+    usableFrames: int = 0
+    firstTs: str | None = None
+    lastTs: str | None = None
+    replayable: bool = False
 
 
 class ReplaySessionListOut(_Loose):

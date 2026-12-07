@@ -37,7 +37,7 @@ beforeEach(() => {
     },
   );
   mocked.fetchResults.mockResolvedValue({ items: [], total: 0, summary: undefined as never, data_through: null });
-  mocked.fetchSummary.mockResolvedValue({ scanned: 0, patterns: 0, in_view: 0, confirmed: 0, bullish: 0, bearish: 0, data_through: null });
+  mocked.fetchSummary.mockResolvedValue({ scanned: 0, patterns: 0, in_view: 0, confirmed: 0, forming: 0, bullish: 0, bearish: 0, data_through: null });
   mocked.startScan.mockResolvedValue({ job_id: "cpj_1", status: "queued", queue_position: null, queue_size: 1 });
 });
 

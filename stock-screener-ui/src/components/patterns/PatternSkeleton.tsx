@@ -28,9 +28,9 @@ export function PatternGridSkeleton() {
   return (
     <div data-testid="patterns-skeleton-grid" className={CARD_GRID_CLASS}>
       <For each={CARD_SLOTS}>
-        {() => (
+        {(index) => (
           <div
-            data-testid="patterns-skeleton-card"
+            data-testid={`patterns-skeleton-card-${index}`}
             className="flex min-w-0 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface p-2"
             style={{ height: `${CARD_H}px` }}
           >

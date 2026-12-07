@@ -203,7 +203,9 @@ class TestGetDb:
 class TestInitDb:
 
     @patch("db.database._run_alembic_migrations")
-    def test_init_db_runs_migrations(self, mock_migrate):
+    def test_init_db_runs_migrations(self, mock_migrate, monkeypatch):
+        # CI sets SKIP_ALEMBIC=1 for the unit tier; this test pins the real path.
+        monkeypatch.delenv("SKIP_ALEMBIC", raising=False)
         from db.database import init_db
         init_db()
         mock_migrate.assert_called_once()

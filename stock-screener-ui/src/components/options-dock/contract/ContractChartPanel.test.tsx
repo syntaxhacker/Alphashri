@@ -3,16 +3,19 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import * as palette from "@/ui/palette";
 
-const chartStub = {
-  setOption: vi.fn(),
-  resize: vi.fn(),
-  dispose: vi.fn(),
-};
-const echartsInit = vi.fn(() => chartStub);
-vi.mock("@/utils/loadEcharts", () => ({
-  loadEcharts: vi.fn(async () => ({ init: echartsInit })),
+// The panel charts through the one lightweight-charts engine; stub it so
+// happy-dom never paints a canvas, and expose what it received for assertions.
+vi.mock("@/components/chart/TradingViewChart", () => ({
+  TradingViewChart: (props: Record<string, unknown>) => (
+    <div
+      data-testid="mock-tv-chart"
+      data-chart-type={String(props.chartType ?? "")}
+      data-candles={JSON.stringify(props.candles ?? [])}
+      data-left-offset-bars={String(props.leftOffsetBars ?? "")}
+      data-right-offset-bars={String(props.rightOffsetBars ?? "")}
+    />
+  ),
 }));
 vi.mock("@/api/optionsContractChart", () => ({
   fetchContractCandles: vi.fn(),
@@ -22,7 +25,7 @@ import { fetchContractCandles } from "@/api/optionsContractChart";
 import type { ContractCandles, ContractInterval } from "@/api/optionsContractChart";
 import {
   ContractChartPanel,
-  buildContractChartOption,
+  toTradingViewCandles,
   type ContractChartSelection,
 } from "./ContractChartPanel";
 
@@ -47,7 +50,7 @@ function frame(interval: ContractInterval = "1m"): ContractCandles {
       { timestamp: "2026-11-17T09:16:00+05:30", open: 3.4, high: 3.7, low: 3.3, close: 3.6, volume: 900, oi: 4700 },
       { timestamp: "2026-11-17T09:18:00+05:30", open: 3.6, high: 3.8, low: 3.5, close: 3.7, volume: 1500, oi: 4900 },
     ],
-    source: "upstox",
+    source: "chain10s",
     cached: false,
     emptyReason: null,
   };
@@ -66,9 +69,6 @@ function renderPanel(onBack = vi.fn()) {
 
 beforeEach(() => {
   mockedFetch.mockReset();
-  echartsInit.mockClear();
-  chartStub.setOption.mockClear();
-  chartStub.dispose.mockClear();
   mockedFetch.mockImplementation(async (params) => frame(params.interval));
 });
 
@@ -88,15 +88,29 @@ describe("ContractChartPanel chrome", () => {
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
   });
 
-  test("renders the three interval labels and both chart controls", async () => {
+  test("renders the three interval labels and the refresh control, with no OI toggle", async () => {
     renderPanel();
     await screen.findByTestId("contract-chart");
 
     expect(screen.getByTestId("contract-chart-interval-1m")).toHaveTextContent("1m");
     expect(screen.getByTestId("contract-chart-interval-5m")).toHaveTextContent("5m");
     expect(screen.getByTestId("contract-chart-interval-15m")).toHaveTextContent("15m");
-    expect(screen.getByTestId("contract-chart-oi")).toHaveTextContent("OI");
+    // The TradingViewChart replacement has no OI series, so its toggle is gone
+    // for good — even though this frame genuinely carries OI > 0.
+    expect(screen.queryByTestId("contract-chart-oi")).toBeNull();
     expect(screen.getByTestId("contract-chart-refresh")).toHaveAttribute("aria-label", "Refresh contract chart");
+  });
+
+  test("still has no OI toggle for chain candles whose OI is null (decoded 0)", async () => {
+    const chainCandles = frame().candles.map((candle) => ({ ...candle, volume: 0, oi: 0 }));
+    mockedFetch.mockResolvedValue({ ...frame(), candles: chainCandles, source: "chain10s" });
+    renderPanel();
+
+    await screen.findByTestId("contract-chart");
+
+    expect(screen.queryByTestId("contract-chart-oi")).toBeNull();
+    expect(screen.getByTestId("contract-chart-interval-1m")).toBeInTheDocument();
+    expect(screen.getByTestId("contract-chart-refresh")).toBeInTheDocument();
   });
 
   test("the panel exposes a region label built from the selection", async () => {
@@ -132,13 +146,32 @@ describe("ContractChartPanel states", () => {
   });
 
   test("renders the empty contract message when the candle list is empty", async () => {
-    mockedFetch.mockResolvedValue({ ...frame(), candles: [], emptyReason: "market_closed" });
+    mockedFetch.mockResolvedValue({ ...frame(), candles: [], emptyReason: "no_chain_data" });
     renderPanel();
 
     const empty = await screen.findByTestId("contract-chart-empty");
 
-    expect(empty).toHaveTextContent("No trades for this contract yet");
+    expect(empty).toHaveTextContent("No recorded prints for this contract yet");
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-tv-chart")).toBeNull();
+  });
+
+  test("renders chain candles through TradingViewChart as candles with exact OHLC, never a line", async () => {
+    // Chain prints carry volume 0 / OI null (decoded to 0): the chart engine
+    // hides all-zero volume itself, and there is no OI toggle to go dead.
+    const chainCandles = frame().candles.map((candle) => ({ ...candle, volume: 0, oi: 0 }));
+    mockedFetch.mockResolvedValue({ ...frame(), candles: chainCandles, source: "chain10s" });
+    renderPanel();
+
+    const chart = await screen.findByTestId("mock-tv-chart");
+    expect(chart).toHaveAttribute("data-chart-type", "candles");
+    expect(JSON.parse(chart.getAttribute("data-candles") ?? "[]")).toEqual([
+      { time: "2026-11-17T09:15:00+05:30", open: 3.2, high: 3.5, low: 3.1, close: 3.4, volume: 0 },
+      { time: "2026-11-17T09:16:00+05:30", open: 3.4, high: 3.7, low: 3.3, close: 3.6, volume: 0 },
+      { time: "2026-11-17T09:18:00+05:30", open: 3.6, high: 3.8, low: 3.5, close: 3.7, volume: 0 },
+    ]);
+    expect(screen.queryByTestId("contract-chart-oi")).toBeNull();
+    expect(screen.queryByTestId("contract-chart-empty")).toBeNull();
   });
 
   test("renders the error state and Retry refetches", async () => {
@@ -158,17 +191,17 @@ describe("ContractChartPanel states", () => {
   });
 
   test("keeps the previous chart dimmed while the next interval loads", async () => {
-    mockedFetch.mockImplementationOnce(async () => frame("1m"));
+    mockedFetch.mockImplementationOnce(async () => frame("5m"));
     renderPanel();
     await screen.findByTestId("contract-chart");
 
     mockedFetch.mockImplementationOnce(() => new Promise<never>(() => {}));
-    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
+    fireEvent.click(screen.getByTestId("contract-chart-interval-1m"));
 
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("contract-chart")).toBeInTheDocument();
     expect(screen.queryByTestId("contract-chart-loading")).toBeNull();
-    expect(screen.getByText("Loading 5m")).toBeInTheDocument();
+    expect(screen.getByText("Loading 1m")).toBeInTheDocument();
   });
 });
 
@@ -176,15 +209,51 @@ describe("ContractChartPanel fetching", () => {
   test("switching the interval issues exactly one request for that interval and aborts the old one", async () => {
     renderPanel();
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
+    await screen.findByTestId("contract-chart");
 
-    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
+    // The 5m default aggregates the ~1 print/minute chain tape into real OHLC
+    // bodies; 1m and 15m stay selectable and each switch fetches its interval.
+    expect(mockedFetch.mock.calls[0][0]).toMatchObject({
+      instrumentKey: SELECTION.instrumentKey,
+      interval: "5m",
+      days: 1,
+      underlying: SELECTION.symbol,
+      expiry: SELECTION.expiry,
+      strike: SELECTION.strike,
+      side: SELECTION.side,
+    });
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-1m"));
 
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
     expect(mockedFetch.mock.calls[1][0]).toMatchObject({
       instrumentKey: SELECTION.instrumentKey,
-      interval: "5m",
+      interval: "1m",
       days: 1,
+      underlying: SELECTION.symbol,
+      expiry: SELECTION.expiry,
+      strike: SELECTION.strike,
+      side: SELECTION.side,
     });
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-15m"));
+
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(3));
+    expect((mockedFetch.mock.calls[2][0] as { interval: string }).interval).toBe("15m");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-1m")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByTestId("contract-chart-interval-5m"));
+
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(4));
+    expect((mockedFetch.mock.calls[3][0] as { interval: string }).interval).toBe("5m");
+    expect(screen.getByTestId("contract-chart-interval-5m")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("contract-chart-interval-15m")).toHaveAttribute("aria-pressed", "false");
 
     const firstInit = mockedFetch.mock.calls[0][1] as RequestInit;
     expect((firstInit.signal as AbortSignal).aborted).toBe(true);
@@ -197,7 +266,7 @@ describe("ContractChartPanel fetching", () => {
     fireEvent.click(screen.getByTestId("contract-chart-refresh"));
 
     await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(2));
-    expect((mockedFetch.mock.calls[1][0] as { interval: string }).interval).toBe("1m");
+    expect((mockedFetch.mock.calls[1][0] as { interval: string }).interval).toBe("5m");
   });
 
   test("unmount aborts the in-flight request", async () => {
@@ -212,88 +281,24 @@ describe("ContractChartPanel fetching", () => {
   });
 });
 
-describe("buildContractChartOption", () => {
-  test("uses two containLabel grids, 12px time labels and premium + volume series", () => {
-    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
-    const grid = option.grid as Array<Record<string, unknown>>;
-    const xAxis = option.xAxis as Array<Record<string, unknown>>;
-    const series = option.series as Array<Record<string, unknown>>;
-
-    expect(grid).toHaveLength(2);
-    expect(grid.every((item) => item.containLabel === true)).toBe(true);
-    expect(xAxis).toHaveLength(2);
-    expect((xAxis[0].axisLabel as Record<string, unknown>).fontSize).toBe(12);
-    expect((xAxis[0].axisLabel as Record<string, unknown>).color).toBe(palette.CHART_MUTED);
-    expect(series.map((item) => item.type)).toEqual(["line", "bar"]);
-    expect(series[0].data).toEqual([
-      [Date.parse("2026-11-17T09:15:00+05:30"), 3.4],
-      [Date.parse("2026-11-17T09:16:00+05:30"), 3.6],
-      [Date.parse("2026-11-17T09:18:00+05:30"), 3.7],
+describe("toTradingViewCandles", () => {
+  test("maps timestamp and exact OHLC/volume onto the TradingViewChart candle shape", () => {
+    expect(toTradingViewCandles(frame().candles)).toEqual([
+      { time: "2026-11-17T09:15:00+05:30", open: 3.2, high: 3.5, low: 3.1, close: 3.4, volume: 1200 },
+      { time: "2026-11-17T09:16:00+05:30", open: 3.4, high: 3.7, low: 3.3, close: 3.6, volume: 900 },
+      { time: "2026-11-17T09:18:00+05:30", open: 3.6, high: 3.8, low: 3.5, close: 3.7, volume: 1500 },
     ]);
   });
 
-  test("formats time-axis ticks as clock-only labels so neither edge clips", () => {
-    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
-    const xAxis = option.xAxis as Array<Record<string, unknown>>;
-    const axisLabel = xAxis[1].axisLabel as Record<string, unknown>;
-    const pointer = xAxis[1].axisPointer as { label: { formatter: (v: unknown) => string } };
-    const first = Date.parse("2026-11-17T09:15:00+05:30");
+  test("volume defaults to 0 when a candle carries none, and stays 0 on chain prints", () => {
+    const chain = frame().candles.map((candle) => ({ ...candle, volume: 0 }));
+    expect(toTradingViewCandles(chain).map((candle) => candle.volume)).toEqual([0, 0, 0]);
 
-    const formatter = axisLabel.formatter as (v: unknown) => string;
-    expect(formatter(first)).toBe("09:15");
-    expect(formatter(first)).not.toContain("Nov");
-    expect(pointer.label.formatter(first)).toBe("09:15");
-    expect(formatter("not-a-time")).toBe("");
+    const missing = [{ ...frame().candles[0], volume: undefined as unknown as number }];
+    expect(toTradingViewCandles(missing)[0].volume).toBe(0);
   });
 
-  test("the volume grid sits directly under the premium time axis", () => {
-    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
-    const [premium, volume] = option.grid as Array<Record<string, unknown>>;
-    const premiumBottom = Number.parseFloat(premium.height as string) + 1; // 8px top ≈ 1%
-    const volumeTop = Number.parseFloat(volume.top as string);
-
-    // 78% opened a ~160px unlabeled gap after the premium ticks; the bars must
-    // read against the same time reference, not a distant second plot.
-    expect(volumeTop).toBeGreaterThanOrEqual(premiumBottom);
-    expect(volumeTop - premiumBottom).toBeLessThan(4);
-    expect(Number.parseFloat(volume.height as string)).toBeGreaterThan(25);
-  });
-
-  test("the premium grid owns sparse time ticks and drops the clipped edge labels", () => {
-    const option = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
-    const xAxis = option.xAxis as Array<Record<string, unknown>>;
-    const premium = xAxis[0].axisLabel as Record<string, unknown>;
-    const volume = xAxis[1].axisLabel as Record<string, unknown>;
-
-    expect(premium.show).not.toBe(false);
-    expect(premium.hideOverlap).toBe(true);
-    expect(premium.showMinLabel).toBe(false);
-    expect(premium.showMaxLabel).toBe(false);
-    expect(typeof premium.formatter).toBe("function");
-    // No second row of labels 160px below the premium curve.
-    expect(volume.show).toBe(false);
-  });
-
-  test("adds the OI line on a secondary right-hand axis only when toggled on", () => {
-    const off = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: false });
-    expect((off.series as unknown[]).length).toBe(2);
-    expect((off.yAxis as unknown[]).length).toBe(2);
-
-    const on = buildContractChartOption({ candles: frame().candles, ink: palette.CHART_MUTED, showOi: true });
-    const series = on.series as Array<Record<string, unknown>>;
-    const yAxis = on.yAxis as Array<Record<string, unknown>>;
-
-    expect(series).toHaveLength(3);
-    expect(series[2]).toMatchObject({ name: "OI", type: "line", yAxisIndex: 2 });
-    expect(yAxis).toHaveLength(3);
-    expect(yAxis[2]).toMatchObject({ position: "right", gridIndex: 0 });
-  });
-
-  test("does not draw a flat OI line when the contract has no published open interest", () => {
-    const noOi = frame().candles.map((candle) => ({ ...candle, oi: 0 }));
-    const option = buildContractChartOption({ candles: noOi, ink: palette.CHART_MUTED, showOi: true });
-
-    expect((option.series as unknown[]).length).toBe(2);
-    expect((option.yAxis as unknown[]).length).toBe(2);
+  test("maps an empty candle list to an empty chart series", () => {
+    expect(toTradingViewCandles([])).toEqual([]);
   });
 });

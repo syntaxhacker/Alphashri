@@ -98,7 +98,14 @@ export function ScanStats(props: ScanStatsProps) {
               <Divider orientation="vertical" style={{ height: "12px" }} className="mx-2 self-center" />
             </Show>
             <Box
+              component={cell.key === "confirmed" && props.onSelect ? "button" : "div"}
+              type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
               data-testid={`patterns-stat-${cell.key}`}
+              aria-label={
+                cell.key === "confirmed" && props.onSelect
+                  ? `Filter to confirmed patterns (${num(props.summary?.confirmed)})`
+                  : undefined
+              }
               title={
                 cell.key === "confirmed"
                   ? "Click to filter: confirmed only"
@@ -113,7 +120,7 @@ export function ScanStats(props: ScanStatsProps) {
               }
               className={`flex items-baseline gap-1 whitespace-nowrap leading-none ${
                 clickable(cell.key)
-                  ? "cursor-pointer rounded-[4px] px-[2px] transition-colors hover:bg-fin-surface-alt"
+                  ? "cursor-pointer appearance-none rounded-[4px] border-0 bg-transparent px-[2px] font-[inherit] text-inherit transition-colors hover:bg-fin-surface-alt"
                   : ""
               }`}
             >

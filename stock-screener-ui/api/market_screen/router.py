@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import threading
 from collections import OrderedDict
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from api.auth import get_current_user
 from .config import ALLOWED_UNIVERSES, UNIVERSES, UNSERVABLE_UNIVERSES
@@ -42,19 +43,28 @@ def _universe_description() -> str:
 _UNIVERSE_DESCRIPTION = _universe_description()
 
 # Fixed so an upstream error string can never reach a 502 response.
-_MARKET_SOURCE_UNAVAILABLE_DETAIL = (
-    "market_source_unavailable: upstream market data temporarily unavailable"
-)
+_MARKET_SOURCE_UNAVAILABLE_DETAIL = {
+    "code": "market_source_unavailable",
+    "detail": "Upstream market data is temporarily unavailable. Retry shortly.",
+}
 
 #: Encoding a full frame costs 130-170 ms of event-loop time, and consecutive
 #: polls are served from the same cached snapshot. Four entries hold both wire
 #: formats for the frames a poll cycle can land on (~7 MB of bodies at the
 #: 3,229-row frame); older entries are evicted first.
 _ENCODED_CACHE_MAX_ENTRIES = 4
-_encoded_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], bytes]] = (
+#: (rows anchor, body bytes, strong ETag) per encoded-body cache key. The ETag
+#: is a quoted SHA-256 over the frame identity stored beside the body,
+#: computed once on encode-miss — a cache hit costs no hashing/serialization.
+_encoded_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], bytes, str]] = (
     OrderedDict()
 )
 _encoded_cache_lock = threading.Lock()
+
+#: The endpoint is authenticated and its payload is per-user-visible universe
+#: state: never let a shared cache store it, and always revalidate (the ETag
+#: check below is the revalidation).
+_SNAPSHOT_CACHE_CONTROL = "private, no-cache"
 
 
 def _encoded_cache_key(
@@ -96,29 +106,68 @@ def _encoded_cache_key(
     )
 
 
+def _strong_etag(
+    fmt: str, symbols_key: tuple[str, ...], payload: dict[str, Any]
+) -> str:
+    """Quoted strong validator for the snapshot *data* in ``payload``.
+
+    Hashes the frame identity that determines the rows (format, symbol
+    filter, universe, ``as_of`` frame stamp, update mode, total, stale flag,
+    row count and row content) — deliberately excluding ``cached`` and
+    ``age_sec``: both are per-response metadata the client drops (see
+    ``_encoded_cache_key``), and including them would flip the tag on the
+    first cache-hit poll after every scan, defeating the 304. Computed only
+    on encode-miss and stored beside the body, so hits pay no hashing cost.
+    """
+    rows = payload.get("rows") or []
+    # Serialized rows (the wire encoder) rather than repr(): same determinism
+    # for the same row dicts, at dumps cost instead of repr cost on the miss.
+    material = b"|".join([
+        fmt.encode("utf-8"),
+        repr(symbols_key).encode("utf-8"),
+        str(payload.get("universe")).encode("utf-8"),
+        str(payload.get("as_of")).encode("utf-8"),
+        str(payload.get("update_mode")).encode("utf-8"),
+        str(payload.get("total")).encode("utf-8"),
+        str(bool(payload.get("stale"))).encode("utf-8"),
+        str(len(rows)).encode("utf-8"),
+        dumps(rows),
+    ])
+    return f'"{hashlib.sha256(material).hexdigest()}"'
+
+
+def _if_none_match_matches(header_value: str | None, etag: str) -> bool:
+    """True when an ``If-None-Match`` value matches ``etag`` (or is ``*``)."""
+    if not header_value:
+        return False
+    candidates = [part.strip() for part in header_value.split(",")]
+    return "*" in candidates or etag in candidates
+
+
 def _encode_body(
     payload: dict[str, Any], fmt: str, symbols_key: tuple[str, ...]
-) -> bytes:
-    """Return the encoded body, encoding at most once per key."""
+) -> tuple[bytes, str]:
+    """Return ``(body, etag)``, encoding at most once per key."""
     key = _encoded_cache_key(fmt, payload, symbols_key)
     with _encoded_cache_lock:
         hit = _encoded_cache.get(key)
         if hit is not None:
             _encoded_cache.move_to_end(key)
-            return hit[1]
+            return hit[1], hit[2]
 
     body = (
         dumps(to_columnar(payload))
         if fmt == WIRE_FORMAT_COLUMNS
         else dumps(payload)
     )
+    etag = _strong_etag(fmt, symbols_key, payload)
 
     with _encoded_cache_lock:
-        _encoded_cache[key] = (payload.get("rows") or [], body)
+        _encoded_cache[key] = (payload.get("rows") or [], body, etag)
         _encoded_cache.move_to_end(key)
         while len(_encoded_cache) > _ENCODED_CACHE_MAX_ENTRIES:
             _encoded_cache.popitem(last=False)
-    return body
+    return body, etag
 
 
 def _reset_encoded_cache() -> None:
@@ -135,6 +184,7 @@ def _reset_encoded_cache() -> None:
     dependencies=[Depends(get_current_user)],
 )
 async def market_snapshot(
+    request: Request,
     universe: str = Query(
         default=_DEFAULT_UNIVERSE,
         description=_UNIVERSE_DESCRIPTION,
@@ -192,7 +242,7 @@ async def market_snapshot(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail={"code": "invalid_format", "detail": str(exc)},
         ) from exc
 
     wanted: list[str] | None = None
@@ -211,7 +261,10 @@ async def market_snapshot(
         if len(wanted) > MAX_SYMBOLS:
             raise HTTPException(
                 status_code=400,
-                detail=f"symbols accepts at most {MAX_SYMBOLS} symbols",
+                detail={
+                    "code": "too_many_symbols",
+                    "detail": f"symbols accepts at most {MAX_SYMBOLS} symbols",
+                },
             )
 
     # A symbol filter must see the whole universe: the TV scan truncates to
@@ -223,11 +276,14 @@ async def market_snapshot(
     try:
         result = await asyncio.to_thread(build_snapshot, universe, frame_limit, force)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_universe", "detail": str(exc)},
+        ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
         logger.exception("market snapshot upstream failure universe=%s", universe)
         raise HTTPException(
-            status_code=502, detail=_MARKET_SOURCE_UNAVAILABLE_DETAIL
+            status_code=502, detail=dict(_MARKET_SOURCE_UNAVAILABLE_DETAIL)
         ) from exc
 
     if wanted:
@@ -235,7 +291,10 @@ async def market_snapshot(
         result = {**result, "rows": rows, "total": matched}
 
     symbols_key = tuple(sorted(s.upper() for s in wanted)) if wanted else ()
-    return Response(
-        content=_encode_body(result, fmt, symbols_key),
-        media_type="application/json",
-    )
+    body, etag = _encode_body(result, fmt, symbols_key)
+    headers = {"ETag": etag, "Cache-Control": _SNAPSHOT_CACHE_CONTROL}
+    # Unchanged poll: the client already holds these exact bytes. `force`
+    # always returns the full body (a manual refresh must not 304).
+    if not force and _if_none_match_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)

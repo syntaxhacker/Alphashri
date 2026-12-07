@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import config
 import pytest
 
 from db.database import Base
@@ -770,7 +771,9 @@ class TestPositionRestore:
             side="BUY",
             quantity=10,
             entry_price=2500.0,
-            entry_time=datetime.now(timezone.utc),
+            # Positions are written with IST-aware timestamps; SQLite drops the
+            # tzinfo, so a UTC value here reads back as a previous IST day.
+            entry_time=datetime.now(config.IST),
             stop_loss=2400.0,
             take_profit=2700.0,
             current_price=2550.0,

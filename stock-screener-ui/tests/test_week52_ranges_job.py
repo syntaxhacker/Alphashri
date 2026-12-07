@@ -133,7 +133,8 @@ class TestGet52wRange:
         when = datetime(2026, 11, 26, 10, 0, tzinfo=timezone.utc)
 
         class _Row:
-            high_52w, low_52w, close = 10.0, 4.0, 7.0
+            high_52w, low_52w, close_52w = 10.0, 4.0, 7.0
+            days_ago_52w = None
             updated_at = when
 
         class _Query:
@@ -162,7 +163,8 @@ class TestGet52wRange:
         when = datetime(2026, 11, 26, 10, 0, tzinfo=timezone.utc)
 
         class _Row:
-            high_52w, low_52w, close = 10.0, 4.0, 7.0
+            high_52w, low_52w, close_52w = 10.0, 4.0, 7.0
+            days_ago_52w = None
             updated_at = when
 
         class _Query:
@@ -228,10 +230,14 @@ class TestLoadAllRanges:
 
         class _Row:
             symbol = "AAA"
-            high_52w, low_52w, close = 10.0, 4.0, 7.0
+            high_52w, low_52w, close_52w = 10.0, 4.0, 7.0
+            days_ago_52w = None
             updated_at = None
 
         class _Query:
+            def filter(self, *a, **k):
+                return self
+
             def all(self):
                 return [_Row()]
 

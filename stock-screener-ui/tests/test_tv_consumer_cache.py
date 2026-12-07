@@ -8,6 +8,8 @@ invalidate / TTL do to each descriptor.
 
 from __future__ import annotations
 
+import time
+
 import pandas as pd
 import pytest
 from fastapi import FastAPI
@@ -64,6 +66,7 @@ def _sector_frame() -> pd.DataFrame:
 def _heatmap_frame() -> pd.DataFrame:
     return pd.DataFrame({
         "name": ["NSE:AAA", "BSE:AAA", "NSE:BBB"],
+        "logoid": ["aaa-logo", "aaa-logo", None],
         "close": [100.0, 100.0, 50.0],
         "change": [1.5, 1.5, -0.5],
         "sector": ["Tech", "Tech", "Energy"],
@@ -119,7 +122,12 @@ def clients(monkeypatch):
         },
     )
 
+    # Start from the real clock and no in-flight entries, so a prior test's
+    # fake clock cannot be mistaken for a cache age.
+    monkeypatch.setattr(tv_cache, "_monotonic", time.monotonic)
     tv_cache.clear()
+    with tv_cache._inflight_lock:
+        tv_cache._inflight.clear()
     sector.clear_sector_cache()
     sector._group_cache.clear()
     rotation.clear_cache()
@@ -312,3 +320,40 @@ def test_descriptors_are_stable_keys(clients):
     ).cache_key
     assert heatmap.HEATMAP_FRAME.cache_key != india.cache_key
     assert sector._sector_descriptor("india", 500).cache_key != india.cache_key
+
+
+# --------------------------------------------------------------------------- #
+# Heatmap P/E rows carry the TradingView logoid
+# --------------------------------------------------------------------------- #
+
+def test_heatmap_pe_rows_carry_logoid(clients):
+    """Rows expose the frame`s `logoid` (same TV column the market snapshot
+    emits) so tiles need no placeholder-logo round trip; count/order and the
+    NSE-only de-dup are unchanged, and a missing logoid is null, not an error.
+    """
+    client, scanner = clients
+    resp = _heatmap(client)
+    assert resp.status_code == 200
+    stocks = resp.json()["stocks"]
+
+    assert [s["symbol"] for s in stocks] == ["AAA", "BBB"]  # BSE dup dropped
+    assert resp.json()["count"] == 2
+    assert stocks[0]["logoid"] == "aaa-logo"
+    assert stocks[1]["logoid"] is None
+    # The column must be requested from TradingView, not derived client-side.
+    assert "logoid" in scanner.calls[-1]["columns"]
+
+
+def test_heatmap_pe_logoid_null_when_frame_lacks_column(clients, monkeypatch):
+    """Fail-soft: a frame without the logoid column (stale cache shape) still
+    serves 200 rows with `logoid: null` instead of erroring the endpoint."""
+    client, _scanner = clients
+    frame = _heatmap_frame().drop(columns=["logoid"])
+    monkeypatch.setattr(heatmap, "scan_frame_cached", lambda *a, **k: frame)
+    heatmap._heatmap_cache = {"data": None, "timestamp": None}
+
+    resp = _heatmap(client)
+    assert resp.status_code == 200
+    stocks = resp.json()["stocks"]
+    assert [s["symbol"] for s in stocks] == ["AAA", "BBB"]
+    assert all(s["logoid"] is None for s in stocks)

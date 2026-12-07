@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { previewOptionPaperOrder } from "@/api/optionsPaper";
 import { resetOptionsPaper, setPendingOrder } from "@/state/optionsPaper";
@@ -121,6 +121,16 @@ describe("ReplayWorkspace", () => {
     expect(screen.getByTestId("replay-payoff-workbench")).toBeInTheDocument();
     expect(screen.getByTestId("replay-workspace-greeks")).toHaveTextContent("Net delta");
     expect(screen.queryByTestId("replay-empty")).not.toBeInTheDocument();
+  });
+
+  it("cross-links the full replay page with the same structure identity", () => {
+    window.history.replaceState({}, "", "/options?underlying=nifty&expiry=2026-11-26");
+    renderWithProviders(() => <ReplayWorkspace />);
+
+    fireEvent.click(screen.getByTestId("replay-workspace-full-page"));
+    expect(routerMocks.navigate).toHaveBeenCalledWith(
+      "/options/replay?underlying=NIFTY&expiry=2026-11-26",
+    );
   });
 
   it("hydrates underlying and expiry from a deep link", () => {

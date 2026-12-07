@@ -171,7 +171,7 @@ describe("PortfolioSummaryCard", () => {
 describe("StrategyStatusCard", () => {
   it("renders strategy card with data", () => {
     const { container } = renderWithProviders(() => <StrategyStatusCard strategy={mockStrategy} isRunning={true} />);
-    const el = container.querySelector('[data-testid="strategy-card"]');
+    const el = container.querySelector('[data-testid="strategy-card-s1"]');
     expect(el).toBeInTheDocument();
   });
 });

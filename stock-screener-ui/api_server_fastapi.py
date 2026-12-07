@@ -7,6 +7,7 @@ Run with: uvicorn api_server_fastapi:app --reload --port 8765
 """
 import sys
 import os
+import logging
 from pathlib import Path as PathlibPath
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -918,7 +919,61 @@ app = FastAPI(
     ],
     openapi_tags=OPENAPI_TAGS,
     lifespan=lifespan,
+    # FastAPI's native OTEL path calls OpenTelemetry's single-argument
+    # get_logger with three arguments when a logger provider is configured
+    # (the CI environment has one), 500ing every request. The app does not
+    # use FastAPI's native telemetry, so keep it off.
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
+
+_server_logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(HTTPException)
+async def _structured_http_exception_handler(request: Request, exc: HTTPException):
+    """Structured missing-credential errors; default shape for everything else.
+
+    ``api.upstox_token.get_upstox_token`` raises a plain-string 503. Routes
+    that call it directly (correlation, backtest, chart, ...) get the same
+    structured ``detail.code`` the options surfaces already return, so the UI
+    has one shape to render. Every other HTTPException keeps FastAPI's
+    default ``{"detail": ...}`` body byte-for-byte.
+    """
+    detail = exc.detail
+    if (
+        exc.status_code == 503
+        and isinstance(detail, str)
+        and "credential not configured" in detail.lower()
+    ):
+        _server_logger.warning(
+            "upstox credential not configured (structured 503 for %s)", request.url.path
+        )
+        detail = {
+            "code": "upstox_credential_missing",
+            "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+        }
+    return JSONResponse(
+        status_code=exc.status_code, content={"detail": detail}, headers=exc.headers
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    """Catch-all: structured JSON 500 instead of Starlette's plain-text page.
+
+    Exception text is logged server-side only — it can carry internal paths,
+    upstream bodies and token-shaped strings.
+    """
+    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": {
+                "code": "internal_error",
+                "detail": "Internal server error. Retry shortly; if it persists, check the server log.",
+            }
+        },
+    )
 
 
 def _include_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:

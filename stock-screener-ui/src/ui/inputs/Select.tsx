@@ -606,7 +606,7 @@ function SearchableSelect(props: {
       id={listboxId}
       role="listbox"
       data-part="select-listbox"
-      className="border border-fin-border rounded-[6px] bg-fin-surface text-fin-text max-h-48 overflow-y-auto outline-none fixed z-[1300] shadow-md"
+      className="border border-fin-border rounded-fin bg-fin-surface text-fin-text max-h-48 overflow-y-auto outline-none fixed z-[1300] shadow-md"
       style={{
         top: `${menuPos()?.top ?? 0}px`,
         left: `${menuPos()?.left ?? 0}px`,
