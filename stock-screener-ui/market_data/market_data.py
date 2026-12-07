@@ -190,6 +190,7 @@ def _delegate_to_pattern_candles(
     to_date: str | None,
     as_of_date: str | None,
     include_partial_today: bool,
+    max_lag_sessions: int | None = None,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Fetch a custom timeframe via ``chart_patterns.candles`` (source + resample)."""
@@ -203,14 +204,16 @@ def _delegate_to_pattern_candles(
     try:
         from chart_patterns.candles import fetch_for_timeframe
 
-        return fetch_for_timeframe(
-            symbol,
-            timeframe,
-            as_of_date=as_of_date or to_date,
-            api_client=api_client,
-            include_partial_today=bool(include_partial_today),
-            from_date=from_date,
-        )
+        kwargs = {
+            "as_of_date": as_of_date or to_date,
+            "api_client": api_client,
+            "include_partial_today": bool(include_partial_today),
+            "from_date": from_date,
+        }
+        # Only forward when set: the reader's default stays byte-identical.
+        if max_lag_sessions is not None:
+            kwargs["max_lag_sessions"] = int(max_lag_sessions)
+        return fetch_for_timeframe(symbol, timeframe, **kwargs)
     except Exception:
         return None
     finally:
@@ -227,6 +230,7 @@ def fetch_candles_for_timeframe(
     as_of_date: str | None = None,
     include_partial_today: bool = False,
     daily_backfill: bool = True,
+    max_lag_sessions: int | None = None,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Fetch OHLCV candles for every registered timeframe from one method.
@@ -278,6 +282,10 @@ def fetch_candles_for_timeframe(
             that the daily endpoint lags from the 1-minute tape (default).
             Set ``False`` for exactly one historical call per symbol; batch
             producers that already handle their own edge use this.
+        max_lag_sessions: Completed-session tolerance for a 1D disk-cache
+            read when the fetch delegates to ``chart_patterns.candles``.
+            ``None`` keeps the reader's default; batch producers that publish
+            an as-of stamp pass ``0``.
         api_client: Optional UpstoxAPI instance. If None, uses
             get_api_client().
 
@@ -304,6 +312,7 @@ def fetch_candles_for_timeframe(
             to_date=to_date,
             as_of_date=as_of_date,
             include_partial_today=include_partial_today,
+            max_lag_sessions=max_lag_sessions,
             api_client=api_client,
         )
 

@@ -118,6 +118,33 @@ def test_daily_only_disables_the_live_edge_tape(monkeypatch):
     assert seen["daily_backfill"] is False
 
 
+def test_upstox_adapter_forwards_max_lag_sessions(monkeypatch):
+    from market_data import market_data
+
+    seen = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return _frame()
+
+    monkeypatch.setattr(market_data, "fetch_candles_for_timeframe", fake_fetch)
+    UpstoxAdapter().candles(
+        CandleRequest("RELIANCE", "1D", daily_only=True, max_lag_sessions=0)
+    )
+    assert seen["max_lag_sessions"] == 0
+
+
+def test_frame_forwards_max_lag_sessions_to_the_request():
+    adapter = FakeAdapter(_frame())
+    previous = dict(feed._adapters)
+    try:
+        register(adapter)
+        assert frame("RELIANCE", "1D", max_lag_sessions=0) is adapter.value
+    finally:
+        feed._adapters = previous
+    assert adapter.requests[-1].max_lag_sessions == 0
+
+
 def test_upstox_adapter_maps_no_data(monkeypatch):
     from market_data import market_data
 
