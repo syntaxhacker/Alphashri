@@ -71,6 +71,10 @@ class CandleRequest:
     as_of_date: Optional[str] = None
     include_partial_today: bool = False
     daily_only: bool = False
+    #: Completed-session tolerance for a 1D cache read (``None`` = reader
+    #: default). Batch producers that publish an as-of stamp pass ``0`` so a
+    #: lagged cache hit can never be labelled with a newer session.
+    max_lag_sessions: Optional[int] = None
     api_client: Any = None
 
     def __post_init__(self) -> None:

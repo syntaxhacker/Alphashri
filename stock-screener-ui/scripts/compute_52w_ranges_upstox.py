@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
@@ -30,6 +30,7 @@ import config
 from db.database import SessionLocal, init_db
 from db.models import Instrument
 from db.models.level_book import StockLevelBook
+from trading.calendar import last_completed_session
 from trading.week52.job import (
     finish_job,
     fail_job,
@@ -372,6 +373,42 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
     return target
 
 
+class StaleFrameError(RuntimeError):
+    """The fetched daily frame ends before the run's expected session."""
+
+
+def expected_session(to_date: str | None, now: datetime | None = None) -> date:
+    """Last session a publishable frame must reach.
+
+    The run's to-date capped at the last completed session: a future (or
+    today pre-close) to-date never demands a bar that cannot exist yet, and a
+    weekend/holiday to-date resolves to the prior trading day.
+    """
+    now_ist = now or datetime.now(config.IST)
+    if to_date:
+        try:
+            target = datetime.strptime(to_date, "%Y-%m-%d").replace(
+                hour=15, minute=30, tzinfo=config.IST
+            )
+            now_ist = min(now_ist, target)
+        except ValueError:
+            pass
+    return last_completed_session(now_ist)
+
+
+def _frame_last_session(df) -> date | None:
+    """IST session date of a candle frame's last bar (never the raw UTC date)."""
+    from chart_patterns.candles import frame_last_date
+
+    value = frame_last_date(df)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def fetch_daily_frame(
     api, symbol: str, to_date: str | None, window: tuple[str, str] | None = None
 ):
@@ -381,6 +418,10 @@ def fetch_daily_frame(
     keeps exactly one historical call per symbol (no live-edge tape splice).
     ``window`` pins the run's from/to dates so a run crossing IST midnight
     cannot mix two as-of dates.
+
+    Freshness is strict: the gateway is told to tolerate zero lagged sessions,
+    and a frame that still ends before :func:`expected_session` is rejected as
+    stale rather than published under the run's as-of stamp.
     """
     from market_feed import frame as feed_frame
 
@@ -391,10 +432,17 @@ def fetch_daily_frame(
         from_date=from_date,
         to_date=to_str,
         daily_only=True,
+        max_lag_sessions=0,
         api_client=api,
     )
     if df is None or df.empty or len(df) < 2:
         return None
+    expected = expected_session(to_str)
+    last = _frame_last_session(df)
+    if last is not None and last < expected:
+        raise StaleFrameError(
+            f"stale_frame last={last.isoformat()} expected={expected.isoformat()}"
+        )
     return df
 
 
