@@ -903,15 +903,22 @@ describe("MarketMapView — narrow legend keeps notes visible at 390", () => {
   });
 });
 
-describe("MarketMapView — canvas height cap keeps laptop tiles bounded", () => {
-  test("canvas host is capped at desktop widths but uncapped below 900px", async () => {
+describe("MarketMapView — canvas size caps keep laptop tiles bounded", () => {
+  test("canvas host is capped in both dimensions at desktop widths but uncapped below 900px", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
     const host = screen.getByTestId("market-map-canvas-host");
     const classes = host.className.split(/\s+/);
-    expect(classes).toContain("min-[900px]:max-h-[520px]");
-    // No ungated cap: narrow/mobile keeps the previous uncapped flex sizing.
-    expect(classes.filter((c) => c.includes("max-h"))).toEqual(["min-[900px]:max-h-[520px]"]);
+    expect(classes).toContain("min-[900px]:max-h-[min(520px,58vh)]");
+    expect(classes).toContain("min-[900px]:max-w-[1600px]");
+    expect(classes).toContain("min-[900px]:mx-auto");
+    // No ungated cap or centering: narrow/mobile keeps the previous uncapped flex sizing.
+    expect(classes.filter((c) => c.includes("max-h"))).toEqual([
+      "min-[900px]:max-h-[min(520px,58vh)]",
+    ]);
+    expect(classes.filter((c) => c.includes("max-w"))).toEqual(["min-[900px]:max-w-[1600px]"]);
+    expect(classes).not.toContain("mx-auto");
     expect(classes).toContain("flex-1");
+    expect(classes).toContain("w-full");
     expect(host).toHaveStyle({ "min-height": "320px" });
     // The cap is container-side only: option geometry is untouched.
     expect(captured.option.series[0].top).toBe(44);
