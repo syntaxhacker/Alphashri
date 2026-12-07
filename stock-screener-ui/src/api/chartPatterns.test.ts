@@ -223,6 +223,16 @@ describe("results + summary query building", () => {
     expect(buildPatternsQuery({})).not.toContain("sort");
   });
 
+  it("buildPatternsQuery repeats display_statuses for each setup state", () => {
+    const query = buildPatternsQuery({ display_statuses: ["armed", "breakout"] });
+    expect(new URLSearchParams(query.slice(1)).getAll("display_statuses")).toEqual([
+      "armed",
+      "breakout",
+    ]);
+    expect(query).toContain("display_statuses=armed&display_statuses=breakout");
+    expect(buildPatternsQuery({ display_statuses: [] })).not.toContain("display_statuses");
+  });
+
   it("buildPatternsQuery serializes lookback_bars and omits null/undefined", () => {
     expect(new URLSearchParams(buildPatternsQuery({ lookback_bars: 250 }).slice(1)).get("lookback_bars")).toBe("250");
     expect(buildPatternsQuery({ lookback_bars: 250 })).toContain("lookback_bars=250");

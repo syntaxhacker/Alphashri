@@ -204,6 +204,7 @@ export function buildPatternsQuery(query: PatternsQuery = {}): string {
     ["pattern_id", query.pattern_id],
     ["direction", query.direction],
     ["status", query.status],
+    ["display_statuses", query.display_statuses],
     ["quality", query.quality],
     ["formed_within_bars", query.formed_within_bars],
     ["volume_confirmed", query.volume_confirmed],
