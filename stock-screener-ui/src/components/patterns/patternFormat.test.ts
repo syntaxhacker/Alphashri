@@ -119,13 +119,14 @@ describe("hitChangePct", () => {
     expect(hitChangePct(hit({ day_change_pct: -1.5 }))).toBe(-1.5);
   });
 
-  test("falls back to the pattern-window move", () => {
-    expect(hitChangePct(hit({ day_change_pct: null }))).toBeCloseTo(10);
-    expect(hitChangePct(hit({ day_change_pct: undefined, end_price: 95 }))).toBeCloseTo(-5);
+  test("is null when the day change is missing on both backend and enrichment paths", () => {
+    // A pattern-window move (start→end) is not a day change: never fabricate it.
+    expect(hitChangePct(hit({ day_change_pct: null }))).toBeNull();
+    expect(hitChangePct(hit({ day_change_pct: undefined, end_price: 95 }))).toBeNull();
   });
 
-  test("returns 0 when the start price is zero to avoid dividing by zero", () => {
-    expect(hitChangePct(hit({ start_price: 0, end_price: 110, day_change_pct: null }))).toBe(0);
+  test("is null when the start price is zero instead of fabricating 0%", () => {
+    expect(hitChangePct(hit({ start_price: 0, end_price: 110, day_change_pct: null }))).toBeNull();
   });
 });
 
@@ -152,6 +153,7 @@ describe("formatMatrixPct", () => {
     expect(formatMatrixPct(2.5)).toBe("+2.50%");
     expect(formatMatrixPct(-1.234)).toBe("-1.23%");
     expect(formatMatrixPct(0)).toBe("+0.00%");
+    expect(formatMatrixPct(-0.001)).toBe("0.00%");
     expect(formatMatrixPct(12)).toBe("+12.00%");
   });
 
@@ -226,21 +228,33 @@ describe("patternAgeLabel", () => {
     expect(patternAgeLabel(ageHit({ bars_ago: null as unknown as number }))).toBe("—");
     expect(patternAgeLabel(ageHit({ bars_ago: Number.POSITIVE_INFINITY }))).toBe("—");
   });
+
+  test("negative or fractional bar counts are not real ages", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: -1 }))).toBe("—");
+    expect(patternAgeLabel(ageHit({ bars_ago: 1.5 }))).toBe("—");
+  });
+
+  test("large ages stay in days without inventing years or weeks", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("26 Sep · 365d ago");
+    expect(patternAgeTooltip(ageHit({ bars_ago: 365 }))).toBe(
+      "Pattern completed 26 Sep 2026 — 365 1D bars before the latest scanned bar",
+    );
+  });
 });
 
 describe("patternAgeTooltip", () => {
   test("explains the gap back to the latest scanned bar", () => {
     expect(patternAgeTooltip(ageHit({ bars_ago: 6 }))).toBe(
-      "Pattern completed 26 Sept 2026 — 6 1D bars before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 6 1D bars before the latest scanned bar",
     );
     expect(patternAgeTooltip(ageHit({ bars_ago: 1 }))).toBe(
-      "Pattern completed 26 Sept 2026 — 1 1D bar before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 1 1D bar before the latest scanned bar",
     );
   });
 
   test("a hit on the latest scanned bar says so", () => {
     expect(patternAgeTooltip(ageHit({ bars_ago: 0 }))).toBe(
-      "Pattern completed 26 Sept 2026 — on the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — on the latest scanned bar",
     );
   });
 

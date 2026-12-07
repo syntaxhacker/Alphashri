@@ -18,7 +18,10 @@ const TFS: TFSpec[] = [
 ];
 
 describe("PatternChartToolbar", () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   test("default render: title in the toolbar row, no optional controls", () => {
     render(() => <PatternChartToolbar title="RELIANCE · Bull Flag" />);
@@ -86,7 +89,8 @@ describe("PatternChartToolbar", () => {
     expect(screen.queryByTestId("patterns-fullscreen-asof-controls")).toBeNull();
   });
 
-  test("changing From calls onAsOfChange with (currentAsOf, newFrom)", () => {
+  test("debounces a complete From edit and commits with the current As of", () => {
+    vi.useFakeTimers();
     const onAsOfChange = vi.fn();
     render(() =>       <PatternChartToolbar
         title="RELIANCE"
@@ -95,12 +99,14 @@ describe("PatternChartToolbar", () => {
         onAsOfChange={onAsOfChange}
       />);
     const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
-    expect(fromInput).not.toBeNull();
     fireEvent.input(fromInput as HTMLInputElement, { target: { value: "2026-09-26T09:15" } });
+    expect(onAsOfChange).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(300);
+    expect(onAsOfChange).toHaveBeenCalledTimes(1);
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-26T10:00", "2026-09-26T09:15");
   });
 
-  test("changing As of calls onAsOfChange with (newAsOf, currentFrom)", () => {
+  test("changing As of commits on blur with (newAsOf, currentFrom)", () => {
     const onAsOfChange = vi.fn();
     render(() =>       <PatternChartToolbar
         title="RELIANCE"
@@ -109,23 +115,75 @@ describe("PatternChartToolbar", () => {
         onAsOfChange={onAsOfChange}
       />);
     const toInput = screen.getByTestId("patterns-fullscreen-asof-to");
-    expect(toInput).not.toBeNull();
     fireEvent.input(toInput as HTMLInputElement, { target: { value: "2026-09-27T10:00" } });
+    expect(onAsOfChange).not.toHaveBeenCalled();
+    fireEvent.blur(toInput as HTMLInputElement);
+    expect(onAsOfChange).toHaveBeenCalledTimes(1);
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-27T10:00", "2026-09-01T09:15");
   });
 
-  test("clearing the From input sends null", () => {
+  test("Enter commits the draft immediately", () => {
     const onAsOfChange = vi.fn();
     render(() =>       <PatternChartToolbar
         title="RELIANCE"
+        asOf="2026-09-26T10:00"
         fromDate="2026-09-01T09:15"
         onAsOfChange={onAsOfChange}
       />);
     const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
-    expect(fromInput).not.toBeNull();
-    fireEvent.input(fromInput as HTMLInputElement, { target: { value: "" } });
+    fireEvent.input(fromInput as HTMLInputElement, { target: { value: "2026-09-10T09:15" } });
+    fireEvent.keyDown(fromInput as HTMLInputElement, { key: "Enter" });
     expect(onAsOfChange).toHaveBeenCalledTimes(1);
-    expect(onAsOfChange).toHaveBeenCalledWith(null, null);
+    expect(onAsOfChange).toHaveBeenCalledWith("2026-09-26T10:00", "2026-09-10T09:15");
+  });
+
+  test("invalid ordering shows an inline hint and fires nothing", () => {
+    vi.useFakeTimers();
+    const onAsOfChange = vi.fn();
+    render(() =>       <PatternChartToolbar
+        title="RELIANCE"
+        asOf="2026-09-26T10:00"
+        fromDate="2026-09-01T09:15"
+        onAsOfChange={onAsOfChange}
+      />);
+    const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
+    fireEvent.input(fromInput as HTMLInputElement, { target: { value: "2026-09-27T09:15" } });
+    expect(screen.getByTestId("patterns-fullscreen-asof-hint")).toHaveTextContent(
+      "From must be on or before As of",
+    );
+    vi.advanceTimersByTime(300);
+    fireEvent.blur(fromInput as HTMLInputElement);
+    expect(onAsOfChange).not.toHaveBeenCalled();
+  });
+
+  test("clearing From does not commit null mid-edit; blur commits the cleared value", () => {
+    const onAsOfChange = vi.fn();
+    render(() =>       <PatternChartToolbar
+        title="RELIANCE"
+        asOf="2026-09-26T10:00"
+        fromDate="2026-09-01T09:15"
+        onAsOfChange={onAsOfChange}
+      />);
+    const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
+    fireEvent.input(fromInput as HTMLInputElement, { target: { value: "" } });
+    expect(onAsOfChange).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("patterns-fullscreen-asof-hint")).toBeNull();
+    fireEvent.blur(fromInput as HTMLInputElement);
+    expect(onAsOfChange).toHaveBeenCalledTimes(1);
+    expect(onAsOfChange).toHaveBeenCalledWith("2026-09-26T10:00", null);
+  });
+
+  test("syncs the drafts when the parent applies a new as-of frame", () => {
+    const [asOf, setAsOf] = createSignal<string | null>("2026-09-26T10:00");
+    render(() =>       <PatternChartToolbar
+        title="RELIANCE"
+        asOf={asOf()}
+        onAsOfChange={vi.fn()}
+      />);
+    const toInput = screen.getByTestId("patterns-fullscreen-asof-to") as HTMLInputElement;
+    expect(toInput.value).toBe("2026-09-26T10:00");
+    setAsOf("2026-09-20T10:00");
+    expect(toInput.value).toBe("2026-09-20T10:00");
   });
 
   test("shows the loader when loading and hides it when idle", () => {

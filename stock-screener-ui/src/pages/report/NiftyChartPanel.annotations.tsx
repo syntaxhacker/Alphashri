@@ -192,9 +192,11 @@ export function computeScanBadge(
 ): ScanBadge | null {
   if (chartSource !== "patterns" || scan.status !== "ready") return null;
   const hit = scan.hits[0];
+  const confidence = (value: number | null) =>
+    value == null ? "—" : `${Math.round(value)}%`;
   return {
     text: hit
-      ? `${scan.tf} · ${hit.pattern_name} · ${Math.round(hit.confidence)}%`
+      ? `${scan.tf} · ${hit.pattern_name} · ${confidence(hit.confidence)}`
       : patternNoHitLabel(scan.tf, PATTERN_LOOKBACK_BARS),
     color: hit
       ? hit.direction === "bullish"
@@ -348,7 +350,9 @@ export function computePatternStripTitle(
           : "—";
       // The target is often off-scale by design (it would squash
       // the candles), so the tooltip always carries all three.
-      return `${firstHit.pattern_name} · ${firstHit.direction} · ${Math.round(firstHit.confidence)}% · ${firstHit.status} · ${
+      const confidence =
+        firstHit.confidence == null ? "—" : `${Math.round(firstHit.confidence)}%`;
+      return `${firstHit.pattern_name} · ${firstHit.direction} · ${confidence} · ${firstHit.status} · ${
         firstHit.bars_ago === 0 ? "now" : `${firstHit.bars_ago} bars ago`
       } · BRK ${lvl(firstHit.breakout_level)} · TGT ${lvl(firstHit.target)} · SL ${lvl(firstHit.stop)}`;
     }

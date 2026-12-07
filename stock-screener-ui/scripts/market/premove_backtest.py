@@ -10,6 +10,13 @@ It also derives the downside mirror events (:func:`arming_events_down`) and
 labels down-cascades (peak→trough fall >= 40 pts / 5m, clustered <= 15m) the
 same way. No DB writes and no files written; output is stdout only.
 
+Points here are the full-day ``chain10s.summarise_snapshots`` derivation,
+which is non-causal over snapshots (reference strike from the newest
+snapshot, strike set intersected over all snapshots, median-of-3 peeking at
+*i+1*). This is therefore an EOD/full-list replay, not a causal prefix
+replay: appending a snapshot can change earlier points and events, so
+intraday partial-day derivations can differ from the numbers below.
+
 The rally ground truth matches the quant audit: a rally is a trough→peak rise of
 at least 40 points within 5 minutes, peaks clustered when less than 15 minutes
 apart. Mechanism is ``cover`` when CE OI falls by >= 0.5M from onset to onset+3m.

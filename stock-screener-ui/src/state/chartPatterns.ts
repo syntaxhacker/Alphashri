@@ -39,6 +39,7 @@ import {
   streamResults,
 } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
@@ -49,9 +50,9 @@ export const DEFAULT_TIMEFRAME = "1D";
 export const CUSTOM_UNIVERSE = "custom";
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
- * Page size when the page-local setup-state filter is active. That filter runs
- * after the page is fetched, so a 200-row page can hide matches; 1000 is the
- * backend's `PATTERN_RESULTS_MAX_LIMIT` default.
+ * Page size when a page-local setup-state filter is active (any timeframe).
+ * That filter runs after the page is fetched, so a 200-row page can hide
+ * matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
  */
 const SETUP_FILTER_RESULTS_LIMIT = 1000;
 /**
@@ -531,8 +532,22 @@ export function ensureCatalogLoaded(force = false): Promise<void> {
  * (`min_confidence` on `confidence`, `min_breakout_score` on
  * `breakout_score`). Missing scores never pass an active bound (null =
  * unknown conviction, not zero conviction).
+ *
+ * Setup-state filtering is client-side page-local by design on every
+ * timeframe: the server can only classify 1D from the previous completed
+ * session's LevelBook close, which disagrees with the card pill (enriched live
+ * last_close) intraday. Deriving the label here uses the same last_close as the
+ * pill, so filter and pill always agree. The server would need candle-frame
+ * closes pre-pagination to achieve that parity itself.
+ *
+ * `timeframe` is kept for external callers' backward compatibility and is
+ * intentionally unused.
  */
-export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters): boolean {
+export function passesResultFilters(
+  hit: PatternHitDTO,
+  filters: PatternFilters,
+  _timeframe?: string | null,
+): boolean {
   if (filters.min_confidence != null && (hit.confidence ?? -Infinity) < filters.min_confidence)
     return false;
   if (
@@ -549,18 +564,26 @@ export function passesResultFilters(hit: PatternHitDTO, filters: PatternFilters)
 }
 
 /** Narrow a result page to the client-only result-level filters (no-op when unset). */
-export function applyResultFilters(hits: PatternHitDTO[], filters: PatternFilters): PatternHitDTO[] {
+export function applyResultFilters(
+  hits: PatternHitDTO[],
+  filters: PatternFilters,
+  timeframe?: string | null,
+): PatternHitDTO[] {
+  const clientDisplayActive = (filters.display_statuses ?? []).length > 0;
   if (
     filters.min_confidence == null &&
     filters.min_breakout_score == null &&
-    (filters.display_statuses ?? []).length === 0
+    !clientDisplayActive
   )
     return hits;
-  return hits.filter((hit) => passesResultFilters(hit, filters));
+  return hits.filter((hit) => passesResultFilters(hit, filters, timeframe));
 }
 
 /** True when any client-only result-level filter is active (server `total` is stale). */
-function hasClientResultFilter(filters: PatternFilters): boolean {
+function hasClientResultFilter(
+  filters: PatternFilters,
+  _timeframe?: string | null,
+): boolean {
   return (
     filters.min_confidence != null ||
     filters.min_breakout_score != null ||
@@ -584,11 +607,14 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // query (`query.sort`, from `baseQuery`) has `distance` coerced away, so it
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
+  const timeframe = state.timeframe;
+  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
+  // Setup filtering runs client-side after the page is fetched on every
+  // timeframe, so it needs the larger page before narrowing it.
+  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
   const query = {
     ...baseQuery(),
-    limit: (state.filters.display_statuses ?? []).length
-      ? SETUP_FILTER_RESULTS_LIMIT
-      : DEFAULT_RESULTS_LIMIT,
+    limit,
     offset: 0,
     ...overrides,
   };
@@ -677,7 +703,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         },
         onItem: (item) => {
           if (generation !== resultsGeneration) return;
-          if (!passesResultFilters(item, state.filters)) return;
+          if (!passesResultFilters(item, state.filters, timeframe)) return;
           pendingItems.push(item);
           scheduleFlush();
         },
@@ -704,7 +730,7 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
       // narrows the rows, so the visible total is the filtered length.
       patch({
         streaming: false,
-        ...(hasClientResultFilter(state.filters) ? { total: state.results.length } : {}),
+        ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
       return;
     }
@@ -716,10 +742,10 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
     try {
       const data = await fetchResults(query);
       if (generation !== resultsGeneration) return;
-      const items = applyResultFilters(data.items, state.filters);
+      const items = applyResultFilters(data.items, state.filters, timeframe);
       patch({
         results: sortStreamedHits(items, uiSort),
-        total: hasClientResultFilter(state.filters) ? items.length : data.total,
+        total: hasClientResultFilter(state.filters, timeframe) ? items.length : data.total,
         dataThrough: data.data_through ?? null,
         streaming: false,
       });
@@ -792,7 +818,9 @@ export async function loadActiveJobs(): Promise<void> {
 function isScanStale(): boolean {
   const last = state.summary?.last_scan_at;
   if (!last) return true;
-  const ts = Date.parse(last);
+  // Scan stamps are naive UTC from the DB; a bare `Date.parse` would read them
+  // as browser-local (or IST) and skew the staleness window.
+  const ts = parseUtcTimestampMs(last);
   if (Number.isNaN(ts)) return true;
   return Date.now() - ts > STALE_SCAN_MINUTES * 60_000;
 }

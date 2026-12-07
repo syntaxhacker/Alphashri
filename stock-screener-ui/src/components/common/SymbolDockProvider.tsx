@@ -529,6 +529,7 @@ function ChartPanel(props: {
       loading={props.state.loading ?? false}
       patternsLoading={props.patternsLoading ?? false}
       asOf={props.state.asOf ?? null}
+      appliedAsOf={props.state.appliedAsOf ?? null}
       fromDate={props.state.fromDate ?? null}
       chartError={props.state.chartError ?? null}
       chartNote={props.state.chartNote ?? null}

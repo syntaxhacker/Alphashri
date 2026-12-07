@@ -184,8 +184,14 @@ async function readError(
   }
 }
 
-async function getJson<T>(url: string, fallback: string): Promise<T> {
-  const response = await fetchWithAuth(url);
+async function getJson<T>(
+  url: string,
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = signal
+    ? await fetchWithAuth(url, { signal })
+    : await fetchWithAuth(url);
   if (!response.ok) {
     throw await apiErrorFromResponse(response, fallback);
   }
@@ -204,6 +210,7 @@ export function buildPatternsQuery(query: PatternsQuery = {}): string {
     ["pattern_id", query.pattern_id],
     ["direction", query.direction],
     ["status", query.status],
+    ["display_statuses", query.display_statuses],
     ["quality", query.quality],
     ["formed_within_bars", query.formed_within_bars],
     ["volume_confirmed", query.volume_confirmed],
@@ -573,10 +580,14 @@ export async function fetchWatchSetups(force = false): Promise<WatchSetup[]> {
   });
 }
 
-export async function fetchWatch(query: WatchQuery): Promise<WatchPayload> {
+export async function fetchWatch(
+  query: WatchQuery,
+  signal?: AbortSignal,
+): Promise<WatchPayload> {
   const data = await getJson<WatchPayload>(
     `${CHART_PATTERNS_BASE}/watch${buildWatchQuery(query)}`,
     "Failed to fetch breakout watch",
+    signal,
   );
   return { ...data, items: data.items ?? [] };
 }

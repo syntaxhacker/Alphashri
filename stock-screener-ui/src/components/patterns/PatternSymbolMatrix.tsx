@@ -38,6 +38,7 @@ export interface PatternSymbolMatrixProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 const MAX_CHIPS = 8;
@@ -162,6 +163,7 @@ function SymbolCell(props: {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }) {
   matrixStats.symbolCellRenders += 1;
   const row = () => props.row;
@@ -176,6 +178,7 @@ function SymbolCell(props: {
           chartTestId={`patterns-matrix-chart-${row().symbol}`}
           showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
+          onChartPrefetch={props.onChartPrefetch}
           onPreview={props.onSymbolPreview}
           onPreviewEnd={props.onSymbolPreviewEnd}
           showCopy
@@ -373,6 +376,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
             onSymbolPreview={props.onSymbolPreview}
             onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
+            onChartPrefetch={props.onChartPrefetch}
           />
         ),
       },

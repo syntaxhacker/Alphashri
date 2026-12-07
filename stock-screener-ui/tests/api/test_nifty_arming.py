@@ -617,12 +617,36 @@ class TestPersistForDate:
         (root / "nifty_chain10s" / "2026-10-26.jsonl").write_text("")
         (root / "nifty_tape").mkdir(parents=True, exist_ok=True)
         (root / "nifty_tape" / "2026-10-26.jsonl").write_text("")
-        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=root) == 0
+        # No points -> nothing computed (None, not a computed 0); the caller
+        # must not cache the chain mtime, and the existing file is untouched.
+        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=root) is None
         assert nifty_arming.read_events("2026-10-26", data_root=root) == existing
 
-    def test_missing_recordings_return_zero_without_a_file(self, tmp_path):
-        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path) == 0
+    def test_missing_recordings_return_none_without_a_file(self, tmp_path):
+        assert nifty_arming.persist_arming_for_date("2026-10-26", data_root=tmp_path) is None
         assert not nifty_arming.events_path("2026-10-26", data_root=tmp_path).exists()
+
+    def test_computed_empty_events_clear_stale_file(self, tmp_path, monkeypatch):
+        # Points are present, so the derivation ran; an empty result is a
+        # computed 0, not "not computed". Because summarise_snapshots is
+        # non-causal (see append test below), a later derivation can
+        # legitimately drop every event — keeping the old file would freeze
+        # stale events the final derivation no longer emits.
+        _write_recorded_day(tmp_path)
+        assert nifty_arming.persist_arming_for_date(
+            "2026-10-26", data_root=tmp_path) > 0
+
+        def _quiet(points, rows=None, pressure=None, regime=None):
+            return {"score": 0, "max": 11, "state": "quiet",
+                    "components": [], "reasons": []}
+
+        monkeypatch.setattr(nifty_arming, "score_pre_move", _quiet)
+        monkeypatch.setattr(nifty_arming, "score_pre_move_down", _quiet)
+        assert nifty_arming.persist_arming_for_date(
+            "2026-10-26", data_root=tmp_path) == 0
+        assert nifty_arming.read_events("2026-10-26", data_root=tmp_path) == []
+        assert nifty_arming.events_path(
+            "2026-10-26", data_root=tmp_path).exists()
 
     def test_corrupt_existing_file_is_rewritten(self, tmp_path):
         _write_recorded_day(tmp_path)
@@ -666,6 +690,46 @@ class TestPersistForDate:
             "2026-10-26", data_root=tmp_path) == count
         assert path.read_bytes() == before
         assert path.stat().st_mtime_ns == old_ns
+
+
+class TestAppendSnapshotNonCausal:
+    def test_append_snapshot_may_change_earlier_points_documented(self, tmp_path):
+        """Pin actual behaviour: summarise_snapshots is not prefix-stable.
+
+        ``chain10s.summarise_snapshots`` derives every point from the whole
+        snapshot list — the reference strike comes from the newest snapshot,
+        the strike set is the intersection over all snapshots, and the
+        per-strike median-of-3 at *i* peeks at *i+1*. Appending one snapshot
+        can therefore change earlier points (documented, not causal).
+
+        Median-of-3 in isolation (single strike, constant spot): with CE OI
+        [0, 100k] point 1 reads median(0, 100k) = 100k; after appending a
+        third snapshot with CE OI 0 it reads median(0, 100k, 0) = 0.
+        """
+        chain_dir = tmp_path / "nifty_chain10s"
+        chain_dir.mkdir(parents=True, exist_ok=True)
+        path = chain_dir / "2026-11-30.jsonl"
+
+        def _snap(ts: str, ce_oi: float) -> str:
+            return json.dumps({
+                "t": ts, "spot": 23_000.0,
+                "rows": [[23_000.0, 100.0, ce_oi, 0, 100.0, 0.0, 0]],
+            }) + "\n"
+
+        path.write_text(
+            _snap("2026-11-30T09:15:00+05:30", 0.0)
+            + _snap("2026-11-30T09:15:10+05:30", 100_000.0))
+        before = nifty_arming.points_for_date("2026-11-30", data_root=tmp_path)
+        assert before[1]["ce"] == 100_000.0
+
+        with open(path, "a") as fh:
+            fh.write(_snap("2026-11-30T09:15:20+05:30", 0.0))
+        after = nifty_arming.points_for_date("2026-11-30", data_root=tmp_path)
+
+        assert len(after) == 3
+        assert after[0] == before[0]
+        # The earlier point changed purely because a later snapshot arrived.
+        assert after[1]["ce"] == 0.0
 
 
 class TestArmingEndpoint:

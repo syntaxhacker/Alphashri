@@ -56,7 +56,10 @@ function GroupHeading(props: { group: ChartIndicatorGroup }) {
 
 export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
   const [open, setOpen] = createSignal(false);
+  const [maxHeight, setMaxHeight] = createSignal("min(60vh, 420px)");
   let rootEl: HTMLDivElement | undefined;
+  let triggerEl: HTMLButtonElement | undefined;
+  let popoverEl: HTMLDivElement | undefined;
 
   // The menu must describe what the chart can draw: a raw payload length would
   // print "4 zones" next to a "No zones" disabled row when every band dropped.
@@ -107,6 +110,55 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
     });
   });
 
+  const focusableRows = (): HTMLElement[] => {
+    if (!popoverEl) return [];
+    return Array.from(
+      popoverEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+  };
+
+  // Cap the popover to the space below the trigger, then land keyboard focus
+  // on the first row so the menu is usable without a mouse. Closing returns
+  // focus to the trigger instead of dropping it on <body>.
+  let wasOpen = false;
+  createEffect(() => {
+    if (open()) {
+      wasOpen = true;
+      const rect = rootEl?.getBoundingClientRect();
+      const viewport = typeof window === "undefined" ? 0 : window.innerHeight;
+      const available =
+        rect && viewport > 0 ? Math.max(140, viewport - rect.bottom - 8) : 420;
+      setMaxHeight(`min(60vh, 420px, ${available}px)`);
+      queueMicrotask(() => focusableRows()[0]?.focus());
+      return;
+    }
+    if (!wasOpen) return;
+    wasOpen = false;
+    triggerEl?.focus();
+  });
+
+  const trapTab = (event: KeyboardEvent) => {
+    if (event.key !== "Tab") return;
+    const rows = focusableRows();
+    if (rows.length === 0) return;
+    const first = rows[0]!;
+    const last = rows[rows.length - 1]!;
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !popoverEl?.contains(active as Node)) {
+        event.preventDefault();
+        last.focus();
+      }
+      return;
+    }
+    if (active === last || !popoverEl?.contains(active as Node)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <div
       ref={(el) => {
@@ -116,6 +168,9 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
       data-testid="chart-indicators-menu"
     >
       <button
+        ref={(el) => {
+          triggerEl = el;
+        }}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open()}
@@ -141,11 +196,15 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
 
       <Show when={open()}>
         <div
+          ref={(el) => {
+            popoverEl = el;
+          }}
           role="dialog"
           aria-label="Chart indicators"
           data-testid="patterns-chart-indicators-popover"
-          class="absolute right-0 top-full z-[80] mt-1 overflow-y-auto rounded-fin border border-fin-border bg-fin-surface shadow-lg"
-          style={{ width: "260px", "max-height": "min(60vh, 420px)" }}
+          class="absolute right-0 top-full z-[80] mt-1 overflow-y-auto overscroll-contain rounded-fin border border-fin-border bg-fin-surface shadow-lg"
+          style={{ width: "260px", "max-height": maxHeight() }}
+          onKeyDown={trapTab}
         >
           <div className="flex flex-col gap-2 p-2">
             <For each={CHART_INDICATOR_GROUPS}>

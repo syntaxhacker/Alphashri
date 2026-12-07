@@ -26,9 +26,9 @@ describe("QualityBadge", () => {
     expect(await screen.findByText(QUALITY_INFO.strong.description)).toBeInTheDocument();
   });
 
-  test("falls back to a capitalized label for unknown tiers", () => {
+  test("prints — for an unknown tier instead of a fabricated label", () => {
     render(() => <QualityBadge quality="weird" />);
-    expect(screen.getByTestId("patterns-quality-weird")).toHaveTextContent("Weird");
+    expect(screen.getByTestId("patterns-quality-weird")).toHaveTextContent("—");
   });
 
   test.each([
@@ -54,10 +54,10 @@ describe("QualityBadge", () => {
     [undefined, "patterns-quality-unknown"],
     ["", "patterns-quality-unknown"],
   ] as Array<[null | undefined | string, string]>)(
-    "falls back to Unknown for missing quality %s",
+    "prints — for missing quality %s",
     (quality, testId) => {
       render(() => <QualityBadge quality={quality} />);
-      expect(screen.getByTestId(testId)).toHaveTextContent("Unknown");
+      expect(screen.getByTestId(testId)).toHaveTextContent("—");
     },
   );
 

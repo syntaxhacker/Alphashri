@@ -34,6 +34,7 @@ export interface PatternCardProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 const STATUS_BADGE_COLOR: Record<string, string> = {
@@ -80,8 +81,9 @@ export function PatternCard(props: PatternCardProps) {
     return { lo: lower, hi: upper };
   });
   const triggerDistance = createMemo(() => {
-    if (!isConsolidation() || bounds()?.hi == null || lastPrice() <= 0) return null;
-    return ((lastPrice() - bounds()!.hi!) / bounds()!.hi!) * 100;
+    const last = lastPrice();
+    if (!isConsolidation() || bounds()?.hi == null || last == null || last <= 0) return null;
+    return ((last - bounds()!.hi!) / bounds()!.hi!) * 100;
   });
   const display = createMemo(() =>
     patternDisplayStatus({
@@ -142,6 +144,7 @@ export function PatternCard(props: PatternCardProps) {
               chartTestId={`patterns-card-chart-${hit().symbol}-${hit().pattern_id}`}
               showOptions={hasTag(hit(), "F&O")}
               onOpen={props.onSymbolOpen}
+              onChartPrefetch={props.onChartPrefetch}
               onPreview={props.onSymbolPreview}
               onPreviewEnd={props.onSymbolPreviewEnd}
               size="xs"

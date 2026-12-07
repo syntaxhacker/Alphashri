@@ -127,6 +127,11 @@ class PatternHit(Base):
                     payload = json.loads(self.payload_json)
                 except (ValueError, TypeError):
                     payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        trendlines = payload.get("trendlines")
+        pivots = payload.get("pivots")
+        notes = payload.get("notes")
         return {
             "id": self.id,
             "uuid": self.uuid,
@@ -154,9 +159,9 @@ class PatternHit(Base):
             "base_days": self.base_days,
             "range_pct": self.range_pct,
             "range_pos": self.range_pos,
-            "trendlines": payload.get("trendlines") or [],
-            "notes": payload.get("notes") or "",
-            "pivots": payload.get("pivots") or [],
+            "trendlines": trendlines if isinstance(trendlines, list) else [],
+            "notes": notes if isinstance(notes, str) else "",
+            "pivots": pivots if isinstance(pivots, list) else [],
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
