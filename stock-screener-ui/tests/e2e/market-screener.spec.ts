@@ -141,10 +141,18 @@ async function measureLayout(page: Page) {
     const grid = document.querySelector('[data-testid="market-grid"]');
     const chips = document.querySelector('[data-testid="market-active-chips"]');
     return {
-      gridTop: grid ? grid.getBoundingClientRect().top : null,
+      // Document-relative top: rect.top alone conflates in-flow layout shifts
+      // with residual scroll position after drawer open/close clicks.
+      gridTop: grid ? grid.getBoundingClientRect().top + window.scrollY : null,
       chipsHeight: chips ? chips.getBoundingClientRect().height : null,
     };
   });
+}
+
+/** Desktop rail defaults collapsed (ee5aec15) — cap/filter controls mount only after the toggle. */
+async function openRail(page: Page) {
+  await page.locator('[data-testid="market-rail-toggle"]').click();
+  await expect(page.locator('[data-testid="market-rail-panel"]')).toBeVisible();
 }
 
 /** Positive means the document is wider than the viewport (horizontal scroll). */
@@ -192,6 +200,7 @@ test.describe("Market Screener tab", () => {
 
   test("cap filter (large) reduces rows and updates the count", async ({ page }) => {
     await openMarketTab(page);
+    await openRail(page);
 
     await page.locator('[data-testid="market-cap-large"]').click();
 
@@ -209,6 +218,7 @@ test.describe("Market Screener tab", () => {
 
   test("ETF tier keeps only ETF rows, labels the chip and shows the class group", async ({ page }) => {
     await openMarketTab(page);
+    await openRail(page);
 
     await page.locator('[data-testid="market-cap-etf"]').click();
 
@@ -241,25 +251,18 @@ test.describe("Market Screener tab", () => {
     const chips = page.locator('[data-testid="market-active-chips"]');
     const capLargeChip = page.locator('[data-testid="market-filter-chip-capTier:large"]');
 
-    // Zero filters: the band stays mounted at a fixed 24px with a muted
-    // placeholder, and chips never wrap (they scroll horizontally instead).
-    await expect(chips).toBeVisible();
-    await expect(page.locator('[data-testid="market-active-chips-empty"]')).toBeVisible();
+    // Desktop contract (ee5aec15 §8.3): the fixed FilterStatusRow band is
+    // narrow-only; at ≥1024px the command-bar chip slot renders nothing at
+    // zero filters and the 40px bar height never changes. The narrow band's
+    // 24px/placeholder geometry is covered by the 390px strip test below.
+    await expect(chips).toHaveCount(0);
     await expect(page.locator('[data-testid="market-row-RELIANCE"]')).toBeVisible();
 
-    const css = await chips.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { wrap: s.flexWrap, overflowX: s.overflowX, whiteSpace: s.whiteSpace };
-    });
-    expect(css.wrap).toBe("nowrap");
-    expect(css.overflowX).toBe("auto");
-    expect(css.whiteSpace).toBe("nowrap");
-
-    const { gridTop: top0, chipsHeight: height0 } = await measureLayout(page);
-    expect(height0).toBe(24);
+    const { gridTop: top0 } = await measureLayout(page);
 
     // Apply Cap: Large from the filter rail. Wait on the result count and the
     // chip (web-first) before re-measuring — no fixed sleeps.
+    await openRail(page);
     await page.locator('[data-testid="market-cap-large"]').click();
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
       `3 / ${MOCK_ROWS.length}`,
@@ -270,21 +273,19 @@ test.describe("Market Screener tab", () => {
       const { gridTop } = await measureLayout(page);
       return gridTop === null || top0 === null ? Infinity : Math.abs(gridTop - top0);
     }).toBeLessThanOrEqual(1);
-    await expect.poll(async () => (await measureLayout(page)).chipsHeight).toBe(height0);
 
-    // Remove the filter via its chip's × — the band must return to the exact
-    // same geometry with the placeholder back.
+    // Remove the filter via its chip's × — the table must return to the
+    // exact same geometry with the chip slot empty again.
     await capLargeChip.click();
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
       `${MOCK_ROWS.length} / ${MOCK_ROWS.length}`,
     );
-    await expect(page.locator('[data-testid="market-active-chips-empty"]')).toBeVisible();
+    await expect(capLargeChip).toHaveCount(0);
 
     await expect.poll(async () => {
       const { gridTop } = await measureLayout(page);
       return gridTop === null || top0 === null ? Infinity : Math.abs(gridTop - top0);
     }).toBeLessThanOrEqual(1);
-    await expect.poll(async () => (await measureLayout(page)).chipsHeight).toBe(height0);
   });
 
   test("overflowing chip strip reveals a scroll affordance at 390px", async ({ page }) => {
@@ -329,6 +330,7 @@ test.describe("Market Screener tab", () => {
     // rsi >= 60 → RELIANCE (62) and PERSISTENT (71). No boundary values used.
     // aria-label="Minimum RSI" lands on the MUI TextField root (FormControl),
     // not the <input>; the spinbutton itself has no accessible name.
+    await openRail(page);
     await page.locator('[data-testid="market-filter-rsi-min"]').getByRole("spinbutton").fill("60");
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
       `2 / ${MOCK_ROWS.length}`,
@@ -349,6 +351,7 @@ test.describe("Market Screener tab", () => {
 
   test("reset restores all rows and clears the count", async ({ page }) => {
     await openMarketTab(page);
+    await openRail(page);
 
     await page.locator('[data-testid="market-cap-large"]').click();
     await expect(page.locator('[data-testid="market-result-count"]')).toContainText(
@@ -553,14 +556,13 @@ test.describe("Market Screener — USA universe (USD)", () => {
     const mcapHeader = page.locator('[id="paper-tanstack-header-market_cap_cr"]');
     const chips = page.locator('[data-testid="market-active-chips"]');
 
-    // Baseline: India universe, zero filters.
+    // Baseline: India universe, zero filters. Desktop chip slot is empty
+    // (ee5aec15 §8.3 — the 24px FilterStatusRow band is narrow-only).
     await expect(combo.locator("option:checked")).toHaveText("All NSE");
     await expect(mcapHeader).toContainText("MCAP ₹Cr");
     await expect(page.locator('[data-testid="market-close-RELIANCE"]')).toHaveText(/^₹/);
-    await expect(chips).toBeVisible();
-    await expect(page.locator('[data-testid="market-active-chips-empty"]')).toBeVisible();
+    await expect(chips).toHaveCount(0);
     const baseline = await measureLayout(page);
-    expect(baseline.chipsHeight).toBe(24);
 
     // Choose USA from the universe dropdown.
     await pickUniverse(page, "USA");
@@ -573,6 +575,7 @@ test.describe("Market Screener — USA universe (USD)", () => {
     await expect(mcapHeader).toContainText("MCAP $B");
     await expect(page.locator('[data-testid="market-close-AAPL"]')).toHaveText(/^\$/);
     await expect(page.locator('[data-testid="market-mcap-AAPL"]')).toHaveText(/^\$[\d,.]+B$/);
+    await openRail(page);
     await expect(page.locator('[data-testid="market-filter-price"]')).toContainText("Price $");
 
     // Apply the two unit-bound US filters so the switch-back has something to clear.
@@ -584,10 +587,11 @@ test.describe("Market Screener — USA universe (USD)", () => {
     const capChip = page.locator('[data-testid="market-filter-chip-capTier:large"]');
     const priceChip = page.locator('[data-testid="market-filter-chip-price"]');
     await expect(capChip).toBeVisible();
-    await expect(priceChip).toBeVisible();
+    // Desktop shows only the first chip inline (ee5aec15 §8.3); price rides
+    // behind the overflow button until the rail opens its full list.
+    await expect(page.locator('[data-testid="market-chips-overflow"]')).toBeVisible();
 
     const usMeasured = await measureLayout(page);
-    expect(usMeasured.chipsHeight).toBe(24);
     expect(Math.abs(usMeasured.gridTop! - baseline.gridTop!)).toBeLessThanOrEqual(1);
 
     // Switch back: US-only filters are dropped, ₹ formatting returns.
@@ -606,7 +610,6 @@ test.describe("Market Screener — USA universe (USD)", () => {
         ? Infinity
         : Math.abs(gridTop - baseline.gridTop);
     }).toBeLessThanOrEqual(1);
-    await expect.poll(async () => (await measureLayout(page)).chipsHeight).toBe(24);
   });
 
   /**
@@ -620,6 +623,7 @@ test.describe("Market Screener — USA universe (USD)", () => {
     await pickUniverse(page, "USA");
     await expect(combo.locator("option:checked")).toHaveText("USA");
 
+    await openRail(page);
     await page.locator('[data-testid="market-cap-large"]').click();
     const capChip = page.locator('[data-testid="market-filter-chip-capTier:large"]');
     await expect(capChip).toContainText("Cap: Large 10–200B");

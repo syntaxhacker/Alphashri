@@ -112,12 +112,19 @@ async function pickUniverse(page: Page, label: string) {
 }
 
 async function openMarketTab(page: Page, path = SNAPSHOT_PATH) {
+  // ≥1400px: the command-bar result count is intentionally hidden below
+  // 1400px (a17a29b9 max-[1399px]:hidden), so the visible-count gate needs
+  // the wide path. The rail also defaults collapsed (ee5aec15) — open it so
+  // the sector combobox / cap checkboxes below are mounted.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(path);
   await expect(page.locator('[data-testid="market-screener"]')).toBeVisible();
   // Wait for the snapshot to paint, without assuming which rows survive the
   // active filters — a restored sector can legitimately hide any given symbol.
   await expect(page.locator('[data-testid="market-result-count"]')).toBeVisible();
   await expect(page.locator('[data-testid^="market-row-"]').first()).toBeVisible();
+  await page.locator('[data-testid="market-rail-toggle"]').click();
+  await expect(page.locator('[data-testid="market-rail-panel"]')).toBeVisible();
 }
 
 test.describe("Saved screen state — market.filters", () => {
