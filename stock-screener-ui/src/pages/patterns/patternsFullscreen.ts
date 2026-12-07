@@ -338,6 +338,11 @@ export interface FullscreenChartState {
   detectPatterns?: boolean;
   asOf: string | null;
   fromDate: string | null;
+  /**
+   * As-of date of the frame actually painted. The request can move ahead of
+   * this while a replay fetch is in flight; the banner reads this, not `asOf`.
+   */
+  appliedAsOf?: string | null;
   /** True while the rendered candles come from the stale disk cache. */
   stale?: boolean;
   /** The stale frame's last session date (`YYYY-MM-DD`); null when fresh. */
@@ -528,6 +533,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       loading: true,
       asOf: null,
       fromDate: null,
+      appliedAsOf: null,
       pinned: true,
       stale: false,
       dataAsOf: null,
@@ -608,6 +614,8 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             candles: chart.candles ?? [],
             overlays: [],
             ...chartIndicators(chart),
+            appliedAsOf:
+              extra && "asOf" in extra ? (extra.asOf ?? null) : (prev.appliedAsOf ?? prev.asOf),
             loading: false,
           }
         : prev,
@@ -667,6 +675,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
               candles: chart.candles ?? [],
               overlays: [],
               ...chartIndicators(chart),
+              appliedAsOf: prev.asOf,
               loading: false,
             }
           : prev,
@@ -724,6 +733,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           candles,
           indicators,
           srZones: chart.sr_zones ?? [],
+          appliedAsOf: prev.asOf,
           patternsLoading: false,
         };
       });
@@ -893,6 +903,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       detectPatterns,
       asOf: replay?.asOf ?? null,
       fromDate: replay?.fromDate ?? null,
+      appliedAsOf: sameFrame ? (current!.appliedAsOf ?? current!.asOf) : null,
       pinned,
       patternsLoading: undefined,
       stale: false,
@@ -993,16 +1004,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             // until the new one lands (the skeleton stays confined to the chart).
             candles: cached ? cached.candles ?? [] : prev.candles,
             overlays: [],
-            indicators: cachedFrame
-              ? cachedFrame.indicators ?? null
-              : cached
-                ? null
-                : prev.indicators,
-            srZones: cachedFrame
-              ? cachedFrame.sr_zones ?? []
-              : cached
-                ? []
-                : prev.srZones,
+            // Never carry the previous timeframe's studies onto the new frame:
+            // without a cached bundle the rows must report No data until the
+            // first payload for this timeframe lands.
+            indicators: cachedFrame ? cachedFrame.indicators ?? null : null,
+            srZones: cachedFrame ? cachedFrame.sr_zones ?? [] : [],
             loading: true,
             patternsLoading: undefined,
             chartError: null,
@@ -1032,6 +1038,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const previousAsOf = current.asOf;
     const previousFromDate = current.fromDate;
     const lookbackBars = readLookbackBars();
+    let pollStarted = false;
     stopLivePoll();
     setFullscreen((prev) =>
       prev
@@ -1076,12 +1083,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         });
         // Keep the quote poll aligned with the frame we actually restored.
         if (chartRequest !== token) return;
-        if (previousAsOf == null) startLivePoll(symbol, token);
-        else stopLivePoll();
+        if (previousAsOf == null && !pollStarted) startLivePoll(symbol, token);
+        else if (previousAsOf != null) stopLivePoll();
       });
     // Returning to live restarts the quote fetch/poll when the session is open;
     // historical frames never poll.
-    if (asOf == null) startLivePoll(symbol, token);
+    if (asOf == null) {
+      startLivePoll(symbol, token);
+      pollStarted = true;
+    }
   };
 
   const selectFullscreenHit = (hit: PatternHitDTO) => {

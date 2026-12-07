@@ -66,7 +66,11 @@ vi.mock("./FullscreenPatternList", () => {
       {hits.map((h) => h.symbol).join(", ")}
     </div>
   );
-  return { FullscreenPatternList, fullscreenHitKey: vi.fn(() => "hk-1") };
+  return {
+    FullscreenPatternList,
+    fullscreenHitKey: (hit: PatternHitDTO) =>
+      `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`,
+  };
 });
 
 const CANDLES: ChartCandle[] = [
@@ -268,6 +272,39 @@ describe("PatternChartBody", () => {
     setAsOf(null);
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
     setAsOf("");
+    expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
+  });
+
+  test("banner says Loading as-of while the requested frame trails the applied one", () => {
+    const [applied, setApplied] = createSignal<string | null>("2026-09-01T09:15");
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        asOf="2026-09-26T10:00"
+        appliedAsOf={applied()}
+        loading
+      />
+    ));
+    const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
+    expect(banner).toHaveTextContent("Loading as-of 2026-09-26 10:00");
+    expect(banner).not.toHaveTextContent("Viewing as of");
+    expect(banner.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+
+    setApplied("2026-09-26T10:00");
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
+      "Viewing as of 2026-09-26 10:00",
+    );
+  });
+
+  test("banner labels a return to live as loading and disappears once applied", () => {
+    const [applied, setApplied] = createSignal<string | null>("2026-09-01T09:15");
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} asOf={null} appliedAsOf={applied()} loading />
+    ));
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent("Loading live");
+
+    setApplied(null);
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
   });
 
@@ -968,6 +1005,47 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden")).not.toContain(
       "SMA50",
     );
+  });
+
+  test("the pattern legend hidden set resets when the timeframe changes", () => {
+    const illustrated: PatternHitDTO = {
+      ...HIT,
+      trendlines: [
+        [
+          { t: "2026-09-25", price: 103 },
+          { t: "2026-09-26", price: 106 },
+        ],
+        [
+          { t: "2026-09-25", price: 99 },
+          { t: "2026-09-26", price: 101 },
+        ],
+      ],
+    };
+    const [timeframe, setTimeframe] = createSignal("1D");
+    render(() => (
+      <PatternChartBody
+        hit={illustrated}
+        candles={CANDLES}
+        timeframe={timeframe()}
+        indicators={INDICATORS}
+        srZones={ZONES}
+      />
+    ));
+
+    const boundary = screen.getByTestId("patterns-chart-legend-item-Falling Wedge");
+    expect(boundary).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(boundary);
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    setTimeframe("5m");
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-timeframe", "5m");
   });
 
   test("Crosses legend appears only while the indicator pref is enabled", () => {

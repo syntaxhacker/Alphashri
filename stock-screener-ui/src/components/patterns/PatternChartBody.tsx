@@ -182,6 +182,12 @@ export interface PatternChartBodyProps {
   /** Precomputed LevelBook; authoritative source for all reference levels. */
   levelBook?: LevelBookPayload | null;
   asOf?: string | null;
+  /**
+   * As-of frame actually painted by the chart. While a replay fetch is in
+   * flight the request may be newer than this, so the banner must not claim the
+   * requested date until the frame lands.
+   */
+  appliedAsOf?: string | null;
   loading?: boolean;
   /**
    * Pattern-detection phase still running (candles may already be painted).
@@ -438,7 +444,7 @@ function FullscreenPanel(props: {
                 size="xs"
                 fw={600}
                 className="font-mono tabular-nums text-ui-micro"
-                c={getPnLTextColor(series().changePct ?? 0)}
+                c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
               >
                 {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
               </Text>
@@ -592,15 +598,16 @@ function FullscreenTV(props: {
   );
 
   // Per-series show/hide via the legend. Reset whenever the inspected pattern
-  // (or symbol) changes so toggles don't leak between charts.
+  // (or symbol) or the chart's timeframe changes so toggles don't leak between
+  // frames — a stored hit keeps its id across a timeframe switch.
   const [hidden, setHidden] = createSignal<ReadonlySet<string>>(
     new Set<string>([PIVOT_LEGEND_NAME]),
   );
+  const chartHitKey = () => (props.hit ? fullscreenHitKey(props.hit) : "");
   createEffect(() => {
-    // Track the inspected pattern identity so toggles reset per chart.
-    void props.hit?.symbol;
-    void props.hit?.pattern_id;
-    void props.hit?.start_date;
+    // Track the inspected pattern identity and timeframe so toggles reset.
+    void chartHitKey();
+    void props.timeframe;
     setHidden(new Set<string>([PIVOT_LEGEND_NAME]));
   });
   const toggle = (name: string) => {
@@ -914,9 +921,20 @@ function FullscreenTV(props: {
  */
 export function PatternChartBody(props: PatternChartBodyProps) {
   const timeZone = () => props.timeZone ?? MARKET_TIME_ZONE[props.market ?? "india"];
-  const asOfLabel = () => {
-    const asOf = props.asOf;
-    return typeof asOf === "string" && asOf !== "" ? asOf.replace("T", " ") : null;
+  const labelFor = (value: string | null | undefined) =>
+    typeof value === "string" && value !== "" ? value.replace("T", " ") : null;
+  // `appliedAsOf` absent means the caller only forwards the requested frame;
+  // treat it as applied so existing hosts keep the historical banner.
+  const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
+  const asOfPending = () =>
+    props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
+  const bannerLabel = () => {
+    if (asOfPending()) {
+      const requested = labelFor(props.asOf);
+      return requested ? `Loading as-of ${requested}` : "Loading live";
+    }
+    const applied = labelFor(appliedAsOf());
+    return applied ? `Viewing as of ${applied}` : null;
   };
   const [historyCount, setHistoryCount] = createSignal(1);
   const historyHits = createMemo(() => selectLastN(props.hits ?? [], historyCount(), true));
@@ -941,7 +959,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // host's selected symbol/timeframe, not from a hit that has not arrived.
   const identitySymbol = () => (props.symbol ?? props.hit?.symbol ?? "").trim();
   const identityFrame = () => {
-    const asOf = asOfLabel();
+    const asOf = labelFor(props.asOf);
     return [props.timeframe?.trim(), asOf ? `as of ${asOf}` : null].filter(Boolean).join(" · ");
   };
 
@@ -984,10 +1002,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
         fill() ? (docked() ? "flex-1" : "flex-none lg:flex-1") : ""
       }`}
     >
-      <Show when={asOfLabel()}>
+      <Show when={bannerLabel()}>
         <Box className="px-4 pt-4">
-          <Alert color="info" data-testid="patterns-fullscreen-asof-banner">
-            {`Viewing as of ${asOfLabel()}`}
+          <Alert
+            color="info"
+            data-testid="patterns-fullscreen-asof-banner"
+            aria-live={asOfPending() ? "polite" : undefined}
+          >
+            {bannerLabel()}
           </Alert>
         </Box>
       </Show>

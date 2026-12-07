@@ -107,6 +107,7 @@ describe("PatternFullscreenView as-of replay", () => {
     fireEvent.input(screen.getByTestId("patterns-fullscreen-asof-to"), {
       target: { value: "2026-09-30T14:30" },
     });
+    fireEvent.blur(screen.getByTestId("patterns-fullscreen-asof-to"));
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-30T14:30", "2026-06-01T09:15");
   });
 
@@ -124,6 +125,7 @@ describe("PatternFullscreenView as-of replay", () => {
     fireEvent.input(screen.getByTestId("patterns-fullscreen-asof-from"), {
       target: { value: "2026-06-01T09:15" },
     });
+    fireEvent.blur(screen.getByTestId("patterns-fullscreen-asof-from"));
     expect(onAsOfChange).toHaveBeenCalledWith("2026-09-30T14:30", "2026-06-01T09:15");
   });
 });

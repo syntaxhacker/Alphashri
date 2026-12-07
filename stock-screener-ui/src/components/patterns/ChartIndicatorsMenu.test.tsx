@@ -8,7 +8,7 @@ vi.mock("@/ui", async () => {
 });
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import type { ChartIndicators, SRZone } from "@/types/chartPatterns";
 import type { ChartIndicatorId } from "@/config/chartIndicators";
@@ -353,5 +353,53 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.getByTestId("patterns-chart-indicators-popover")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("patterns-chart-indicators-popover")).toBeNull();
+  });
+
+  test("popover caps its height to the container and clips overflow", () => {
+    render(() => (
+      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
+    const popover = screen.getByTestId("patterns-chart-indicators-popover");
+    expect(popover.style.maxHeight).toContain("420px");
+    expect(popover.style.maxHeight.startsWith("min(")).toBe(true);
+    expect(popover).toHaveClass("overscroll-contain");
+    expect(popover).toHaveClass("overflow-y-auto");
+  });
+
+  test("opening focuses the first row and Tab stays inside the popover", async () => {
+    render(() => (
+      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
+    ));
+    const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
+    fireEvent.click(trigger);
+    const popover = screen.getByTestId("patterns-chart-indicators-popover");
+    const first = screen.getByTestId("chart-indicator-sma20");
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(first));
+
+    const enabled = within(popover)
+      .getAllByRole("checkbox")
+      .filter((el) => !(el as HTMLInputElement).disabled);
+    const last = enabled[enabled.length - 1]!;
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  test("closing restores focus to the trigger", async () => {
+    render(() => (
+      <ChartIndicatorsMenu timeframe="5m" candleCount={300} indicators={indicators()} />
+    ));
+    const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
+    fireEvent.click(trigger);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("chart-indicator-sma20")),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
