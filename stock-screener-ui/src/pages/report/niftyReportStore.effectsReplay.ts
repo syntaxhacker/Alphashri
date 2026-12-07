@@ -68,6 +68,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     derivedFlow,
     flipStorageKeyNow,
     preMove,
+    preMoveDown,
     alertTrail,
   } = d;
   const {
@@ -266,6 +267,35 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
       playAlertSound("alert");
       flashAlertTitle(
         `SETUP ARMING ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
+      );
+    }
+  });
+
+  // Downside mirror keeps its own streak/cooldown: an up event must not
+  // suppress (or count toward) a down event and vice versa.
+  let downArmedStreak = 0;
+  let lastDownPreMoveAlertAt = 0;
+  createEffect(() => {
+    const score = preMoveDown();
+    if (mode() !== "live") return;
+    if (score.state !== "armed") {
+      downArmedStreak = 0;
+      return;
+    }
+    downArmedStreak += 1;
+    if (downArmedStreak !== 2) return;
+    if (Date.now() - lastDownPreMoveAlertAt < PREMOVE_ALERT_COOLDOWN_MS) return;
+    const now = Date.now();
+    lastDownPreMoveAlertAt = now;
+    setPreMoveAlert(score);
+    setArmingTrail((previous) => [
+      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const },
+      ...previous,
+    ].slice(0, 50));
+    if (!alertsMuted()) {
+      playAlertSound("alert");
+      flashAlertTitle(
+        `SETUP ARMING DOWN ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
       );
     }
   });

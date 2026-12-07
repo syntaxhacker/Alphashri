@@ -42,6 +42,13 @@ const preMove = createSignal<PreMoveScore>({
   reasons: [],
   components: [],
 });
+const preMoveDown = createSignal<PreMoveScore>({
+  score: 0,
+  max: 11,
+  state: "quiet",
+  reasons: [],
+  components: [],
+});
 
 function mountStore() {
   harness.store = {
@@ -49,6 +56,7 @@ function mountStore() {
       oiPoints: () => oiPoints[0](),
       tapeRows: () => tapeRows[0](),
       preMove: () => preMove[0](),
+      preMoveDown: () => preMoveDown[0](),
     },
     selection: {
       mode: () => mode[0](),
@@ -108,6 +116,7 @@ describe("ReportAlertPanel", () => {
     oiPoints[1]([]);
     tapeRows[1]([]);
     preMove[1]({ score: 0, max: 11, state: "quiet", reasons: [], components: [] });
+    preMoveDown[1]({ score: 0, max: 11, state: "quiet", reasons: [], components: [] });
     vi.clearAllMocks();
   });
 
@@ -224,6 +233,144 @@ describe("ReportAlertPanel", () => {
     expect(screen.getByTestId("report-alert-premove")).toHaveTextContent(
       "PRE 0/11 QUIET · needs 6 · no qualifying components",
     );
+    expect(screen.getByTestId("report-alert-premove-down")).toHaveTextContent(
+      "PRE-DOWN 0/11 QUIET · needs 6 · no qualifying components",
+    );
+  });
+
+  test("PRE-DOWN line: quiet shows needs math and components", () => {
+    preMoveDown[1]({
+      score: 1,
+      max: 11,
+      state: "quiet",
+      reasons: ["puts bought"],
+      components: [
+        { key: "puts-bid", label: "puts bid", points: 1, detail: "premium 2.0% over implied" },
+      ],
+    });
+    renderPanel();
+
+    const line = screen.getByTestId("report-alert-premove-down");
+    expect(line).toHaveAttribute("data-state", "quiet");
+    expect(line).toHaveTextContent("PRE-DOWN 1/11 QUIET · needs 5 · puts bid +1");
+    expect(line.getAttribute("title")).toContain("+1 puts bid — premium 2.0%");
+  });
+
+  test("PRE-DOWN line: watch shows needs 6-score in warning state", () => {
+    preMoveDown[1]({
+      score: 4,
+      max: 11,
+      state: "watch",
+      reasons: ["puts bought", "calls sold"],
+      components: [
+        { key: "put-buying", label: "puts bought", points: 2, detail: "12/30 of the last 5 min" },
+        { key: "calls-sold", label: "calls sold", points: 2, detail: "CE OI +0.60M / 2m, premium fell" },
+      ],
+    });
+    renderPanel();
+
+    const line = screen.getByTestId("report-alert-premove-down");
+    expect(line).toHaveAttribute("data-state", "watch");
+    expect(line).toHaveTextContent(
+      "PRE-DOWN 4/11 WATCH · needs 2 · puts bought +2, calls sold +2",
+    );
+  });
+
+  test("PRE-DOWN line: armed shows components without a 'needs' clause", () => {
+    preMoveDown[1]({
+      score: 6,
+      max: 11,
+      state: "armed",
+      reasons: ["puts bought", "puts bid"],
+      components: [
+        { key: "put-buying", label: "puts bought", points: 2, detail: "12/30 of the last 5 min" },
+        { key: "puts-bid", label: "puts bid", points: 1, detail: "premium 2.0% over implied" },
+      ],
+    });
+    renderPanel();
+
+    const line = screen.getByTestId("report-alert-premove-down");
+    expect(line).toHaveAttribute("data-state", "armed");
+    expect(line).toHaveTextContent("PRE-DOWN 6/11 ARMED · puts bought +2, puts bid +1");
+    expect(line.textContent).not.toContain("needs");
+  });
+
+  test("arming rows carry a side tag: backend down row DOWN, legacy up row UP", async () => {
+    const today = todayIST();
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 2,
+      events: [
+        {
+          id: `arm:${today}:09:45`,
+          date: today,
+          t: `${today}T09:45:00+05:30`,
+          score: 4,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 24_400,
+          phase: "live",
+        },
+        {
+          id: `arm:${today}:10:30:down`,
+          date: today,
+          t: `${today}T10:30:00+05:30`,
+          score: 8,
+          max: 11,
+          reasons: ["puts bought"],
+          spot: 24_512,
+          phase: "live",
+          side: "down",
+        },
+      ],
+    });
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    const tags = screen.getAllByTestId("report-alert-arming-side");
+    expect(tags).toHaveLength(2);
+    // Newest first: the down event leads.
+    expect(tags[0]).toHaveTextContent("DOWN");
+    expect(tags[1]).toHaveTextContent("UP");
+    expect(rows[0]).toHaveTextContent("puts bought");
+  });
+
+  test("side-aware merge: a memory down row within 30s of a backend UP row still renders", async () => {
+    const today = todayIST();
+    const backendT = `${today}T10:00:00+05:30`;
+    const backendMs = Date.parse(backendT);
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 1,
+      events: [
+        {
+          id: "arm:be-up",
+          date: today,
+          t: backendT,
+          score: 7,
+          max: 11,
+          reasons: ["backend up"],
+          spot: 24_480,
+          phase: "live",
+        },
+      ],
+    });
+    arming[1]([
+      // 10s after the backend UP event, but opposite side: a distinct setup.
+      { id: "mem-down", t: backendMs + 10_000, score: 8, max: 11, reasons: ["memory down"], side: "down" },
+    ]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-arming-row")).toHaveLength(2);
+    });
+    const tags = screen.getAllByTestId("report-alert-arming-side").map((t) => t.textContent);
+    expect(tags).toContain("DOWN");
+    expect(tags).toContain("UP");
+    expect(screen.getByTestId("report-alert-arming-list")).toHaveTextContent("memory down");
   });
 
   test("renders OI bursts as compact vertical rows with severity badge, symbol, title and IST time", () => {
