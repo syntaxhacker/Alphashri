@@ -153,7 +153,10 @@ export function PatternListView(props: PatternListViewProps) {
       id: "symbol",
       header: "Symbol",
       accessorKey: "symbol",
-      size: 176,
+      // 216 = dense padding (12) + avatar/copy/chart/options (~76) + row badges
+      // (F&O/No-chart/members) + symbol text; at 176 the triple-badge row left
+      // the symbol 0px and even a plain F&O row ellipsized past ~8 chars.
+      size: 216,
       meta: { align: "left" },
       cell: (ctx) => {
         const hit = ctx.row.original;

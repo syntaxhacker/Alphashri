@@ -307,6 +307,40 @@ describe("ChartView (pattern workspace)", () => {
     expect(fetchSymbolChart).toHaveBeenCalledTimes(fetchCount);
   });
 
+  it("fullscreen refresh refetches the chart and recomputes the LevelBook live", async () => {
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "TEST",
+      timeframe: "1D",
+      as_of: "2026-12-05",
+      spot: 112.6,
+      sources: ["session"],
+      levels: [],
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+    await waitFor(() => expect(fetchLevelBook).toHaveBeenCalledTimes(1));
+    vi.mocked(fetchLevelBook).mockClear();
+
+    fireEvent.click(screen.getByTestId("chart-expand"));
+    const modal = screen.getByTestId("patterns-fullscreen-modal");
+    fireEvent.click(within(modal).getByTestId("patterns-dock-refresh"));
+
+    await waitFor(() =>
+      expect(fetchLevelBook).toHaveBeenCalledWith(
+        "TEST",
+        "1D",
+        expect.objectContaining({ source: "live" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenLastCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        refresh: true,
+      }),
+    );
+  });
+
   it("loads stored hits first with detection off", async () => {
     renderPage();
     await waitFor(() =>
