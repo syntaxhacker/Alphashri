@@ -18,6 +18,7 @@ import {
   fetchSummary,
   fetchSymbolDetail,
   fetchSymbolChart,
+  fetchWatch,
   clearPatternsApiCache,
 } from "./chartPatterns";
 import { errorResponse, okResponse } from "./apiTestMocks";
@@ -309,6 +310,47 @@ describe("symbol endpoints", () => {
     expect(params.get("market")).toBe("usa");
     expect(params.get("timeframe")).toBe("5m");
     expect(params.get("limit")).toBe("200");
+  });
+});
+
+describe("watch REST fallback", () => {
+  it("threads an abort signal into the watch request", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        setup: "breakout",
+        min_rel_volume: 0.7,
+        updated_at: null,
+        items: [],
+      }),
+    );
+    const controller = new AbortController();
+
+    await fetchWatch(
+      { setup: "breakout", universe: "nifty500", timeframe: "1D" },
+      controller.signal,
+    );
+
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/watch?"),
+      expect.objectContaining({ signal: controller.signal }),
+    );
+  });
+
+  it("omits the options object shape change when no signal is supplied", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        setup: "breakout",
+        min_rel_volume: 0.7,
+        updated_at: null,
+        items: [],
+      }),
+    );
+
+    await fetchWatch({ setup: "breakout", universe: "nifty500", timeframe: "1D" });
+
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/watch?"),
+    );
   });
 });
 
