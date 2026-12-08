@@ -16,6 +16,7 @@ import {
   dateWindowForTouch,
   filterByDateWindow,
   filterDistanceRows,
+  filterTouchRows,
   formatPlainDate,
   freshnessLabel,
   mergeRange52Rows,
@@ -42,11 +43,18 @@ const INITIAL_ROWS = 150;
 const LOAD_STEP = 150;
 const MAX_CEILING = 600;
 
+/**
+ * Touch selector values: the date windows partition the selected side's touch
+ * date, while "bothEnds" is the metrics both10 predicate (both sides >10d
+ * untouched) — a filter over the same segment, not a date partition.
+ */
+type TouchWindowSelection = Range52DateWindow | "bothEnds";
+
 export const Range52View = (props: VisRenderProps) => {
   const [mode, setMode] = createSignal<Range52Mode>("range");
   const [side, setSide] = createSignal<Range52Side>("high");
   const [distance, setDistance] = createSignal<Range52Filter>("all");
-  const [touchWindow, setTouchWindow] = createSignal<Range52DateWindow>("all");
+  const [touchWindow, setTouchWindow] = createSignal<TouchWindowSelection>("all");
   const [pinnedPosBin, setPinnedPosBin] = createSignal<number | null>(null);
   const [cap, setCap] = createSignal(INITIAL_ROWS);
   const [bulk, setBulk] = createSignal<Week52BulkResponse | null>(null);
@@ -91,10 +99,15 @@ export const Range52View = (props: VisRenderProps) => {
   // group headers, so selector counts match the rows they show. Without an
   // as-of date or any dated touches, fall back to the range-only list.
   const touchFiltered = createMemo(() => {
+    if (touchWindow() === "bothEnds") {
+      // No bulk yet means no touch ages to test: keep the range-only fallback
+      // the date windows use instead of filtering everything out.
+      return bulk() === null ? merged() : filterTouchRows(merged(), "both10", side());
+    }
     if (!datesAvailable() || asOfCivilDate(asOf()) === null) {
       return merged();
     }
-    return filterByDateWindow(merged(), side(), touchWindow(), asOf());
+    return filterByDateWindow(merged(), side(), touchWindow() as Range52DateWindow, asOf());
   });
 
   const filtered = createMemo(() => filterDistanceRows(touchFiltered(), distance(), side()));
@@ -134,7 +147,7 @@ export const Range52View = (props: VisRenderProps) => {
     resetCap();
   };
   const changeWindow = (value: string) => {
-    setTouchWindow(value as Range52DateWindow);
+    setTouchWindow(value as TouchWindowSelection);
     resetCap();
   };
   const loadMore = () => setCap((current) => Math.min(MAX_CEILING, current + LOAD_STEP));
@@ -166,6 +179,7 @@ export const Range52View = (props: VisRenderProps) => {
 
 
   const windowCounts = createMemo(() => dateWindowCounts(merged(), side(), asOf()));
+  const bothEndsCount = createMemo(() => filterTouchRows(merged(), "both10", side()).length);
 
   const timelineOptions = createMemo(() => {
     const counts = windowCounts();
@@ -174,6 +188,7 @@ export const Range52View = (props: VisRenderProps) => {
       { value: "recent7", label: `2–7 days ago (${counts.recent7})` },
       { value: "recent30", label: `8–29 days ago (${counts.recent30})` },
       { value: "older30", label: `30+ days ago (${counts.older30})` },
+      { value: "bothEnds", label: `Both ends >10d (${bothEndsCount()})` },
       { value: "undated", label: `No dated touch (${counts.undated})` },
       { value: "all", label: `All (${counts.all})` },
     ];

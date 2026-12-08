@@ -423,7 +423,7 @@ describe("Range52View range lab", () => {
 
     const touch = screen.getByTestId("range52-touch-selector");
     expect(touch.className).toContain("overflow-x-auto");
-    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(6);
+    expect(touch.querySelectorAll("button[data-value]")).toHaveLength(7);
 
     setScrollMetrics(touch, 300, 160, 100);
     expect(screen.getByTestId("range52-touch-scroll")).toHaveAttribute(
@@ -500,15 +500,18 @@ describe("Range52View range lab", () => {
     expect(rowKeys()).toEqual(["AAA"]);
   });
 
-  test("timeline selector counts partition All by calendar days vs as-of, with no Today claim", async () => {
+  test("timeline date buckets partition All by calendar days vs as-of (both-ends overlaps, no Today claim)", async () => {
     await renderWithTouch();
     const selector = screen.getByTestId("range52-touch-selector");
     const labels = [...selector.querySelectorAll("button[data-value]")].map((b) => b.textContent ?? "");
+    // Date buckets still partition All (0+1+0+2+1=4); Both ends >10d is an
+    // overlapping predicate over the same rows, not part of the partition.
     expect(labels).toEqual([
       "At close · 1–2 Dec (0)",
       "2–7 days ago (1)",
       "8–29 days ago (0)",
       "30+ days ago (2)",
+      "Both ends >10d (2)",
       "No dated touch (1)",
       "All (4)",
     ]);
@@ -556,6 +559,17 @@ describe("Range52View range lab", () => {
     // exact as-of date gets the "at close" wording.
     clickSegment("range52-touch-selector", "atClose");
     await waitFor(() => expect(rowKeys()).toEqual(["EXACT", "EVE"]));
+  });
+
+  test("both-ends window keeps only rows untouched >10d on BOTH sides", async () => {
+    await renderWithTouch();
+    const bothEnds = screen.getByTestId("range52-touch-selector").querySelector('button[data-value="bothEnds"]')!;
+    expect(bothEnds).toHaveTextContent("Both ends >10d (2)");
+    clickSegment("range52-touch-selector", "bothEnds");
+    await waitFor(() => expect(bothEnds).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
+    // AAA fails (high touched 5d ago); BBB (20d/12d) and CCC (400d/50d) pass.
+    expect(rowKeys()).toEqual(["BBB", "CCC"]);
   });
 
   test("undated touches are noted", async () => {
