@@ -5,7 +5,7 @@ import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
-import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
 
 /**
  * Pure data/metric layer for the 52-week range lab. The view owns layout and
@@ -244,13 +244,7 @@ export function posHistogram(rows: MarketRow[]): PosHistogram {
     const bin = posBinIndex(value);
     if (bin !== null) bins[bin] += 1;
   }
-  const middle = Math.floor(values.length / 2);
-  const median =
-    values.length === 0
-      ? null
-      : values.length % 2 === 1
-        ? values[middle]
-        : (values[middle - 1] + values[middle]) / 2;
+  const median = medianFinite(values);
   return { bins, median, total: values.length };
 }
 
