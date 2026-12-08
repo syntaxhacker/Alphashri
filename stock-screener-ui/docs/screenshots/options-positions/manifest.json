@@ -1,0 +1,20 @@
+{
+  "feature": "options-positions",
+  "route": "/options?view=positions",
+  "head": "711cbde303e65d36ea25e89a2e6daf8b03ac8e7d",
+  "viewports": [1600, 390],
+  "sha256": {
+    "options-positions-loaded-1600.png": "fd4bbf6046eb6793f93237e7443927dd7798486cbe78598ed53269e0fe31468f",
+    "options-positions-loaded-390.png": "640bd6cd47eb86dfbb3a1852ec5a50dfe8f547be2102dbd44df973093528a048"
+  },
+  "states": [
+    {
+      "id": "positions-loaded",
+      "files": {
+        "1600": "options-positions-loaded-1600.png",
+        "390": "options-positions-loaded-390.png"
+      },
+      "covers": "Options Positions book loaded (14 open rows, no false-empty state): arriving with underlying/expiry params strips them from the URL while the full book shows; P&L header carries the stale-mark 'as of' caption block-stacked under the label."
+    }
+  ]
+}

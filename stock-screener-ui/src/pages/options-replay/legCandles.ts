@@ -82,6 +82,15 @@ export function legMark(
   return at ? { clock: at.t.slice(11, 16), value: at.c } : null;
 }
 
+/**
+ * Playhead-dot marker size. Lightweight Charts renders a circle at 8px — its
+ * floor: shape height is clamped to 12–30px by bar spacing, then floored at
+ * 12px and scaled by the 0.8 circle coefficient. Any size ≤0.4 therefore
+ * renders the 8px floor even at the 30px spacing cap, instead of the ~22px
+ * dot `size: 1` draws on a wide fitted bar. Entry/exit markers keep `size: 1`.
+ */
+export const PLAYHEAD_DOT_MARKER_SIZE = 0.25;
+
 /** One touch marker for `TradingViewChart`, structurally its `touchMarkers` item. */
 export interface LegCandleMarker {
   time: string;
@@ -156,7 +165,7 @@ export function legCandleMarkers(
         color: palette.PRIMARY,
         position: isBuy ? "aboveBar" : "belowBar",
         text: "",
-        size: 1,
+        size: PLAYHEAD_DOT_MARKER_SIZE,
       },
     ];
   }

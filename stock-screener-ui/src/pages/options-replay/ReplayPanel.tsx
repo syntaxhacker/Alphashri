@@ -483,10 +483,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
       typeof value === "number" && Number.isFinite(value) && value > 0) ?? null;
   };
   const ivUnavailable = () => chainIv() === null;
-  // The P&L path is the primary view: it is the one view that moves during
-  // the day. The payoff workbench stays one click away behind its static
-  // banner, and IV availability never auto-selects a different tab.
-  const [viewTab, setViewTab] = createSignal<ViewTab>("path");
+  // Launcher/preview (no positionId): the P&L path is the primary view — it
+  // is the one view that moves during the day, and IV availability never
+  // auto-selects a different tab. Single-position view (from the book): the
+  // expiry payoff is the answer the trader came for, so it opens first.
+  const [viewTab, setViewTab] = createSignal<ViewTab>(props.positionId != null ? "payoff" : "path");
   const [rangeIndex, setRangeIndex] = createSignal<number>(DEFAULT_RANGE_INDEX);
   const [selectedExpiry, setSelectedExpiry] = createSignal<string | null>(null);
   const [cellNote, setCellNote] = createSignal<string | null>(null);
@@ -1676,6 +1677,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
       data-testid="options-replay-panel"
       onKeyDown={onPanelKeyDown}
     >
+      <Box className="shrink-0">
+        <Button
+          size="xs"
+          variant="subtle"
+          data-testid="replay-back-to-positions"
+          onClick={() => navigate("/options?view=positions")}
+        >
+          ← Positions
+        </Button>
+      </Box>
+
       {/* One meta line: structure chips | coverage | exit pricing | committed
           note. At desktop widths this is a single 24px row; it wraps instead
           of pushing the workbench down when the viewport narrows. */}
@@ -2409,13 +2421,6 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   // Flat and empty legs collapse to auto height — no flex-1 /
                   // min-h-56 void — so the sibling cards absorb the freed space.
                   const collapsed = () => candles().length === 0 || isFlatLegSeries(candles());
-                  const axisLabels = (): [string, string] | null => {
-                    const rows = candles();
-                    if (rows.length < 2) return null;
-                    const first = clockOf(rows[0]!.t) ?? rows[0]!.t.slice(11, 16);
-                    const last = clockOf(rows[rows.length - 1]!.t) ?? rows[rows.length - 1]!.t.slice(11, 16);
-                    return [first, last];
-                  };
                   return (
                     <div
                       className={`flex min-w-0 flex-col gap-1 rounded-[4px] bg-fin-surface-alt/40 p-2 ${
@@ -2479,35 +2484,23 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         <Show
                           when={isFlatLegSeries(candles())}
                           fallback={
-                            <>
-                              <div
-                                className="min-h-[110px] flex-1 max-[1279px]:min-h-44"
-                                data-testid={`replay-leg-candle-chart-${key}`}
-                              >
-                                <TradingViewChart
-                                  chartType="candles"
-                                  candles={toChartCandles(candles())}
-                                  touchMarkers={legCandleMarkers(leg, allCandles(), exitClock(), asOf())}
-                                  markLines={legCandleMarkLines(leg)}
-                                  leftOffsetBars={offsetBars()}
-                                  rightOffsetBars={offsetBars()}
-                                  hideLastValueTag
-                                />
-                              </div>
-                              <Show when={axisLabels()}>
-                                {(labels) => (
-                                  <div
-                                    className="flex shrink-0 items-center justify-between gap-2 font-mono tabular-nums text-ui-micro text-fin-text-muted"
-                                    data-testid={`replay-leg-axis-${key}`}
-                                    aria-hidden="true"
-                                  >
-                                    <span>{`${labels()[0]} `}</span>
-                                    <span className="flex-1 text-center">·····</span>
-                                    <span>{` ${labels()[1]}`}</span>
-                                  </div>
-                                )}
-                              </Show>
-                            </>
+                            // The engine's own time axis inside TradingViewChart
+                            // is the panel's only time axis — a second custom
+                            // tick row below it duplicated the same clocks.
+                            <div
+                              className="min-h-[110px] flex-1 max-[1279px]:min-h-44"
+                              data-testid={`replay-leg-candle-chart-${key}`}
+                            >
+                              <TradingViewChart
+                                chartType="candles"
+                                candles={toChartCandles(candles())}
+                                touchMarkers={legCandleMarkers(leg, allCandles(), exitClock(), asOf())}
+                                markLines={legCandleMarkLines(leg)}
+                                leftOffsetBars={offsetBars()}
+                                rightOffsetBars={offsetBars()}
+                                hideLastValueTag
+                              />
+                            </div>
                           }
                         >
                           <div

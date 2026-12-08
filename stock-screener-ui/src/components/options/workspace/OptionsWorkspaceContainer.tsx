@@ -233,9 +233,16 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
     if (signature === lastMirror) return;
     lastMirror = signature;
     const params = new URLSearchParams(window.location.search);
-    params.set("underlying", nextSymbol);
-    if (nextExpiry) params.set("expiry", nextExpiry);
-    else params.delete("expiry");
+    // Positions is book-wide: the chain-builder selection must not leak into
+    // its URL as plain params (readers would take it for a book filter).
+    if (nextView === "positions") {
+      params.delete("underlying");
+      params.delete("expiry");
+    } else {
+      params.set("underlying", nextSymbol);
+      if (nextExpiry) params.set("expiry", nextExpiry);
+      else params.delete("expiry");
+    }
     params.set("view", nextView);
     params.set("s", encoded);
     const query = params.toString();
