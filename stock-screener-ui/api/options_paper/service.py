@@ -648,6 +648,7 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
         realized_pnl=0.0,
         close_reason="",
         notes=str(order.notes or "")[:500],
+        comment=str(order.comment or "")[:1000],
     )
     db.add(position)
     db.flush()

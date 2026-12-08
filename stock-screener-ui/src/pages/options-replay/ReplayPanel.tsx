@@ -211,6 +211,52 @@ export function coverageLine(
   return parts.join(" · ");
 }
 
+export interface PositionCommentSegment {
+  text: string;
+  href?: string;
+}
+
+/**
+ * Splits a position comment into plain-text and link segments. Only the first
+ * http(s) URL is linkified — trailing sentence punctuation and unbalanced
+ * closers stay with the note text. With no reliably extractable URL the whole
+ * comment stays plain text, apart from a sole http-prefixed token, which is
+ * itself the link.
+ */
+export function parsePositionComment(raw: string): PositionCommentSegment[] {
+  const text = raw.trim();
+  if (!text) return [];
+  const match = /https?:\/\/[^\s<>"']+/i.exec(text);
+  if (!match) {
+    return text.startsWith("http") && !/\s/.test(text)
+      ? [{ text, href: text }]
+      : [{ text }];
+  }
+  let url = match[0];
+  let trailing = "";
+  while (url.length > 0) {
+    const last = url[url.length - 1]!;
+    const isCloser =
+      (last === ")" && !url.includes("(")) ||
+      (last === "]" && !url.includes("[")) ||
+      (last === "}" && !url.includes("{"));
+    if (/[.,;:!?]/.test(last) || isCloser) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  if (!url || url === "http://" || url === "https://") return [{ text }];
+  const segments: PositionCommentSegment[] = [];
+  const before = text.slice(0, match.index);
+  const after = trailing + text.slice(match.index + match[0].length);
+  if (before) segments.push({ text: before });
+  segments.push({ text: url, href: url });
+  if (after) segments.push({ text: after });
+  return segments;
+}
+
 /** Accept both a step index (0-3) and a percentage (5/8/12/20, or 0.08). */
 function rangeValueToIndex(value: number): number | null {
   if (!Number.isFinite(value)) return null;
@@ -642,6 +688,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (id == null) return null;
     return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
   };
+
+  /**
+   * Provenance carried on the booked position; a pending order's comment shows
+   * in preview until the position is committed and takes over.
+   */
+  const positionComment = () =>
+    (heldPosition()?.comment ?? getOptionsPaperState().pendingOrder?.comment ?? "").trim();
+  const commentSegments = () => parsePositionComment(positionComment());
 
   /** User-picked close time; null follows `?endTs=` or the smart default. */
   const [exitOverride, setExitOverride] = createSignal<string | null>(null);
@@ -1785,6 +1839,36 @@ export function ReplayPanel(props: ReplayPanelProps) {
           </Box>
         </Show>
       </ToolbarRow>
+
+      <Show when={positionComment()}>
+        <Box
+          data-testid="replay-comment"
+          className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-2 whitespace-normal [overflow-wrap:anywhere]"
+        >
+          <Text span size="xs" c="dimmed" className="shrink-0 font-mono uppercase">
+            Comment
+          </Text>
+          <Text span size="xs" className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+            <For each={commentSegments()}>
+              {(segment) =>
+                segment.href ? (
+                  <a
+                    href={segment.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="replay-comment-link"
+                    className="break-all text-fin-primary underline"
+                  >
+                    {segment.text}
+                  </a>
+                ) : (
+                  <span>{segment.text}</span>
+                )
+              }
+            </For>
+          </Text>
+        </Box>
+      </Show>
 
       <Show when={result()}>
         <Show when={snapshotNoteText()}>
