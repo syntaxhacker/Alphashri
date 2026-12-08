@@ -2882,6 +2882,39 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(hovered.className).toContain("hover:bg-fin-surface-alt/60");
     expect(hovered.className).not.toContain("hover:text-fin-text");
   });
+
+  test("F11 residual: vis region height follows content for list modes, fills for canvas modes", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-selector");
+    const region = () => screen.getByTestId("market-vis-region");
+    const switchViz = async (label: string) => {
+      await fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText(label));
+    };
+
+    // Heatmap is an ECharts canvas fill view: the region takes the full
+    // main-column height so the canvas keeps a definite, tall box.
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
+    expect(region().contains(screen.getByTestId("market-map-view"))).toBe(true);
+
+    // Themes is a short list view: the region sizes to its content (no
+    // full-frame empty tail), capped at the available height so the
+    // board's own overflow list keeps bounded internal scrolling.
+    await switchViz("Themes");
+    expect(screen.getByTestId("theme-board")).toBeInTheDocument();
+    expect(region()).toHaveClass("flex-none");
+    expect(region()).toHaveClass("max-h-full");
+    expect(region().className).not.toContain("flex-1");
+    expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
+
+    // Money flow (internally scrolling sections) follows the same contract.
+    await switchViz("Money flow");
+    expect(region()).toHaveClass("flex-none");
+    expect(region()).toHaveClass("max-h-full");
+
+    await switchViz("Heatmap");
+    expect(region()).toHaveClass("flex-1");
+  });
 });
 
 describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {

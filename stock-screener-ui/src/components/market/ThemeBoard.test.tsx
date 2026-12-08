@@ -1033,9 +1033,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(board.className).toContain("min-h-0");
     expect(board.className).toContain("overflow-y-auto");
     expect(board.className).toContain("overflow-x-hidden");
-    // F11 policy: the scrollport shrinks to content (capped, scrolling only
-    // past the cap) instead of stretching rows over an empty panel.
+    // F11 policy: the scrollport shrinks to content (basis auto + shrink,
+    // capped at max-h-full, scrolling only past the cap) instead of
+    // stretching rows over an empty panel.
     expect(board.className).toContain("max-h-full");
+    expect(board.className).toContain("shrink");
     expect(board.className).not.toContain("flex-1");
     // Rows are content-height and never stretch to fill the panel.
     for (const row of screen.getAllByTestId(/^theme-board-row-/)) {

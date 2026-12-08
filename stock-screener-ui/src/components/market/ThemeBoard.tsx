@@ -548,15 +548,18 @@ export function ThemeBoard(props: VisRenderProps) {
   });
 
   // F11 empty-panel policy (1600px): panels shrink to content and rows never
-  // stretch. The scrollport sizes to its rows (basis auto, capped at the
-  // available height via max-h-full, shrinking via min-h-0 when the legend
-  // and cue below need their height) so a short board pulls its legend up
-  // instead of letterboxing empty space between the last row and the
-  // legend; residual panel space below the legend is frame, by design.
+  // stretch. The scrollport sizes to its rows (basis auto + shrink, capped
+  // at the available height via max-h-full, shrinking via min-h-0 when the
+  // legend and cue below need their height) so a short board pulls its
+  // legend up instead of letterboxing empty space between the last row and
+  // the legend. Residual space below the legend is parent-owned frame
+  // height: MarketScreenerPanel.tsx mounts this vis via Dynamic inside its
+  // flex row (renderer roots are flex-1), so the panel height itself is
+  // that file's, not this board's — do not chase it here.
   // Narrow rows tighten (gap/py) so a 7-row board fits the 390px pane.
   const BarChart = () => (
     <Box
-      className="min-w-0 min-h-0 max-h-full flex flex-col overflow-y-auto overflow-x-hidden gap-0.5 px-2 py-1 min-[900px]:gap-1 min-[900px]:p-2"
+      className="min-w-0 min-h-0 max-h-full shrink flex flex-col overflow-y-auto overflow-x-hidden gap-0.5 px-2 py-1 min-[900px]:gap-1 min-[900px]:p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
       onScroll={(event: Event) => {

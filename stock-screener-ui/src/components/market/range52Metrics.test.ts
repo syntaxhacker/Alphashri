@@ -551,7 +551,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
-  test("every point carries a direct label: symbols wide (number fallback), numbers narrow", () => {
+  test("direct labels: symbols wide (number fallback), numbers narrow with cluster declutter", () => {
     const rows = [
       makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
       makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
@@ -573,14 +573,18 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(wide.get("EEE")?.label?.show).toBe(true);
     expect(wide.get("EEE")?.label?.formatter).toBe("5");
 
-    // Narrow: long symbols struck neighbouring dots in evidence, so every
-    // point carries its point-key number instead (cap rank).
+    // Narrow: long symbols struck neighbouring dots in evidence, so points
+    // carry point-key numbers instead (cap rank) — but a number chip that
+    // can only overlap an already-placed chip is dropped rather than
+    // piled onto the cluster (the 5th coincident point; the point key
+    // still lists it). Wide keeps the least-bad number above.
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4", EEE: "5" };
+    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4" };
     for (const [sym, num] of Object.entries(expectedNumbers)) {
       expect(narrow.get(sym)?.label?.show, sym).toBe(true);
       expect(narrow.get(sym)?.label?.formatter, sym).toBe(num);
     }
+    expect(narrow.get("EEE")?.label).toBeUndefined();
   });
 
   test("narrow quadrant labels: separated points all show their number", () => {

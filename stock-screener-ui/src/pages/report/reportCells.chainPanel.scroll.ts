@@ -42,7 +42,7 @@ export function centreChainAtm(root: HTMLElement | undefined): void {
   // below the header: ATM plus the row under it are both full, and the sliver
   // below is the vertical scroll cue. The phone decision is width-keyed too —
   // a desk-window chain dropped into a 390px layout has a taller scrollport
-  // than the 156px grid track, and height alone would centre it again.
+  // than the 199px grid track, and height alone would centre it again.
   const isPhone =
     scroller.clientHeight <= OI_CHAIN_MOBILE_VIEWPORT_MAX ||
     (typeof window !== "undefined" && window.innerWidth <= 600);

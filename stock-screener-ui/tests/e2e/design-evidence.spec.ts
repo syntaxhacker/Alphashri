@@ -8,14 +8,16 @@
  * Index Report, Sector and Home are verified: their shared mocks render
  * honestly. The `/options` route is explicitly out of scope for the
  * design-system evidence wave (it has its own feature spec) — not an
- * unverified gap. Bare `/screener` and `/patterns` have their own capture specs;
- * they stay pending until their PNGs are committed.
+ * unverified gap. The loaded `/screener` and `/patterns` frames live in their
+ * own capture specs; this file adds their loading/error/empty state frames
+ * (plus Report's) from the same evidence mocks those specs use.
  *
  * Every capture is viewport-true (`fullPage: false`): exactly 1600×1000 or
  * 390×844. Sector also captures its loading, empty, error and keyboard-focus
  * states from the same route mocks (a held `/api/sector` gate, a successful
  * zero-sector response and a 500), so the state surfaces are evidence, not
- * captions.
+ * captions. Report, Screener and Patterns capture loading (gated feed),
+ * error (exact-path 500) and empty (zero-row 200) the same way.
  */
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
@@ -30,6 +32,12 @@ import { collectConsoleErrors } from "./helpers/flowsB";
 import { setupNewsMocks } from "./helpers/newsHelpers";
 import { apiRoute } from "../mocks/routeHelper";
 import { waitForSettled } from "./helpers/evidenceFast";
+import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
+import { setupPatternEvidenceMocks } from "../mocks/patternEvidence";
+import {
+  SCREENER_EVIDENCE_PATH,
+  setupScreenerEvidenceMocks,
+} from "../mocks/screenerEvidence";
 
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 
@@ -217,12 +225,12 @@ function sectorApiPath(url: URL): boolean {
   return url.pathname === "/api/sector";
 }
 
-const heldSectorGates = new WeakMap<Page, () => void>();
+const heldGates = new WeakMap<Page, () => void>();
 
 async function setupSectorLoading(page: Page): Promise<void> {
   await setupSectorMocks(page);
   const { gate, release } = deferredGate();
-  heldSectorGates.set(page, release);
+  heldGates.set(page, release);
   await page.route(sectorApiPath, async (route) => {
     await gate;
     // Teardown/navigation can abort the held request before the gate opens.
@@ -268,6 +276,232 @@ async function setupSectorError(page: Page): Promise<void> {
   );
 }
 
+/** Releases whichever feed a loading setup held open; runs after the capture. */
+async function releaseHeldGate(page: Page): Promise<void> {
+  heldGates.get(page)?.();
+}
+
+/** The loaded Report route's mocks, shared by its state captures below. */
+async function setupReportEvidence(page: Page): Promise<void> {
+  await setupNiftyTapeMocks(page);
+  // The shared tape fixture has no per-strike chain, so the heatmap would
+  // honestly render an empty panel. Give the evidence route a full minute
+  // chain so the captured A++ composition shows the surface working.
+  await page.route(apiRoute("reports/nifty/tape"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(evidenceTape()),
+    }),
+  );
+  await page.route(apiRoute("reports/nifty/live"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(evidenceReport()),
+    }),
+  );
+  await page.route(apiRoute("reports/options/NIFTY/walls"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(evidenceWalls()),
+    }),
+  );
+}
+
+/** Honest empty report: every collection empty, no field dropped. */
+function emptyReport() {
+  return {
+    ...mockNiftyReport,
+    strikes: [],
+    timeline: [],
+    candles: [],
+    intraday: [],
+    walls: { calls: [], puts: [] },
+    walls_near: { calls: [], puts: [] },
+    fetched_at: "2026-10-12T10:00:00+05:30",
+  };
+}
+
+async function setupReportLoading(page: Page): Promise<void> {
+  await setupReportEvidence(page);
+  const { gate, release } = deferredGate();
+  heldGates.set(page, release);
+  await page.route(apiRoute("reports/nifty/live"), async (route) => {
+    await gate;
+    await route
+      .fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(evidenceReport()),
+      })
+      .catch(() => {});
+  });
+}
+
+async function setupReportError(page: Page): Promise<void> {
+  await setupReportEvidence(page);
+  await page.route(apiRoute("reports/nifty/live"), (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "evidence fixture: Nifty report feed down" }),
+    }),
+  );
+}
+
+async function setupReportEmpty(page: Page): Promise<void> {
+  await setupReportEvidence(page);
+  await page.route(apiRoute("reports/nifty/live"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(emptyReport()),
+    }),
+  );
+  // Zero tape rows too, or the chart honestly rebuilds candles from the
+  // tape fallback and the frame is not empty.
+  await page.route(apiRoute("reports/nifty/tape"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ date: "2026-10-12", interval_sec: 60, rows: [] }),
+    }),
+  );
+}
+
+/** Exact `/api/screener` path — the broad mock would also eat dashboard/list. */
+function screenerApiPath(url: URL): boolean {
+  return url.pathname === "/api/screener";
+}
+
+const EMPTY_SCREENER_RESPONSE = {
+  approaching: [],
+  touched: [],
+  last_updated: "2026-10-12T10:00:00+05:30",
+  provider: "upstox",
+  mode: "intraday",
+  screener: "trending",
+};
+
+async function setupScreenerLoading(page: Page): Promise<void> {
+  await setupScreenerEvidenceMocks(page);
+  const { gate, release } = deferredGate();
+  heldGates.set(page, release);
+  await page.route(screenerApiPath, async (route) => {
+    await gate;
+    await route
+      .fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(EMPTY_SCREENER_RESPONSE),
+      })
+      .catch(() => {});
+  });
+}
+
+async function setupScreenerError(page: Page): Promise<void> {
+  await setupScreenerEvidenceMocks(page);
+  await page.route(screenerApiPath, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "evidence fixture: screener feed exploded" }),
+    }),
+  );
+}
+
+async function setupScreenerEmpty(page: Page): Promise<void> {
+  await setupScreenerEvidenceMocks(page);
+  await page.route(screenerApiPath, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(EMPTY_SCREENER_RESPONSE),
+    }),
+  );
+}
+
+const EMPTY_PATTERN_SUMMARY = {
+  scanned: 0,
+  patterns: 0,
+  in_view: 0,
+  confirmed: 0,
+  bullish: 0,
+  bearish: 0,
+  data_through: "2026-11-20",
+  last_scan_at: "2026-11-20T10:00:00+05:30",
+};
+
+const EMPTY_PATTERN_STREAM = [
+  `event: meta\ndata: ${JSON.stringify({ total: 0, summary: EMPTY_PATTERN_SUMMARY, data_through: EMPTY_PATTERN_SUMMARY.data_through })}\n\n`,
+  "event: done\ndata: {}\n\n",
+].join("");
+
+async function setupPatternsBase(page: Page): Promise<void> {
+  await setupHomePatternMocks(page);
+  await setupPatternEvidenceMocks(page);
+}
+
+async function setupPatternsLoading(page: Page): Promise<void> {
+  await setupPatternsBase(page);
+  // The skeleton is gated by the catalog bootstrap AND the results load, so
+  // hold every feed the bootstrap awaits; on release each falls through to
+  // the evidence mocks registered above. No timer: the gate is the wait.
+  const { gate, release } = deferredGate();
+  heldGates.set(page, release);
+  const gated = [
+    apiRoute("chart-patterns/timeframes"),
+    apiRoute("chart-patterns/universes"),
+    apiRoute("chart-patterns/patterns"),
+    apiRoute("chart-patterns/summary"),
+    apiRoute("chart-patterns/matrix"),
+    apiRoute("chart-patterns/jobs"),
+    apiRoute("chart-patterns/results"),
+  ];
+  for (const matcher of gated) {
+    await page.route(matcher, async (route) => {
+      await gate;
+      await route.fallback().catch(() => {});
+    });
+  }
+}
+
+async function setupPatternsError(page: Page): Promise<void> {
+  await setupPatternsBase(page);
+  await page.route(apiRoute("chart-patterns/results"), (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "evidence fixture: pattern results feed exploded" }),
+    }),
+  );
+}
+
+async function setupPatternsEmpty(page: Page): Promise<void> {
+  await setupPatternsBase(page);
+  await page.route(apiRoute("chart-patterns/results"), (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/stream")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: EMPTY_PATTERN_STREAM,
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [],
+        total: 0,
+        summary: EMPTY_PATTERN_SUMMARY,
+        data_through: EMPTY_PATTERN_SUMMARY.data_through,
+      }),
+    });
+  });
+}
+
 /**
  * Land real keyboard focus on a control: blur whatever holds focus, then Tab
  * until the target is the active element. The press count is a property of
@@ -303,32 +537,50 @@ const ROUTES: readonly EvidenceRoute[] = [
       { selector: '[data-testid="nifty-chart-wrap"] canvas' },
       { selector: 'canvas[data-testid="nifty-heatmap-canvas"]', minWidth: 601 },
     ],
-    setup: async (page) => {
-      await setupNiftyTapeMocks(page);
-      // The shared tape fixture has no per-strike chain, so the heatmap would
-      // honestly render an empty panel. Give the evidence route a full minute
-      // chain so the captured A++ composition shows the surface working.
-      await page.route(apiRoute("reports/nifty/tape"), (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(evidenceTape()),
-        }),
-      );
-      await page.route(apiRoute("reports/nifty/live"), (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(evidenceReport()),
-        }),
-      );
-      await page.route(apiRoute("reports/options/NIFTY/walls"), (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(evidenceWalls()),
-        }),
-      );
+    setup: setupReportEvidence,
+  },
+  {
+    // Held `/api/reports/nifty/live` gate: the shell stays on its loading
+    // line until teardown releases the request after the capture.
+    name: "report-loading",
+    path: "/report/index",
+    ready: '[data-testid="nifty-report-loading"]',
+    setup: setupReportLoading,
+    teardown: releaseHeldGate,
+    verify: async (page) => {
+      await expect(page.getByTestId("nifty-report-loading")).toBeVisible();
+      await expect(page.getByTestId("nifty-report-content")).toHaveCount(0);
+    },
+  },
+  {
+    // The shell's page-level ErrorAlert carries no testid, so the state is
+    // asserted by its fixture message and Retry action; the no-report
+    // testid below it is asserted too.
+    name: "report-error",
+    path: "/report/index",
+    ready: '[data-testid="nifty-report-panel"]',
+    setup: setupReportError,
+    verify: async (page) => {
+      await expect(
+        page.getByText("evidence fixture: Nifty report feed down"),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+      await expect(page.getByTestId("nifty-report-empty")).toBeVisible();
+    },
+  },
+  {
+    // Zero-row live + tape: a valid empty report. The monitor chain renders
+    // its empty row without a testid, so the state is asserted by that row
+    // inside the report content (the window-desk chain-window testid only
+    // exists in windowed-desk view, which this route does not default to).
+    name: "report-empty",
+    path: "/report/index",
+    ready: '[data-testid="nifty-report-content"]',
+    setup: setupReportEmpty,
+    verify: async (page) => {
+      await expect(page.getByTestId("nifty-report-content")).toBeVisible();
+      await expect(page.getByText("No strikes for this expiry").first()).toBeVisible();
+      await expect(page.getByTestId("nifty-report-loading")).toHaveCount(0);
     },
   },
   {
@@ -349,10 +601,12 @@ const ROUTES: readonly EvidenceRoute[] = [
     name: "sector-loading",
     path: "/sector",
     ready: '[data-testid="sector-overview-loading"]',
+    // The rotation chart below the loading panel loads independently of the
+    // held overview; without this wait the 390 frame can catch its mount
+    // still blank (the section mounts whether or not its canvas painted).
+    painted: [{ selector: '[data-testid="rotation-rrg-chart"] canvas' }],
     setup: setupSectorLoading,
-    teardown: async (page) => {
-      heldSectorGates.get(page)?.();
-    },
+    teardown: releaseHeldGate,
     verify: async (page) => {
       await expect(page.getByTestId("sector-overview-loading")).toBeVisible();
       await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
@@ -412,6 +666,76 @@ const ROUTES: readonly EvidenceRoute[] = [
         page,
         page.getByTestId("sector-overview-error").getByRole("button", { name: "Retry" }),
       ),
+  },
+  {
+    name: "screener-loading",
+    path: SCREENER_EVIDENCE_PATH,
+    ready: '[data-testid="screener-loading"]',
+    setup: setupScreenerLoading,
+    teardown: releaseHeldGate,
+    verify: async (page) => {
+      await expect(page.getByTestId("screener-loading")).toBeVisible();
+      await expect(page.getByTestId("screener-error-container")).toHaveCount(0);
+    },
+  },
+  {
+    name: "screener-error",
+    path: SCREENER_EVIDENCE_PATH,
+    ready: '[data-testid="screener-error-container"]',
+    setup: setupScreenerError,
+    verify: async (page) => {
+      const panel = page.getByTestId("screener-error-container");
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
+    },
+  },
+  {
+    name: "screener-empty",
+    path: SCREENER_EVIDENCE_PATH,
+    ready: '[data-testid="screener-empty"]',
+    setup: setupScreenerEmpty,
+    verify: async (page) => {
+      await expect(page.getByTestId("screener-empty")).toBeVisible();
+      await expect(page.getByTestId("screener-loading")).toHaveCount(0);
+      await expect(page.getByTestId("screener-error-container")).toHaveCount(0);
+    },
+  },
+  {
+    // Canonical params: the bare form rewrites search params on mount and
+    // aborts the gated bootstrap fetch the skeleton depends on.
+    name: "patterns-loading",
+    path: "/patterns?avgvol=150&universe=nifty50&family=reversal",
+    ready: '[data-testid="patterns-loading"]',
+    setup: setupPatternsLoading,
+    teardown: releaseHeldGate,
+    verify: async (page) => {
+      await expect(page.getByTestId("patterns-loading")).toBeVisible();
+      await expect(page.getByTestId("patterns-error")).toHaveCount(0);
+    },
+  },
+  {
+    // A non-default family filter suppresses the auto-scan whose
+    // error-clearing side effect would otherwise hide the error surface.
+    name: "patterns-error",
+    path: "/patterns?family=reversal",
+    ready: '[data-testid="patterns-error"]',
+    setup: setupPatternsError,
+    verify: async (page) => {
+      await expect(page.getByTestId("patterns-error")).toBeVisible();
+      await expect(page.getByTestId("patterns-error-retry")).toBeVisible();
+      await expect(page.getByTestId("patterns-loading")).toHaveCount(0);
+    },
+  },
+  {
+    name: "patterns-empty",
+    path: "/patterns?family=reversal",
+    ready: '[data-testid="patterns-empty"]',
+    setup: setupPatternsEmpty,
+    verify: async (page) => {
+      await expect(page.getByTestId("patterns-empty")).toBeVisible();
+      await expect(page.getByTestId("patterns-loading")).toHaveCount(0);
+      await expect(page.getByTestId("patterns-error")).toHaveCount(0);
+    },
   },
   {
     name: "home",

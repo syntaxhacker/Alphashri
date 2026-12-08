@@ -1080,11 +1080,11 @@ export interface QuadrantLabelPlacement {
 // idealised 1200x600: planning on a larger box than the render let chips
 // that "cleared" in planning overlap in the cluster.
 const QUADRANT_PLOT_WIDE = { width: 1000, height: 420 } as const;
-// Narrow planning box tracks the real 390px canvas (~300px plot wide, ~150px
-// tall inside the 200px wrapper after grid insets), not the wrapper size:
-// planning on a larger box let number chips that "cleared" in planning
-// cluster-overlap at the left edge in the render.
-const QUADRANT_PLOT_NARROW = { width: 300, height: 150 } as const;
+// Narrow planning box tracks the real 390px plot area (~270px wide, ~115px
+// tall inside the 200px wrapper after grid insets and axis labels), not the
+// wrapper size: planning on a larger box let number chips that "cleared" in
+// planning cluster-overlap at the left edge in the render.
+const QUADRANT_PLOT_NARROW = { width: 270, height: 115 } as const;
 const QUADRANT_MAX_LABELLED = 80;
 const QUADRANT_LABEL_POSITIONS: readonly QuadrantLabelPosition[] = ["right", "top", "left", "bottom"];
 const QUADRANT_LABEL_HEIGHT_PX = 18;
@@ -1224,23 +1224,15 @@ export function quadrantLabelPlacements(
         box = numberHit.box;
       }
     }
-    if (placement === null) {
+    if (placement === null && !narrow) {
+      // Wide last resort only: narrow declutters by dropping the label (the
+      // point key still lists the point) instead of least-bad piling a chip
+      // onto a placed one at the left edge — narrow chips must clear every
+      // already-placed chip (see the tryPlace stages above), and the
+      // render-level labelLayout shift/hide is the safety net for the rest.
       const fallback = leastBad(point, centre, numberText);
-      // Narrow declutter: in a dense cluster (>= 6 neighbours within one
-      // chip) a least-bad chip that lands out of bounds or on a placed chip
-      // (score >= 100) is dropped instead of piling onto the cluster — the
-      // point key still lists the point, so identity survives. Sparse
-      // coincidences keep their least-bad number, and wide always does (the
-      // wide safety net shifts/hides).
-      const neighbours = centres.filter(
-        (other) =>
-          other.sym !== point.sym &&
-          Math.hypot(other.x - centre.x, other.y - centre.y) < 30,
-      ).length;
-      if (!(narrow && fallback.score >= 100 && neighbours >= 6)) {
-        placement = { text: numberText, kind: "number", position: fallback.position };
-        box = fallback.box;
-      }
+      placement = { text: numberText, kind: "number", position: fallback.position };
+      box = fallback.box;
     }
     if (placement !== null) placements.set(point.sym, placement);
     if (box) placed.push(box);

@@ -89,13 +89,16 @@ export function dockHelp(key: DeskDockKey): DockHelp {
 }
 
 export function dockLayout(narrow: boolean) {
+  // One non-wrapping row at every width. Below 600 the tabs scroll inside
+  // their own scroller behind the cue; wrapping them dropped "5 Data" onto a
+  // second line and still cut "4 Desk" at the right edge.
   return {
-    wrap: narrow,
+    wrap: false,
     direction: "row" as const,
-    height: narrow ? "auto" : `${DESK_DOCK_BAR_HEIGHT}px`,
-    minHeight: narrow ? "26px" : `${DESK_DOCK_BAR_HEIGHT}px`,
-    overflowX: narrow ? "visible" : "auto",
-    overflowY: narrow ? "visible" : "hidden",
+    height: `${DESK_DOCK_BAR_HEIGHT}px`,
+    minHeight: `${DESK_DOCK_BAR_HEIGHT}px`,
+    overflowX: "auto",
+    overflowY: "hidden",
     showHint: !narrow,
   };
 }
@@ -438,31 +441,45 @@ export function DeskDock(props: {
       <div
         data-testid="desk-dock"
         data-dock-open={active() ? "true" : "false"}
-        class={`sticky bottom-0 z-20 mt-auto flex shrink-0 items-center gap-1 px-2 ${layout().wrap ? "flex-wrap h-auto min-h-[26px] py-0.5 overflow-x-visible overflow-y-visible" : "overflow-x-auto overflow-y-hidden"}`}
+        class="sticky bottom-0 z-20 mt-auto flex shrink-0 flex-nowrap items-center gap-1 px-2 overflow-x-hidden overflow-y-hidden"
         style={{
           "background-color": palette.TERM_HEADER,
           "border-top": `1px solid ${palette.TERM_BORDER}`,
-          height: layout().wrap ? "auto" : `${DESK_DOCK_BAR_HEIGHT}px`,
-          "min-height": layout().wrap ? "26px" : `${DESK_DOCK_BAR_HEIGHT}px`,
+          height: layout().height,
+          "min-height": layout().minHeight,
           // The Modal backdrop covers the viewport; the handle bar must sit
           // above it so switching panels from the bar still works.
           "z-index": !mobile() && active() ? DESK_DOCK_BAR_OPEN_Z : undefined,
         }}
       >
+        {/* Pinned outside the scroller: DESK BAY is never scrolled away or
+            clipped, however many tabs the bar carries. */}
+        <span
+          data-testid="desk-dock-bay-label"
+          class="shrink-0 whitespace-nowrap font-black tracking-[0.08em] text-ui-micro"
+          style={{ color: palette.TEXT, "padding-right": "8px" }}
+        >
+          DESK BAY
+        </span>
         <div
           data-testid="desk-dock-tabs"
-          class={`flex min-w-0 items-center gap-1 ${layout().wrap ? "flex-1 flex-wrap" : "shrink-0"}`}
+          class="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden"
+          style={{ "scrollbar-width": "none" }}
         >
-          <span
-            class="shrink-0 whitespace-nowrap font-black tracking-[0.08em] text-ui-micro"
-            style={{ color: palette.TEXT, "padding-right": "8px" }}
-          >
-            DESK BAY
-          </span>
           <For each={props.tabs}>
             {(tab, index) => tabButton(tab, index(), () => active() === tab.key)}
           </For>
         </div>
+        {/* In-flow cue: it takes layout space instead of overlaying a tab, so
+            the last tab can always scroll fully clear of it. */}
+        <span
+          data-testid="desk-dock-scroll-cue"
+          aria-hidden="true"
+          class="hidden max-[600px]:flex shrink-0 items-center justify-center w-5 text-ui-micro font-bold"
+          style={{ color: palette.TEXT_MUTED }}
+        >
+          ›
+        </span>
         <Show when={layout().showHint}>
           <span
             data-testid="desk-dock-hint"

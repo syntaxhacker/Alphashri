@@ -28,6 +28,7 @@ import {
   TOOLBAR_SECONDARY_CLASS,
   TOOLBAR_SECONDARY_HEIGHT,
   TOOLBAR_PHONE_CHROME_HEIGHT,
+  TOOLBAR_STATE_GROUP_CLASS,
   TOOLBAR_STRIP_CLASS,
   toolbarStatusLabel,
 } from "./ReportToolbar";
@@ -492,7 +493,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(strip.className).toContain(TOOLBAR_STRIP_CLASS);
     expect(TOOLBAR_STRIP_CLASS).toMatch(/(^|\s)flex-nowrap(\s|$)/);
     expect(TOOLBAR_STRIP_CLASS).toContain("overflow-x-auto");
-    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-visible");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
     expect(strip.parentElement?.contains(screen.getByTestId("toolbar-strip-fade"))).toBe(true);
 
     // The cue is reachable by keyboard, has an accessible name, and disappears
@@ -770,8 +771,30 @@ describe("ReportToolbar freshness indicators", () => {
     expect(TOOLBAR_PRIMARY_CLASS).toContain("min-[1200px]:flex-1");
     expect(TOOLBAR_SECONDARY_CLASS).toContain("min-[1200px]:w-auto");
     expect(TOOLBAR_SECONDARY_CLASS).toContain("min-[1200px]:ml-auto");
-    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-visible");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
     expect(screen.getByTestId("toolbar-scroll-cue").className).toContain("min-[1200px]:hidden");
+  });
+
+  test("the STATE readout keeps its own gap and can never paint over Refresh", () => {
+    render(() => (
+      <UIProvider>
+        <ReportToolbar />
+      </UIProvider>
+    ));
+
+    // The strip stays a contained scroll owner on the desktop too: at
+    // w-auto/overflow-visible it sized to content and the trailing POS
+    // readout collided with the Refresh button at 1600.
+    expect(TOOLBAR_STRIP_CLASS).toContain("w-full");
+    expect(TOOLBAR_STRIP_CLASS).toContain("min-[1200px]:overflow-x-auto");
+    expect(TOOLBAR_STRIP_CLASS).not.toContain("min-[1200px]:w-auto");
+    expect(TOOLBAR_STRIP_CLASS).not.toContain("min-[1200px]:overflow-visible");
+
+    const state = screen.getByTestId("toolbar-group-state");
+    expect(state.className).toBe(TOOLBAR_STATE_GROUP_CLASS);
+    expect(state.className).toContain("min-[1200px]:ml-2");
+    expect(TOOLBAR_ACTIONS_CLASS).toContain("min-[1200px]:ml-3");
+    expect(screen.getByTestId("toolbar-group-actions").className).toBe(TOOLBAR_ACTIONS_CLASS);
   });
 
   test("an optional leading control shares the 48px primary row", () => {

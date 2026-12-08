@@ -110,23 +110,32 @@ export const TOOLBAR_PRIMARY_CLASS =
 export const TOOLBAR_SECONDARY_CLASS =
   "flex flex-nowrap items-center gap-2 h-[20px] w-full min-w-0 min-[1200px]:h-auto min-[1200px]:w-auto min-[1200px]:ml-auto";
 
-// The strip is the only scroll owner. Children are flex-none so a squeezed
-// control can never shrink its own text (the SegmentedControl track uses
-// overflow-hidden, which is what produced the "Depth" clip). Mandatory snap on
-// each toggle means a scroll always lands on a whole tab — "RELIANCE" is never
-// left half-shown at the strip edge at 390.
+// The strip is the only scroll owner at every width. Children are flex-none
+// so a squeezed control can never shrink its own text (the SegmentedControl
+// track uses overflow-hidden, which is what produced the "Depth" clip).
+// Mandatory snap on each toggle means a scroll always lands on a whole tab —
+// "RELIANCE" is never left half-shown at the strip edge at 390. The strip
+// keeps `w-full` + `overflow-x-auto` on the desktop too: as `w-auto` +
+// `overflow-visible` it sized to its content and painted the trailing STATE
+// readout straight over the Refresh button at 1600.
 export const TOOLBAR_STRIP_CLASS =
-  "flex flex-nowrap items-center gap-2 min-w-0 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory min-[1200px]:w-auto min-[1200px]:overflow-visible min-[1200px]:snap-none";
+  "flex flex-nowrap items-center gap-2 min-w-0 w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory min-[1200px]:overflow-x-auto min-[1200px]:snap-none";
 
 export const TOOLBAR_GROUP_CLASS = "flex items-center gap-2 flex-none";
+
+/** The STATE readout gets extra air on the desktop row: it ends the strip, so
+ *  its POS button sits one gap away from Refresh and read as colliding. */
+export const TOOLBAR_STATE_GROUP_CLASS =
+  "flex items-center gap-2 flex-none min-[1200px]:ml-2";
 
 /** Fade width at the phone breakpoint — wide enough to cover a partial glyph. */
 export const TOOLBAR_FADE_CLASS = "w-10";
 
 // Refresh/Snapshot and the freshness readouts stay on their own single lines at
-// every width — a wrapped action was the fourth row at 390.
+// every width — a wrapped action was the fourth row at 390. The desktop margin
+// separates Refresh from the strip's trailing POS readout.
 export const TOOLBAR_ACTIONS_CLASS =
-  "flex flex-nowrap items-center gap-2 flex-none max-w-full min-w-0 max-[600px]:order-last max-[600px]:w-full";
+  "flex flex-nowrap items-center gap-2 flex-none max-w-full min-w-0 max-[600px]:order-last max-[600px]:w-full min-[1200px]:ml-3";
 
 // Hairline is decorative (WCAG's non-text exemption); the 18px height keeps
 // the divider inside the toolbar without stretching it.
@@ -616,7 +625,7 @@ export function ReportToolbar(props: ReportToolbarProps) {
               {/* State — the real paper book, separate from the view. */}
               <Box
                 data-testid="toolbar-group-state"
-                className={TOOLBAR_GROUP_CLASS}
+                className={TOOLBAR_STATE_GROUP_CLASS}
                 role="group"
                 aria-label="Paper positions"
               >

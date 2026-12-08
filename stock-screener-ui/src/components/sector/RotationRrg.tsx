@@ -20,6 +20,7 @@ import {
 } from "@/ui/palette";
 import { chartTooltip } from "@/utils/chart/tooltip";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { sectorTileName } from "./SectorHeatmapView";
 import type { RotationQuadrant, RotationRow } from "@/types/rotation";
 
 const QUADRANT_COLORS: Record<RotationQuadrant, string> = {
@@ -76,16 +77,186 @@ function dotDiameter(members: number | undefined): number {
   return radius * 2;
 }
 
+export type RrgLabelPosition = "top" | "bottom" | "left" | "right";
+
+export interface RrgLabelPlacement {
+  show: boolean;
+  position: RrgLabelPosition;
+  distance: number;
+  offset: [number, number];
+  text: string;
+}
+
+export interface RrgLabelBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const FLIPPED_SIDE: Record<RrgLabelPosition, RrgLabelPosition> = {
+  top: "bottom",
+  bottom: "top",
+  left: "right",
+  right: "left",
+};
+
+/** Alternating pixel nudges tried (in order) before a label is suppressed. */
+const LABEL_OFFSET_LADDER: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0, -14],
+  [0, 14],
+  [0, -26],
+  [0, 26],
+  [-16, -10],
+  [16, -10],
+  [-16, 10],
+  [16, 10],
+];
+
+/** Short direct-label text: the shared sector tile aliases, never a raw ellipsis at 390. */
+export function rrgLabelText(name: string, compact: boolean): string {
+  return shortName(sectorTileName(name, compact), compact ? 20 : 22);
+}
+
+function normTo(value: number, domain: { lo: number; hi: number }): number {
+  const span = domain.hi - domain.lo;
+  if (!Number.isFinite(span) || span <= 0) return 0.5;
+  return Math.min(1, Math.max(0, (value - domain.lo) / span));
+}
+
 /**
- * Keep a label inside the plot when its dot is on an edge. Top/bottom points
- * get a vertical label, left/right points a horizontal one.
+ * Estimated label box in domain-normalized plot coordinates (0..1). The
+ * builder knows no pixel size, so widths are approximated from the text
+ * length at each width tier; ECharts' labelLayout remains the pixel backstop.
+ * Points themselves are never moved — only these boxes choose side/offset.
  */
-function labelPosition(row: RotationRow): "top" | "bottom" | "left" | "right" {
-  if (row.rs_pct >= 90) return "left";
-  if (row.rs_pct <= 10) return "right";
-  if (row.mom_pct >= 90) return "bottom";
-  if (row.mom_pct <= 10) return "top";
-  return "top";
+export function rrgLabelBox(
+  row: RotationRow,
+  placement: Pick<RrgLabelPlacement, "position" | "offset" | "text">,
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+  compact: boolean,
+): RrgLabelBox {
+  const nx = normTo(row.rs_pct, xDomain);
+  const ny = normTo(row.mom_pct, yDomain);
+  const charW = compact ? 0.021 : 0.0125;
+  const w = Math.min(0.48, placement.text.length * charW + 0.02);
+  const h = compact ? 0.075 : 0.045;
+  let cx = nx;
+  let cy = ny;
+  if (placement.position === "top") cy = ny + h / 2 + 0.014;
+  else if (placement.position === "bottom") cy = ny - h / 2 - 0.014;
+  else if (placement.position === "right") cx = nx + w / 2 + 0.012;
+  else cx = nx - w / 2 - 0.012;
+  const [dx, dy] = placement.offset;
+  cx += dx / (compact ? 340 : 640);
+  cy -= dy / (compact ? 240 : 480);
+  return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+}
+
+function boxesOverlap(a: RrgLabelBox, b: RrgLabelBox): boolean {
+  return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+}
+
+function boxInsidePlot(box: RrgLabelBox): boolean {
+  return box.x0 >= -0.02 && box.x1 <= 1.02 && box.y0 >= -0.035 && box.y1 <= 1.035;
+}
+
+/**
+ * Edge-aware preferred side in normalized coordinates (right-edge points
+ * label to the left, top-edge points below, …); interior points alternate
+ * top/bottom by priority rank so neighbouring labels take different sides.
+ */
+function preferredSide(
+  row: RotationRow,
+  rank: number,
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+): RrgLabelPosition {
+  const nx = normTo(row.rs_pct, xDomain);
+  const ny = normTo(row.mom_pct, yDomain);
+  if (nx >= 0.92) return "left";
+  if (nx <= 0.08) return "right";
+  if (ny >= 0.92) return "bottom";
+  if (ny <= 0.08) return "top";
+  return rank % 2 === 0 ? "top" : "bottom";
+}
+
+/**
+ * Greedy de-collision in priority order (selected first, then most extreme):
+ * each candidate tries its preferred side with the alternating offset ladder,
+ * then the flipped side, then the remaining sides. A candidate whose box
+ * would overlap a placed label or leave the plot is suppressed instead —
+ * lesser labels give way at narrow widths, where boxes are proportionally
+ * larger. The selected label always shows. Data values are never touched.
+ */
+export function rrgLabelPlacements(
+  rows: RotationRow[],
+  selectedId: string | null,
+  compact: boolean,
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+): Map<string, RrgLabelPlacement> {
+  const labelled = labelledIds(rows, selectedId, compact);
+  const selected = selectedId ?? rows[0]?.id;
+  const priority = [...rows].sort((a, b) => {
+    if (a.id === selected) return -1;
+    if (b.id === selected) return 1;
+    return extremity(b) - extremity(a);
+  });
+  const placed: RrgLabelBox[] = [];
+  const out = new Map<string, RrgLabelPlacement>();
+  let rank = 0;
+  for (const row of priority) {
+    const text = rrgLabelText(row.name, compact);
+    const preferred = preferredSide(row, rank, xDomain, yDomain);
+    const base: RrgLabelPlacement = {
+      show: false,
+      position: preferred,
+      distance: 5,
+      offset: [0, 0],
+      text,
+    };
+    if (!labelled.has(row.id)) {
+      out.set(row.id, base);
+      continue;
+    }
+    rank += 1;
+    const sides = [...new Set<RrgLabelPosition>([
+      preferred,
+      FLIPPED_SIDE[preferred],
+      "top",
+      "bottom",
+      "left",
+      "right",
+    ])];
+    let chosen: RrgLabelPlacement | null = null;
+    let chosenBox: RrgLabelBox | null = null;
+    for (const side of sides) {
+      for (const [dx, dy] of LABEL_OFFSET_LADDER) {
+        const candidate: RrgLabelPlacement = { ...base, position: side, offset: [dx, dy] };
+        const box = rrgLabelBox(row, candidate, xDomain, yDomain, compact);
+        if (!boxInsidePlot(box)) continue;
+        if (placed.some((other) => boxesOverlap(other, box))) continue;
+        chosen = candidate;
+        chosenBox = box;
+        break;
+      }
+      if (chosen) break;
+    }
+    if (!chosen && row.id === selected) {
+      chosen = base;
+      chosenBox = rrgLabelBox(row, chosen, xDomain, yDomain, compact);
+    }
+    if (chosen && chosenBox) {
+      out.set(row.id, { ...chosen, show: true });
+      placed.push(chosenBox);
+    } else {
+      out.set(row.id, base);
+    }
+  }
+  return out;
 }
 
 /** Selected first, then the most extreme groups, within the compact budget. */
@@ -132,13 +303,19 @@ export function buildRotationRrgOption(
   selectedId: string | null,
   compact = false,
 ): Record<string, unknown> {
-  const labelled = labelledIds(rows, selectedId, compact);
   const xDomain = rrgDomainOf(rows.map((row) => row.rs_pct));
   const yDomain = rrgDomainOf(rows.map((row) => row.mom_pct));
+  const placements = rrgLabelPlacements(rows, selectedId, compact, xDomain, yDomain);
 
   const seriesData = rows.map((row) => {
     const selected = row.id === selectedId;
-    const showLabel = labelled.has(row.id);
+    const placement = placements.get(row.id) ?? {
+      show: false,
+      position: "top" as RrgLabelPosition,
+      distance: 5,
+      offset: [0, 0] as [number, number],
+      text: rrgLabelText(row.name, compact),
+    };
     return {
       id: row.id,
       name: row.name,
@@ -156,10 +333,11 @@ export function buildRotationRrgOption(
         borderWidth: selected ? 2 : 0,
       },
       label: {
-        show: showLabel,
-        position: labelPosition(row),
-        distance: 4,
-        formatter: shortName(row.name, compact ? 20 : 22),
+        show: placement.show,
+        position: placement.position,
+        distance: placement.distance,
+        offset: placement.offset,
+        formatter: placement.text,
         color: selected ? TEXT : TEXT_MUTED,
         fontWeight: selected ? 700 : 500,
         fontSize: LABEL_FONT_SIZE,
@@ -418,7 +596,7 @@ export function RotationRrg(props: RotationRrgProps) {
       <Show when={props.rows.length > 0}>
         <Box
           data-testid="rotation-rrg-legend"
-          className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1 xl:flex"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1"
         >
           <For each={props.rows}>
             {(row) => (
@@ -426,17 +604,18 @@ export function RotationRrg(props: RotationRrgProps) {
                 component="button"
                 type="button"
                 data-testid={`rrg-legend-${row.id}`}
+                title={row.name}
                 aria-pressed={row.id === props.selectedId}
                 aria-label={`${row.name} — ${QUADRANT_LABELS[row.quadrant] ?? ""}`}
                 onClick={() => props.onSelect(row.id)}
-                className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-[2px] px-0.5 text-left hover:bg-fin-surface-alt focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-fin-text"
+                className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-[2px] px-0.5 text-left hover:bg-fin-surface-alt focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-fin-text"
               >
                 <Box
                   className="size-[6px] shrink-0 rounded-full"
                   style={{ "background-color": QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED }}
                 />
-                <Text className="text-ui-micro text-fin-text-muted">
-                  {shortName(row.name, 22)}
+                <Text truncate className="min-w-0 text-ui-micro text-fin-text-muted">
+                  {row.name}
                 </Text>
               </Box>
             )}

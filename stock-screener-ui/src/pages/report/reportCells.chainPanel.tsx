@@ -192,8 +192,10 @@ export interface NiftyOiChainProps {
 
 export function NiftyOiChain(props: NiftyOiChainProps) {
   // Phone keeps only the ATM pair, so the first row is the row the eye is on.
-  // Its two SIG values get a one-line readout beside the header key; the
-  // columns themselves stay untouched and horizontal scroll stays optional.
+  // Its two SIG values get a stacked readout (CE line, then PE line) beside
+  // the header key; the columns themselves stay untouched and horizontal
+  // scroll stays optional. Stacked, not one line: the one-line strip garbled
+  // at 390 when the two readings fought for the same 16px line.
   const mobileSig = createMemo(() => {
     const row = props.strikes[0];
     if (!row) return null;
@@ -370,13 +372,13 @@ export function NiftyOiChain(props: NiftyOiChainProps) {
         {(sig) => (
           <Box
             data-testid="nifty-chain-mobile-sig"
-            class="hidden max-[600px]:flex shrink-0 items-center gap-3 px-2 h-[16px] min-h-[16px] whitespace-nowrap text-ui-micro leading-none"
+            class="hidden max-[600px]:flex flex-col shrink-0 gap-0.5 px-2 py-1 whitespace-nowrap text-ui-micro"
             style={{
               "background-color": palette.TERM_HEADER,
               "border-bottom": `1px solid ${palette.TERM_BORDER}`,
             }}
           >
-            <span class="inline-flex items-center gap-1">
+            <span data-testid="nifty-chain-mobile-sig-ce" class="inline-flex items-center gap-1 leading-4 shrink-0">
               <span class="text-fin-text-muted">CE SIG</span>
               <span
                 aria-hidden="true"
@@ -387,8 +389,7 @@ export function NiftyOiChain(props: NiftyOiChainProps) {
                 {sig().ce.short}
               </span>
             </span>
-            <span aria-hidden="true" style={{ color: palette.TEXT_MUTED }}>·</span>
-            <span class="inline-flex items-center gap-1">
+            <span data-testid="nifty-chain-mobile-sig-pe" class="inline-flex items-center gap-1 leading-4 shrink-0">
               <span class="text-fin-text-muted">PE SIG</span>
               <span
                 aria-hidden="true"
