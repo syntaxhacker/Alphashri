@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
-import { Badge, Button, Flex, Group, Stack, Text } from "@/ui";
+import { Badge, Box, Button, Divider, Flex, Group, SegmentedControl, Stack, Text } from "@/ui";
+import * as palette from "@/ui/palette";
 import { KeyValue } from "@/components/common/KeyValue";
 import { ExitReasonBadge, SideBadge, StatusBadge, TradingModeBadge } from "@/components/common/BadgeComponents";
 import { PnlText } from "@/components/common/PnlText";
@@ -9,6 +10,7 @@ import { EmptyState, ErrorAlert, InlineLoader } from "@/components/common/states
 import { CompactPanel, CompactStat, CompactStatGrid } from "@/components/common/compact";
 import { TanStackTable, type TableColumnDef } from "@/components/common/TanStackTable";
 import { ComponentIndex, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
+import { overviewDocsPage } from "./OverviewDocsPage";
 
 const meta: Meta = {
   title: "App/Overview",
@@ -19,6 +21,7 @@ const meta: Meta = {
         component:
           "Family landing page for the composed app widgets: key-value rows, semantic badges, empty and error states, compact panels, stat grids and the shared table. Every example reads one frozen NIFTY option-chain fixture; dedicated pages live under App/Components.",
       },
+      page: overviewDocsPage("app-overview--family-landing"),
     },
   },
 };
@@ -158,24 +161,48 @@ const KeyValueSpecimen = () => (
   </Flex>
 );
 
+type ChainState = "empty" | "error" | "loading";
+
+const CHAIN_STATES = [
+  { value: "empty", label: "NO ROWS" },
+  { value: "error", label: "FEED ERROR" },
+  { value: "loading", label: "LOADING" },
+];
+
+/** One option-chain region with its three states behind a real selector. */
 const StatesSpecimen = () => {
-  const [attempts, setAttempts] = createSignal(0);
-  const [failed, setFailed] = createSignal(true);
+  const [state, setState] = createSignal<ChainState>("empty");
+  const [reloaded, setReloaded] = createSignal(false);
   return (
-    <Stack gap="md" style={{ "max-width": "640px" }}>
-      <EmptyState title="No rows for this filter" description="Widen the strike range or switch expiry." />
-      <Show
-        when={failed()}
-        fallback={<Text size="xs" c="success">{`Tape reloaded after ${attempts()} retry${attempts() === 1 ? "" : "ies"}.`}</Text>}
-      >
-        <ErrorAlert
-          title="Feed unavailable"
-          message="The options tape is temporarily unavailable."
-          withRetry
-          onRetry={() => { setAttempts((n) => n + 1); setFailed(false); }}
-        />
-      </Show>
-      <InlineLoader message="Loading option chain" />
+    <Stack gap="sm" style={{ "max-width": "640px" }}>
+      <SegmentedControl
+        aria-label="Option chain state"
+        value={state()}
+        onChange={(next) => { setState(next as ChainState); setReloaded(false); }}
+        data={CHAIN_STATES}
+      />
+      <Text size="xs" c="dimmed">
+        {`Option chain · ${EXPIRY} · ${reloaded() ? "tape reloaded" : "last snapshot"}`}
+      </Text>
+      <Divider />
+      <Box style={{ background: palette.SURFACE_ALT, "min-height": "180px", padding: "8px" }}>
+        <Switch fallback={
+          <EmptyState title="No rows for this filter" description="Widen the strike range or switch expiry." />
+        }>
+          <Match when={state() === "error"}>
+            <ErrorAlert
+              title="Feed unavailable"
+              message="The options tape is temporarily unavailable."
+              withRetry
+              onRetry={() => { setReloaded(true); setState("loading"); }}
+            />
+          </Match>
+          <Match when={state() === "loading"}>
+            <InlineLoader message="Loading option chain" />
+          </Match>
+        </Switch>
+      </Box>
+      <Text size="xs" c="dimmed">Retry reloads the tape in the same region; no second banner is introduced.</Text>
     </Stack>
   );
 };
@@ -230,7 +257,7 @@ export const FamilyLanding: Story = {
         <SpecimenPanel title="KeyValue and badges" note="One frozen quote rendered as label-value rows and semantic markers.">
           <KeyValueSpecimen />
         </SpecimenPanel>
-        <SpecimenPanel title="Shared states" note="Empty, error with retry and inline loading use the same vocabulary across screens.">
+        <SpecimenPanel title="Shared states" note="One option-chain region, switched between empty, error with retry and inline loading.">
           <StatesSpecimen />
         </SpecimenPanel>
         <SpecimenPanel title="Table density" note="One grid, one toggle; fixed column widths keep alignment in both modes, with a scroll cue at narrow widths.">

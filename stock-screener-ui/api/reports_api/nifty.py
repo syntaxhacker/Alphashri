@@ -806,6 +806,10 @@ def reconcile_closed_market_spot(report: dict,
     """
     if not isinstance(report, dict):
         return report
+    # An official CAS close outranks the last 1-minute candle. Re-reconciling
+    # a post-close report must not replace it with the pre-CAS frozen print.
+    if report.get("spot_source") == "close":
+        return report
     is_open = _market_open() if market_open is None else bool(market_open)
     if is_open:
         return report
@@ -817,6 +821,38 @@ def reconcile_closed_market_spot(report: dict,
         return {**report, "spot_source": "last_candle_close"}
     return {**report, "spot": spot, "spot_source": "last_candle_close",
             "spot_chain": previous}
+
+
+def resolve_report_spot(tape_rows: Optional[list[dict]],
+                        market_open: bool) -> tuple[Optional[float], str]:
+    """Post-close spot from the tape's CAS close print, as ``(spot, source)``.
+
+    NSE's closing auction freezes the index spot 15:15-15:40 IST and stamps
+    those tape rows ``cas``/``spot_frozen``. The chain's ``underlying_spot_price``
+    and the last 1-minute candle both carry the pre-CAS print (25,971.55 on
+    2026-11-30); only the final frozen row carries the official close
+    (26,150.55). After the session the page must show that close. While the
+    market is open, or when the tape has no frozen tail, nothing is overridden
+    and the source stays ``"live"``. Never raises.
+    """
+    if market_open:
+        return None, "live"
+    try:
+        rows = []
+        for row in (tape_rows or []):
+            if not isinstance(row, dict):
+                continue
+            value = _finite(row.get("spot"))
+            if value is not None and value > 0:
+                rows.append((str(row.get("t") or ""), value, row))
+    except Exception:
+        return None, "live"
+    if not rows:
+        return None, "live"
+    _, spot, last = max(rows, key=lambda item: item[0])
+    if not (last.get("spot_frozen") or last.get("cas")):
+        return None, "live"
+    return round(spot, 2), "close"
 
 
 def build_report(expiry: str, spot: float, rows: list[dict], mode: str,
@@ -1114,6 +1150,7 @@ def _self_iv_expiries(expiry: Optional[str],
 async def _attach_verdicts(report: dict, rows: list[dict], spot: float,
                            for_date: Optional[str],
                            expiries: Optional[Mapping[Any, Iterable[Any]]] = None,
+                           market_open: Optional[bool] = None,
                            ) -> None:
     """Attach the four session-verdict blocks to ``report`` in place.
 
@@ -1137,14 +1174,16 @@ async def _attach_verdicts(report: dict, rows: list[dict], spot: float,
     baseline: Optional[float] = None
     vix: Optional[dict] = None
     intraday: Optional[list] = None
+    hv30: Optional[float] = None
     try:
-        # Three independent fetches: run them together instead of paying the
+        # Four independent fetches: run them together instead of paying the
         # baseline/VIX round trip and then the intraday one back-to-back on a
         # cold cache.
         results = await asyncio.gather(
             nv.get_baseline_range(today),
             nv.get_vix_block() if is_today else _async_none(),
             nv.get_intraday_candles(today) if is_today else _async_none(),
+            nv.get_hv30(today),
             return_exceptions=True,
         )
         if not isinstance(results[0], BaseException):
@@ -1153,10 +1192,24 @@ async def _attach_verdicts(report: dict, rows: list[dict], spot: float,
             vix = results[1]
         if not isinstance(results[2], BaseException):
             intraday = results[2]
+        if not isinstance(results[3], BaseException):
+            hv30 = results[3]
     except Exception:
         pass
     # The tape is a growing JSONL (1.4 MB today); parse it in a worker thread.
     tape = await asyncio.to_thread(read_tape, today)
+    is_open = _market_open() if market_open is None else bool(market_open)
+    # Post-close: the frozen tail's last print is the official CAS close, not
+    # the pre-CAS spot the chain/candles carry. Additive fields make the switch
+    # auditable; candles and tape rows are left untouched.
+    try:
+        close_spot, spot_source = resolve_report_spot(tape, is_open)
+        if spot_source == "close" and close_spot is not None:
+            report["spot"] = close_spot
+            report["spot_source"] = "close"
+            report["spot_frozen"] = True
+    except Exception:
+        pass
     # Today-only reads the chain snapshot cannot prove: the futures OI regime
     # behind the index move, and how much put volume is landing ITM.
     await attach_futures_flow(report, tape, for_date)
@@ -1217,6 +1270,43 @@ async def _attach_verdicts(report: dict, rows: list[dict], spot: float,
         attach_iv_surface(report, rows, expiries=expiries)
     except Exception:
         pass
+    # Derived fair-value read: model-free parity forward + Black-76 at HV30.
+    # Additive only — a failure leaves a null block, never a broken /live.
+    # After the close the report's spot is the CAS print while the chain marks
+    # are stale: anchor the block to the tape's last live row so it does not
+    # publish a fabricated parity basis, and tell it the regime/walls for the
+    # trend-conflict flag. The block re-derives both from tape_rows anyway, so
+    # passing them here only makes the choice explicit at this call site.
+    try:
+        from api.reports_api.premium_edge import (
+            compute_premium_edge, last_live_tape_row, rows_from_tape_chain,
+        )
+        edge_spot, edge_rows = spot, rows
+        live = last_live_tape_row(tape)
+        if live is not None:
+            tape_spot = _safe_float(live.get("spot"))
+            if tape_spot and tape_spot > 0:
+                edge_spot = tape_spot
+            tape_rows = rows_from_tape_chain(live.get("chain"))
+            if tape_rows:
+                edge_rows = tape_rows
+        regime = report.get("regime")
+        verdict = regime.get("verdict") if isinstance(regime, dict) else None
+        walls_near = report.get("walls_near")
+        call_wall = (_top_wall_strike(walls_near, "calls")
+                     or _top_wall_strike(report.get("walls"), "calls"))
+        put_wall = (_top_wall_strike(walls_near, "puts")
+                    or _top_wall_strike(report.get("walls"), "puts"))
+        report["premium_edge"] = compute_premium_edge(
+            edge_rows, edge_spot, report.get("expiry"), today, hv30,
+            tape_rows=tape, market_open=is_open,
+            regime_verdict=verdict, call_wall=call_wall, put_wall=put_wall,
+            # Conflict is the REPORT's spot (official close post-close), not
+            # the stale fair block's last-live anchor.
+            conflict_spot=report.get("spot"),
+        )
+    except Exception:
+        report["premium_edge"] = None
     # Rolling OI windows: the session flow is cumulative and hides intraday
     # sign flips; these are the 5m/15m raw CE/PE OI deltas the panel uses to
     # show whether the same side is still driving. ``tape`` was already parsed
@@ -2651,13 +2741,6 @@ def _snapshot_minutes(date_str: str) -> set[str]:
     seen = _journal.read_minute_keys(path)
     _SNAPSHOT_MINUTES[key] = seen
     return seen
-
-
-def _peek_last_snapshot_t(path: Path) -> Optional[str]:
-    """The last snapshot line's ``t`` (minute dedupe anchor) — never raises."""
-    last = _tail_last_json_line(path)
-    t = last.get("t") if last else None
-    return str(t) if t else None
 
 
 def _append_snapshot_line(date_str: str, t_iso: str,

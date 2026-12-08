@@ -1,0 +1,21 @@
+{
+  "feature": "report-levels-single-source",
+  "route": "/report/index",
+  "head": "2fa31125da0fcc8f82097fab5e6a2cb6f0d9d759",
+  "viewports": [1600, 390],
+  "sha256": {
+    "report-levels-chart-1600.png": "d394bf166dc632a1c6691e09d844115a6b5295b4c7a59d03cd31772a6ea6b15f",
+    "report-levels-chart-390.png": "e635fe6d6ec6b26f870dfacbb6d62accf2b8fe404fa7d21a651267cec9b75b75"
+  },
+  "states": [
+    {
+      "id": "levels-2026-11-30-1018",
+      "files": {
+        "1600": "report-levels-chart-1600.png",
+        "390": "report-levels-chart-390.png"
+      },
+      "covers": "2026-11-30 10:18 replay: one CW 26,000 (max OI) plus NEAR CW 25,900, PW 25,800 · MP 25,800 and PP 25,694; no secondary CW/PW, no far PW 25,000, no R2/S1/S2 edge badges. The walls card/top strip use the same max-OI fields; TRACKED CW/PW stay in the card history."
+    }
+  ],
+  "known_pre_existing": "The WINDOWS SESSION premium-flow figure still uses delta notional; this is a separate known defect the user asked to defer."
+}

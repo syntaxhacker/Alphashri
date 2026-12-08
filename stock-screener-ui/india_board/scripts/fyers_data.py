@@ -2,7 +2,7 @@
 """Fyers data layer for the Indian (NSE) options dashboard.
 
 Uses the verified-working Fyers API v3 app token
-(``api.orderflow_recorder.recorder_token("fyers_tbt")`` -> ``"APP_ID:TOKEN"``)
+(``api.broker_hub.recorder_token("fyers_tbt")`` -> ``"APP_ID:TOKEN"``)
 to fetch the option chain for each symbol in a hardcoded starter universe.
 
 Fyers notes (verified):
@@ -21,7 +21,7 @@ Fyers notes (verified):
 
 All REST calls are paced by :mod:`fyers_pacer` (one process-wide token bucket
 targeting 8 req/s and 180 req/min, with 429/``Retry-After`` handling). The
-token is resolved through ``api.orderflow_recorder.recorder_token("fyers_tbt")``
+token is resolved through ``api.broker_hub.recorder_token("fyers_tbt")``
 and re-resolved on a cache miss or after a 401 so a stale client can never
 401-loop across the ~06:00 IST daily expiry.
 """
@@ -142,7 +142,7 @@ def fyers_symbol(ticker: str) -> str:
 
 def _build_client():
     """Construct a fresh authenticated FyersModel with a paced session."""
-    from api.orderflow_recorder import recorder_token
+    from api.broker_hub import recorder_token
 
     from fyers_apiv3.fyersModel import FyersModel
 

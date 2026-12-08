@@ -1,5 +1,6 @@
 
 import * as palette from "@/ui/palette";
+import type { WallsPayload } from "@/api/reportNifty";
 import {
   AUTOSCALE_LEVEL_PCT,
   AUTOSCALE_RANGE_PAD_PCT,
@@ -16,6 +17,17 @@ import type { ReplayCandle } from "@/types/replay";
 const SCALE_LEVEL_PCT = AUTOSCALE_LEVEL_PCT;
 
 const SCALE_RANGE_PAD_PCT = AUTOSCALE_RANGE_PAD_PCT;
+
+/** The slice of the wall-state payload the chart acts on. The walls card keeps
+ *  the tracked call/put walls; the chart draws only the nearest actionable
+ *  strike per side plus max pain. */
+export type WallsSource = Pick<
+  WallsPayload,
+  "calls" | "puts" | "nearest_call" | "nearest_put" | "max_pain" | "spot"
+>;
+
+/** A pivot this close to a drawn wall/MP line is noise: the wall wins. */
+const PIVOT_WALL_BAND_PCT = 0.002;
 
 /** Two axis labels closer than this fraction of spot (≈23 pts at 22,740, or
  *  roughly one label height on the price gutter) would overlap; merge them. */
@@ -164,9 +176,11 @@ export function buildMarkLines(
   report: NiftyReport,
   withGex = false,
   labelGapPct = LABEL_COLLISION_PCT,
+  wallsSource?: WallsSource | null,
 ): MarkLineData[] {
   const lines: MarkLineData[] = [];
   const used: number[] = [];
+  const wallLevels: number[] = [];
   const fresh = (s: number) => !used.some((u) => Math.abs(u - s) <= 25);
   // Levels far from the tape stay drawn but must not widen the price scale:
   // otherwise a 22,500 fuel line + 23,300 R2 stretch the axis to ~800 pts and
@@ -175,136 +189,179 @@ export function buildMarkLines(
   const inScale = (level: number) =>
     levelBelongsToScale(level, report.spot, session);
 
-  // Call/put walls and max pain as horizontal price LINES. These were shaded
-  // price zones previously; the bands were too heavy, so they are lines now.
-  // `walls` are the heaviest OI across the chain (CW/PW); `wallsNear` are the
-  // nearest actionable strikes and carry the NEAR prefix so the two concepts
-  // never look like the same line.
-  const allCalls = sortByField(report.walls?.calls ?? [], "oi", "desc");
-  const allPuts = sortByField(report.walls?.puts ?? [], "oi", "desc");
+  const validStrike = (strike: number | null | undefined): strike is number =>
+    typeof strike === "number" && Number.isFinite(strike) && strike > 0;
 
-  const callsAbove = allCalls.filter((w) => wallSide(w.strike, report.spot) === "above");
-  const callsBelow = allCalls.filter((w) => wallSide(w.strike, report.spot) === "below");
-  const primaryCall = callsAbove[0] ?? allCalls[0];
-  let secondaryCall: (typeof allCalls)[0] | undefined;
-  if (callsAbove.length >= 2) {
-    secondaryCall = callsAbove[1];
-  } else if (callsAbove.length === 1) {
-    secondaryCall = callsBelow[0];
+  const addWall = (strike: number, isCall: boolean, isFallbackPrimary: boolean) => {
+    lines.push({
+      yAxis: strike,
+      includeInScale: inScale(strike),
+      lineStyle: {
+        color: isCall ? palette.NEGATIVE : palette.POSITIVE,
+        type: "dashed",
+        width: 1,
+      },
+      label: {
+        position: "insideEndTop",
+        formatter: `${wallCode(isCall, wallSide(strike, report.spot), isFallbackPrimary)} ${fmtMarkLevel(strike)}`,
+      },
+    });
+    used.push(strike);
+    wallLevels.push(strike);
+  };
+
+  const addNear = (strike: number, isCall: boolean) => {
+    lines.push({
+      yAxis: strike,
+      includeInScale: inScale(strike),
+      lineStyle: {
+        color: isCall ? palette.NEGATIVE : palette.POSITIVE,
+        type: "dotted",
+        width: 1,
+      },
+      label: {
+        position: "insideEndTop",
+        formatter: `NEAR ${isCall ? "CW" : "PW"} ${fmtMarkLevel(strike)}`,
+      },
+    });
+    used.push(strike);
+    wallLevels.push(strike);
+  };
+
+  if (wallsSource) {
+    // One vocabulary across the report: CW/PW are the max-OI strikes
+    // (calls[0]/puts[0]); NEAR CW/NEAR PW are the backend's nearest picks and
+    // are drawn only when they differ. Tracked call_wall/put_wall and any
+    // secondary strikes stay in the walls card.
+    // The payload is ordered max-OI first: calls[0]/puts[0] are CW/PW.
+    const maxOi = (rows: WallsSource["calls"] | undefined) => {
+      if (!Array.isArray(rows)) return null;
+      for (const row of rows) {
+        if (row && validStrike(row.strike)) return row.strike;
+      }
+      return null;
+    };
+    const nearestOf = (rows: WallsSource["calls"] | undefined, side: WallSide) => {
+      if (!Array.isArray(rows)) return null;
+      const finite = rows.filter((w) => w && validStrike(w.strike));
+      const onSide = finite.filter((w) => wallSide(w.strike, report.spot) === side);
+      const pool = onSide.length > 0 ? onSide : finite;
+      let best: number | null = null;
+      for (const w of pool) {
+        if (best === null || Math.abs(w.strike - report.spot) < Math.abs(best - report.spot)) {
+          best = w.strike;
+        }
+      }
+      return best;
+    };
+
+    const call = maxOi(wallsSource.calls);
+    if (call !== null) {
+      const noCallAbove = !wallsSource.calls?.some(
+        (w) => w && validStrike(w.strike) && wallSide(w.strike, report.spot) === "above",
+      );
+      addWall(call, true, wallSide(call, report.spot) === "below" && noCallAbove);
+    }
+    const nearCall = validStrike(wallsSource.nearest_call?.strike)
+      ? wallsSource.nearest_call.strike
+      : nearestOf(wallsSource.calls, "above");
+    if (nearCall !== null && nearCall !== call) addNear(nearCall, true);
+
+    const put = maxOi(wallsSource.puts);
+    if (put !== null) {
+      const noPutBelow = !wallsSource.puts?.some(
+        (w) => w && validStrike(w.strike) && wallSide(w.strike, report.spot) === "below",
+      );
+      addWall(put, false, wallSide(put, report.spot) === "above" && noPutBelow);
+    }
+    const nearPut = validStrike(wallsSource.nearest_put?.strike)
+      ? wallsSource.nearest_put.strike
+      : nearestOf(wallsSource.puts, "below");
+    if (nearPut !== null && nearPut !== put) addNear(nearPut, false);
+
+    const mp = wallsSource.max_pain;
+    if (validStrike(mp)) {
+      const hitIdx = lines.findIndex((l) => Math.abs(l.yAxis - mp) <= 25);
+      if (hitIdx >= 0) {
+        // Same strike as a wall: one gutter line, wall code first, MP appended
+        // with its own number so the level stays readable.
+        const hit = lines[hitIdx];
+        lines[hitIdx] = {
+          ...hit,
+          label: {
+            ...hit.label,
+            formatter: `${hit.label.formatter} · MP ${fmtMarkLevel(mp)}`,
+          },
+        };
+      } else {
+        lines.push({
+          yAxis: mp,
+          includeInScale: inScale(mp),
+          lineStyle: { color: palette.PRIMARY, type: "solid", width: 2 },
+          label: { position: "insideEndTop", formatter: `MP ${fmtMarkLevel(mp)}` },
+        });
+      }
+      wallLevels.push(mp);
+    }
   } else {
-    secondaryCall = callsBelow[1];
-  }
+    // No wall-state payload: fall back to the report's max-OI / near walls.
+    // Still at most one line per side — a second CW/PW only duplicated a level
+    // the walls card already explains.
+    const allCalls = sortByField(report.walls?.calls ?? [], "oi", "desc");
+    const allPuts = sortByField(report.walls?.puts ?? [], "oi", "desc");
+    const callsAbove = allCalls.filter((w) => wallSide(w.strike, report.spot) === "above");
+    const primaryCall = callsAbove[0] ?? allCalls[0];
+    if (primaryCall) addWall(primaryCall.strike, true, callsAbove.length === 0);
 
-  const putsBelow = allPuts.filter((w) => wallSide(w.strike, report.spot) === "below");
-  const putsAbove = allPuts.filter((w) => wallSide(w.strike, report.spot) === "above");
-  const primaryPut = putsBelow[0] ?? allPuts[0];
-  let secondaryPut: (typeof allPuts)[0] | undefined;
-  if (putsBelow.length >= 2) {
-    secondaryPut = putsBelow[1];
-  } else if (putsBelow.length === 1) {
-    secondaryPut = putsAbove[0];
-  } else {
-    secondaryPut = putsAbove[1];
-  }
+    const putsBelow = allPuts.filter((w) => wallSide(w.strike, report.spot) === "below");
+    const primaryPut = putsBelow[0] ?? allPuts[0];
+    if (primaryPut) addWall(primaryPut.strike, false, putsBelow.length === 0);
 
-  if (primaryCall) {
-    const side = wallSide(primaryCall.strike, report.spot);
-    const isFallbackPrimary = callsAbove.length === 0; // no calls above → this primary is fallback
-    lines.push({
-      yAxis: primaryCall.strike,
-      includeInScale: inScale(primaryCall.strike),
-      lineStyle: { color: palette.NEGATIVE, type: "dashed", width: 1 },
-      label: {
-        position: "insideEndTop",
-        formatter: `${wallCode(true, side, isFallbackPrimary)} ${fmtMarkLevel(primaryCall.strike)}`,
-      },
-    });
-    used.push(primaryCall.strike);
-  }
-  if (secondaryCall && secondaryCall.strike !== primaryCall?.strike) {
-    const side = wallSide(secondaryCall.strike, report.spot);
-    // Secondary is never fallback primary
-    lines.push({
-      yAxis: secondaryCall.strike,
-      includeInScale: inScale(secondaryCall.strike),
-      lineStyle: { color: palette.NEGATIVE, type: "dashed", width: 1 },
-      label: {
-        position: "insideEndTop",
-        formatter: `${wallCode(true, side, false)} ${fmtMarkLevel(secondaryCall.strike)}`,
-      },
-    });
-    used.push(secondaryCall.strike);
-  }
-
-  if (primaryPut) {
-    const side = wallSide(primaryPut.strike, report.spot);
-    const isFallbackPrimary = putsBelow.length === 0; // no puts below → this primary is fallback
-    lines.push({
-      yAxis: primaryPut.strike,
-      includeInScale: inScale(primaryPut.strike),
-      lineStyle: { color: palette.POSITIVE, type: "dashed", width: 1 },
-      label: {
-        position: "insideEndTop",
-        formatter: `${wallCode(false, side, isFallbackPrimary)} ${fmtMarkLevel(primaryPut.strike)}`,
-      },
-    });
-    used.push(primaryPut.strike);
-  }
-  if (secondaryPut && secondaryPut.strike !== primaryPut?.strike) {
-    const side = wallSide(secondaryPut.strike, report.spot);
-    // Secondary is never fallback primary
-    lines.push({
-      yAxis: secondaryPut.strike,
-      includeInScale: inScale(secondaryPut.strike),
-      lineStyle: { color: palette.POSITIVE, type: "dashed", width: 1 },
-      label: {
-        position: "insideEndTop",
-        formatter: `${wallCode(false, side, false)} ${fmtMarkLevel(secondaryPut.strike)}`,
-      },
-    });
-    used.push(secondaryPut.strike);
-  }
-  // Near walls: same line style, explicit NEAR code so a 23,900 near wall is
-  // never confused with the 24,000 max-OI wall. Skipped when the max wall is
-  // already on that strike (it is the same level, not a second one).
-  const nearCalls = sortByField(report.wallsNear?.calls ?? [], "oi", "desc").slice(0, 1);
-  const nearPuts = sortByField(report.wallsNear?.puts ?? [], "oi", "desc").slice(0, 1);
-  for (const w of nearCalls) {
-    if (!fresh(w.strike)) continue;
-    lines.push({
-      yAxis: w.strike,
-      includeInScale: inScale(w.strike),
-      lineStyle: { color: palette.NEGATIVE, type: "dotted", width: 1 },
-      label: { position: "insideEndTop", formatter: `NEAR CW ${fmtMarkLevel(w.strike)}` },
-    });
-    used.push(w.strike);
-  }
-  for (const w of nearPuts) {
-    if (!fresh(w.strike)) continue;
-    lines.push({
-      yAxis: w.strike,
-      includeInScale: inScale(w.strike),
-      lineStyle: { color: palette.POSITIVE, type: "dotted", width: 1 },
-      label: { position: "insideEndTop", formatter: `NEAR PW ${fmtMarkLevel(w.strike)}` },
-    });
-    used.push(w.strike);
-  }
-  if (Number.isFinite(report.maxPain) && report.maxPain > 0) {
-    lines.push({
-      yAxis: report.maxPain,
-      includeInScale: inScale(report.maxPain),
-      lineStyle: { color: palette.PRIMARY, type: "solid", width: 2 },
-      label: { position: "insideEndTop", formatter: `MP ${fmtMarkLevel(report.maxPain)}` },
-    });
-    used.push(report.maxPain);
+    const nearCalls = sortByField(report.wallsNear?.calls ?? [], "oi", "desc").slice(0, 1);
+    const nearPuts = sortByField(report.wallsNear?.puts ?? [], "oi", "desc").slice(0, 1);
+    for (const w of nearCalls) {
+      if (!fresh(w.strike)) continue;
+      lines.push({
+        yAxis: w.strike,
+        includeInScale: inScale(w.strike),
+        lineStyle: { color: palette.NEGATIVE, type: "dotted", width: 1 },
+        label: { position: "insideEndTop", formatter: `NEAR CW ${fmtMarkLevel(w.strike)}` },
+      });
+      used.push(w.strike);
+      wallLevels.push(w.strike);
+    }
+    for (const w of nearPuts) {
+      if (!fresh(w.strike)) continue;
+      lines.push({
+        yAxis: w.strike,
+        includeInScale: inScale(w.strike),
+        lineStyle: { color: palette.POSITIVE, type: "dotted", width: 1 },
+        label: { position: "insideEndTop", formatter: `NEAR PW ${fmtMarkLevel(w.strike)}` },
+      });
+      used.push(w.strike);
+      wallLevels.push(w.strike);
+    }
+    if (Number.isFinite(report.maxPain) && report.maxPain > 0) {
+      lines.push({
+        yAxis: report.maxPain,
+        includeInScale: inScale(report.maxPain),
+        lineStyle: { color: palette.PRIMARY, type: "solid", width: 2 },
+        label: { position: "insideEndTop", formatter: `MP ${fmtMarkLevel(report.maxPain)}` },
+      });
+      used.push(report.maxPain);
+      wallLevels.push(report.maxPain);
+    }
   }
 
   // Prior-session pivots: PP anchors the day (solid muted); resistance above
-  // (dashed red) and support below (dashed green). Levels are computed by the
-  // backend (`pivots` block, null-safe); nulls are skipped and anything that
-  // lands within 25 pts of an already-drawn line is de-duped like GEX tags.
+  // (dashed red) and support below (dashed green). Only in-scale pivots are
+  // drawn, and a pivot within 0.2% of spot of a wall/MP line is suppressed —
+  // the actionable wall wins the gutter (and never widens the scale).
   const pivot = report.pivots;
   if (pivot) {
+    const pivotBand = Math.abs(report.spot) * PIVOT_WALL_BAND_PCT;
+    const nearWall = (value: number) =>
+      wallLevels.some((level) => Math.abs(value - level) <= pivotBand);
     const levels: [string, number | null, string, string][] = [
       ["PP", pivot.pp, palette.TEXT_MUTED, "solid"],
       ["R1", pivot.r1, palette.NEGATIVE, "dashed"],
@@ -313,10 +370,18 @@ export function buildMarkLines(
       ["S2", pivot.s2, palette.POSITIVE, "dashed"],
     ];
     for (const [code, value, color, lineType] of levels) {
-      if (value === null || !Number.isFinite(value) || !fresh(value)) continue;
+      if (
+        value === null ||
+        !Number.isFinite(value) ||
+        !inScale(value) ||
+        !fresh(value) ||
+        nearWall(value)
+      ) {
+        continue;
+      }
       lines.push({
         yAxis: value,
-        includeInScale: inScale(value),
+        includeInScale: true,
         lineStyle: { color, type: lineType, width: 1 },
         label: {
           position: "insideEndTop",

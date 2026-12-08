@@ -4,6 +4,7 @@ import { Anchor, Card, Code, Divider, Flex, List, Paper, Stack, Text, Title } fr
 import { DENSITY_TOKENS } from "@/ui";
 import { sp } from "@/ui/layout/spacing";
 import * as palette from "@/ui/palette";
+import { overviewDocsPage } from "./OverviewDocsPage";
 
 const meta: Meta = {
   title: "Design System/Overview",
@@ -14,6 +15,7 @@ const meta: Meta = {
         component:
           "Landing page for the local design system. It points at the stories that exist under src/stories/design-system and at the token modules they read from. This is a map of current work, not an audit or a coverage guarantee.",
       },
+      page: overviewDocsPage("design-system-overview--overview"),
     },
   },
 };
@@ -157,7 +159,7 @@ export const Overview: Story = {
         <Paper
           p="lg"
           radius="md"
-          style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}`, "border-left": `3px solid ${palette.PRIMARY}` }}
+          style={{ background: palette.SURFACE, border: `1px solid ${palette.BORDER}` }}
         >
           <Stack gap="sm">
             <Text size="xs" c="primary" tt="uppercase" fw={500} className="font-mono">Design system · living reference</Text>
@@ -271,7 +273,7 @@ export const Overview: Story = {
         <Stack gap="sm">
           <Title order={2} size="lg">Explore the groups</Title>
           <Text size="sm" c="dimmed">
-            Links open the matching story inside Storybook. Each card lists the stories currently in that group.
+            Links open the matching story inside Storybook.
           </Text>
           <Flex gap="md" wrap="wrap">
             {groups.map((g) => (

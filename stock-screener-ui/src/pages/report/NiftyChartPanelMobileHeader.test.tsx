@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { CHART_HEADER_METRICS, MOBILE_CHART_TARGET } from "./NiftyChartPanel";
-import { computeFeedView } from "./NiftyChartPanel.annotations";
+import { computeFeedView, FEED_CLOSED_TITLE } from "./NiftyChartPanel.annotations";
 import { REPORT_FONT } from "./reportTokens";
 
 const env = vi.hoisted(() => ({
@@ -210,6 +210,18 @@ describe("NiftyChartPanel — feed label in the header", () => {
       expect(state?.label).not.toContain("FYERS ");
     }
     expect(computeFeedView(false, false, false, false, false)).toBeNull();
+  });
+
+  test("the bell outranks a still-connected socket: closed reads CLOSED, open reads LIVE", () => {
+    const closedWithLiveSocket = computeFeedView(true, true, false, true, false);
+    expect(closedWithLiveSocket?.state).toBe("market-closed");
+    expect(closedWithLiveSocket?.label).toBe("CLOSED");
+    expect(closedWithLiveSocket?.title).toBe(FEED_CLOSED_TITLE);
+
+    const openWithLiveSocket = computeFeedView(true, true, false, false, false);
+    expect(openWithLiveSocket?.state).toBe("live");
+    expect(openWithLiveSocket?.label).toBe("LIVE");
+    expect(openWithLiveSocket?.title).toContain("Fyers tick feed");
   });
 });
 

@@ -6,10 +6,9 @@ import pytest
 import uuid
 import json
 import bcrypt
-from pathlib import Path
 from datetime import datetime
 from typing import Generator
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
@@ -18,7 +17,7 @@ from fastapi.testclient import TestClient
 from db.database import Base, get_db
 from db.models import User, BotConfig, StrategyConfig
 from fastapi import FastAPI
-from api.auth import hash_password, get_current_user
+from api.auth import get_current_user
 from tests.helpers.db import import_all_models
 
 
@@ -221,19 +220,6 @@ def test_user(test_db):
 
 
 @pytest.fixture
-def test_user_id(test_user):
-    """Return test user ID."""
-    return test_user.id
-
-
-@pytest.fixture
-def test_user_uuid(test_user):
-    """Return test user UUID."""
-    return test_user.uuid
-
-
-
-@pytest.fixture
 def test_strategy(test_db):
     """Create a test strategy in test database."""
     strategy = StrategyConfig(
@@ -249,13 +235,6 @@ def test_strategy(test_db):
     test_db.commit()
     test_db.refresh(strategy)
     return strategy
-
-
-@pytest.fixture
-def test_strategy_uuid(test_strategy):
-    """Return test strategy UUID."""
-    return test_strategy.uuid
-
 
 
 @pytest.fixture
@@ -275,22 +254,13 @@ def test_bot(test_db, test_user):
 
 
 @pytest.fixture
-def test_bot_uuid(test_bot):
-    """Return test bot UUID."""
-    return test_bot.uuid
-
-
-
-@pytest.fixture
 def client_with_db(test_db_engine, test_user):
     """Create test client with test database and auth override."""
     from api.bots_api import router as bots_router
-    from api.trading_agents import router as trading_agents_router
     from db.models import bot_strategies
 
     app = FastAPI()
     app.include_router(bots_router)
-    app.include_router(trading_agents_router)
     
     TestSessionLocal = sessionmaker(
         autocommit=False,
@@ -326,11 +296,9 @@ def client_with_db(test_db_engine, test_user):
 def client(test_db_engine):
     """Basic test client with test database (no auth override)."""
     from api.bots_api import router as bots_router
-    from api.trading_agents import router as trading_agents_router
 
     app = FastAPI()
     app.include_router(bots_router)
-    app.include_router(trading_agents_router)
     
     TestSessionLocal = sessionmaker(
         autocommit=False,
@@ -426,17 +394,6 @@ def sample_bot_data():
         "max_total_positions": 10,
         "max_total_capital_pct": 0.80
     }
-
-
-@pytest.fixture
-def sample_strategy_data(test_strategy_uuid):
-    """Sample strategy allocation data."""
-    return {
-        "strategy_id": test_strategy_uuid,
-        "max_positions": 3,
-        "capital_allocation_pct": 0.40
-    }
-
 
 
 @pytest.fixture

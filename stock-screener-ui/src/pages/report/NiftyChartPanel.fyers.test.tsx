@@ -6,6 +6,7 @@ import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import { NiftyChartPanel } from "./NiftyChartPanel";
+import { FEED_CLOSED_TITLE } from "./NiftyChartPanel.annotations";
 import type { NiftyReport } from "@/types/niftyReport";
 
 interface TickMock {
@@ -20,14 +21,17 @@ const fyers = vi.hoisted(() => ({
   calls: [] as { symbols: string[]; enabled: boolean }[],
   setState: (() => undefined) as (state: string) => void,
   setTick: (() => undefined) as (tick: TickMock | null) => void,
+  setMarketClosed: (() => undefined) as (closed: boolean) => void,
 }));
 
 vi.mock("@/hooks/useFyersTickStream", async () => {
   const { createSignal: signal } = await import("solid-js");
   const [state, setState] = signal("disconnected");
   const [tick, setTick] = signal<TickMock | null>(null);
+  const [marketClosed, setMarketClosed] = signal(false);
   fyers.setState = setState;
   fyers.setTick = setTick;
+  fyers.setMarketClosed = setMarketClosed;
   const api = () => ({
     ticks: () => ({}),
     lastTick: (symbol: string) => {
@@ -40,7 +44,7 @@ vi.mock("@/hooks/useFyersTickStream", async () => {
     isLive: () => state() === "connected",
     isDisconnected: () => state() === "disconnected" || state() === "error",
     isReconnecting: () => state() === "reconnecting" || state() === "connecting",
-    isMarketClosed: () => state() === "market_closed",
+    isMarketClosed: () => marketClosed() || state() === "market_closed",
   });
   return {
     useFyersTickStream: (args: {
@@ -78,6 +82,7 @@ beforeEach(() => {
   fyers.calls.length = 0;
   fyers.setState("disconnected");
   fyers.setTick(null);
+  fyers.setMarketClosed(false);
   window.localStorage.removeItem(SOURCE_KEY);
 });
 
@@ -232,6 +237,16 @@ describe("NiftyChartPanel — Fyers tick stream wiring", () => {
     expect(feed().textContent).toMatch(/^(LIVE|RECON|CLOSED|OFFLINE)$/);
     // The header's Upstox label is untouched and explicitly named.
     expect(screen.getByTestId("nifty-chart-panel")).toHaveAttribute("data-testid", "nifty-chart-panel");
+  });
+
+  test("(e2) a closed market badges CLOSED even while the Fyers socket is still live", async () => {
+    fyers.setState("connected");
+    fyers.setMarketClosed(true);
+    r(() => <NiftyChartPanel report={reportWith()} mode="live" view="chart" />);
+
+    await waitFor(() => expect(feed()).toHaveAttribute("data-state", "market-closed"));
+    expect(feed()).toHaveTextContent("CLOSED");
+    expect(feed().getAttribute("title")).toBe(FEED_CLOSED_TITLE);
   });
 
   test("(f) the existing source control is unchanged and the feed hides outside LIVE", async () => {

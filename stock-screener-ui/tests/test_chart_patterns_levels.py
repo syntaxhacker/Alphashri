@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from chart_patterns import levels
+from tests.helpers.levels_fixtures import SR_CLOSES
 
 
 def _frame(closes, *, high_low: float = 0.5) -> pd.DataFrame:
@@ -54,7 +55,7 @@ def _zone(kind, score, top, *, bars_since=0, touches=2):
 
 
 def test_two_touches_form_support_and_resistance():
-    closes = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+    closes = list(SR_CLOSES)
     zones = levels.compute_sr_zones(_wire(closes), timeframe="1D")
     assert len(zones) == 2
     by_kind = {zone["kind"]: zone for zone in zones}
@@ -75,7 +76,7 @@ def test_two_touches_form_support_and_resistance():
 def test_public_zones_expose_touch_age():
     # Order-2 pivots on this frame: lows at bars 2/6, highs at bars 4/8, so the
     # last touches are knowable without reading the zone's own timestamps.
-    closes = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+    closes = list(SR_CLOSES)
     n = len(closes)
     zones = levels.compute_sr_zones(_wire(closes), timeframe="1D")
     by_kind = {zone["kind"]: zone for zone in zones}
@@ -91,7 +92,7 @@ def test_public_zones_expose_touch_age():
 
 
 def test_intraday_zones_carry_exact_touch_timestamps():
-    closes = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+    closes = list(SR_CLOSES)
     index = pd.date_range(
         "2026-01-05 09:15", periods=len(closes), freq="15min", tz="Asia/Kolkata"
     )
@@ -127,7 +128,7 @@ def test_intraday_zones_carry_exact_touch_timestamps():
 
 
 def test_daily_weekly_monthly_zones_keep_date_only_shape():
-    closes = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+    closes = list(SR_CLOSES)
     for timeframe in ("1D", "1W", "1M"):
         zones = levels.compute_sr_zones(_wire(closes), timeframe=timeframe)
         assert zones, timeframe
@@ -247,7 +248,7 @@ def test_large_frame_uses_pivot_order_six():
 
 
 def test_wire_candles_and_frame_inputs_agree_and_stay_json_safe():
-    closes = [110, 110, 100, 105, 120, 110, 100, 105, 120, 110, 110, 110]
+    closes = list(SR_CLOSES)
     wire = _wire(closes)
     from_frame = levels.compute_sr_zones(_frame(closes), timeframe="1D")
     from_wire = levels.compute_sr_zones(wire, timeframe="1D")
@@ -339,3 +340,65 @@ def test_wire_fast_path_matches_sanitized_frame_exactly():
     assert from_wire.loc["2026-01-04"].isna().all()
     assert (from_wire.loc[["2026-01-08", "2026-01-09"]] == 0.0).sum().sum() == 0
     assert from_wire.loc["2026-01-08"].isna().all()
+
+
+def test_optimised_cluster_mean_matches_np_mean_bitwise():
+    # The hot path uses add.reduce over a reused buffer instead of np.mean on a
+    # growing list; both must agree to the last bit (including >8 touches).
+    prices = [100.0 + i * 0.137 for i in range(20)]
+    clusters = levels._cluster_touches(list(enumerate(prices)), 1e9)
+    assert len(clusters) == 1
+    assert clusters[0]["mean"] == float(np.mean(prices))
+
+
+def test_seeded_golden_zones_are_unchanged_by_hotpath_optimisations():
+    # Golden output from scripts/perf/bench_sr.py (seed 20261127, 400 bars).
+    n = 400
+    rng = np.random.default_rng(20261127 + n)
+    close = 100.0 + np.cumsum(rng.normal(0.0, 0.35, n)) + 3.0 * np.sin(
+        np.arange(n) / 11.0
+    )
+    open_ = np.r_[close[0], close[:-1]]
+    high = np.maximum(open_, close) + rng.uniform(0.05, 0.55, n)
+    low = np.minimum(open_, close) - rng.uniform(0.05, 0.55, n)
+    stamps = pd.date_range("2025-01-01", periods=n, freq="15min")
+    wire = [
+        {
+            "t": stamp.isoformat(),
+            "o": float(o),
+            "h": float(h),
+            "l": float(low_),
+            "c": float(c),
+            "v": float(v),
+        }
+        for stamp, o, h, low_, c, v in zip(
+            stamps, open_, high, low, close, rng.integers(100, 2000, n)
+        )
+    ]
+    expected = [
+        {
+            "bars_since_touch": 40,
+            "bottom": 96.202302,
+            "end_date": "2025-01-04",
+            "end_time": "2025-01-04T17:45:00",
+            "kind": "resistance",
+            "score": 8099.91,
+            "start_date": "2025-01-02",
+            "start_time": "2025-01-02T05:15:00",
+            "top": 96.978003,
+            "touches": 8,
+        },
+        {
+            "bars_since_touch": 34,
+            "bottom": 95.228332,
+            "end_date": "2025-01-04",
+            "end_time": "2025-01-04T19:15:00",
+            "kind": "resistance",
+            "score": 5101.41,
+            "start_date": "2025-01-02",
+            "start_time": "2025-01-02T06:30:00",
+            "top": 95.952492,
+            "touches": 5,
+        },
+    ]
+    assert levels.compute_sr_zones(wire, timeframe="15m") == expected

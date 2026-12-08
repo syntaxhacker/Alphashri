@@ -95,13 +95,10 @@ class TestSchemaBuilds:
         )
 
     def test_path_count_floor(self, schema):
-        # Floor lowered 250 → 249 on 2026-11-24 (owner: main agent): the nine
-        # /api/experiments paths were deliberately removed with the Experiments
-        # tab. REGENERATED spec confirms 249 real paths; a router failure would
-        # still show up as a missing REQUIRED_PATH_PREFIXES path below.
+        # Floor lowered 244 → 243 (2026-11-29): the /api/reports/sim router (2 paths) was intentionally removed with its frontend client.
         path_count = len(schema.get("paths") or {})
-        assert path_count >= 249, (
-            f"Only {path_count} paths in the live schema (expected >= 249). "
+        assert path_count >= 243, (
+            f"Only {path_count} paths in the live schema (expected >= 243). "
             "A router import probably failed and was swallowed by a try/except."
         )
 

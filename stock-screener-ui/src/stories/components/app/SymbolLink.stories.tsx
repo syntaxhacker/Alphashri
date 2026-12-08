@@ -26,9 +26,7 @@ const meta: Meta<SymbolLinkArgs> = {
           "The shared symbol affordance from src/components/common/SymbolLink.tsx. The symbol " +
           "text can be a TradingView link or an in-app button (`inAppText`); the trailing chart " +
           "and options buttons call the app-wide symbol dock. Outside the provider the dock is " +
-          "inert, so this component renders safely in Storybook without a Router. " +
-          "`ClickableSymbol` is intentionally not staged here: it calls `useNavigate()` and " +
-          "requires a Router ancestor.",
+          "inert, so this component renders safely in Storybook without a Router.",
       },
     },
   },

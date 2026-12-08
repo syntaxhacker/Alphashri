@@ -19,6 +19,8 @@ import logging
 import os
 from typing import Callable, Optional
 
+import config
+
 from api.broker_hub.adapters.base import (
     OrderFlowAdapter,
     make_depth,
@@ -26,6 +28,7 @@ from api.broker_hub.adapters.base import (
     sanitize_adapter_error,
 )
 from api.broker_hub.symbols import fyers_symbol  # noqa: F401  (re-exported)
+from common.numbers import float_or_default
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +67,7 @@ def _default_socket_factory(
     )
 
 
-def _f(value, default: float = 0.0) -> float:
-    if value is None:
-        return default
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
+_f = float_or_default
 
 
 def _has(value) -> bool:
@@ -370,7 +367,9 @@ class FyersAdapter(OrderFlowAdapter):
         on_error=None,
         socket_factory: Optional[SocketFactory] = None,
     ) -> None:
-        token = self.access_token or os.getenv("FYERS_ACCESS_TOKEN")
+        # config owns the token; the raw env read is a fallback for a value
+        # injected after config was imported.
+        token = self.access_token or config.FYERS_ACCESS_TOKEN or os.getenv("FYERS_ACCESS_TOKEN")
         if not token:
             raise ValueError(
                 "Fyers access_token is required, formatted '<APP_ID>:<ACCESS_TOKEN>'"
@@ -659,7 +658,9 @@ class FyersTbtAdapter(OrderFlowAdapter):
         tbt_factory: Optional[Callable[..., object]] = None,
         data_factory: Optional[Callable[..., object]] = None,
     ) -> None:
-        token = self.access_token or os.getenv("FYERS_ACCESS_TOKEN")
+        # config owns the token; the raw env read is a fallback for a value
+        # injected after config was imported.
+        token = self.access_token or config.FYERS_ACCESS_TOKEN or os.getenv("FYERS_ACCESS_TOKEN")
         if not token:
             raise ValueError("Fyers access_token is required ('<APP_ID>:<ACCESS_TOKEN>')")
         fyers_symbols = {fyers_symbol(s) for s in symbols}

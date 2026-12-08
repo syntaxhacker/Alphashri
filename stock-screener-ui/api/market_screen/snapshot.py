@@ -32,12 +32,23 @@ from typing import Any
 import pandas as pd
 import requests
 
-from api.tv import INTRADAY_CHANGE_FIELDS, scan_frame, to_tv_ticker, tv_name_to_symbol
+from api.tv import (
+    FRAME_LIMIT,
+    INTRADAY_CHANGE_FIELDS,
+    scan_frame,
+    to_tv_ticker,
+    tv_name_to_symbol,
+)
 from api.tv.auth import refresh_tv_cookies
 from api.tv.status import tv_feed_status
 from chart_patterns.tags import etf_symbols, fno_symbols
 from chart_patterns.universes import get_universe
 from config import IST
+from trading.week52.math import (
+    pct_from_52w_low,
+    position_pct_in_52w_range,
+    signed_gap_pct_to_52w_high,
+)
 
 from .config import (
     ALLOWED_UNIVERSES,
@@ -56,15 +67,15 @@ log = logging.getLogger("market_screen.snapshot")
 LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "5")))
 #: Closed-market TTL. Prices do not move between sessions, so reuse is free.
 OFF_TTL_SECONDS = 60.0
-MAX_LIMIT = 4000
+#: India and USA TV scans both cap at 4000 rows, so the request cap and the
+#: ladder's top rung share the canonical frame limit.
+MAX_LIMIT = FRAME_LIMIT["india"]
 #: Upper bound for the optional `symbols` filter on GET /api/market/snapshot.
 MAX_SYMBOLS = 20
 #: Bound the shaped-frame cache defensively. India's scan window is quantized
 #: (see FETCH_LIMIT_LADDER) and US uses one full frame, so real usage is far
 #: below this cap; it stays as a hard safety bound on memory growth.
 MAX_CACHE_ENTRIES = 32
-#: Alias matching the repo's ``CACHE_MAX_*`` naming used by neighbouring modules.
-CACHE_MAX_ENTRIES = MAX_CACHE_ENTRIES
 
 #: India scan-window ladder. The shipped UI always requests the full frame
 #: (MARKET_ROW_CAP = 4000), but the API accepts any 1..4000 cap. Ceiling-mapping
@@ -406,18 +417,18 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
         high = _num(raw.get("price_52_week_high"))
         pos_52w: float | None = None
         if close is not None and low is not None and high is not None and high != low:
-            pos_52w = (close - low) / (high - low) * 100.0
-        # Mover-preset ratios. Mirror dashboard._to_52w_pct/_from_52w_low_pct
-        # and its (hi-lo)/atr loop, but ship the raw signed percentages -- the
-        # "hair above/below" tolerance belongs to the preset filter, not here.
-        # `_num` guarantees finite operands; the divisor guards rule out inf/NaN.
+            pos_52w = position_pct_in_52w_range(low, high, close)
+        # Mover-preset ratios use the canonical signed/range variants (same as
+        # dashboard), not the high-denominator gap: the "hair above/below"
+        # tolerance belongs to the preset filter, not here. `_num` guarantees
+        # finite operands; the divisor guards rule out inf/NaN.
         to_52w_high_pct = (
-            (close - high) / high * 100.0
+            signed_gap_pct_to_52w_high(high, close)
             if close is not None and high is not None and high > 0
             else None
         )
         from_52w_low_pct = (
-            (close - low) / low * 100.0
+            pct_from_52w_low(low, close)
             if close is not None and low is not None and low > 0
             else None
         )

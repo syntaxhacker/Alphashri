@@ -83,7 +83,13 @@ export function ChainSummary(props: ChainSummaryProps) {
 
   return (
     <Box className="flex justify-center w-full">
-      <CompactStatGrid data-testid="chain-summary">
+      <CompactStatGrid
+        data-testid="chain-summary"
+        // CompactStatGrid writes four inline columns; below the app's 900px
+        // breakpoint one cell is too narrow for the ring and range text, so
+        // the summary gets the whole row instead of being clipped.
+        className="max-[899px]:!grid-cols-1"
+      >
         <CompactPanel data-testid="chain-summary-compact-row">
           <Box className="flex items-center justify-center flex-wrap" style={{ "column-gap": "24px", "row-gap": "8px", width: "100%" }}>
             <Box className="flex items-center gap-[8px]" data-testid="options-chain-summary-pcr">

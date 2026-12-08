@@ -1,10 +1,25 @@
-import { createMemo, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Loader, Paper, Text } from "@/ui";
+import { alpha, SURFACE } from "@/ui/palette";
+import { IconChevronRight } from "@/components/common/Icons";
 import { formatNumberIN, formatPercentage, formatTimeOnly } from "@/utils/ui-helpers";
 import type { MarketRow } from "../../types/marketScreener";
 import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
 
 const DASH = "—";
+export const BREADTH_SCROLL_STEP_PX = 160;
+/** The cue overlay is `w-8`; keep that much scroll content clear of it. */
+export const BREADTH_CUE_RESERVE_PX = 32;
+
+/** A cue is only honest while there is still content to the right. */
+export function shouldShowBreadthScrollCue(
+  scrollWidth: number,
+  clientWidth: number,
+  scrollLeft: number,
+): boolean {
+  if (clientWidth <= 0) return false;
+  return scrollWidth > clientWidth + 1 && scrollLeft + clientWidth < scrollWidth - 1;
+}
 
 const countText = (value: number | null | undefined): string =>
   value == null || !Number.isFinite(value) ? DASH : formatNumberIN(value);
@@ -54,6 +69,72 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   const loading = () => props.isLoading === true && empty();
   const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
 
+  let scroller: HTMLDivElement | undefined;
+  let watched: HTMLDivElement | undefined;
+  let contentObserver: MutationObserver | undefined;
+  let sizeObserver: ResizeObserver | undefined;
+  const captureScroller = (element: unknown) => {
+    scroller = element as HTMLDivElement | undefined;
+  };
+  const [showCue, setShowCue] = createSignal(false);
+  const measure = () =>
+    setShowCue(
+      shouldShowBreadthScrollCue(
+        scroller?.scrollWidth ?? 0,
+        scroller?.clientWidth ?? 0,
+        scroller?.scrollLeft ?? 0,
+      ),
+    );
+
+  // The scroller only exists after rows load, so observation must follow the
+  // element instead of being installed once at mount.
+  const watchScroller = () => {
+    contentObserver?.disconnect();
+    sizeObserver?.disconnect();
+    contentObserver = undefined;
+    sizeObserver = undefined;
+    if (watched && watched !== scroller) watched.removeEventListener("scroll", measure);
+    if (scroller && scroller !== watched) scroller.addEventListener("scroll", measure);
+    watched = scroller;
+    if (!scroller) return;
+    if (typeof ResizeObserver !== "undefined") {
+      sizeObserver = new ResizeObserver(measure);
+      sizeObserver.observe(scroller);
+    }
+    if (typeof MutationObserver !== "undefined") {
+      contentObserver = new MutationObserver(measure);
+      contentObserver.observe(scroller, { childList: true, subtree: true });
+    }
+  };
+
+  onMount(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    onCleanup(() => {
+      window.removeEventListener("resize", measure);
+      watched?.removeEventListener("scroll", measure);
+      contentObserver?.disconnect();
+      sizeObserver?.disconnect();
+    });
+  });
+
+  createEffect(() => {
+    // The memo tracks the snapshot rows: a load mounts a brand-new scroller
+    // that the mount-time measurement could never see.
+    void breadth();
+    watchScroller();
+    measure();
+  });
+
+  const scrollRight = () => {
+    if (!scroller) return;
+    scroller.scrollLeft = Math.min(
+      scroller.scrollLeft + BREADTH_SCROLL_STEP_PX,
+      scroller.scrollWidth,
+    );
+    measure();
+  };
+
   const coverageNote = createMemo(() => {
     const b = breadth();
     const thin: string[] = [];
@@ -83,7 +164,15 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
             </Text>
           </Box>
         }>
-          <Box className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
+          <Box
+            className="relative flex min-w-0 flex-1 items-center"
+            style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
+          >
+            <Box
+              ref={captureScroller}
+              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1"
+              style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
+            >
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
               Breadth
             </Text>
@@ -179,6 +268,25 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                   Coverage: {note()}
                 </Text>
               )}
+            </Show>
+            </Box>
+            <Show when={showCue()}>
+              <div
+                className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end rounded-sm"
+                style={{ background: `linear-gradient(to right, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+              >
+                <button
+                  type="button"
+                  aria-label="Scroll breadth stats"
+                  data-testid="market-breadth-scroll"
+                  // The stats carry no tab stops; the cue must not add a second one.
+                  tabIndex={-1}
+                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+                  onClick={scrollRight}
+                >
+                  <IconChevronRight size={14} />
+                </button>
+              </div>
             </Show>
           </Box>
         </Show>}>

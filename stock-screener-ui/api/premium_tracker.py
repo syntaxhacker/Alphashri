@@ -85,6 +85,7 @@ def _realized(symbol: str) -> Dict[str, Optional[float]]:
 
 
 def _leg(underlying: str) -> PremiumLeg:
+    from india_board.scripts import fyers_pacer
     from india_board.scripts.fyers_data import (
         _chain_dte_days,
         _implied_vol,
@@ -92,7 +93,10 @@ def _leg(underlying: str) -> PremiumLeg:
     )
 
     try:
-        chain = get_chain(underlying)
+        # The tracker deliberately reads the last available chain after hours;
+        # Friday's snapshot on weekends is still useful (labelled by `as_of`).
+        with fyers_pacer.allow_offhours("premium-tracker-closed"):
+            chain = get_chain(underlying)
     except Exception as exc:  # noqa: BLE001 — per-leg failure must not 500 the tab
         return PremiumLeg(underlying=underlying, error=str(exc)[:200])
 

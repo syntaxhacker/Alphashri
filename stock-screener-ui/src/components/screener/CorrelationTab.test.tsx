@@ -82,6 +82,27 @@ import { CorrelationTab } from "./CorrelationTab";
 const renderWithProvider = (ui: JSX.Element) =>
   render(() => <UIProvider>{ui}</UIProvider>);
 
+function lastArg(fn: ReturnType<typeof vi.fn>): unknown {
+  const calls = fn.mock.calls;
+  return calls.length ? calls[calls.length - 1][0] : undefined;
+}
+
+// The state module is mocked, so reconstruct the state the fetch would read from
+// the setter calls instead of trusting the mock's static getter values.
+function observedPeriodState() {
+  return {
+    timeframe: lastArg(mockSetTimeframe) ?? mockTimeframe,
+    period: lastArg(mockSetPeriod) ?? mockPeriod,
+    periodUnit: lastArg(mockSetPeriodUnit),
+  };
+}
+
+function selectPeriod(value: string) {
+  fireEvent.input(within(screen.getByTestId("correlation-period")).getByRole("combobox"), {
+    target: { value },
+  });
+}
+
 describe("CorrelationTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -257,6 +278,57 @@ describe("CorrelationTab", () => {
       await waitFor(() => {
         expect(mockFetchCorrelationData).toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("period unit ownership", () => {
+    it("UI selection and deep link converge on the same state for the same visible label", async () => {
+      mockSearchParams = { symbols: "RELIANCE,TCS", timeframe: "intraday", period: "5" };
+      renderWithProvider(<CorrelationTab />);
+      await waitFor(() => expect(mockSetPeriod).toHaveBeenCalledWith(5));
+      const deepLinkState = observedPeriodState();
+
+      cleanup();
+      vi.clearAllMocks();
+      mockSearchParams = {};
+      // Reflect the setter's effect in the mocked store, as the real store would.
+      mockTimeframe = "intraday";
+      mockPeriod = 1;
+      renderWithProvider(<CorrelationTab />);
+      fireEvent.click(screen.getByRole("button", { name: "Intraday" }));
+      selectPeriod("5");
+      const uiState = observedPeriodState();
+
+      expect(uiState).toEqual(deepLinkState);
+    });
+
+    it("picking a period rewrites a unit left as minutes by a legacy arrival", () => {
+      mockTimeframe = "intraday";
+      mockPeriod = 5;
+      // Stand-in for a pre-fix deep link that left the store on minutes.
+      mockSetPeriodUnit("minutes");
+      renderWithProvider(<CorrelationTab />);
+
+      selectPeriod("1");
+      expect(mockSetPeriod).toHaveBeenLastCalledWith(1);
+      expect(mockSetPeriodUnit).toHaveBeenLastCalledWith("days");
+    });
+
+    it("falls back to the timeframe default for an unknown deep-link period", async () => {
+      mockSearchParams = { symbols: "RELIANCE,TCS", timeframe: "intraday", period: "999" };
+      renderWithProvider(<CorrelationTab />);
+      await waitFor(() => expect(mockSetPeriod).toHaveBeenCalledWith(1));
+      expect(mockSetPeriodUnit).toHaveBeenLastCalledWith("days");
+    });
+
+    it("explains that an intraday 5d window means 5 days of 1-minute bars", () => {
+      mockTimeframe = "intraday";
+      mockPeriod = 5;
+      renderWithProvider(<CorrelationTab />);
+      expect(screen.getByTestId("correlation-period").parentElement).toHaveAttribute(
+        "title",
+        "5 days of 1-minute bars",
+      );
     });
   });
 });

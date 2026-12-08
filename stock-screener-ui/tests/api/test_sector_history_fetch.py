@@ -12,11 +12,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import api.market_history as market_history  # noqa: E402
+import api.sector as sector  # noqa: E402
 from api.sector_universe import (  # noqa: E402
     BENCHMARK_BY_MARKET,
     NIFTY_SECTOR_INDICES,
@@ -125,6 +127,103 @@ class TestMarketHistoryFetch:
         assert frame["close"].tolist() == [100.5, 101.5]
         # V3 path order is .../<to_date>/<from_date>.
         assert captured["url"].endswith("/2025-01-01/2015-01-01")
+
+    @pytest.mark.unit
+    async def test_upstox_daily_url_uses_plural_days_interval(self, monkeypatch):
+        captured = {}
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                rows = [["2024-01-01T00:00:00+05:30", 100, 101, 99, 100.5, 10]]
+                return {"status": "success", "data": {"candles": rows}}
+
+        def fake_get(url, headers, timeout):
+            captured["url"] = url
+            return FakeResponse()
+
+        class FakeApi:
+            def _get_headers(self):
+                return {"Authorization": "Bearer test"}
+
+        monkeypatch.setattr(market_history.requests, "get", fake_get)
+
+        frame = await market_history._fetch_upstox_index_data(
+            FakeApi(), "NSE_INDEX|Nifty 50", date(2024, 1, 1), date(2024, 2, 1)
+        )
+
+        assert frame is not None
+        assert "/days/1/" in captured["url"]
+        assert "/day/1/" not in captured["url"]
+
+    @pytest.mark.unit
+    async def test_sector_upstox_daily_url_uses_plural_days_interval(self, monkeypatch):
+        captured = {}
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                rows = [["2024-01-01T00:00:00+05:30", 100, 101, 99, 100.5, 10]]
+                return {"status": "success", "data": {"candles": rows}}
+
+        def fake_get(url, headers, timeout):
+            captured["url"] = url
+            return FakeResponse()
+
+        class FakeApi:
+            def _get_headers(self):
+                return {"Authorization": "Bearer test"}
+
+        monkeypatch.setattr(sector.requests, "get", fake_get)
+
+        frame = await sector._fetch_upstox_index_data(FakeApi(), "NSE_INDEX|Nifty 50", 10)
+
+        assert frame is not None
+        assert "/days/1/" in captured["url"]
+        assert "/day/1/" not in captured["url"]
+
+    @pytest.mark.unit
+    async def test_sector_upstox_daily_url_uses_to_from_date_order(self, monkeypatch):
+        captured = {}
+
+        class FixedDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2024, 2, 1, 10, 0, tzinfo=tz)
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                rows = [["2024-01-01T00:00:00+05:30", 100, 101, 99, 100.5, 10]]
+                return {"status": "success", "data": {"candles": rows}}
+
+        def fake_get(url, headers, timeout):
+            captured["url"] = url
+            return FakeResponse()
+
+        class FakeApi:
+            def _get_headers(self):
+                return {"Authorization": "Bearer test"}
+
+        monkeypatch.setattr(sector, "datetime", FixedDatetime)
+        monkeypatch.setattr(sector.requests, "get", fake_get)
+
+        frame = await sector._fetch_upstox_index_data(FakeApi(), "NSE_INDEX|Nifty 50", 10)
+
+        assert frame is not None
+        to_date, from_date = "2024-02-01", "2024-01-12"
+        assert captured["url"].endswith(
+            f"/days/1/{to_date}/{from_date}"
+        ), captured["url"]
+        assert not captured["url"].endswith(
+            f"/days/1/{from_date}/{to_date}"
+        ), captured["url"]
 
     async def test_prefers_descriptor_key_and_yfinance_fallback(self, monkeypatch):
         seen_keys = []

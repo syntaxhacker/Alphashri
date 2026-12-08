@@ -131,6 +131,10 @@ export interface FeedView {
   title: string;
 }
 
+/** A connected socket after the bell is not a live market: the tape is idle. */
+export const FEED_CLOSED_TITLE =
+  "Market closed — showing the final session; the Fyers tick feed is idle.";
+
 /** Header status for the chart-lane feed. Short on purpose: the mobile
  *  header is one row and must not steal height from the 111px chart. The
  *  tooltip names the other feed so the two WS labels cannot be confused. */
@@ -147,14 +151,16 @@ export function computeFeedView(
   // Whole, single-word labels: a two-word badge concatenated into the chart
   // title read "NIFTY CHART YERS RECON" at 390 when its first glyph was cut.
   // The tooltip above still names the Fyers feed in full.
+  // Closed outranks a still-connected socket: the final snapshot is not a
+  // running session, even when the Fyers WebSocket has not dropped yet.
+  if (marketClosed) {
+    return { state: "market-closed", label: "CLOSED", color: palette.TEXT_MUTED, title: FEED_CLOSED_TITLE };
+  }
   if (live) {
     return { state: "live", label: "LIVE", color: palette.POSITIVE, title };
   }
   if (reconnecting) {
     return { state: "reconnecting", label: "RECON", color: palette.WARNING, title: `${title} REST poll is the fallback.` };
-  }
-  if (marketClosed) {
-    return { state: "market-closed", label: "CLOSED", color: palette.TEXT_MUTED, title: `${title} REST poll is the fallback.` };
   }
   if (disconnected) {
     return { state: "disconnected", label: "OFFLINE", color: palette.NEGATIVE, title: `${title} REST poll is the fallback.` };

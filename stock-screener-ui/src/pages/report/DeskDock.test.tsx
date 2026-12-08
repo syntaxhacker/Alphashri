@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import { DOCK_HELP, DeskDock } from "./DeskDock";
 import type { DeskDockKey, DeskDockTab } from "./DeskDock";
@@ -17,6 +18,29 @@ const tabs = (): DeskDockTab[] => [
 ];
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** useMediaQuery reads matchMedia at render time; pin the 390px branch. */
+function withMobile(fn: () => void) {
+  const original = window.matchMedia;
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(max-width: 600px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  try {
+    fn();
+  } finally {
+    Object.defineProperty(window, "matchMedia", { writable: true, value: original });
+  }
+}
 
 /** What a sighted desktop user reads in a closed bar tab, including its live value. */
 const visibleTabText = (button: HTMLElement, key: DeskDockKey, index: number) => {
@@ -74,20 +98,122 @@ describe("desk dock help", () => {
     });
   });
 
-  test("the drawer's tab buttons carry the same help", () => {
+  test("the drawer has no tab strip: the title names the panel and the bar is the switcher", () => {
     render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={() => {}} />, {
       wrapper: UIProvider,
     });
 
+    expect(screen.getByTestId("panel-modal")).toHaveAttribute("data-variant", "drawer");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("2 · Dealer gamma");
     const drawer = screen.getByTestId("desk-dock-drawer");
-    const tabButtons = Array.from(drawer.querySelectorAll("button")).filter((button) =>
-      Object.values(DOCK_HELP).some((help) => button.textContent?.includes(help.label)),
-    );
-    expect(tabButtons.length).toBe(tabs().length);
-    for (const button of tabButtons) {
-      expect(button.getAttribute("title")?.trim()).not.toBe("");
-      expect(button).toHaveAccessibleName(/.+/);
-    }
+    expect(drawer.querySelectorAll("button").length).toBe(0);
+    expect(screen.getByTestId("desk-dock-body-setup")).toHaveTextContent("gamma");
+    expect(screen.getByTestId("desk-dock-setup")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("the bottom bar switches drawer content and the active tab closes it", () => {
+    const [active, setActive] = createSignal<DeskDockKey | null>("flow");
+    render(() => <DeskDock tabs={tabs()} active={active()} onActiveChange={setActive} />, {
+      wrapper: UIProvider,
+    });
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBe("market");
+    expect(screen.getByTestId("panel-modal-title")).toHaveTextContent("3 · IV skew");
+    expect(screen.getByTestId("desk-dock-body-market")).toHaveTextContent("iv");
+    expect(screen.queryByTestId("desk-dock-body-flow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("desk-dock-market")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("desk-dock-market"));
+    expect(active()).toBeNull();
+    expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+  });
+
+  test("mobile keeps its full-height bottom sheet instead of the drawer", () => {
+    withMobile(() => {
+      const onActiveChange = vi.fn();
+      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={onActiveChange} />, {
+        wrapper: UIProvider,
+      });
+
+      expect(screen.getByTestId("desk-dock-region")).toHaveAttribute("data-dock-mode", "sheet");
+      const sheet = screen.getByTestId("desk-dock-drawer");
+      // The sticky app-mobile-nav-bar is 44px tall and paints above the sheet.
+      expect(sheet.style.top).toBe("44px");
+      expect(sheet.style.height).toBe("calc(100% - 44px)");
+      expect(sheet.style.maxHeight).toBe("calc(100% - 44px)");
+      expect(sheet.className).toContain("bottom-0");
+      expect(screen.queryByTestId("desk-dock-backdrop")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("panel-modal")).not.toBeInTheDocument();
+      expect(sheet).toHaveAttribute("role", "dialog");
+      expect(sheet).toHaveAttribute("aria-modal", "true");
+      expect(sheet).toHaveAccessibleName(/Dealer gamma/);
+
+      const scroller = screen.getByTestId("desk-dock-sheet-tabs");
+      expect(scroller.className).toContain("flex-1");
+      expect(scroller.className).toContain("min-w-0");
+      expect(scroller.className).toContain("overflow-x-auto");
+      for (const tab of tabs()) {
+        expect(within(scroller).getByTestId(`desk-dock-sheet-tab-${tab.key}`)).toBeInTheDocument();
+      }
+
+      const close = screen.getByTestId("desk-dock-sheet-close");
+      expect(close.parentElement).toBe(scroller.parentElement);
+      expect(close.parentElement).not.toBe(scroller);
+      expect(close.className).toContain("shrink-0");
+      expect(close.style.backgroundColor).not.toBe("");
+      expect(close.style.borderColor).not.toBe("");
+      expect(document.activeElement).toBe(close);
+      fireEvent.click(close);
+      expect(onActiveChange).toHaveBeenCalledWith(null);
+    });
+  });
+
+  test("mobile sheet: Escape closes from either the bar or the close button", () => {
+    withMobile(() => {
+      const onActiveChange = vi.fn();
+      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={onActiveChange} />, {
+        wrapper: UIProvider,
+      });
+
+      const barTab = screen.getByTestId("desk-dock-market");
+      barTab.focus();
+      fireEvent.keyDown(barTab, { key: "Escape" });
+      expect(onActiveChange).toHaveBeenCalledWith(null);
+
+      onActiveChange.mockClear();
+      const bubble = vi.fn();
+      document.addEventListener("keydown", bubble);
+      const close = screen.getByTestId("desk-dock-sheet-close");
+      close.focus();
+      fireEvent.keyDown(close, { key: "Escape" });
+      expect(onActiveChange).toHaveBeenCalledWith(null);
+      expect(bubble, "stopImmediatePropagation").not.toHaveBeenCalled();
+      document.removeEventListener("keydown", bubble);
+    });
+  });
+
+  test("mobile sheet: Tab and Shift+Tab stay inside the dialog", () => {
+    withMobile(() => {
+      render(() => <DeskDock tabs={tabs()} active="setup" onActiveChange={() => {}} />, {
+        wrapper: UIProvider,
+      });
+      const sheet = screen.getByTestId("desk-dock-drawer");
+      const first = screen.getByTestId("desk-dock-sheet-tab-flow");
+      const close = screen.getByTestId("desk-dock-sheet-close");
+      expect(document.activeElement).toBe(close);
+
+      fireEvent.keyDown(document, { key: "Tab" });
+      expect(document.activeElement, "Tab from close wraps to first tab").toBe(first);
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+      expect(document.activeElement, "Shift+Tab from first wraps to close").toBe(close);
+
+      screen.getByTestId("desk-dock-market").focus();
+      expect(sheet.contains(document.activeElement)).toBe(false);
+      fireEvent.keyDown(document, { key: "Tab" });
+      expect(document.activeElement, "focus outside returns to first control").toBe(first);
+      expect(sheet.contains(document.activeElement)).toBe(true);
+    });
   });
 
   test("the dock uses plain language, not the gamma acronym or Greek letter", () => {

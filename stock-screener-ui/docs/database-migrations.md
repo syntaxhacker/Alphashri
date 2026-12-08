@@ -52,14 +52,9 @@ def _migrate_missing_columns():
 - SQLite/PostgreSQL DDL differences not handled
 - Doesn't handle column renames, type changes, or removals
 
-### Manual Migration Scripts
+### Manual Migration Scripts (removed 2026-11-29)
 
-```
-migrate_to_multiuser.py       — Filesystem migration (Feb 2026)
-migrate_strategy_variations.py — Schema migration, SQLite only (Mar 2026)
-```
-
-These are one-off scripts that must be run manually. They're not versioned, not tracked, and not idempotent.
+The two former one-off scripts `migrate_to_multiuser.py` (Feb 2026 filesystem migration) and `migrate_strategy_variations.py` (Mar 2026 SQLite schema migration) were removed on 2026-11-29. Their schema is now covered by the versioned Alembic chain in `db/migrations/versions/` — the initial schema revision `2026_03_26_1357-e770cdca44e6_initial_schema.py` already creates `parent_id`, `is_template`, `bot_configs` and `bot_strategies`. New schema changes should be an Alembic revision, not an ad-hoc script.
 
 ---
 

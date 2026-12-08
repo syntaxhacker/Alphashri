@@ -10,7 +10,7 @@ export function getTrendingColumns(): ColumnDef[] {
     numCol("tv_price", "Price", (value: number) => rupeePrice(value)),
     numCol("upstox_price", "LTP", (value: number) => rupeePrice(value)),
     dayChangeCol,
-    numCol("to_52w_high", "To 52W High", (value: number) => gapCell(value, 0.5)),
+    numCol("to_52w_high", "52W Gap %", (value: number) => gapCell(value, 0.5)),
     recentReturn5dCol,
     perfWCol,
     sectorCol,

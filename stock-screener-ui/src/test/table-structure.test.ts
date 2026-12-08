@@ -61,7 +61,6 @@ const INLINE_COLUMN_ALLOWLIST = new Set<string>([
   "pages/report/NiftyTapeColumns.tsx",
   "pages/report/NiftyUnusualVolume.tsx",
   "pages/report/Profitability.tsx",
-  "pages/report/sim/SimRuns.tsx",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {
