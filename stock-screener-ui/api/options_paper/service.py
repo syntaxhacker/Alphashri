@@ -49,28 +49,48 @@ IST = config.IST
 MAX_SESSIONS = 200
 MAX_UNDERLYINGS = 80
 
-# ``replay_sessions`` result cache: a single global entry (the picker list is
-# not per-user/per-request — it unions every underlying's snapshots and
-# recorded files), TTL 60s. The underlying data only changes when a new
+# ``replay_sessions`` result cache: per-underlying entries keyed by
+# ``(provider_root_fingerprint, symbol)`` (the unfiltered full list is the
+# ``""`` symbol), TTL 60s each. The root fingerprint is constant in
+# production (one recorded-tape tree) but differs across test fixtures that
+# point the provider at a tmp root, so entries computed against one tree can
+# never be served for another. The underlying data only changes when a new
 # recording day lands or new snapshots are written, so serving a picker list
 # up to 60s old is acceptable; in return a cache hit touches neither the DB
 # nor the chain files at all. Without it every page load recomputed up to
 # MAX_UNDERLYINGS underlyings × every recorded day and saturated the sync
-# threadpool (>110s, starving unrelated endpoints). The lock is held across
-# the compute (single-flight) so concurrent callers after expiry share one
-# recomputation instead of stampeding the tape. Callers always receive a
-# deepcopy — mutating a returned list/dict must never poison the cache.
+# threadpool (>110s, starving unrelated endpoints).
+#
+# Stale-while-revalidate: a cold key (no entry) computes synchronously under
+# the lock (single-flight — concurrent callers share one recomputation). An
+# EXPIRED entry with a stale value is returned immediately while ONE daemon
+# thread recomputes it in the background; concurrent callers during the
+# refresh also get the stale value. A failed refresh is logged and keeps the
+# stale entry — the cache is never poisoned with an exception or an
+# empty-on-error result. Callers always receive a deepcopy — mutating a
+# returned list/dict must never poison the cache. ``_clear_sessions_cache``
+# bumps a generation counter so a background refresh started before the
+# clear cannot repopulate the cache afterwards (test isolation).
 # Tests can monkeypatch ``_SESSIONS_TTL_SEC`` (e.g. 0 forces a recompute on
-# the next call) or clear via ``_clear_sessions_cache()``.
+# the next call), clear via ``_clear_sessions_cache()``, build keys via
+# ``_sessions_cache_key(...)``, or join ``_SESSIONS_REFRESH_THREADS[key]``
+# to await a background refresh.
 _SESSIONS_TTL_SEC = 60.0
-_SESSIONS_CACHE: dict = {}
+_SESSIONS_CACHE: dict[tuple[str, str], dict] = {}
+_SESSIONS_REFRESHING: set[tuple[str, str]] = set()
+_SESSIONS_REFRESH_THREADS: dict[tuple[str, str], threading.Thread] = {}
 _SESSIONS_CACHE_LOCK = threading.Lock()
+_SESSIONS_GENERATION = 0
 
 
 def _clear_sessions_cache() -> None:
-    """Drop the cached ``replay_sessions`` result (test isolation hook)."""
+    """Drop every cached ``replay_sessions`` entry (test isolation hook)."""
+    global _SESSIONS_GENERATION
     with _SESSIONS_CACHE_LOCK:
         _SESSIONS_CACHE.clear()
+        _SESSIONS_REFRESHING.clear()
+        _SESSIONS_REFRESH_THREADS.clear()
+        _SESSIONS_GENERATION += 1
 _MAX_SNAPSHOT_ROWS = 2000
 _MAX_EXPIRY_PAST = timedelta(days=365)
 _MAX_EXPIRY_FUTURE = timedelta(days=365 * 3)
@@ -1224,32 +1244,147 @@ def _session_replayable(marks: dict[str, bool]) -> bool:
     )
 
 
-def replay_sessions(db) -> list[dict]:
+def _sessions_key(underlying: str | None) -> str:
+    """Symbol part of a sessions cache key: ``""`` = full list, else symbol."""
+    if underlying is None or not str(underlying).strip():
+        return ""
+    try:
+        return safe_underlying(underlying)
+    except ValueError:
+        raise OrderError(f"underlying: invalid symbol {underlying!r}") from None
+
+
+def _provider_root_fingerprint() -> str:
+    """String form of the chain-file provider root (cache-key component).
+
+    Constant for the production tree; tmp-rooted test fixtures get their own
+    fingerprint so their entries stay isolated from each other and from the
+    real tree. Falls back to ``""`` if a provider cannot be built/read.
+    """
+    try:
+        return str(getattr(FileChainProvider(), "root", "") or "")
+    except Exception:
+        return ""
+
+
+def _sessions_cache_key(
+    underlying: str | None = None,
+) -> tuple[str, str]:
+    """Full cache key ``(root_fingerprint, symbol)`` for a sessions request."""
+    return (_provider_root_fingerprint(), _sessions_key(underlying))
+
+
+def _store_sessions_entry(
+    key: tuple[str, str], sessions: list[dict]
+) -> None:
+    """Store a fresh entry (caller holds ``_SESSIONS_CACHE_LOCK``)."""
+    _SESSIONS_CACHE[key] = {
+        "sessions": copy.deepcopy(sessions),
+        "expires_at": time.monotonic() + _SESSIONS_TTL_SEC,
+    }
+
+
+def _sessions_refresh_session(db):
+    """A session the background refresher may own and close.
+
+    Derived from the request session's bind so tests (in-memory engine) and
+    production (``SessionLocal`` engine) each refresh against the database
+    the caller actually read. Falls back to the borrowed request session
+    when no bind can be derived.
+    """
+    get_bind = getattr(db, "get_bind", None)
+    bind = None
+    if callable(get_bind):
+        try:
+            bind = get_bind()
+        except Exception:
+            bind = None
+    if bind is None:
+        return db, False
+    try:
+        from sqlalchemy.orm import Session as _Session
+
+        return _Session(bind=bind), True
+    except Exception:
+        return db, False
+
+
+def _refresh_sessions_entry(
+    key: tuple[str, str], db, generation: int
+) -> None:
+    """Background recomputation for one key; failures keep the stale entry.
+
+    The result is stored only if ``generation`` is still current — a
+    ``_clear_sessions_cache`` that landed mid-refresh (test teardown) drops
+    the store instead of repopulating a just-cleared cache.
+    """
+    sessions: list[dict] | None = None
+    ok = False
+    try:
+        session, owned = _sessions_refresh_session(db)
+        try:
+            sessions = _compute_replay_sessions(session, key[1] or None)
+            ok = True
+        finally:
+            if owned:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+    except Exception:
+        logger.exception(
+            "replay sessions background refresh failed for %r; keeping stale entry",
+            key[1] or "all",
+        )
+    with _SESSIONS_CACHE_LOCK:
+        if ok and generation == _SESSIONS_GENERATION:
+            _store_sessions_entry(key, sessions or [])
+        _SESSIONS_REFRESHING.discard(key)
+        # The finished thread stays registered (one per key) so callers and
+        # tests can join it; the next refresh for the key replaces it.
+
+
+def _start_sessions_refresh(key: tuple[str, str], db) -> None:
+    """Spawn the single background recomputation for ``key`` (lock held)."""
+    if key in _SESSIONS_REFRESHING:
+        return
+    _SESSIONS_REFRESHING.add(key)
+    thread = threading.Thread(
+        target=_refresh_sessions_entry,
+        args=(key, db, _SESSIONS_GENERATION),
+        daemon=True,
+        name=f"replay-sessions-refresh-{key[1] or 'all'}",
+    )
+    _SESSIONS_REFRESH_THREADS[key] = thread
+    thread.start()
+
+
+def replay_sessions(db, underlying: str | None = None) -> list[dict]:
     """Underlying/date/expiry pickers, served from the 60s cache when fresh.
 
-    See ``_compute_replay_sessions`` for the payload semantics. The cache is
-    a single global entry guarded by ``_SESSIONS_CACHE_LOCK`` (held across
-    the compute, so post-expiry callers single-flight on one recomputation);
-    every return is a deepcopy so callers cannot mutate the cached list.
-    Note the cached value may be the ``MAX_SESSIONS``-truncated partial list
-    — identical to what an uncached early return produced.
+    ``underlying`` restricts the compute (and the cache entry) to one symbol;
+    omitted/blank keeps the full-list behaviour the picker page relies on.
+    An expired entry is served stale immediately while one background thread
+    refreshes it (see the cache comment at the top of this module); a cold
+    key computes synchronously under the lock. Every return is a deepcopy so
+    callers cannot mutate the cached list. Note a cached value may be the
+    ``MAX_SESSIONS``-truncated partial list — identical to what an uncached
+    early return produced.
     """
+    key = _sessions_cache_key(underlying)
     with _SESSIONS_CACHE_LOCK:
-        cached = _SESSIONS_CACHE.get("sessions")
-        expires_at = _SESSIONS_CACHE.get("expires_at")
-        if (
-            cached is not None
-            and expires_at is not None
-            and time.monotonic() < expires_at
-        ):
-            return copy.deepcopy(cached)
-        sessions = _compute_replay_sessions(db)
-        _SESSIONS_CACHE["sessions"] = copy.deepcopy(sessions)
-        _SESSIONS_CACHE["expires_at"] = time.monotonic() + _SESSIONS_TTL_SEC
+        entry = _SESSIONS_CACHE.get(key)
+        if entry is not None:
+            if time.monotonic() < entry["expires_at"]:
+                return copy.deepcopy(entry["sessions"])
+            _start_sessions_refresh(key, db)
+            return copy.deepcopy(entry["sessions"])
+        sessions = _compute_replay_sessions(db, key[1] or None)
+        _store_sessions_entry(key, sessions)
         return copy.deepcopy(sessions)
 
 
-def _compute_replay_sessions(db) -> list[dict]:
+def _compute_replay_sessions(db, underlying: str | None = None) -> list[dict]:
     """Underlying/date/expiry pickers from DB snapshots and recorded chains.
 
     ``frames`` is the number of distinct timestamps in the session, not the
@@ -1259,30 +1394,42 @@ def _compute_replay_sessions(db) -> list[dict]:
     ``usableFrames``/``firstTs``/``lastTs`` are per-expiry: distinct priced
     timestamps for that expiry that day (and their bounds), where ``frames``
     stays pooled across expiries for compatibility.
+
+    With ``underlying`` given, only that symbol is computed: the
+    distinct-underlyings union scan is skipped, but the loop below is the
+    SAME code the full list runs per symbol — the full list is its
+    concatenation (sorted symbols) truncated to ``MAX_SESSIONS`` at
+    underlying boundaries. A filtered result therefore equals the full
+    list filtered to that symbol by construction, except sessions the
+    full list's global ``MAX_SESSIONS``/``MAX_UNDERLYINGS`` caps truncated
+    away, which a filtered request can still surface.
     """
     provider = FileChainProvider()
-    underlyings = set()
-    for (name,) in (
-        db.query(OptionChainSnapshot.underlying)
-        .distinct()
-        .limit(_MAX_SNAPSHOT_ROWS)
-        .all()
-    ):
-        if name:
-            try:
-                underlyings.add(safe_underlying(name))
-            except ValueError:
-                continue
-    file_root = provider.root / "options_chain10s"
-    if file_root.is_dir():
-        for child in file_root.iterdir():
-            if child.is_dir():
+    if underlying:
+        underlyings = {underlying}
+    else:
+        underlyings = set()
+        for (name,) in (
+            db.query(OptionChainSnapshot.underlying)
+            .distinct()
+            .limit(_MAX_SNAPSHOT_ROWS)
+            .all()
+        ):
+            if name:
                 try:
-                    underlyings.add(safe_underlying(child.name))
+                    underlyings.add(safe_underlying(name))
                 except ValueError:
                     continue
-    if (provider.root / "nifty_chain10s").is_dir():
-        underlyings.add("NIFTY")
+        file_root = provider.root / "options_chain10s"
+        if file_root.is_dir():
+            for child in file_root.iterdir():
+                if child.is_dir():
+                    try:
+                        underlyings.add(safe_underlying(child.name))
+                    except ValueError:
+                        continue
+        if (provider.root / "nifty_chain10s").is_dir():
+            underlyings.add("NIFTY")
 
     sessions: list[dict] = []
     for underlying in sorted(underlyings)[:MAX_UNDERLYINGS]:
@@ -1371,9 +1518,15 @@ def _compute_replay_sessions(db) -> list[dict]:
                     "lastTs": stamps[-1] if stamps else None,
                     "replayable": True,
                 })
-                if len(sessions) >= MAX_SESSIONS:
-                    return sessions
-    return sessions
+        # Cap at underlying boundaries (not mid-underlying): the full list
+        # is the concatenation of per-underlying results truncated to
+        # ``MAX_SESSIONS``, and a filtered request runs this same loop for
+        # one symbol — so filtered == full-list-filtered by construction,
+        # except that the full list's global cap can truncate entries a
+        # filtered request still surfaces.
+        if len(sessions) >= MAX_SESSIONS:
+            return sessions[:MAX_SESSIONS]
+    return sessions[:MAX_SESSIONS]
 
 
 def resolve_expiry(db, underlying: str, day: str) -> str:

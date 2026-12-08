@@ -671,6 +671,22 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-open-dock")).toBeInTheDocument();
   });
 
+  test("launcher passes the hinted underlying to the sessions fetch", async () => {
+    replaySessions.mockResolvedValue([]);
+    render(() => <ReplayPanel enableLauncher hintUnderlying="AXISBANK" />);
+
+    await waitFor(() => expect(replaySessions).toHaveBeenCalled());
+    expect(replaySessions).toHaveBeenCalledWith(undefined, "AXISBANK");
+  });
+
+  test("launcher without a hint fetches the unfiltered sessions list", async () => {
+    replaySessions.mockResolvedValue([]);
+    render(() => <ReplayPanel enableLauncher />);
+
+    await waitFor(() => expect(replaySessions).toHaveBeenCalled());
+    expect(replaySessions).toHaveBeenCalledWith(undefined, undefined);
+  });
+
   test("a failed chain lookup shows the inline launcher error and keeps the dock CTA", async () => {
     chainAt.mockRejectedValueOnce(new Error("no chain snapshot"));
     replaySessions.mockResolvedValueOnce([
