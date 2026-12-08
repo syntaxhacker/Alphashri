@@ -2393,6 +2393,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     return `Flat at ₹${(rows[0]?.c ?? 0).toFixed(2)} · ${rows.length} candles ${span}`;
                   };
                   const fillClock = () => clockOf(fillIsoForLeg(leg, key));
+                  // Pre-entry, the clipped series is empty but the leg has
+                  // future candles: name the fill and the first candle
+                  // instead of a generic empty line. The fill clock is the
+                  // same value the legend above shows.
+                  const emptyMessage = () => {
+                    const rows = allCandles();
+                    if (rows.length === 0) return "No priced candles";
+                    const entry = fillClock();
+                    const first = clockOf(rows[0]!.t);
+                    return entry && first
+                      ? `No candles yet — entry ${entry} · first candle ${first}`
+                      : "No candles at or before the replay time";
+                  };
                   // Flat and empty legs collapse to auto height — no flex-1 /
                   // min-h-56 void — so the sibling cards absorb the freed space.
                   const collapsed = () => candles().length === 0 || isFlatLegSeries(candles());
@@ -2458,9 +2471,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                               c="dimmed"
                               data-testid={`replay-leg-candle-empty-${key}`}
                             >
-                              {allCandles().length > 0
-                                ? "No candles at or before the replay time"
-                                : "No priced candles"}
+                              {emptyMessage()}
                             </Text>
                           </div>
                         }
@@ -2470,7 +2481,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                           fallback={
                             <>
                               <div
-                                className="min-h-0 flex-1 max-[1279px]:min-h-44"
+                                className="min-h-[110px] flex-1 max-[1279px]:min-h-44"
                                 data-testid={`replay-leg-candle-chart-${key}`}
                               >
                                 <TradingViewChart
