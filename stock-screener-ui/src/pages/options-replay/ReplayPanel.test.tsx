@@ -26,6 +26,7 @@ import type {
 } from "@/types/optionsPaper";
 import { OptionsReplayPage } from "./OptionsReplayPage";
 import { coverageLine, fmtDay, projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
+import { PLAYHEAD_DOT_MARKER_SIZE } from "./legCandles";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
@@ -798,6 +799,20 @@ describe("ReplayPanel", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  test("single-position view defaults to Expiry payoff and links back to Positions", async () => {
+    upsertPosition({ ...position });
+    render(() => <ReplayPanel positionId={9} />);
+    await screen.findByTestId("replay-total");
+
+    expect(screen.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "false");
+
+    const back = screen.getByTestId("replay-back-to-positions");
+    expect(back).toHaveTextContent("← Positions");
+    fireEvent.click(back);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options?view=positions");
+  });
+
   test("stat values are never truncated and keep the full value visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -1247,7 +1262,8 @@ describe("ReplayPanel", () => {
     expect(emptyRow.className).toContain("min-h-44");
     expect(emptyRow.className).not.toContain("flex-1");
     expect(within(empty).queryByTestId("replay-leg-axis-85-CE")).toBeNull();
-    // One clipped candle on the moving leg: no axis row (needs ≥2 candles).
+    // Single-axis contract: the chart engine's ticks are the only time axis,
+    // so no leg renders a separate custom axis row at any candle count.
     expect(within(panel).queryByTestId("replay-leg-axis-82.5-CE")).toBeNull();
     // Two-leg panels fill the card (flex-1), never the multi-leg min-height.
     expect(panel.className).toContain("flex-1");
@@ -1384,15 +1400,16 @@ describe("ReplayPanel", () => {
     expect(within(moving).getByTestId("mock-leg-chart")).toBeInTheDocument();
     expect(within(moving).queryByTestId("replay-leg-flat-25700-CE")).toBeNull();
     expect(within(moving).queryByTestId("replay-leg-flat")).toBeNull();
-    // Non-flat legs with ≥2 candles get a first/last clock axis row; the
-    // chart wrapper keeps its fill/min-height classes.
+    // Single-axis contract: a non-flat leg with ≥2 candles shows only the
+    // engine chart (its own ticks are the time axis) — never a second custom
+    // first/last clock row duplicating them. The chart wrapper keeps its
+    // fill/min-height classes, and the entry/exit clocks stay in the header.
     const chartWrap = within(moving).getByTestId("replay-leg-candle-chart-25700-CE");
     expect(chartWrap.className).toContain("flex-1");
     expect(chartWrap.className).toContain("max-[1279px]:min-h-44");
-    expect(within(moving).getByTestId("replay-leg-axis-25700-CE")).toHaveTextContent(
-      "13:15 ····· 17:20",
-    );
-    // Scrubbing Home clips the moving leg to one candle: axis row disappears.
+    expect(within(moving).queryByTestId("replay-leg-axis-25700-CE")).toBeNull();
+    expect(moving).toHaveTextContent("At 17:20: ₹168.00");
+    // Scrubbing Home clips the moving leg to one candle: still no axis row.
     moveSlider("replay-scrubber", "Home");
     await waitFor(() =>
       expect(within(moving).getByTestId("mock-leg-chart")).toHaveAttribute("data-candles", "1"),
@@ -3435,6 +3452,11 @@ describe("ReplayPanel transport and playhead clipping", () => {
       within(buyPanel).getByTestId("mock-leg-chart").getAttribute("data-touch-markers") ?? "[]",
     ) as Array<Record<string, unknown>>;
     expect(buyMarkers.some((marker) => String(marker.text).startsWith("₹"))).toBe(false);
+    // The playhead dot is shrunk to the engine's 8px floor size; the entry
+    // arrow keeps the full marker size.
+    const playheadDot = buyMarkers.find((marker) => marker.shape === "circle");
+    expect(playheadDot).toMatchObject({ text: "", size: PLAYHEAD_DOT_MARKER_SIZE });
+    expect(buyMarkers[0]).toMatchObject({ text: "BUY", size: 1 });
 
     // At the last frame (15:05) both exit prints are visible now.
     moveSlider("replay-scrubber", "End");

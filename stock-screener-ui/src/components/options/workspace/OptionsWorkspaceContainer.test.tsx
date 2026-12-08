@@ -312,6 +312,33 @@ describe("OptionsWorkspaceContainer", () => {
     expect(params.get("underlying")).toBe("NIFTY");
   });
 
+  it("keeps positions book-wide: strips plain underlying/expiry, still shows every row", async () => {
+    mocks.fetchPositions.mockResolvedValueOnce([
+      bookedPosition(),
+      { ...bookedPosition(), id: 8, underlying: "RELIANCE" },
+    ]);
+    window.history.replaceState(
+      null,
+      "",
+      "/options?view=positions&underlying=BANKNIFTY&expiry=2026-11-27&foo=bar",
+    );
+    renderContainer();
+
+    // The plain chain-builder params are not a book filter: both underlyings show.
+    expect(await screen.findByTestId("positions-row-7")).toBeInTheDocument();
+    expect(screen.getByTestId("positions-row-8")).toBeInTheDocument();
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get("underlying")).toBeNull();
+      expect(params.get("expiry")).toBeNull();
+    });
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("view")).toBe("positions");
+    expect(params.get("foo")).toBe("bar");
+    expect(params.get("s")).toBeTruthy();
+  });
+
   it("switches between the four Wave 2 views without re-fetching the chain", async () => {
     renderContainer();
     await waitFor(() => expect(screen.getByTestId("chain-row-25000")).toBeInTheDocument());
