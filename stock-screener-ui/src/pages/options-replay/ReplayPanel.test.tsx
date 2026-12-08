@@ -799,6 +799,20 @@ describe("ReplayPanel", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  test("single-position view defaults to Expiry payoff and links back to Positions", async () => {
+    upsertPosition({ ...position });
+    render(() => <ReplayPanel positionId={9} />);
+    await screen.findByTestId("replay-total");
+
+    expect(screen.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "false");
+
+    const back = screen.getByTestId("replay-back-to-positions");
+    expect(back).toHaveTextContent("← Positions");
+    fireEvent.click(back);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options?view=positions");
+  });
+
   test("stat values are never truncated and keep the full value visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);

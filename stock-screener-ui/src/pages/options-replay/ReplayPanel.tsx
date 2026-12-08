@@ -483,10 +483,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
       typeof value === "number" && Number.isFinite(value) && value > 0) ?? null;
   };
   const ivUnavailable = () => chainIv() === null;
-  // The P&L path is the primary view: it is the one view that moves during
-  // the day. The payoff workbench stays one click away behind its static
-  // banner, and IV availability never auto-selects a different tab.
-  const [viewTab, setViewTab] = createSignal<ViewTab>("path");
+  // Launcher/preview (no positionId): the P&L path is the primary view — it
+  // is the one view that moves during the day, and IV availability never
+  // auto-selects a different tab. Single-position view (from the book): the
+  // expiry payoff is the answer the trader came for, so it opens first.
+  const [viewTab, setViewTab] = createSignal<ViewTab>(props.positionId != null ? "payoff" : "path");
   const [rangeIndex, setRangeIndex] = createSignal<number>(DEFAULT_RANGE_INDEX);
   const [selectedExpiry, setSelectedExpiry] = createSignal<string | null>(null);
   const [cellNote, setCellNote] = createSignal<string | null>(null);
@@ -1676,6 +1677,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
       data-testid="options-replay-panel"
       onKeyDown={onPanelKeyDown}
     >
+      <Box className="shrink-0">
+        <Button
+          size="xs"
+          variant="subtle"
+          data-testid="replay-back-to-positions"
+          onClick={() => navigate("/options?view=positions")}
+        >
+          ← Positions
+        </Button>
+      </Box>
+
       {/* One meta line: structure chips | coverage | exit pricing | committed
           note. At desktop widths this is a single 24px row; it wraps instead
           of pushing the workbench down when the viewport narrows. */}
