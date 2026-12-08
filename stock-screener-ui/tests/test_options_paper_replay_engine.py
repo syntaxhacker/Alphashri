@@ -1351,40 +1351,108 @@ def test_replay_leg_candles_key_shape_and_end_bound():
     payload = r.as_dict()
     assert set(payload["legCandles"]) == {"100-CE", "110-CE"}
     for candles in payload["legCandles"].values():
-        assert len(candles) == 2
+        assert len(candles) == 6
         for candle in candles:
             assert set(candle) == {"t", "o", "h", "l", "c"}
     ce = payload["legCandles"]["100-CE"]
-    # Leg candles start at the 09:16 fill bar, so the first bucket's label is
-    # that first fed print (09:16), not the floored 09:15 bucket start; the
-    # 09:20 bucket has a print at its start and is labelled 09:20.
+    # The span is minutes, so candles use 1-minute buckets: one flat candle
+    # per minute from the 09:16 fill through the 09:21 end, each labelled by
+    # that minute's only print.
     assert [c["t"] for c in ce] == [
-        (T0 + timedelta(minutes=1)).isoformat(),
-        (T0 + timedelta(minutes=5)).isoformat(),
+        (T0 + timedelta(minutes=i)).isoformat() for i in range(1, 7)
     ]
-    assert ce[0]["o"] == 9.0 and ce[0]["h"] == 12.0 and ce[0]["l"] == 9.0 and ce[0]["c"] == 12.0
-    assert ce[1]["o"] == 13.0 and ce[1]["c"] == 14.0
+    assert ce[0] == {
+        "t": (T0 + timedelta(minutes=1)).isoformat(),
+        "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0,
+    }
+    assert ce[-1]["c"] == 14.0
 
     bounded = build_replay(legs, T0, T0 + timedelta(minutes=2), FakeProvider(bars),
                             lot_size=1, costs=False)
     assert bounded.leg_candles["100-CE"] == [
         {"t": (T0 + timedelta(minutes=1)).isoformat(),
-         "o": 9.0, "h": 10.0, "l": 9.0, "c": 10.0}
+         "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0},
+        {"t": (T0 + timedelta(minutes=2)).isoformat(),
+         "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
     ]
 
 
-def test_real_nifty_tape_sell_25700_ce_pe_has_real_5m_candles():
+class _RecordingProvider(FakeProvider):
+    """FakeProvider that records the candle interval the engine requests."""
+
+    def __init__(self, bars):
+        super().__init__(bars)
+        self.candle_intervals = []
+
+    def premium_candles(self, *args, **kwargs):
+        self.candle_intervals.append(
+            kwargs.get("interval_min", args[6] if len(args) > 6 else None))
+        return super().premium_candles(*args, **kwargs)
+
+
+def _minute_bars(count, extra=()):
+    bars = [(T0 + timedelta(minutes=i), 100.0 + i,
+             {(100.0, "CE"): (8.0 + i, True)}) for i in range(count)]
+    bars.extend(extra)
+    return bars
+
+
+def test_leg_candle_interval_is_1m_up_to_one_day_and_5m_beyond():
+    one_leg = [leg(strike=100.0)]
+
+    intraday = _RecordingProvider(_minute_bars(12))
+    r = build_replay(one_leg, T0, T0 + timedelta(minutes=10), intraday,
+                     lot_size=1, costs=False)
+    assert r.skipped is None
+    assert intraday.candle_intervals == [1]
+    # Fill at minute 1 through the minute-10 end: ten 1-minute candles.
+    assert len(r.leg_candles["100-CE"]) == 10
+    assert [c["c"] for c in r.leg_candles["100-CE"]] == [
+        9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+
+    # Fill-to-end of exactly one day still takes the 1-minute bucket.
+    fill_plus_day = T0 + timedelta(minutes=1, days=1)
+    exact = _RecordingProvider(_minute_bars(6, extra=[
+        (fill_plus_day, 200.0, {(100.0, "CE"): (30.0, True)}),
+    ]))
+    r = build_replay(one_leg, T0, fill_plus_day, exact, lot_size=1, costs=False)
+    assert r.skipped is None
+    assert exact.candle_intervals == [1]
+
+    # One minute past a day takes the multi-day 5-minute bucket again: the
+    # day-one prints aggregate into 5-minute candles, not one per minute.
+    past_day = fill_plus_day + timedelta(minutes=1)
+    multi = _RecordingProvider(_minute_bars(12, extra=[
+        (past_day, 200.0, {(100.0, "CE"): (30.0, True)}),
+    ]))
+    r = build_replay(one_leg, T0, past_day, multi, lot_size=1, costs=False)
+    assert r.skipped is None
+    assert multi.candle_intervals == [5]
+    first = r.leg_candles["100-CE"][0]
+    assert first == {
+        "t": (T0 + timedelta(minutes=1)).isoformat(),
+        "o": 9.0, "h": 12.0, "l": 9.0, "c": 12.0,
+    }
+
+
+def test_real_nifty_tape_sell_25700_ce_pe_has_real_1m_candles():
     from pathlib import Path
 
     import config
     from options_paper.replay_data import FileChainProvider
 
+    # Expectations below are measured on the flat recorder layout; the
+    # provider prefers the per-symbol layout when both are present.
     tape = (
+        Path(config.BASE_DIR)
+        / "experiments/data/nifty_chain10s/2026-12-04.jsonl"
+    )
+    per_symbol = (
         Path(config.BASE_DIR)
         / "experiments/data/options_chain10s/NIFTY/2026-12-04.jsonl"
     )
-    if not tape.is_file():
-        pytest.skip("generated NIFTY tape is absent in a clean checkout")
+    if not tape.is_file() or per_symbol.is_file():
+        pytest.skip("flat NIFTY tape is absent in a clean checkout")
 
     provider = FileChainProvider()
     legs = [
@@ -1402,12 +1470,13 @@ def test_real_nifty_tape_sell_25700_ce_pe_has_real_5m_candles():
     for key in ("25700-CE", "25700-PE"):
         candles = r.leg_candles[key]
         assert candles
-        assert len(candles) == pytest.approx(70, abs=1)  # 09:15..15:00 buckets ~69 bars
+        # Same-day span -> 1-minute buckets over the recorded 10:19..14:59 tape.
+        assert len(candles) == pytest.approx(277, abs=4)
 
     ce = r.leg_candles["25700-CE"]
-    assert ce[0] == {"t": "2026-12-04T09:15:00+05:30", "o": 150.75, "h": 165.35, "l": 138.4, "c": 138.65}
+    assert ce[0] == {"t": "2026-12-04T10:19:06.291516+05:30", "o": 170.95, "h": 175.4, "l": 170.95, "c": 173.65}
     pe = r.leg_candles["25700-PE"]
-    assert pe[0] == {"t": "2026-12-04T09:15:00+05:30", "o": 210.7, "h": 210.7, "l": 183.9, "c": 208.05}
+    assert pe[0] == {"t": "2026-12-04T10:19:06.291516+05:30", "o": 157.6, "h": 157.6, "l": 153.95, "c": 155.4}
 
 
 # ---------------------------------------------------------------------------
@@ -1552,13 +1621,28 @@ def test_composite_replay_loads_each_snapshot_day_once(db, tmp_path, monkeypatch
     assert payload["frames"][-1]["marks"] == {"100-CE": 60.0, "110-CE": 40.0}
     assert payload["frames"][-1]["spot"] == 107.0
     assert payload["frames"][-1]["grossPnl"] == 14.7
-    # Candles: snapshot buckets win duplicates, the file-only 09:25 bucket
-    # (minute 10) is appended; no bucket is fabricated.
+    # Candles: this 10-minute span uses 1-minute buckets. Snapshot prints win
+    # duplicates (minute 2 has no snapshot print, so the file's 52.0 lands
+    # there), file-only minutes 8..10 extend the tail; no bucket is fabricated.
     assert payload["legCandles"]["100-CE"] == [
         {"t": (T0 + timedelta(minutes=1)).isoformat(),
-         "o": 8.5, "h": 10.0, "l": 8.5, "c": 10.0},
+         "o": 8.5, "h": 8.5, "l": 8.5, "c": 8.5},
+        {"t": (T0 + timedelta(minutes=2)).isoformat(),
+         "o": 52.0, "h": 52.0, "l": 52.0, "c": 52.0},
+        {"t": (T0 + timedelta(minutes=3)).isoformat(),
+         "o": 9.5, "h": 9.5, "l": 9.5, "c": 9.5},
+        {"t": (T0 + timedelta(minutes=4)).isoformat(),
+         "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0},
         {"t": (T0 + timedelta(minutes=5)).isoformat(),
-         "o": 10.5, "h": 11.5, "l": 10.5, "c": 11.5},
+         "o": 10.5, "h": 10.5, "l": 10.5, "c": 10.5},
+        {"t": (T0 + timedelta(minutes=6)).isoformat(),
+         "o": 11.0, "h": 11.0, "l": 11.0, "c": 11.0},
+        {"t": (T0 + timedelta(minutes=7)).isoformat(),
+         "o": 11.5, "h": 11.5, "l": 11.5, "c": 11.5},
+        {"t": (T0 + timedelta(minutes=8)).isoformat(),
+         "o": 58.0, "h": 58.0, "l": 58.0, "c": 58.0},
+        {"t": (T0 + timedelta(minutes=9)).isoformat(),
+         "o": 59.0, "h": 59.0, "l": 59.0, "c": 59.0},
         {"t": (T0 + timedelta(minutes=10)).isoformat(),
          "o": 60.0, "h": 60.0, "l": 60.0, "c": 60.0},
     ]
