@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import { Badge, Box, Button, Text, ToolbarRow, useMediaQuery, typeSize } from "@/ui";
 import {
   TanStackTable,
@@ -38,6 +39,7 @@ function legSummary(position: OptionPaperPosition): string {
 }
 
 export function OptionPositionsPanel() {
+  const navigate = useNavigate();
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const positions = createMemo(() => state().positions);
   const isCompact = useMediaQuery("(max-width: 639px)");
@@ -260,12 +262,10 @@ export function OptionPositionsPanel() {
           <Text c="dimmed" className="text-ui-micro">Scroll horizontally for more columns</Text>
         </Box>
         </Show>
-        {/* The shared table writes dense cell metrics inline; override at the
-            wrapper so this modal keeps 8/12px padding and a 12px number floor. */}
         <Box
           ref={(el: HTMLDivElement) => { tableWrapEl = el; }}
           data-testid="option-positions-table-wrap"
-          className="min-h-0 min-w-0 flex-1 [&_td]:px-3! [&_td]:py-2! [&_td]:text-xs! [&_th]:text-ui-micro!"
+          className="min-h-0 min-w-0 flex-1"
         >
           <TanStackTable
             data={positions()}
@@ -276,7 +276,10 @@ export function OptionPositionsPanel() {
             bare
             minTableWidth={isCompact() ? 300 : undefined}
             getRowTestId={(row) => `option-positions-row-${row.id}`}
-            onRowClick={(row) => setSelectedPosition(row.id)}
+            onRowClick={(row) => {
+              setSelectedPosition(row.id);
+              navigate(`/options/replay/${row.id}`);
+            }}
             getRowClassName={(row) =>
               `${transitionClass("tile")} ${reducedMotionClass()} ${
                 state().selectedPositionId === row.id ? "row-selected" : ""
