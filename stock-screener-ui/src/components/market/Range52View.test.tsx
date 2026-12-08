@@ -726,6 +726,12 @@ describe("Range52View accessibility", () => {
     await waitFor(() => expect(screen.getByTestId("range52-canvas")).toBeInTheDocument());
 
     const canvas = screen.getByTestId("range52-canvas");
+    // The chart fills the panel height (flex-1) instead of a fixed 260/320px
+    // box letterboxed inside a taller panel; ECharts follows via ResizeObserver.
+    expect(canvas.className).not.toContain("h-[260px]");
+    expect(canvas.className).not.toContain("h-[320px]");
+    expect(canvas.className).toContain("flex-1");
+    expect(canvas.className).toContain("min-h-0");
     expect(canvas).toHaveAttribute("role", "img");
     expect(canvas).toHaveAccessibleName(/distance to high \(0 to 20 percent\)/i);
     expect(canvas).toHaveAccessibleName(/1 of 4 stocks plotted/i);

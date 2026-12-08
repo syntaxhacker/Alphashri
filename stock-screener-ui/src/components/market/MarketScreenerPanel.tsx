@@ -1323,6 +1323,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
             strip band below renders only in the <1024px stacked layout. */}
         <Show when={!isNarrow() && showMarketChrome()}>
+          {/* Fixed-width slot: the cluster keeps its full text at 1600px
+              while the tab strip (now a cued scrollport) and search shrink. */}
+          <Box data-testid="market-breadth-cluster-slot" className="flex-shrink-0">
           <Show
             when={universe() !== "us"}
             fallback={
@@ -1352,6 +1355,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               isLoading={isLoading() || waitingForConfig()}
             />
           </Show>
+          </Box>
         </Show>
         {/* Inline chips (§8.3): first chip with its ×, overflow opens the
             rail. Empty renders nothing — the bar height never changes. */}

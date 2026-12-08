@@ -223,6 +223,9 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       ? {
           "padding-right": `${SEGMENTED_CUE_RESERVE_PX}px`,
           "scrollbar-width": "none",
+          // Resting positions snap to chip seams so the first visible chip
+          // is whole instead of clipped mid-word at the track's left edge.
+          "scroll-snap-type": "x proximity",
         }
       : {}),
   }));
@@ -282,7 +285,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
           }}
           className={cn(
             "flex-1 inline-flex items-center justify-center cursor-pointer select-none whitespace-nowrap transition-colors",
-            known.scrollable && "min-w-max",
+            known.scrollable && "min-w-max snap-start",
             current() === item.value
               ? "bg-fin-surface-alt text-fin-text ring-1 ring-inset ring-fin-text"
               : "bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60",

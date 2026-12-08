@@ -3009,6 +3009,10 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     // toggle moved to the floating pill inside main.
     expect(screen.getByTestId("market-command-bar").contains(breadth)).toBe(true);
     expect(toolbar.contains(breadth)).toBe(true);
+    // The cluster wrapper keeps its full width in the command bar; the tab
+    // strip and search absorb shrinkage instead of truncating the cluster.
+    expect(breadth.parentElement).toHaveAttribute("data-testid", "market-breadth-cluster-slot");
+    expect(breadth.parentElement?.className).toContain("flex-shrink-0");
     expect(screen.getByTestId("market-view-pill").contains(toggle)).toBe(true);
     expect(breadth).toHaveAttribute("role", "region");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");

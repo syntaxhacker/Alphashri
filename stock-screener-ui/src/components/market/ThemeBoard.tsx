@@ -597,8 +597,10 @@ export function ThemeBoard(props: VisRenderProps) {
             if (typeof value !== "number") return VIZ_MUTED;
             return value >= 0 ? VIZ_UP : VIZ_DOWN;
           };
+          // flex-1 lets the rows share leftover panel height (min-content
+          // floor keeps long boards scrollable instead of compressing rows).
           const rowClass = (clickable: boolean) =>
-            `grid w-full min-w-0 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
+            `grid w-full min-w-0 flex-1 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
               clickable ? "cursor-pointer hover:brightness-110" : "cursor-default"
             } ${marked() ? "ring-1 ring-fin-primary" : ""}`;
           const rowStyle = () => ({
