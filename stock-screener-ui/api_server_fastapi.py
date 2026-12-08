@@ -330,6 +330,57 @@ async def touch_recorder_task():
             break
 
 
+def resource_sample(proc_status: str = "/proc/self/status", fd_dir: str = "/proc/self/fd") -> dict:
+    """Current RSS (MB), thread count and open fd count for the API process.
+
+    Pure read of /proc so it is safe to call from the event loop; a missing
+    entry is reported as 0 instead of raising.
+    """
+    rss_kb = threads = fds = 0
+    try:
+        with open(proc_status) as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    rss_kb = int(line.split()[1])
+                elif line.startswith("Threads:"):
+                    threads = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        fds = len(os.listdir(fd_dir))
+    except OSError:
+        pass
+    return {"rss_mb": round(rss_kb / 1024, 1), "threads": threads, "fds": fds}
+
+
+async def resource_monitor_task():
+    """Log RSS/threads/fds periodically so an overnight death is diagnosable.
+
+    An OOM kill leaves nothing in the app log; the last sample before it is the
+    only in-process evidence of growth. Disable with RESOURCE_LOG_INTERVAL_SEC=0.
+    """
+    import os
+
+    try:
+        interval = int(os.environ.get("RESOURCE_LOG_INTERVAL_SEC", "300"))
+    except (TypeError, ValueError):
+        interval = 300
+    if interval <= 0 or _ci_mode():
+        return
+    while True:
+        try:
+            sample = resource_sample()
+            print(
+                f"[resources] rss_mb={sample['rss_mb']} "
+                f"threads={sample['threads']} fds={sample['fds']}"
+            )
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(interval)
+
+
 async def db_backup_task():
     """Daily local SQLite backup with retention (see scripts/backup_db.py).
 
@@ -558,6 +609,7 @@ async def lifespan(app: FastAPI):
     _event_radar_task = None
     _orderflow_auto_task = None
     _fyers_refresh_task = None
+    _resource_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -746,6 +798,13 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 print(f"⚠️ Fyers refresh task failed: {e}")
                 _fyers_refresh_task = None
+
+            _resource_task = _spawn_task(
+                "Resource monitor",
+                resource_monitor_task,
+                started="📈 Resource monitor started",
+                failed="⚠️ Resource monitor failed: {e}",
+            )
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -800,6 +859,8 @@ async def lifespan(app: FastAPI):
             await _fyers_refresh_task
         except asyncio.CancelledError:  # pragma: no cover
             pass
+    if _resource_task:
+        _resource_task.cancel()
     if _touch_task:
         _touch_task.cancel()
     if _nifty_tape_task:

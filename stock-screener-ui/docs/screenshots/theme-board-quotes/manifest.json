@@ -1,18 +1,18 @@
 {
   "feature": "theme-board-quotes",
   "route": "/screener?view=vis",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "89995050139a554bcbf3c9f4bd1422cc01f8a99a",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "theme-board-board-list-1600.png": "94900ab8697fc0cdec254820927728d310721dccc355d8791d32d89e43faf187",
-    "theme-board-board-list-390.png": "0b60284e7874a05326afd8b130d962edec14d55dfedb3840c1dcc12636a4e5cf",
-    "theme-board-drones-resolved-1600.png": "812fbd5b5b3274b791287ea5dd32ece28a4895507383a0d9cafbb7868993ae98",
-    "theme-board-drones-resolved-390.png": "fb5d05bea0b76c7edc29fd9b2fa001a559dfb3f6e4d7d0363273b70e447a1c97",
-    "theme-board-drones-fallback-empty-1600.png": "4412175c4880e82dcbe5de38e0f7b7b9de5bcec1b266e4760cf799b8a47a798a",
-    "theme-board-drones-fallback-empty-390.png": "383367c78ace78abe9a5ddc81dff9f8d6668e8f56de5a2dac2463bda03cf0444"
+    "theme-board-board-list-1600.png": "f7ad9f5edf23bab66a9e475c9bb63820ced819204c319ff88b1daeb8e4485adc",
+    "theme-board-board-list-390.png": "49bda4d4ebb314bdc87fda74434d6d94a3025b6eb830423a5b89364a1b6fd6ed",
+    "theme-board-drones-resolved-1600.png": "46e5c8fdce3be719cfdd0df00d94596340be01d9a692693e0f223194e4b183b8",
+    "theme-board-drones-resolved-390.png": "3a2ad2a0b4810306107813d9041fe6ef31268186b4bda76993e1f972f27b1645",
+    "theme-board-drones-fallback-empty-1600.png": "93197150f9cf0c143bfd285ecfbc6e38aeb0a0624e55a0bf95f25d06232d2b08",
+    "theme-board-drones-fallback-empty-390.png": "6e83f50ddededd2a93d02f3964fe2a58944e8539d6e16fe79679a22317408c83"
   },
   "states": [
     {

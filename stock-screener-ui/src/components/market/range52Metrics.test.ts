@@ -5,6 +5,7 @@ import type { Range52Row } from "./range52Metrics";
 import {
   asOfCivilDate,
   atCloseWindowLabel,
+  buildRange52QuadrantOption,
   dateWindowCounts,
   dateWindowForTouch,
   distancePlainText,
@@ -20,13 +21,16 @@ import {
   posBinIndex,
   posBinRange,
   posHistogram,
+  quadrantLabelsToShow,
   range52RowDisplay,
   range52SortEntries,
+  selectRange52Points,
   sortRange52Entries,
   selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
   touchDateBuckets,
+  touchLine,
   type Range52TouchWindow,
 } from "./range52Metrics";
 
@@ -168,19 +172,19 @@ describe("latestTouchText", () => {
     expect(latestTouchText(row)).toBe("No dated touch");
   });
 
-  test("returns 'Latest H 5d' when high is latest", () => {
+  test("returns 'Latest H 5 days' when high is latest", () => {
     const row = makeRow({ highDaysAgo: 5, highLastTouch: "2026-11-25", lowDaysAgo: 12 });
-    expect(latestTouchText(row)).toBe("Latest H 5d");
+    expect(latestTouchText(row)).toBe("Latest H 5 days");
   });
 
-  test("returns 'Latest L 3d' when low is latest", () => {
+  test("returns 'Latest L 3 days' when low is latest", () => {
     const row = makeRow({ highDaysAgo: 20, lowDaysAgo: 3, lowLastTouch: "2026-11-27" });
-    expect(latestTouchText(row)).toBe("Latest L 3d");
+    expect(latestTouchText(row)).toBe("Latest L 3 days");
   });
 
-  test("returns 'Latest H 7d' on tie (high wins)", () => {
+  test("returns 'Latest H 7 days' on tie (high wins)", () => {
     const row = makeRow({ highDaysAgo: 7, lowDaysAgo: 7 });
-    expect(latestTouchText(row)).toBe("Latest H 7d");
+    expect(latestTouchText(row)).toBe("Latest H 7 days");
   });
 });
 
@@ -249,6 +253,22 @@ describe("selectedTouchStatement", () => {
     expect(asOfCivilDate("2026-12-05")).toBe("2026-12-05");
     expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
     expect(asOfCivilDate(null)).toBeNull();
+  });
+});
+
+describe("date normalization (host-timezone independent)", () => {
+  test("naive backend datetimes are IST wall time, not host-local", () => {
+    // A naive stamp is IST by backend contract (config.IST). Parsing it with
+    // Date.parse would read it as the host zone: on a UTC host 18:35 rolls to
+    // the next IST civil date. These three all stay on 5 Dec.
+    expect(asOfCivilDate("2026-12-05 18:35:00")).toBe("2026-12-05");
+    expect(asOfCivilDate("2026-12-05T23:45:00")).toBe("2026-12-05");
+    expect(asOfCivilDate("2026-12-05T18:35:00")).toBe("2026-12-05");
+  });
+
+  test("offset-bearing instants still convert to the IST civil date", () => {
+    expect(asOfCivilDate("2026-12-05T18:35:00Z")).toBe("2026-12-06");
+    expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
   });
 });
 
@@ -411,6 +431,109 @@ describe("filterTouchRows - latest/recent filters", () => {
       const result = filterTouchRows(baseRows, "recent30", "high");
       expect(result.map((r) => r.symbol)).not.toContain("F");
     });
+  });
+});
+
+describe("calendar-day contract (one unit: days, never bars)", () => {
+  const asOf = "2026-12-07";
+  const highTouch = "2026-11-27";
+  const lowTouch = "2026-11-25";
+  const highDays = 10; // 27 Nov → 7 Dec
+  const lowDays = 12; // 25 Nov → 7 Dec
+
+  test("a known touch date N days before as_of yields N in every days metric", () => {
+    const row = makeRow({
+      highDaysAgo: highDays,
+      highLastTouch: highTouch,
+      lowDaysAgo: lowDays,
+      lowLastTouch: lowTouch,
+    });
+
+    expect(latestTouch(row)).toEqual({ side: "high", days: highDays, date: highTouch });
+    expect(latestTouchText(row)).toBe("Latest H 10 days");
+    expect(selectedTouchStatement(row, "high", asOf)).toBe("High touched 27 Nov");
+    expect(touchLine(row)).toBe("H 10 days · 2026-11-27 / L 12 days · 2026-11-25");
+    expect(selectRange52Points([row], "high").points[0]?.value[1]).toBe(highDays);
+  });
+
+  test("quadrant axes and reference lines are labelled in days", () => {
+    const option = buildRange52QuadrantOption(
+      [makeRow({ highDaysAgo: highDays, highLastTouch: highTouch })],
+      "high",
+    );
+
+    expect(option.yAxis.name).toBe("Days since touch");
+    expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
+  });
+
+  test("top-3 points by market cap carry direct symbol labels; narrow hides colliding ones", () => {
+    const rows = [
+      makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
+      makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
+      makeRow({ symbol: "CCC", marketCapCr: 300, highDaysAgo: 10 }),
+      makeRow({ symbol: "DDD", marketCapCr: 200, highDaysAgo: 10 }),
+      makeRow({ symbol: "EEE", marketCapCr: 50, highDaysAgo: 10 }),
+    ];
+    const bySym = (option: ReturnType<typeof buildRange52QuadrantOption>) =>
+      new Map((option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]));
+
+    const wide = bySym(buildRange52QuadrantOption(rows, "high"));
+    for (const sym of ["BBB", "CCC", "DDD"]) {
+      expect(wide.get(sym)?.label?.show, sym).toBe(true);
+      expect(wide.get(sym)?.label?.formatter, sym).toBe(sym);
+    }
+    expect(wide.get("AAA")?.label).toBeUndefined();
+    expect(wide.get("EEE")?.label).toBeUndefined();
+
+    // Every row sits at the same coordinates, so at narrow width the
+    // higher-cap labels win the space and the rest are hidden.
+    const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
+    expect(narrow.get("BBB")?.label?.show).toBe(true);
+    expect(narrow.get("CCC")?.label).toBeUndefined();
+    expect(narrow.get("DDD")?.label).toBeUndefined();
+  });
+
+  test("narrow quadrant labels: separated top-3 all show", () => {
+    const rows = [
+      makeRow({ symbol: "HI1", marketCapCr: 500, close: 118, highDaysAgo: 10 }),
+      makeRow({ symbol: "HI2", marketCapCr: 400, close: 110, highDaysAgo: 150 }),
+      makeRow({ symbol: "HI3", marketCapCr: 300, close: 102, highDaysAgo: 300 }),
+      makeRow({ symbol: "LO", marketCapCr: 100, close: 100, highDaysAgo: 20 }),
+    ];
+    const option = buildRange52QuadrantOption(rows, "high", true);
+    const bySym = new Map(
+      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean } }>).map((p) => [p.sym, p]),
+    );
+    for (const sym of ["HI1", "HI2", "HI3"]) {
+      expect(bySym.get(sym)?.label?.show, sym).toBe(true);
+    }
+    expect(bySym.get("LO")?.label).toBeUndefined();
+  });
+
+  test("quadrantLabelsToShow keeps the higher-cap label when chips collide", () => {
+    const points = [
+      { sym: "BIG", cap: 300, value: [5, 100] as [number, number] },
+      { sym: "NEAR", cap: 200, value: [6, 110] as [number, number] },
+      { sym: "FAR", cap: 100, value: [15, 300] as [number, number] },
+    ];
+    expect([...quadrantLabelsToShow(points, true)].sort()).toEqual(["BIG", "FAR"]);
+    expect([...quadrantLabelsToShow(points)].sort()).toEqual(["BIG", "FAR", "NEAR"]);
+  });
+
+  test("recent10/recent30 compare calendar days on both sides", () => {
+    const rows = [
+      makeRow({ symbol: "TEN", highDaysAgo: 10, highLastTouch: highTouch }),
+      makeRow({ symbol: "ELEVEN", highDaysAgo: 11, highLastTouch: highTouch }),
+      makeRow({ symbol: "LOW30", highDaysAgo: null, lowDaysAgo: 30, lowLastTouch: lowTouch }),
+      makeRow({ symbol: "LOW31", highDaysAgo: null, lowDaysAgo: 31, lowLastTouch: lowTouch }),
+    ];
+
+    expect(filterTouchRows(rows, "recent10", "high").map((r) => r.symbol)).toEqual(["TEN"]);
+    expect(filterTouchRows(rows, "recent30", "high").map((r) => r.symbol)).toEqual([
+      "TEN",
+      "ELEVEN",
+      "LOW30",
+    ]);
   });
 });
 
@@ -705,7 +828,7 @@ describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () =
     expect(display.trackTitle).toBe("Low ₹80 · High ₹120 · width 50% · pos 50%");
     expect(display.rowTitle).toBe(
       "TEST · Test Corp · change +1.00% · 16.7% below high · position 50% · " +
-      "H 5d · 2026-11-25 · 3 touches · L 171d · 2026-03-23 · 1 touches",
+      "H 5 days · 2026-11-25 · 3 touches · L 171 days · 2026-03-23 · 1 touches",
     );
   });
 

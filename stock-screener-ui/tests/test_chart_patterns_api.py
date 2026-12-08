@@ -23,6 +23,8 @@ from api.chart_patterns import router
 from chart_patterns import config, jobs, store
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1
@@ -2093,6 +2095,9 @@ def test_symbol_chart_1d_marks_synthetic_last_bar(cp_client, monkeypatch, tmp_pa
     monkeypatch.setattr(
         cp_api.candles, "_last_completed_session", lambda now=None: _date(y, m, d) - _td(days=1)
     )
+    # The fixture frame is deliberately old; the append gate has its own tests,
+    # so force the "today's bar is missing" path this test is about.
+    monkeypatch.setattr(cp_api.candles, "missing_today_bar", lambda df: True)
     monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
     cp_api.candles._PARTIAL_CACHE.clear()
     monkeypatch.setattr(
@@ -2891,7 +2896,7 @@ def test_fetch_candles_retry_success_after_transient_failure(monkeypatch):
 
     calls = []
 
-    def _flaky(symbol, timeframe, lookback_bars=None):
+    def _flaky(symbol, timeframe, lookback_bars=None, **kwargs):
         calls.append((symbol, timeframe, lookback_bars))
         if len(calls) == 1:
             raise RuntimeError("429")
@@ -2909,7 +2914,7 @@ def test_fetch_candles_retry_returns_none_after_two_failures(monkeypatch, caplog
 
     calls = []
 
-    def _always_fail(symbol, timeframe, lookback_bars=None):
+    def _always_fail(symbol, timeframe, lookback_bars=None, **kwargs):
         calls.append(1)
         raise RuntimeError("down")
 
@@ -2981,14 +2986,15 @@ def test_candle_fields_delegates_to_last_close_change(monkeypatch):
 
 
 
-def test_chart_fetch_timeout_default_is_bounded_30s():
-    """The forced-refresh candle fetch cap defaults to 30s (still bounded and
-    still overridable via CHART_FETCH_TIMEOUT_SEC).
+def test_chart_fetch_timeout_default_fits_the_request_budget():
+    """The candle fetch cap defaults to 8s (bounded, env-overridable).
 
-    A 7s cap aborted live refreshes that take ~7.01s and served a stale frame
-    with ``upstream timed out after 7s``.
+    The upstream fetch normally takes 1-3s, so 8s leaves headroom for a slow
+    provider while a saturated rate-limit queue can no longer hold the chart
+    for 30s before the stale fallback runs. A 7s cap historically aborted a
+    7.01s refresh; 8s keeps that case inside the budget.
     """
-    assert cp_api._CHART_FETCH_TIMEOUT_SEC == 30.0
+    assert cp_api._CHART_FETCH_TIMEOUT_SEC == 8.0
 
 
 def _hanging_fetch(symbol, timeframe, **kwargs):
@@ -3038,6 +3044,64 @@ def test_symbol_chart_fetch_timeout_returns_empty_200(cp_client, monkeypatch, tm
     assert elapsed < 5, f"fetch was not bounded: {elapsed:.1f}s"
 
 
+def test_symbol_chart_fetch_timeout_is_not_retried(cp_client, monkeypatch, tmp_path):
+    """A timed-out fetch is still running/queued upstream: retrying it would
+    only add load behind it, so the endpoint serves the fallback instead."""
+    import threading as _threading
+
+    store.save_hits("cpj_timeout_retry", [_hit("POWERMECH")])
+    calls: list = []
+    release = _threading.Event()
+
+    def _blocked(symbol, timeframe, **kwargs):
+        calls.append(1)
+        release.wait(2)
+        return None
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _blocked)
+    monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(cp_api, "_CHART_FETCH_TIMEOUT_SEC", 0.05)
+    cp_api._chart_neg_cache.clear()
+    try:
+        chart = cp_client.get(
+            "/api/chart-patterns/symbol/POWERMECH/chart",
+            params={"timeframe": "1D"},
+        )
+    finally:
+        release.set()
+
+    assert chart.status_code == 200
+    assert chart.json()["error"] == "fetch_timeout"
+    assert len(calls) == 1
+
+
+def test_symbol_chart_fetch_retries_a_fast_failure_once(cp_client, monkeypatch, tmp_path):
+    """A fast transient failure leaves budget unused, so one backed-off retry
+    runs inside the same request and can still return candles."""
+    store.save_hits("cpj_fast_retry", [_hit("POWERMECH")])
+    calls: list = []
+
+    def _flaky(symbol, timeframe, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("temporary upstream failure")
+        return _make_df(40)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _flaky)
+    monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(cp_api, "_CHART_RETRY_BACKOFF_SEC", 0.01)
+    cp_api._chart_neg_cache.clear()
+
+    chart = cp_client.get(
+        "/api/chart-patterns/symbol/POWERMECH/chart",
+        params={"timeframe": "1D"},
+    )
+
+    assert chart.status_code == 200
+    assert len(chart.json()["candles"]) == 40
+    assert len(calls) == 2
+
+
 def test_symbol_chart_fetch_error_returns_empty_200(cp_client, monkeypatch, tmp_path):
     """A transient upstream failure (DNS, 429...) returns 200 + empty candles
     with error/note and is not negative-cached, so a recovered feed retries."""
@@ -3059,9 +3123,11 @@ def test_symbol_chart_fetch_error_returns_empty_200(cp_client, monkeypatch, tmp_
     assert first.json()["error"] == "fetch_error"
     assert "name resolution" in first.json()["note"]
     # Transient errors are not cached: the next click retries the fetch.
+    # Each click also gets its own bounded in-request retry (fast failure,
+    # budget left), so a persistently failing feed costs two attempts per click.
     second = cp_client.get("/api/chart-patterns/symbol/POWERMECH/chart", params={"timeframe": "1D"})
     assert second.status_code == 200
-    assert len(calls) == 2, "fetch must be retried for transient errors"
+    assert len(calls) == 4, "fetch must be retried for transient errors"
 
 
 def test_symbol_chart_empty_result_negative_cache(cp_client, monkeypatch, tmp_path):
@@ -3260,7 +3326,9 @@ def test_symbol_chart_fetch_error_stale_fallback_returns_cached_frame(
         assert body["as_of"] == cp_api.candles.frame_last_date(df)
         assert "served last cached frame" in body["note"]
         assert len(body["candles"]) == 60
-    assert len(calls) == 2, "stale fallback must not suppress the retry"
+    # Two clicks x (attempt + one bounded retry) — the stale serve never
+    # suppresses the retry of a fast failure.
+    assert len(calls) == 4, "stale fallback must not suppress the retry"
 
 
 def test_symbol_chart_empty_result_stale_fallback_returns_cached_frame(
@@ -4534,6 +4602,72 @@ def test_detect_empty_frame_returns_no_hits(cp_client, monkeypatch):
     body = resp.json()
     assert body["symbol"] == "AAA" and body["timeframe"] == "1D"
     assert body["hits"] == [] and body["count"] == 0
+
+
+def test_detect_daily_fetch_has_zero_session_lag_tolerance(cp_client, monkeypatch):
+    """data_through/close_bar_date are published as current, so 1D is strict."""
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame()
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "AAA", "timeframe": "1D"})
+    assert resp.status_code == 200
+    assert seen.get("max_lag_sessions") == 0
+
+
+def test_detect_intraday_fetch_keeps_reader_default(cp_client, monkeypatch):
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame()
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "AAA", "timeframe": "15m"})
+    assert resp.status_code == 200
+    assert "max_lag_sessions" not in seen
+
+
+def test_card_enrichment_daily_fetch_has_zero_session_lag_tolerance(monkeypatch):
+    """Cards draw the frame and publish its close_bar_date/day change."""
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    assert cp_api._fetch_candles_retry("AAA", "1D", 150) is None
+    assert seen.get("max_lag_sessions") == 0
+
+
+def test_card_enrichment_intraday_fetch_keeps_reader_default(monkeypatch):
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    assert cp_api._fetch_candles_retry("AAA", "15m", 150) is None
+    assert "max_lag_sessions" not in seen
+
+
+def test_symbol_detail_candle_fields_daily_fetch_has_zero_session_lag_tolerance(monkeypatch):
+    """The detail matrix publishes last_close/day_change/close_bar_date."""
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+    fields = cp_api._candle_fields("AAA", "1D")
+    assert fields["last_close"] is None
+    assert seen.get("max_lag_sessions") == 0
 
 
 def test_symbol_detail_unknown_timeframe_422(cp_client):

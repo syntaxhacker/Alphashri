@@ -433,6 +433,12 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
                 fetch_kwargs["from_date"] = from_part
         except ValueError:
             return {"status": "failed", "data_through": None, "from_cache": None}
+    if timeframe == "1D" and to_dt is None:
+        # A live scan publishes data_through and its hits as the current read;
+        # an as-of replay is pinned to its window and keeps the tolerance.
+        strict_kwargs = {"max_lag_sessions": 0}
+    else:
+        strict_kwargs = {}
     if include_partial_today is None:
         want_partial = (timeframe == "1D")
     else:
@@ -444,11 +450,11 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
         try:
             df = candles.fetch_for_timeframe(
                 symbol, timeframe,
-                **{**fetch_kwargs, "provenance": prov, "partial_bar": partial_bar},
+                **{**fetch_kwargs, **strict_kwargs, "provenance": prov, "partial_bar": partial_bar},
             )
         except TypeError:
             # Backward compatible: patched/custom fetchers without the
-            # ``provenance`` / ``partial_bar`` out-param.
+            # ``provenance`` / ``partial_bar`` / ``max_lag_sessions`` options.
             df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
     except Exception:
         return {"status": "failed", "data_through": None, "from_cache": False}

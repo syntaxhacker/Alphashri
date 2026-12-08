@@ -73,14 +73,21 @@ export function shouldShowSegmentedScrollCue(
   return overflows && !atEnd;
 }
 
-/** The left cue appears only once the rail has actually scrolled away from the start. */
+/**
+ * Reveal-active rests the track a few px in (the first chip's border+padding
+ * offset). Within that snap tolerance of the start there is nothing hidden
+ * to the left, and the 32px fade would only cover the first chip's label.
+ */
+export const SEGMENTED_LEFT_CUE_TOLERANCE_PX = 8;
+
+/** The left cue appears only once the rail has scrolled beyond snap tolerance of the start. */
 export function shouldShowSegmentedLeftCue(
   scrollWidth: number,
   clientWidth: number,
   scrollLeft: number,
 ): boolean {
   if (clientWidth <= 0) return false;
-  return scrollWidth > clientWidth + 1 && scrollLeft > 1;
+  return scrollWidth > clientWidth + 1 && scrollLeft > SEGMENTED_LEFT_CUE_TOLERANCE_PX;
 }
 
 export function SegmentedControl(props: UISegmentedControlProps & SegmentedControlScrollProps) {
@@ -122,8 +129,11 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     setShowCue(
       shouldShowSegmentedScrollCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
     );
+    // First chip active rests at scroll start by construction: never summon
+    // the left cue/gutter over its label, even if the rail is scrolled.
     setShowLeftCue(
-      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
+      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft) &&
+        items()[0]?.value !== current(),
     );
   };
 
@@ -132,6 +142,13 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     const active = trackEl.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     if (!active) return;
     const chips = [...trackEl.querySelectorAll<HTMLButtonElement>("button")];
+    // First chip rests flush at the track edge: land exactly 0 (not its seam
+    // offset) so no left cue/gutter is invoked over its label.
+    if (active === chips[0]) {
+      if (trackEl.scrollLeft !== 0) trackEl.scrollLeft = 0;
+      measure();
+      return;
+    }
     const seams = chips.map((chip) => chip.offsetLeft);
     const left = active.offsetLeft;
     const right = left + active.offsetWidth;
@@ -146,8 +163,10 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     if (onSeam && minimum === trackEl.scrollLeft) return;
     // A minimum-justified offset cuts the preceding chip mid-word at the rail
     // edge. Chips are min-w-max, so offsetLeft is a real seam: land on the
-    // first seam that still reveals the whole active label instead. Moving the
-    // track itself keeps ancestors (and window.scrollX) untouched.
+    // first seam that still reveals the whole active label instead. The left
+    // chevron lives in a layout gutter left of the track (no fade overlay),
+    // so a seam landing is clear of it by construction. Moving the track
+    // itself keeps ancestors (and window.scrollX) untouched.
     const seam = seams.find((edge) => edge >= minimum) ?? left;
     const next = Math.min(seam, left);
     if (next !== trackEl.scrollLeft) trackEl.scrollLeft = Math.max(0, next);
@@ -223,6 +242,11 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       ? {
           "padding-right": `${SEGMENTED_CUE_RESERVE_PX}px`,
           "scrollbar-width": "none",
+          // Mandatory snap: every resting position is a chip seam aligned to
+          // the padding-inset snapport, so the first visible chip always
+          // starts clear of the left fade (proximity snapping re-seated
+          // chips flush-left under the fade after programmatic scrolls).
+          "scroll-snap-type": "x mandatory",
         }
       : {}),
   }));
@@ -282,7 +306,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
           }}
           className={cn(
             "flex-1 inline-flex items-center justify-center cursor-pointer select-none whitespace-nowrap transition-colors",
-            known.scrollable && "min-w-max",
+            known.scrollable && "min-w-max snap-start",
             current() === item.value
               ? "bg-fin-surface-alt text-fin-text ring-1 ring-inset ring-fin-text"
               : "bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60",
@@ -299,12 +323,18 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
 
   return (
     <Show when={known.scrollable} fallback={track()}>
-      <div className="relative inline-flex min-w-0 max-w-full">
+      {/* The left chevron sits in a real layout gutter (wrapper margin),
+          never as a fade over chips: the track shifts right by the reserve
+          while the cue shows, so resting labels stay fully clear of it. */}
+      <div
+        className="relative inline-flex min-w-0 max-w-full"
+        style={{ "margin-left": showLeftCue() ? `${SEGMENTED_CUE_RESERVE_PX}px` : "0px" }}
+      >
         {track()}
         <Show when={showLeftCue()}>
           <div
-            className="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-start rounded-sm"
-            style={{ background: `linear-gradient(to left, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+            className="pointer-events-none absolute inset-y-0 flex w-8 items-center justify-center"
+            style={{ left: `-${SEGMENTED_CUE_RESERVE_PX}px` }}
           >
             <button
               type="button"

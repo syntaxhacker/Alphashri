@@ -70,6 +70,7 @@ class StrategyConfigData:
 
     # Blind 52W Parameters
     near_high_threshold_pct: float = 3.0
+    # Persisted field name is historical; the value is trading bars.
     min_days_since_52w_high: int = 20
 
     # EMA Crossover Parameters

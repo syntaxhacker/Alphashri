@@ -50,6 +50,8 @@ LOOKBACK_CALENDAR_DAYS = 400
 DEFAULT_WORKERS = 3
 DEFAULT_DELAY_SEC = 0.35
 DB_FLUSH_EVERY = 500
+#: Recent-only retry window for the vendor's (from, to) omission quirk.
+RECENT_TAIL_TRADING_DAYS = 25
 #: Symbol names travel in logs and release summaries; long tails stay capped.
 DETAIL_CAP = 50
 
@@ -331,17 +333,26 @@ def _date_range(to_date: str | None) -> tuple[str, str]:
 
 
 def build_ranges_payload(as_of: str, ranges: dict) -> dict:
-    """Compact release payload: {as_of, count, symbols{symbol: {high, low, close, days_ago}}}."""
+    """Compact release payload: {as_of, count, symbols{symbol: {high, low, close, days_ago[, session]}}}.
+
+    ``as_of`` is the publication session; each symbol also carries the actual
+    frame ``session`` it was computed from so an importer can refuse a
+    mislabelled asset instead of silently applying it.
+    """
     symbols = {}
     for symbol in sorted(ranges):
         info = ranges[symbol]
         days = info.get("days_ago")
-        symbols[symbol] = {
+        entry = {
             "high": float(info["high"]),
             "low": float(info["low"]),
             "close": float(info["close"]),
             "days_ago": None if days is None else max(0, int(days)),
         }
+        session = info.get("session")
+        if session:
+            entry["session"] = str(session)[:10]
+        symbols[symbol] = entry
     return {"as_of": as_of, "count": len(symbols), "symbols": symbols}
 
 
@@ -409,6 +420,49 @@ def _frame_last_session(df) -> date | None:
         return None
 
 
+def _plus_one_day(value: str) -> str:
+    return (datetime.strptime(value, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def _trading_days_before(day: date, count: int) -> date:
+    """Calendar date ``count`` trading sessions before ``day``."""
+    from trading.calendar import is_trading_day
+
+    cursor = day
+    seen = 0
+    while seen < count:
+        cursor -= timedelta(days=1)
+        if is_trading_day(cursor):
+            seen += 1
+    return cursor
+
+
+def _frame_is_stale(df, expected: date) -> bool:
+    last = _frame_last_session(df)
+    return last is not None and last < expected
+
+
+def _freshest_frame(current, candidate):
+    """Keep the frame whose last session is newer; ties keep the candidate."""
+    if candidate is None or candidate.empty:
+        return current
+    if current is None or current.empty:
+        return candidate
+    current_last = _frame_last_session(current)
+    candidate_last = _frame_last_session(candidate)
+    if current_last is None:
+        return candidate
+    if candidate_last is None:
+        return current
+    return candidate if candidate_last >= current_last else current
+
+
+def _merge_tail(long_frame, tail_frame):
+    """Append a fresh tail to the long frame; duplicate bars keep the tail."""
+    merged = pd.concat([long_frame, tail_frame])
+    return merged[~merged.index.duplicated(keep="last")].sort_index()
+
+
 def fetch_daily_frame(
     api, symbol: str, to_date: str | None, window: tuple[str, str] | None = None
 ):
@@ -422,27 +476,64 @@ def fetch_daily_frame(
     Freshness is strict: the gateway is told to tolerate zero lagged sessions,
     and a frame that still ends before :func:`expected_session` is rejected as
     stale rather than published under the run's as-of stamp.
+
+    The vendor sometimes omits the newest bar for a given ``(from, to)`` pair
+    even though it has the data (360ONE: to=Dec-8 returned Dec-4, to=Dec-9
+    returned Dec-7). A stale frame therefore gets at most two bounded retries:
+    the same window with ``to + 1 day``, then a recent-only window whose fresh
+    tail is merged onto the long history. Only still-stale symbols pay the
+    extra calls, and no symbol makes more than three.
     """
     from market_feed import frame as feed_frame
 
     from_date, to_str = window or _date_range(to_date)
-    df = feed_frame(
-        symbol,
-        "1D",
-        from_date=from_date,
-        to_date=to_str,
-        daily_only=True,
-        max_lag_sessions=0,
-        api_client=api,
-    )
+    expected = expected_session(to_str)
+    calls = 0
+    retry_error: str | None = None
+
+    def _fetch(start: str, end: str):
+        nonlocal calls
+        calls += 1
+        return feed_frame(
+            symbol,
+            "1D",
+            from_date=start,
+            to_date=end,
+            daily_only=True,
+            max_lag_sessions=0,
+            api_client=api,
+        )
+
+    df = _fetch(from_date, to_str)
     if df is None or df.empty or len(df) < 2:
         return None
-    expected = expected_session(to_str)
-    last = _frame_last_session(df)
-    if last is not None and last < expected:
-        raise StaleFrameError(
-            f"stale_frame last={last.isoformat()} expected={expected.isoformat()}"
+    if not _frame_is_stale(df, expected):
+        return df
+
+    try:
+        retry = _fetch(from_date, _plus_one_day(to_str))
+    except Exception as exc:  # keep the long frame when a retry fails
+        retry, retry_error = None, str(exc)
+    df = _freshest_frame(df, retry)
+
+    if _frame_is_stale(df, expected):
+        tail_from = _trading_days_before(expected, RECENT_TAIL_TRADING_DAYS).isoformat()
+        try:
+            tail = _fetch(tail_from, _plus_one_day(to_str))
+        except Exception as exc:
+            tail, retry_error = None, str(exc)
+        if tail is not None and not tail.empty:
+            df = _merge_tail(df, tail)
+
+    if _frame_is_stale(df, expected):
+        last = _frame_last_session(df)
+        detail = (
+            f"stale_frame last={last.isoformat() if last else 'unknown'}"
+            f" expected={expected.isoformat()} calls={calls}"
         )
+        if retry_error:
+            detail += f" retry_error={retry_error}"
+        raise StaleFrameError(detail)
     return df
 
 
@@ -465,6 +556,11 @@ def range_from_frame(df) -> dict | None:
         days = days_since_52w_high_touch_from_df(df, entry["high"])
         if days is not None:
             entry["days_ago"] = days
+        # The real last bar's session, never the run's wall-clock as_of: an
+        # importer compares it to the manifest date to catch a lagged frame.
+        session = _frame_last_session(df)
+        if session is not None:
+            entry["session"] = session.isoformat()
     return entry
 
 
@@ -517,6 +613,8 @@ def levels_from_frame(
         )
         return {
             "symbol": symbol,
+            # Actual frame session, distinct from the publication as_of above.
+            "session": last_as_of_text,
             "as_of": book_as_of,
             "payload": project_book(book, candle_count=len(df)),
         }
@@ -838,11 +936,12 @@ def main() -> None:
             sys.exit(1)
         start_job(len(symbols), skip_existing=args.skip_existing, skip_updated_today=args.skip_updated_today)
 
-    # Resolve the window once: every LevelBook in this run carries the
-    # publication date, and all symbols use the same candle bounds even if the
-    # run crosses IST midnight.
+    # Resolve the window once: all symbols use the same candle bounds even if
+    # the run crosses IST midnight. The published as_of is the data session
+    # (to-date capped at the last completed session), not the wall-clock date:
+    # a 02:30 IST run on Dec 8 that processed Dec 7 bars must say Dec 7.
     window = _date_range(args.to_date)
-    run_as_of = window[1]
+    run_as_of = expected_session(args.to_date).isoformat()
 
     rate_lock = Lock()
     last_call = [0.0]
@@ -956,10 +1055,9 @@ def main() -> None:
         print(f"Redis cache updated ({len(merged)} symbols).")
 
     if args.output_json:
-        as_of = _date_range(args.to_date)[1]
-        payload = build_ranges_payload(as_of, all_ok)
+        payload = build_ranges_payload(run_as_of, all_ok)
         written = write_ranges_json(args.output_json, payload)
-        print(f"Wrote {payload['count']} ranges ({as_of}) to {written}")
+        print(f"Wrote {payload['count']} ranges ({run_as_of}) to {written}")
 
     if args.levels_output:
         written = write_levels_jsonl(args.levels_output, all_levels)
@@ -986,7 +1084,7 @@ def main() -> None:
 
     if args.summary_json:
         summary = {
-            "as_of": _date_range(args.to_date)[1],
+            "as_of": run_as_of,
             "ok": ok,
             "failed": failed,
             "skipped": skipped,
