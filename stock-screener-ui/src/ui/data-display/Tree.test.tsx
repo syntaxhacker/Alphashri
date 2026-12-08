@@ -99,6 +99,23 @@ describe("Tree — roles and ARIA state", () => {
     expect(onExpandedChange).toHaveBeenCalledWith(["a"]);
     expect(item("Alpha")).toHaveAttribute("aria-expanded", "false");
   });
+
+  test("a disabled node stays out of the tab order and cannot activate", () => {
+    const onNodeClick = vi.fn();
+    render(() => (
+      <Tree
+        data={[{ value: "a", label: "Alpha", disabled: true, children: [{ value: "a1", label: "Child" }] }]}
+        onNodeClick={onNodeClick}
+      />
+    ));
+
+    const node = item("Alpha");
+    expect(node).toHaveAttribute("aria-disabled", "true");
+    expect(node).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(node);
+    expect(onNodeClick).not.toHaveBeenCalled();
+    expect(node).toHaveAttribute("aria-expanded", "false");
+  });
 });
 
 describe("Tree — roving tabindex and keyboard navigation", () => {
@@ -181,5 +198,37 @@ describe("Tree — roving tabindex and keyboard navigation", () => {
     fireEvent.keyDown(item("Alpha"), { key: " " });
     expect(onNodeClick).toHaveBeenCalledTimes(2);
     expect(item("Alpha")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("treeitems expose their position and set size at every level", () => {
+    render(() => <Tree data={nested} expanded={["a"]} />);
+
+    expect(item("Alpha")).toHaveAttribute("aria-posinset", "1");
+    expect(item("Alpha")).toHaveAttribute("aria-setsize", "3");
+    expect(item("Alpha Two")).toHaveAttribute("aria-posinset", "2");
+    expect(item("Alpha Two")).toHaveAttribute("aria-setsize", "2");
+    expect(item("Beta")).toHaveAttribute("aria-posinset", "2");
+  });
+
+  test("ArrowRight on a leaf cancels the page scroll instead of falling through", () => {
+    render(() => <Tree data={flat} />);
+    const leaf = screen.getAllByRole("treeitem")[0];
+    leaf.focus();
+
+    // fireEvent returns dispatchEvent's result: false means preventDefault ran.
+    expect(fireEvent.keyDown(leaf, { key: "ArrowRight" })).toBe(false);
+  });
+
+  test("selection carries both the ARIA state and the visual hook; groups show a guide", () => {
+    render(() => <Tree data={nested} expanded={["a"]} />);
+
+    fireEvent.click(item("Alpha One"));
+    const selected = item("Alpha One");
+    expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(selected.className).toContain("aria-selected:bg-fin-surface-alt");
+
+    const group = screen.getByRole("group");
+    expect(group.className).toContain("border-l");
+    expect(group.className).toContain("border-fin-border-subtle");
   });
 });

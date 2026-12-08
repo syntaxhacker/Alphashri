@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { TanStackTable, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
 
 afterEach(() => {
@@ -1937,5 +1937,88 @@ describe("TanStackTable — horizontal scroll region", () => {
     setHorizontalMetrics(scroll, 400, 400);
     fireEvent.scroll(scroll);
     await waitFor(() => expect(screen.queryByTestId("hint-table-scroll-hint")).toBeNull());
+  });
+});
+
+describe("TanStackTable — body states and header edge", () => {
+  it("renders the shared empty state block with icon and action", () => {
+    render(() => (
+      <TanStackTable<TestItem>
+        data={[]}
+        columns={columns}
+        emptyMessage="Nothing here"
+        emptyIcon={<span data-testid="empty-glyph">∅</span>}
+        emptyAction={<button data-testid="empty-cta">Reload</button>}
+      />
+    ));
+
+    const state = screen.getByTestId("table-empty-state");
+    expect(state).toHaveAttribute("data-empty-layout", "stack");
+    expect(state).toHaveTextContent("Nothing here");
+    expect(state).toContainElement(screen.getByTestId("empty-glyph"));
+    expect(state).toContainElement(screen.getByTestId("empty-cta"));
+  });
+
+  it("renders an error state with a working retry and hides the empty copy", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={[]}
+        columns={columns}
+        error="Feed unavailable"
+        emptyMessage="Nothing here"
+        onRetry={onRetry}
+      />
+    ));
+
+    const error = screen.getByTestId("table-error-state");
+    expect(error).toHaveTextContent("Feed unavailable");
+    expect(screen.queryByTestId("table-empty-state")).toBeNull();
+    fireEvent.click(screen.getByTestId("table-error-state-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps rows visible and shows a compact retry strip when an error arrives with data", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={data}
+        columns={columns}
+        error
+        onRetry={onRetry}
+      />
+    ));
+
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    const strip = screen.getByTestId("table-error-strip");
+    expect(strip).toHaveTextContent("The request failed");
+    fireEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a loading table busy without covering existing rows", () => {
+    const { unmount } = render(() => (
+      <TanStackTable<TestItem> data={[]} columns={columns} loading dataTestId="busy" />
+    ));
+    expect(screen.getByTestId("busy")).toHaveAttribute("aria-busy", "true");
+    unmount();
+
+    render(() => <TanStackTable<TestItem> data={data} columns={columns} loading dataTestId="busy-rows" />);
+    expect(screen.getByTestId("busy-rows")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("puts a token-derived shadow under a sticky header and none when it is not sticky", () => {
+    const { unmount } = render(() => (
+      <TanStackTable<TestItem> data={data} columns={columns} stickyHeader dataTestId="sticky" />
+    ));
+    const stickyTh = screen.getByTestId("sticky").querySelector("th") as HTMLElement;
+    expect(stickyTh.style.boxShadow).toContain("var(--color-fin-border)");
+    expect(stickyTh.style.boxShadow).toContain("rgba(");
+    unmount();
+
+    render(() => <TanStackTable<TestItem> data={data} columns={columns} dataTestId="flat" />);
+    const flatTh = screen.getByTestId("flat").querySelector("th") as HTMLElement;
+    expect(flatTh.style.boxShadow).toBe("");
   });
 });

@@ -1,4 +1,4 @@
-import { createContext, createMemo, createSignal, Show, splitProps, useContext } from "solid-js";
+import { createContext, createMemo, createSignal, createUniqueId, Show, splitProps, useContext } from "solid-js";
 import { cn } from "../cn";
 import type { UIAccordionProps, UIAccordionItemProps, UIAccordionControlProps, UIAccordionPanelProps } from "../types";
 
@@ -15,6 +15,8 @@ type AccordionItemContextValue = {
   value: string;
   expanded: () => boolean;
   toggle: () => void;
+  controlId: string;
+  panelId: string;
 };
 
 const AccordionContext = createContext<AccordionContextValue | null>(null);
@@ -40,7 +42,7 @@ function isExpanded(accordionValue: string | string[] | null | undefined, itemVa
 function Chevron(props: { expanded: () => boolean; disableRotation?: () => boolean | undefined }) {
   return (
     <svg
-      className="w-[20px] h-[20px] shrink-0 text-fin-text-muted transition-transform duration-200"
+      className="w-[16px] h-[16px] shrink-0 text-fin-text-muted transition-transform duration-200"
       style={{
         transform: props.expanded() && !props.disableRotation?.() ? "rotate(180deg)" : undefined,
       }}
@@ -118,6 +120,9 @@ export function AccordionItem(props: UIAccordionItemProps) {
   const { value, multiple, onChange, variant } = useAccordionContext();
   const itemValue = known.value;
   const expanded = createMemo(() => isExpanded(value(), itemValue));
+  const uid = createUniqueId();
+  const controlId = `${uid}-control`;
+  const panelId = `${uid}-panel`;
 
   const toggle = () => {
     if (multiple()) {
@@ -133,11 +138,17 @@ export function AccordionItem(props: UIAccordionItemProps) {
   const itemCls = cn(
     "ui-accordion-item",
     variant() === "filled" ? "bg-fin-surface-alt" : "",
+    // One border per section: `contained` owns the outer frame and only its
+    // items are separated by hairlines; `separated` gives each item its own
+    // card edge; the default is a flat list divided by a hairline.
+    variant() === "separated"
+      ? "rounded-fin border border-fin-border overflow-hidden"
+      : "border-b border-fin-border-subtle last:border-b-0",
     known.className,
   );
 
   return (
-    <AccordionItemContext.Provider value={{ value: itemValue, expanded, toggle }}>
+    <AccordionItemContext.Provider value={{ value: itemValue, expanded, toggle, controlId, panelId }}>
       <div
         id={known.id}
         className={itemCls}
@@ -153,21 +164,24 @@ export function AccordionItem(props: UIAccordionItemProps) {
 
 export function AccordionControl(props: UIAccordionControlProps) {
   const [known, rest] = splitProps(props, ["children", "className", "style", "id", "data-testid"]);
-  const { expanded, toggle } = useAccordionItemContext();
+  const { expanded, toggle, controlId, panelId } = useAccordionItemContext();
   const { chevronPosition, disableChevronRotation } = useAccordionContext();
   const isLeft = createMemo(() => chevronPosition() === "left");
 
   const cls = cn(
     "ui-accordion-control",
-    "flex w-full items-center gap-2 px-3 py-1.5 text-left text-ui-label font-medium text-fin-text bg-transparent border-none outline-none focus-visible:ring-1 focus-visible:ring-fin-text cursor-pointer hover:bg-fin-surface-alt",
+    "flex w-full items-center gap-2 px-3 py-1.5 text-left text-ui-label font-medium text-fin-text bg-transparent border-none outline-none cursor-pointer",
+    "hover:bg-fin-surface-alt focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
+    "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",
     known.className,
   );
 
   return (
     <button
       type="button"
-      id={known.id}
+      id={known.id ?? controlId}
       aria-expanded={expanded()}
+      aria-controls={panelId}
       className={cls}
       style={known.style as Record<string, string | undefined>}
       data-testid={known["data-testid"]}
@@ -187,11 +201,13 @@ export function AccordionControl(props: UIAccordionControlProps) {
 
 export function AccordionPanel(props: UIAccordionPanelProps) {
   const [known, rest] = splitProps(props, ["children", "className", "style", "id", "data-testid"]);
-  const { expanded } = useAccordionItemContext();
-  const cls = cn("ui-accordion-panel", "pt-1 pb-2", known.className);
+  const { expanded, controlId, panelId } = useAccordionItemContext();
+  const cls = cn("ui-accordion-panel", "px-3 pt-1 pb-2 text-ui-body text-fin-text-muted", known.className);
   return (
     <div
-      id={known.id}
+      id={known.id ?? panelId}
+      role="region"
+      aria-labelledby={controlId}
       hidden={!expanded()}
       className={cls}
       style={known.style as Record<string, string | undefined>}

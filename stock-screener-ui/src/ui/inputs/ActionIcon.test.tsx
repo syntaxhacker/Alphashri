@@ -183,4 +183,40 @@ describe("ActionIcon — icon control, not a small Button", () => {
     expect(el).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByTestId("glyph")).toBeNull();
   });
+
+  it("keeps a 24px minimum hit area for numeric squares below the floor", () => {
+    const { container } = render(() => (
+      <ActionIcon size={16} aria-label="tiny">
+        <Icon />
+      </ActionIcon>
+    ));
+    const el = container.firstElementChild as HTMLElement;
+    expect(el.style.width).toBe("16px");
+    expect(el.style.height).toBe("16px");
+    expect(el.style.minWidth).toBe("24px");
+    expect(el.style.minHeight).toBe("24px");
+  });
+
+  it("does not inflate a numeric square that already clears the floor", () => {
+    const { container } = render(() => (
+      <ActionIcon size={28} aria-label="roomy">
+        <Icon />
+      </ActionIcon>
+    ));
+    const el = container.firstElementChild as HTMLElement;
+    expect(el.style.width).toBe("28px");
+    expect(el.style.minWidth).toBe("");
+  });
+
+  it("has a focus-visible ring and an active treatment", () => {
+    const { container } = render(() => (
+      <ActionIcon aria-label="states">
+        <Icon />
+      </ActionIcon>
+    ));
+    const cls = (container.firstElementChild as HTMLElement).className;
+    expect(cls).toContain("focus-visible:ring-2");
+    expect(cls).toContain("focus-visible:ring-fin-text");
+    expect(cls).toMatch(/enabled:active:/);
+  });
 });

@@ -51,4 +51,21 @@ describe("UnstyledButton", () => {
     expect(onClick.mock.calls[0][0].type).toBe("click");
     expect(onClick.mock.calls[0][0].target).toBe(button);
   });
+
+  test("forwards the documented mouse handlers", () => {
+    const onMouseEnter = vi.fn();
+    const onMouseLeave = vi.fn();
+    render(() => (
+      <UnstyledButton data-testid="action" onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
+        Go
+      </UnstyledButton>
+    ));
+    const button = screen.getByTestId("action");
+
+    fireEvent.mouseEnter(button);
+    fireEvent.mouseLeave(button);
+
+    expect(onMouseEnter).toHaveBeenCalledTimes(1);
+    expect(onMouseLeave).toHaveBeenCalledTimes(1);
+  });
 });

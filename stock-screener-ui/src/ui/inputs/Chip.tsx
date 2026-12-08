@@ -98,7 +98,8 @@ export function Chip(props: UIChipProps) {
   const base = createMemo(() =>
     cn(
       "inline-flex items-center justify-center gap-1 whitespace-nowrap select-none transition-colors",
-      known.disabled ? "opacity-50" : "",
+      "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text focus-visible:ring-offset-1 focus-visible:ring-offset-fin-bg",
+      known.disabled ? "opacity-[0.45]" : "",
       known.className,
     ),
   );
@@ -107,9 +108,14 @@ export function Chip(props: UIChipProps) {
     if (isChecked()) {
       const t = checkedClasses(known.color);
       // `outline` keeps the body transparent: the hairline border carries the state.
-      return cn(t.border, t.text, isOutline() ? "bg-transparent" : t.tint);
+      return cn(
+        t.border,
+        t.text,
+        isOutline() ? "bg-transparent" : t.tint,
+        "enabled:hover:brightness-110 enabled:active:brightness-95",
+      );
     }
-    return "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text hover:border-fin-text-muted";
+    return "border-fin-border bg-transparent text-fin-text-muted enabled:hover:text-fin-text enabled:hover:border-fin-text-muted enabled:active:brightness-95";
   });
 
   return (

@@ -76,11 +76,54 @@ export const BORDER_WARNING = alpha(WARNING, 0.7);
 export const BORDER_INFO = alpha(INFO, 0.7);
 export const BORDER_DISABLED = alpha(TEXT_MUTED_COLOR, 0.25);
 
+/**
+ * Border ramp, weakest → strongest: a faint divider, the canonical hairline,
+ * an emphasized edge. `base` is the same value as BORDER, so a consumer can
+ * read the whole ramp from one place instead of picking three exports.
+ */
+export const BORDER_RAMP = {
+  subtle: BORDER_SUBTLE,
+  base: BORDER_DEFAULT,
+  strong: BORDER_STRONG,
+} as const;
+export type BorderStep = keyof typeof BORDER_RAMP;
+
 /** Tabular/mono numeral stack for price, P&L, OI and IV columns. */
 export const MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace';
 
 /** Dialog / modal drop shadow — flat design: one soft shadow, no elevation tint. */
 export const DIALOG_SHADOW = "0 8px 32px rgba(0, 0, 0, 0.5)";
+
+// ----- Elevation ramp -------------------------------------------------------
+/**
+ * Overlay elevation, 0 (flat) → 3 (top layer), keyed numerically so a consumer
+ * reads a step from a role map. Overlays only: popover/menu/tooltip 1, toast 2,
+ * dialog and drawer 3. Cards and panels are deliberately flat — the surface
+ * ramp, not a shadow, carries their hierarchy.
+ *
+ * Step 3 is the existing DIALOG_SHADOW, so wiring the ramp onto dialogs changes
+ * nothing visually; the lower steps are new but unused until a later lane.
+ */
+export const ELEVATION = {
+  0: "none",
+  1: "0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25)",
+  2: "0 4px 16px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3)",
+  3: DIALOG_SHADOW,
+} as const;
+export type ElevationLevel = keyof typeof ELEVATION;
+
+/** Which overlay owns which step. A card has no role here on purpose. */
+export const ELEVATION_ROLES = {
+  popover: 1,
+  toast: 2,
+  dialog: 3,
+  drawer: 3,
+} as const satisfies Record<string, ElevationLevel>;
+
+export const ELEVATION_POPOVER = ELEVATION[ELEVATION_ROLES.popover];
+export const ELEVATION_TOAST = ELEVATION[ELEVATION_ROLES.toast];
+export const ELEVATION_DIALOG = ELEVATION[ELEVATION_ROLES.dialog];
+export const ELEVATION_DRAWER = ELEVATION[ELEVATION_ROLES.drawer];
 
 // Text / surfaces
 export const TEXT = TEXT_COLOR;
@@ -93,6 +136,54 @@ export const SURFACE_TEXT = TEXT_COLOR;
 
 /** Surface ramp, page → panel → raised, with the hairline that separates them. */
 export const SURFACES = { page: BG, panel: SURFACE, raised: SURFACE_ALT, border: BORDER } as const;
+
+// ----- Interaction-state layers --------------------------------------------
+// A state is an alpha() tint painted over whatever surface owns the control,
+// never a standalone colour, so hover reads the same on page, panel and raised.
+// Alphas are capped by the muted ink: TEXT_MUTED is 5.60:1 on SURFACE_ALT, so a
+// 0.10 active wash drops it below AA there; 0.07 keeps every ink × layer ×
+// surface pair >= 4.5:1 (contrast.test.ts asserts the whole matrix).
+export const STATE_HOVER = alpha(TEXT_COLOR, 0.06);
+export const STATE_ACTIVE = alpha(TEXT_COLOR, 0.07);
+export const STATE_SELECTED = alpha(PRIMARY, 0.12);
+export const STATE_FOCUS = alpha(PRIMARY, 0.9);
+export const STATE_DISABLED = alpha(TEXT_MUTED_COLOR, 0.12);
+
+// Text-state inks. Hover / active / focus keep the full text ink (the layer
+// carries the change); selected reads amber; disabled stays on muted ink and is
+// made inert by the control's opacity + aria-disabled, never by sub-AA text.
+export const TEXT_HOVER = TEXT_COLOR;
+export const TEXT_ACTIVE = TEXT_COLOR;
+export const TEXT_SELECTED = PRIMARY;
+export const TEXT_FOCUS = TEXT_COLOR;
+export const TEXT_DISABLED = TEXT_MUTED_COLOR;
+
+/** State layers keyed for consumers that paint a whole family. */
+export const INTERACTION_STATES = {
+  hover: STATE_HOVER,
+  active: STATE_ACTIVE,
+  selected: STATE_SELECTED,
+  focus: STATE_FOCUS,
+  disabled: STATE_DISABLED,
+} as const;
+
+// ----- Motion --------------------------------------------------------------
+// Strings so they drop straight into CSS (and into the :root mirror in
+// tailwind.css). Fast = state feedback, base = disclosure, slow = overlay
+// enter/exit; standard easing for both directions, emphasized when an overlay
+// should feel deliberate. CSS-only: no runtime animation engine.
+export const MOTION_DURATION_FAST = "120ms";
+export const MOTION_DURATION_BASE = "180ms";
+export const MOTION_DURATION_SLOW = "280ms";
+export const MOTION_EASING_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
+export const MOTION_EASING_EMPHASIZED = "cubic-bezier(0.05, 0.7, 0.1, 1)";
+export const MOTION = {
+  fast: MOTION_DURATION_FAST,
+  base: MOTION_DURATION_BASE,
+  slow: MOTION_DURATION_SLOW,
+  standard: MOTION_EASING_STANDARD,
+  emphasized: MOTION_EASING_EMPHASIZED,
+} as const;
 
 // Muted pattern/chart accent palette (professional desk look, not neon).
 export const PATTERN_LINE_COLORS = [

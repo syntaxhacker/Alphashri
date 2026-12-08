@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import * as palette from "@/ui/palette";
 
 const SRC = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const UI = join(SRC, "ui");
@@ -263,5 +264,133 @@ describe("control scale", () => {
     }
     const report = offenders.map((o) => `${o.file}:${o.line} — ${o.detail}`).join("\n");
     expect(offenders, `\n${report}\n\nAllowed controls: ${[...HEIGHT_SCALE].filter((h) => Number(h.replace("px", "")) <= 48).join(", ")}`).toEqual([]);
+  });
+});
+
+// ============================================================
+// Token foundation: elevation · border ramp · interaction states · motion
+// ============================================================
+
+const THEME_CSS = readFileSync(join(SRC, "tailwind.css"), "utf8");
+const norm = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+const cssValue = (token: string): string | undefined => {
+  const match = new RegExp(`${token}\\s*:\\s*([^;]+);`).exec(THEME_CSS);
+  return match ? norm(match[1]) : undefined;
+};
+
+/** First shadow layer's vertical offset and blur, e.g. "0 8px 32px rgba(…)" → [8, 32]. */
+function shadowGeometry(shadow: string): [number, number] {
+  const m = /^0 (\d+)px (\d+)px/.exec(shadow.trim());
+  if (!m) throw new Error(`unparseable shadow: ${shadow}`);
+  return [Number(m[1]), Number(m[2])];
+}
+
+describe("token foundation", () => {
+  it("has a four-step overlay-only elevation ramp", () => {
+    expect(Object.keys(palette.ELEVATION).map(Number).sort((a, b) => a - b)).toEqual([0, 1, 2, 3]);
+    expect(palette.ELEVATION[0]).toBe("none");
+    // The dialog step is the existing shadow: wiring the ramp changes nothing.
+    expect(palette.ELEVATION[3]).toBe(palette.DIALOG_SHADOW);
+    const geometry = ([1, 2, 3] as const).map((level) => shadowGeometry(palette.ELEVATION[level]));
+    for (let i = 1; i < geometry.length; i += 1) {
+      expect(geometry[i][0], `offset must rise at step ${i + 1}`).toBeGreaterThan(geometry[i - 1][0]);
+      expect(geometry[i][1], `blur must rise at step ${i + 1}`).toBeGreaterThan(geometry[i - 1][1]);
+    }
+  });
+
+  it("assigns elevation to overlays only, never a card", () => {
+    expect(Object.keys(palette.ELEVATION_ROLES).sort()).toEqual(["dialog", "drawer", "popover", "toast"]);
+    expect(palette.ELEVATION_POPOVER).toBe(palette.ELEVATION[palette.ELEVATION_ROLES.popover]);
+    expect(palette.ELEVATION_TOAST).toBe(palette.ELEVATION[palette.ELEVATION_ROLES.toast]);
+    expect(palette.ELEVATION_DIALOG).toBe(palette.ELEVATION[palette.ELEVATION_ROLES.dialog]);
+    expect(palette.ELEVATION_DRAWER).toBe(palette.ELEVATION[palette.ELEVATION_ROLES.drawer]);
+    for (const level of Object.values(palette.ELEVATION_ROLES)) expect(level).toBeGreaterThan(0);
+  });
+
+  it("keeps the three-step border ramp on the canonical border tokens", () => {
+    expect(palette.BORDER_RAMP).toEqual({
+      subtle: palette.BORDER_SUBTLE,
+      base: palette.BORDER,
+      strong: palette.BORDER_STRONG,
+    });
+    expect(palette.BORDER_RAMP.base).toBe(palette.BORDER_DEFAULT);
+  });
+
+  it("derives every interaction-state layer from an anchor with alpha()", () => {
+    expect(palette.STATE_HOVER).toBe(palette.alpha(palette.TEXT, 0.06));
+    expect(palette.STATE_ACTIVE).toBe(palette.alpha(palette.TEXT, 0.07));
+    expect(palette.STATE_SELECTED).toBe(palette.alpha(palette.PRIMARY, 0.12));
+    expect(palette.STATE_FOCUS).toBe(palette.alpha(palette.PRIMARY, 0.9));
+    expect(palette.STATE_DISABLED).toBe(palette.alpha(palette.TEXT_MUTED, 0.12));
+    for (const [name, value] of Object.entries(palette.INTERACTION_STATES)) {
+      expect(value, `${name} must be an alpha tint, not a solid`).toMatch(/^rgba\(/);
+    }
+    expect(palette.INTERACTION_STATES).toEqual({
+      hover: palette.STATE_HOVER,
+      active: palette.STATE_ACTIVE,
+      selected: palette.STATE_SELECTED,
+      focus: palette.STATE_FOCUS,
+      disabled: palette.STATE_DISABLED,
+    });
+  });
+
+  it("has an ordered duration ladder and well-formed easings", () => {
+    const ms = [palette.MOTION_DURATION_FAST, palette.MOTION_DURATION_BASE, palette.MOTION_DURATION_SLOW].map(
+      (value) => Number(value.replace("ms", "")),
+    );
+    expect(ms.every(Number.isFinite)).toBe(true);
+    expect(ms[0]).toBeLessThan(ms[1]);
+    expect(ms[1]).toBeLessThan(ms[2]);
+    for (const easing of [palette.MOTION_EASING_STANDARD, palette.MOTION_EASING_EMPHASIZED]) {
+      expect(easing).toMatch(/^cubic-bezier\(\d(?:\.\d+)?, \d(?:\.\d+)?, \d(?:\.\d+)?, 1\)$/);
+    }
+    expect(palette.MOTION_EASING_STANDARD).not.toBe(palette.MOTION_EASING_EMPHASIZED);
+    expect(palette.MOTION).toEqual({
+      fast: palette.MOTION_DURATION_FAST,
+      base: palette.MOTION_DURATION_BASE,
+      slow: palette.MOTION_DURATION_SLOW,
+      standard: palette.MOTION_EASING_STANDARD,
+      emphasized: palette.MOTION_EASING_EMPHASIZED,
+    });
+  });
+
+  it("mirrors elevation and motion into tailwind.css", () => {
+    const mismatched: string[] = [];
+    for (const level of [0, 1, 2, 3] as const) {
+      const expected = norm(palette.ELEVATION[level]);
+      const actual = cssValue(`--elevation-${level}`);
+      if (actual !== expected) mismatched.push(`--elevation-${level}: css=${actual} palette=${expected}`);
+    }
+    const motion: Array<[string, string]> = [
+      ["--motion-duration-fast", palette.MOTION_DURATION_FAST],
+      ["--motion-duration-base", palette.MOTION_DURATION_BASE],
+      ["--motion-duration-slow", palette.MOTION_DURATION_SLOW],
+      ["--motion-easing-standard", palette.MOTION_EASING_STANDARD],
+      ["--motion-easing-emphasized", palette.MOTION_EASING_EMPHASIZED],
+    ];
+    for (const [token, expected] of motion) {
+      const actual = cssValue(token);
+      if (actual !== norm(expected)) mismatched.push(`${token}: css=${actual} palette=${expected}`);
+    }
+    expect(mismatched, mismatched.join("\n")).toEqual([]);
+  });
+
+  it("mirrors every state layer and text ink into tailwind.css", () => {
+    const tokens: Array<[string, string]> = [
+      ["--color-fin-state-hover", palette.STATE_HOVER],
+      ["--color-fin-state-active", palette.STATE_ACTIVE],
+      ["--color-fin-state-selected", palette.STATE_SELECTED],
+      ["--color-fin-state-focus", palette.STATE_FOCUS],
+      ["--color-fin-state-disabled", palette.STATE_DISABLED],
+      ["--color-fin-text-hover", palette.TEXT_HOVER],
+      ["--color-fin-text-active", palette.TEXT_ACTIVE],
+      ["--color-fin-text-selected", palette.TEXT_SELECTED],
+      ["--color-fin-text-focus", palette.TEXT_FOCUS],
+      ["--color-fin-text-disabled", palette.TEXT_DISABLED],
+    ];
+    const mismatched = tokens
+      .filter(([token, expected]) => cssValue(token) !== norm(expected))
+      .map(([token, expected]) => `${token}: css=${cssValue(token)} palette=${expected}`);
+    expect(mismatched, mismatched.join("\n")).toEqual([]);
   });
 });

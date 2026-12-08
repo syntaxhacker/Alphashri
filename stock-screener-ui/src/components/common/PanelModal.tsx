@@ -1,4 +1,4 @@
-import { Show, type JSX } from "solid-js";
+import { createUniqueId, Show, type JSX } from "solid-js";
 import { Box, Modal, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
@@ -11,6 +11,9 @@ export interface PanelModalProps {
   onClose: () => void;
   children?: JSX.Element;
   actions?: JSX.Element;
+  /** Announced with the dialog through `aria-describedby`; omitted from the
+   *  visual layout because the body already carries the content. */
+  description?: JSX.Element;
   /** `drawer` docks the shell to the right edge: full viewport height, rail
    *  pinned to `drawerWidth` (capped at 74vw) on desktop, square edge. Used by
    *  the gamma/positions read-outs so they read as a side panel rather than a
@@ -34,6 +37,7 @@ export interface PanelModalProps {
  * title/body/actions layout and the drawer sizing the report desk needs.
  */
 export function PanelModal(props: PanelModalProps) {
+  const descriptionId = `panel-modal-description-${createUniqueId()}`;
   const isDrawer = () => props.variant === "drawer";
   const compact = () => !isDrawer() && (props.autoHeight ?? false);
   const maxHeightValue = () => props.maxHeight ?? "80vh";
@@ -44,7 +48,10 @@ export function PanelModal(props: PanelModalProps) {
     "background-color": palette.TERM_BG,
     color: palette.TEXT,
     border: `1px solid ${palette.TERM_BORDER}`,
-    "box-shadow": palette.DIALOG_SHADOW,
+    // Elevation is the shared dialog shadow plus a one-pixel top highlight:
+    // both derive from existing tokens, so the panel reads as raised on any
+    // surface without a second border or a new colour.
+    "box-shadow": `${palette.DIALOG_SHADOW}, inset 0 1px 0 ${palette.alpha(palette.TEXT, 0.06)}`,
     display: "flex",
     "flex-direction": "column",
     overflow: "hidden",
@@ -86,6 +93,8 @@ export function PanelModal(props: PanelModalProps) {
     flex: compact() ? "0 1 auto" : 1,
     "min-height": 0,
     overflow: "auto",
+    // A scroll gesture inside the dialog must not scroll the page behind it.
+    "overscroll-behavior": "contain",
     padding: "8px",
   });
 
@@ -136,6 +145,7 @@ export function PanelModal(props: PanelModalProps) {
       {...({
         "data-variant": props.variant ?? "modal",
         "data-compact": compact() ? "true" : undefined,
+        ...(props.description != null ? { "aria-describedby": descriptionId } : {}),
       } as Record<string, unknown>)}
       title={titleNode}
       padding={0}
@@ -148,7 +158,18 @@ export function PanelModal(props: PanelModalProps) {
         class="flex min-h-0 flex-col"
         style={{ height: "100%" }}
       >
-        <Box data-testid="panel-modal-body" style={bodyStyle()}>
+        <Show when={props.description != null}>
+          <div id={descriptionId} class="sr-only">
+            {props.description}
+          </div>
+        </Show>
+        <Box
+          data-testid="panel-modal-body"
+          role="region"
+          aria-label="Dialog content"
+          tabIndex={0}
+          style={bodyStyle()}
+        >
           {props.children}
         </Box>
         <Show when={props.actions}>

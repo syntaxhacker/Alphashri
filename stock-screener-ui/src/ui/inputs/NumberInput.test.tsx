@@ -77,4 +77,20 @@ describe("NumberInput — form error accessibility", () => {
     expect(input).toHaveAttribute("aria-describedby", "price-error");
     expect(screen.getByText("Enter a number")).toHaveAttribute("id", "price-error");
   });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    render(() => <NumberInput data-testid="num" />);
+    const input = within(screen.getByTestId("num")).getByRole("spinbutton");
+    fireEvent.mouseEnter(input);
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(input);
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+  });
+
+  test("an error points aria-errormessage at the message node", () => {
+    render(() => <NumberInput data-testid="num" id="price" error="Price is required" />);
+    const input = within(screen.getByTestId("num")).getByRole("spinbutton");
+    expect(input).toHaveAttribute("aria-errormessage", "price-error");
+    expect(document.getElementById("price-error")).toHaveTextContent("Price is required");
+  });
 });

@@ -404,6 +404,81 @@ describe("Select — controlled value follows the signal", () => {
   });
 });
 
+describe("Select — control scale and states", () => {
+  test("uses the full height scale, including lg 38 and xl 42", () => {
+    for (const [size, expected] of [["xs", "24px"], ["sm", "30px"], ["md", "34px"], ["lg", "38px"], ["xl", "42px"]] as const) {
+      const { container, unmount } = render(() => <Select data={["a"]} size={size} />);
+      expect((container.querySelector("select") as HTMLSelectElement).style.height, size).toBe(expected);
+      unmount();
+    }
+  });
+
+  test("a disabled field dims to the shared 45% and blocks the cursor", () => {
+    render(() => <Select data={["a"]} disabled data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    expect(select).toBeDisabled();
+    expect(select.className).toContain("opacity-[0.45]");
+    expect(select.className).toContain("cursor-not-allowed");
+  });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    render(() => <Select data={["a"]} data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    fireEvent.mouseEnter(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-border)");
+  });
+
+  test("the error border outranks hover", () => {
+    render(() => <Select data={["a"]} id="sel" error="Pick" data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    fireEvent.mouseEnter(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-negative)");
+    expect(select).toHaveAttribute("aria-errormessage", "sel-error");
+  });
+
+  test("the clear button is a 24px target with its own focus ring", () => {
+    render(() => <Select data={["a"]} value="a" clearable />);
+    const clear = screen.getByLabelText("clear");
+    expect(clear.className).toContain("h-6");
+    expect(clear.className).toContain("w-6");
+    expect(clear.className).toContain("focus-visible:ring-1");
+  });
+
+  test("Home/End move the searchable highlight and aria-activedescendant follows", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    const combo = screen.getByRole("combobox");
+
+    fireEvent.keyDown(combo, { key: "End" });
+    const all = [...document.querySelectorAll<HTMLElement>('li[role="option"]')];
+    expect(all.at(-1)!.className).toContain("bg-fin-surface-alt");
+    expect(combo).toHaveAttribute("aria-activedescendant", all.at(-1)!.id);
+
+    fireEvent.keyDown(combo, { key: "Home" });
+    expect(all[0].className).toContain("bg-fin-surface-alt");
+    expect(combo).toHaveAttribute("aria-activedescendant", all[0].id);
+  });
+
+  test("hovering an option moves the highlight without changing its base classes", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    const second = [...document.querySelectorAll<HTMLElement>('li[role="option"]')][1];
+    fireEvent.mouseEnter(second);
+    expect(second.className).toContain("bg-fin-surface-alt");
+  });
+
+  test("Tab closes the searchable listbox without committing", async () => {
+    const onChange = vi.fn();
+    render(() => <UniverseHarness onChange={onChange} />);
+    await openMenu();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Tab" });
+    expect(listboxEl()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("Select — form error accessibility", () => {
   test("a string error is associated with the native select", () => {
     render(() => <Select data-testid="sel" id="universe" data={["a"]} error="Pick a universe" />);

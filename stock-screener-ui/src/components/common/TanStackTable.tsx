@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Button, Paper, ScrollArea, ToolbarRow, useDensity, typeSize } from "@/ui";
-import { cn } from "@/ui/cn";
-import { InlineLoader } from "./states";
+import * as palette from "@/ui/palette";
+import { EmptyState, ErrorAlert, InlineLoader } from "./states";
 import { ColumnPicker } from "./ColumnPicker";
 import { resolveColumnPrefs, useColumnPrefs } from "./table/columnPrefs";
 import { getValue, useColumnViews } from "./table/columns";
@@ -38,6 +38,21 @@ export const TABLE_METRICS: Record<TableMetricsPreset, TableMetrics> = {
 /** One arrow press moves the same element that owns focus and the region role. */
 const TABLE_HSCROLL_STEP = 80;
 
+/** Sticky header edge: the existing hairline plus a soft drop from the page ink. */
+const STICKY_HEADER_SHADOW = `0 1px 0 0 var(--color-fin-border), 0 6px 8px -6px ${palette.alpha(palette.BG, 0.8)}`;
+
+/**
+ * Extra table states kept local to the component: the shared `TableProps`
+ * contract is unchanged, so every existing caller compiles untouched.
+ */
+export interface TanStackTableStateProps {
+  /** Error copy (`true` for the generic line) when the body could not load. */
+  error?: boolean | string;
+  /** Retry action rendered beside the error. */
+  onRetry?: () => void;
+}
+
+
 function onTableScrollRegionKeyDown(event: KeyboardEvent) {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   const region = event.currentTarget as HTMLElement;
@@ -58,7 +73,7 @@ function onTableScrollRegionKeyDown(event: KeyboardEvent) {
   event.preventDefault();
 }
 
-export function TanStackTable<T>(props: TableProps<T>) {
+export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps) {
   const densityApi = useDensity();
   const cols = useColumnPrefs(props);
   const isDense = () => props.dense ?? false;
@@ -87,6 +102,9 @@ export function TanStackTable<T>(props: TableProps<T>) {
       if (visibleIds.has(th.id.replace("paper-tanstack-header-", ""))) {
         th.style.fontSize = `${m.headerFontSize}px`;
       }
+      // Sticky headers need an edge that survives rows scrolling underneath:
+      // the hairline plus a soft drop, both from existing tokens.
+      th.style.boxShadow = props.stickyHeader ? STICKY_HEADER_SHADOW : "";
     }
   });
   const sort = useSorting(props);
@@ -117,8 +135,15 @@ export function TanStackTable<T>(props: TableProps<T>) {
     toggleGroup: win.toggleGroup,
   };
 
-  const showLoading = () => props.loading && props.data.length === 0;
-  const showEmpty = () => !props.loading && props.data.length === 0;
+  const errorMessage = () =>
+    typeof props.error === "string"
+      ? props.error
+      : props.error
+        ? "The request failed — retry, it is usually transient"
+        : "";
+  const showError = () => !!props.error && props.data.length === 0;
+  const showLoading = () => !props.error && props.loading && props.data.length === 0;
+  const showEmpty = () => !props.error && !props.loading && props.data.length === 0;
   const emptyMessage = () => props.emptyMessage ?? "No data";
 
   let scrollEl: HTMLDivElement | undefined;
@@ -211,6 +236,22 @@ export function TanStackTable<T>(props: TableProps<T>) {
           {atEnd() ? "← Older" : "Scroll →"}
         </div>
       </Show>
+      <Show when={props.error && props.data.length > 0}>
+        <ToolbarRow
+          justify="space-between"
+          wrap={false}
+          className="shrink-0 border-b border-fin-border bg-fin-surface px-2 text-ui-micro text-fin-negative"
+          style={{ gap: "8px", "min-height": "22px" }}
+          data-testid="table-error-strip"
+        >
+          <span class="min-w-0 truncate">{errorMessage()}</span>
+          <Show when={props.onRetry}>
+            <Button size="xs" variant="subtle" color="error" onClick={props.onRetry}>
+              Retry
+            </Button>
+          </Show>
+        </ToolbarRow>
+      </Show>
       <ScrollArea
         ref={(el: HTMLDivElement | undefined) => {
           scrollEl = el;
@@ -228,6 +269,7 @@ export function TanStackTable<T>(props: TableProps<T>) {
           ref={(el: HTMLTableElement) => (tableEl = el)}
           data-testid={props.dataTestId}
           aria-label={props.ariaLabel}
+          aria-busy={props.loading ? "true" : undefined}
           id={props.dataTestId ? `paper-tanstack-table-${props.dataTestId}` : undefined}
           style={view.tableStyle()}
           className={view.tableClassName()}
@@ -239,46 +281,56 @@ export function TanStackTable<T>(props: TableProps<T>) {
         </thead>
         <tbody>
           <Show
-            when={showLoading()}
+            when={showError()}
             fallback={
               <Show
-                when={showEmpty()}
-                fallback={(
-                  <For each={win.visibleItems()}>{(item) => {
-                    if (item.kind === "group") return renderGroupRow(item, ctx);
-                    return renderRow(item, ctx);
-                  }}</For>
-                )}
+                when={showLoading()}
+                fallback={
+                  <Show
+                    when={showEmpty()}
+                    fallback={(
+                      <For each={win.visibleItems()}>{(item) => {
+                        if (item.kind === "group") return renderGroupRow(item, ctx);
+                        return renderRow(item, ctx);
+                      }}</For>
+                    )}
+                  >
+                    <tr>
+                      <td colSpan={view.colCount()}>
+                        <EmptyState
+                          data-testid="table-empty-state"
+                          layout={overflowing() ? "row" : "stack"}
+                          title={emptyMessage()}
+                          icon={props.emptyIcon}
+                          action={props.emptyAction}
+                          // A wide table centres its copy outside the scrollport.
+                          // When the table overflows, anchor the copy to the
+                          // visible edge so no line is cut off at 390px.
+                          className={overflowing() ? "text-left" : "py-2"}
+                        />
+                      </td>
+                    </tr>
+                  </Show>
+                }
               >
                 <tr>
-                  <td colSpan={view.colCount()}>
-                    <div
-                      data-testid="table-empty-state"
-                      className={cn(
-                        "flex flex-col gap-1 py-3",
-                        // A wide table centres its copy outside the scrollport.
-                        // When the table overflows, anchor the copy to the
-                        // visible edge so no line is cut off at 390px.
-                        overflowing() ? "items-start px-3 text-left" : "items-center justify-center",
-                      )}
-                    >
-                      {props.emptyIcon}
-                      <div
-                        className="text-xs c-dimmed break-words"
-                        style={overflowing() ? { "max-width": "min(320px, 100%)" } : undefined}
-                      >
-                        {emptyMessage()}
-                      </div>
-                      {props.emptyAction}
-                    </div>
+                  <td colSpan={view.colCount()} aria-busy="true">
+                    <InlineLoader data-testid="table-loading-state" size="sm" message={props.loadingMessage} />
                   </td>
                 </tr>
               </Show>
             }
           >
             <tr>
-              <td colSpan={view.colCount()}>
-                <InlineLoader data-testid="table-loading-state" size="sm" message={props.loadingMessage} />
+              <td colSpan={view.colCount()} class="p-2">
+                <ErrorAlert
+                  data-testid="table-error-state"
+                  title="Could not load"
+                  message={errorMessage()}
+                  withRetry={!!props.onRetry}
+                  onRetry={props.onRetry}
+                  className="mb-0"
+                />
               </td>
             </tr>
           </Show>

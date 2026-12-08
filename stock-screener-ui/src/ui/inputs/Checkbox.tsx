@@ -1,6 +1,7 @@
-import { createEffect, createMemo, createSignal, createUniqueId, splitProps } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount, splitProps } from "solid-js";
 import { cn } from "../cn";
 import { TYPE_SCALE, typeSize } from "../typography";
+import { isFocusVisible, trackFocusModality } from "./focusVisible";
 import type { UICheckboxProps } from "../types";
 
 const BOX_SIDE: Record<string, number> = { xs: 14, sm: 16, md: 16, lg: 18, xl: 18 };
@@ -70,6 +71,7 @@ export function Checkbox(props: UICheckboxProps) {
   const message = () =>
     typeof known.error === "string" && known.error.trim() ? known.error : known.description;
   const describedBy = () => (message() ? messageId : undefined);
+  const hasErrorMessage = () => typeof known.error === "string" && known.error.trim().length > 0;
 
   let inputEl: HTMLInputElement | undefined;
   const [uncontrolled, setUncontrolled] = createSignal(known.defaultChecked ?? false);
@@ -82,6 +84,9 @@ export function Checkbox(props: UICheckboxProps) {
   });
 
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
+
+  onMount(() => onCleanup(trackFocusModality()));
 
   const handleChange = (e: Event & { currentTarget: HTMLInputElement }) => {
     const next = e.currentTarget.checked;
@@ -116,7 +121,9 @@ export function Checkbox(props: UICheckboxProps) {
         ? "var(--color-fin-negative)"
         : focused() || marked
           ? tone
-          : "var(--color-fin-border)",
+          : hovered() && !known.disabled
+            ? "var(--color-fin-border-strong)"
+            : "var(--color-fin-border)",
       "box-shadow": focused() ? `0 0 0 1px ${tone}` : "none",
       "background-color": fill,
       color: "var(--color-fin-bg)",
@@ -135,7 +142,12 @@ export function Checkbox(props: UICheckboxProps) {
   );
 
   const control = (
-    <span className="relative inline-block shrink-0">
+    <span
+      className="relative inline-flex shrink-0 items-center justify-center"
+      // The drawn box is 16-18px; the invisible input covers this 24px square,
+      // which is the minimum comfortable hit area for a standalone checkbox.
+      style={{ "min-width": "24px", "min-height": "24px" }}
+    >
       <input
         ref={(el) => {
           inputEl = el;
@@ -145,13 +157,17 @@ export function Checkbox(props: UICheckboxProps) {
         checked={isControlled() ? isChecked() : undefined}
         defaultChecked={isControlled() ? undefined : known.defaultChecked}
         onChange={handleChange}
-        onFocus={() => setFocused(true)}
+        onFocus={() => setFocused(isFocusVisible())}
         onBlur={() => setFocused(false)}
+        onPointerDown={() => setFocused(false)}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         disabled={known.disabled}
         name={known.name}
         id={known.id ?? `${uid}-control`}
         aria-label={known["aria-label"]}
         aria-invalid={known.error ? "true" : undefined}
+        aria-errormessage={hasErrorMessage() ? messageId : undefined}
         aria-describedby={describedBy()}
         data-testid={known["data-testid"]}
         // The global `:is(input, …):focus` rule paints a neutral outline on every
@@ -186,6 +202,7 @@ export function Checkbox(props: UICheckboxProps) {
         {message() ? (
           <span
             id={messageId}
+            aria-live="polite"
             className={known.error ? "text-xs text-fin-negative" : "text-xs text-fin-text-muted"}
           >
             {message()}

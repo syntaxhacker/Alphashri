@@ -55,5 +55,14 @@ export function CopyButton(props: UICopyButtonProps) {
     }
   };
 
-  return <>{props.children({ copied: copied(), copy })}</>;
+  return (
+    <>
+      {props.children({ copied: copied(), copy })}
+      {/* The caller owns the visible label; this is the only announcement a
+          screen reader gets that the clipboard write succeeded. */}
+      <span class="sr-only" aria-live="polite" data-part="copy-status">
+        {copied() ? "Copied to clipboard" : ""}
+      </span>
+    </>
+  );
 }

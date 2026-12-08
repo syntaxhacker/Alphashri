@@ -112,5 +112,38 @@ describe("Switch — track + knob toggle", () => {
     const describedBy = input.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)).toHaveTextContent("Choose a state");
+    expect(input).toHaveAttribute("aria-errormessage", describedBy!);
+  });
+
+  it("hovers the track border to the strong hairline", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    fireEvent.mouseEnter(screen.getByTestId("sw"));
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(screen.getByTestId("sw"));
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border)");
+  });
+
+  it("paints the focus ring for keyboard focus only", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    const input = screen.getByTestId("sw");
+
+    fireEvent.pointerDown(input);
+    fireEvent.focus(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("box-shadow: none");
+
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+  });
+
+  it("dims the track while pressed and restores it on release", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    const input = screen.getByTestId("sw");
+
+    fireEvent.pointerDown(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("filter: brightness(0.9)");
+    fireEvent.pointerUp(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").not.toContain("filter: brightness(0.9)");
   });
 });

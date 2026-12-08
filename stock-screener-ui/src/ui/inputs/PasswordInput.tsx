@@ -1,28 +1,11 @@
 import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
 import * as palette from "../palette";
-import { typeSize, type TypeRole } from "../typography";
+import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox } from "./fieldScale";
 import type { UIPasswordInputProps } from "../types";
-
-type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
-
-/**
- * Shared with TextInput/NumberInput: one look for the whole text family.
- * `md` is the default step so a password field matches a Select in the same row.
- */
-const FIELD_BOX: Record<string, FieldBox> = {
-  xs: { h: 24, fontRole: "micro", padY: 4, padX: 8 },
-  sm: { h: 30, fontRole: "body", padY: 7, padX: 10 },
-  md: { h: 34, fontRole: "body", padY: 9, padX: 10 },
-  lg: { h: 38, fontRole: "label", padY: 11, padX: 12 },
-  xl: { h: 42, fontRole: "title", padY: 13, padX: 12 },
-};
-
-function boxOf(size?: UIPasswordInputProps["size"]): FieldBox {
-  return FIELD_BOX[String(size)] ?? FIELD_BOX.md;
-}
 
 const Eye = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -61,6 +44,8 @@ export function PasswordInput(props: UIPasswordInputProps) {
     "id",
     "w",
     "h",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -71,6 +56,7 @@ export function PasswordInput(props: UIPasswordInputProps) {
   });
   const resolvedId = field.controlId;
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const explicitWidth = createMemo(() =>
     known.w != null ? (typeof known.w === "number" ? `${known.w}px` : known.w) : undefined,
   );
@@ -104,12 +90,14 @@ export function PasswordInput(props: UIPasswordInputProps) {
    * the user cannot tell whether their keystrokes are hidden.
    */
   const inputStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
+    const box = fieldBox(known.size);
     const border = isError()
       ? "var(--color-fin-negative)"
       : focused()
         ? "var(--color-fin-primary)"
-        : "var(--color-fin-border)";
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border)";
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -131,7 +119,7 @@ export function PasswordInput(props: UIPasswordInputProps) {
   });
 
   const toggleStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(known.size);
+    const box = fieldBox(known.size);
     return {
       width: `${box.h - 8}px`,
       height: `${box.h - 8}px`,
@@ -171,12 +159,21 @@ export function PasswordInput(props: UIPasswordInputProps) {
           <input
             id={resolvedId}
             aria-invalid={isError()}
+            aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
             aria-describedby={field.describedBy()}
             type={visible() ? "text" : "password"}
             value={(isControlledInput() ? known.value : known.defaultValue) ?? ""}
             onInput={(e) => known.onChange?.(e.currentTarget.value)}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
+            onMouseEnter={(e) => {
+              setHovered(true);
+              known.onMouseEnter?.(e);
+            }}
+            onMouseLeave={(e) => {
+              setHovered(false);
+              known.onMouseLeave?.(e);
+            }}
             placeholder={known.placeholder}
             required={known.required}
             disabled={known.disabled}
@@ -191,11 +188,17 @@ export function PasswordInput(props: UIPasswordInputProps) {
           <button
             type="button"
             aria-label={known.visibilityToggleButtonLabel ?? "Toggle password visibility"}
+            aria-pressed={visible()}
+            aria-controls={resolvedId}
             data-part="password-toggle"
             onClick={handleToggle}
             disabled={known.disabled}
             className={cn(
-              "absolute flex items-center justify-center p-0",
+              // The visual square is smaller than a comfortable target at the
+              // xs step; the pseudo-element widens the hit area without moving
+              // the eye or the layout.
+              "absolute flex items-center justify-center p-0 before:absolute before:-inset-1 before:content-['']",
+              "rounded-[4px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
               known.disabled ? "cursor-not-allowed" : "cursor-pointer",
             )}
             style={toggleStyle()}
@@ -206,7 +209,7 @@ export function PasswordInput(props: UIPasswordInputProps) {
         {known.rightSection && <div className="shrink-0">{known.rightSection}</div>}
       </div>
       {helperText() && (
-        <span id={field.messageId} className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
+        <span id={field.messageId} aria-live="polite" className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
           {helperText()}
         </span>
       )}

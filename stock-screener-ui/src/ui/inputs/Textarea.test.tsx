@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { Textarea } from "./Textarea";
 
 afterEach(cleanup);
@@ -39,5 +39,19 @@ describe("Textarea — form error accessibility", () => {
     expect(area).toHaveAttribute("aria-invalid", "false");
     expect(area).toHaveAttribute("aria-describedby", "notes-error");
     expect(screen.getByText("Max 500 characters")).toHaveAttribute("id", "notes-error");
+  });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    render(() => <Textarea data-testid="ta" />);
+    const area = screen.getByTestId("ta");
+    fireEvent.mouseEnter(area);
+    expect(area.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(area);
+    expect(area.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+  });
+
+  test("an error points aria-errormessage at the message node", () => {
+    render(() => <Textarea data-testid="ta" id="notes" error="Notes are required" />);
+    expect(screen.getByTestId("ta")).toHaveAttribute("aria-errormessage", "notes-error");
   });
 });

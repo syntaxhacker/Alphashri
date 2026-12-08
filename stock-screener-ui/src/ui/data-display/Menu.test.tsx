@@ -9,8 +9,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Menu.Label / Menu.Divider", () => {
-  test("label children follow a signal", () => {
+describe("Menu.Label / Menu.Divider", () => {  test("label children follow a signal", () => {
     const [label, setLabel] = createSignal("Alpha");
 
     render(() => <Menu.Label data-testid="menu-label">{label()}</Menu.Label>);
@@ -695,5 +694,54 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     ));
 
     expect(container.innerHTML).not.toMatch(/renderTarget/i);
+  });
+});
+
+describe("Menu — item states", () => {
+  test("a plain item keeps neutral ink; an explicit tone paints", () => {
+    render(() => (
+      <Menu opened>
+        <Menu.Dropdown>
+          <Menu.Item data-testid="plain">Plain</Menu.Item>
+          <Menu.Item data-testid="danger" color="error">Delete</Menu.Item>
+          <Menu.Item data-testid="ok" color="success">Confirm</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    expect(screen.getByTestId("plain").className).not.toContain("text-fin-primary");
+    expect(screen.getByTestId("danger").className).toContain("text-fin-negative");
+    expect(screen.getByTestId("ok").className).toContain("text-fin-positive");
+  });
+
+  test("keyboard focus paints the same raised row as hover", () => {
+    render(() => (
+      <Menu opened>
+        <Menu.Dropdown>
+          <Menu.Item data-testid="item">Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    const item = screen.getByTestId("item");
+    expect(item.className).toContain("hover:bg-fin-surface-alt");
+    expect(item.className).toContain("focus:bg-fin-surface-alt");
+    expect(item).toHaveAttribute("role", "menuitem");
+    expect(item).toHaveAttribute("tabindex", "-1");
+  });
+
+  test("a disabled item stays muted even when a tone is requested", () => {
+    render(() => (
+      <Menu opened>
+        <Menu.Dropdown>
+          <Menu.Item data-testid="disabled" color="error" disabled>Delete</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    const item = screen.getByTestId("disabled");
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toBeDisabled();
+    expect(item.className).toContain("text-fin-text-muted");
   });
 });

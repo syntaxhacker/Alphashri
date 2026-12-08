@@ -19,6 +19,13 @@ describe("InlineLoader", () => {
     render(() => (<InlineLoader />), { wrapper: Wrapper });
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
+
+  it("announces its message politely instead of only painting it", () => {
+    render(() => (<InlineLoader message="Fetching rows…" />), { wrapper: Wrapper });
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveTextContent("Fetching rows…");
+  });
 });
 
 describe("EmptyState", () => {
@@ -32,12 +39,49 @@ describe("EmptyState", () => {
     render(() => (<EmptyState title="Empty" />), { wrapper: Wrapper });
     expect(screen.getByText("Empty")).toBeInTheDocument();
   });
+
+  it("keeps icon, title, description and one action in a single state block", () => {
+    render(() => (
+      <EmptyState
+        data-testid="empty"
+        kind="no-data"
+        icon={<span data-testid="glyph">∅</span>}
+        action={<button data-testid="recover">Reload</button>}
+      />
+    ), { wrapper: Wrapper });
+
+    const state = screen.getByTestId("empty");
+    expect(state).toHaveAttribute("data-empty-kind", "no-data");
+    expect(state).toHaveAttribute("data-empty-layout", "stack");
+    expect(state).toContainElement(screen.getByTestId("glyph"));
+    expect(state).toContainElement(screen.getByTestId("recover"));
+    expect(state).toHaveTextContent("Nothing recorded");
+    expect(state).toHaveTextContent("The recorder was not running for this session");
+  });
+
+  it("row layout is the dense one-line band used inside rails", () => {
+    render(() => (<EmptyState layout="row" title="Flat" description="one line" />), { wrapper: Wrapper });
+    const state = screen.getByText("Flat").closest("[data-empty-layout]") as HTMLElement;
+    expect(state).toHaveAttribute("data-empty-layout", "row");
+    expect(state.className).toContain("items-center");
+  });
 });
 
 describe("ErrorAlert", () => {
   it("renders error message", () => {
     render(() => (<ErrorAlert message="Something went wrong" />), { wrapper: Wrapper });
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+  });
+
+  it("uses block spacing by default but lets a dense caller replace it", () => {
+    const { unmount } = render(() => (<ErrorAlert data-testid="default" message="Oops" />), { wrapper: Wrapper });
+    expect(screen.getByTestId("default").className).toContain("mb-4");
+    unmount();
+
+    render(() => (<ErrorAlert data-testid="dense" message="Oops" className="mb-0" />), { wrapper: Wrapper });
+    const dense = screen.getByTestId("dense");
+    expect(dense.className).toContain("mb-0");
+    expect(dense.className).not.toContain("mb-4");
   });
 
   it("keeps the message block and the retry action in separate wrappers", () => {

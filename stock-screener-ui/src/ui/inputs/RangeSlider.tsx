@@ -129,7 +129,7 @@ function Thumb(props: {
         "pointer-events-none",
         "border-2 border-fin-primary bg-fin-surface shadow-sm",
         props.disabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text",
+        "transition-[box-shadow,border-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text focus-visible:ring-offset-2 focus-visible:ring-offset-fin-bg",
       )}
       style={{ left: `${pct(props.value, props.min, props.max)}%` }}
     />
@@ -312,8 +312,14 @@ export function RangeSlider(props: RangeSliderProps) {
         </div>
       </Show>
       <div class="relative flex items-center px-1.5" style={{ height: `${props.trackHitHeight ?? 20}px` }} data-testid={props.testId ? `${props.testId}-track` : undefined} ref={trackRef()}>
-        <div class="relative w-full h-[4px] rounded-full bg-fin-surface-alt">
-          <div class="absolute h-full rounded-full bg-fin-primary/70" style={fill()} />
+        <div class={cn("group relative w-full h-[4px] rounded-full", props.disabled ? "bg-fin-surface-alt opacity-50" : "bg-fin-surface-alt")}>
+          <div
+            class={cn(
+              "absolute h-full rounded-full transition-colors",
+              props.disabled ? "bg-fin-primary/40" : active() !== null ? "bg-fin-primary" : "bg-fin-primary/70 group-hover:bg-fin-primary/90",
+            )}
+            style={fill()}
+          />
         </div>
         {props.single ? (
           <Thumb
