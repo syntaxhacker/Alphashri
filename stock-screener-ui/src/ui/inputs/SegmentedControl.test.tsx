@@ -453,6 +453,29 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
     });
   });
 
+  test("a scrolled rail revealing the first chip lands at scrollLeft 0 with no left cue", () => {
+    withFramedLayout((frames) => {
+      render(() => (
+        <SegmentedControl
+          value="Table"
+          data={FIVE_TABS}
+          scrollable
+          scrollLabel="Scroll tabs"
+          data-testid="seg-reveal-first-back"
+        />
+      ));
+      const track = screen.getByTestId("seg-reveal-first-back");
+      setScrollMetrics(track, 500, 120, 60);
+      seedFiveBoxes(track);
+      for (const cb of frames) cb(0);
+      // First chip rests flush at the track edge: exactly 0, not its seam
+      // offset, so no left cue/gutter is invoked over its label.
+      expect(track.scrollLeft).toBe(0);
+      expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+      expect(track.parentElement?.style.marginLeft).toBe("0px");
+    });
+  });
+
   test("the active tab label clears the cue overlay instead of hiding under it", () => {
     withFramedLayout((frames) => {
       render(() => (

@@ -179,7 +179,12 @@ async function setupRange52Page(page: Page, bulk: Record<string, unknown>): Prom
  *  control applied the value before any downstream row/group assertion. */
 async function clickSegmented(page: Page, selectorTestId: string, value: string): Promise<void> {
   const button = page.getByTestId(selectorTestId).locator(`button[data-value="${value}"]`);
-  await button.scrollIntoViewIfNeeded({ timeout: 15_000 });
+  // First chips are already at the track's left edge: scrolling them into
+  // view would nudge the rail off 0 and cover the label with the cue gutter.
+  const isFirstChip = await button.evaluate(
+    (el) => el === el.parentElement?.querySelector("button"),
+  );
+  if (!isFirstChip) await button.scrollIntoViewIfNeeded({ timeout: 15_000 });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
 }

@@ -139,6 +139,13 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     const active = trackEl.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
     if (!active) return;
     const chips = [...trackEl.querySelectorAll<HTMLButtonElement>("button")];
+    // First chip rests flush at the track edge: land exactly 0 (not its seam
+    // offset) so no left cue/gutter is invoked over its label.
+    if (active === chips[0]) {
+      if (trackEl.scrollLeft !== 0) trackEl.scrollLeft = 0;
+      measure();
+      return;
+    }
     const seams = chips.map((chip) => chip.offsetLeft);
     const left = active.offsetLeft;
     const right = left + active.offsetWidth;
