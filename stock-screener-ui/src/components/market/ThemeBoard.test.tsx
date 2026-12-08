@@ -1011,12 +1011,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(tickLefts).toEqual(["25%", "50%", "75%"]);
   });
 
-  test("narrow detail frame keeps the legend in flow after the board scroll region, never over a row", async () => {
+  test("narrow detail is a single surface: the board region hides beneath it (no clipped row), legend stays in flow when the board is shown", async () => {
     viewport.narrow = true;
     renderBoard(vi.fn(), quotedRows());
     await screen.findByTestId("theme-board");
-    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
-    await screen.findByTestId("theme-board-detail");
 
     const region = screen.getByTestId("theme-board-board-region");
     expect(region.className).toContain("flex");
@@ -1035,15 +1033,68 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(board.className).toContain("min-h-0");
     expect(board.className).toContain("overflow-y-auto");
     expect(board.className).toContain("overflow-x-hidden");
-    // Rows are content-height: under the squeezed narrow detail the board
-    // scrolls its own rows instead of stretching/spilling into the legend.
+    // F11 policy: the scrollport shrinks to content (capped, scrolling only
+    // past the cap) instead of stretching rows over an empty panel.
+    expect(board.className).toContain("max-h-full");
+    expect(board.className).not.toContain("flex-1");
+    // Rows are content-height and never stretch to fill the panel.
     for (const row of screen.getAllByTestId(/^theme-board-row-/)) {
       expect(row.className).not.toContain("flex-1");
       expect(row.className).toContain("flex-shrink-0");
     }
+
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await screen.findByTestId("theme-board-detail");
+    const wrap = screen.getByTestId("theme-board-narrow-board-wrap");
+    // Single surface: the whole board region (rows + legend) is hidden under
+    // the detail instead of leaving a clipped row visible beneath it. The
+    // board stays mounted (same node) so closing restores it in place.
+    expect(wrap.className).toContain("hidden");
+    expect(wrap.contains(board)).toBe(true);
     const card = screen.getByTestId("theme-board-detail-card");
-    expect(card.className).toContain("max-h-[55vh]");
+    expect(card.className).not.toContain("max-h-[55vh]");
+    expect(card.className).toContain("flex-1");
     expect(card.className).toContain("min-h-0");
+
+    fireEvent.click(screen.getByTestId("theme-board-detail-close"));
+    await vi.waitFor(() => expect(screen.queryByTestId("theme-board-detail-card")).not.toBeInTheDocument());
+    expect(wrap.className).not.toContain("hidden");
+    expect(screen.getByTestId("theme-board")).toBe(board);
+  });
+
+  test("narrow rows tighten so a 7-theme board fits, and boards over 7 rows carry an in-flow scroll cue", async () => {
+    viewport.narrow = true;
+    state.groupsHandler = () =>
+      Promise.resolve({ ...groupPayload(), groups: groupPayload().groups.slice(0, 7) });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const board = screen.getByTestId("theme-board");
+    expect(board.className).toContain("gap-0.5");
+    expect(board.className).toContain("min-[900px]:gap-1");
+    expect(board.className).toContain("py-1");
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    expect(row.className).toContain("py-0.5");
+    expect(row.className).toContain("min-[900px]:py-1");
+    expect(screen.getByTestId("theme-board-breadth-narrow-theme-1").className).toContain(
+      "leading-tight",
+    );
+    // Exactly 7 rows: tightened to fit, so no cue strip is reserved.
+    expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument();
+    cleanup();
+
+    // More than 7 rows: an in-flow cue strip below the scrollport (never an
+    // overlay over a row), cleared once the board is scrolled to its end.
+    state.groupsHandler = () => Promise.resolve(groupPayload());
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const cue = screen.getByTestId("theme-board-scroll-cue");
+    expect(cue).toHaveTextContent("Scroll for more");
+    expect(cue.className).not.toContain("absolute");
+    expect(cue.className).toContain("flex-shrink-0");
+    const board2 = screen.getByTestId("theme-board");
+    expect(board2.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.scroll(board2);
+    await vi.waitFor(() => expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument());
   });
 
   test("only the toolbar carries an as-of stamp when the detail is open", async () => {
@@ -1125,12 +1176,14 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
     const card = await screen.findByTestId("theme-board-detail-card");
-    // The card itself is height-capped (flex column, min-h-0) so the board
-    // below always keeps the remaining height — the member scroll must not
-    // size the card by content alone and push the legend over the rows.
-    expect(card.className).toContain("max-h-[55vh]");
+    // Single narrow surface (F7): the card fills the frame (flex-1/min-h-0)
+    // and the board beneath it is hidden, so the member scroll is the one
+    // scroll surface and no clipped board row shows under the detail.
+    expect(card.className).not.toContain("max-h-[55vh]");
     expect(card.className).not.toContain("max-h-[45vh]");
+    expect(card.className).toContain("flex-1");
     expect(card.className).toContain("min-h-0");
+    expect(screen.getByTestId("theme-board-narrow-board-wrap").className).toContain("hidden");
     expect(card.className).not.toContain("overflow-auto");
     expect(screen.getByTestId("theme-board-detail").className).not.toContain("overflow-auto");
     const tiles = screen.getAllByTestId(/^theme-board-member-[A-Z]/);
@@ -1402,18 +1455,22 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board")).toBe(board);
   });
 
-  test("narrow detail card sits above the chart without unmounting it", async () => {
+  test("narrow detail hides the chart beneath it without unmounting it, and closing restores the same node", async () => {
     viewport.narrow = true;
     renderBoard();
     const board = await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
-    const card = await screen.findByTestId("theme-board-detail-card");
-    expect(card.nextElementSibling!.contains(board)).toBe(true);
+    await screen.findByTestId("theme-board-detail-card");
+    const wrap = screen.getByTestId("theme-board-narrow-board-wrap");
+    // Single surface while open: board mounted but hidden under the detail.
+    expect(wrap.className).toContain("hidden");
+    expect(wrap.contains(board)).toBe(true);
     expect(screen.getByTestId("theme-board")).toBe(board);
     expect(screen.getByTestId("theme-board-row-theme-1").className).toContain("ring-fin-primary");
     fireEvent.click(screen.getByTestId("theme-board-detail-close"));
     expect(screen.queryByTestId("theme-board-detail-card")).not.toBeInTheDocument();
+    expect(wrap.className).not.toContain("hidden");
     expect(screen.getByTestId("theme-board")).toBe(board);
   });
 
@@ -1593,6 +1650,9 @@ describe("ThemeBoard — accessibility contract", () => {
     expect(within(row).queryAllByRole("link")).toHaveLength(0);
     expect(row).toHaveAccessibleName(/AI Infrastructure/);
     expect(row).toHaveAccessibleName(/\+0\.50%/);
+    // The button carries an explicit accessible name (theme, change, stock
+    // count) instead of relying on the title tooltip alone.
+    expect(row).toHaveAttribute("aria-label", "AI Infrastructure, +0.50%, 5 stocks");
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).not.toHaveAttribute("aria-controls");
 

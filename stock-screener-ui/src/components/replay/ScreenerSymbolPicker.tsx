@@ -129,6 +129,7 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
           variant="subtle"
           color="secondary"
           onClick={() => setOpened(true)}
+          aria-label="Load symbols from a screener"
           data-testid="screener-picker-btn"
         >
           <IconDatabase size={16} />

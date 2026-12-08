@@ -244,7 +244,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         </Group>
         <Group gap="xs" className="gap-1">
           <Show when={props.onRefresh}>
-            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
               <IconRefresh size={12} />
             </ActionIcon>
           </Show>
@@ -280,7 +280,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
           </Group>
           <Group gap="xs" className="gap-1">
             <Show when={props.onRefresh}>
-              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} loading={props.refreshing} data-testid="watchlist-refresh">
+              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
                 <IconRefresh size={12} />
               </ActionIcon>
             </Show>

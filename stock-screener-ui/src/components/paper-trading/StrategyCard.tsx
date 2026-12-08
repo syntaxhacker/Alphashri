@@ -61,6 +61,7 @@ export function StrategyCard(props: StrategyCardProps) {
               e.stopPropagation();
               props.onCloseAll(props.positions);
             }}
+            aria-label={`Close all ${props.strategyName} positions`}
             data-testid={`close-strategy-${props.strategyName}`}
             className="shrink-0 min-w-0 px-1"
           >

@@ -439,6 +439,7 @@ export function PositionsTableBody(props: {
               color="secondary"
               size="sm"
               onClick={(e: MouseEvent) => { e.stopPropagation(); handleClosePosition(pos.symbol, pos.current_price); }}
+              aria-label={`Close ${pos.symbol} position`}
               data-testid={`close-position-${getCompositeRowId(pos)}`}
             >
               ✕

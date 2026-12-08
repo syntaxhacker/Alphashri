@@ -212,6 +212,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               variant="subtle"
               color="error"
               onClick={() => handleDelete(item.id)}
+              aria-label={`Delete ${item.strategy_name} backtest result`}
               data-testid={`history-delete-btn-${item.id}`}
             >
               <IconTrash size={16} />

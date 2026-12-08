@@ -1,13 +1,10 @@
 import { Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
-import { typeSize } from "@/ui/typography";
 import { alpha, SCALE_CYAN, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, WARNING } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { vizPnlColor as pnlScaleColor } from "./vis/visScale";
 import type { Range52Row, Range52RowDisplay, Range52Side } from "./range52Metrics";
-
-const MICRO_PX = typeSize("micro");
 
 /**
  * One row of the range list: rail, plain selected-side distance, one touch statement.
@@ -63,17 +60,16 @@ export function Range52ListItem(props: {
         >
           {displaySymbol(props.row.symbol)}
         </Text>
-        {/* Narrow: the L/H prices flank the track on its own line (order-4/6
-            around order-5) instead of sitting inside it, where the fill and
-            the position marker fused with their glyphs at 390px. Line 1 is
-            avatar + symbol + distance, recency keeps the last line. At sm+
-            the outside labels hide and the in-bar chips take over. */}
+        {/* The L/H prices flank the track outside it at every width
+            (order-4/6 around order-5 below sm; DOM order with sm:order-none
+            at sm+): inside the bar they fused with the fill and the position
+            marker at both 390px and 1600px, so no in-bar labels remain. */}
         <Show when={props.display.dotPct !== null}>
           <Text
             span
             size="xs"
             c={VIZ_TEXT}
-            class="order-4 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:hidden"
+            class="order-4 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:order-none"
             data-testid={`range52-low-outside-${props.row.symbol}`}
           >
             {props.display.lowLabel}
@@ -123,20 +119,8 @@ export function Range52ListItem(props: {
               data-dot-color={pnlScaleColor(props.row.change, props.extent)}
               aria-hidden="true"
             />
-            {/* sm+ only (hidden below sm, where the flanking outside labels
-                take over): L/H sit on one baseline at the track ends, each on
-                a backing chip so the position marker's line breaks behind the
-                text instead of striking through its glyphs, and
-                nowrap+shrink-0 keeps a long price from wrapping or
-                compressing into the other label on a short track. */}
-            <Box className="absolute inset-0 flex flex-row items-center justify-between px-1 pointer-events-none max-sm:hidden">
-              <Text span size="xs" c={VIZ_TEXT} class="flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-low-${props.row.symbol}`}>
-                {props.display.lowLabel}
-              </Text>
-              <Text span size="xs" c={VIZ_TEXT} class="flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-high-${props.row.symbol}`}>
-                {props.display.highLabel}
-              </Text>
-            </Box>
+            {/* No in-bar L/H labels: they flank the track outside (above), so
+                the marker line and fill never strike through their glyphs. */}
           </Show>
         </Box>
         <Show when={props.display.dotPct !== null}>
@@ -144,7 +128,7 @@ export function Range52ListItem(props: {
             span
             size="xs"
             c={VIZ_TEXT}
-            class="order-6 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:hidden"
+            class="order-6 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:order-none"
             data-testid={`range52-high-outside-${props.row.symbol}`}
           >
             {props.display.highLabel}

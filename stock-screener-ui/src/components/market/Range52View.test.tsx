@@ -413,11 +413,19 @@ describe("Range52View range lab", () => {
     expect(screen.queryByTestId("range52-loading")).not.toBeInTheDocument();
   });
 
-  test("narrow list shows a scroll cue when more rows sit below the fold", async () => {
+  test("narrow list shows a scroll cue in a reserved strip below the scrollport (never overlaying a card)", async () => {
     await renderWithTouch();
     const cue = screen.getByTestId("range52-scroll-cue");
     expect(cue).toHaveTextContent("Scroll for more");
     expect(cue.className).toContain("sm:hidden");
+    // In-flow strip after the list: the scrollport shrinks by the cue height
+    // instead of the cue painting over the last visible card's meta line.
+    expect(cue.className).not.toContain("absolute");
+    expect(cue.className).toContain("flex-shrink-0");
+    const list = screen.getByTestId("range52-list");
+    expect(list.parentElement).toBe(cue.parentElement);
+    expect(list.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.contains(cue)).toBe(false);
   });
 
   test("range→quadrant switches to the ECharts scatter with side colour and click identity", async () => {
@@ -834,6 +842,15 @@ describe("Range52View accessibility", () => {
     expect(legend.className).toContain("overflow-y-auto");
     expect(legend.className).toContain("min-[900px]:max-h-[min(460px,54vh)]");
     expect(screen.getByTestId("range52-quadrant-chart-row").className).toContain("min-[900px]:flex-none");
+    // No caption/legend overlap at narrow: the bottom caption strip carries
+    // no height below 900px (its axis ranges fold into the count line) and
+    // the chart row clips instead of painting over the strip below it.
+    const caption = screen.getByTestId("range52-quadrant-caption").closest("div")!;
+    expect(caption.className).toContain("hidden");
+    expect(caption.className).toContain("min-[900px]:block");
+    expect(screen.getByTestId("range52-quadrant-chart-row").className).toContain("overflow-hidden");
+    expect(screen.getByTestId("range52-quadrant-count")).toHaveTextContent("x 0–20%");
+    expect(screen.getByTestId("range52-quadrant-count")).toHaveTextContent("y 0–30d");
     // Point key: non-hover identity for the plotted point (number ↔ symbol),
     // clickable like the chart points.
     const key = screen.getByTestId("range52-quadrant-point-key");
