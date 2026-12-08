@@ -26,6 +26,8 @@ from sqlalchemy.pool import StaticPool
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(scope="function")
 def db_engine():
     engine = create_engine(

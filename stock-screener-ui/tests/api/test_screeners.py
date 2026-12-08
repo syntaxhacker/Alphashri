@@ -39,6 +39,8 @@ import trending_upside
 from db.models import Stock52WeekTouch
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture
 def test_sessionlocal(db):
     """Saved-screeners route opens api_server_fastapi.SessionLocal outside get_db."""

@@ -33,6 +33,8 @@ SAT = "2026-10-03"
 SUN = "2026-10-04"
 
 
+pytestmark = pytest.mark.unit
+
 class _FrozenPacerDateTime(datetime):
     """``datetime.now()`` pinned to a closed-market instant (Mon 16:00 IST).
 
