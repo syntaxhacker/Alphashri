@@ -11,7 +11,7 @@
  * missing IV quote still leaves a real intrinsic P&L that belongs on the ramp.
  */
 
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import { compositeOver, parseColor, pickTextColor } from "@/utils/contrast";
 import { aggregateGreeks, type OptionLeg } from "@/utils/optionsMath";

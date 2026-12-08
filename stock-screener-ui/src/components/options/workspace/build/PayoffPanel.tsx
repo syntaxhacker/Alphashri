@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
-import { Box, Flex, NumberInput, Text, ToolbarRow, typeSize } from "@/ui";
+import { Box, Flex, NumberInput, Text, ToolbarRow } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import {
   alpha,

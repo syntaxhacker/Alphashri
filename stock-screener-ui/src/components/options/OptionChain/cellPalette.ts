@@ -1,4 +1,5 @@
 import type { UITheme } from "@/ui";
+import { alpha as hexToRgba } from "@/ui/alpha";
 import { clamp } from "../../../utils/ui-helpers";
 import {
   SCALE_GREEN,
@@ -34,11 +35,6 @@ function parseHex(hex: string) {
     g: (int >> 8) & 255,
     b: int & 255,
   };
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  const { r, g, b } = parseHex(hex);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function mixColors(colorA: string, colorB: string, ratio: number): string {
