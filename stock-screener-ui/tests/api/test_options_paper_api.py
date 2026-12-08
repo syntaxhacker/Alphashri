@@ -43,6 +43,14 @@ def _frozen_clock(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _clear_replay_sessions_cache():
+    """Each test gets a cold ``replay_sessions`` cache (fresh DB per test)."""
+    service._clear_sessions_cache()
+    yield
+    service._clear_sessions_cache()
+
+
 @pytest.fixture
 def chain(db):
     """Four minutes of IRFC snapshot quotes for a 2-leg bull call spread."""
