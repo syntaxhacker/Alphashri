@@ -508,7 +508,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -518,7 +518,7 @@ describe("ReportAlertPanel", () => {
       },
       {
         kind: "oi",
-        t: "2026-11-18T11:25:00+05:30",
+        t: `${todayIST()}T11:25:00+05:30`,
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -559,7 +559,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "volume",
-        t: "2026-11-18T11:30:00+05:30",
+        t: `${todayIST()}T11:30:00+05:30`,
         side: "CE",
         delta: 12,
         label: "CE VOL 12M / 10s",
@@ -651,7 +651,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "oi",
-        t: "2026-11-18T11:30:00+05:30",
+        t: `${todayIST()}T11:30:00+05:30`,
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -751,7 +751,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -974,7 +974,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -1062,7 +1062,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "LOCAL BLAST",
@@ -1258,6 +1258,114 @@ describe("ReportAlertPanel", () => {
     expect(screen.getByTestId("report-alert-flow-no-tape")).toHaveTextContent(
       "Not enough tape for a flow line",
     );
+  });
+
+  test("live mode drops yesterday's memory arming and local blast rows, keeping today's backend rows", async () => {
+    const today = todayIST();
+    const yesterdayMs = Date.parse(`${today}T12:00:00+05:30`) - 86_400_000;
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 1,
+      events: [
+        {
+          id: "arm:today-be",
+          date: today,
+          t: `${today}T10:00:00+05:30`,
+          score: 7,
+          max: 11,
+          reasons: ["backend today"],
+          spot: 24_480,
+          phase: "live",
+        },
+      ],
+    });
+    fetchBlastsMock.mockResolvedValue([
+      {
+        kind: "oi",
+        t: `${today}T10:05:00+05:30`,
+        side: "PE",
+        delta: 2.4,
+        label: "BACKEND BLAST TODAY",
+        detail: "today backend blast",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+    arming[1]([
+      { id: "mem-yesterday", t: yesterdayMs, score: 9, max: 11, reasons: ["yesterday memory"] },
+      {
+        id: "mem-today",
+        t: Date.parse(`${today}T09:45:00+05:30`),
+        score: 5,
+        max: 11,
+        reasons: ["today memory"],
+      },
+    ]);
+    blasts[1]([
+      {
+        kind: "oi",
+        t: new Date(yesterdayMs).toISOString(),
+        side: "CE",
+        delta: 9,
+        label: "YESTERDAY LOCAL BLAST",
+        detail: "stale local blast",
+        severity: "critical",
+        bias: "bull",
+      },
+    ]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-arming-row")).toHaveLength(2);
+    });
+    const armingList = screen.getByTestId("report-alert-arming-list");
+    expect(armingList).toHaveTextContent("backend today");
+    expect(armingList).toHaveTextContent("today memory");
+    expect(armingList).not.toHaveTextContent("yesterday memory");
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-fast-row")).toHaveLength(1);
+    });
+    const fastList = screen.getByTestId("report-alert-fast-list");
+    expect(fastList).toHaveTextContent("BACKEND BLAST TODAY");
+    expect(fastList).not.toHaveTextContent("YESTERDAY LOCAL BLAST");
+  });
+
+  test("EOD mode still renders the selected date's local blast row", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    const local: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T11:30:00+05:30",
+      side: "PE",
+      delta: 2.4,
+      label: "EOD LOCAL BLAST",
+      detail: "selected date local blast",
+      severity: "warning",
+      bias: "bull",
+    };
+    const recorded: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T10:15:00+05:30",
+      side: "CE",
+      delta: 5,
+      label: "EOD RECORDED BLAST",
+      detail: "selected date recorded blast",
+      severity: "alert",
+      bias: "bull",
+    };
+    blasts[1]([local]);
+    fetchBlastsMock.mockResolvedValue([recorded]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-fast-row")).toHaveLength(2);
+    });
+    const fastList = screen.getByTestId("report-alert-fast-list");
+    expect(fastList).toHaveTextContent("EOD LOCAL BLAST");
+    expect(fastList).toHaveTextContent("EOD RECORDED BLAST");
   });
 
   test("Escape returns focus to the element that opened the drawer", () => {

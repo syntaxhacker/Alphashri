@@ -98,6 +98,7 @@ export const WALL_HISTORY_WINDOW_MS = 180_000;
 export const WALL_HISTORY_MAX = 60;
 export const PREMOVE_ALERT_COOLDOWN_MS = 10 * 60_000;
 export const PREMOVE_ALERT_TTL_MS = 180_000;
+export const PREMOVE_FLIP_WINDOW_MS = 15 * 60_000;
 export const EOD_CHAIN10S_LIMIT = 2_000;
 export const LIVE_CHAIN10S_LIMIT = 90;
 export const REPLAY_PREMOVE_TAIL = 200;
