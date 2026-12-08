@@ -1306,6 +1306,12 @@ describe("ScreenerPage", () => {
     }
     expect(screen.getByText("(India)").className).toContain("hidden");
     expect(screen.getByText("(India)").className).toContain("min-[640px]:inline");
+    // Correlation shortens below 640px (same pattern as F&O) so all five tabs
+    // fit beside the 32px structural reserve without clipping Config.
+    const elation = screen.getByText("elation");
+    expect(elation.className).toContain("hidden");
+    expect(elation.className).toContain("min-[640px]:inline");
+    expect(screen.getByTestId("tab-correlation")).toHaveTextContent("Correlation");
   });
 
   it("shows a scroll cue on the tab strip only while tabs overflow, and it scrolls", async () => {

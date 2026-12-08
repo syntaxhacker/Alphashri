@@ -158,9 +158,11 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
       SCROLL_OWNER.test(el.className),
     );
     expect(owners).toEqual([track]);
-    // Resting scroll positions snap to chip seams, so the first visible chip
-    // is never clipped mid-word at the track's left edge after scrolling.
-    expect(track.style.getPropertyValue("scroll-snap-type")).toContain("proximity");
+    // Resting scroll positions MUST snap to chip seams (mandatory): with the
+    // snapport inset by the unconditional left padding, the resting chip
+    // always starts clear of the left fade, never clipped mid-word at the
+    // track's left edge after scrolling.
+    expect(track.style.getPropertyValue("scroll-snap-type")).toBe("x mandatory");
     for (const button of track.querySelectorAll("button")) {
       expect(button.className, button.textContent ?? "").toContain("snap-start");
     }

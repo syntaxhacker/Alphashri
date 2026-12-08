@@ -298,8 +298,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
   // One tab strip, two homes: this header row below 1024px / on other tabs,
   // the Market panel's command bar at ≥1024px on the Market tab. The gates
   // are complementary, so exactly one instance is ever mounted. Below 640px
-  // the decorative icons yield and tab padding tightens (five labels ≈310px
-  // at phone metrics, F&O without "(India)"); the strip is a scrollport with
+  // the decorative icons yield and tab padding tightens (five labels ≈280px
+  // at phone metrics with F&O without "(India)" and Correlation shortened
+  // to Corr, fitting beside the structural 32px left reserve); the strip is
+  // a scrollport with
   // a fade cue like SegmentedControl's, so any residual overflow (narrower
   // widths, the command-bar home) stays reachable instead of clipping tabs.
   const ScreenerTabs = () => {
@@ -386,7 +388,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
           <span class="whitespace-nowrap">Market</span>
         </Tabs.Tab>
         <Tabs.Tab value="correlation" leftSection={<span class="hidden min-[640px]:inline-flex"><IconChartDots size={14} /></span>} data-testid="tab-correlation" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
-          <span class="whitespace-nowrap">Correlation</span>
+          <span class="whitespace-nowrap">Corr<span class="hidden min-[640px]:inline">elation</span></span>
         </Tabs.Tab>
         <Tabs.Tab value="config" leftSection={<span class="hidden min-[640px]:inline-flex"><IconSettings size={14} /></span>} data-testid="tab-config" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Config</span>
