@@ -1,0 +1,339 @@
+/**
+ * Range52 evidence captures for docs/screenshots/range52-lab (manifest.json).
+ * This spec owns the seven states not covered by
+ * range52-untouched-evidence.spec.ts (timeline-untouched, timeline-30dplus):
+ * timeline-today, timeline-yesterday, timeline-low, range-high, range-low,
+ * both-ends, quadrant-high. Filenames below are exactly the manifest's.
+ *
+ * Deterministic route mocks only: a fixed market snapshot plus a fixed
+ * LevelBook bulk payload per state. Current-UI mapping notes:
+ * - "today" is the atClose touch window (touch date = snapshot as-of date);
+ *   "yesterday" (as-of − 1) falls in that same window in the current date
+ *   taxonomy and groups under its own date header.
+ * - There is no both-ends touch control in the current Range52View (the
+ *   both-ends predicate lives in range52Metrics only). The both-ends frame
+ *   therefore captures side=low + older30 over rows whose bulk data satisfies
+ *   both-ends >10d on both sides; the selected filter label differs from the
+ *   manifest's original "covers" wording.
+ *
+ * Run (writes the committed evidence PNGs):
+ *   SCREENSHOT_EVIDENCE=1 npx playwright test tests/e2e/range52-evidence.spec.ts \
+ *     -c playwright.evidence.config.ts
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
+import { apiRoute } from "../mocks/routeHelper";
+import { blockCaptureNoise, waitForSettled } from "./helpers/evidenceFast";
+
+const SHOT_DIR = "docs/screenshots/range52-lab";
+const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
+const RANGE52_PATH = "/screener?tab=market&view=vis&vis=range52";
+
+const VIEWPORTS = [
+  { width: 1600, height: 1000 },
+  { width: 390, height: 844 },
+] as const;
+
+/** Mirrors manifest.json `states[].files` for the states this spec owns. */
+const STATE_FILES = {
+  "range52-timeline-today": {
+    1600: "range52-timeline-today-1600x1000.png",
+    390: "range52-timeline-today-390x844.png",
+  },
+  "range52-timeline-yesterday": {
+    1600: "range52-timeline-yesterday-1600x1000.png",
+    390: "range52-timeline-yesterday-390x844.png",
+  },
+  "range52-timeline-low": {
+    1600: "range52-timeline-low-1600x1000.png",
+    390: "range52-timeline-low-390x844.png",
+  },
+  "range52-range-high": {
+    1600: "range52-range-high-1600x1000.png",
+    390: "range52-range-high-390x844.png",
+  },
+  "range52-range-low": {
+    1600: "range52-range-low-1600x1000.png",
+    390: "range52-range-low-390x844.png",
+  },
+  "range52-both-ends": {
+    1600: "range52-both-ends-1600x1000.png",
+    390: "range52-both-ends-390x844.png",
+  },
+  "range52-quadrant-high": {
+    1600: "range52-quadrant-high-1600x1000.png",
+    390: "range52-quadrant-high-390x844.png",
+  },
+} as const;
+
+type StateId = keyof typeof STATE_FILES;
+type ViewportWidth = (typeof VIEWPORTS)[number]["width"];
+
+// Same snapshot fixture shape as range52-untouched-evidence.spec.ts.
+const SNAPSHOT_ROWS = [
+  { symbol: "NIFTYETF", name: "Nifty ETF", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
+  { symbol: "RUBICON", name: "Rubicon Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
+  { symbol: "UPHOT", name: "Uphot Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
+  { symbol: "LIQUIDETF", name: "Liquid ETF", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
+  { symbol: "NSIL", name: "NSIL Ltd", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
+  { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
+  { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
+  { symbol: "SILGO", name: "Silgo Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+];
+
+function snapshotBody(): string {
+  const rows = SNAPSHOT_ROWS.map((s) => ({
+    symbol: s.symbol,
+    name: s.name,
+    sector: s.sector,
+    exchange: "NSE",
+    currency: "INR",
+    close: s.close,
+    change: s.change,
+    high_52w: s.high,
+    low_52w: s.low,
+    pos_52w: s.pos,
+    to_52w_high_pct: s.toHigh,
+    from_52w_low_pct: s.fromLow,
+    market_cap_cr: s.cap,
+    cap_tier: "large",
+    volume: 1000,
+    avg_volume: 1000,
+    fno: false,
+    etf: s.symbol.includes("ETF"),
+  }));
+  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
+}
+
+interface BulkTouch {
+  highDays: number;
+  highDate: string;
+  lowDays: number;
+  lowDate: string;
+}
+
+function bulkEntry(symbol: string, touch: BulkTouch) {
+  const row = SNAPSHOT_ROWS.find((r) => r.symbol === symbol)!;
+  return {
+    high: row.high,
+    low: row.low,
+    close: row.close,
+    days_ago: touch.highDays,
+    low_days_ago: touch.lowDays,
+    high_touches: 1,
+    low_touches: 1,
+    high_last_touch: touch.highDate,
+    low_last_touch: touch.lowDate,
+  };
+}
+
+function bulkRows(entries: Array<[string, BulkTouch]>): Record<string, ReturnType<typeof bulkEntry>> {
+  return Object.fromEntries(entries.map(([symbol, touch]) => [symbol, bulkEntry(symbol, touch)]));
+}
+
+/** Every row dated, both sides — the shared fixture for range/quadrant frames. */
+const FULL_BULK = bulkRows([
+  ["NIFTYETF", { highDays: 0, highDate: "2026-12-04", lowDays: 9, lowDate: "2026-11-25" }],
+  ["RUBICON", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
+  ["UPHOT", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }],
+  ["LIQUIDETF", { highDays: 7, highDate: "2026-11-27", lowDays: 30, lowDate: "2026-11-04" }],
+  ["NSIL", { highDays: 14, highDate: "2026-11-20", lowDays: 4, lowDate: "2026-11-30" }],
+  ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
+  ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
+  ["SILGO", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+]);
+
+async function setupRange52Page(page: Page, bulk: Record<string, unknown>): Promise<void> {
+  await blockCaptureNoise(page);
+  await setupApiMocks(page);
+  await setupUserConfigMocks(page);
+  await loginAsTestUser(page);
+  await page.route(apiRoute("market/snapshot"), (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody() }),
+  );
+  await page.route(/levels\/bulk\/week52/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulk }),
+    }),
+  );
+  await page.goto(RANGE52_PATH);
+  await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30_000 });
+  // The toolbar paints before the snapshot + bulk merge lands; every later
+  // assertion keys off rendered rows, so wait for the merged list itself.
+  await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("range52-histogram-panel")).toBeVisible({ timeout: 30_000 });
+}
+
+/** Scroll the segmented button into its track's view, click, and prove the
+ *  control applied the value before any downstream row/group assertion. */
+async function clickSegmented(page: Page, selectorTestId: string, value: string): Promise<void> {
+  const button = page.getByTestId(selectorTestId).locator(`button[data-value="${value}"]`);
+  await button.scrollIntoViewIfNeeded({ timeout: 15_000 });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+}
+
+async function clickTouchWindow(page: Page, value: string): Promise<void> {
+  await clickSegmented(page, "range52-touch-selector", value);
+}
+
+async function clickSide(page: Page, side: "high" | "low"): Promise<void> {
+  await clickSegmented(page, "range52-side-selector", side);
+}
+
+/** ECharts paints asynchronously on its own canvas; visibility of the canvas
+ *  element alone does not prove the quadrant rendered. Poll painted pixels
+ *  (same read as screener-vis-consistency-evidence) with a bounded budget. */
+async function expectQuadrantPainted(page: Page): Promise<void> {
+  const canvas = page.getByTestId("range52-canvas").locator("canvas").first();
+  await expect(canvas).toBeAttached({ timeout: 30_000 });
+  await expect
+    .poll(
+      async () =>
+        await canvas.evaluate((element: HTMLCanvasElement) => {
+          if (element.width === 0 || element.height === 0) return 0;
+          const ctx = element.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return 0;
+          const { data } = ctx.getImageData(0, 0, element.width, element.height);
+          if (!data.length) return 0;
+          const bg = [data[0], data[1], data[2], data[3]];
+          let painted = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const alphaDiff = Math.abs(data[i + 3]! - bg[3]!);
+            const rgbDiff =
+              Math.abs(data[i]! - bg[0]!) +
+              Math.abs(data[i + 1]! - bg[1]!) +
+              Math.abs(data[i + 2]! - bg[2]!);
+            if (alphaDiff > 8 || rgbDiff > 24) painted += 1;
+          }
+          return painted;
+        }),
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(150);
+}
+
+async function shoot(page: Page, stateId: StateId, width: ViewportWidth, settleSelector: string): Promise<void> {
+  await waitForSettled(page, settleSelector, { timeout: 40_000 });
+  await page.screenshot({ path: `${SHOT_DIR}/${STATE_FILES[stateId][width]}` });
+}
+
+test.describe("range52 evidence", () => {
+  for (const vp of VIEWPORTS) {
+    test(`range52-timeline-today ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(
+        page,
+        bulkRows([
+          ["NIFTYETF", { highDays: 0, highDate: "2026-12-04", lowDays: 30, lowDate: "2026-11-04" }],
+          ["RUBICON", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
+        ]),
+      );
+      await clickTouchWindow(page, "atClose");
+      await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText("at close", {
+        timeout: 30_000,
+      });
+      await expect(page.getByTestId("range52-row-NIFTYETF")).toBeVisible({ timeout: 30_000 });
+      await shoot(page, "range52-timeline-today", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-timeline-yesterday ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(
+        page,
+        bulkRows([["UPHOT", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }]]),
+      );
+      await clickTouchWindow(page, "atClose");
+      await expect(page.getByTestId("range52-group-header-2026-12-03")).toContainText("3 Dec", {
+        timeout: 30_000,
+      });
+      await expect(page.getByTestId("range52-row-UPHOT")).toBeVisible({ timeout: 30_000 });
+      await shoot(page, "range52-timeline-yesterday", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-timeline-low ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(
+        page,
+        bulkRows([
+          ["NSIL", { highDays: 14, highDate: "2026-11-20", lowDays: 0, lowDate: "2026-12-04" }],
+          ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 0, lowDate: "2026-12-04" }],
+        ]),
+      );
+      await clickSide(page, "low");
+      await clickTouchWindow(page, "atClose");
+      await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText(
+        "Low touched at close",
+        { timeout: 30_000 },
+      );
+      await expect(page.getByTestId("range52-row-NSIL")).toBeVisible({ timeout: 30_000 });
+      await shoot(page, "range52-timeline-low", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-range-high ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(page, FULL_BULK);
+      await expect(page.getByTestId("range52-row-RUBICON")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-distance-RUBICON")).toContainText("below high", {
+        timeout: 30_000,
+      });
+      await shoot(page, "range52-range-high", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-range-low ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(page, FULL_BULK);
+      await clickSide(page, "low");
+      await expect(page.getByTestId("range52-row-NSIL")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-distance-NSIL")).toContainText("above low", {
+        timeout: 30_000,
+      });
+      await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-both-ends ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      // No both-ends control exists in the current view (see header note):
+      // side=low + older30 over rows satisfying both-ends >10d on both sides.
+      await setupRange52Page(
+        page,
+        bulkRows([
+          ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
+          ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
+          ["SILGO", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+        ]),
+      );
+      await clickSide(page, "low");
+      await clickTouchWindow(page, "older30");
+      await expect(page.getByTestId("range52-row-ONGC")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-row-COALINDIA")).toBeVisible({ timeout: 30_000 });
+      await shoot(page, "range52-both-ends", vp.width, '[data-testid="range52-list"]');
+    });
+
+    test(`range52-quadrant-high ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupRange52Page(page, FULL_BULK);
+      const toggle = page.getByTestId("range52-map-toggle");
+      await toggle.scrollIntoViewIfNeeded({ timeout: 15_000 });
+      await toggle.click();
+      await expect(page.getByTestId("range52-quadrant")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-quadrant-count")).toContainText("plotted", {
+        timeout: 30_000,
+      });
+      await page.getByTestId("range52-canvas").scrollIntoViewIfNeeded({ timeout: 15_000 });
+      await expectQuadrantPainted(page);
+      await shoot(page, "range52-quadrant-high", vp.width, '[data-testid="range52-canvas"]');
+    });
+  }
+});
