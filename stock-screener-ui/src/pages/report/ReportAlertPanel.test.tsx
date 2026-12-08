@@ -1403,4 +1403,123 @@ describe("ReportAlertPanel", () => {
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
   });
+
+  test("live backend arming rows show spot-at-alert and the directional outcome vs the latest spot", async () => {
+    const today = todayIST();
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 3,
+      events: [
+        {
+          id: "arm:up",
+          date: today,
+          t: `${today}T09:45:00+05:30`,
+          score: 7,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 26_000,
+          phase: "live",
+        },
+        {
+          id: "arm:down-favourable",
+          date: today,
+          t: `${today}T10:30:00+05:30`,
+          score: 8,
+          max: 11,
+          reasons: ["puts bought"],
+          spot: 26_024,
+          phase: "live",
+          side: "down",
+        },
+        {
+          id: "arm:down-adverse",
+          date: today,
+          t: `${today}T11:15:00+05:30`,
+          score: 8,
+          max: 11,
+          reasons: ["calls bought"],
+          spot: 26_000,
+          phase: "live",
+          side: "down",
+        },
+      ],
+    });
+    oiPoints[1]([
+      { t: `${today}T11:20:00+05:30`, ce: 1, pe: 1, spot: 26_012 },
+    ]);
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(3);
+    const spots = screen
+      .getAllByTestId("report-alert-arming-spot")
+      .map((el) => el.textContent?.trim());
+    // Newest first: down-adverse @26,000, down-favourable @26,024, up @26,000.
+    expect(spots).toEqual(["· @ 26,000", "· @ 26,024", "· @ 26,000"]);
+    const outcomes = screen
+      .getAllByTestId("report-alert-arming-outcome")
+      .map((el) => el.textContent?.trim());
+    // Latest spot 26,012: down row that fell 12 from 26,024 reads +12, the
+    // down row at 26,000 rising against it reads -12, up row rose 12 reads +12.
+    expect(outcomes).toEqual(["· -12", "· +12", "· +12"]);
+  });
+
+  test("live memory arming row shows its spot; a row without spot renders exactly as before", () => {
+    const tWithSpot = now(60_000);
+    const tWithout = now(0);
+    arming[1]([
+      { id: "with", t: tWithSpot, score: 9, max: 11, reasons: ["pressure up"], spot: 26_095 },
+      { id: "without", t: tWithout, score: 3, max: 11, reasons: ["puts sold"] },
+    ]);
+    oiPoints[1]([
+      { t: `${todayIST()}T11:20:00+05:30`, ce: 1, pe: 1, spot: 26_095 },
+    ]);
+
+    renderPanel();
+
+    const rows = screen.getAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    expect(screen.getAllByTestId("report-alert-arming-spot")).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("· @ 26,095");
+    // Flat vs the latest spot: signed +0.
+    expect(screen.getAllByTestId("report-alert-arming-outcome")).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("· +0");
+    // No spot: no spot/outcome span and no "@" anywhere in the row.
+    expect(rows[1]).not.toHaveTextContent("@");
+    expect(rows[1]).toHaveTextContent("3 / 11");
+    expect(screen.getAllByTestId("report-alert-arming-score")[0]).toHaveTextContent("9 / 11");
+  });
+
+  test("EOD arming rows show spot-at-alert only, never the live outcome", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    fetchArmingMock.mockResolvedValue({
+      date: "2026-11-18",
+      count: 1,
+      events: [
+        {
+          id: "arm:eod",
+          date: "2026-11-18",
+          t: "2026-11-18T10:00:00+05:30",
+          score: 6,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 24_480,
+          phase: "historical",
+        },
+      ],
+    });
+    oiPoints[1]([
+      { t: "2026-11-18T10:05:00+05:30", ce: 1, pe: 1, spot: 24_500 },
+    ]);
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("· @ 24,480");
+    expect(screen.getByTestId("report-alert-arming-spot")).toHaveTextContent("· @ 24,480");
+    expect(screen.queryAllByTestId("report-alert-arming-outcome")).toHaveLength(0);
+  });
 });
