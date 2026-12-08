@@ -460,6 +460,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
     </div>
   );
 
+  // Only the Screener tab mounts the header controls; the other tabs keep the
+  // compact single row and must not pay an empty second row below sm.
+  const showsHeaderControls = () => !isMarketTab() && !isFnoTab();
+
   return (
     <Box className="h-full min-h-0 w-full flex flex-col overflow-hidden p-4">
       <Stack id="screener-main" data-testid="screener-page" gap={12} className="min-h-0 w-full flex-1 overflow-hidden">
@@ -469,16 +473,22 @@ export function ScreenerPage(props: ScreenerPageProps) {
         <Paper
           radius={0}
           data-testid="screener-controls"
-          className="flex items-center gap-2 h-[28px] min-h-[28px] max-h-[28px] flex-shrink-0 overflow-hidden flex-nowrap border-b border-fin-border"
+          // Below sm the header actions get their own row instead of squeezing
+          // the profile select into a sliver at the left edge; sm+ is one 30px band.
+          className={`flex items-center gap-2 flex-shrink-0 overflow-hidden border-b border-fin-border ${
+            showsHeaderControls()
+              ? "flex-wrap min-h-[30px] sm:h-[30px] sm:max-h-[30px] sm:flex-nowrap"
+              : "h-[30px] max-h-[30px] flex-nowrap"
+          }`}
         >
-          <Box className="flex items-center gap-2 min-w-0 flex-1">
+          <Box className={`flex items-center gap-2 min-w-0 flex-1 overflow-hidden ${showsHeaderControls() ? "max-[639px]:w-full" : ""}`}>
             <Show when={isMarketTab()} fallback={
               <Show when={isFnoTab()} fallback={
                 <Select
                   value={props.activeScreener}
                   onChange={(v) => v && props.onScreenerChange(v)}
                   data={screenerSelectData()}
-                  size="xs"
+                  size="sm"
                   w={148}
                   data-testid="screener-select"
                   aria-label="Screener"
@@ -500,7 +510,12 @@ export function ScreenerPage(props: ScreenerPageProps) {
             </Show>
             <ScreenerTabs />
           </Box>
-          <Box className="flex-shrink-0 flex items-center flex-nowrap ml-auto" data-testid="screener-header-actions">
+          <Box
+            className={`flex-shrink-0 flex items-center flex-nowrap ml-auto ${
+              showsHeaderControls() ? "max-[639px]:ml-0 max-[639px]:w-full" : ""
+            }`}
+            data-testid="screener-header-actions"
+          >
             <Show when={!isMarketTab() && !isFnoTab()}>
               <ScreenerHeader
                 status={props.status}

@@ -139,7 +139,7 @@ describe("NavbarLinksGroup", () => {
   });
 
   it.each(["Strategy Runner", "Sector Analysis", "Profitability"])(
-    "wraps the %s label at word boundaries with a full title instead of clipping it",
+    "keeps the %s label intact at token level with a full title",
     (label) => {
       render(() => (<UIProvider>
           <NavbarLinksGroup {...defaultProps} label={label} active />
@@ -152,10 +152,14 @@ describe("NavbarLinksGroup", () => {
       // The pill and the label both expose the untruncated name on hover.
       expect(navItem).toHaveAttribute("title", label);
       expect(labelEl).toHaveAttribute("title", label);
-      // No nowrap / ellipsis: the text is free to wrap within the 148px rail.
+      // Multi-word labels still wrap at spaces, but a single token is never
+      // broken mid-word (PROFITABILITY used to split into PROFITABILIT / Y).
       expect(labelEl.style.whiteSpace).toBe("normal");
-      expect(labelEl.style.textOverflow).toBe("");
-      expect(labelEl).toHaveClass("break-words", "min-w-0", "flex-1");
+      expect(labelEl.style.overflowWrap).toBe("normal");
+      expect(labelEl.style.wordBreak).toBe("normal");
+      expect(labelEl).not.toHaveClass("break-words");
+      // Tighter tracking is what lets the longest label fit the 148px rail.
+      expect(labelEl.style.letterSpacing).toBe("0.02em");
       // The icon keeps its 20px slot so wrapping cannot squeeze it.
       expect(navItem.firstElementChild).toHaveClass("shrink-0");
     },

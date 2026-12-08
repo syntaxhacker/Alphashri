@@ -1456,7 +1456,22 @@ describe("ScreenerPage", () => {
     expect(panel).toHaveClass("overflow-hidden");
   });
 
-  it("keeps the chrome controls on one height tier for the 28px band", () => {
+  it("wraps the chrome controls below the tab strip at 390 instead of clipping the first control", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=screener" });
+
+    const controls = screen.getByTestId("screener-controls");
+    // Below sm the header actions get their own row; from sm up it stays one
+    // 30px band. The old single nowrap row squeezed the profile select to a
+    // sliver at the left edge.
+    expect(controls).toHaveClass("flex-wrap");
+    expect(controls).toHaveClass("sm:flex-nowrap");
+    expect(screen.getByTestId("screener-header-actions")).toHaveClass("max-[639px]:w-full");
+  });
+
+  it("keeps the chrome controls on one sm height tier for the 30px band", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
@@ -1468,7 +1483,7 @@ describe("ScreenerPage", () => {
     for (const control of controls) {
       const height = declaredHeightPx(control);
       expect(height, `${control.getAttribute("data-testid")} declares no height`).not.toBeNull();
-      expect(height!).toBeLessThanOrEqual(28);
+      expect(height!).toBe(30);
     }
   });
 });

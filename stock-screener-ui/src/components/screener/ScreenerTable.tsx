@@ -66,7 +66,13 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
   let scrollWrapperEl: HTMLDivElement | undefined;
   const [availableWidth, setAvailableWidth] = createSignal(0);
   onMount(() => {
-    const measure = () => setAvailableWidth(scrollWrapperEl?.clientWidth ?? 0);
+    const measure = () => {
+      // Size columns to the real scrollport, not the outer shell: the
+      // scrollbar gutter lives between them, and budgeting it produced a
+      // permanent 15px phantom overflow (and a "Scroll →" that never went away).
+      const scrollport = scrollWrapperEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+      setAvailableWidth(scrollport?.clientWidth ?? scrollWrapperEl?.clientWidth ?? 0);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);

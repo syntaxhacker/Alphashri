@@ -581,6 +581,11 @@ export function MultiSelect(props: UIMultiSelectProps) {
                   role="option"
                   aria-selected={selectedSet().has(opt.value)}
                   aria-disabled={opt.disabled || known.disabled}
+                  // The row is not focusable, so a browser press would blur the
+                  // query input with relatedTarget null and the blur-close
+                  // would unmount the menu before click commits. Scoped to the
+                  // row (not the listbox) so its scrollbar stays draggable.
+                  onMouseDown={(e) => e.preventDefault()}
                   className={cn(highlighted() === i() ? "bg-fin-surface-alt" : "")}
                 >
                   <label className="flex items-center gap-2 cursor-pointer select-none w-full px-3 py-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed">

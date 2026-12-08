@@ -12,7 +12,6 @@ import {
   tonePositive,
   pnlPctCell,
   signedPercentCell,
-  gapTone,
   gapCell,
   daysAgoCell,
   numCol,
@@ -141,22 +140,11 @@ describe("signedPercentCell", () => {
   });
 });
 
-describe("gapTone", () => {
-  it("below zero is success, above threshold is error, between is neutral", () => {
-    expect(gapTone(-5.76, 2)).toBe("success");
-    expect(gapTone(0, 2)).toBe("");
-    expect(gapTone(2, 2)).toBe("");
-    expect(gapTone(2.01, 2)).toBe("error");
-    expect(gapTone(0.5, 0.5)).toBe("");
-    expect(gapTone(0.51, 0.5)).toBe("error");
-  });
-});
-
 describe("gapCell", () => {
-  it("combines signed 2dp percent with the gap tone", () => {
-    expect(gapCell(-5.76, 2)).toEqual({ value: "-5.76%", className: "success" });
-    expect(gapCell(0.3, 2)).toEqual({ value: "+0.30%", className: "" });
-    expect(gapCell(3.5, 2)).toEqual({ value: "+3.50%", className: "error" });
+  it("keeps one neutral signed 2dp percent format", () => {
+    expect(gapCell(-5.76)).toEqual({ value: "-5.76%" });
+    expect(gapCell(0.3)).toEqual({ value: "+0.30%" });
+    expect(gapCell(3.5)).toEqual({ value: "+3.50%" });
   });
 });
 

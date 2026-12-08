@@ -240,16 +240,10 @@ describe("trending columns", () => {
     expect(cellText(fmt(columns, "upstox_price", 2451.0))).toBe("₹2451.00");
   });
 
-  test("to_52w_high negative gets green tone", () => {
-    expectCell(columns, "to_52w_high", -5.76, "-5.76%", "success");
-  });
-
-  test("to_52w_high small positive gets no tone", () => {
+  test("to_52w_high is neutral at both ends of the sign", () => {
+    expectCell(columns, "to_52w_high", -5.76, "-5.76%", "");
     expectCell(columns, "to_52w_high", 0.3, "+0.30%", "");
-  });
-
-  test("to_52w_high large positive gets red tone", () => {
-    expectCell(columns, "to_52w_high", 1.2, "+1.20%", "error");
+    expectCell(columns, "to_52w_high", 1.2, "+1.20%", "");
   });
 
   test("recent_return_5d high positive shows rocket", () => {
@@ -292,8 +286,8 @@ describe("52wHigh columns", () => {
     expect(keys).toContain("adx");
   });
 
-  test("to_52w_high negative gets green tone", () => {
-    expectCell(columns, "to_52w_high", -5.76, "-5.76%", "success");
+  test("to_52w_high keeps the same neutral signed format", () => {
+    expectCell(columns, "to_52w_high", -5.76, "-5.76%", "");
   });
 
   test("upstox_price formats as LTP with rupee symbol", () => {

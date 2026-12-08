@@ -404,6 +404,38 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     );
   });
 
+  test("legend items share one aligned dot/name/value grid at every width", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const legend = screen.getByTestId("sector-heatmap-legend");
+    // Even auto-fill tracks instead of five fixed columns with ragged gaps.
+    expect(legend.className).toContain("auto-fill");
+
+    const item = screen.getByTestId("sector-heatmap-legend-IT");
+    expect(item.className).toContain("grid-cols-[6px_minmax(0,1fr)_52px]");
+    expect(item).toHaveTextContent("+2.50%");
+    const value = [...item.querySelectorAll("span")].at(-1) as HTMLElement;
+    expect(value).toHaveClass("text-right", "tabular-nums");
+  });
+
+  test("signs tile labels exactly like the legend", async () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const calls = chartStub.setOption.mock.calls;
+    const option = calls[calls.length - 1][0] as {
+      series: Array<{ label: { formatter: (params: unknown) => string } }>;
+    };
+    const format = option.series[0].label.formatter;
+    expect(format({ data: { avg_change: 2.5, displayName: "IT" }, name: "IT" })).toBe("IT\n+2.50%");
+    expect(format({ data: { avg_change: -1.25, displayName: "Banking" }, name: "Banking" })).toBe(
+      "Banking\n-1.25%",
+    );
+    expect(format({ data: { avg_change: 0, displayName: "FMCG" }, name: "FMCG" })).toBe(
+      "FMCG\n0.00%",
+    );
+  });
+
   test("every rendered sector tile label ink clears 4.5:1 against its fill", async () => {
     renderView({ viewMode: "sector", sectors: SIX_SECTORS });
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());

@@ -284,7 +284,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
           }) =>
             `${params.data?.displayName ?? params.name ?? ""}\n${
               params.data?.avg_change != null
-                ? formatPercentage(params.data.avg_change, 2, false)
+                ? formatPercentage(params.data.avg_change, 2)
                 : ""
             }`,
           color: neutralInk,
@@ -381,7 +381,7 @@ export function fitTreemapLabelVisibility(chart: unknown, option: unknown): bool
     let show: boolean;
     if (typeof item.labelBaseShow === "boolean") {
       const changeLabel =
-        item.avg_change != null ? formatPercentage(item.avg_change, 2, false) : "";
+        item.avg_change != null ? formatPercentage(item.avg_change, 2) : "";
       show =
         item.labelBaseShow &&
         treemapLabelFits(String(item.displayName ?? item.name ?? ""), changeLabel, rect.width, rect.height);
@@ -1202,13 +1202,13 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
       <Show when={isSectorMode() && props.sectors.length > 0}>
         <div
           data-testid="sector-heatmap-legend"
-          class="grid shrink-0 grid-cols-2 gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1 sm:grid-cols-4 xl:grid-cols-5"
+          class="grid shrink-0 grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-2 gap-y-0.5 border-t border-fin-border px-2 py-1"
         >
           <For each={props.sectors}>
             {(sector) => (
               <div
                 data-testid={`sector-heatmap-legend-${sector.sector}`}
-                class="flex min-w-0 items-baseline gap-1 text-ui-micro"
+                class="grid min-w-0 grid-cols-[6px_minmax(0,1fr)_52px] items-center gap-1 text-ui-micro"
                 title={`${sector.sector} · ${formatPercentage(sector.avg_change)}`}
               >
                 <span
@@ -1225,7 +1225,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
                 <span class="min-w-0 truncate text-fin-text-muted">
                   {sectorTileName(sector.sector, compact())}
                 </span>
-                <span class="ml-auto shrink-0 font-mono tabular-nums text-fin-text">
+                <span class="shrink-0 text-right font-mono tabular-nums text-fin-text">
                   {formatPercentage(sector.avg_change)}
                 </span>
               </div>

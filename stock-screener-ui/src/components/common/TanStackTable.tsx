@@ -164,7 +164,11 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
       if (computed) overflowX = computed;
     }
     const scrollsHorizontally = overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay";
-    const overflows = max > 2 && scrollsHorizontally;
+    // `scrollbar-gutter: stable` (and a real vertical scrollbar) reserves width
+    // that scrollWidth counts but the user cannot scroll horizontally. Without
+    // this allowance every table with a gutter showed a permanent "Scroll →".
+    const reserved = Math.max(0, el.offsetWidth - el.clientWidth);
+    const overflows = max > reserved + 2 && scrollsHorizontally;
     setOverflowing(overflows);
     setAtEnd(!overflows || el.scrollLeft >= max - 2);
   };
