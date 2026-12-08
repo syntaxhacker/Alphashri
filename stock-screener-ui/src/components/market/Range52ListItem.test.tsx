@@ -186,8 +186,12 @@ describe("Range52ListItem plain-language row", () => {
     const track = screen.getByTestId("range52-track-AUROPHARMA");
     // Narrow track is tall enough for the two stacked price chips to sit on
     // separate lines with clearance, without touching each other.
-    expect(track.className).toContain("h-12");
+    expect(track.className).toContain("h-13");
     expect(track.className).toContain("sm:h-4");
+    // Intrinsic-size fallback tracks the taller narrow row (52px track).
+    expect(screen.getByTestId("range52-row-AUROPHARMA").className).toContain(
+      "[contain-intrinsic-size:auto_76px]",
+    );
     const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
     expect(labels?.className).toContain("flex-col");
   });

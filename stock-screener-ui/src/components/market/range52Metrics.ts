@@ -982,10 +982,45 @@ const daysText = (days: number | null): string => (days === null ? "n/a" : forma
 const touchCount = (count: number | null): string => (count === null ? "n/a" : `${count}`);
 
 /**
+ * Which points carry direct labels: the top three by market cap. Wide plots
+ * take all three. Narrow plots (~300px wide) keep a label only when its
+ * estimated chip box — drawn right of the point, ~6px per glyph plus padding
+ * over a ~16px-tall chip — clears every already-kept box, highest cap first,
+ * so the surviving labels never overlap each other.
+ */
+export function quadrantLabelsToShow(
+  points: readonly { sym: string; cap: number | null; value: [number, number] }[],
+  narrow = false,
+): Set<string> {
+  const top = [...points]
+    .sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.sym.localeCompare(b.sym))
+    .slice(0, 3);
+  if (!narrow) return new Set(top.map((point) => point.sym));
+  const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const kept = new Set<string>();
+  for (const point of top) {
+    const width = (displaySymbol(point.sym).length * 6 + 8) / 300;
+    const height = 16 / 180;
+    const x = point.value[0] / QUADRANT_DISTANCE_MAX;
+    const y = point.value[1] / QUADRANT_DAYS_MAX;
+    const box = { x0: x, x1: x + width, y0: y - height / 2, y1: y + height / 2 };
+    const overlaps = boxes.some(
+      (other) => box.x0 < other.x1 && box.x1 > other.x0 && box.y0 < other.y1 && box.y1 > other.y0,
+    );
+    if (!overlaps) {
+      boxes.push(box);
+      kept.add(point.sym);
+    }
+  }
+  return kept;
+}
+
+/**
  * Pure option builder: x = selected-side distance (0–20%), y = calendar days
  * since that side's last touch (0–365). Hue names the selected side and area is
  * √market cap. The three largest points by market cap carry direct symbol
- * labels, so the biggest names read without hover (hidden when narrow).
+ * labels, so the biggest names read without hover; at narrow widths a label
+ * is dropped when its chip would collide with one already placed.
  */
 export function buildRange52QuadrantOption(
   rows: Range52Row[],
@@ -1003,18 +1038,13 @@ export function buildRange52QuadrantOption(
     padding: [2, 4],
     borderRadius: 4,
   };
-  const labelledSymbols = new Set(
-    [...points]
-      .sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.sym.localeCompare(b.sym))
-      .slice(0, 3)
-      .map((point) => point.sym),
-  );
+  const labelledSymbols = quadrantLabelsToShow(points, narrow);
   const labelledPoints = points.map((point) =>
     labelledSymbols.has(point.sym)
       ? {
           ...point,
           label: {
-            show: !narrow,
+            show: true,
             formatter: displaySymbol(point.sym),
             position: "right" as const,
             color: VIZ_TEXT,

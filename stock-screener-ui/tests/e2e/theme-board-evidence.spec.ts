@@ -44,15 +44,17 @@ const STATE_FILES = {
 
 type StateId = keyof typeof STATE_FILES;
 
+// Magnitudes are compressed toward the max so every bar renders visibly at
+// 390px; Drones keeps a deliberately small change to prove the stub case.
+// Seven rows (Private Banks trimmed) so the board fits the 390 frame.
 const GROUPS = [
-  { name: "Wires & Cables", change: 2.86, stock_count: 12, advances: 9, declines: 3, slug: "wires-cables", near_high_pct: 71, near_low_pct: 4, median_pos_52w: 68 },
-  { name: "Data Centres & Cloud", change: 2.14, stock_count: 8, advances: 6, declines: 2, slug: "data-centres-cloud", near_high_pct: 68, near_low_pct: 7, median_pos_52w: 63 },
-  { name: "Defence", change: 1.63, stock_count: 13, advances: 10, declines: 3, slug: "defence", near_high_pct: 66, near_low_pct: 9, median_pos_52w: 61 },
-  { name: "EMS / Electronics Manufacturing", change: 0.92, stock_count: 12, advances: 7, declines: 5, slug: "ems-electronics", near_high_pct: 61, near_low_pct: 12, median_pos_52w: 57 },
+  { name: "Wires & Cables", change: 3.4, stock_count: 12, advances: 9, declines: 3, slug: "wires-cables", near_high_pct: 71, near_low_pct: 4, median_pos_52w: 68 },
+  { name: "Data Centres & Cloud", change: 3.0, stock_count: 8, advances: 6, declines: 2, slug: "data-centres-cloud", near_high_pct: 68, near_low_pct: 7, median_pos_52w: 63 },
+  { name: "Defence", change: 2.6, stock_count: 13, advances: 10, declines: 3, slug: "defence", near_high_pct: 66, near_low_pct: 9, median_pos_52w: 61 },
+  { name: "EMS / Electronics Manufacturing", change: 2.2, stock_count: 12, advances: 7, declines: 5, slug: "ems-electronics", near_high_pct: 61, near_low_pct: 12, median_pos_52w: 57 },
   { name: "Building Materials", change: null, stock_count: 17, advances: 0, declines: 0, slug: "building-materials", near_high_pct: null, near_low_pct: null, median_pos_52w: null },
   { name: "Drones & Space", change: -0.34, stock_count: 6, advances: 2, declines: 4, slug: "drones-space", near_high_pct: 48, near_low_pct: 18, median_pos_52w: 43 },
-  { name: "Semiconductors", change: -1.27, stock_count: 4, advances: 1, declines: 3, slug: "semiconductors", near_high_pct: 39, near_low_pct: 22, median_pos_52w: 44 },
-  { name: "Private Banks", change: -2.05, stock_count: 17, advances: 4, declines: 13, slug: "private-banks", near_high_pct: 29, near_low_pct: 31, median_pos_52w: 38 },
+  { name: "Semiconductors", change: -2.0, stock_count: 4, advances: 1, declines: 3, slug: "semiconductors", near_high_pct: 39, near_low_pct: 22, median_pos_52w: 44 },
 ];
 
 const DRONE_MEMBERS: Array<{
