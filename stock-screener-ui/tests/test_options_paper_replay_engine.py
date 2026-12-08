@@ -1377,6 +1377,110 @@ def test_replay_leg_candles_key_shape_and_end_bound():
     ]
 
 
+class _BoundRecordingProvider(FakeProvider):
+    """Records the ``to_ts`` bound the engine asks the provider for."""
+
+    def __init__(self, bars):
+        super().__init__(bars)
+        self.series_ends = []
+        self.candle_ends = []
+
+    def premium_series(self, *args, **kwargs):
+        self.series_ends.append(args[5] if len(args) > 5 else kwargs.get("to_ts"))
+        return super().premium_series(*args, **kwargs)
+
+    def premium_candles(self, *args, **kwargs):
+        self.candle_ends.append(args[5] if len(args) > 5 else kwargs.get("to_ts"))
+        return super().premium_candles(*args, **kwargs)
+
+
+def test_end_beyond_last_recorded_frame_clamps_to_last_frame():
+    bars = spread_bars(n=4)
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    last = T0 + timedelta(minutes=3)
+
+    at_last = build_replay(legs, T0, last, FakeProvider(bars),
+                           lot_size=1, costs=False)
+    recording = _BoundRecordingProvider(bars)
+    beyond = build_replay(legs, T0, last + timedelta(hours=6), recording,
+                          lot_size=1, costs=False)
+
+    assert at_last.skipped is None and beyond.skipped is None
+    assert beyond.effective_end == last
+    assert beyond.frames == at_last.frames
+    assert beyond.coverage == at_last.coverage
+    assert beyond.as_dict() == at_last.as_dict()
+    # The clamp happens before any provider fetch, so no series/candle call
+    # ever carries the future bound that stalls post-close replays.
+    assert recording.series_ends and max(recording.series_ends) == last
+    assert recording.candle_ends and max(recording.candle_ends) == last
+
+
+def test_end_within_recorded_range_is_not_clamped():
+    bars = spread_bars(n=5)
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+
+    exact = build_replay(legs, T0, T0 + timedelta(minutes=2),
+                         FakeProvider(bars), lot_size=1, costs=False)
+    assert exact.skipped is None
+    assert exact.effective_end == T0 + timedelta(minutes=2)
+    assert exact.frames[-1]["t"] == (T0 + timedelta(minutes=2)).isoformat()
+
+    # Between frames but inside the recorded range: the requested bound
+    # (and therefore closedAt downstream) is preserved verbatim.
+    between = build_replay(legs, T0, T0 + timedelta(minutes=2, seconds=30),
+                           FakeProvider(bars), lot_size=1, costs=False)
+    assert between.skipped is None
+    assert between.effective_end == T0 + timedelta(minutes=2, seconds=30)
+    assert between.frames[-1]["t"] == (T0 + timedelta(minutes=2)).isoformat()
+
+
+def test_no_recorded_frames_keeps_skipped_behaviour():
+    r = build_replay([leg()], T0, T0 + timedelta(hours=6),
+                     FakeProvider([]), lot_size=1, costs=False)
+    assert r.skipped == "no fill bar"
+    assert r.effective_end is None
+
+
+class _SeriesOnlyProvider:
+    """Premium-series-only source (like the Upstox adapter): no local rows
+    or bars for the clamp probe to read, so its last frame is unknowable
+    without fetching."""
+
+    source = "series-only"
+
+    def __init__(self, bars):
+        self.rows = [(t, px[(100.0, "CE")][0]) for t, _spot, px in bars]
+
+    def chain_at(self, underlying, expiry, ts):
+        return ChainQuote(t=self.rows[-1][0], spot=100.0, expiry=expiry,
+                          ladder=(100.0,), premiums={}, source=self.source,
+                          gaps=0)
+
+    def premium_series(self, underlying, expiry, strike, opt, from_ts, to_ts):
+        return [(t, px, True) for t, px in self.rows if from_ts <= t <= to_ts]
+
+    def premium_candles(self, *args, **kwargs):
+        return []
+
+
+def test_leg_without_local_series_is_never_clamped():
+    # A spot-only snapshot row gives the local provider a recorded frame
+    # but no CE series for the held leg; the fallthrough series provider
+    # owns the leg's real (later) history and must not be truncated to it.
+    provider = CompositeChainProvider([
+        SnapshotChainProvider(session_factory=lambda: FakeSession([
+            snap_row(0, 100.0, "UND", None)])),
+        _SeriesOnlyProvider(spread_bars(n=4)),
+    ])
+    end = T0 + timedelta(hours=6)
+    r = build_replay([leg(strike=100.0)], T0, end, provider,
+                     lot_size=1, costs=False)
+    assert r.skipped is None
+    assert r.effective_end == end
+    assert r.frames[-1]["t"] == (T0 + timedelta(minutes=3)).isoformat()
+
+
 class _RecordingProvider(FakeProvider):
     """FakeProvider that records the candle interval the engine requests."""
 
