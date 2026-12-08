@@ -5,11 +5,13 @@ import {
   directionGlyph,
   displayToneColor,
   qualityBadgeTone,
+  qualityInfo,
   qualityLabel,
   statusBadgeTone,
   statusChartColor,
   statusLabel,
   textToneChartColor,
+  titleCase,
 } from "./patternTone";
 import {
   INFO,
@@ -21,6 +23,44 @@ import {
   TEXT_MUTED,
   WARNING,
 } from "@/ui/palette";
+
+describe("qualityInfo", () => {
+  test("returns the catalogue entry for a known tier (case-insensitive)", () => {
+    expect(qualityInfo("strong")).toEqual({ label: "Strong", description: "Clean geometry with several touches" });
+    expect(qualityInfo("TEXTBOOK")).toEqual(qualityInfo("textbook"));
+    expect(qualityInfo("fair")?.label).toBe("Fair");
+    expect(qualityInfo("marginal")?.label).toBe("Marginal");
+  });
+
+  test("returns undefined for missing or unknown quality", () => {
+    expect(qualityInfo(undefined)).toBeUndefined();
+    expect(qualityInfo(null)).toBeUndefined();
+    expect(qualityInfo("")).toBeUndefined();
+    expect(qualityInfo("sideways")).toBeUndefined();
+  });
+});
+
+describe("titleCase", () => {
+  test("sentence-cases an uppercase display label (first char kept, rest lowered)", () => {
+    expect(titleCase("ARMED")).toBe("Armed");
+    expect(titleCase("BREAKOUT")).toBe("Breakout");
+    expect(titleCase("EXTENDED")).toBe("Extended");
+    expect(titleCase("INVALID")).toBe("Invalid");
+    expect(titleCase("CONFIRMED")).toBe("Confirmed");
+  });
+
+  test("leaves already-lowercase and multi-word labels otherwise unchanged", () => {
+    expect(titleCase("two words")).toBe("two words");
+    expect(titleCase("never-triggered")).toBe("never-triggered");
+    expect(titleCase("Armed")).toBe("Armed");
+  });
+
+  test("handles empty and single-character labels", () => {
+    expect(titleCase("")).toBe("");
+    expect(titleCase("A")).toBe("A");
+    expect(titleCase("a")).toBe("a");
+  });
+});
 
 describe("status helpers", () => {
   test("maps every known status to a badge tone and chart colour", () => {

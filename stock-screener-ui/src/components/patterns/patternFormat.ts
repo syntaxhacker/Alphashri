@@ -38,7 +38,21 @@ export function formatSignedPct1(value: number | null | undefined): string {
 export function hitLastPrice(
   hit: Pick<PatternHitDTO, "last_close" | "end_price">,
 ): number | null {
-  return hit.last_close ?? hit.end_price;
+  return hit.last_close ?? hit.end_price ?? null;
+}
+
+/** True for consolidation boxes: range_pct/range_pos only describe a base. */
+export function isBaseHit(
+  hit: Pick<PatternHitDTO, "pattern_id" | "base_days"> | null | undefined,
+): boolean {
+  return hit?.pattern_id === "consolidation" || (hit?.base_days ?? 0) > 0;
+}
+
+/** No chart data to draw: missing/empty candles (a missing hit is not "no data"). */
+export function hitMissingCandles(
+  hit: Pick<PatternHitDTO, "candles"> | null | undefined,
+): boolean {
+  return hit != null && (hit.candles ?? []).length === 0;
 }
 
 /**
