@@ -1251,6 +1251,15 @@ export function quadrantLabelPlacements(
     const glyph = glyphBox(box);
     return placedLeaders.some((seg) => segmentIntersectsBox(seg, glyph));
   };
+  // Narrow only: the glyph must not cross the axis lines/tick labels at
+  // the bottom/left/right (≥2px inset) — freeze chip 9 spilled 6px past
+  // the bottom bound onto the axis line and vanished. The top bound allows
+  // ≤6px into the empty top margin: chips 6/10/12 glyphs there were read
+  // fine in the freeze frame, and a strict top inset starves late ranks.
+  const glyphInsidePlot = (box: LabelBox): boolean => {
+    const g = glyphBox(box);
+    return g.x0 >= 2 && g.y0 >= -6 && g.x1 <= plot.width - 2 && g.y1 <= plot.height - 2;
+  };
   // Chips may spill into the chart margins (grid insets + axis labels live
   // there): without this, every days=0 point on the x-axis lost its
   // right/left/bottom sides and all labels piled onto "top".
@@ -1275,6 +1284,7 @@ export function quadrantLabelPlacements(
         ? { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 - pad, y1: box.y1 + pad }
         : box;
       if (!inBounds(box) || hitsPlaced(checkBox) || hitsLeader(checkBox)) continue;
+      if (narrow && !glyphInsidePlot(box)) continue;
       if (pointClear && hitsPoint(checkBox, point.sym)) continue;
       return {
         position,
@@ -1335,6 +1345,7 @@ export function quadrantLabelPlacements(
         y1: centre.y + dy + h / 2,
       };
       if (!inBounds(box) || boxesOverlap(box, ownDot)) continue;
+      if (!glyphInsidePlot(box)) continue;
       const checkBox: LabelBox = { x0: box.x0 - 2, x1: box.x1 + 2, y0: box.y0 - 2, y1: box.y1 + 2 };
       if (hitsPlaced(checkBox) || hitsLeader(checkBox)) continue;
       // This chip's own leader must not strike through an earlier chip.
@@ -1380,6 +1391,7 @@ export function quadrantLabelPlacements(
         y1: ccy + h / 2,
       };
       if (!inBounds(box) || boxesOverlap(box, ownDot)) continue;
+      if (!glyphInsidePlot(box)) continue;
       const checkBox: LabelBox = { x0: box.x0 - 2, x1: box.x1 + 2, y0: box.y0 - 2, y1: box.y1 + 2 };
       if (hitsPlaced(checkBox)) continue;
       const glyph = glyphBox(box);

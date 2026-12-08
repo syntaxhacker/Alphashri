@@ -695,6 +695,21 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect((coal.x0 + coal.x1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width);
     expect((coal.y0 + coal.y1) / 2).toBeGreaterThanOrEqual(0);
     expect((coal.y0 + coal.y1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height);
+    // Every glyph box clear of the axis lines/tick labels (≥2px inset at
+    // bottom/left/right; ≤6px spill tolerated at the empty top margin,
+    // where freeze chips 6/10/12 stayed readable): a glyph spilling past
+    // the bottom bound lands on the axis line and stops being readable at
+    // full frame (chip 9 = TCS in the freeze frame, glyph y1 was 64 > 56).
+    for (const [sym, b] of boxes) {
+      const glyph = { x0: b.x0 + 4, y0: b.y0 + 3, x1: b.x1 - 4, y1: b.y1 - 3 };
+      expect(glyph.x0, sym).toBeGreaterThanOrEqual(2);
+      expect(glyph.x1, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width - 2);
+      expect(glyph.y0, sym).toBeGreaterThanOrEqual(-6);
+      expect(glyph.y1, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height - 2);
+    }
+    const tcs = boxes.get("TCS")!;
+    const tcsGlyph = { x0: tcs.x0 + 4, y0: tcs.y0 + 3, x1: tcs.x1 - 4, y1: tcs.y1 - 3 };
+    expect(tcsGlyph.y0, "TCS glyph top inset ≥2").toBeGreaterThanOrEqual(2);
     // Zero chip-chip overlaps.
     const boxList = [...boxes.entries()];
     for (let i = 0; i < boxList.length; i++) {
