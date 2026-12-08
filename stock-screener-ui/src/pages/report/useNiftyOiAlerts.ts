@@ -4,6 +4,7 @@ import type { NiftyStrike } from "@/types/niftyReport";
 import { burstToAlert, deriveOiSignal, dropConflictingSides, entryFreshness, isNonTradeAlertType, resolveOiDirection } from "./niftyOiBursts";
 import { flashAlertTitle, playAlertSound, unlockAlertAudio } from "./alertSound";
 import type { OiBurst, OiSignal } from "./niftyOiBursts";
+import { sessionDateKey } from "@/utils/chart/time";
 
 
 export const OI_ALERT_TTL_MS = 45_000;
@@ -32,6 +33,32 @@ function isStoredAlert(value: unknown): value is MarketAlert {
     typeof a.title === "string" &&
     typeof a.severity === "string"
   );
+}
+
+const SESSION_DATE_RE = /\d{4}-\d{2}-\d{2}/;
+
+/** IST date encoded in a session key (`live:2026-11-18:…`, `eod:2026-11-18`),
+ *  or null for legacy undated keys, which keep the historical behaviour. */
+function sessionDateFromKey(sessionKey: string): string | null {
+  return sessionKey.match(SESSION_DATE_RE)?.[0] ?? null;
+}
+
+/** Drop stored rows outside the session key's IST date. `ts` is always
+ *  datable, so a dated key filters strictly. */
+function filterStoredToSessionDate(rows: MarketAlert[], sessionKey: string): MarketAlert[] {
+  const sessionDate = sessionDateFromKey(sessionKey);
+  if (!sessionDate) return rows;
+  return rows.filter((a) => sessionDateKey(new Date(a.ts).toISOString()) === sessionDate);
+}
+
+/** Seeded bursts filter on their own `t`: an ISO timestamp outside the
+ *  session date drops, while an undatable legacy clock (`HH:MM`, no date)
+ *  is kept rather than guessed at. */
+function burstOnSessionDate(t: string, sessionKey: string): boolean {
+  const sessionDate = sessionDateFromKey(sessionKey);
+  if (!sessionDate) return true;
+  const burstDate = sessionDateKey(t);
+  return burstDate === null || burstDate === sessionDate;
 }
 
 /** Restore a persisted trail. Corrupt/blocked storage starts empty, never throws. */
@@ -91,7 +118,7 @@ export function useNiftyOiAlerts(
   seedTrail = true,
 ): NiftyOiAlerts {
   const [trail, setTrail] = createSignal<MarketAlert[]>(
-    loadStoredOiTrail(oiTrailStorageKey(sessionKey())),
+    filterStoredToSessionDate(loadStoredOiTrail(oiTrailStorageKey(sessionKey())), sessionKey()),
   );
   const [toasts, setToasts] = createSignal<MarketAlert[]>([]);
   const [banners, setBanners] = createSignal<MarketAlert[]>([]);
@@ -191,7 +218,7 @@ export function useNiftyOiAlerts(
     for (const t of bannerTimers.values()) clearTimeout(t);
     bannerTimers.clear();
     batch(() => {
-      setTrail(loadStoredOiTrail(oiTrailStorageKey(key)));
+      setTrail(filterStoredToSessionDate(loadStoredOiTrail(oiTrailStorageKey(key)), key));
       setToasts([]);
       setBanners([]);
     });
@@ -208,7 +235,7 @@ export function useNiftyOiAlerts(
     const all = bursts();
     const isReady = ready();
     const isEnabled = enabled();
-    sessionKey();
+    const currentSessionKey = sessionKey();
     if (!isReady) return;
 
     // Chain/spot move on every report frame but only matter when a burst is
@@ -221,13 +248,15 @@ export function useNiftyOiAlerts(
       markSeen(all.map((b) => b.id));
       primed = true;
       if (seedTrail) {
-        const seeded = dropConflictingSides(all)
+        const seeded = dropConflictingSides(
+          all.filter((b) => burstOnSessionDate(b.t, currentSessionKey)),
+        )
           .slice(-OI_ALERT_TRAIL_MAX)
           .map((b) => toAlert(b, chainNow, spotNow))
           .reverse();
         // Merge with any trail restored from storage (a reload mid-session):
         // rows already persisted win, seeded rows fill the gaps, newest first.
-        const restored = untrack(trail);
+        const restored = filterStoredToSessionDate(untrack(trail), currentSessionKey);
         if (restored.length > 0) {
           const byId = new Map<string, MarketAlert>();
           for (const a of [...restored, ...seeded]) {
