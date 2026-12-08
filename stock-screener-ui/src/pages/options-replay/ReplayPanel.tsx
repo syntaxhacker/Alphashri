@@ -657,9 +657,11 @@ export function ReplayPanel(props: ReplayPanelProps) {
   // a frame strictly after fill — the backend rejects the whole request, so
   // no result ever arrives to settle from. 23:59 is a superset bound: the
   // first fetch returns the day's post-fill marks. Once a result exists, the
-  // default bound is the last recorded frame itself: reloading with that
-  // frame's own clock returns the same last frame, so the bound is a fixed
-  // point rather than a reload loop.
+  // last-frame settle is only a display/clamp bound: the backend bound is
+  // exclusive (frames t < endTs), so reloading with that frame's own clock
+  // drops the last frame and walks backward minute by minute — it is not a
+  // fixed point. The reload guard stays stable because loadReplayNow re-syncs
+  // loadedEndTs to the response-derived bound before publishing the result.
   const lastFrameIso = () => result()?.frames.at(-1)?.t ?? null;
   const defaultExitClock = () => {
     const lastClock = clockOf(lastFrameIso());
@@ -980,6 +982,18 @@ export function ReplayPanel(props: ReplayPanelProps) {
   let loadSeq = 0;
   /** Effective bound of the last request (or cached preview), for the reload guard. */
   let loadedEndTs: string | null = null;
+  /**
+   * Bound to record on success: the response-derived minute (endTs, else the
+   * last frame). User-picked and `?endTs=` bounds are already fixed points, so
+   * they keep the requested bound. Assigning this before publishing the result
+   * keeps the reload guard from refiring on the settled display bound.
+   */
+  const settledBoundFor = (next: OptionReplayResult): string | null => {
+    if (exitOverride() !== null || props.endTs != null) return loadedEndTs;
+    const source = next.endTs ?? next.frames.at(-1)?.t ?? null;
+    const clock = source ? clockOf(source) : null;
+    return source && clock ? isoAt(source.slice(0, 10), clock) : loadedEndTs;
+  };
   /** Exact entryTs the preview was loaded with; commit reuses it verbatim. */
   let previewEntryTs: string | null = null;
 
@@ -1029,7 +1043,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
       exitOverride() === null &&
       props.endTs == null
     ) {
-      loadedEndTs = endTsIso();
+      loadedEndTs = settledBoundFor(store.replay) ?? endTsIso();
       // Keep an entryTs already stored by this mount's own preview load; a
       // cached preview from an earlier mount only contributes pending's own.
       previewEntryTs = pending?.entryTs ?? previewEntryTs;
@@ -1063,6 +1077,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
     task
       .then((next) => {
         if (seq !== loadSeq) return;
+        // Re-sync before publishing: the reload effect then sees the derived
+        // display bound equal to loadedEndTs instead of refiring backward.
+        loadedEndTs = settledBoundFor(next);
         setReplay(next);
         setReplayResult(next);
         applyDefaultSpeed(
@@ -1821,8 +1838,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
           <ErrorDetail detail={chartError()} />
         </Alert>
       </Show>
-      <Show when={loading()}>
-        <InlineLoader data-testid="replay-loading" />
+      <Show when={loading() && !result()}>
+        <InlineLoader data-testid="replay-loading" message="Loading replay…" />
       </Show>
 
       <Show
