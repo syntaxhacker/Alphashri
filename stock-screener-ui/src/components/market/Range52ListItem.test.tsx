@@ -184,7 +184,9 @@ describe("Range52ListItem plain-language row", () => {
     // 10-char symbols need the full cell; w-16/w-20 ellipsis-clipped them (84px of glyphs in 64/80px).
     expect(screen.getByText("AUROPHARMA").className).toContain("w-24");
     const track = screen.getByTestId("range52-track-AUROPHARMA");
-    expect(track.className).toContain("h-7");
+    // Narrow track is tall enough for the two stacked price chips to sit on
+    // separate lines without overlapping each other.
+    expect(track.className).toContain("h-9");
     expect(track.className).toContain("sm:h-4");
     const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
     expect(labels?.className).toContain("flex-col");

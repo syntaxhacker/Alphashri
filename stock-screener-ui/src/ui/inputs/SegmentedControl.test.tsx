@@ -227,6 +227,25 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
   });
 
+  test("no left cue within snap tolerance of the start, so the fade never covers the first chip", () => {
+    render(() => (
+      <SegmentedControl
+        data={FIVE_TABS}
+        scrollable
+        scrollLabel="Scroll tabs"
+        data-testid="seg-left-tolerance"
+      />
+    ));
+    const track = screen.getByTestId("seg-left-tolerance");
+    // Reveal-active lands the track a few px in (first chip's border+padding
+    // offset); that resting seam must not summon the 32px fade over the
+    // first chip's label start.
+    setScrollMetrics(track, 400, 120, 3);
+    expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+    setScrollMetrics(track, 400, 120, 9);
+    expect(screen.getByRole("button", { name: "Scroll tabs left" })).toBeVisible();
+  });
+
   test("F4: a static chip rail re-measures after layout and stays bounded to its parent", async () => {
     const frames: FrameRequestCallback[] = [];
     const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {

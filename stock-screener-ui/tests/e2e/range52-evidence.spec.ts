@@ -10,11 +10,10 @@
  * - "today" is the atClose touch window (touch date = snapshot as-of date);
  *   "yesterday" (as-of − 1) falls in that same window in the current date
  *   taxonomy and groups under its own date header.
- * - There is no both-ends touch control in the current Range52View (the
- *   both-ends predicate lives in range52Metrics only). The both-ends frame
- *   therefore captures side=low + older30 over rows whose bulk data satisfies
- *   both-ends >10d on both sides; the selected filter label differs from the
- *   manifest's original "covers" wording.
+ * - Fixture symbols are real NSE tickers with deterministic mock values
+ *   (route-mocked snapshot/bulk above); bulk touch dates/ages are fixtures.
+ * - The both-ends frame selects the view's "Both ends >10d" segment, which
+ *   applies the range52Metrics both10 predicate (both sides >10d untouched).
  *
  * Run (writes the committed evidence PNGs):
  *   SCREENSHOT_EVIDENCE=1 npx playwright test tests/e2e/range52-evidence.spec.ts \
@@ -71,14 +70,14 @@ type ViewportWidth = (typeof VIEWPORTS)[number]["width"];
 
 // Same snapshot fixture shape as range52-untouched-evidence.spec.ts.
 const SNAPSHOT_ROWS = [
-  { symbol: "NIFTYETF", name: "Nifty ETF", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
-  { symbol: "RUBICON", name: "Rubicon Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
-  { symbol: "UPHOT", name: "Uphot Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
-  { symbol: "LIQUIDETF", name: "Liquid ETF", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
-  { symbol: "NSIL", name: "NSIL Ltd", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
+  { symbol: "RELIANCE", name: "Reliance Industries Ltd", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
+  { symbol: "TCS", name: "Tata Consultancy Services Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
+  { symbol: "INFY", name: "Infosys Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
+  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
+  { symbol: "SBIN", name: "State Bank of India", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
   { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
   { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
-  { symbol: "SILGO", name: "Silgo Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+  { symbol: "TATAPOWER", name: "Tata Power Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
 ];
 
 function snapshotBody(): string {
@@ -133,14 +132,14 @@ function bulkRows(entries: Array<[string, BulkTouch]>): Record<string, ReturnTyp
 
 /** Every row dated, both sides — the shared fixture for range/quadrant frames. */
 const FULL_BULK = bulkRows([
-  ["NIFTYETF", { highDays: 0, highDate: "2026-12-04", lowDays: 9, lowDate: "2026-11-25" }],
-  ["RUBICON", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
-  ["UPHOT", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }],
-  ["LIQUIDETF", { highDays: 7, highDate: "2026-11-27", lowDays: 30, lowDate: "2026-11-04" }],
-  ["NSIL", { highDays: 14, highDate: "2026-11-20", lowDays: 4, lowDate: "2026-11-30" }],
+  ["RELIANCE", { highDays: 0, highDate: "2026-12-04", lowDays: 9, lowDate: "2026-11-25" }],
+  ["TCS", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
+  ["INFY", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }],
+  ["HDFCBANK", { highDays: 7, highDate: "2026-11-27", lowDays: 30, lowDate: "2026-11-04" }],
+  ["SBIN", { highDays: 14, highDate: "2026-11-20", lowDays: 4, lowDate: "2026-11-30" }],
   ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
   ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
-  ["SILGO", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+  ["TATAPOWER", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
 ]);
 
 async function setupRange52Page(page: Page, bulk: Record<string, unknown>): Promise<void> {
@@ -240,15 +239,15 @@ test.describe("range52 evidence", () => {
       await setupRange52Page(
         page,
         bulkRows([
-          ["NIFTYETF", { highDays: 0, highDate: "2026-12-04", lowDays: 30, lowDate: "2026-11-04" }],
-          ["RUBICON", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
+          ["RELIANCE", { highDays: 0, highDate: "2026-12-04", lowDays: 30, lowDate: "2026-11-04" }],
+          ["TCS", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText("at close", {
         timeout: 30_000,
       });
-      await expect(page.getByTestId("range52-row-NIFTYETF")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-row-RELIANCE")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-timeline-today", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -257,13 +256,13 @@ test.describe("range52 evidence", () => {
       await page.setViewportSize(vp);
       await setupRange52Page(
         page,
-        bulkRows([["UPHOT", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }]]),
+        bulkRows([["INFY", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }]]),
       );
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-03")).toContainText("3 Dec", {
         timeout: 30_000,
       });
-      await expect(page.getByTestId("range52-row-UPHOT")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-row-INFY")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-timeline-yesterday", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -273,7 +272,7 @@ test.describe("range52 evidence", () => {
       await setupRange52Page(
         page,
         bulkRows([
-          ["NSIL", { highDays: 14, highDate: "2026-11-20", lowDays: 0, lowDate: "2026-12-04" }],
+          ["SBIN", { highDays: 14, highDate: "2026-11-20", lowDays: 0, lowDate: "2026-12-04" }],
           ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 0, lowDate: "2026-12-04" }],
         ]),
       );
@@ -287,7 +286,7 @@ test.describe("range52 evidence", () => {
       await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(2, {
         timeout: 30_000,
       });
-      await expect(page.getByTestId("range52-row-NSIL")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-row-SBIN")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-timeline-low", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -295,8 +294,8 @@ test.describe("range52 evidence", () => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
       await setupRange52Page(page, FULL_BULK);
-      await expect(page.getByTestId("range52-row-RUBICON")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("range52-distance-RUBICON")).toContainText("below high", {
+      await expect(page.getByTestId("range52-row-TCS")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-distance-TCS")).toContainText("below high", {
         timeout: 30_000,
       });
       await shoot(page, "range52-range-high", vp.width, '[data-testid="range52-list"]');
@@ -307,8 +306,8 @@ test.describe("range52 evidence", () => {
       await page.setViewportSize(vp);
       await setupRange52Page(page, FULL_BULK);
       await clickSide(page, "low");
-      await expect(page.getByTestId("range52-row-NSIL")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("range52-distance-NSIL")).toContainText("above low", {
+      await expect(page.getByTestId("range52-row-SBIN")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("range52-distance-SBIN")).toContainText("above low", {
         timeout: 30_000,
       });
       await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
@@ -317,18 +316,17 @@ test.describe("range52 evidence", () => {
     test(`range52-both-ends ${vp.width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
-      // No both-ends control exists in the current view (see header note):
-      // side=low + older30 over rows satisfying both-ends >10d on both sides.
+      // The view's own Both ends >10d segment (both10 predicate, both sides).
       await setupRange52Page(
         page,
         bulkRows([
           ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
           ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
-          ["SILGO", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+          ["TATAPOWER", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
         ]),
       );
       await clickSide(page, "low");
-      await clickTouchWindow(page, "older30");
+      await clickTouchWindow(page, "bothEnds");
       await expect(page.getByTestId("range52-row-ONGC")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("range52-row-COALINDIA")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-both-ends", vp.width, '[data-testid="range52-list"]');

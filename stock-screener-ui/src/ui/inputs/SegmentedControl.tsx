@@ -73,14 +73,21 @@ export function shouldShowSegmentedScrollCue(
   return overflows && !atEnd;
 }
 
-/** The left cue appears only once the rail has actually scrolled away from the start. */
+/**
+ * Reveal-active rests the track a few px in (the first chip's border+padding
+ * offset). Within that snap tolerance of the start there is nothing hidden
+ * to the left, and the 32px fade would only cover the first chip's label.
+ */
+export const SEGMENTED_LEFT_CUE_TOLERANCE_PX = 8;
+
+/** The left cue appears only once the rail has scrolled beyond snap tolerance of the start. */
 export function shouldShowSegmentedLeftCue(
   scrollWidth: number,
   clientWidth: number,
   scrollLeft: number,
 ): boolean {
   if (clientWidth <= 0) return false;
-  return scrollWidth > clientWidth + 1 && scrollLeft > 1;
+  return scrollWidth > clientWidth + 1 && scrollLeft > SEGMENTED_LEFT_CUE_TOLERANCE_PX;
 }
 
 export function SegmentedControl(props: UISegmentedControlProps & SegmentedControlScrollProps) {
