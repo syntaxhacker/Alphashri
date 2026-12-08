@@ -1,30 +1,31 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "3d3c81854dc9e52c4af15a13fffe75fa8cdf9cad",
+  "head": "0aefe08020936c6ec67cc3a517a2ee087b950aee",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "range52-both-ends-1600x1000.png": "bbc8a6f0a8f5d6bbe459e9d175fb5f142d9503c89a9281830dc6b58afff6ddb1",
-    "range52-both-ends-390x844.png": "af4a959eac14d76dcb6a55846fa3ddaf0ad5e2cad9fff70d72bf4b37bb2c27df",
-    "range52-quadrant-high-1600x1000.png": "0d7a7882702757ae472463d00b9e0f8c35f032c8bc5bb3a670604a69e64a1047",
-    "range52-quadrant-high-390x844.png": "c049d6cb744dcfb803f548a09fac844f5d93e1fbbb1760b40ff97e99f2b43a8b",
-    "range52-range-high-1600x1000.png": "b8781207f4de59eeeccf70a8ea40fc1a478ee7721014e9f197092ece36137c43",
-    "range52-range-high-390x844.png": "76167490a0fcd58353b254cdb365b88728ad413d83b77de1b3eff3912c248854",
-    "range52-range-low-1600x1000.png": "25a7f4c0908ea8113adc62e79a5459e2a2b56346a1e5972cd1f69de89d8c6ec1",
-    "range52-range-low-390x844.png": "7e7390aed7d66de73d18b9c54e8ce63eebe48763c2c904e7dc04644cf2e41619",
-    "range52-timeline-today-1600x1000.png": "2e5db0393bca599ba67b455bbfc1213f822d7bb8be21e058e19c2cd131cf6fc8",
-    "range52-timeline-today-390x844.png": "c7734313de7c4e02cf70ad25ad2dba620324ba98069c2876bae019c03cb066c7",
-    "range52-timeline-yesterday-1600x1000.png": "5501bb025ebed6d828cb74af418a65ea70d402f48296addb9c9b7e0c88dd5f8b",
-    "range52-timeline-yesterday-390x844.png": "eb8c3831c02e34f2965c5466cd15d07163ba65547945486951c816489287f273",
-    "range52-timeline-low-1600x1000.png": "657a2cdbb740d43b39b044e777a1dba0a17ec80b1366d1ba4d9854d126026040",
-    "range52-timeline-low-390x844.png": "b2be790040e817a883ef46d49780435aab331a6d3122cf0e191149815d2fcf90",
-    "range52-timeline-untouched-1600x1000.png": "58902b2d4beb3ac4fcdee5081e582adffed27191b8f856d7ea8c2d40fe2d7bdd",
-    "range52-timeline-untouched-390x844.png": "64dce2e85ba65c7c32f748b42d3a9d82505fad9d605e5c761fa7299ddea82072",
-    "range52-timeline-30dplus-1600x1000.png": "660e20d9d50b22b989542c618314fe41d0a35b125f3c6679c8a630d2c6d0a097",
-    "range52-timeline-30dplus-390x844.png": "8215a8949f04db468473d84325cb730466478cdf871a3467662f0786abd71fb8"
+    "range52-both-ends-1600x1000.png": "9445751ba51847a6d3a914602b3027bc48b1960eba4fc863ca34fc246784a47e",
+    "range52-both-ends-390x844.png": "964c08c32a6576ab0af870598799af1bacf19b1045c4a7daf739b3484802b387",
+    "range52-quadrant-high-1600x1000.png": "4c55cd60f0771fd21c7c879ad9503b492b5c017287204422d901a7bcce550a3f",
+    "range52-quadrant-high-390x844.png": "e7b3f85353f1bafb9769885351151df8c5fc4598d1c349821a25d6fa682fd83b",
+    "range52-range-high-1600x1000.png": "98e8dcf577467a93653e75dd33e63a9b8bf2cb52e49cbf2f3005c4cec04d08f1",
+    "range52-range-high-390x844.png": "0d27be92ba0ec03ac83a735b804e57fd49d16c4d763d1433a55b55bcbcec0289",
+    "range52-range-low-1600x1000.png": "005c525b66f2568e3b0567d0aaa79f8346d9b79889da41843b69c27d6d007c40",
+    "range52-range-low-390x844.png": "d6a33804a756fc5e4089d6c127600d252d98def9ff7f95c70567417e6bbc7255",
+    "range52-timeline-today-1600x1000.png": "4a309484abf39076e236f29b04dffaee17b82257b9cf26e47dfe7a9238a56250",
+    "range52-timeline-today-390x844.png": "6a0fdde51b974c606a10ffab6aa1359e7906cea1cbb8486437447e63050d76d9",
+    "range52-timeline-yesterday-1600x1000.png": "33537d84b8282db7996bce53e84af5f28bcecdb697757a315943d3b73fa78e48",
+    "range52-timeline-yesterday-390x844.png": "33e4938d9d05e972f6878cf5f6172d85351126541c5370972e656152422034c0",
+    "range52-timeline-low-1600x1000.png": "c57013484493dbe66ad253309936694ba92df2da6515fa5e5bf8cd3476d70d0a",
+    "range52-timeline-low-390x844.png": "b95d07f849596e70dda5b72b5f5caf87689caea01cc874935b344ecb8c55a7f3",
+    "range52-timeline-untouched-1600x1000.png": "06dae1d5df78dba4e4d53220f4963ef7bc3246b5fe166e9df278d1b92b032782",
+    "range52-timeline-untouched-390x844.png": "9c23d9700054d49756855bd77e78a299337e8cac247e749a9c14525e489cd812",
+    "range52-timeline-30dplus-1600x1000.png": "30f5cd1a25f0a9799c8205f0d750e730b0d3f763921367ea961358b2659259a6",
+    "range52-timeline-30dplus-390x844.png": "d38dda86519695d5267b29b06549c0b071d0e7f146eddd76769a6501c5d68bad"
+
   },
   "states": [
     {
