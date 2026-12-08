@@ -1267,7 +1267,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         <Show when={showMarketChrome()}>
           <Box
             className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
-            style={dockCompact() ? undefined : { "max-width": "210px" }}
+            style={dockCompact() ? undefined : { "max-width": isWide() ? "160px" : "210px" }}
           >
             <TextInput
               placeholder={dockCompact() ? "" : isWide() ? "Search symbol or name…" : "Search symbol…"}

@@ -78,6 +78,10 @@ const SNAPSHOT_ROWS = [
   { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
   { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
   { symbol: "TATAPOWER", name: "Tata Power Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+  { symbol: "ITC", name: "ITC Ltd", sector: "FMCG", close: 420, change: 0.8, high: 440, low: 350, pos: 78, toHigh: -4.5, fromLow: 20, cap: 4500 },
+  { symbol: "TITAN", name: "Titan Company Ltd", sector: "Consumer Durables", close: 3300, change: -0.6, high: 3600, low: 2700, pos: 62, toHigh: -8.3, fromLow: 22.2, cap: 3000 },
+  { symbol: "SUNPHARMA", name: "Sun Pharmaceutical Industries Ltd", sector: "Pharma", close: 1650, change: 1.4, high: 1720, low: 1300, pos: 83, toHigh: -4.1, fromLow: 26.9, cap: 2500 },
+  { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
 ];
 
 function snapshotBody(): string {
@@ -140,6 +144,10 @@ const FULL_BULK = bulkRows([
   ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
   ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
   ["TATAPOWER", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+  ["ITC", { highDays: 3, highDate: "2026-12-01", lowDays: 25, lowDate: "2026-11-09" }],
+  ["TITAN", { highDays: 12, highDate: "2026-11-22", lowDays: 2, lowDate: "2026-12-02" }],
+  ["SUNPHARMA", { highDays: 6, highDate: "2026-11-28", lowDays: 18, lowDate: "2026-11-16" }],
+  ["POWERGRID", { highDays: 21, highDate: "2026-11-13", lowDays: 0, lowDate: "2026-12-04" }],
 ]);
 
 async function setupRange52Page(page: Page, bulk: Record<string, unknown>): Promise<void> {
@@ -241,6 +249,8 @@ test.describe("range52 evidence", () => {
         bulkRows([
           ["RELIANCE", { highDays: 0, highDate: "2026-12-04", lowDays: 30, lowDate: "2026-11-04" }],
           ["TCS", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
+          ["ITC", { highDays: 0, highDate: "2026-12-04", lowDays: 15, lowDate: "2026-11-19" }],
+          ["TITAN", { highDays: 0, highDate: "2026-12-04", lowDays: 40, lowDate: "2026-10-25" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
@@ -256,7 +266,11 @@ test.describe("range52 evidence", () => {
       await page.setViewportSize(vp);
       await setupRange52Page(
         page,
-        bulkRows([["INFY", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }]]),
+        bulkRows([
+          ["INFY", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }],
+          ["SUNPHARMA", { highDays: 1, highDate: "2026-12-03", lowDays: 12, lowDate: "2026-11-22" }],
+          ["POWERGRID", { highDays: 1, highDate: "2026-12-03", lowDays: 8, lowDate: "2026-11-26" }],
+        ]),
       );
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-03")).toContainText("3 Dec", {
@@ -274,6 +288,8 @@ test.describe("range52 evidence", () => {
         bulkRows([
           ["SBIN", { highDays: 14, highDate: "2026-11-20", lowDays: 0, lowDate: "2026-12-04" }],
           ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 0, lowDate: "2026-12-04" }],
+          ["POWERGRID", { highDays: 21, highDate: "2026-11-13", lowDays: 0, lowDate: "2026-12-04" }],
+          ["TITAN", { highDays: 12, highDate: "2026-11-22", lowDays: 0, lowDate: "2026-12-04" }],
         ]),
       );
       await clickSide(page, "low");
@@ -282,8 +298,8 @@ test.describe("range52 evidence", () => {
         "Low touched at close",
         { timeout: 30_000 },
       );
-      // Both clicks fully applied: exactly the two at-close low rows remain.
-      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(2, {
+      // Both clicks fully applied: exactly the four at-close low rows remain.
+      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(4, {
         timeout: 30_000,
       });
       await expect(page.getByTestId("range52-row-SBIN")).toBeVisible({ timeout: 30_000 });
@@ -323,6 +339,8 @@ test.describe("range52 evidence", () => {
           ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
           ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 50, lowDate: "2026-10-15" }],
           ["TATAPOWER", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
+          ["ITC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
+          ["SUNPHARMA", { highDays: 35, highDate: "2026-10-30", lowDays: 50, lowDate: "2026-10-15" }],
         ]),
       );
       await clickSide(page, "low");
@@ -341,7 +359,7 @@ test.describe("range52 evidence", () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-label", "Show range list", { timeout: 15_000 });
       await expect(page.getByTestId("range52-quadrant")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("range52-quadrant-count")).toContainText(/plotted 8/, {
+      await expect(page.getByTestId("range52-quadrant-count")).toContainText(/plotted 12/, {
         timeout: 30_000,
       });
       await page.getByTestId("range52-canvas").scrollIntoViewIfNeeded({ timeout: 15_000 });

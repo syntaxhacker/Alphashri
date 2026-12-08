@@ -229,6 +229,10 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     ...(known.scrollable
       ? {
           "padding-right": `${SEGMENTED_CUE_RESERVE_PX}px`,
+          // While the left cue shows, reserve its width on the left too
+          // (snapport inset), so the first visible chip starts clear of the
+          // fade instead of losing its first letters under it.
+          "padding-left": showLeftCue() ? `${SEGMENTED_CUE_RESERVE_PX}px` : "0px",
           "scrollbar-width": "none",
           // Resting positions snap to chip seams so the first visible chip
           // is whole instead of clipped mid-word at the track's left edge.

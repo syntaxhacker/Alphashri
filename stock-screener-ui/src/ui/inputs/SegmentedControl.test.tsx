@@ -219,11 +219,15 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     const left = screen.getByRole("button", { name: "Scroll tabs left" });
     expect(left).toBeVisible();
     expect(left).toHaveAttribute("tabindex", "-1");
+    // While the left cue shows, the track reserves the fade's width on the
+    // left (mirror of the right reserve) so no label sits under the fade.
+    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
     fireEvent.click(left);
     expect(track.scrollLeft).toBe(80);
 
     setScrollMetrics(track, 400, 120, 0);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+    expect(track.style.getPropertyValue("padding-left")).toBe("0px");
     expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
   });
 
