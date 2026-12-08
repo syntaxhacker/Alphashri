@@ -18,6 +18,7 @@ import type {
 import { deleteTrade, updateTradeNotes, updatePositionNotes } from "../api/paperTrading";
 import { createSubscriber } from "./createSubscriber";
 import { isMarketOpenNow } from "./holidays";
+import { PollTimer } from "../utils/timer";
 import type { TradeSourceFilter } from "../types/paperTrading";
 
 export const initialPaperTradingState: PaperTradingState = {
@@ -91,7 +92,7 @@ let state: PaperTradingState = { ...initialPaperTradingState };
 const { subscribe: _subscribe, notify } = createSubscriber();
 export const subscribe = _subscribe;
 
-let refreshTimer: ReturnType<typeof setInterval> | null = null;
+let refreshTimer: PollTimer | null = null;
 
 export function getPaperTradingState(): Readonly<PaperTradingState> {
   return state;
@@ -275,7 +276,7 @@ export function setError(error: string | null) {
 export function setAutoRefresh(enabled: boolean) {
   state = { ...state, autoRefreshEnabled: enabled };
   if (!enabled && refreshTimer) {
-    clearInterval(refreshTimer);
+    refreshTimer.stop();
     refreshTimer = null;
   }
   notify();
@@ -296,20 +297,26 @@ export function setBotSnapshot(snapshot: PaperTradingState["botSnapshot"]) {
 }
 
 export function setupAutoRefresh(fetchFn: () => void, intervalMs: number = 20000) {
-  if (refreshTimer) {
-    clearInterval(refreshTimer);
-  }
-  refreshTimer = setInterval(() => {
-    if (!isMarketOpenNow()) return;
-    if (state.autoRefreshEnabled && state.currentView === "live") {
-      fetchFn();
-    }
-  }, intervalMs);
+  // Recreate per setup so the captured fetchFn always matches the latest
+  // call (callers re-setup when the target bot changes); stop() on the old
+  // instance is the clear-first step the previous setInterval code did.
+  // skipIfRunning stays off: overlapping fetches were the previous behaviour.
+  refreshTimer?.stop();
+  refreshTimer = new PollTimer(
+    () => {
+      if (!isMarketOpenNow()) return;
+      if (state.autoRefreshEnabled && state.currentView === "live") {
+        fetchFn();
+      }
+    },
+    { skipIfRunning: false },
+  );
+  refreshTimer.start(intervalMs);
 }
 
 export function stopAutoRefresh() {
   if (refreshTimer) {
-    clearInterval(refreshTimer);
+    refreshTimer.stop();
     refreshTimer = null;
   }
 }
