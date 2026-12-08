@@ -1087,6 +1087,11 @@ export interface QuadrantLabelPlacement {
   text: string;
   kind: "symbol" | "number";
   position: QuadrantLabelPosition;
+  /** Chip-centre offset in planning px from the point centre, only when the
+   * chip is displaced beyond its adjacent slot (narrow clusters); absent =
+   * adjacent to the point. The builder renders it as an ECharts label offset
+   * and draws a leader line from the point to the chip. */
+  offset?: [number, number];
 }
 
 // Estimated plot boxes (px) the greedy placer steers by. The canvas flexes to
@@ -1098,11 +1103,21 @@ export interface QuadrantLabelPlacement {
 // idealised 1200x600: planning on a larger box than the render let chips
 // that "cleared" in planning overlap in the cluster.
 const QUADRANT_PLOT_WIDE = { width: 1000, height: 420 } as const;
-// Narrow planning box tracks the real 390px plot area (~270px wide, ~115px
-// tall inside the 200px wrapper after grid insets and axis labels), not the
-// wrapper size: planning on a larger box let number chips that "cleared" in
-// planning cluster-overlap at the left edge in the render.
-const QUADRANT_PLOT_NARROW = { width: 270, height: 115 } as const;
+// Narrow planning box tracks the real 390px plot area, measured on the
+// range52-quadrant-high-390 frame: grid x 64→323 (~259px wide), 80d line to
+// x-axis ~63px tall for a 90d axis. Planning slightly UNDER both real axes
+// (255x58) so render-time centre separations are >= planned ones. The old
+// 270x115 box overstated height ~1.8x: chips that cleared in planning by a
+// few px overlapped in the render, and adjacent-only slots then dropped
+// the rest of the cluster to the key with no on-plot trace.
+export const QUADRANT_PLOT_NARROW = { width: 255, height: 58 } as const;
+// Displaced-chip search (narrow only): candidate chip centres on an 11px
+// grid around the point (half-chip stagger, so a chip can slot into the gap
+// between two placed chips), nearest first, processed in cap-rank order —
+// deterministic per (points, narrow), never random per render. The grid
+// reaches +-264px, across the whole narrow plot.
+const QUADRANT_DISPLACE_STEP_PX = 11;
+const QUADRANT_DISPLACE_MAX_STEPS = 24;
 const QUADRANT_MAX_LABELLED = 80;
 const QUADRANT_LABEL_POSITIONS: readonly QuadrantLabelPosition[] = ["right", "top", "left", "bottom"];
 const QUADRANT_LABEL_HEIGHT_PX = 18;
@@ -1120,9 +1135,11 @@ function quadrantLabelBox(
   cy: number,
   radius: number,
   width: number,
+  // Extra outward shift in px beyond the adjacent slot (displaced chips).
+  extra = 0,
 ): LabelBox {
   const h = QUADRANT_LABEL_HEIGHT_PX;
-  const gap = radius + 3;
+  const gap = radius + 3 + extra;
   switch (position) {
     case "left":
       return { x1: cx - gap, x0: cx - gap - width, y0: cy - h / 2, y1: cy + h / 2 };
@@ -1144,10 +1161,11 @@ const boxesOverlap = (a: LabelBox, b: LabelBox): boolean =>
  * clears already-placed chips AND every other point marker; failing that the
  * chip may cover dots (its backing fill keeps it readable) but never another
  * chip; failing that it falls back to its point-key number. Narrow: points
- * get their number steered around neighbours; a chip that can only land on
- * another chip (or out of bounds) is dropped to declutter the cluster, and
- * the point key still lists the point. Wide last resort picks the
- * least-colliding side so identity is never dropped.
+ * get their number steered around neighbours — adjacent slots first, then
+ * displaced grid slots further out (carrying a leader offset), so a dense
+ * cluster fans its chips into free plot space instead of dropping them;
+ * a chip is dropped only when no grid slot fits clear of placed chips.
+ * Wide last resort picks the least-colliding side so identity is never dropped.
  */
 export function quadrantLabelPlacements(
   points: readonly QuadrantLabelPoint[],
@@ -1185,20 +1203,85 @@ export function quadrantLabelPlacements(
     centre: { x: number; y: number; r: number },
     text: string,
     pointClear: boolean,
-  ): { position: QuadrantLabelPosition; box: LabelBox } | null => {
+    extra = 0,
+  ): { position: QuadrantLabelPosition; box: LabelBox; extra: number; offset: [number, number] } | null => {
     const width = Math.ceil(text.length * 6.5) + 10;
     // Narrow chips must clear placed chips and every other point with 2px
     // of air on each side: the render plot is a few px smaller than this
     // planning box, and unpadded clearance still collided at the left edge.
     const pad = narrow ? 2 : 0;
     for (const position of QUADRANT_LABEL_POSITIONS) {
-      const box = quadrantLabelBox(position, centre.x, centre.y, centre.r, width);
+      const box = quadrantLabelBox(position, centre.x, centre.y, centre.r, width, extra);
       const checkBox: LabelBox = pad
         ? { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 - pad, y1: box.y1 + pad }
         : box;
       if (!inBounds(box) || hitsPlaced(checkBox)) continue;
       if (pointClear && hitsPoint(checkBox, point.sym)) continue;
-      return { position, box };
+      return {
+        position,
+        box,
+        extra,
+        offset: [(box.x0 + box.x1) / 2 - centre.x, (box.y0 + box.y1) / 2 - centre.y],
+      };
+    }
+    return null;
+  };
+
+  // Narrow only: fan the chip into the nearest grid slot that clears placed
+  // chips (and, in the point-clear pass, every other dot). The candidate
+  // list is built once (nearest-first, angle tie-break) and shared by all
+  // points; points arrive in cap-rank order, so placement is deterministic.
+  const displacedCandidates: Array<[number, number]> = [];
+  if (narrow) {
+    for (let iy = -QUADRANT_DISPLACE_MAX_STEPS; iy <= QUADRANT_DISPLACE_MAX_STEPS; iy++) {
+      for (let ix = -QUADRANT_DISPLACE_MAX_STEPS; ix <= QUADRANT_DISPLACE_MAX_STEPS; ix++) {
+        if (ix === 0 && iy === 0) continue;
+        displacedCandidates.push([ix * QUADRANT_DISPLACE_STEP_PX, iy * QUADRANT_DISPLACE_STEP_PX]);
+      }
+    }
+    displacedCandidates.sort((a, b) => {
+      const da = a[0] * a[0] + a[1] * a[1];
+      const db = b[0] * b[0] + b[1] * b[1];
+      return da - db || Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]);
+    });
+  }
+  const tryDisplaced = (
+    point: QuadrantLabelPoint,
+    centre: { x: number; y: number; r: number },
+    text: string,
+    pointClear: boolean,
+  ): { position: QuadrantLabelPosition; box: LabelBox; extra: number; offset: [number, number] } | null => {
+    const width = Math.ceil(text.length * 6.5) + 10;
+    const h = QUADRANT_LABEL_HEIGHT_PX;
+    const ownDot: LabelBox = {
+      x0: centre.x - centre.r,
+      x1: centre.x + centre.r,
+      y0: centre.y - centre.r,
+      y1: centre.y + centre.r,
+    };
+    for (const [dx, dy] of displacedCandidates) {
+      // The chip centre must stay inside the plot: the leader line's
+      // endpoint is that centre in data coords, and ECharts drops a
+      // markLine whose endpoint falls outside the axes (390 evidence:
+      // chips 9/11 fanned into the margins and lost their leaders).
+      // The chip box may still spill into the margins (labels render
+      // there); only the centre is constrained.
+      const ccx = centre.x + dx;
+      const ccy = centre.y + dy;
+      if (ccx < 0 || ccx > plot.width || ccy < 0 || ccy > plot.height) continue;
+      const box: LabelBox = {
+        x0: centre.x + dx - width / 2,
+        x1: centre.x + dx + width / 2,
+        y0: centre.y + dy - h / 2,
+        y1: centre.y + dy + h / 2,
+      };
+      if (!inBounds(box) || boxesOverlap(box, ownDot)) continue;
+      const checkBox: LabelBox = { x0: box.x0 - 2, x1: box.x1 + 2, y0: box.y0 - 2, y1: box.y1 + 2 };
+      if (hitsPlaced(checkBox)) continue;
+      if (pointClear && hitsPoint(checkBox, point.sym)) continue;
+      const position: QuadrantLabelPosition =
+        Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "right" : "left") : dy < 0 ? "top" : "bottom";
+      return { position, box, extra: 1, offset: [dx, dy] };
     }
     return null;
   };
@@ -1242,24 +1325,34 @@ export function quadrantLabelPlacements(
       }
     }
     if (placement === null) {
-      // Narrow: point-clear stage ONLY (padded, above) — a chip that would
-      // cover a neighbouring dot is dropped to the key, never placed.
-      // Wide keeps the cover-dots stage (backing chip stays readable).
+      // Narrow stages, in order: adjacent point-clear, displaced
+      // point-clear, displaced cover-dots (chip backing keeps it readable;
+      // the covered dot keeps its own chip elsewhere). Dropping is the
+      // last resort only when no grid slot fits in bounds clear of every
+      // placed chip — the point key still lists the point, but its dot can
+      // no longer be told apart where dots overlap (hover/click remain).
+      // Wide keeps its adjacent point-clear then cover-dots stages.
       const numberHit = narrow
-        ? tryPlace(point, centre, numberText, true)
+        ? (tryPlace(point, centre, numberText, true) ??
+          tryDisplaced(point, centre, numberText, true) ??
+          tryDisplaced(point, centre, numberText, false))
         : (tryPlace(point, centre, numberText, true) ??
           tryPlace(point, centre, numberText, false));
       if (numberHit) {
-        placement = { text: numberText, kind: "number", position: numberHit.position };
+        placement = {
+          text: numberText,
+          kind: "number",
+          position: numberHit.position,
+          ...(numberHit.extra > 0 ? { offset: numberHit.offset } : {}),
+        };
         box = numberHit.box;
       }
     }
     if (placement === null && !narrow) {
-      // Wide last resort only: narrow declutters by dropping the label (the
-      // point key still lists the point) instead of least-bad piling a chip
-      // onto a placed one at the left edge — narrow chips must clear every
-      // already-placed chip (see the tryPlace stages above), and the
-      // render-level labelLayout shift/hide is the safety net for the rest.
+      // Wide last resort only: narrow never piles a least-bad chip onto a
+      // placed one — its displaced grid slots (above) must clear every placed
+      // chip, and the builder disables labelLayout shift/hide at narrow so
+      // a displaced chip (and its leader line) is never silently moved.
       const fallback = leastBad(point, centre, numberText);
       placement = { text: numberText, kind: "number", position: fallback.position };
       box = fallback.box;
@@ -1268,6 +1361,45 @@ export function quadrantLabelPlacements(
     if (box) placed.push(box);
   }
   return placements;
+}
+
+/** A placed chip's box in planning-plot px (see quadrantLabelBoxes). */
+export type QuadrantLabelBox = LabelBox;
+
+/**
+ * Planning-px chip boxes for every placed point, keyed by symbol. Derived
+ * from quadrantLabelPlacements with the same geometry the placer checks, so
+ * tests (and the builder's leader lines) can assert/reuse the exact boxes
+ * the placer cleared against each other.
+ */
+export function quadrantLabelBoxes(
+  points: readonly QuadrantLabelPoint[],
+  narrow = false,
+): Map<string, QuadrantLabelBox> {
+  const plot = narrow ? QUADRANT_PLOT_NARROW : QUADRANT_PLOT_WIDE;
+  const yMax = quadrantYMax(Math.max(0, ...points.map((point) => point.value[1])));
+  const placements = quadrantLabelPlacements(points, narrow);
+  const boxes = new Map<string, QuadrantLabelBox>();
+  for (const point of points) {
+    const placement = placements.get(point.sym);
+    if (!placement || boxes.has(point.sym)) continue;
+    const cx = (point.value[0] / QUADRANT_DISTANCE_MAX) * plot.width;
+    const cy = plot.height - (point.value[1] / yMax) * plot.height;
+    const r = Math.max(4, (point.symbolSize ?? 14) / 2);
+    const width = Math.ceil(placement.text.length * 6.5) + 10;
+    boxes.set(
+      point.sym,
+      placement.offset
+        ? {
+            x0: cx + placement.offset[0] - width / 2,
+            x1: cx + placement.offset[0] + width / 2,
+            y0: cy + placement.offset[1] - QUADRANT_LABEL_HEIGHT_PX / 2,
+            y1: cy + placement.offset[1] + QUADRANT_LABEL_HEIGHT_PX / 2,
+          }
+        : quadrantLabelBox(placement.position, cx, cy, r, width),
+    );
+  }
+  return boxes;
 }
 
 /**
@@ -1291,7 +1423,8 @@ export function quadrantLabelsToShow(
  * Hue names the selected side and area is
  * √market cap. Identity never requires hover: wide plots steer a symbol chip
  * per point (collision-aware, number fallback — see quadrantLabelPlacements)
- * and narrow plots label every point with its point-key number; the view's
+ * and narrow plots label points with point-key numbers, displaced chips
+ * fanned out on leader lines so cluster identity needs no hover; the view's
  * point key lists each number against its symbol.
  */
 export function buildRange52QuadrantOption(
@@ -1319,7 +1452,12 @@ export function buildRange52QuadrantOption(
           label: {
             show: true,
             formatter: placement.text,
-            position: placement.position,
+            // Displaced chips: centre the chip on the point, then shift by
+            // the planner offset in px (position "inside" anchors the chip
+            // centre exactly, so the offset lands the box the placer cleared).
+            ...(placement.offset
+              ? { position: "inside" as const, offset: placement.offset }
+              : { position: placement.position }),
             color: VIZ_TEXT,
             fontSize: typeSize("micro"),
             backgroundColor: VIZ_PANEL,
@@ -1328,6 +1466,26 @@ export function buildRange52QuadrantOption(
           },
         }
       : point;
+  });
+  // Leader lines for displaced chips: point coord -> chip-centre data coord
+  // (from the planning box the placer cleared). Slips under the dot/chip, so
+  // a fanned-out number still traces unambiguously to its point. Offset
+  // placements only exist at narrow, so wide options are unchanged.
+  const chipBoxes = quadrantLabelBoxes(points, narrow);
+  const leaderLineStyle = { color: VIZ_MUTED, width: 1, type: "solid" as const };
+  const leaderLines = points.flatMap((point) => {
+    const placement = placements.get(point.sym);
+    const box = placement?.offset ? chipBoxes.get(point.sym) : undefined;
+    if (!placement?.offset || !box) return [];
+    const plot = narrow ? QUADRANT_PLOT_NARROW : QUADRANT_PLOT_WIDE;
+    const chipX = (((box.x0 + box.x1) / 2) / plot.width) * QUADRANT_DISTANCE_MAX;
+    const chipY = yMax * (1 - ((box.y0 + box.y1) / 2) / plot.height);
+    return [
+      [
+        { coord: [point.value[0], point.value[1]] as [number, number], lineStyle: leaderLineStyle, label: { show: false } },
+        { coord: [chipX, chipY] as [number, number], lineStyle: leaderLineStyle, label: { show: false } },
+      ],
+    ];
   });
   return {
     backgroundColor: VIZ_BG,
@@ -1381,11 +1539,15 @@ export function buildRange52QuadrantOption(
       {
         type: "scatter",
         data: labelledPoints,
-        // Safety net for estimate drift at every width (the canvas flexes):
-        // ECharts shifts/hides any chip that still lands on another chip, so
-        // a dense left-edge cluster declutters in the render instead of
-        // stacking overlapping numbers (the point key keeps identity).
-        labelLayout: { hideOverlap: true, moveOverlap: "shiftY" as const },
+        // Wide: safety net for estimate drift (the canvas flexes) — ECharts
+        // shifts/hides any chip that still lands on another chip. Narrow:
+        // the placer is the collision authority (adjacent + displaced rings
+        // on a measured, slightly-under planning box), so labelLayout must
+        // not shift a displaced chip off its leader line or hide it back
+        // into a dropped, untraceable number.
+        labelLayout: narrow
+          ? { hideOverlap: false }
+          : { hideOverlap: true, moveOverlap: "shiftY" as const },
         markLine: {
           silent: true,
           symbol: "none",
@@ -1405,6 +1567,8 @@ export function buildRange52QuadrantOption(
               yAxis: 10,
               label: { formatter: "10 days", position: "insideEndTop" as const },
             },
+            // Displaced-chip leaders (narrow only; empty at wide).
+            ...leaderLines,
           ],
         },
       },
