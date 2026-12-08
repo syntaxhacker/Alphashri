@@ -424,8 +424,11 @@ function FullscreenPanel(props: {
           </Box>
         </Box>
 
-        <Box className="flex items-end justify-between gap-3">
-          <Box className="flex min-w-0 flex-col gap-1">
+        <Box
+          className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2"
+          data-testid="patterns-panel-quote-row"
+        >
+          <Box className="flex min-w-0 flex-1 basis-44 flex-col gap-1">
             <Text
               size="xs"
               c="dimmed"
@@ -444,13 +447,13 @@ function FullscreenPanel(props: {
               </Show>
             </Text>
             <Box className="flex min-w-0 items-baseline gap-2">
-              <Text fw={600} className="font-mono tabular-nums text-ui-heading leading-none">
+              <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
                 {formatChartPrice(series().close, props.market)}
               </Text>
               <Text
                 size="xs"
                 fw={600}
-                className="font-mono tabular-nums text-ui-micro"
+                className="shrink-0 font-mono tabular-nums text-ui-micro"
                 c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
               >
                 {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
@@ -477,8 +480,11 @@ function FullscreenPanel(props: {
             </Show>
           </Box>
           <Show when={props.hit.confidence != null}>
-            <Box className="flex w-28 flex-shrink-0 flex-col items-end gap-1">
-              <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+            <Box
+              className="flex min-w-0 shrink-0 flex-col items-end gap-1"
+              data-testid="patterns-confidence"
+            >
+              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro uppercase tracking-[0.4px]">
                 Confidence{" "}
                 <span className="font-mono tabular-nums text-fin-text">
                   {formatScore(props.hit.confidence)}%
@@ -496,15 +502,15 @@ function FullscreenPanel(props: {
         </Box>
       </Box>
       <Show when={props.impliedMoveReadout}>
-        <Box data-testid="patterns-implied-move" className="px-3 py-1">
-          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+        <Box data-testid="patterns-implied-move" className="min-w-0 px-3 py-1">
+          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
             {props.impliedMoveReadout}
           </Text>
         </Box>
       </Show>
       <Show when={props.oiLevelsReadout}>
-        <Box data-testid="patterns-oi-levels" className="px-3 py-1">
-          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+        <Box data-testid="patterns-oi-levels" className="min-w-0 px-3 py-1">
+          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
             {props.oiLevelsReadout}
           </Text>
         </Box>

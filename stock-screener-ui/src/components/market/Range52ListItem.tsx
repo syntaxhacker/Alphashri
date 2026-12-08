@@ -13,6 +13,8 @@ const MICRO_PX = typeSize("micro");
  * One row of the range list: rail, plain selected-side distance, one touch statement.
  * Every formatted string arrives precomputed on `display` (see range52RowDisplay) —
  * mounting a row does no currency-descriptor, Intl or metric-formatter work.
+ * In the both-ends segment the touch statement names BOTH sides' dates so the
+ * ">10d on both ends" criterion decodes per row.
  */
 export function Range52ListItem(props: {
   row: Range52Row;
@@ -20,11 +22,14 @@ export function Range52ListItem(props: {
   rowKey: string;
   side: Range52Side;
   extent: number;
+  showBothTouches?: boolean;
   onSymbolClick?: (symbol: string) => void;
   /** Reports the focused symbol so the view can restore it after a list rebuild. */
   onRowFocus?: (symbol: string) => void;
 }) {
   const dotPct = () => Math.min(100, Math.max(0, props.display.dotPct ?? 0)).toFixed(3);
+  const recencyText = () =>
+    props.showBothTouches ? props.display.bothTouchesText : props.display.recencyText;
 
   return (
     <button
@@ -38,13 +43,14 @@ export function Range52ListItem(props: {
       // Offscreen rows (below the list scrollport) skip layout/paint until
       // scrolled near; `auto` remembers each row's real height after first
       // render. Fallbacks are the measured row heights: 22px at >=640px
-      // (single-line track), 76px below (taller stacked track + recency line).
-      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 [content-visibility:auto] [contain-intrinsic-size:auto_76px] min-[640px]:[contain-intrinsic-size:auto_22px]"
+      // (single-line track), 66px below (symbol line + full-width track +
+      // recency line).
+      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 [content-visibility:auto] [contain-intrinsic-size:auto_66px] min-[640px]:[contain-intrinsic-size:auto_22px]"
       style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
     >
       <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         {/* Avatar is pictorial only; aria-hidden keeps its alt/initials from repeating the symbol text beside it. */}
-        <span aria-hidden="true" className="flex flex-shrink-0">
+        <span aria-hidden="true" className="order-1 flex flex-shrink-0 sm:order-none">
           <SymbolAvatar symbol={props.row.symbol} name={props.row.name} logoid={props.row.logoid} size={16} />
         </span>
         <Text
@@ -52,13 +58,29 @@ export function Range52ListItem(props: {
           size="xs"
           fw={600}
           c={VIZ_TEXT}
-          class="w-24 flex-shrink-0 truncate"
+          class="order-2 w-24 flex-shrink-0 truncate sm:order-none"
           title={`${displaySymbol(props.row.symbol)} · ${props.row.name}`}
         >
           {displaySymbol(props.row.symbol)}
         </Text>
+        {/* Narrow: the L/H prices flank the track on its own line (order-4/6
+            around order-5) instead of sitting inside it, where the fill and
+            the position marker fused with their glyphs at 390px. Line 1 is
+            avatar + symbol + distance, recency keeps the last line. At sm+
+            the outside labels hide and the in-bar chips take over. */}
+        <Show when={props.display.dotPct !== null}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_TEXT}
+            class="order-4 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:hidden"
+            data-testid={`range52-low-outside-${props.row.symbol}`}
+          >
+            {props.display.lowLabel}
+          </Text>
+        </Show>
         <Box
-          className="relative flex min-w-16 flex-1 items-center h-13 rounded-fin overflow-hidden sm:h-4 sm:min-w-20"
+          className="relative order-5 flex h-4 min-w-0 flex-1 items-center overflow-hidden rounded-fin sm:order-none sm:h-4 sm:min-w-20 sm:flex-1 sm:basis-auto"
           style={{
             "background-color": VIZ_GRID,
             border: `1px solid ${alpha(VIZ_MUTED, 0.5)}`,
@@ -101,46 +123,57 @@ export function Range52ListItem(props: {
               data-dot-color={pnlScaleColor(props.row.change, props.extent)}
               aria-hidden="true"
             />
-            {/* Narrow tracks stack the prices (L top-left, H bottom-right) so a
-                wide-range row can never overlap its own labels; ≥sm they sit on
-                one baseline at the track ends. Each label carries a backing
-                chip so the position marker's line breaks behind the text
-                instead of striking through its glyphs, and nowrap+shrink-0
-                keeps a long price from wrapping or compressing into the
-                other label on a short track. */}
-            <Box className="absolute inset-0 flex flex-col items-start justify-between px-1 py-0.5 pointer-events-none min-[640px]:flex-row min-[640px]:items-center min-[640px]:py-0">
+            {/* sm+ only (hidden below sm, where the flanking outside labels
+                take over): L/H sit on one baseline at the track ends, each on
+                a backing chip so the position marker's line breaks behind the
+                text instead of striking through its glyphs, and
+                nowrap+shrink-0 keeps a long price from wrapping or
+                compressing into the other label on a short track. */}
+            <Box className="absolute inset-0 flex flex-row items-center justify-between px-1 pointer-events-none max-sm:hidden">
               <Text span size="xs" c={VIZ_TEXT} class="flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-low-${props.row.symbol}`}>
                 {props.display.lowLabel}
               </Text>
-              <Text span size="xs" c={VIZ_TEXT} class="self-end flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums min-[640px]:self-auto" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-high-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-high-${props.row.symbol}`}>
                 {props.display.highLabel}
               </Text>
             </Box>
           </Show>
         </Box>
+        <Show when={props.display.dotPct !== null}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_TEXT}
+            class="order-6 flex-shrink-0 whitespace-nowrap font-mono tabular-nums sm:hidden"
+            data-testid={`range52-high-outside-${props.row.symbol}`}
+          >
+            {props.display.highLabel}
+          </Text>
+        </Show>
         {/* Neutral tone on purpose: the words ("16.7% below high") carry the
             direction, so colouring them by the day change only restated an
             unrelated number in red/green with no legend. */}
         <Text
           span
           size="xs"
-          class="w-28 flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums sm:w-36"
+          class="order-3 ml-auto w-28 flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums sm:order-none sm:ml-0 sm:w-36"
           c={VIZ_TEXT}
           data-testid={`range52-distance-${props.row.symbol}`}
         >
           {props.display.distanceText}
         </Text>
 
-        {/* One recency statement (selected side, delivered touch date); technical detail stays in the row tooltip. */}
+        {/* One recency statement (selected side's delivered touch date, or both
+            sides in the both-ends segment); technical detail stays in the row tooltip. */}
         <Text
           span
           size="xs"
           c={VIZ_MUTED}
-          className="basis-full min-w-0 truncate text-right whitespace-nowrap sm:basis-auto sm:w-44 sm:flex-shrink-0"
+          className="order-7 basis-full min-w-0 truncate text-right whitespace-nowrap sm:order-none sm:basis-auto sm:w-44 sm:flex-shrink-0"
           data-testid={`range52-recency-${props.row.symbol}`}
-          title={props.display.recencyText}
+          title={recencyText()}
         >
-          {props.display.recencyText}
+          {recencyText()}
         </Text>
       </Box>
     </button>

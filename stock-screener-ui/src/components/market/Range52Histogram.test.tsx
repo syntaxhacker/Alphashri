@@ -119,6 +119,54 @@ describe("Range52Histogram", () => {
     expect(screen.getByTestId("range52-histogram-axis-mid")).toHaveTextContent("50");
   });
 
+  test("narrow histogram collapses secondary rows so list rows can peek at 390px", () => {
+    renderHistogram();
+    // Bars are shorter below sm, and the max/legend/axis rows collapse
+    // entirely (wrapper hidden, reappearing at sm+) — the in-frame scale
+    // (axis 0/50/100 + median detail) survives in the detail line.
+    const rail = screen.getByTestId("range52-histogram");
+    expect(rail.className).toContain("h-8");
+    expect(rail.className).toContain("sm:h-12");
+    for (const testId of ["range52-histogram-max-row", "range52-histogram-legend-row", "range52-histogram-axis-row"]) {
+      const row = screen.getByTestId(testId);
+      expect(row.className).toContain("hidden");
+      expect(row.className).toContain("sm:block");
+    }
+    const panel = screen.getByTestId("range52-histogram-panel");
+    expect(panel.className).toContain("py-1");
+    expect(panel.className).toContain("sm:py-2");
+  });
+
+  test("legend names the ordered colour scale and the bin width in-frame", () => {
+    renderHistogram();
+
+    const legend = screen.getByTestId("range52-histogram-legend");
+    for (let index = 0; index < 10; index += 1) {
+      expect(screen.getByTestId(`range52-histogram-legend-${index}`)).toHaveAttribute(
+        "data-bin-color",
+        range52HistogramBinColor(index),
+      );
+    }
+    expect(legend.textContent).toContain("near low");
+    expect(legend.textContent).toContain("near high");
+    expect(screen.getByTestId("range52-histogram-max")).toHaveTextContent("10%-wide bins");
+    // End labels pin the ramp direction: low position left, high right.
+    expect(screen.getByTestId("range52-histogram-legend-low")).toHaveTextContent("0% near low");
+    expect(screen.getByTestId("range52-histogram-legend-high")).toHaveTextContent("100% near high");
+  });
+
+  test("median tick carries an in-plot label at the median position", () => {
+    renderHistogram();
+
+    const label = screen.getByTestId("range52-histogram-median-label");
+    expect(label).toHaveTextContent("median 50%");
+    expect(label.style.left).toBe("50.00%");
+    expect(label.style.transform).toContain("-50%");
+    // The tick stays decorative: the label is the readable median, the tick
+    // itself remains aria-hidden.
+    expect(screen.getByTestId("range52-histogram-median")).toHaveAttribute("aria-hidden", "true");
+  });
+
   test("a single stock reads '1 stock', never '1 stocks', in header and detail", () => {
     renderWithProviders(() => <Range52Histogram rows={[makeRow("ONLY", 50)]} />);
 

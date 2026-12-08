@@ -666,12 +666,14 @@ describe("OptionsDockPanel", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(5);
     expect(screen.getByTestId("analytics-tab-payoff")).toHaveAttribute("aria-selected", "true");
 
-    // The tab strip is the band's only 22px header: the embedded payoff panel
-    // must not add a second one (and its hairline) on top of it.
+    // The tab strip is the band's only header: the embedded payoff panel
+    // must not add a second one (and its hairline) on top of it, and the
+    // section must not reserve an empty 40px header band either — that
+    // reservation pushed the payoff footer out of the fixed 206px band.
     const band = screen.getByTestId("options-analytics-band");
     const headers = band.querySelectorAll('[data-testid^="dock-section-"]');
-    expect(headers).toHaveLength(1);
-    expect(headers[0]).toBe(screen.getByTestId("dock-section-analytics"));
+    expect(headers).toHaveLength(0);
+    expect(screen.queryByTestId("dock-section-analytics")).not.toBeInTheDocument();
     expect(screen.queryByTestId("dock-section-payoff")).not.toBeInTheDocument();
 
     expect(screen.getByTestId("options-payoff")).toBeInTheDocument();
@@ -753,7 +755,7 @@ describe("OptionsDockPanel", () => {
     // Smile chrome is 58px and the plot needs its own room, so the chart tabs
     // take a taller band. happy-dom's CSS parser drops `clamp()`, so the branch
     // is asserted through the pure helper; the DOM carries the px payoff value.
-    expect(CHART_BAND_HEIGHT).toBe("clamp(320px, 42vh, 400px)");
+    expect(CHART_BAND_HEIGHT).toBe("clamp(360px, 42vh, 440px)");
     expect(bandHeight("payoff")).toBe(PAYOFF_BAND_HEIGHT);
     for (const tab of ["smile", "term", "surface", "prob"] as const) {
       expect(bandHeight(tab)).toBe(CHART_BAND_HEIGHT);

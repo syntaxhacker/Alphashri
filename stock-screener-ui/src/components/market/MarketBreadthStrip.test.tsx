@@ -4,7 +4,6 @@ import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
 import { createSignal } from "solid-js";
 import type { MarketRow } from "../../types/marketScreener";
-import { formatTimeOnly } from "@/utils/ui-helpers";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
 import {
@@ -94,9 +93,9 @@ describe("MarketBreadthStrip", () => {
     expect(screen.getByTestId("market-breadth-avg")).toHaveTextContent("+0.33%");
     expect(screen.getByTestId("market-breadth-median")).toHaveTextContent("+0.00%");
     expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("4 (1 ETF excluded)");
-    expect(screen.getByTestId("market-breadth-as-of")).toHaveTextContent(
-      `as of ${formatTimeOnly(AS_OF)}`,
-    );
+    // AS_OF carries +05:30, so the canonical IST as-of is its own wall time
+    // on any browser zone — never the browser-local rendering.
+    expect(screen.getByTestId("market-breadth-as-of")).toHaveTextContent("as of 09:41");
     // The snapshot has no index row, so there is no Nifty chip to render.
     expect(screen.queryByTestId("market-breadth-index")).not.toBeInTheDocument();
   });
@@ -265,14 +264,14 @@ describe("MarketBreadthStrip", () => {
 
 describe("breadth cluster short forms (§8.3)", () => {
   // UP: adv + new high (close 130 ≥ high 120); DOWN: dec + new low
-  // (close 75 ≤ low 75); FLAT: unch. Time renders in local zone.
+  // (close 75 ≤ low 75); FLAT: unch. Time renders in IST (AS_OF is +05:30).
   const CLUSTER_ROWS: MarketRow[] = [
     row("UP", { change: 2, close: 130, volume: 2000 }),
     row("DOWN", { change: -1, close: 75, low52w: 75, volume: 1500 }),
     row("FLAT", { change: 0 }),
     row("ETF1", { etf: true, change: 9, close: 200 }),
   ];
-  const time = formatTimeOnly(AS_OF);
+  const time = "09:41";
 
   test("full form names Adv/Dec/NewH/NewL/Med + time; compact drops Med to arrows", () => {
     const b = computeMarketBreadth(CLUSTER_ROWS);
@@ -280,9 +279,9 @@ describe("breadth cluster short forms (§8.3)", () => {
       `Adv 1 · Dec 1 · NewH 1 · NewL 1 · Med +0.00% · ${time}`,
     );
     expect(formatBreadthCluster(b, AS_OF, "compact")).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
-    // Bare loaded-row count segment (toolbar count hides <640px); the word
-    // "rows" is what measured truncation forced out at 390px.
-    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · 4 · ${time}`);
+    // Labelled loaded-row count segment (toolbar count hides <640px): a bare
+    // `4 ·` reads as a stray fragment next to the as-of time.
+    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · 4 rows · ${time}`);
   });
 
   test("title sentence carries Unch/Avg/placement/Rows + ETF exclusion (M15)", () => {

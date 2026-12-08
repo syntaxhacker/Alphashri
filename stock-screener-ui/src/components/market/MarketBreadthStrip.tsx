@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { Box, Loader, Paper, Text } from "@/ui";
 import { alpha, SURFACE } from "@/ui/palette";
 import { IconChevronRight } from "@/components/common/Icons";
-import { formatNumberIN, formatPercentage, formatTimeOnly } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import type { MarketRow } from "../../types/marketScreener";
 import {
   BREADTH_MIN_COVERAGE,
@@ -41,7 +41,7 @@ export function breadthCoverageNote(b: MarketBreadth): string | null {
 }
 
 const timeText = (asOf: string | null | undefined): string =>
-  asOf ? formatTimeOnly(asOf) : DASH;
+  asOf ? formatTimeOnlyIst(asOf) : DASH;
 
 /**
  * Command-bar cluster forms (UX plan §8.3): the full short form at wide
@@ -68,11 +68,14 @@ export function formatBreadthCluster(
 /**
  * Status-bar breadth string (<1024px, where the command bar hides the
  * cluster). Measured at 390px the §8.3 rows-inclusive string truncates the
- * time, so the segment is the bare loaded-row count (the toolbar count pill
- * hides below 640px — this is where the count lives at phone width).
+ * time, so the segment is the loaded-row count (the toolbar count pill
+ * hides below 640px — this is where the count lives at phone width). The
+ * count is labelled (`4 rows`): a bare `4 ·` reads as a stray fragment.
  */
 export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
-  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${countText(b.loadedRows)} · ${timeText(asOf)}`;
+  const rows =
+    b.loadedRows === 1 ? "1 row" : `${countText(b.loadedRows)} rows`;
+  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${rows} · ${timeText(asOf)}`;
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
@@ -145,7 +148,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
   const empty = () => (props.rows?.length ?? 0) === 0;
   const loading = () => props.isLoading === true && empty();
-  const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
+  const asOfText = () => (props.asOf ? `as of ${formatTimeOnlyIst(props.asOf)}` : `as of ${DASH}`);
 
   let scroller: HTMLDivElement | undefined;
   let watched: HTMLDivElement | undefined;

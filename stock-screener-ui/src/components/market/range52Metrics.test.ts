@@ -26,6 +26,11 @@ import {
   range52SortEntries,
   selectRange52Points,
   sortRange52Entries,
+  bothTouchesText,
+  freshnessLabel,
+  quadrantLegendEntries,
+  quadrantLabelPlacements,
+  quadrantPointNumbers,
   selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
@@ -218,20 +223,20 @@ describe("distancePlainText", () => {
 });
 
 describe("selectedTouchStatement", () => {
-  test("date === as-of reads 'touched at close' with the plain date", () => {
+  test("date === as-of reads 'last touched' with the plain date (close can be away from the level)", () => {
     const row = makeRow({ highLastTouch: "2026-12-05" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched at close · 5 Dec");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched · 5 Dec");
   });
 
   test("DRREDDY regression: days_ago=0 with an old exact touch date stays a plain date, never 'at close'", () => {
     const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-06-29" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 29 Jun");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched 29 Jun");
   });
 
   test("TECHM regression: days_ago=0, exact touch 1 Dec, as-of 5 Dec", () => {
     const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-01", lowDaysAgo: 183, lowLastTouch: "2026-03-09" });
-    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High touched 1 Dec");
-    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low touched 9 Mar");
+    expect(selectedTouchStatement(row, "high", "2026-12-05")).toBe("High last touched 1 Dec");
+    expect(selectedTouchStatement(row, "low", "2026-12-05")).toBe("Low last touched 9 Mar");
   });
 
   test("missing/invalid dates fall back honestly per side", () => {
@@ -242,7 +247,7 @@ describe("selectedTouchStatement", () => {
 
   test("date without days_ago still states the date; no relative count is invented", () => {
     const row = makeRow({ highDaysAgo: null, highLastTouch: "2026-11-25" });
-    expect(selectedTouchStatement(row, "high", null)).toBe("High touched 25 Nov");
+    expect(selectedTouchStatement(row, "high", null)).toBe("High last touched 25 Nov");
   });
 
   test("formatPlainDate / asOfCivilDate formatting", () => {
@@ -253,6 +258,37 @@ describe("selectedTouchStatement", () => {
     expect(asOfCivilDate("2026-12-05")).toBe("2026-12-05");
     expect(asOfCivilDate("2026-12-05T18:35:00+05:30")).toBe("2026-12-05");
     expect(asOfCivilDate(null)).toBeNull();
+  });
+});
+
+describe("freshnessLabel (one canonical as-of format)", () => {
+  test("uses the IST civil date in the same plain format as the as-of note", () => {
+    expect(freshnessLabel("2026-12-02")).toBe("Levels · 2 Dec");
+    // 18:35Z is 00:05 IST the next civil day: the old slice(0,10) read 5 Dec
+    // while asOfCivilDate read 6 Dec — the two stamps in one frame disagreed.
+    expect(freshnessLabel("2026-12-05T18:35:00Z")).toBe("Levels · 6 Dec");
+    expect(freshnessLabel("2026-12-05 18:35:00")).toBe("Levels · 5 Dec");
+    expect(freshnessLabel(null)).toBe("Levels · n/a");
+    expect(freshnessLabel("not-a-date")).toBe("Levels · n/a");
+  });
+});
+
+describe("bothTouchesText (both-ends segment decodes both sides)", () => {
+  test("states both last-touch dates compactly", () => {
+    const row = makeRow({ highLastTouch: "2026-10-15", lowLastTouch: "2026-11-18" });
+    expect(bothTouchesText(row)).toBe("H 15 Oct · L 18 Nov");
+  });
+
+  test("missing sides read n/a instead of inventing a date", () => {
+    expect(bothTouchesText(makeRow({ highLastTouch: null, lowLastTouch: "2026-11-18" }))).toBe("H n/a · L 18 Nov");
+    expect(bothTouchesText(makeRow({ highLastTouch: null, lowLastTouch: null }))).toBe("H n/a · L n/a");
+  });
+
+  test("row display carries both touches alongside the selected-side statement", () => {
+    const row = makeRow({ highLastTouch: "2026-10-15", lowLastTouch: "2026-11-18" });
+    const display = range52RowDisplay(row, "low", "2026-12-02");
+    expect(display.bothTouchesText).toBe("H 15 Oct · L 18 Nov");
+    expect(display.recencyText).toBe("Low last touched 18 Nov");
   });
 });
 
@@ -451,9 +487,37 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
 
     expect(latestTouch(row)).toEqual({ side: "high", days: highDays, date: highTouch });
     expect(latestTouchText(row)).toBe("Latest H 10 days");
-    expect(selectedTouchStatement(row, "high", asOf)).toBe("High touched 27 Nov");
+    expect(selectedTouchStatement(row, "high", asOf)).toBe("High last touched 27 Nov");
     expect(touchLine(row)).toBe("H 10 days · 2026-11-27 / L 12 days · 2026-11-25");
     expect(selectRange52Points([row], "high").points[0]?.value[1]).toBe(highDays);
+  });
+
+  test("quadrant y-axis is data-driven: a <=90d dataset does not waste a 0-365 axis", () => {
+    const rowsFor = (days: number) => [makeRow({ highDaysAgo: days, highLastTouch: "2026-11-25" })];
+    expect(buildRange52QuadrantOption(rowsFor(20), "high").yAxis.max).toBe(30);
+    expect(buildRange52QuadrantOption(rowsFor(45), "high").yAxis.max).toBe(60);
+    expect(buildRange52QuadrantOption(rowsFor(90), "high").yAxis.max).toBe(90);
+    expect(buildRange52QuadrantOption(rowsFor(95), "high").yAxis.max).toBe(120);
+    expect(buildRange52QuadrantOption(rowsFor(300), "high").yAxis.max).toBe(365);
+    // The shared stats carry the same max the View captions use.
+    expect(selectRange52Points(rowsFor(45), "high").yMax).toBe(60);
+    expect(selectRange52Points([], "high").yMax).toBe(30);
+  });
+
+  test("wide label placer de-collides a <=90d cluster by planning on the data-driven y-max", () => {
+    // Twelve points at one distance, ages 0..88d. On a fixed 0-365 axis they
+    // compress into the bottom quarter and their chips collide; planning on
+    // the data-driven y-max (90) spreads them over the plot, so every point
+    // keeps its symbol chip instead of falling back to overlapping numbers.
+    const points = Array.from({ length: 12 }, (_, index) => ({
+      sym: `LONGNAME${String(index).padStart(2, "0")}`,
+      cap: 1200 - index * 100,
+      value: [5, index * 8] as [number, number],
+    }));
+    const placements = quadrantLabelPlacements(points, false);
+    for (const point of points) {
+      expect(placements.get(point.sym)?.kind, point.sym).toBe("symbol");
+    }
   });
 
   test("quadrant axes and reference lines are labelled in days", () => {
@@ -466,7 +530,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
-  test("top-3 points by market cap carry direct symbol labels; narrow hides colliding ones", () => {
+  test("every point carries a direct label: symbols wide (number fallback), numbers narrow", () => {
     const rows = [
       makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
       makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
@@ -478,22 +542,27 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
       new Map((option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]));
 
     const wide = bySym(buildRange52QuadrantOption(rows, "high"));
-    for (const sym of ["BBB", "CCC", "DDD"]) {
+    // All five rows share one coordinate on the x-axis, so the four sides
+    // fill by cap order: four symbol labels, and the smallest cap falls back
+    // to its point-key number instead of vanishing.
+    for (const sym of ["BBB", "CCC", "DDD", "AAA"]) {
       expect(wide.get(sym)?.label?.show, sym).toBe(true);
       expect(wide.get(sym)?.label?.formatter, sym).toBe(sym);
     }
-    expect(wide.get("AAA")?.label).toBeUndefined();
-    expect(wide.get("EEE")?.label).toBeUndefined();
+    expect(wide.get("EEE")?.label?.show).toBe(true);
+    expect(wide.get("EEE")?.label?.formatter).toBe("5");
 
-    // Every row sits at the same coordinates, so at narrow width the
-    // higher-cap labels win the space and the rest are hidden.
+    // Narrow: long symbols struck neighbouring dots in evidence, so every
+    // point carries its point-key number instead (cap rank).
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    expect(narrow.get("BBB")?.label?.show).toBe(true);
-    expect(narrow.get("CCC")?.label).toBeUndefined();
-    expect(narrow.get("DDD")?.label).toBeUndefined();
+    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4", EEE: "5" };
+    for (const [sym, num] of Object.entries(expectedNumbers)) {
+      expect(narrow.get(sym)?.label?.show, sym).toBe(true);
+      expect(narrow.get(sym)?.label?.formatter, sym).toBe(num);
+    }
   });
 
-  test("narrow quadrant labels: separated top-3 all show", () => {
+  test("narrow quadrant labels: separated points all show their number", () => {
     const rows = [
       makeRow({ symbol: "HI1", marketCapCr: 500, close: 118, highDaysAgo: 10 }),
       makeRow({ symbol: "HI2", marketCapCr: 400, close: 110, highDaysAgo: 150 }),
@@ -502,22 +571,62 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     ];
     const option = buildRange52QuadrantOption(rows, "high", true);
     const bySym = new Map(
-      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean } }>).map((p) => [p.sym, p]),
+      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]),
     );
-    for (const sym of ["HI1", "HI2", "HI3"]) {
+    expect(bySym.get("HI1")?.label?.formatter).toBe("1");
+    expect(bySym.get("HI2")?.label?.formatter).toBe("2");
+    expect(bySym.get("HI3")?.label?.formatter).toBe("3");
+    expect(bySym.get("LO")?.label?.formatter).toBe("4");
+    for (const sym of ["HI1", "HI2", "HI3", "LO"]) {
       expect(bySym.get(sym)?.label?.show, sym).toBe(true);
     }
-    expect(bySym.get("LO")?.label).toBeUndefined();
   });
 
-  test("quadrantLabelsToShow keeps the higher-cap label when chips collide", () => {
+  test("quadrantLabelsToShow returns the symbol-labelled set (wide symbols, narrow none)", () => {
     const points = [
       { sym: "BIG", cap: 300, value: [5, 100] as [number, number] },
       { sym: "NEAR", cap: 200, value: [6, 110] as [number, number] },
       { sym: "FAR", cap: 100, value: [15, 300] as [number, number] },
     ];
-    expect([...quadrantLabelsToShow(points, true)].sort()).toEqual(["BIG", "FAR"]);
     expect([...quadrantLabelsToShow(points)].sort()).toEqual(["BIG", "FAR", "NEAR"]);
+    expect([...quadrantLabelsToShow(points, true)]).toEqual([]);
+  });
+
+  test("quadrant placements never reuse a colliding chip for coincident points", () => {
+    const points = [
+      { sym: "AAA", cap: 300, value: [2.4, 0] as [number, number] },
+      { sym: "BBB", cap: 200, value: [2.4, 0] as [number, number] },
+      { sym: "CCC", cap: 100, value: [2.4, 0] as [number, number] },
+    ];
+    const wide = quadrantLabelPlacements(points, false);
+    const widePositions = ["AAA", "BBB", "CCC"].map((sym) => wide.get(sym)?.position);
+    expect(new Set(widePositions).size).toBe(3);
+    expect(wide.get("AAA")?.kind).toBe("symbol");
+
+    const narrow = quadrantLabelPlacements(points, true);
+    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", "3"]);
+    expect(new Set(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.position)).size).toBe(3);
+  });
+
+  test("quadrantPointNumbers ranks by cap then symbol; legend entries cap with a total", () => {
+    const points = [
+      { sym: "ZZZ", cap: 100, value: [1, 1] as [number, number] },
+      { sym: "AAA", cap: 100, value: [1, 1] as [number, number] },
+      { sym: "BIG", cap: 900, value: [1, 1] as [number, number] },
+      { sym: "NONE", cap: null, value: [1, 1] as [number, number] },
+    ];
+    const numbers = quadrantPointNumbers(points);
+    expect(numbers.get("BIG")).toBe(1);
+    expect(numbers.get("AAA")).toBe(2);
+    expect(numbers.get("ZZZ")).toBe(3);
+    expect(numbers.get("NONE")).toBe(4);
+
+    const legend = quadrantLegendEntries(points, 2);
+    expect(legend.total).toBe(4);
+    expect(legend.entries).toEqual([
+      { number: 1, sym: "BIG", label: "BIG" },
+      { number: 2, sym: "AAA", label: "AAA" },
+    ]);
   });
 
   test("recent10/recent30 compare calendar days on both sides", () => {
@@ -823,7 +932,7 @@ describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () =
     expect(display.lowLabel).toBe("L₹80");
     expect(display.highLabel).toBe("H₹120");
     expect(display.distanceText).toBe("16.7% below high");
-    expect(display.recencyText).toBe("High touched 25 Nov");
+    expect(display.recencyText).toBe("High last touched 25 Nov");
     expect(display.dotPct).toBe(50);
     expect(display.trackTitle).toBe("Low ₹80 · High ₹120 · width 50% · pos 50%");
     expect(display.rowTitle).toBe(
@@ -851,7 +960,7 @@ describe("range52RowDisplay (precomputed row strings, wave-2 equivalence)", () =
     const row = makeRow({ symbol: "TEST", close: 100, high52w: 120, low52w: 80, pos52w: 50, highLastTouch: "2026-11-25" });
     const [entry] = range52SortEntries([row], "high", "2026-12-05");
     expect(entry!.display.lowLabel).toBe("L₹80");
-    expect(entry!.display.recencyText).toBe("High touched 25 Nov");
+    expect(entry!.display.recencyText).toBe("High last touched 25 Nov");
     const [lowEntry] = range52SortEntries([row], "low", "2026-12-05");
     expect(lowEntry!.display.distanceText).toBe("25.0% above low");
   });

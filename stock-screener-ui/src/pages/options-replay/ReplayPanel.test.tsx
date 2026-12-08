@@ -858,8 +858,11 @@ describe("ReplayPanel", () => {
 
     const controls = await screen.findByTestId("replay-controls");
     expect(controls.className).toContain("flex");
-    expect(controls.className).toContain("items-center");
+    expect(controls.className).toContain("flex-col");
     expect(controls.className).toContain("shrink-0");
+    const controlsRow = screen.getByTestId("replay-controls-row");
+    expect(controlsRow.className).toContain("items-center");
+    expect(controlsRow.className).toContain("shrink-0");
 
     const playback = screen.getByTestId("replay-playback");
     // Two compact control rows only — no title row, no alert row, no floor
@@ -883,7 +886,7 @@ describe("ReplayPanel", () => {
     const meta = screen.getByTestId("replay-meta");
     expect(meta.className).toContain("items-center");
     expect(meta.style.gap).toBe("12px");
-    expect(screen.getByTestId("replay-controls").style.gap).toBe("8px");
+    expect(screen.getByTestId("replay-controls-row").style.gap).toBe("8px");
     expect(screen.getByTestId("replay-actions").style.gap).toBe("16px");
   });
 
@@ -2132,10 +2135,14 @@ describe("ReplayPanel", () => {
     expect(screen.getByTestId("replay-table-scroll-hint")).toHaveTextContent("Scroll sideways");
     expect(screen.queryByTestId("replay-playhead")).toBeNull();
     expect(screen.getByTestId("replay-state-badge")).toHaveTextContent("READY");
-    // Desktop frame readout sits directly beside the clock in one group at
-    // the row's right edge (the slider header is hidden on wide viewports).
+    // Desktop frame readout sits beside the clock in its own row below the
+    // scrubber (the slider header is hidden on wide viewports): on the
+    // slider's own line the full ISO clock read as a track label and the
+    // badge clipped at the playback card's right edge.
     const readout = screen.getByTestId("replay-scrubber-readout");
     expect(readout).toHaveTextContent("Frame 1 of 2");
+    expect(screen.getByTestId("replay-frame-clock-row").contains(readout)).toBe(true);
+    expect(screen.getByTestId("replay-controls-row").contains(readout)).toBe(false);
     const clock = screen.getByTestId("replay-clock");
     // Non-compact scrubber keeps the primitive's 20px default hit height.
     expect((screen.getByTestId("replay-scrubber-track") as HTMLElement).style.height).toBe("20px");
@@ -3513,6 +3520,41 @@ describe("ReplayPanel transport and playhead clipping", () => {
     // At the top speed the parity shimmer classes are dropped.
     expect(screen.getByTestId("replay-clock").className).not.toContain("duration-150");
     expect(screen.getByTestId("replay-clock").className).not.toContain("-translate-y-px");
+  });
+
+  test("auto-speed note wraps inside a capped speed box instead of stretching the transport row", async () => {
+    preview.mockResolvedValueOnce(replayWithFrames(20));
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-total");
+    const note = screen.getByTestId("replay-speed-auto-note");
+    expect(note.className).toContain("min-w-0");
+    expect(note.className).toContain("break-words");
+    expect(note.className).not.toContain("shrink-0");
+    const box = screen.getByTestId("replay-speed-control");
+    expect(box.className).toContain("max-w-[180px]");
+    expect(box.className).toContain("min-w-0");
+  });
+
+  test("range controls align the IV readout with the slider header, not the track", async () => {
+    preview.mockResolvedValue(replayWithFrames(3));
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-range-controls");
+    const range = screen.getByTestId("replay-range-controls");
+    expect(range.className).toContain("items-start");
+    expect(screen.getByTestId("replay-iv-readout")).toBeInTheDocument();
+  });
+
+  test("P&L stat cells can shrink: min-w-0 cells and truncated values with full-text titles", async () => {
+    preview.mockResolvedValue(replayWithFrames(3));
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    const total = await screen.findByTestId("replay-total");
+    expect(total.className).toContain("min-w-0");
+    const value = total.querySelector("[title]") as HTMLElement;
+    expect(value.className).toContain("truncate");
+    expect(value.className).toContain("min-w-0");
   });
 
   test("a manual speed survives a bound-change reload", async () => {
