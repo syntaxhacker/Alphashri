@@ -11,7 +11,6 @@ only falls back to ``arm`` + ``live`` on a miss.
 from __future__ import annotations
 
 import threading
-import time
 
 import numpy as np
 import pandas as pd
@@ -100,18 +99,30 @@ def cp_client(test_db_engine):
 
 
 def test_enrich_fetches_concurrently(monkeypatch):
-    """A sleeping fetch proves overlap: wall time << serial sum, peak > 1."""
+    """A rendezvous fetch proves overlap without a wall-clock race.
+
+    Two fetches can only pass the barrier together, so a passing barrier is
+    direct evidence of concurrency (unlike an elapsed-time bound, which flakes
+    on a loaded 2-CPU host even when the fetches do overlap).
+    """
+    # On 2-CPU hosts max_workers() is 1 by design (leave two cores free), so
+    # force a multi-worker bound: this test targets the fetch fan-out, not how
+    # many workers this machine may use.
+    monkeypatch.setattr(cp_api, "_parallel_max_workers", lambda: 4)
     n = 6
-    sleep_s = 0.25
     lock = threading.Lock()
-    state = {"in_flight": 0, "peak": 0}
+    barrier = threading.Barrier(2, timeout=5)
+    state = {"in_flight": 0, "peak": 0, "barrier_breaks": 0}
 
     def _fetch(symbol, timeframe, **kwargs):
         with lock:
             state["in_flight"] += 1
             state["peak"] = max(state["peak"], state["in_flight"])
         try:
-            time.sleep(sleep_s)
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            with lock:
+                state["barrier_breaks"] += 1
         finally:
             with lock:
                 state["in_flight"] -= 1
@@ -120,14 +131,10 @@ def test_enrich_fetches_concurrently(monkeypatch):
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
 
     items = [_hit(f"SYM{i}") for i in range(n)]
-    start = time.monotonic()
     out = cp_api._enrich_with_candles(items, "1D")
-    elapsed = time.monotonic() - start
 
-    assert elapsed < n * sleep_s, (
-        f"serial fetch suspected: {elapsed:.2f}s for {n} x {sleep_s}s fetches"
-    )
     assert state["peak"] > 1, "fetches never overlapped"
+    assert state["barrier_breaks"] == 0, "fewer than two fetches ran at once"
     # Order and identity preserved.
     assert [it["symbol"] for it in out] == [f"SYM{i}" for i in range(n)]
     assert all(it["candles"] for it in out)

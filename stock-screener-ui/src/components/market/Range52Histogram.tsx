@@ -100,6 +100,8 @@ export function Range52Histogram(props: {
       </ToolbarRow>
       <Box
         className="relative h-12 flex-shrink-0 flex items-end gap-px"
+        role="group"
+        aria-label="52-week position histogram"
         data-testid="range52-histogram"
       >
         <For each={hist().bins}>
@@ -154,6 +156,7 @@ export function Range52Histogram(props: {
             className="absolute inset-y-0 w-px pointer-events-none"
             data-testid="range52-histogram-median"
             data-median={hist().median?.toFixed(2)}
+            aria-hidden="true"
             style={{ left: medianLeft(), "background-color": VIZ_TEXT }}
           />
         </Show>

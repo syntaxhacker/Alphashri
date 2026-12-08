@@ -25,6 +25,9 @@ from api.options import (
     transform_option_contract
 )
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 class TestOptionsQuantLogic:
     """

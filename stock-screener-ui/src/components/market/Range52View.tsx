@@ -152,6 +152,17 @@ export const Range52View = (props: VisRenderProps) => {
   });
   const quadrantOption = createMemo(() => buildRange52QuadrantOption(sorted(), side(), narrow()));
   const quadrantStats = createMemo(() => selectRange52Points(sorted(), side()));
+  const quadrantLabel = createMemo(() => {
+    const stats = quadrantStats();
+    const sideName = side();
+    return (
+      `Quadrant scatter: distance to ${sideName} (0 to 20 percent) versus days since ${sideName} touch (0 to 365). ` +
+      `${stats.plotted.toLocaleString()} of ${sorted().length.toLocaleString()} stocks plotted; ` +
+      `${stats.beyondDistance.toLocaleString()} beyond 20 percent; ` +
+      `${stats.beyondDays.toLocaleString()} beyond 365 days; ` +
+      `${stats.missing.toLocaleString()} missing touch data.`
+    );
+  });
 
 
   const windowCounts = createMemo(() => dateWindowCounts(merged(), side(), asOf()));
@@ -168,11 +179,11 @@ export const Range52View = (props: VisRenderProps) => {
     ];
   });
 
-  // Group by the selected side's delivered touch DATE (newest first). Grouping
-  // by days_ago labelled a 2%-band near-touch as "Today" beside an exact touch
-  // months earlier; "at close" appears only when the touch date equals the
-  // snapshot as-of date — never from the wall clock, so after close (or on a
-  // later day) the header still names the snapshot date, not a live "today".
+  // Group by the selected side's delivered touch DATE (newest first). The
+  // numeric days_ago is calendar days in one unit end-to-end, but the date is
+  // still the grouping key: "at close" appears only when the touch date equals
+  // the snapshot as-of date — never from the wall clock, so after close (or on
+  // a later day) the header still names the snapshot date, not a live "today".
   const grouped = createMemo(() => {
     const sideName = side() === "high" ? "High" : "Low";
     const asOfCivil = asOfCivilDate(asOf());
@@ -201,6 +212,29 @@ export const Range52View = (props: VisRenderProps) => {
       result.push({ date: "undated", title: "No dated touch", rows: undated });
     }
     return result;
+  });
+
+  // A poll replaces every decorated entry, so Solid's keyed For rebuilds the
+  // rows and drops focus to <body>. Restore it to the same symbol, but never
+  // steal focus from another control the user moved to.
+  let focusedRowSymbol: string | null = null;
+  createEffect(() => {
+    grouped();
+    const symbol = focusedRowSymbol;
+    if (symbol === null) return;
+    queueMicrotask(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && active.isConnected) return;
+      const rows = document.querySelectorAll<HTMLElement>(
+        '[data-testid="range52-list"] [data-row-symbol]',
+      );
+      for (const row of rows) {
+        if (row.dataset.rowSymbol === symbol) {
+          row.focus();
+          return;
+        }
+      }
+    });
   });
 
   const nearestDate = createMemo(() => {
@@ -262,20 +296,21 @@ export const Range52View = (props: VisRenderProps) => {
             onChange={changeSide}
             data={RANGE52_SIDES.map((option) => ({ value: option.value, label: option.label }))}
             size="xs"
-            aria-label="Level side"
+            aria-label="52-week level side"
             data-testid="range52-side-selector"
           />
         </Box>
         <Box className="flex-1 min-w-0" />
-        <Text
-          size="xs"
-          c={VIZ_MUTED}
-          className="whitespace-nowrap font-mono tabular-nums"
+        <Box
+          role="status"
+          aria-atomic="true"
           data-testid="range52-count"
           title={countTitle()}
         >
-          showing {visible().length} of {sorted().length}
-        </Text>
+          <Text size="xs" c={VIZ_MUTED} className="whitespace-nowrap font-mono tabular-nums">
+            showing {visible().length} of {sorted().length}
+          </Text>
+        </Box>
       </ToolbarRow>
 
       <ToolbarRow
@@ -294,7 +329,7 @@ export const Range52View = (props: VisRenderProps) => {
             scrollable
             scrollLabel="Scroll touch timeline"
             scrollTestId="range52-touch-scroll"
-            aria-label="Touch timeline"
+            aria-label="Touch timeline window"
             data-testid="range52-touch-selector"
           />
         </Box>
@@ -320,6 +355,7 @@ export const Range52View = (props: VisRenderProps) => {
             style={{ color: VIZ_MUTED }}
             data-testid="range52-undated-note"
             title="Show rows with no dated touch"
+            aria-label={`Show ${undatedCount()} undated ${undatedCount() === 1 ? "row" : "rows"}`}
           >
             {undatedCount()} undated
           </button>
@@ -348,7 +384,7 @@ export const Range52View = (props: VisRenderProps) => {
             value={distance()}
             onChange={(value) => changeDistance((value ?? "all") as string)}
             data={RANGE52_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
-            aria-label="Nearness"
+            aria-label="Distance to 52-week level"
             data-testid="range52-nearness-select"
           />
         </Box>
@@ -359,6 +395,7 @@ export const Range52View = (props: VisRenderProps) => {
             onClick={() => setMode((current) => (current === "range" ? "quadrant" : "range"))}
             data-testid="range52-map-toggle"
             title="Toggle list / quadrant map"
+            aria-label={mode() === "range" ? "Show quadrant map" : "Show range list"}
           >
             {mode() === "range" ? "Map" : "List"}
           </Button>
@@ -372,9 +409,11 @@ export const Range52View = (props: VisRenderProps) => {
           style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
           data-testid="range52-freshness-warning"
         >
-          <Text size="xs" c={VIZ_MUTED} className="whitespace-normal break-words">
-            LevelBook touch dates unavailable — showing range-only list.
-          </Text>
+          <Box role="alert">
+            <Text size="xs" c={VIZ_MUTED} className="whitespace-normal break-words">
+              LevelBook touch dates unavailable — showing range-only list.
+            </Text>
+          </Box>
         </ToolbarRow>
       </Show>
 
@@ -437,12 +476,13 @@ export const Range52View = (props: VisRenderProps) => {
                 </Show>
                 <Box className="flex-1 min-w-0" />
                 <Text size="xs" c={VIZ_MUTED} className="hidden whitespace-nowrap sm:inline">
-                  distance × bars since {side()} touch
+                  distance × days since {side()} touch
                 </Text>
               </ToolbarRow>
               <Box className="flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-row">
                 <Range52QuadrantCanvas
                   option={quadrantOption()}
+                  label={quadrantLabel()}
                   onSymbolClick={props.onSymbolClick}
                   onWidthChange={(width) => setNarrow(width <= 480)}
                 />
@@ -469,7 +509,7 @@ export const Range52View = (props: VisRenderProps) => {
                     area ∝ √market cap
                   </Text>
                   <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
-                    lines: 5% · 10 bars
+                    lines: 5% · 10 days
                   </Text>
                   <Text
                     span
@@ -492,7 +532,7 @@ export const Range52View = (props: VisRenderProps) => {
                   className="font-mono tabular-nums"
                   data-testid="range52-quadrant-caption"
                 >
-                  x: distance to {side()} (0–20%) · y: bars since touch (0–365)
+                  x: distance to {side()} (0–20%) · y: days since touch (0–365)
                 </Text>
               </Box>
             </Box>
@@ -542,6 +582,8 @@ export const Range52View = (props: VisRenderProps) => {
               {(group) => (
                 <Box
                   className="flex flex-col gap-1"
+                  role="group"
+                  aria-labelledby={`range52-group-label-${group.date}`}
                   data-testid="range52-group"
                   data-group-date={group.date}
                 >
@@ -554,6 +596,7 @@ export const Range52View = (props: VisRenderProps) => {
                       span
                       size="xs"
                       fw={700}
+                      id={`range52-group-label-${group.date}`}
                       c={group.date !== "undated" && group.date === asOfCivilDate(asOf()) ? VIZ_UP : VIZ_TEXT}
                       className="whitespace-nowrap"
                     >
@@ -569,6 +612,9 @@ export const Range52View = (props: VisRenderProps) => {
                         side={side()}
                         extent={extent()}
                         onSymbolClick={props.onSymbolClick}
+                        onRowFocus={(symbol) => {
+                          focusedRowSymbol = symbol;
+                        }}
                       />
                     )}
                   </For>

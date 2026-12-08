@@ -452,11 +452,16 @@ function normalizeRange52Date(value: unknown): string | null {
     normalizeRange52DateCache.set(trimmed, result);
     return result;
   }
-  let ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms)) {
-    const naive = trimmed.replace(" ", "T");
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(naive)) {
-      ms = Date.parse(naive + "+05:30");
+  // A zone-less datetime is IST wall time by backend contract (config.IST).
+  // Date.parse would read it as the host zone instead: on a UTC host 18:35
+  // becomes 00:05 IST the NEXT civil date. Match the naive shape first so the
+  // result never depends on the machine running the browser/test.
+  const naive = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(trimmed);
+  let ms = naive ? Date.parse(`${naive[1]}T${naive[2]}+05:30`) : Date.parse(trimmed);
+  if (!Number.isFinite(ms) && !naive) {
+    const normalized = trimmed.replace(" ", "T");
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(normalized)) {
+      ms = Date.parse(normalized + "+05:30");
     }
   }
   if (!Number.isFinite(ms)) {
@@ -509,15 +514,11 @@ export function formatPlainDate(civil: string | null | undefined): string | null
 
 /**
  * The one plain-language recency statement for a row, from the selected side's
- * delivered touch DATE. `days_ago` is deliberately not printed here: the high
- * field is calendar days since a bar within 2% of the 52W high
- * (trading/week52_utils.days_since_52w_high_touch_from_df), while the low
- * field is bars since an exact touch — the two disagree with the exact-touch
- * dates (e.g. days_ago=0 beside a Jun exact high touch), so a relative
- * "sessions ago" count derived in the UI would invent session semantics the
- * backend owns. "At close" is used only on exact equality of the two
- * delivered fields (touch date === snapshot as-of date); the technical
- * fields remain available in the row tooltip.
+ * delivered touch DATE. `days_ago` is calendar days since that side's last
+ * touch (one unit end-to-end: trading/week52 contract), so it is printed as
+ * plain days in the technical tooltips and never reinterpreted as sessions
+ * here. "At close" is used only on exact equality of the two delivered fields
+ * (touch date === snapshot as-of date).
  */
 export function selectedTouchStatement(
   row: Range52Row,
@@ -804,9 +805,10 @@ export function freshnessLabel(asOf: string | null | undefined): string {
 }
 
 const touchDate = (date: string | null): string => date ?? "n/a";
-const touchDays = (days: number | null): string => (days === null ? "n/a" : `${days}d`);
+const formatDays = (days: number): string => `${days} ${days === 1 ? "day" : "days"}`;
+const touchDays = (days: number | null): string => (days === null ? "n/a" : formatDays(days));
 
-/** `H 5d · 2026-11-25 / L 171d · 2026-03-23`, with n/a for missing sides. */
+/** `H 5 days · 2026-11-25 / L 171 days · 2026-03-23`, with n/a for missing sides. */
 export function touchLine(row: Range52Row): string {
   return (
     `H ${touchDays(row.highDaysAgo)} · ${touchDate(row.highLastTouch)} / ` +
@@ -815,8 +817,9 @@ export function touchLine(row: Range52Row): string {
 }
 
 /**
- * Returns the side ("high" | "low") with the smallest non-null days-ago,
- * plus its days and date. Tie → high. Null when neither side has data.
+ * Returns the side ("high" | "low") with the smallest non-null calendar
+ * days-ago, plus its days and date. Tie → high. Null when neither side has
+ * data. Both sides are delivered in the same unit, so comparing them is valid.
  */
 export function latestTouch(row: Range52Row): { side: "high" | "low"; days: number; date: string } | null {
   const high = row.highDaysAgo;
@@ -834,11 +837,11 @@ export function latestTouch(row: Range52Row): { side: "high" | "low"; days: numb
     : { side: "low", days: l, date: row.lowLastTouch ?? "n/a" };
 }
 
-/** Compact text: `Latest H 5d` / `Latest L 22d` / `Latest n/a`. */
+/** Compact text: `Latest H 5 days` / `Latest L 22 days` / `Latest n/a`. */
 export function latestTouchText(row: Range52Row): string {
   const lt = latestTouch(row);
   if (!lt) return "No dated touch";
-  return `Latest ${lt.side === "high" ? "H" : "L"} ${lt.days}d`;
+  return `Latest ${lt.side === "high" ? "H" : "L"} ${formatDays(lt.days)}`;
 }
 
 export function touchTooltip(row: Range52Row): string {
@@ -975,12 +978,13 @@ const escapeHtml = (value: string): string =>
 
 const level = (value: number): string => (finite(value) && value !== 0 ? value.toFixed(2) : "n/a");
 const pct = (value: number | null): string => (value === null ? "n/a" : formatSignedPct(value));
-const daysText = (days: number | null): string => (days === null ? "n/a" : `${days}d`);
+const daysText = (days: number | null): string => (days === null ? "n/a" : formatDays(days));
 const touchCount = (count: number | null): string => (count === null ? "n/a" : `${count}`);
 
 /**
- * Pure option builder: x = selected-side distance (0–20%), y = bars since that
- * side's last touch (0–365). Hue names the selected side and area is √market cap.
+ * Pure option builder: x = selected-side distance (0–20%), y = calendar days
+ * since that side's last touch (0–365). Hue names the selected side and area is
+ * √market cap.
  */
 export function buildRange52QuadrantOption(
   rows: Range52Row[],
@@ -1038,7 +1042,7 @@ export function buildRange52QuadrantOption(
       type: "value",
       min: 0,
       max: QUADRANT_DAYS_MAX,
-      name: "Bars since touch",
+      name: "Days since touch",
       nameLocation: "middle",
       nameGap: 24,
       nameTextStyle: axisLabel,
@@ -1067,7 +1071,7 @@ export function buildRange52QuadrantOption(
             },
             {
               yAxis: 10,
-              label: { formatter: "10 bars", position: "insideEndTop" as const },
+              label: { formatter: "10 days", position: "insideEndTop" as const },
             },
           ],
         },

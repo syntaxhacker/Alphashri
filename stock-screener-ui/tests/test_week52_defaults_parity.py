@@ -162,7 +162,7 @@ class TestLiveGeneratorDefaults:
             "rsi_hi": ChaserDefaults.rsi_hi,
             "volume_mult": ChaserDefaults.volume_mult,
             "min_avg_volume": ChaserDefaults.min_avg_volume,
-            "recent_touch_days": ChaserDefaults.recent_touch_days,
+            "recent_touch_bars": ChaserDefaults.recent_touch_days,
         }
         assert {key: getattr(gen, key) for key in expected} == expected
 
@@ -177,7 +177,7 @@ class TestLiveGeneratorDefaults:
             "near_high_trail_pct": TargetDefaults.near_high_trail_pct,
             "max_holding_days": TargetDefaults.max_holding_days,
             "cooldown_days": TargetDefaults.cooldown_days,
-            "recent_touch_days": TargetDefaults.recent_touch_days,
+            "recent_touch_bars": TargetDefaults.recent_touch_days,
             "min_avg_volume": TargetDefaults.min_avg_volume,
         }
         assert {key: getattr(gen, key) for key in expected} == expected

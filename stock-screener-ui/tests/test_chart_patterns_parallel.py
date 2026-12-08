@@ -73,7 +73,10 @@ def test_run_symbols_processes_order():
 def test_run_symbols_auto_small_is_threads():
     syms = [f"A{i}" for i in range(5)]
     values, mode = par.run_symbols_with_mode(_shout, syms)
-    assert mode == "threads"
+    # A pool only pays off with >1 worker. On a 2-CPU host the documented cap
+    # (cpu-2, floor 1) leaves exactly one worker, so the intended mode is
+    # sequential; anywhere else a small universe stays on threads.
+    assert mode == ("sequential" if par.max_workers() <= 1 else "threads")
     assert values == [f"{s}!" for s in syms]
 
 
@@ -82,7 +85,21 @@ def test_run_symbols_auto_large_prefers_processes():
     syms = [f"L{i:03d}" for i in range(210)]
     values, mode = par.run_symbols_with_mode(_shout, syms)
     assert values == [f"{s}!" for s in syms]
-    assert mode == ("processes" if par.supports_processes() else "threads")
+    if par.max_workers() <= 1:
+        # 2-CPU host: the cap leaves one worker, which is sequential by design.
+        expected = "sequential"
+    else:
+        expected = "processes" if par.supports_processes() else "threads"
+    assert mode == expected
+
+
+def test_auto_mode_with_one_worker_is_sequential(monkeypatch):
+    """One worker means no pool at all; 2-CPU hosts hit this by design."""
+    monkeypatch.setattr(par, "max_workers", lambda *args, **kwargs: 1)
+    syms = [f"L{i:03d}" for i in range(210)]
+    values, mode = par.run_symbols_with_mode(_shout, syms)
+    assert mode == "sequential"
+    assert values == [f"{s}!" for s in syms]
 
 
 def test_run_symbols_process_pool_failure_falls_back(monkeypatch):
@@ -177,6 +194,9 @@ def test_auto_process_mode_uses_spawn(monkeypatch):
         def map(self, fn, tasks, chunksize=1):
             return [fn(task) for task in tasks]
 
+    # Force >1 worker: on a 2-CPU host the cap is 1 and auto mode is
+    # sequential by design, which would never exercise the pool wiring.
+    monkeypatch.setattr(par, "max_workers", lambda *args, **kwargs: 4)
     monkeypatch.setattr(par, "ProcessPoolExecutor", CapturingPool)
     monkeypatch.setattr(par, "spawn_context", lambda: "SPAWN_CTX")
     syms = [f"L{i:03d}" for i in range(210)]

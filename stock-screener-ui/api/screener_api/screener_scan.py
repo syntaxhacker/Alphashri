@@ -226,6 +226,9 @@ def _fetch_90d_daily(api, symbol):
             to_date=to_date,
             daily_only=True,
             api_client=api,
+            # Callers refresh price / days-since-touch from this frame and stamp
+            # its bar date; a lagged cache would stamp an older session.
+            max_lag_sessions=0,
         )
         if df is None or df.empty:
             return None

@@ -3,7 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { VIZ_SCALE_PNL } from "@/ui/palette";
+import { VIZ_PANEL, VIZ_SCALE_PNL } from "@/ui/palette";
+import { contrastRatio } from "@/utils/contrast";
 import { Range52Histogram, range52HistogramBinColor } from "./Range52Histogram";
 import type { Range52Row } from "./range52Metrics";
 
@@ -122,6 +123,23 @@ describe("Range52Histogram", () => {
     expect(mid).toHaveAttribute("aria-label", "40 to 50 percent of range, 1 stock");
     expect(mid).toHaveAttribute("aria-pressed", "false");
     expect(mid).toHaveClass("focus-visible:ring-1", "focus-visible:ring-fin-text");
+  });
+
+  test("the bin rail is an announced group and the median marker is decorative", () => {
+    renderHistogram();
+
+    const rail = screen.getByTestId("range52-histogram");
+    expect(rail).toHaveAttribute("role", "group");
+    expect(rail).toHaveAccessibleName(/52-week position histogram/i);
+    expect(screen.getByTestId("range52-histogram-median")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("every bin bar clears the 3:1 meaningful-graphic floor on the panel", () => {
+    renderHistogram();
+
+    for (let index = 0; index < 10; index += 1) {
+      expect(contrastRatio(range52HistogramBinColor(index), VIZ_PANEL)).toBeGreaterThanOrEqual(3);
+    }
   });
 
   test("hover peeks the bin detail and leaving reverts to the median summary", () => {

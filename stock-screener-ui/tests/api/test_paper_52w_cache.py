@@ -129,6 +129,18 @@ class Test52wCacheEndpoint:
         assert data["low_52w"] > 0
         mock_write.assert_called_once()
 
+    def test_endpoint_daily_fetch_has_zero_session_lag(self, client, auth_headers):
+        """The level is cached under today's date, so the frame must be current."""
+        mock_df = pd.DataFrame({"high": [100.0], "low": [50.0]})
+        with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
+             patch("api.paper.endpoints._write_52w_cache"), \
+             patch("market_feed.frame", return_value=mock_df) as mock_frame:
+
+            response = client.get("/api/paper/52w/SYM", headers=auth_headers)
+
+        assert response.status_code == 200
+        assert mock_frame.call_args.kwargs.get("max_lag_sessions") == 0
+
     def test_endpoint_empty_data_returns_zero(self, client, auth_headers):
         with patch("api.paper.endpoints._read_52w_cache", return_value=None), \
              patch("api.paper.endpoints._write_52w_cache") as mock_write, \

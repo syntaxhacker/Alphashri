@@ -85,8 +85,10 @@ def client(local_db: Path) -> TestClient:
 
 
 class TestDiscovery:
-    def test_local_is_always_listed(self, release_root: Path):
-        listed = sources.discover(release_root)
+    def test_local_is_always_listed(self, release_root: Path, tmp_path: Path):
+        # The local entry reports whatever DB this host has, so point it at a
+        # missing file: "always listed" is the contract even when it is absent.
+        listed = sources.discover(release_root, local_path=tmp_path / "absent.db")
         assert len(listed) == 1
         assert listed[0].as_dict() == {
             "id": "local", "label": "Local cache", "dataset": None,

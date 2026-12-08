@@ -27,7 +27,7 @@ class TestPragmaSet:
             assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
             # NORMAL == 1
             assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
-            assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -65536
+            assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -8192
 
     def test_pragmas_survive_a_second_connection(self, file_engine):
         with file_engine.connect() as first:
@@ -112,7 +112,7 @@ class TestPragmaStatements:
             "PRAGMA journal_mode=WAL",
             "PRAGMA busy_timeout=5000",
             "PRAGMA synchronous=NORMAL",
-            "PRAGMA cache_size=-65536",
+            "PRAGMA cache_size=-8192",
             "close",
         ]
 

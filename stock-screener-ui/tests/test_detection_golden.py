@@ -23,6 +23,9 @@ from chart_patterns.detectors.common import DETECTORS, PATTERN_CATALOG, PATTERN_
 from chart_patterns.engine import detect_patterns
 from chart_patterns.features import normalize_ohlcv
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=500, freq="D", tz="UTC")
 _CACHE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

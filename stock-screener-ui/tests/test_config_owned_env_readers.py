@@ -77,6 +77,10 @@ def test_ui_config_shim_reexports_analytics_token(monkeypatch):
 
 @pytest.mark.unit
 def test_root_config_ignores_legacy_upstox_env(monkeypatch):
+    # This checkout may carry a local .env with a real token, and config loads
+    # .env files by design (override=False). Isolate the code-level rule from
+    # those files instead of depending on the machine's environment.
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
     monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", "legacy-only-token")
     ns = runpy.run_path(str(ROOT_CONFIG))

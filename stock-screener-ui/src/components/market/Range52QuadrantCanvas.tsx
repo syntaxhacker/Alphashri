@@ -11,6 +11,8 @@ type ClickParams = { data?: { symbol?: unknown; sym?: unknown; name?: unknown } 
 /** Owns the ECharts lifecycle; option building stays pure in range52Metrics. */
 export function Range52QuadrantCanvas(props: {
   option: QuadrantOption;
+  /** Text alternative for the canvas: axes plus the plotted/beyond/missing counts. */
+  label?: string;
   onSymbolClick?: (symbol: string) => void;
   onWidthChange?: (width: number) => void;
 }) {
@@ -70,6 +72,8 @@ export function Range52QuadrantCanvas(props: {
         ref={(el) => (chartEl = el)}
         className="h-[260px] min-[900px]:h-[320px]"
         data-testid="range52-canvas"
+        role={props.label ? "img" : undefined}
+        aria-label={props.label}
         style={{ width: "100%" }}
       />
     </Box>

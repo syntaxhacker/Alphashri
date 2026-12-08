@@ -639,7 +639,7 @@ def _near52w_frame(n=30, start=90.0, step=0.3, vol_start=1000.0, vol_step=100.0)
 def _recording_near52w_fetch(calls):
     """Fetch seam that records requested symbols and serves a rising frame."""
 
-    def fake_fetch(sym, tf):
+    def fake_fetch(sym, tf, **kwargs):
         calls.append(sym)
         return _near52w_frame()
 
@@ -691,6 +691,22 @@ def test_near52w_row_short_frame_skipped():
     assert watch_mod._near52w_row("AAA", None) is None
     assert watch_mod._near52w_row("AAA", pd.DataFrame()) is None
     assert watch_mod._near52w_row("AAA", _near52w_frame(n=10)) is None
+
+
+def test_near52w_daily_fetch_has_zero_session_lag(monkeypatch):
+    """Armed rows screen the latest close; a lagged cache misclassifies them."""
+    import chart_patterns.candles as candles
+
+    seen: dict = {}
+
+    def fake_fetch(sym, tf, **kwargs):
+        seen.update(kwargs)
+        return _near52w_frame()
+
+    monkeypatch.setattr(candles, "fetch_for_timeframe", fake_fetch)
+    row = watch_mod._near52w_fetch_detect("AAA")
+    assert row is not None
+    assert seen.get("max_lag_sessions") == 0
 
 
 def test_near52w_row_latest_bar_equals_prior_high():
@@ -888,7 +904,7 @@ def test_near52w_arm_filter_gap_or_touched(monkeypatch, near52w_env):
     from chart_patterns import universes
 
     monkeypatch.setattr(universes, "get_universe", lambda uid: list(frames))
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: frames[sym])
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: frames[sym])
 
     rows = watch_mod.arm("near_52w", universe="nifty500")
     assert sorted(r["symbol"] for r in rows) == ["DIP", "NEAR"]
@@ -927,11 +943,11 @@ def test_near52w_arm_cache_reused_and_session_invalidates(monkeypatch, near52w_e
     assert calls == ["AAA", "AAA"]  # new session: recomputed
     assert len(list((near52w_env / "watch").glob("*.pkl"))) == 1  # old session pruned
 
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: None)
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: None)
     monkeypatch.setattr(watch_mod, "_near52w_session", lambda: "2026-10-02")
     assert watch_mod.arm("near_52w", universe="nifty500") == []
 
-    def _boom(sym, tf):
+    def _boom(sym, tf, **kwargs):
         raise RuntimeError("tape down")
 
     monkeypatch.setattr(candles, "fetch_for_timeframe", _boom)
@@ -942,7 +958,7 @@ def test_near52w_arm_cache_reused_and_session_invalidates(monkeypatch, near52w_e
 def test_near52w_arm_symbol_scope_and_unknown_universe(monkeypatch, near52w_env):
     from chart_patterns import candles
 
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
     rows = watch_mod.arm("near_52w", symbol="aaa")
     assert [r["symbol"] for r in rows] == ["AAA"]
     assert watch_mod.arm("near_52w") == []
@@ -993,7 +1009,7 @@ def test_watch_near52w_contract(cp_client, mock_quotes, monkeypatch, tmp_path):
     monkeypatch.setattr(watch_mod, "_NEAR52W_CACHE_DIR", tmp_path / "watch")
     monkeypatch.setattr(watch_mod, "_near52w_session", lambda: "2026-09-30")
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
     mock_quotes["AAA"] = (105.0, 2.0)
 
     resp = cp_client.get("/api/chart-patterns/watch?setup=near_52w&universe=nifty500")
@@ -1066,7 +1082,7 @@ def test_near52w_arm_passes_use_processes_through(monkeypatch, near52w_env):
     from chart_patterns import candles, universes
 
     monkeypatch.setattr(universes, "get_universe", lambda uid: ["AAA"])
-    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf: _near52w_frame())
+    monkeypatch.setattr(candles, "fetch_for_timeframe", lambda sym, tf, **kwargs: _near52w_frame())
 
     seen: dict = {}
     real = watch_mod.run_symbols

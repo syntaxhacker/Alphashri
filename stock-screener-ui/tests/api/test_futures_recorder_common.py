@@ -317,3 +317,4 @@ async def test_single_writer_guard_rejects_a_second_loop():
     finally:
         first.cancel()
         second.cancel()
+        nf._task = None

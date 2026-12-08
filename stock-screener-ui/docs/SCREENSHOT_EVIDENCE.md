@@ -72,7 +72,7 @@ Run `bun run audit:evidence`; it must pass. It validates the manifest schema, ex
 
 1. **Hash:** `sha256sum docs/screenshots/<feature>/*.png` matches every `sha256` value.
 2. **Duplicates:** no two filenames share a hash unless the extra one is an explicit `aliasOf` state; never add an unreferenced duplicate.
-3. **Stale:** `head` is the UI source HEAD the pixels represent; any UI or `src/api` change after capture means recapture and a manifest update.
+3. **Stale:** `head` is the UI source HEAD the pixels represent. Any UI change after capture means recapture. A `src/api` change that cannot alter the captured screens is cleared by refreshing the heads only — `bun run audit:evidence --fix` (alias `audit:evidence:fix`) rewrites just the manifest `head` and re-runs the gate; it refuses while `src/api` has uncommitted changes. If the change can alter the screens, recapture instead.
 4. **Folder match:** `sha256` keys == tracked PNGs in the folder == the union of `states[].files`; every `files` map uses the declared `viewports`.
 5. **URLs:** `node scripts/check-evidence-urls.mjs <pr>` shows every embedded raw URL returning **200**, every removed filename returning **404**, and the PR set matching the tracked set.
 6. **Replacement:** delete superseded images in the same commit and update the PR body/comments so no old filename remains. An orphan, stale or 404 image blocks the PR.

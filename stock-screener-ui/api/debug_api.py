@@ -40,7 +40,10 @@ async def debug_52w(
     md = _fetch_daily_data_for_debug(symbol, date)
     current_price = md["current_price"]
     high_52w = md["high_52w"]
+    # Calendar days is the display contract; the strategy pre-checks below
+    # mirror live gates and therefore read the trading-bar value.
     days_since = md["days_since_52w_high"]
+    bars_since = md.get("bars_since_52w_high", 0)
     daily_highs = md["daily_highs"]
 
     pct_from_52w_high = gap_pct_from_price_to_52w_high(high_52w, current_price) if current_price > 0 else 0.0
@@ -69,6 +72,7 @@ async def debug_52w(
         "current_price": round(current_price, 2),
         "high_52w": round(high_52w, 2),
         "days_since_52w_high": days_since,
+        "bars_since_52w_high": bars_since,
         "pct_from_52w_high": round(pct_from_52w_high, 2),
         "total_daily_bars": len(daily_highs),
         "recent_touches": recent_touches,
@@ -117,7 +121,7 @@ def _check_52w_target(md: dict) -> dict:
     conditions = []
     current_price = md.get("current_price")
     high_52w = md.get("high_52w")
-    days_since = md.get("days_since_52w_high", 99)
+    bars_since = md.get("bars_since_52w_high", 99)
 
     if not current_price or current_price <= 0:
         return {"would_enter": False, "conditions": [{"condition": "No price data", "passed": False, "value": None}]}
@@ -138,9 +142,9 @@ def _check_52w_target(md: dict) -> dict:
     })
 
     conditions.append({
-        "condition": f"Days since 52W high: {days_since} >= {gen.recent_touch_days}",
-        "passed": days_since >= gen.recent_touch_days,
-        "value": days_since,
+        "condition": f"Bars since 52W high: {bars_since} >= {gen.recent_touch_bars}",
+        "passed": bars_since >= gen.recent_touch_bars,
+        "value": bars_since,
     })
 
     would_enter = all(c["passed"] for c in conditions)
@@ -153,9 +157,9 @@ def _check_blind_52w(md: dict) -> dict:
     conditions = []
     current_price = md.get("current_price")
     high_52w = md.get("high_52w")
-    days_since = md.get("days_since_52w_high")
+    bars_since = md.get("bars_since_52w_high")
 
-    if not current_price or not high_52w or days_since is None:
+    if not current_price or not high_52w or bars_since is None:
         return {"would_enter": False, "conditions": [{"condition": "Insufficient data", "passed": False, "value": None}]}
 
     below_high = current_price < high_52w
@@ -173,9 +177,9 @@ def _check_blind_52w(md: dict) -> dict:
     })
 
     conditions.append({
-        "condition": f"Days since 52W high: {days_since} >= {gen.min_days_since_52w_high}",
-        "passed": days_since >= gen.min_days_since_52w_high,
-        "value": days_since,
+        "condition": f"Bars since 52W high: {bars_since} >= {gen.min_bars_since_52w_high}",
+        "passed": bars_since >= gen.min_bars_since_52w_high,
+        "value": bars_since,
     })
 
     would_enter = all(c["passed"] for c in conditions)

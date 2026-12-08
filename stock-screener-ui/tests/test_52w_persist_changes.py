@@ -283,7 +283,7 @@ class TestStalePayloadGuard:
             ],
         )
 
-        stale = {"GLENMARK": {"high": 2737.0, "low": 1825.1, "close": 2740.2, "days_ago": 0}}
+        stale = {"GLENMARK": {"high": 2745.0, "low": 1825.1, "close": 2740.2, "days_ago": 0}}
         assert week52_upsert.upsert_52w_ranges(batch_session, stale, as_of="2026-11-27") == (0, 0)
 
         row = _load(batch_session, "GLENMARK")
@@ -323,6 +323,94 @@ class TestStalePayloadGuard:
         data = {"AAA": {"high": 110.0, "low": 50.0, "close": 80.0}}
         assert week52_upsert.upsert_52w_ranges(batch_session, data, as_of="2026-12-07") == (1, 0)
         assert _load(batch_session, "AAA").close_52w == 80.0
+
+
+class TestPayloadValidation:
+    """The write boundary re-checks the invariants the compute guarantees."""
+
+    def _seed_one(self, Session):
+        _seed(
+            Session,
+            [
+                {
+                    "symbol": "AAA",
+                    "as_of": "2026-12-07",
+                    "high_52w": 100.0,
+                    "low_52w": 50.0,
+                    "close_52w": 75.0,
+                }
+            ],
+        )
+
+    def test_session_mismatch_is_rejected(self, batch_session):
+        self._seed_one(batch_session)
+
+        with pytest.raises(ValueError, match="session 2026-12-04"):
+            week52_upsert.upsert_52w_ranges(
+                batch_session,
+                {
+                    "AAA": {
+                        "high": 100.0,
+                        "low": 50.0,
+                        "close": 75.0,
+                        "session": "2026-12-04",
+                    }
+                },
+                as_of="2026-12-07",
+            )
+
+        assert _load(batch_session, "AAA").high_52w == 100.0
+
+    def test_matching_session_applies(self, batch_session):
+        self._seed_one(batch_session)
+
+        assert (
+            week52_upsert.upsert_52w_ranges(
+                batch_session,
+                {
+                    "AAA": {
+                        "high": 101.0,
+                        "low": 50.0,
+                        "close": 76.0,
+                        "session": "2026-12-07",
+                    }
+                },
+                as_of="2026-12-07",
+            )
+            == (1, 0)
+        )
+        assert _load(batch_session, "AAA").high_52w == 101.0
+
+    @pytest.mark.parametrize(
+        "entry, message",
+        [
+            ({"high": 70.0, "low": 50.0, "close": 80.0}, "high_52w"),
+            ({"high": 100.0, "low": 80.0, "close": 75.0}, "low_52w"),
+            ({"high": 100.0, "low": 100.0, "close": 100.0}, "high_52w"),
+            ({"high": 100.0, "low": -5.0, "close": 75.0}, "non-positive"),
+            ({"high": float("nan"), "low": 50.0, "close": 75.0}, "non-finite"),
+            ({"high": 100.0, "low": 50.0, "close": 75.0, "days_ago": -1}, "days_ago"),
+        ],
+    )
+    def test_bad_range_is_rejected(self, batch_session, entry, message):
+        self._seed_one(batch_session)
+
+        with pytest.raises(ValueError, match=message):
+            week52_upsert.upsert_52w_ranges(
+                batch_session, {"AAA": entry}, as_of="2026-12-07"
+            )
+
+        assert _load(batch_session, "AAA").high_52w == 100.0
+
+    def test_future_as_of_is_rejected(self, batch_session):
+        self._seed_one(batch_session)
+
+        with pytest.raises(ValueError, match="is in the future"):
+            week52_upsert.upsert_52w_ranges(
+                batch_session,
+                {"AAA": {"high": 100.0, "low": 50.0, "close": 75.0}},
+                as_of="2999-01-01",
+            )
 
 
 class TestColumnDetectorCanonicalParity:

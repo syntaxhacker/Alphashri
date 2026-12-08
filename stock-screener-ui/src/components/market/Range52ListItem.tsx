@@ -21,6 +21,8 @@ export function Range52ListItem(props: {
   side: Range52Side;
   extent: number;
   onSymbolClick?: (symbol: string) => void;
+  /** Reports the focused symbol so the view can restore it after a list rebuild. */
+  onRowFocus?: (symbol: string) => void;
 }) {
   const rowColor = () => {
     const change = finite(props.row.change) ? props.row.change : 0;
@@ -33,13 +35,15 @@ export function Range52ListItem(props: {
       type="button"
       data-testid={`range52-row-${props.row.symbol}`}
       data-row-key={props.rowKey}
+      data-row-symbol={props.row.symbol}
       title={props.display.rowTitle}
+      onFocus={() => props.onRowFocus?.(props.row.symbol)}
       onClick={() => props.onSymbolClick?.(props.row.symbol)}
       // Offscreen rows (below the list scrollport) skip layout/paint until
       // scrolled near; `auto` remembers each row's real height after first
       // render. Fallbacks are the measured row heights: 22px at >=640px
       // (single-line track), 54px below (stacked track + recency line).
-      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 [content-visibility:auto] [contain-intrinsic-size:auto_54px] min-[640px]:[contain-intrinsic-size:auto_22px]"
+      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 [content-visibility:auto] [contain-intrinsic-size:auto_54px] min-[640px]:[contain-intrinsic-size:auto_22px]"
       style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
     >
       <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">

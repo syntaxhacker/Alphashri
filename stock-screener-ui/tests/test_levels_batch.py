@@ -53,13 +53,16 @@ def test_levelbook_projection_trims_prices_to_paise():
     assert abs(spot * 100 - round(spot * 100)) < 1e-9
 
 
-def test_levelbook_asset_as_of_is_the_run_date():
+def test_levelbook_asset_as_of_is_the_run_date_and_session_is_the_frame():
     frame = _frame()
     entry = batch.range_from_frame(frame)
     recorded = batch.levels_from_frame("RELIANCE", frame, entry, "2026-12-02")
     assert recorded is not None
     assert recorded["as_of"] == "2026-12-02"
     assert recorded["payload"]["as_of"] == "2026-12-02"
+    # The data session is stamped separately so an importer can detect a
+    # publication date that runs ahead of the bars it was computed from.
+    assert recorded["session"] == "2026-10-18"
 
 
 def test_one_frame_feeds_range_and_levelbook(tmp_path):
@@ -131,7 +134,13 @@ def test_range_from_frame_includes_latest_bar_new_high_and_low():
         [95.0] * 259 + [125.0],
     )
     entry = batch.range_from_frame(frame)
-    assert entry == {"high": 130.0, "low": 80.0, "close": 125.0, "days_ago": 0}
+    assert {key: entry[key] for key in ("high", "low", "close", "days_ago")} == {
+        "high": 130.0,
+        "low": 80.0,
+        "close": 125.0,
+        "days_ago": 0,
+    }
+    assert entry["session"] == frame.index[-1].date().isoformat()
     assert entry["low"] <= entry["close"] <= entry["high"]
 
 

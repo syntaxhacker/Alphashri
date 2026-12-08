@@ -77,7 +77,11 @@ def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
 
 
 def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
-    """Read the existing 52W snapshot; no recomputation and no network."""
+    """Read the existing 52W snapshot; no recomputation and no network.
+
+    ``days_ago`` / ``low_days_ago`` are calendar days since that side's last
+    touch (one unit end-to-end), never trading bars.
+    """
     try:
         from db.database import SessionLocal
         from db.models.level_book import StockLevelBook
@@ -101,7 +105,7 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
                 "high": row.high_52w,
                 "low": row.low_52w,
                 "close": row.close_52w,
-                "days_ago": row.days_ago_52w,
+                "days_ago": _as_non_negative_int(row.days_ago_52w),
                 "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
                 "high_touches": _as_non_negative_int(row.high_touches_52w),
                 "low_touches": _as_non_negative_int(row.low_touches_52w),
@@ -141,7 +145,7 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
                 "high": row.high_52w,
                 "low": row.low_52w,
                 "close": row.close_52w,
-                "days_ago": row.days_ago_52w,
+                "days_ago": _as_non_negative_int(row.days_ago_52w),
                 "updated_at": row.computed_at or row.updated_at,
             }
         )
@@ -377,13 +381,16 @@ def build_levels_payload(
 
     from chart_patterns.candles import fetch_for_timeframe
 
-    df = fetch_for_timeframe(
-        symbol=symbol,
-        tf_id=timeframe,
-        lookback_bars=lookback_bars,
-        api_client=api_client,
-        include_partial_today=False,
-    )
+    fetch_kwargs = {
+        "lookback_bars": lookback_bars,
+        "api_client": api_client,
+        "include_partial_today": False,
+    }
+    if timeframe == "1D":
+        # as_of/spot and every level are published as the current book; a
+        # one-session-lagged cache would label Friday's book as Monday's.
+        fetch_kwargs["max_lag_sessions"] = 0
+    df = fetch_for_timeframe(symbol=symbol, tf_id=timeframe, **fetch_kwargs)
     if df is None or df.empty:
         return None
     frame = df.tail(lookback_bars) if lookback_bars else df
