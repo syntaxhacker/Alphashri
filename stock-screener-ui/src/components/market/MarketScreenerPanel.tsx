@@ -1616,18 +1616,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               top-left inside main, inside the reserved band above. */}
           <Box
             data-testid="market-view-pill"
-            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
           >
-            <SegmentedControl
-              value={activeTab()}
-              onChange={(value) => chooseView(value as ScreenerTab)}
-              data={SECTION_TABS}
-              size="xs"
-              data-testid="market-view-toggle"
-              scrollable
-              scrollLabel="Scroll tabs"
-              scrollTestId="market-view-scroll"
-            />
+            {/* Same bounded-cell pattern as the vis selector below: pinning the
+                primitive's wrapper to the cell keeps its w-full track inside
+                the pill, so the two scrollable tracks share the pill width at
+                390px instead of the second one spilling past its right edge. */}
+            <Box
+              data-testid="market-view-cell"
+              className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+            >
+              <SegmentedControl
+                value={activeTab()}
+                onChange={(value) => chooseView(value as ScreenerTab)}
+                data={SECTION_TABS}
+                size="xs"
+                data-testid="market-view-toggle"
+                scrollable
+                scrollLabel="Scroll tabs"
+                scrollTestId="market-view-scroll"
+              />
+            </Box>
             <Show when={viewMode() === "vis"}>
               <Box className="h-4 w-px flex-shrink-0 bg-fin-border" />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">

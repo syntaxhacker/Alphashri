@@ -290,7 +290,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
   // the explicit Match and the Switch fallback.
   // One tab strip, two homes: this header row below 1024px / on other tabs,
   // the Market panel's command bar at ≥1024px on the Market tab. The gates
-  // are complementary, so exactly one instance is ever mounted.
+  // are complementary, so exactly one instance is ever mounted. Below 640px
+  // the decorative icons yield and tab padding tightens so all five labels
+  // fit one line at 390px (F&O also drops its "(India)" suffix there); the
+  // strip's overflow-x-auto stays only as a safety net for narrower widths.
   const ScreenerTabs = () => (
     <Tabs
       data-testid="screener-tabs"
@@ -306,10 +309,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
         className="flex-1 min-w-0"
         style={{ "border-bottom-width": "0px", "min-height": "26px" }}
       >
-        <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="screener" leftSection={<span class="hidden min-[640px]:inline-flex"><IconTable size={14} /></span>} data-testid="tab-screener" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Screener</span>
         </Tabs.Tab>
-        <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="fno" leftSection={<span class="hidden min-[640px]:inline-flex"><IconChartCandle size={14} /></span>} data-testid="tab-fno" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">
             F&O <span class="hidden min-[640px]:inline">(India)</span>
           </span>
@@ -319,7 +322,8 @@ export function ScreenerPage(props: ScreenerPageProps) {
             warms the chunk instead of silently disappearing. */}
         <Tabs.Tab
           value="market"
-          leftSection={<IconWorld size={14} />}
+          leftSection={<span class="hidden min-[640px]:inline-flex"><IconWorld size={14} /></span>}
+          className="max-[639px]:px-2"
           data-testid="tab-market"
           style={TAB_STRIP_STYLE}
           onMouseEnter={() => void prefetchMarketTab()}
@@ -327,10 +331,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
         >
           <span class="whitespace-nowrap">Market</span>
         </Tabs.Tab>
-        <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="correlation" leftSection={<span class="hidden min-[640px]:inline-flex"><IconChartDots size={14} /></span>} data-testid="tab-correlation" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Correlation</span>
         </Tabs.Tab>
-        <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="config" leftSection={<span class="hidden min-[640px]:inline-flex"><IconSettings size={14} /></span>} data-testid="tab-config" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Config</span>
         </Tabs.Tab>
       </Tabs.List>

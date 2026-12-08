@@ -1281,6 +1281,33 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("fno-tab-panel")).toBeInTheDocument();
   });
 
+  it("fits the tab strip at phone width: decorative icons yield below 640px, labels never wrap", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    // The strip remains a scrollport as the safety net, but at 390px the five
+    // labels must fit on one line without scrolling or wrapping (the old
+    // full-icon strip overflowed ~100px and clipped the trailing tabs).
+    expect(screen.getByTestId("screener-tabs").className).toContain("overflow-x-auto");
+    for (const testId of ["tab-screener", "tab-fno", "tab-market", "tab-correlation", "tab-config"]) {
+      const tab = screen.getByTestId(testId);
+      expect(tab.className, testId).toContain("max-[639px]:px-2");
+      for (const span of tab.querySelectorAll("span")) {
+        expect(span.className, `${testId}: ${span.textContent}`).not.toContain("whitespace-normal");
+      }
+      // Icon is decorative beside its text label: hidden below 640px so the
+      // five full labels fit one line; the label text itself stays visible.
+      const iconWrap = tab.firstElementChild?.firstElementChild as HTMLElement;
+      expect(iconWrap.className, testId).toContain("hidden");
+      expect(iconWrap.className, testId).toContain("min-[640px]:inline-flex");
+    }
+    expect(screen.getByText("(India)").className).toContain("hidden");
+    expect(screen.getByText("(India)").className).toContain("min-[640px]:inline");
+  });
+
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.
