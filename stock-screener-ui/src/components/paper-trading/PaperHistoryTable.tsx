@@ -1,10 +1,11 @@
-import { createSignal, createMemo, For, Show } from "solid-js";
+import { createSignal, createMemo, Show } from "solid-js";
 import dayjs from "dayjs";
 import { Select, Text, Loader, SegmentedControl, Anchor, Badge, ActionIcon, Textarea, Button, LoadingOverlay, Group, Stack } from "@/ui";
-import type { TableColumnDef, SortEntry } from "./TanStackTable";
+import type { TableColumnDef, SortEntry } from "../common/TanStackTable";
 import { useTablePrefs } from "../common/useTablePrefs";
 import type { PaperTrade, TradeSourceFilter } from "../../types/paperTrading";
 import {
+  formatCurrencyCompact,
   formatNumber,
   formatSignedPnl,
   formatTimeOnly,
@@ -14,10 +15,11 @@ import {
   getStrategyTypeFromName,
 } from "../../utils/ui-helpers";
 import { SideBadge, ExitReasonBadge } from "../common";
+import { TradeDetailGrid } from "../common/TradeDetailGrid";
 import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { IconChevronRight, IconChevronDown } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
-import { TanStackTable } from "./TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
 import {
   getPaperTradingState,
   subscribe as subscribeToPaperTrading,
@@ -223,34 +225,28 @@ function TradeStats(props: { trade: PaperTrade }) {
   ];
 
   return (
-    <div class="paper-trade-stats grid grid-cols-1 md:grid-cols-2 gap-1 w-full" id={`paper-trade-stats-${props.trade.trade_id}`}>
-      <div class="paper-trade-stats-entry p-1 border-0 rounded-none bg-transparent min-w-0 w-full" id={`paper-trade-stats-entry-${props.trade.trade_id}`}>
-        <Text className="paper-trade-stats-entry-title uppercase pb-1 mb-0.5 border-b border-fin-border" id={`paper-trade-stats-entry-title-${props.trade.trade_id}`} size="xs" fw={700} c="dimmed" style={{ "letter-spacing": "0.6px" }}>
-          Entry
-        </Text>
-        <For each={entryContext()}>{(item) => (
-          <div class="paper-trade-stats-row flex items-center border-b border-fin-border py-[2.8px] gap-[2.8px]" id={`paper-trade-stats-row-${props.trade.trade_id}-${item.label.replace(/\s+/g, "-").toLowerCase()}`}>
-            <Text className="paper-trade-stats-label min-w-[62px] shrink-0 leading-[1.1]" size="xs" c="dimmed">{item.label}</Text>
-            <Text className="paper-trade-stats-value font-mono tabular-nums leading-[1.2]" size="xs" fw={600} c={item.color}>{item.value}</Text>
-          </div>
-        )}</For>
-      </div>
-      <div class="paper-trade-stats-exit p-1 border-0 rounded-none bg-transparent min-w-0 w-full" id={`paper-trade-stats-exit-${props.trade.trade_id}`}>
-        <Text className="paper-trade-stats-exit-title uppercase pb-1 mb-0.5 border-b border-fin-border" id={`paper-trade-stats-exit-title-${props.trade.trade_id}`} size="xs" fw={700} c="dimmed" style={{ "letter-spacing": "0.6px" }}>
-          Exit
-        </Text>
-        <For each={exitContext()}>{(item) => (
-          <div class="paper-trade-stats-row flex items-center border-b border-fin-border py-[2.8px] gap-[2.8px]" id={`paper-trade-stats-row-${props.trade.trade_id}-${item.label.replace(/\s+/g, "-").toLowerCase()}`}>
-            <Text className="paper-trade-stats-label min-w-[62px] shrink-0 leading-[1.1]" size="xs" c="dimmed">{item.label}</Text>
-            <Text className="paper-trade-stats-value font-mono tabular-nums leading-[1.2]" size="xs" fw={600} c={item.color}>{item.value}</Text>
-          </div>
-        )}</For>
-        <div class="paper-trade-stats-exit-reason flex items-center py-[2.8px] gap-[2.8px]" id={`paper-trade-stats-exit-reason-${props.trade.trade_id}`}>
-          <Text className="paper-trade-stats-label min-w-[62px] shrink-0 leading-[1.1]" size="xs" c="dimmed">Exit Reason</Text>
-          <ExitReasonBadge reason={props.trade.exit_reason} />
-        </div>
-      </div>
-    </div>
+    <TradeDetailGrid
+      variant="paper"
+      ids={{
+        container: `paper-trade-stats-${props.trade.trade_id}`,
+        section: (title) => `paper-trade-stats-${title.toLowerCase()}-${props.trade.trade_id}`,
+        title: (title) => `paper-trade-stats-${title.toLowerCase()}-title-${props.trade.trade_id}`,
+        row: (label) => `paper-trade-stats-row-${props.trade.trade_id}-${label.replace(/\s+/g, "-").toLowerCase()}`,
+      }}
+      sections={[
+        { title: "Entry", rows: entryContext() },
+        {
+          title: "Exit",
+          rows: exitContext(),
+          footer: (
+            <div class="paper-trade-stats-exit-reason flex items-center py-[2.8px] gap-[2.8px]" id={`paper-trade-stats-exit-reason-${props.trade.trade_id}`}>
+              <Text className="paper-trade-stats-label min-w-[62px] shrink-0 leading-[1.1]" size="xs" c="dimmed">Exit Reason</Text>
+              <ExitReasonBadge reason={props.trade.exit_reason} />
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -473,7 +469,7 @@ function TradeHistoryTable(props: {
       meta: { align: "right" },
       cell: ({ row }) => (
         <Text className="paper-cell-pnl font-mono tabular-nums" c={getPnLTextColor(row.original.net_pnl)} fw={600} size="sm">
-          ₹{formatNumber(row.original.net_pnl)}
+          {formatCurrencyCompact(row.original.net_pnl)}
         </Text>
       ),
     },
@@ -521,6 +517,10 @@ function TradeHistoryTable(props: {
 
   return (
     <TanStackTable<PaperTrade>
+      metricsPreset="paper"
+      remountChangedRows
+      defaultGroupExpanded
+      getGroupKey={(value) => String(value)}
       className="paper-trade-history-table"
       data={sortedTrades()}
       columns={columns()}
