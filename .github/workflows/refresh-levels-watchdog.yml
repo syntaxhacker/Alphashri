@@ -1,0 +1,123 @@
+name: Refresh levels watchdog
+
+# GitHub's scheduler can silently drop every slot for a workflow (observed for
+# refresh-levels.yml from 2026-12-04: no runs, no queue, no stuck concurrency).
+# This watchdog is a scheduler-independent trigger: it checks whether the most
+# recent refresh-levels.yml run for the session is missing/failed and
+# dispatches it on main when it is. One successful run satisfies the window.
+#
+# Upstox serves the current trading day from its Intraday Candle API; the
+# Historical daily candle only appears after the EOD ingest, which can land
+# overnight. Evening runs can therefore legitimately skip, so the next morning
+# retries instead of trusting yesterday evening's success.
+
+on:
+  schedule:
+    # 00:47 / 02:47 UTC = 06:17 / 08:17 IST on weekdays: pick up a daily candle
+    # published overnight, before the trading day starts.
+    - cron: '47 0 * * 1-5'
+    - cron: '47 2 * * 1-5'
+    # Hourly 10:17-16:17 UTC = 15:47-21:47 IST on weekdays. Slots before 16:30
+    # IST are no-ops; the later slots cover the 16:37/19:07/21:17 IST runs.
+    - cron: '17 10-16 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: refresh-levels-watchdog
+      cancel-in-progress: false
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      REFRESH_LEVELS_WATCHDOG_ENABLED: ${{ vars.REFRESH_LEVELS_WATCHDOG_ENABLED }}
+    steps:
+      - name: Dispatch refresh-levels.yml when the session's run is missing or failed
+        run: |
+          set -euo pipefail
+
+          : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
+          : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+
+          ENABLED=$(printf '%s' "${REFRESH_LEVELS_WATCHDOG_ENABLED:-1}" | tr '[:upper:]' '[:lower:]')
+          case "$ENABLED" in
+            0|false|no|off)
+              echo "Watchdog decision: disabled by REFRESH_LEVELS_WATCHDOG_ENABLED=$REFRESH_LEVELS_WATCHDOG_ENABLED; no dispatch."
+              exit 0
+              ;;
+          esac
+
+          IST_TZ=Asia/Kolkata
+          IST_NOW=$(TZ="$IST_TZ" date +'%F %H%M')
+          IST_DATE=${IST_NOW%% *}
+          IST_HHMM=${IST_NOW##* }
+
+          # 10# forces decimal: bash arithmetic would read e.g. 0947 as octal.
+          HHMM=$((10#$IST_HHMM))
+
+          # Morning slots retry the previous session; evening slots retry the
+          # current one. The morning cutoff is 00:00 IST so yesterday evening's
+          # success (which may have skipped on a not-yet-published candle) does
+          # not suppress the retry.
+          #
+          # `date -u -d 'today 00:00'` would parse the input as UTC as well, so
+          # resolve the wall clock in IST first and format that instant in UTC.
+          ist_to_utc() {
+            local epoch
+            epoch=$(TZ="$IST_TZ" date -d "$1" +%s)
+            date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ
+          }
+
+          if (( HHMM >= 600 && HHMM < 915 )); then
+            WINDOW=morning
+            CUTOFF_UTC=$(ist_to_utc 'today 00:00')
+          elif (( HHMM >= 1630 )); then
+            WINDOW=evening
+            CUTOFF_UTC=$(ist_to_utc 'today 16:30')
+          else
+            echo "Watchdog decision: IST now $IST_NOW is outside the morning (06:00-09:15) and evening (16:30+) windows; no dispatch."
+            exit 0
+          fi
+
+          API_URL="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}"
+
+          RUNS_JSON=$(curl -fsS \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "${API_URL}/actions/workflows/refresh-levels.yml/runs?per_page=100")
+
+          # Any non-completed run (queued, in progress, waiting, ...) means the
+          # workflow is already in flight; only a success satisfies the window.
+          IN_FLIGHT=$(jq -r --arg cutoff "$CUTOFF_UTC" '
+            [.workflow_runs[] | select(.created_at >= $cutoff and .status != "completed")] | length
+          ' <<<"$RUNS_JSON")
+          LATEST=$(jq -r --arg cutoff "$CUTOFF_UTC" '
+            [.workflow_runs[] | select(.created_at >= $cutoff and .status == "completed")]
+            | sort_by(.created_at) | last | (.conclusion // "missing")
+          ' <<<"$RUNS_JSON")
+
+          echo "Watchdog decision: window=$WINDOW cutoff=$CUTOFF_UTC in_flight=$IN_FLIGHT latest=$LATEST"
+
+          if [ "$IN_FLIGHT" -gt 0 ]; then
+            echo "Watchdog decision: refresh-levels already queued/in progress; no dispatch."
+            exit 0
+          fi
+          if [ "$LATEST" = "success" ]; then
+            echo "Watchdog decision: the most recent refresh-levels run for the session succeeded; no dispatch."
+            exit 0
+          fi
+
+          echo "Watchdog decision: the most recent refresh-levels run for the session is missing/failed ($LATEST); dispatching on main."
+          curl -fsS -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "${API_URL}/actions/workflows/refresh-levels.yml/dispatches" \
+            --data '{"ref":"main"}'
+          echo "Watchdog decision: dispatched refresh-levels.yml on main."
