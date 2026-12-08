@@ -5,18 +5,31 @@ import { fetchWithAuth } from "../../state/auth";
 import type { Stock } from "../../types";
 
 import { API_BASE } from "@/api/config";
+import { DEFAULT_SCREENER_OPTIONS } from "@/config/constants";
 import * as palette from "@/ui/palette";
-const SCREENER_OPTIONS = [
-  { value: "52w_high", label: "52W High" },
-  { value: "near_52w_breakout", label: "Near 52W Breakout (Legacy)" },
-  { value: "touched_52w_high", label: "Touched 52W High (Legacy)" },
-  { value: "trending", label: "Trending" },
-  { value: "high_momentum", label: "High Momentum" },
-  { value: "buyer_interest", label: "Buyer Interest" },
-  { value: "intraday_5m", label: "5-Min Movers" },
-  { value: "intraday_10m", label: "10-Min Movers" },
-  { value: "intraday_15m", label: "15-Min Movers" },
-];
+
+// This picker's subset and order, derived from the canonical screener
+// registry (ids/labels/legacy status live there). The two legacy entries
+// keep the picker's historical long display labels.
+const PICKER_SCREENER_ORDER = [
+  "52w_high",
+  "near_52w_breakout",
+  "touched_52w_high",
+  "trending",
+  "high_momentum",
+  "buyer_interest",
+  "intraday_5m",
+  "intraday_10m",
+  "intraday_15m",
+] as const;
+const PICKER_LABEL_OVERRIDES: Partial<Record<string, string>> = {
+  near_52w_breakout: "Near 52W Breakout (Legacy)",
+  touched_52w_high: "Touched 52W High (Legacy)",
+};
+const SCREENER_OPTIONS = PICKER_SCREENER_ORDER.flatMap((id) => {
+  const entry = DEFAULT_SCREENER_OPTIONS.find((option) => option.id === id);
+  return entry ? [{ value: entry.id, label: PICKER_LABEL_OVERRIDES[entry.id] ?? entry.label }] : [];
+});
 
 function getScoreColor(_score: number): string {
   return "default";
