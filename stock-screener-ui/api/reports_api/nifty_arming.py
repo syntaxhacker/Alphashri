@@ -487,6 +487,9 @@ def score_pre_move(
         components.append({"key": "call-premium", "label": "calls bid", "points": 1,
                            "detail": f"premium {ce_residual * 100:.1f}% over implied"})
 
+    # Fresh-flip only: the arming-outcomes backtest (559 events) found a
+    # plain GEX rise worse than its absence at 15m (49.4% vs 55.1%), so
+    # the "GEX rising" path is dropped (frontend parity, niftyPreMove.ts).
     gex_rows = [r for r in (rows or [])
                 if isinstance(r, dict) and _finite(r.get("net_gex")) is not None]
     if len(gex_rows) >= 3:
@@ -494,10 +497,10 @@ def score_pre_move(
         gex_prev = _finite(gex_rows[max(0, len(gex_rows) - 6)].get("net_gex")) or 0.0
         flipped = gex_last > 0 and any(
             (_finite(r.get("net_gex")) or 0.0) < 0 for r in gex_rows[-6:])
-        if flipped or gex_last - gex_prev >= 10:
+        if flipped:
             components.append({
                 "key": "gex",
-                "label": "GEX flipped positive" if flipped else "GEX rising",
+                "label": "GEX flipped positive",
                 "points": 1,
                 "detail": f"net GEX {gex_last:.1f} (was {gex_prev:.1f})",
             })
@@ -577,6 +580,8 @@ def score_pre_move_down(
         components.append({"key": "puts-bid", "label": "puts bid", "points": 1,
                            "detail": f"premium {pe_residual * 100:.1f}% over implied"})
 
+    # Fresh-flip only: a plain GEX fall on down events was a negative
+    # predictor in the backtest (42.3% 15m hit, -1.51 mean); dropped.
     gex_rows = [r for r in (rows or [])
                 if isinstance(r, dict) and _finite(r.get("net_gex")) is not None]
     if len(gex_rows) >= 3:
@@ -584,10 +589,10 @@ def score_pre_move_down(
         gex_prev = _finite(gex_rows[max(0, len(gex_rows) - 6)].get("net_gex")) or 0.0
         flipped = gex_last < 0 and any(
             (_finite(r.get("net_gex")) or 0.0) > 0 for r in gex_rows[-6:])
-        if flipped or gex_prev - gex_last >= 10:
+        if flipped:
             components.append({
                 "key": "gex",
-                "label": "GEX flipped negative" if flipped else "GEX falling",
+                "label": "GEX flipped negative",
                 "points": 1,
                 "detail": f"net GEX {gex_last:.1f} (was {gex_prev:.1f})",
             })
