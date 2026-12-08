@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { buildSmileSeries } from "./IVSkewChart";
+import {
+  IV_SKEW_GRID_BOTTOM_NARROW,
+  IV_SKEW_GRID_BOTTOM_WIDE,
+  buildIvSkewOption,
+  buildSmileSeries,
+} from "./IVSkewChart";
 
 function row(strike: number, ceIv: number | null, peIv: number | null) {
   return {
@@ -56,4 +61,35 @@ describe("buildSmileSeries", () => {
     expect(series.ce).toEqual([18]);
     expect(series.pe).toEqual([null]);
   });
+});
+
+describe("IV skew legend band", () => {
+  const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
+
+  type Band = {
+    legend: { bottom: number };
+    grid: { bottom: number };
+    xAxis: { axisLabel: { fontSize: number } };
+  };
+
+  test("the named insets pin the evidence-captured geometry", () => {
+    expect(IV_SKEW_GRID_BOTTOM_NARROW).toBe(48);
+    expect(IV_SKEW_GRID_BOTTOM_WIDE).toBe(40);
+  });
+
+  for (const [label, narrow, pixels] of [
+    ["narrow", true, 48],
+    ["wide", false, 40],
+  ] as const) {
+    test(`${label} keeps a legend band that strike ticks cannot overprint`, () => {
+      const option = buildIvSkewOption(smile, true, narrow) as Band;
+
+      expect(option.legend.bottom).toBe(0);
+      // 25px put the micro-size strikes on the same rows as the legend text at
+      // 390px; the band must clear the tick height plus a real gap at both widths.
+      // micro = 12px, so 40/48 leave 28/36px — the geometry the evidence used.
+      expect(option.grid.bottom).toBe(pixels);
+      expect(option.grid.bottom - option.xAxis.axisLabel.fontSize).toBeGreaterThanOrEqual(28);
+    });
+  }
 });

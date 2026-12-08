@@ -77,6 +77,12 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
  */
 export const PAYOFF_BAND_HEIGHT = "206px";
 export const CHART_BAND_HEIGHT = "clamp(320px, 42vh, 400px)";
+/**
+ * The maximized dock flexes the band, but at 390px the other sections left it
+ * ~150px and the plot collapsed to 35px. A floor keeps the plot usable; the
+ * dialog scrolls so the metric band below it is never clipped.
+ */
+export const CHART_BAND_MIN_HEIGHT = "320px";
 
 /** The band height for a tab; maximized docks ignore it and fill instead. */
 export function bandHeight(tab: AnalyticsTab): string {
@@ -521,6 +527,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
     spot: spot(),
     atmIv: chain()?.atmIv ?? null,
     marketState: optionsDockState.underlying?.marketState ?? null,
+    rows: chain()?.rows ?? [],
   });
   const stripMaxPain = () =>
     chain()?.levels?.maxPain?.strike ?? optionsAnalyticsState.data?.levels?.maxPain ?? null;
@@ -556,7 +563,13 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
   const renderBand = () => (
     <Box
       className={maximized() ? "flex min-h-0 flex-1" : "flex shrink-0"}
-      style={maximized() ? undefined : { height: bandHeight(analyticsTab()) }}
+      style={
+        maximized()
+          ? analyticsTab() === "payoff"
+            ? undefined
+            : { "min-height": CHART_BAND_MIN_HEIGHT }
+          : { height: bandHeight(analyticsTab()) }
+      }
     >
       <DockSection
         title="PAYOFF"
@@ -636,7 +649,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
       tabIndex={maximized() ? -1 : undefined}
       className={
         maximized()
-          ? "fixed inset-0 z-[1200] flex flex-col overflow-hidden bg-fin-surface"
+          ? "fixed inset-0 z-[1200] flex flex-col overflow-x-hidden overflow-y-auto bg-fin-surface"
           : "flex flex-1 min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-fin-surface"
       }
     >
@@ -725,10 +738,10 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
             <Show when={marketClosed() && !optionsDockState.paused}>
               <Box
                 component="span"
-                className="font-mono text-ui-micro leading-[14px] uppercase text-fin-text-muted"
+                className="shrink-0 whitespace-nowrap font-mono text-ui-micro leading-[14px] uppercase text-fin-text-muted"
                 data-testid="options-market-closed"
               >
-                {asOfLabel() ? `closed · as of ${asOfLabel()}` : "market closed"}
+                {asOfLabel() ? `closed ${asOfLabel()}` : "market closed"}
               </Box>
             </Show>
             <Tooltip label="Option paper positions">

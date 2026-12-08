@@ -57,6 +57,7 @@ MIN_SESSION_BARS = 60
 _BASELINE_CACHE: dict[str, Any] = {"date": None, "value": None}
 _INTRADAY_CACHE: dict[str, Any] = {"date": None, "ts": 0.0, "value": None}
 _VIX_CACHE: dict[str, Any] = {"ts": 0.0, "value": None}
+_HV30_CACHE: dict[str, Any] = {"date": None, "value": None}
 
 VIX_TTL_SEC = 60
 INTRADAY_TTL_SEC = 60
@@ -297,11 +298,10 @@ def ema(values: list[float], period: int) -> Optional[float]:
     """Exponential moving average seeded with the first ``period`` mean."""
     if period <= 0 or len(values) < period:
         return None
-    k = 2.0 / (period + 1.0)
-    e = sum(values[:period]) / period
-    for v in values[period:]:
-        e = v * k + e * (1.0 - k)
-    return e
+    # Lazy import: this report module stays free of pandas/pandas-ta at load.
+    from trading.indicators import ema_sma_seed
+
+    return ema_sma_seed(values, period)
 
 
 def ema_series(values: list, period: int) -> list[Optional[float]]:
@@ -312,32 +312,9 @@ def ema_series(values: list, period: int) -> list[Optional[float]]:
     where the close is missing/``None`` — are ``None``; the tail equals
     ``ema(values, period)`` when every close is present.
     """
-    n = len(values or [])
-    out: list[Optional[float]] = [None] * n
-    if period <= 0 or n == 0:
-        return out
-    valid_idx: list[int] = []
-    valid_vals: list[float] = []
-    for i, v in enumerate(values):
-        if v is None:
-            continue
-        try:
-            valid_vals.append(float(v))
-        except (TypeError, ValueError):
-            continue
-        else:
-            valid_idx.append(i)
-    if len(valid_vals) < period:
-        return out
-    k = 2.0 / (period + 1.0)
-    e = sum(valid_vals[:period]) / period
-    seq: list[Optional[float]] = [None] * (period - 1) + [e]
-    for v in valid_vals[period:]:
-        e = v * k + e * (1.0 - k)
-        seq.append(e)
-    for j, idx in enumerate(valid_idx):
-        out[idx] = seq[j]
-    return out
+    from trading.indicators import ema_sma_seed
+
+    return ema_sma_seed(values, period, full=True)
 
 
 def rsi_wilder(closes: list[float], period: int = 14) -> Optional[float]:
@@ -345,18 +322,9 @@ def rsi_wilder(closes: list[float], period: int = 14) -> Optional[float]:
 
     A flat/rising series with zero average loss pins RSI at 100.
     """
-    if period <= 0 or len(closes) < period + 1:
-        return None
-    deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-    avg_gain = sum(max(d, 0.0) for d in deltas[:period]) / period
-    avg_loss = sum(max(-d, 0.0) for d in deltas[:period]) / period
-    for d in deltas[period:]:
-        avg_gain = (avg_gain * (period - 1) + max(d, 0.0)) / period
-        avg_loss = (avg_loss * (period - 1) + max(-d, 0.0)) / period
-    if avg_loss == 0:
-        return 100.0
-    rs = avg_gain / avg_loss
-    return 100.0 - 100.0 / (1.0 + rs)
+    from trading.indicators import rsi_wilder as _rsi_wilder
+
+    return _rsi_wilder(closes, period)
 
 
 def _closes(candles: Optional[list[dict]]) -> list[float]:
@@ -952,6 +920,69 @@ async def _fetch_baseline(today_str: str) -> Optional[float]:
     return median_session_range(_extract_candles(payload), exclude_date=today_str)
 
 
+async def get_hv30(today_str: str) -> Optional[float]:
+    """30-session realised vol (vol points) from daily NIFTY closes.
+
+    Memoised per date including failure — a missing upstream answer must not
+    turn into a fresh HTTP call on every 30-second ``/live`` poll. The cone is
+    built from the raw closes because ``realized_vol_cone("NIFTY")`` cannot
+    resolve an index symbol to an instrument key (it returns ``empty_series``).
+    """
+    if _HV30_CACHE["date"] == today_str:
+        return _HV30_CACHE["value"]
+    value: Optional[float] = None
+    try:
+        value = await _fetch_hv30(today_str)
+    except Exception:
+        value = None
+    _HV30_CACHE["date"] = today_str
+    _HV30_CACHE["value"] = value
+    return value
+
+
+async def _fetch_hv30(today_str: str) -> Optional[float]:
+    try:
+        today = datetime.strptime(today_str, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return None
+    from_date = (today - timedelta(days=90)).strftime("%Y-%m-%d")
+    enc = urllib.parse.quote(NIFTY_KEY, safe="")
+    from api.options_rv import rv_cone_from_closes
+
+    for interval in ("day", "days/1", "day/1"):
+        try:
+            payload = await _fetch(
+                f"/historical-candle/{enc}/{interval}/{today_str}/{from_date}")
+        except Exception:
+            continue
+        candles = _extract_candles(payload)
+        closes: list[float] = []
+        for candle in candles:
+            try:
+                stamp = str(candle[0])
+            except (IndexError, TypeError):
+                continue
+            # Daily candles are newest-first and the live session is partial —
+            # including it would understate a 30-day standard deviation.
+            if stamp[:10] == today_str:
+                continue
+            close = _f(candle[4])
+            if close is not None and math.isfinite(close) and close > 0:
+                closes.append(close)
+        if len(closes) < 2:
+            continue
+        closes.reverse()  # rv_cone_from_closes expects oldest-first
+        try:
+            cone = rv_cone_from_closes(closes, tenors=(30,))
+            buckets = cone.get("tenors") or []
+            current = _f(buckets[0].get("current")) if buckets else None
+        except Exception:
+            current = None
+        if current is not None and math.isfinite(current) and current > 0:
+            return float(current)
+    return None
+
+
 async def get_intraday_candles(today_str: str,
                                ttl: int = INTRADAY_TTL_SEC) -> Optional[list[dict]]:
     """Today's 1-minute Nifty spot candles, cached ~``ttl`` seconds.
@@ -1069,6 +1100,7 @@ def clear_caches() -> None:
     _BASELINE_CACHE.update(date=None, value=None)
     _INTRADAY_CACHE.update(date=None, ts=0.0, value=None)
     _VIX_CACHE.update(ts=0.0, value=None)
+    _HV30_CACHE.update(date=None, value=None)
 
 
 def build_verdicts(*, rows: list[dict], spot: float, gex: Optional[dict],

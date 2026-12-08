@@ -88,13 +88,26 @@ INDEX_ALIASES: dict[str, tuple[str, str]] = {
 #: ``api.options.AVAILABLE_UNDERLYINGS`` table is derived from it so the two
 #: registries cannot drift. NIFTY's 65 is what GEX already computes with (23
 #: consecutive exchange prints were exact multiples of 65; it was 25).
+#: Index option premiums tick at ₹0.05 for all these symbols; the 0.05/0.10/0.20
+#: ladder applies to index FUTURES only (NSE/FAOP/73928; BSE SENSEX OPTIONS spec).
 INDEX_CONTRACT_META: dict[str, dict] = {
     "NIFTY": {"name": "Nifty 50", "lot_size": 65, "tick_size": 0.05},
-    "BANKNIFTY": {"name": "Nifty Bank", "lot_size": 15, "tick_size": 1.05},
-    "FINNIFTY": {"name": "Nifty Fin Service", "lot_size": 25, "tick_size": 1.05},
+    "BANKNIFTY": {"name": "Nifty Bank", "lot_size": 15, "tick_size": 0.05},
+    "FINNIFTY": {"name": "Nifty Fin Service", "lot_size": 25, "tick_size": 0.05},
     "MIDCPNIFTY": {"name": "NIFTY MID SELECT", "lot_size": 50, "tick_size": 0.05},
-    "SENSEX": {"name": "BSE Sensex", "lot_size": 20, "tick_size": 5.0},
+    "SENSEX": {"name": "BSE Sensex", "lot_size": 20, "tick_size": 0.05},
 }
+
+
+def index_lot_size(symbol: str) -> int:
+    """Canonical contract lot for ``symbol``; ``KeyError`` when unlisted.
+
+    Consumers with a legacy single-symbol name keep that name as an alias of
+    this accessor instead of restating the lot as a second literal.
+    """
+    key = str(symbol or "").strip().upper()
+    return int(INDEX_CONTRACT_META[key]["lot_size"])
+
 
 #: A contract listing only changes when the exchange rolls an expiry, so a
 #: short TTL while the session runs is enough; closed, the listing is static.

@@ -45,8 +45,9 @@ from typing import Any, Optional
 from fastapi import APIRouter, Query
 
 from api.utils import _sanitize_for_json
-from api.tv import SCREENER_COLUMNS
+from api.tv import FRAME_LIMIT, SCREENER_COLUMNS
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from trading.week52.math import pct_from_52w_low, signed_gap_pct_to_52w_high
 
 router = APIRouter(prefix="/api/screener", tags=["screener"])
 
@@ -58,13 +59,16 @@ _LOGOID_RE = re.compile(r"^[A-Za-z0-9-]+$")
 CACHE_TTL_SECONDS = 60
 SPARK_BARS = 30
 SPARK_MAX_SYMBOLS = 60
-SPARK_WORKERS = 6
+# The fan-out waits on independent 1m candle reads: a fixed-latency stub
+# (60 symbols x 20 ms) ran 208/106/86 ms at 6/12/16 workers against 200/100/80
+# ms ideal. The wait is pool-bound, so 16 buys ~2.4x without a larger pool.
+SPARK_WORKERS = 16
 # 4000, not 3000. This is an input cap, not what bounds the panels: measured,
 # TV returns 4,000 rows for `india` either way and only ~2,450 of those are in
 # the `all_equity` universe list, which is the real binding limit
 # (`_frame_to_records` drops anything outside `allowed`). Raising this changes
 # nothing today; it stops the constant from being the next ceiling.
-TV_LIMIT = 4000
+TV_LIMIT = FRAME_LIMIT["india"]
 
 _cache: dict[str, tuple[float, dict]] = {}
 
@@ -162,13 +166,13 @@ def _fetch_sparks(symbols: list[str]) -> dict[str, list[float]]:
 def _to_52w_pct(close: Optional[float], high52: Optional[float]) -> Optional[float]:
     if close is None or high52 is None or high52 <= 0:
         return None
-    return (close - high52) / high52 * 100.0
+    return signed_gap_pct_to_52w_high(high52, close)
 
 
 def _from_52w_low_pct(close: Optional[float], low52: Optional[float]) -> Optional[float]:
     if close is None or low52 is None or low52 <= 0:
         return None
-    return (close - low52) / low52 * 100.0
+    return pct_from_52w_low(low52, close)
 
 
 def _build_row(

@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
 from db.database import SessionLocal
@@ -127,7 +128,7 @@ def _build_sector_response(df: pd.DataFrame, market: str) -> SectorResponse:
     """Aggregate the raw TradingView frame into the dashboard payload."""
     if df.empty:
         return SectorResponse(
-            sectors=[], top_stock_movers=[], last_updated=datetime.now(), market=market
+            sectors=[], top_stock_movers=[], last_updated=datetime.now(config.IST), market=market
         )
 
     # Deduplicate and calculate weighted average
@@ -187,7 +188,7 @@ def _build_sector_response(df: pd.DataFrame, market: str) -> SectorResponse:
     return SectorResponse(
         sectors=sectors,
         top_stock_movers=top_stock_movers,
-        last_updated=datetime.now(),
+        last_updated=datetime.now(config.IST),
         market=market
     )
 
@@ -321,7 +322,7 @@ async def _fetch_upstox_index_data(
         to_date = now.strftime("%Y-%m-%d")
         from_date = (now - timedelta(days=lookback_days + 10)).strftime("%Y-%m-%d")
 
-        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/day/1/{from_date}/{to_date}"
+        url = f"https://api.upstox.com/v3/historical-candle/{instrument_key}/days/1/{to_date}/{from_date}"
         headers = api._get_headers()
 
         response = await asyncio.to_thread(
@@ -649,6 +650,7 @@ GROUP_COLUMNS = (
     'name', 'sector', 'industry', 'change',
     'Perf.W', 'Perf.1M', 'Perf.3M', 'Perf.6M', 'Perf.YTD', 'Perf.Y',
     'market_cap_basic',
+    'close', 'price_52_week_high', 'price_52_week_low',
 )
 
 GROUP_CACHE_TTL_SECONDS = 60
@@ -683,6 +685,9 @@ class GroupPerformanceItem(BaseModel):
     declines: int
     # Stable key for themes (/themes/{slug}); null for sector/industry groups.
     slug: Optional[str] = None
+    near_high_pct: Optional[float] = None
+    near_low_pct: Optional[float] = None
+    median_pos_52w: Optional[float] = None
 
 
 class GroupPerformanceResponse(BaseModel):
@@ -709,6 +714,41 @@ def _fetch_group_data(market: str, limit: int) -> pd.DataFrame:
         SHARED_FRAMES[market], ttl_seconds=GROUP_CACHE_TTL_SECONDS
     )
     return frame.head(limit) if 0 < limit < SHARED_FRAME_LIMIT else frame
+
+
+def _range52_stats(
+    group: pd.DataFrame,
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """52-week breadth for one group; (None, None, None) without usable rows."""
+    required = ('close', 'price_52_week_high', 'price_52_week_low')
+    if group is None or not set(required).issubset(group.columns):
+        return None, None, None
+
+    close = pd.to_numeric(group['close'], errors='coerce')
+    high = pd.to_numeric(group['price_52_week_high'], errors='coerce')
+    low = pd.to_numeric(group['price_52_week_low'], errors='coerce')
+    frame = pd.DataFrame({
+        'close': close.to_numpy(),
+        'high': high.to_numpy(),
+        'low': low.to_numpy(),
+    }).astype(float)
+    valid = (
+        np.isfinite(frame).all(axis=1)
+        & (frame['close'] > 0)
+        & (frame['high'] > frame['low'])
+    )
+    frame = frame[valid]
+    if frame.empty:
+        return None, None, None
+
+    near_high_pct = (frame['close'] >= 0.95 * frame['high']).mean() * 100
+    near_low_pct = (frame['close'] <= 1.10 * frame['low']).mean() * 100
+    position = (frame['close'] - frame['low']) / (frame['high'] - frame['low']) * 100
+    return (
+        round(float(near_high_pct), 1),
+        round(float(near_low_pct), 1),
+        round(float(position.median()), 1),
+    )
 
 
 def _aggregate_groups(
@@ -738,12 +778,16 @@ def _aggregate_groups(
             change = float((vals[valid] * weights[valid]).sum() / total_w)
         else:
             change = 0.0
+        near_high_pct, near_low_pct, median_pos_52w = _range52_stats(group)
         items.append(GroupPerformanceItem(
             name=str(group_name),
             change=round(change, 2),
             stock_count=int(len(group)),
             advances=int((vals > 0).sum()),
             declines=int((vals < 0).sum()),
+            near_high_pct=near_high_pct,
+            near_low_pct=near_low_pct,
+            median_pos_52w=median_pos_52w,
         ))
 
     items.sort(key=lambda g: g.change, reverse=True)
@@ -828,30 +872,85 @@ def _aggregate_theme_groups(
         )
         norm_names = df_unique['name'].astype(str).str.strip().str.upper()
 
-        info = slug_to_info or {}
-        items: List[GroupPerformanceItem] = []
+        # Shared memberships mean a symbol can be claimed by several themes;
+        # invert once and walk the frame once instead of re-filtering it per
+        # theme. Summations reuse pandas Series so float results stay identical.
+        symbol_slugs: Dict[str, List[str]] = {}
+        stats: Dict[str, List[Any]] = {}
+        ordered_slugs: List[str] = []
         for slug, members in slug_to_members.items():
             wanted = {str(m).strip().upper() for m in members}
             if not wanted:
                 continue
-            sub = df_unique[norm_names.isin(wanted)]
-            if sub.empty:
+            ordered_slugs.append(slug)
+            stats[slug] = [0, 0, 0, [], [], [], [], []]
+            for symbol in wanted:
+                symbol_slugs.setdefault(symbol, []).append(slug)
+
+        vals = df_unique[period_col]
+        weights = df_unique['market_cap_basic']
+        valid_mask = (vals.notna() & weights.notna()).to_numpy()
+        # fillna keeps nullable-dtype NA rows out of advances/declines, as
+        # Series.sum() does on the comparison mask.
+        positive = (vals > 0).fillna(False).to_numpy(dtype=bool)
+        negative = (vals < 0).fillna(False).to_numpy(dtype=bool)
+        range_cols = ('close', 'price_52_week_high', 'price_52_week_low')
+        if set(range_cols).issubset(df_unique.columns):
+            range_values = tuple(df_unique[col] for col in range_cols)
+        else:
+            range_values = (pd.Series([None] * len(df_unique)),) * 3
+        for name, val, weight, valid, up, down, close, high, low in zip(
+            norm_names, vals, weights, valid_mask, positive, negative, *range_values
+        ):
+            slugs = symbol_slugs.get(name)
+            if not slugs:
                 continue
-            vals = sub[period_col]
-            weights = sub['market_cap_basic']
-            valid = vals.notna() & weights.notna()
-            total_w = float(weights[valid].sum()) if valid.any() else 0.0
-            if total_w > 0:
-                change = float((vals[valid] * weights[valid]).sum() / total_w)
+            for slug in slugs:
+                acc = stats[slug]
+                acc[0] += 1
+                if up:
+                    acc[1] += 1
+                elif down:
+                    acc[2] += 1
+                if valid:
+                    acc[3].append(val)
+                    acc[4].append(weight)
+                acc[5].append(close)
+                acc[6].append(high)
+                acc[7].append(low)
+
+        info = slug_to_info or {}
+        items: List[GroupPerformanceItem] = []
+        for slug in ordered_slugs:
+            count, advances, declines, valid_vals, valid_weights, closes, highs, lows = stats[slug]
+            if not count:
+                continue
+            if valid_vals:
+                theme_vals = pd.Series(valid_vals)
+                theme_weights = pd.Series(valid_weights)
+                total_w = float(theme_weights.sum())
+                change = (
+                    float((theme_vals * theme_weights).sum() / total_w)
+                    if total_w > 0 else 0.0
+                )
             else:
                 change = 0.0
+            range52_frame = pd.DataFrame({
+                'close': closes,
+                'price_52_week_high': highs,
+                'price_52_week_low': lows,
+            })
+            near_high_pct, near_low_pct, median_pos_52w = _range52_stats(range52_frame)
             items.append(GroupPerformanceItem(
                 name=str(info.get(slug, {}).get("name") or slug),
                 slug=str(slug),
                 change=round(change, 2),
-                stock_count=int(len(sub)),
-                advances=int((vals > 0).sum()),
-                declines=int((vals < 0).sum()),
+                stock_count=int(count),
+                advances=int(advances),
+                declines=int(declines),
+                near_high_pct=near_high_pct,
+                near_low_pct=near_low_pct,
+                median_pos_52w=median_pos_52w,
             ))
 
         items.sort(key=lambda g: g.change, reverse=True)
@@ -964,7 +1063,7 @@ async def get_group_performance(
                 classify=classify,
                 period=period,
                 market=market,
-                last_updated=datetime.now(),
+                last_updated=datetime.now(config.IST),
                 groups=[],
             )
 
@@ -980,7 +1079,7 @@ async def get_group_performance(
             classify=classify,
             period=period,
             market=market,
-            last_updated=datetime.now(),
+            last_updated=datetime.now(config.IST),
             groups=groups,
         )
         _group_cache[cache_key] = (
@@ -993,7 +1092,7 @@ async def get_group_performance(
             classify=classify,
             period=period,
             market=market,
-            last_updated=datetime.now(),
+            last_updated=datetime.now(config.IST),
             groups=[],
         )
 

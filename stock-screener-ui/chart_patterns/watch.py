@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import functools
 import importlib
-import json
 import logging
 import pandas as pd
 import pickle
@@ -483,7 +482,6 @@ def _near52w_row(symbol: str, df) -> Optional[dict]:
         for col in ("high", "low", "close", "volume"):
             if col not in df.columns:
                 return None
-        highs = df["high"].astype(float)
         lows = df["low"].astype(float)
         closes = df["close"].astype(float)
         vols = df["volume"].astype(float).fillna(0.0)
@@ -679,13 +677,6 @@ def _arm_computed(
     )
 
 
-def _fetch_1d(candles, symbol: str):
-    try:
-        return candles.fetch_for_timeframe(symbol, "1D")
-    except Exception:
-        return None
-
-
 def arm(
     setup_id: str,
     *,
@@ -815,10 +806,10 @@ def _broker_token_data() -> Optional[dict]:
 
 
 def _token() -> Optional[str]:
-    """Upstox OAuth token: DB → ``.upstox_token.json`` → env. Never raises."""
-    from api.upstox_token import resolve_upstox_token
+    """Read-only LTP token: Analytics env → OAuth DB → file → env. Never raises."""
+    from api.upstox_token import resolve_analytics_token, resolve_upstox_token
 
-    return resolve_upstox_token(use_env=True)
+    return resolve_analytics_token() or resolve_upstox_token(use_env=True)
 
 
 def _upstox_token_expired() -> bool:
@@ -936,16 +927,20 @@ def _ltp_batch(instrument_keys: list[str], token: str):
 
 
 def _ltp_prices(symbols: list[str]) -> dict[str, float]:
-    """Batch LTP via Upstox V3 (OAuth). Returns ``{}`` on any failure.
+    """Batch LTP via Upstox V3. Returns ``{}`` on any failure.
 
-    An expired DB token skips the doomed call outright; on HTTP 401 the
-    access token is refreshed once (when a refresh path exists) and the
-    failed batch is retried before giving up. Never raises.
+    An expired DB token skips the doomed OAuth call outright; on HTTP 401 the
+    OAuth token is refreshed once (when a refresh path exists). Neither gate
+    applies to the Analytics Token: it has no DB timestamp to expire and no
+    OAuth refresh path. Never raises.
     """
-    if _upstox_token_expired():
+    from api.upstox_token import resolve_analytics_token
+
+    analytics_token = resolve_analytics_token()
+    if not analytics_token and _upstox_token_expired():
         log.warning("breakout watch: OAuth token expired, skipping LTP (tape fallback)")
         return {}
-    token = _token()
+    token = analytics_token or _token()
     if not token:
         return {}
     keys = _instrument_keys(norm_symbols(symbols))
@@ -963,7 +958,7 @@ def _ltp_prices(symbols: list[str]) -> dict[str, float]:
             if resp is None:
                 i += len(part)
                 continue
-            if resp.status_code == 401 and not refreshed:
+            if resp.status_code == 401 and not refreshed and not analytics_token:
                 refreshed = True
                 log.warning("breakout watch: LTP token expired (401), attempting refresh")
                 new_token = _try_refresh_upstox_token()
@@ -1112,12 +1107,14 @@ def _vol_adj_one(symbol: str, now=None) -> Optional[float]:
         if "volume" not in df_1m.columns or "volume" not in df_1d.columns:
             return None
         try:
+            import config
+
             idx = df_1m.index
             try:
                 if idx.tz is None:
-                    idx_ist = idx.tz_localize("UTC").tz_convert("Asia/Kolkata")
+                    idx_ist = idx.tz_localize("UTC").tz_convert(config.IST)
                 else:
-                    idx_ist = idx.tz_convert("Asia/Kolkata")
+                    idx_ist = idx.tz_convert(config.IST)
             except Exception:
                 idx_ist = idx
             today = _vol_adj_today(now)

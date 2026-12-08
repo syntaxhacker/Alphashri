@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
-import { Box, Button, Chip, Flex, Group, Stack, Text } from "@/ui";
+import { Box, Button, Chip, Divider, Flex, Group, SegmentedControl, Stack, Text } from "@/ui";
+import * as palette from "@/ui/palette";
 import { BrokerAuthNotice } from "@/components/common/BrokerAuthNotice";
 import { FilterStatusRow, FILTER_STATUS_CLEAR_ALL_LABEL } from "@/components/common/FilterStatusRow";
 import { RangeInput } from "@/components/common/RangeInput";
@@ -89,9 +90,14 @@ const ToolbarSpecimen = () => {
         </Flex>
       </Show>
       <Flex gap="lg" align="center" wrap="wrap">
-        <Text size="xs" c="dimmed"> breadth trend</Text>
-        <Sparkline values={TREND_UP} color="var(--color-fin-positive)" testId="hero-up" />
-        <Sparkline values={TREND_DOWN} color="var(--color-fin-negative)" testId="hero-down" />
+        <Stack gap="xs">
+          <Sparkline values={TREND_UP} color="var(--color-fin-positive)" testId="hero-up" />
+          <Text size="xs" c="dimmed">Breadth rising</Text>
+        </Stack>
+        <Stack gap="xs">
+          <Sparkline values={TREND_DOWN} color="var(--color-fin-negative)" testId="hero-down" />
+          <Text size="xs" c="dimmed">Breadth falling</Text>
+        </Stack>
       </Flex>
     </Stack>
   );
@@ -118,28 +124,64 @@ const RangeSpecimen = () => {
           Selection: {min() ?? "unbounded"}% to {max() ?? "unbounded"}%
         </Text>
       </Box>
-      <Group gap="lg" align="center" wrap="wrap">
-        <Sparkline values={TREND_UP} color="var(--color-fin-positive)" testId="up" />
-        <Sparkline values={TREND_DOWN} color="var(--color-fin-negative)" testId="down" />
-        <Sparkline values={[1, 2, 1, 2, 3, 2, 4]} color="var(--color-fin-primary)" testId="primary" />
+      <Group gap="lg" align="flex-start" wrap="wrap">
+        <Stack gap="xs">
+          <Sparkline values={TREND_UP} color="var(--color-fin-positive)" testId="up" />
+          <Text size="xs" c="dimmed">Positive</Text>
+        </Stack>
+        <Stack gap="xs">
+          <Sparkline values={TREND_DOWN} color="var(--color-fin-negative)" testId="down" />
+          <Text size="xs" c="dimmed">Negative</Text>
+        </Stack>
+        <Stack gap="xs">
+          <Sparkline values={[1, 2, 1, 2, 3, 2, 4]} color="var(--color-fin-primary)" testId="primary" />
+          <Text size="xs" c="dimmed">Primary</Text>
+        </Stack>
       </Group>
     </Flex>
   );
 };
 
+type TableState = "empty" | "loading" | "notice";
+
+const TABLE_STATES = [
+  { value: "empty", label: "NO MATCHES" },
+  { value: "loading", label: "LOADING" },
+  { value: "notice", label: "CONNECT REQUIRED" },
+];
+
+/** One results region with a state selector: the row states stay attached to a table. */
 const TableStatesSpecimen = () => {
-  const [resets, setResets] = createSignal(0);
+  const [state, setState] = createSignal<TableState>("empty");
+  const [widened, setWidened] = createSignal(false);
   return (
-    <Stack gap="md" style={{ "max-width": "640px" }}>
-      <TableEmptyState
-        message="No rows for this filter"
-        action={<Button size="xs" onClick={() => setResets((n) => n + 1)}>Reset filters</Button>}
+    <Stack gap="sm" style={{ "max-width": "640px" }}>
+      <SegmentedControl
+        aria-label="Table state"
+        value={state()}
+        onChange={(next) => setState(next as TableState)}
+        data={TABLE_STATES}
       />
       <Text size="xs" c="dimmed">
-        {resets() === 0 ? "Reset the filters to widen the search." : "Filters cleared — widen the range to see rows."}
+        {`Screener rows · ${widened() ? "filter widened" : "filter applied"}`}
       </Text>
-      <TableLoadingState message="Loading paper positions" />
-      <BrokerAuthNotice connectTestId="story-connect" />
+      <Divider />
+      <Box style={{ background: palette.SURFACE_ALT, "min-height": "180px", padding: "8px" }}>
+        <Switch fallback={
+          <TableEmptyState
+            message="No rows for this filter"
+            action={<Button size="xs" onClick={() => { setWidened(true); setState("loading"); }}>Reset filters</Button>}
+          />
+        }>
+          <Match when={state() === "loading"}>
+            <TableLoadingState message="Loading paper positions" />
+          </Match>
+          <Match when={state() === "notice"}>
+            <BrokerAuthNotice connectTestId="story-connect" />
+          </Match>
+        </Switch>
+      </Box>
+      <Text size="xs" c="dimmed">Reset widens the filter; the connect notice points at Settings.</Text>
     </Stack>
   );
 };
@@ -159,7 +201,7 @@ export const FamilyLanding: Story = {
         <SpecimenPanel title="Range and sparklines" note="A bounded selection plus three frozen trend shapes, without motion.">
           <RangeSpecimen />
         </SpecimenPanel>
-        <SpecimenPanel title="Table states" note="Empty, loading and connect-notice states share one layout.">
+        <SpecimenPanel title="Table states" note="One results region, switched between empty, loading and connect-notice states.">
           <TableStatesSpecimen />
         </SpecimenPanel>
         <SpecimenPanel title="Trade stats" note="Frozen three-trade summary; gross and net figures stay readable at a glance.">

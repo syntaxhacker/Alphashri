@@ -158,9 +158,9 @@ describe("TermPanel", () => {
     expect(selected.symbolSize).toBeGreaterThanOrEqual(8);
     expect(selected.itemStyle?.color).toBe(palette.PRIMARY);
     expect(selected.label?.formatter).toBe("SEL 23 NOV");
-    // The point's own IV label owns the top slot: the SEL label goes below the
-    // marker, so two 10px labels can never stack on one expiry.
-    expect(selected.label?.position).toBe("bottom");
+    // The point's own IV label owns the top slot; SEL sits beside the marker
+    // so it never lands in the x-axis tick band on a short 390px plot.
+    expect(selected.label?.position).toBe("right");
     expect(selected.label?.fontSize).toBeGreaterThanOrEqual(10);
 
     const area = selected.markArea!.data!;

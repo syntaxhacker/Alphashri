@@ -1,7 +1,7 @@
 /**
- * Screener layout regression: narrow results must be readable without sideways
- * hunting, and the wide GROUPS rail must not leave a blank body or a clipped
- * SECTOR column. Screenshots are written to the task artifact dir when
+ * Screener layout regression: narrow results keep identity, change and a full
+ * price without sideways hunting, and the wide GROUPS rail must not leave a
+ * blank body or a clipped SECTOR column. Screenshots are written to the task artifact dir when
  * SCREENER_FIX_PHASE is set (before/after) for visual comparison.
  */
 import { test, expect, type Page } from "@playwright/test";
@@ -12,7 +12,7 @@ import {
 } from "../mocks/screenerEvidence";
 
 const TABLE_ROWS = '[data-testid="screener-table"] tbody tr';
-const FIX_DIR = "/workspaces/react/.agent-artifacts/ui-a-plus/fixes";
+const FIX_DIR = "/workspaces/test-rag/.agent-artifacts/ui-a-plus/fixes";
 const PHASE = process.env.SCREENER_FIX_PHASE;
 
 async function openScreener(page: Page, width: number, height: number) {
@@ -103,9 +103,13 @@ for (const [width, height] of [
       // Symbol and the primary metrics must be readable at initial scroll.
       const visibleHeaders = m.headerCells.filter((c) => c.x >= 0 && c.right <= width + 1);
       expect(visibleHeaders.map((c) => c.id)).toEqual(
-        expect.arrayContaining(["symbol", "day_change", "upstox_price", "sector"]),
+        expect.arrayContaining(["symbol", "day_change", "upstox_price"]),
       );
+      expect(visibleHeaders.map((c) => c.id)).not.toContain("sector");
       expect(visibleHeaders.filter((c) => c.clipped).map((c) => c.text)).toEqual([]);
+      const priceCell = m.firstRowCells.find((cell) => /^₹[\d,.]+$/.test(cell.text));
+      expect(priceCell).toBeDefined();
+      expect(priceCell!.clipped).toBe(false);
       expect(m.firstSymbol?.x ?? -1).toBeGreaterThanOrEqual(0);
       expect((m.firstSymbol?.right ?? Infinity) <= width + 1).toBe(true);
       // No hidden horizontal scroll to find the money columns.

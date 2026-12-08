@@ -26,6 +26,7 @@ type Series = {
   name?: string;
   data?: any[];
   label?: { fontSize?: number; position?: string };
+  labelLayout?: { hideOverlap?: boolean };
   markLine?: { data?: Mark[]; label?: { position?: string; fontSize?: number } };
 };
 type AxisLabel = {
@@ -167,6 +168,15 @@ describe("SmilePanel legibility at the 206px band", () => {
     expect(markLine.data!.length).toBeGreaterThan(0);
     expect(markLine.label!.position).toBe("insideEndTop");
     expect(markLine.label!.fontSize).toBeGreaterThanOrEqual(10);
+  });
+
+  test("wing captions and axis ticks get separate vertical bands", async () => {
+    view();
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    expect(option().grid!.top!).toBeGreaterThanOrEqual(20);
+    expect(option().grid!.bottom!).toBeGreaterThanOrEqual(6);
+    expect(series("25Δ wings").labelLayout?.hideOverlap).toBe(true);
   });
 
   test("thins a 38-strike axis to at most five labels", async () => {

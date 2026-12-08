@@ -11,7 +11,7 @@ The dashboard reads them back via ``GET /api/oi-history/{TICKER}`` and draws
 a per-strike OI-over-time trend chart plus a latest-snapshot table with
 day-over-day change.
 
-The Fyers token is obtained via ``api.orderflow_recorder.recorder_token``
+The Fyers token is obtained via ``api.broker_hub.recorder_token``
 exactly like ``fyers_data`` does — it is never printed or logged.
 """
 from __future__ import annotations

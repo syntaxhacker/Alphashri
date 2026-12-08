@@ -254,7 +254,7 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
   };
 
   return (
-    <Box className="flex min-h-0 w-full flex-1 flex-col" style={{ "min-height": `${minHeight()}px` }}>
+    <Box pos="relative" className="flex min-h-0 w-full flex-1 flex-col" style={{ "min-height": `${minHeight()}px` }}>
       <Box
         data-testid={props.testId}
         ref={observeChartDiv}

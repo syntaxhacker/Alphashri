@@ -511,3 +511,26 @@ describe("SectionManagerModal — Usage panel", () => {
     ).toHaveTextContent(/no conditions configured/i);
   });
 });
+
+describe("SectionManagerModal — preview availability", () => {
+  test("the Preview control is absent when no onPreview handler is supplied", () => {
+    render(() => (
+      <UIProvider>
+        <SectionManagerModal opened onClose={() => {}} />
+      </UIProvider>
+    ));
+
+    expect(screen.queryByTestId("section-preview")).not.toBeInTheDocument();
+    expect(screen.getByTestId("section-save")).toBeInTheDocument();
+  });
+
+  test("the Preview control is enabled and fires the supplied handler", () => {
+    const { onPreview } = open();
+    const preview = screen.getByTestId("section-preview");
+
+    expect(preview).toBeEnabled();
+    fireEvent.click(preview);
+    expect(onPreview).toHaveBeenCalledTimes(1);
+    expect(onPreview.mock.calls[0][0]).toMatchObject({ id: "vwap-reclaim" });
+  });
+});

@@ -177,17 +177,18 @@ export const FamilyLanding: Story = {
         <SpecimenPanel title="FloatingWindow" note="Title bar and edges drive geometry through the same controlled props.">
           <FloatingSpecimen />
         </SpecimenPanel>
-        <SpecimenPanel title="Tooltip placement" note="Top and bottom positions with arrows; hover to inspect.">
-          <Box style={{ padding: "56px 8px 8px" }}>
-            <Group gap="lg" align="center" wrap="wrap">
+        <SpecimenPanel title="Tooltip placement" note="Hints sit above or below the action they explain; hover to inspect either position.">
+          <Stack gap="sm" style={{ "max-width": "640px" }}>
+            <Text size="xs" c="dimmed">Option chain toolbar — the hint names the work behind each control.</Text>
+            <Group gap="sm" align="center" wrap="wrap">
               <Tooltip label="Refresh the option chain" position="top" withArrow>
-                <Button variant="outline">Hover · top</Button>
+                <Button variant="outline" size="sm">Refresh chain</Button>
               </Tooltip>
               <Tooltip label="Persisted per underlying and expiry" position="bottom" withArrow>
-                <Button variant="outline">Hover · bottom</Button>
+                <Button variant="outline" size="sm">Save settings</Button>
               </Tooltip>
             </Group>
-          </Box>
+          </Stack>
         </SpecimenPanel>
         <FamilyFooter source="src/ui" pages="src/stories/components/overlay" />
       </FamilyPage>

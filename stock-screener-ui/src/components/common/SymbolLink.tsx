@@ -47,7 +47,7 @@ export interface SymbolLinkProps {
   showOptions?: boolean;
   /** Copy the symbol to the clipboard (default false). Rendered after the symbol text. */
   showCopy?: boolean;
-  /** Click handler for the symbol text when NOT a TV link (ClickableSymbol use case). */
+  /** Click handler for the symbol text when NOT a TV link. */
   onTextClick?: (symbol: string, event: MouseEvent) => void;
   /** Test id for the TradingView link / text button (kept for existing contracts). */
   testId?: string;

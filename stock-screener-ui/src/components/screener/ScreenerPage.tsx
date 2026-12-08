@@ -20,7 +20,12 @@ const GroupPerformancePanel = lazy(() =>
 import { SelectionBar } from "./SelectionBar";
 import { ScreenerInlineFilters } from "./ScreenerInlineFilters";
 import { ErrorBoundary } from "../common/ErrorBoundary";
-import { MARKET_VIEW_OPTIONS, normalizeMarketView } from "../market/MarketMapView";
+import {
+  DEFAULT_VIS_MODE,
+  MARKET_VIEW_OPTIONS,
+  normalizeMarketView,
+  normalizeVis,
+} from "../market/MarketMapView";
 
 const CorrelationTab = lazy(() => import("./CorrelationTab").then((m) => ({ default: m.CorrelationTab })));
 const ScreenerConfigView = lazy(() => import("./ScreenerConfigView").then((m) => ({ default: m.ScreenerConfigView })));
@@ -111,7 +116,7 @@ function firstParam(value: string | string[] | undefined): string | null {
  */
 const TAB_OWNED_PARAMS: Readonly<Record<string, readonly string[]>> = {
   correlation: ["symbols", "timeframe", "period"],
-  market: ["view"],
+  market: ["view", "vis"],
 };
 
 /** Tabs addressable as `/screener/<tab>`. `dashboard` is the folded legacy tab. */
@@ -171,6 +176,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
   };
   const activeTab = createMemo(() => pathTab() ?? legacyTab() ?? "market");
   const marketView = () => normalizeMarketView(firstParam(searchParams.view));
+  const marketVis = () => normalizeVis(firstParam(searchParams.vis));
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
 
@@ -187,9 +193,13 @@ export function ScreenerPage(props: ScreenerPageProps) {
       if (raw == null) continue;
       const value = Array.isArray(raw) ? raw.join(",") : raw;
       if (value === "" || key === "tab" || ownedByAnotherTab(tab, key)) continue;
-      // The view is owned by the Market tab; canonicalise it so a legacy
-      // `?view=map` link is never echoed back with the retired id.
-      query.append(key, key === "view" ? normalizeMarketView(value) : value);
+      // Both Market selectors are canonicalised before the shell echoes them:
+      // a retired `?view=map` or a bogus `?vis=` must never survive a redirect.
+      const canonical =
+        key === "view" ? normalizeMarketView(value)
+        : key === "vis" ? normalizeVis(value)
+        : value;
+      query.append(key, canonical);
     }
     return query.toString();
   };
@@ -303,6 +313,11 @@ export function ScreenerPage(props: ScreenerPageProps) {
             onViewChange={(v) => {
               const view = normalizeMarketView(v);
               setSearchParams({ view: view === "table" ? null : view }, { replace: true });
+            }}
+            initialVis={marketVis()}
+            onVisChange={(v) => {
+              const vis = normalizeVis(v);
+              setSearchParams({ vis: vis === DEFAULT_VIS_MODE ? null : vis }, { replace: true });
             }}
             onOpenScan={handleOpenScan}
             symbolAllowlist={marketSymbols()}
@@ -467,7 +482,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 style={{ display: "flex", flex: 1 }}
               >
                 <Suspense fallback={<PanelFallback />}>
-                  <ErrorBoundary label="Market screener">
+                  <ErrorBoundary label="F&O screener">
                     <FnoScreenerTab />
                   </ErrorBoundary>
                 </Suspense>

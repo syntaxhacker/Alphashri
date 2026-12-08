@@ -34,6 +34,8 @@ export interface SegmentedControlScrollProps {
 export const SEGMENTED_SCROLL_LABEL = "Scroll tabs";
 export const SEGMENTED_SCROLL_TESTID_SUFFIX = "scroll-affordance";
 export const SEGMENTED_SCROLL_STEP_PX = 120;
+/** The cue overlay is `w-8`; reserve that much scroll content so it never hides a label. */
+export const SEGMENTED_CUE_RESERVE_PX = 32;
 
 // Labels read at 1x in dense toolbars; 9–10px was below the legibility floor.
 const SEG_BOX: Record<string, SegBox> = {
@@ -111,6 +113,33 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     );
   };
 
+  const revealActive = () => {
+    if (!known.scrollable || !trackEl || trackEl.clientWidth <= SEGMENTED_CUE_RESERVE_PX) return;
+    const active = trackEl.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    if (!active) return;
+    const chips = [...trackEl.querySelectorAll<HTMLButtonElement>("button")];
+    const seams = chips.map((chip) => chip.offsetLeft);
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    const visibleWidth = trackEl.clientWidth - SEGMENTED_CUE_RESERVE_PX;
+    const minimum =
+      left < trackEl.scrollLeft
+        ? left
+        : right > trackEl.scrollLeft + visibleWidth
+          ? right - visibleWidth
+          : trackEl.scrollLeft;
+    const onSeam = trackEl.scrollLeft === 0 || seams.includes(trackEl.scrollLeft);
+    if (onSeam && minimum === trackEl.scrollLeft) return;
+    // A minimum-justified offset cuts the preceding chip mid-word at the rail
+    // edge. Chips are min-w-max, so offsetLeft is a real seam: land on the
+    // first seam that still reveals the whole active label instead. Moving the
+    // track itself keeps ancestors (and window.scrollX) untouched.
+    const seam = seams.find((edge) => edge >= minimum) ?? left;
+    const next = Math.min(seam, left);
+    if (next !== trackEl.scrollLeft) trackEl.scrollLeft = Math.max(0, next);
+    measure();
+  };
+
   const scrollRight = () => {
     if (!trackEl) return;
     trackEl.scrollLeft = Math.min(
@@ -147,7 +176,17 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
   createEffect(() => {
     if (!known.scrollable) return;
     void known.data;
-    queueMicrotask(measure);
+    void current();
+    const sync = () => {
+      revealActive();
+      measure();
+    };
+    queueMicrotask(sync);
+    // Both the layout-dependent cue and the active chip need a post-layout
+    // read: a value can arrive before mount and a static array has no width
+    // at mount time.
+    const frame = requestAnimationFrame(sync);
+    onCleanup(() => cancelAnimationFrame(frame));
   });
 
   // Tokens, not palette hexes: the rail has to follow the light scheme like the
@@ -160,7 +199,12 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     "border-color": "var(--color-fin-border)",
     "background-color": "var(--color-fin-surface)",
     padding: `${TRACK_PAD}px`,
-    ...(known.scrollable ? { "scrollbar-width": "none" } : {}),
+    ...(known.scrollable
+      ? {
+          "padding-right": `${SEGMENTED_CUE_RESERVE_PX}px`,
+          "scrollbar-width": "none",
+        }
+      : {}),
   }));
 
   const itemStyle = createMemo<Record<string, string>>(() => ({
@@ -202,6 +246,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
       className={rootClass()}
       style={{ ...trackStyle(), ...known.style }}
       {...rest}
+      data-segmented-scroll-track={known.scrollable ? "" : undefined}
     >
       <For each={items()}>{(item) => (
         <button
@@ -217,8 +262,8 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
             "flex-1 inline-flex items-center justify-center cursor-pointer select-none whitespace-nowrap transition-colors",
             known.scrollable && "min-w-max",
             current() === item.value
-              ? "bg-fin-surface-alt text-fin-text"
-              : "bg-transparent text-fin-text-muted hover:text-fin-text",
+              ? "bg-fin-surface-alt text-fin-text ring-1 ring-inset ring-fin-text"
+              : "bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60",
             item.disabled && "opacity-50 cursor-not-allowed",
             "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
           )}
@@ -232,7 +277,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
 
   return (
     <Show when={known.scrollable} fallback={track()}>
-      <div className="relative inline-flex min-w-0">
+      <div className="relative inline-flex min-w-0 max-w-full">
         {track()}
         <Show when={showCue()}>
           <div

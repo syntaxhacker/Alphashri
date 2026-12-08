@@ -1,7 +1,7 @@
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box } from "@/ui";
-import { Badge, Button, Divider, NumberInput, Select, Text, TextInput, ToolbarRow } from "@/ui";
+import { Badge, Button, Divider, NumberInput, Select, Text, TextInput, ToolbarRow, useMediaQuery } from "@/ui";
 import * as palette from "@/ui/palette";
 import { PayoffChart } from "./PayoffChart";
 import {
@@ -31,7 +31,10 @@ function fmtRupee(value: number | null): string {
   return `${sign}₹${formatNumberIN(Math.round(value))}`;
 }
 
+const NARROW_QUERY = "(max-width: 640px)";
+
 export function SetupCard(props: SetupCardProps) {
+  const narrow = useMediaQuery(NARROW_QUERY);
   const [conviction, setConviction] = createSignal<Conviction>("MEDIUM");
   const [plan, setPlan] = createSignal("");
 
@@ -58,9 +61,11 @@ export function SetupCard(props: SetupCardProps) {
   return (
     <Box
       data-testid={`setup-card-${setup().id}`}
-      w={460}
+      w={narrow() ? "100%" : 460}
       style={{
-        "flex-shrink": 0,
+        width: narrow() ? "100%" : "460px",
+        "max-width": "100%",
+        "flex-shrink": narrow() ? 1 : 0,
         border: `1px solid ${props.glow ? palette.WARNING : palette.BORDER}`,
         "border-radius": "1px",
         padding: "8px",
@@ -69,11 +74,16 @@ export function SetupCard(props: SetupCardProps) {
         gap: "8px",
       }}
     >
-      <ToolbarRow justify="space-between" data-testid={`setup-header-${setup().id}`}>
-        <Text size="sm" fw={700}>
+      <ToolbarRow
+        justify="space-between"
+        wrap
+        style={{ "flex-wrap": "wrap", "row-gap": "4px" }}
+        data-testid={`setup-header-${setup().id}`}
+      >
+        <Text size="sm" fw={700} className="min-w-0 break-words">
           {setup().name}
         </Text>
-        <ToolbarRow gap={4}>
+        <ToolbarRow gap={4} wrap={false} style={{ "flex-shrink": 0 }}>
           <Badge color="default" size="xs">{setup().underlying}</Badge>
           <Button size="sm" style={{ ...ROW_BUTTON_SX }} onClick={() => props.onDeleteSetup(setup().id)} data-testid={`setup-delete-${setup().id}`}>
             Del

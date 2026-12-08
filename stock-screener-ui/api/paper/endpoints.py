@@ -25,10 +25,12 @@ from .requests import StrategyConfigUpdate
 from .paper_api import router, _get_user_id, _get_symbol_trades_from_db
 from .chart_cache import get_cached_candles, save_cached_candles
 from trading.timeframe_utils import parse_timeframe_minutes, calculate_or_candle_count
+from trading.week52.keys import PAPER_52W_CACHE_DIR, PAPER_52W_FILE_TTL_MINUTES
 
 console = Console()
 
-from .orb_utils import compute_orb_score, calculate_pivot_points
+from .orb_utils import compute_orb_score
+from trading.pivot_utils import calculate_pivot_points as _classic_pivot_points
 from .chart_utils import format_candles_for_chart, calc_hold_duration
 
 # Handlers in this module are sync `def` on purpose: FastAPI runs them on the
@@ -606,14 +608,13 @@ def get_paper_chart(
                     if not prev_days.empty:
                         last = prev_days.iloc[-1]
                         prev_h, prev_l, prev_c = float(last['high']), float(last['low']), float(last['close'])
-                        pp = (prev_h + prev_l + prev_c) / 3
-                        hl = prev_h - prev_l
+                        pivots = _classic_pivot_points(prev_h, prev_l, prev_c, "classic")
                         pivot_levels = {
-                            "pp": round(pp, 2),
-                            "r1": round(2 * pp - prev_l, 2),
-                            "r2": round(pp + hl, 2),
-                            "s1": round(2 * pp - prev_h, 2),
-                            "s2": round(pp - hl, 2),
+                            "pp": round(pivots.pp, 2),
+                            "r1": round(pivots.r1, 2),
+                            "r2": round(pivots.r2, 2),
+                            "s1": round(pivots.s1, 2),
+                            "s2": round(pivots.s2, 2),
                         }
         except Exception as e:
             console.print(f"[yellow]Could not fetch 52W levels for {symbol}: {e}[/yellow]")
@@ -858,6 +859,9 @@ def update_strategy_config_endpoint(
 @router.post("/config/reset")
 def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Depends(get_current_user)):
     """Reset strategy configuration to defaults."""
+    # backtest.__init__ imports .api eagerly, so a module-level import cycles.
+    from backtest import costs
+
     try:
         with SessionLocal() as db:
             config_data = db.query(StrategyConfig).filter(
@@ -881,13 +885,13 @@ def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Dep
             config_data.max_trade_value = 100000
             config_data.cooldown_minutes = 30
             config_data.max_distance_from_or_pct = 1.5
-            config_data.brokerage_pct = 0.0003
-            config_data.min_brokerage = 20
-            config_data.stt_pct = 0.00025
-            config_data.exchange_pct = 0.0000297
-            config_data.sebi_pct = 0.000001
-            config_data.stamp_pct = 0.00003
-            config_data.gst_pct = 0.18
+            config_data.brokerage_pct = costs.BROKERAGE_PCT
+            config_data.min_brokerage = costs.MIN_BROKERAGE
+            config_data.stt_pct = costs.STT_PCT
+            config_data.exchange_pct = costs.EXCHANGE_CHARGES_PCT
+            config_data.sebi_pct = costs.SEBI_FEE_PCT
+            config_data.stamp_pct = costs.STAMP_DUTY_PCT
+            config_data.gst_pct = costs.GST_PCT
 
             db.commit()
             db.refresh(config_data)
@@ -903,8 +907,8 @@ def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Dep
         raise HTTPException(status_code=500, detail=f"Failed to reset config: {e}")
 
 
-CACHE_52W_DIR = Path(__file__).parent.parent.parent / "experiments" / "data" / "52w_cache"
-_52W_TTL_MINUTES = 5
+CACHE_52W_DIR = Path(__file__).parent.parent.parent / PAPER_52W_CACHE_DIR
+_52W_TTL_MINUTES = PAPER_52W_FILE_TTL_MINUTES
 
 
 def _read_52w_cache(symbol: str) -> dict | None:

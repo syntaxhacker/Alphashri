@@ -6,6 +6,8 @@ import { getHighMomentumColumns } from "./highMomentum";
 import { getNiftyMoversColumns } from "./niftyMovers";
 import { getBuyerInterestColumns } from "./buyerInterest";
 import { get52wHighColumns } from "./52wHigh";
+import { getNear52wBreakoutColumns } from "./near52wBreakout";
+import { gapCol } from "./columnHelpers";
 import { getColumnsForScreener } from "./index";
 import { cellOf, cellText } from "./columnTestFixtures";
 import type { Stock } from "../../../types";
@@ -97,6 +99,24 @@ describe("getColumnsForScreener", () => {
     expect(keys).toContain("volume");
     expect(keys).toContain("rsi");
     expect(keys).toContain("adx");
+  });
+
+  test("every profile exposing to_52w_high uses the shared 52W gap header", () => {
+    const canonical = gapCol().label;
+    expect(canonical).toBe("52W Gap %");
+
+    const profiles = [
+      ["trending", getTrendingColumns()],
+      ["52w_high approaching", get52wHighColumns("approaching")],
+      ["52w_high touched", get52wHighColumns("touched")],
+      ["near_52w_breakout", getNear52wBreakoutColumns()],
+    ] as const;
+
+    for (const [name, cols] of profiles) {
+      const col = cols.find((c) => c.key === "to_52w_high");
+      expect(col, `${name} must expose to_52w_high`).toBeDefined();
+      expect(col!.label, name).toBe(canonical);
+    }
   });
 
   test("defaults to trending for unknown screener id", () => {

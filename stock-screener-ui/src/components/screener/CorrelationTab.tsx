@@ -33,18 +33,7 @@ import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { CorrelationMatrix } from "./CorrelationMatrix";
 import { CorrelationChart } from "./CorrelationChart";
 import { CompactPanel, CompactStat, CompactStatGrid } from "../common/compact";
-
-const DAILY_PERIODS = [
-  { value: "30", label: "30d" },
-  { value: "90", label: "90d" },
-  { value: "180", label: "180d" },
-  { value: "365", label: "1Y" },
-];
-
-const INTRADAY_PERIODS = [
-  { value: "1", label: "1d" },
-  { value: "5", label: "5d" },
-];
+import { periodsFor, resolvePeriodOption, type PeriodOption, type Timeframe } from "./correlationPeriods";
 
 function formatDateRange(iso: string): string {
   if (!iso) return "";
@@ -68,9 +57,14 @@ export function CorrelationTab() {
     firstParam(searchParams.symbols)?.split(",").filter(Boolean) || symbols,
   );
 
+  const applyPeriodOption = (option: PeriodOption) => {
+    setPeriod(parseInt(option.value, 10));
+    setPeriodUnit(option.unit);
+  };
+
   onMount(() => {
     const syms = firstParam(searchParams.symbols);
-    const tf = firstParam(searchParams.timeframe) as "daily" | "intraday" | null;
+    const tf = firstParam(searchParams.timeframe) as Timeframe | null;
     const p = firstParam(searchParams.period);
 
     if (syms) {
@@ -79,10 +73,7 @@ export function CorrelationTab() {
         setSymbols(parts);
         setLocalSymbols(parts);
         if (tf) setTimeframe(tf);
-        if (p) {
-          setPeriod(parseInt(p, 10));
-          setPeriodUnit(tf === "intraday" ? "minutes" : "days");
-        }
+        if (tf || p) applyPeriodOption(resolvePeriodOption(tf ?? "daily", p));
         // Defer so the URL-derived setters above have published before the fetch
         // reads the store; clear it so leaving the tab cannot fire a late request.
         const timer = setTimeout(() => fetchCorrelationData(), 0);
@@ -111,18 +102,14 @@ export function CorrelationTab() {
   });
 
   const handleTimeframeChange = (value: string) => {
-    setTimeframe(value as "daily" | "intraday");
-    if (value === "daily") {
-      setPeriod(90);
-      setPeriodUnit("days");
-    } else {
-      setPeriod(1);
-      setPeriodUnit("days");
-    }
+    const next = value as Timeframe;
+    setTimeframe(next);
+    applyPeriodOption(resolvePeriodOption(next, null));
   };
 
   const handlePeriodChange = (value: string | null) => {
-    if (value) setPeriod(parseInt(value, 10));
+    if (!value) return;
+    applyPeriodOption(resolvePeriodOption(store().timeframe, value));
   };
 
   const handleCalculate = () => {
@@ -138,8 +125,9 @@ export function CorrelationTab() {
     );
   };
 
-  const periods = () => (store().timeframe === "daily" ? DAILY_PERIODS : INTRADAY_PERIODS);
+  const periods = () => periodsFor(store().timeframe);
   const currentPeriod = () => store().period.toString();
+  const currentPeriodOption = () => resolvePeriodOption(store().timeframe, currentPeriod());
   const isIntraday = () => store().timeframe === "intraday";
 
   return (
@@ -168,15 +156,17 @@ export function CorrelationTab() {
             size="sm"
             data-testid="correlation-timeframe"
           />
-          <Select
-            placeholder="Period"
-            value={currentPeriod()}
-            onChange={handlePeriodChange}
-            data={periods()}
-            size="sm"
-            w={110}
-            data-testid="correlation-period"
-          />
+          <div className="shrink-0" title={currentPeriodOption().title}>
+            <Select
+              placeholder="Period"
+              value={currentPeriod()}
+              onChange={handlePeriodChange}
+              data={periods()}
+              size="sm"
+              w={110}
+              data-testid="correlation-period"
+            />
+          </div>
           <Button
             onClick={handleCalculate}
             loading={store().isLoading}

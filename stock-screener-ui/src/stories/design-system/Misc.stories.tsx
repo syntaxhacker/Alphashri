@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { solidStory } from "@/stories/solidStory";
 import {
-  Avatar, Badge, CloseButton, Flex, Group, Stack, Text, ThemeIcon,
+  Avatar, Badge, CloseButton, Divider, Flex, Group, Stack, Text, ThemeIcon,
 } from "@/ui";
 import * as palette from "@/ui/palette";
 import { ComponentIndex, FamilyFooter, FamilyHero, FamilyPage, SpecimenPanel, type FamilyComponentRef } from "./FamilyLanding";
@@ -28,7 +28,7 @@ const components: FamilyComponentRef[] = [
 ];
 
 const PanelChromeSpecimen = () => (
-  <Flex gap="md" align="center" wrap="wrap" style={{ "max-width": "720px", padding: "12px", background: palette.SURFACE_ALT, border: `1px solid ${palette.BORDER}` }}>
+  <Flex gap="md" align="center" wrap="wrap" style={{ "max-width": "720px", padding: "12px", background: palette.SURFACE_ALT }}>
     <ThemeIcon color="primary">↻</ThemeIcon>
     <Stack gap="xs" style={{ "min-width": "220px", flex: 1 }}>
       <Text size="sm" fw={600}>Replay session</Text>
@@ -64,23 +64,60 @@ export const FamilyLanding: Story = {
             <Avatar size={56}>56</Avatar>
           </Group>
         </SpecimenPanel>
-        <SpecimenPanel title="Theme icons and close buttons" note="Toned tiles and the three dismiss-control sizes.">
+        <SpecimenPanel title="Theme icons and close buttons" note="Toned tiles and dismiss controls carry their role as a caption, not a bare glyph.">
           <Stack gap="md">
-            <Group gap="md" align="center" wrap="wrap">
-              <ThemeIcon color="primary">↻</ThemeIcon>
-              <ThemeIcon color="success" variant="light">✓</ThemeIcon>
-              <ThemeIcon color="warning" variant="outline">!</ThemeIcon>
-              <ThemeIcon color="error" variant="filled">×</ThemeIcon>
-              <ThemeIcon size="lg">Σ</ThemeIcon>
-              <ThemeIcon size="xl" radius="xl">∞</ThemeIcon>
+            <Group gap="md" align="flex-start" wrap="wrap">
+              <Stack gap="xs" align="center">
+                <ThemeIcon color="primary">↻</ThemeIcon>
+                <Text size="xs" c="dimmed">primary</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <ThemeIcon color="success" variant="light">✓</ThemeIcon>
+                <Text size="xs" c="dimmed">success</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <ThemeIcon color="warning" variant="outline">!</ThemeIcon>
+                <Text size="xs" c="dimmed">warning</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <ThemeIcon color="error" variant="filled">×</ThemeIcon>
+                <Text size="xs" c="dimmed">error</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <ThemeIcon size="lg">Σ</ThemeIcon>
+                <Text size="xs" c="dimmed">lg</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <ThemeIcon size="xl" radius="xl">∞</ThemeIcon>
+                <Text size="xs" c="dimmed">xl</Text>
+              </Stack>
             </Group>
-            <Group gap="sm" align="center" wrap="wrap">
-              <CloseButton />
-              <CloseButton size="sm" />
-              <CloseButton size="lg" />
-              <CloseButton variant="filled" />
-              <CloseButton variant="outline" />
-              <CloseButton disabled />
+            <Divider />
+            <Group gap="md" align="flex-start" wrap="wrap">
+              <Stack gap="xs" align="center">
+                <CloseButton aria-label="Close, default size" />
+                <Text size="xs" c="dimmed">default</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <CloseButton size="sm" aria-label="Close, small size" />
+                <Text size="xs" c="dimmed">sm</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <CloseButton size="lg" aria-label="Close, large size" />
+                <Text size="xs" c="dimmed">lg</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <CloseButton variant="filled" aria-label="Close, filled" />
+                <Text size="xs" c="dimmed">filled</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <CloseButton variant="outline" aria-label="Close, outline" />
+                <Text size="xs" c="dimmed">outline</Text>
+              </Stack>
+              <Stack gap="xs" align="center">
+                <CloseButton disabled aria-label="Close, disabled" />
+                <Text size="xs" c="dimmed">disabled</Text>
+              </Stack>
             </Group>
           </Stack>
         </SpecimenPanel>
