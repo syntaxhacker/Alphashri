@@ -187,10 +187,13 @@ async function clickSide(page: Page, side: "high" | "low"): Promise<void> {
 
 /** ECharts paints asynchronously on its own canvas; visibility of the canvas
  *  element alone does not prove the quadrant rendered. Poll painted pixels
- *  (same read as screener-vis-consistency-evidence) with a bounded budget. */
+ *  (same read as screener-vis-consistency-evidence) with a bounded budget.
+ *  The first quadrant capture also pays the dev server's cold ECharts chunk
+ *  transform under parallel workers, hence the longer budget (the describe
+ *  hook below raises the per-test timeout to fit setup + poll + settle). */
 async function expectQuadrantPainted(page: Page): Promise<void> {
   const canvas = page.getByTestId("range52-canvas").locator("canvas").first();
-  await expect(canvas).toBeAttached({ timeout: 30_000 });
+  await expect(canvas).toBeAttached({ timeout: 60_000 });
   await expect
     .poll(
       async () =>
@@ -212,7 +215,7 @@ async function expectQuadrantPainted(page: Page): Promise<void> {
           }
           return painted;
         }),
-      { timeout: 30_000 },
+      { timeout: 60_000 },
     )
     .toBeGreaterThan(150);
 }
@@ -223,6 +226,13 @@ async function shoot(page: Page, stateId: StateId, width: ViewportWidth, settleS
 }
 
 test.describe("range52 evidence", () => {
+  // The evidence config's 60s per-test cap is shorter than setup polls +
+  // confirmed clicks + painted-pixel poll + settle under parallel load
+  // (cold dev-server transforms hit whichever 1600 test runs first). These
+  // captures are throughput work, not behaviour asserts: budget 180s.
+  test.beforeEach(() => {
+    test.setTimeout(180_000);
+  });
   for (const vp of VIEWPORTS) {
     test(`range52-timeline-today ${vp.width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
@@ -273,6 +283,10 @@ test.describe("range52 evidence", () => {
         "Low touched at close",
         { timeout: 30_000 },
       );
+      // Both clicks fully applied: exactly the two at-close low rows remain.
+      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(2, {
+        timeout: 30_000,
+      });
       await expect(page.getByTestId("range52-row-NSIL")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-timeline-low", vp.width, '[data-testid="range52-list"]');
     });
@@ -327,8 +341,9 @@ test.describe("range52 evidence", () => {
       const toggle = page.getByTestId("range52-map-toggle");
       await toggle.scrollIntoViewIfNeeded({ timeout: 15_000 });
       await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-label", "Show range list", { timeout: 15_000 });
       await expect(page.getByTestId("range52-quadrant")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("range52-quadrant-count")).toContainText("plotted", {
+      await expect(page.getByTestId("range52-quadrant-count")).toContainText(/plotted 8/, {
         timeout: 30_000,
       });
       await page.getByTestId("range52-canvas").scrollIntoViewIfNeeded({ timeout: 15_000 });
