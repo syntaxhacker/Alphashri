@@ -21,7 +21,7 @@ import {
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
+import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
 import { hasTag } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
@@ -67,16 +67,6 @@ function compareConviction(a: PatternHitDTO, b: PatternHitDTO): number {
 
 function rank(map: Record<string, number>, value: unknown): number {
   return map[String(value ?? "").toLowerCase()] ?? 3;
-}
-
-/** range_pct/range_pos describe a consolidation box only. */
-function isBaseHit(hit: PatternHitDTO | null | undefined): boolean {
-  if (!hit) return false;
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-}
-
-function missingCandles(hit: PatternHitDTO | null | undefined): boolean {
-  return Boolean(hit) && (hit!.candles ?? []).length === 0;
 }
 
 function sortHits(hits: PatternHitDTO[]): PatternHitDTO[] {
@@ -197,7 +187,7 @@ function SymbolCell(props: {
             iconSize={11}
           />
         </Show>
-        <Show when={missingCandles(row().best)}>
+        <Show when={hitMissingCandles(row().best)}>
           <ChartDataBadge
             symbol={row().symbol}
             data-testid={`patterns-matrix-no-chart-${row().symbol}`}

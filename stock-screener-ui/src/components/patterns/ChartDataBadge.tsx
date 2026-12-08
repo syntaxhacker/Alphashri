@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
-import { Badge, typeSize } from "@/ui";
+import { Badge } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import { IconAlertTriangle, IconChartBar, IconRefresh } from "@/ui/icons";
 
 export type ChartDataState = "unavailable" | "error";
