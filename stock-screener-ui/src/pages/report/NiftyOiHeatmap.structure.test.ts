@@ -97,6 +97,59 @@ describe("decomposed heatmap helpers", () => {
     expect(strikeLabels([25650, 25750]).showAll).toBe(true);
   });
 
+  test("strike labels thin to the rendered height and keep endpoints", () => {
+    const strikes = Array.from({ length: 21 }, (_, i) => 25_000 + i * 50);
+    const every100 = Array.from({ length: 11 }, (_, i) => 25_000 + i * 100);
+
+    // Tall panes (measured ≥180px, incl. the unmeasured 180 fallback and
+    // the 240/380 viewBox heights) keep the legacy every-100pt set.
+    expect(strikeLabels(strikes, 240)).toEqual({ every: every100, showAll: false });
+    expect(strikeLabels(strikes, 180)).toEqual({ every: every100, showAll: false });
+    expect(strikeLabels(strikes)).toEqual({ every: every100, showAll: false });
+
+    // ~53px summary canvas: gridH is 23px, so the set thins to the
+    // endpoints — and the max endpoint is then dropped (<90px rule): its
+    // centre would sit at cellH/2 ≈ 0.5px from the top edge, rendering
+    // half-clipped. Only the crisp min label survives; the readout line
+    // still states the walls.
+    expect(strikeLabels(strikes, 53)).toEqual({
+      every: [25_000],
+      showAll: false,
+    });
+    expect(strikeLabels(strikes, 89).every).not.toContain(26_000);
+
+    // ~90px rendered height: a reduced, evenly spread set with ≥11px
+    // between label centres (12px font floor).
+    const mid = strikeLabels(strikes, 90);
+    expect(mid.showAll).toBe(false);
+    expect(mid.every).toHaveLength(5);
+    expect(mid.every[0]).toBe(25_000);
+    expect(mid.every[mid.every.length - 1]).toBe(26_000);
+    const scale = createHeatmapScale({
+      vbW: 420,
+      vbH: 90,
+      padL: 64,
+      strikes,
+      cols: 4,
+    });
+    const centres = mid.every.map((s) => scale.rowOf(s) * scale.cellH + scale.cellH / 2);
+    for (let i = 1; i < centres.length; i++) {
+      expect(Math.abs(centres[i] - centres[i - 1])).toBeGreaterThanOrEqual(11);
+    }
+
+    // No round-hundred strikes: the showAll set thins the same way.
+    const offset = [25_050, 25_150, 25_250, 25_350, 25_450];
+    expect(strikeLabels(offset, 240)).toEqual({ every: [], showAll: true });
+    expect(strikeLabels(offset, 53)).toEqual({
+      every: [25_050],
+      showAll: false,
+    });
+
+    // Degenerate heights never emit an overlapping stack.
+    expect(strikeLabels(strikes, 30).every).toHaveLength(1);
+    expect(strikeLabels([], 240)).toEqual({ every: [], showAll: false });
+  });
+
   test("formatting keeps cell colours, opacity floor and window labels", () => {
     expect(cellFill("ce")).toBe(OI_CALL);
     expect(cellFill("pe")).toBe(OI_PUT);

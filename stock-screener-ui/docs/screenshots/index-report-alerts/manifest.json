@@ -1,17 +1,27 @@
 {
   "feature": "index-report-alerts",
   "route": "/report/index",
-  "head": "0f022d5a3a9f2634431184a3a4d01ee9ed9b00da",
+  "head": "a4bbcda643ae49e2c5e7728baefdd53d348a45b4",
   "viewports": [1600, 390],
   "sha256": {
-    "index-report-alerts-live-loaded-1600.png": "e086b5be0b2cf1385ae8ee0fdad90cf70f38c45e0452af6ea53e5bbcfd520c95",
-    "index-report-alerts-live-loaded-390.png": "d7432857c8b4cce03edcc87e6ff2674727b29aba30bb6c8a99d048a0bb77881d",
-    "index-report-alerts-eod-recorded-1600.png": "bf95faf75c9d28d221289cda11da4b43108d89d5c98f944534b393ae18f02405",
+    "index-report-alerts-live-page-1600.png": "50c1db0b99e4f387013c2ba9b0f61e52e4ed1041b877dcd4871b4401fdec1be1",
+    "index-report-alerts-live-page-390.png": "5c883edd4a4da84aac349170701bc2e29f90e60383305630e7f22c918251caa3",
+    "index-report-alerts-live-loaded-1600.png": "fedb7394d20d33c41a1dccca0156d0fd15557fff64687b6de8003a8ad5142e56",
+    "index-report-alerts-live-loaded-390.png": "859372337e99405b3a9640ee2f5fc12acb2a5222326ba1330e09a37f89188ea8",
+    "index-report-alerts-eod-recorded-1600.png": "57faa8ae2f33e68213e0d3dbf74318a05731f99a0b6e3e5c178dee040681b58d",
     "index-report-alerts-eod-recorded-390.png": "ca4b03a14d327c69a4d1349a0b4a41f2e8279e50c0465dcc8427cad9dc7622b2",
-    "index-report-alerts-eod-empty-1600.png": "79019f23ab47a0cab577bfb4beb7e036ccee2cbe969c131b33e5e3ccd44a919e",
+    "index-report-alerts-eod-empty-1600.png": "68b517960446fe37ae849222c9662280a2545741503883c5d95a0ddd81eb3c04",
     "index-report-alerts-eod-empty-390.png": "fe0843e806848a95fb2c4894130dd6ef21e3da1217baadfc73bd9dd4d3d7e3ab"
   },
   "states": [
+    {
+      "id": "alerts-live-page",
+      "files": {
+        "1600": "index-report-alerts-live-page-1600.png",
+        "390": "index-report-alerts-live-page-390.png"
+      },
+      "covers": "Live Index Report page with the Moving-now strip (spot/net OI sparklines, futures basis) and Top Moving Strikes panel visible."
+    },
     {
       "id": "alerts-live-loaded",
       "files": {
