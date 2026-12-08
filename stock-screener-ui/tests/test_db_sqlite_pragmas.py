@@ -12,6 +12,8 @@ if str(ROOT) not in sys.path:
 
 from db import database as db_database
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def file_engine(tmp_path):

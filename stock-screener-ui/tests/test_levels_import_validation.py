@@ -14,6 +14,8 @@ from sqlalchemy.orm import sessionmaker
 import scripts.import_levels_asset as levels
 from scripts.import_levels_asset import LevelsImportError, apply_levels_file
 
+pytestmark = pytest.mark.unit
+
 AS_OF = "2026-12-07"
 NEWER = "2026-11-27"
 OLDER = "2026-11-20"

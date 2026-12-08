@@ -23,6 +23,8 @@ import api.chart_patterns as cp_api
 from api.auth import get_current_user
 from api.chart_patterns import router
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1

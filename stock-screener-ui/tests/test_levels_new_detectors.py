@@ -15,6 +15,9 @@ from market_levels import (
 )
 from market_levels.detectors import session, vwap, week52
 from market_levels.touches import touch_stats
+import pytest
+
+pytestmark = pytest.mark.unit
 
 SYMBOL = "RELIANCE"
 AS_OF = "2026-12-02"

@@ -24,6 +24,8 @@ from api.screener_api import screener_52w, screener_scan
 from api import debug_api
 from trading import week52_utils
 
+pytestmark = pytest.mark.unit
+
 
 def _frame(highs, back=1):
     """Daily frame with deterministic IST dates ending ``back`` days ago."""

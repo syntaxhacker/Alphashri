@@ -11,6 +11,9 @@ import pandas as pd
 
 import config
 from scripts import compute_52w_ranges_upstox as batch
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _frame(n: int = 140) -> pd.DataFrame:

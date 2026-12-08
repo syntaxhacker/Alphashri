@@ -8,6 +8,8 @@ import pandas as pd
 from api.paper.endpoints import _read_52w_cache, _write_52w_cache, _52W_TTL_MINUTES
 import config
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def cache_dir(tmp_path):

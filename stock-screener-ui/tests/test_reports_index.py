@@ -6,6 +6,9 @@ import sys
 from pathlib import Path
 
 from scripts.market import reports_index as ri
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _card(slug: str, *paths: str) -> dict:

@@ -1,6 +1,9 @@
 """resource_sample: the /proc read behind the API resource monitor."""
 
 from api_server_fastapi import resource_sample
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def test_reads_rss_threads_and_fds(tmp_path):

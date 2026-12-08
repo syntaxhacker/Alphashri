@@ -25,6 +25,8 @@ from trading.week52.math import (
     signed_gap_pct_to_52w_high,
 )
 
+pytestmark = pytest.mark.unit
+
 SAMPLES = [
     (100.0, 95.0),
     (100.0, 110.0),

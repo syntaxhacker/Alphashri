@@ -14,6 +14,8 @@ from chart_patterns import jobs, parallel, scan, store
 # Real detector hit dataclass (import proves the detector surface is wired).
 from chart_patterns.detectors.common import PatternHit
 
+pytestmark = pytest.mark.unit
+
 
 def _make_df(n: int = 80) -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")

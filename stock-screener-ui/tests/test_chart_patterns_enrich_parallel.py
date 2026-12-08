@@ -26,6 +26,8 @@ from chart_patterns import config, jobs, store
 from chart_patterns import watch as watch_mod
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 
 def _make_df(n: int = 80) -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")

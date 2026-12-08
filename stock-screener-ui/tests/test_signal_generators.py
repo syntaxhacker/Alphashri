@@ -6,6 +6,8 @@ from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
 from trading.orb_signals import SignalType
 
+pytestmark = pytest.mark.unit
+
 
 class TestSRBreakoutSignalGenerator:
 

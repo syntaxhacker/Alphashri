@@ -17,6 +17,8 @@ from db.models.level_book import StockLevelBook
 from scripts import compute_52w_ranges_upstox as batch
 from trading.week52 import upsert as week52_upsert
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def batch_session(tmp_path, monkeypatch):

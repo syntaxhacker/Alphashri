@@ -39,6 +39,8 @@ import backtest.strategies.week52_chaser as chaser_bt  # noqa: E402
 import backtest.strategies.week52_target as target_bt  # noqa: E402
 from nautilus_trader.model import BarType, InstrumentId  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 CHASER_BACKTEST_DEFAULTS = {
     "entry_threshold_pct": ChaserDefaults.entry_threshold_pct,
