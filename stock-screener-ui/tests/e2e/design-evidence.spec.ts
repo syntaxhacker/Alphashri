@@ -645,6 +645,10 @@ const ROUTES: readonly EvidenceRoute[] = [
     name: "sector-error",
     path: "/sector",
     ready: '[data-testid="sector-overview-error"]',
+    // The rotation chart below the error panel loads independently of the
+    // failed overview; without this wait the 390 frame can catch its mount
+    // still blank (the section mounts whether or not its canvas painted).
+    painted: [{ selector: '[data-testid="rotation-rrg-chart"] canvas' }],
     setup: setupSectorError,
     verify: async (page) => {
       const panel = page.getByTestId("sector-overview-error");

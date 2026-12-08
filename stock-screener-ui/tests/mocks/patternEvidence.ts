@@ -53,6 +53,21 @@ interface EvidenceHit {
   to_52w_high: number;
   trendlines: Array<Array<{ t: string; price: number }>>;
   notes: string;
+  candles: Array<{ t: string; o: number; h: number; l: number; c: number; v: number }>;
+}
+
+/**
+ * Candles for a hit so the evidence rows are fully loaded: the matrix hides
+ * the "No candles" marker and POS % only makes sense for a base pattern, so
+ * these are daily bars from just before the pattern's `last_close`.
+ */
+function evidenceCandles(lastClose: number, dayChangePct: number): EvidenceHit["candles"] {
+  const dates = ["2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
+  const prevClose = lastClose / (1 + dayChangePct / 100);
+  return dates.map((t, i) => {
+    const close = prevClose + ((lastClose - prevClose) * (i + 1)) / dates.length;
+    return { t, o: close, h: close * 1.005, l: close * 0.995, c: close, v: 1_000_000 + i * 10_000 };
+  });
 }
 
 const HITS: EvidenceHit[] = [
@@ -88,6 +103,7 @@ const HITS: EvidenceHit[] = [
       [{ t: "2026-04-26", price: 118.2 }, { t: "2026-11-19", price: 108.9 }],
     ],
     notes: "Converging wedge with volume on the breakout.",
+    candles: evidenceCandles(114.2, 1.42),
   },
   {
     id: 102,
@@ -118,6 +134,7 @@ const HITS: EvidenceHit[] = [
     to_52w_high: 3.1,
     trendlines: [[{ t: "2026-06-10", price: 3800 }, { t: "2026-11-19", price: 4120 }]],
     notes: "Handle forming below the rim.",
+    candles: evidenceCandles(4136.5, 0.4),
   },
   {
     id: 103,
@@ -148,6 +165,7 @@ const HITS: EvidenceHit[] = [
     to_52w_high: 18.7,
     trendlines: [[{ t: "2026-07-02", price: 1900 }, { t: "2026-11-18", price: 1820 }]],
     notes: "Neckline break confirmed on volume.",
+    candles: evidenceCandles(1811.4, -0.86),
   },
 ];
 

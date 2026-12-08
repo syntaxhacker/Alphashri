@@ -21,6 +21,22 @@ describe("ScreenerErrorPanel", () => {
     expect(screen.getByText("HTTP 500")).toBeInTheDocument();
   });
 
+  it("groups title, message and Retry in one left-aligned cluster", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerErrorPanel error="HTTP 500" onRefresh={vi.fn()} />
+      </UIProvider>
+    ));
+    const retry = screen.getByTestId("screener-retry-btn");
+    // Retry sits in the title row itself — never justify-between at the far end.
+    expect(retry.parentElement).toHaveTextContent("Screener failed to load");
+    expect(retry.parentElement?.className).not.toContain("justify-between");
+    expect(retry.parentElement?.className).toContain("items-center");
+    const panel = screen.getByTestId("screener-error-container");
+    expect(panel.className).toContain("items-start");
+    expect(panel.className).not.toContain("items-stretch");
+  });
+
   it("uses a low-alpha tint Retry, not text on a solid saturated fill", () => {
     const onRefresh = vi.fn();
     render(() => (

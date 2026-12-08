@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Box, Text } from "@/ui";
 import { EChart } from "@/components/common/EChart";
 import { typeSize } from "@/ui/typography";
@@ -232,10 +232,19 @@ export function rrgLabelPlacements(
     if (b.id === selected) return 1;
     return extremity(b) - extremity(a);
   });
-  const placedLabels: Array<{ box: RrgLabelBox; text: string; cx: number; cy: number }> = [];
+  const placedLabels: Array<{
+    box: RrgLabelBox;
+    text: string;
+    cx: number;
+    cy: number;
+    rs: number;
+    mom: number;
+  }> = [];
   const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxOf(r, xDomain, yDomain, compact)]));
-  const marginX = compact ? 0.012 : 0.008;
-  const marginY = compact ? 0.02 : 0.012;
+  // Minimum separation between label boxes (1600 residual: the tighter
+  // margins still let near-duplicate clusters touch in the real render).
+  const marginX = compact ? 0.025 : 0.02;
+  const marginY = compact ? 0.04 : 0.03;
   const out = new Map<string, RrgLabelPlacement>();
   let rank = 0;
   for (const row of priority) {
@@ -253,18 +262,22 @@ export function rrgLabelPlacements(
       continue;
     }
     rank += 1;
-    // Duplicate short labels ("Health Tech" / "Health") whose points sit in
-    // the same cluster: suppress the lesser — the legend carries the full
-    // name and colour, and two near-identical short labels only confuse.
+    // Near-duplicate clusters: suppress the lesser label outright — the
+    // legend carries the full name and colour. Triggers when the point sits
+    // within 9 percentile points of a placed label's point, or shares its
+    // first word ("Health Tech" / "Health") within a wider neighbourhood.
+    // (1600 residual: Distribution/Utilities/Comms and Miscellaneous/
+    // Electronics still collided at any small offset.)
     const cx = normTo(row.rs_pct, xDomain);
     const cy = normTo(row.mom_pct, yDomain);
-    const duplicateOfPlaced = placedLabels.some(
+    const inPlacedCluster = placedLabels.some(
       (placed) =>
-        firstWordOf(placed.text) === firstWordOf(text) &&
-        Math.abs(placed.cx - cx) < 0.1 &&
-        Math.abs(placed.cy - cy) < 0.1,
+        (Math.abs(placed.rs - row.rs_pct) < 9 && Math.abs(placed.mom - row.mom_pct) < 9) ||
+        (firstWordOf(placed.text) === firstWordOf(text) &&
+          Math.abs(placed.cx - cx) < 0.1 &&
+          Math.abs(placed.cy - cy) < 0.1),
     );
-    if (duplicateOfPlaced && row.id !== selected) {
+    if (inPlacedCluster && row.id !== selected) {
       out.set(row.id, base);
       continue;
     }
@@ -279,8 +292,15 @@ export function rrgLabelPlacements(
     let chosen: RrgLabelPlacement | null = null;
     let chosenBox: RrgLabelBox | null = null;
     for (const side of sides) {
-      for (const [dx, dy] of LABEL_OFFSET_LADDER) {
-        const candidate: RrgLabelPlacement = { ...base, position: side, offset: [dx, dy] };
+      for (const [ladderIndex, [dx, dy]] of LABEL_OFFSET_LADDER.entries()) {
+        // Leader distance grows with the ladder step: labels pushed away
+        // from a cluster sit further from their point, not just nudged.
+        const candidate: RrgLabelPlacement = {
+          ...base,
+          position: side,
+          offset: [dx, dy],
+          distance: 5 + ladderIndex * 3,
+        };
         const box = rrgLabelBox(row, candidate, xDomain, yDomain, compact);
         if (!boxInsidePlot(box)) continue;
         if (
@@ -306,7 +326,7 @@ export function rrgLabelPlacements(
     }
     if (chosen && chosenBox) {
       out.set(row.id, { ...chosen, show: true });
-      placedLabels.push({ box: chosenBox, text: chosen.text, cx, cy });
+      placedLabels.push({ box: chosenBox, text: chosen.text, cx, cy, rs: row.rs_pct, mom: row.mom_pct });
     } else {
       out.set(row.id, base);
     }
@@ -591,6 +611,54 @@ export function RotationRrg(props: RotationRrgProps) {
   const [legendOpen, setLegendOpen] = createSignal<boolean | null>(null);
   const legendExpanded = () => legendOpen() ?? !compact();
 
+  // ECharts lazy-loads: until its canvas has actually painted, the plot
+  // shows an explicit loading skeleton instead of a blank black rectangle
+  // (NEW-11 — a capture landing between mount and paint read as an empty
+  // chart even though the component and its legend had mounted).
+  const [chartPainted, setChartPainted] = createSignal(false);
+  let chartObserver: MutationObserver | undefined;
+  let chartResizeObserver: ResizeObserver | undefined;
+  let readyFrame = 0;
+  const watchChart = (el: HTMLDivElement) => {
+    chartObserver?.disconnect();
+    chartResizeObserver?.disconnect();
+    if (readyFrame) cancelAnimationFrame(readyFrame);
+    readyFrame = 0;
+    const check = () => {
+      const canvas = el.querySelector("canvas");
+      if (!canvas || readyFrame || canvas.width <= 0 || canvas.height <= 0) return;
+      if (canvas.getBoundingClientRect().width <= 0) return;
+      const paint = () => {
+        readyFrame = 0;
+        setChartPainted(true);
+      };
+      if (typeof requestAnimationFrame === "function") {
+        readyFrame = requestAnimationFrame(() => {
+          readyFrame = requestAnimationFrame(paint);
+        });
+      } else {
+        paint();
+      }
+    };
+    if (typeof MutationObserver !== "undefined") {
+      chartObserver = new MutationObserver(check);
+      chartObserver.observe(el, { childList: true, subtree: true });
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      chartResizeObserver = new ResizeObserver(check);
+      chartResizeObserver.observe(el);
+    }
+    check();
+  };
+  createEffect(() => {
+    if (props.rows.length === 0) setChartPainted(false);
+  });
+  onCleanup(() => {
+    chartObserver?.disconnect();
+    chartResizeObserver?.disconnect();
+    if (readyFrame) cancelAnimationFrame(readyFrame);
+  });
+
   return (
     <Box
       data-testid="rotation-rrg"
@@ -613,18 +681,29 @@ export function RotationRrg(props: RotationRrgProps) {
             </Box>
           }
         >
-          <EChart
-            option={option()}
-            onEvents={{
-              click: (params: { data?: { id?: string; name?: string } }) => {
-                const d = params.data;
-                if (d?.id) props.onSelect(d.id);
-                else if (d?.name) props.onSelect(d.name);
-              },
-            }}
-            class="flex-1 w-full max-w-full h-full min-w-0 min-h-0 overflow-hidden"
-            data-testid="rotation-rrg-chart"
-          />
+          <div ref={watchChart} class="relative h-full w-full flex-1 min-h-0">
+            <EChart
+              option={option()}
+              onEvents={{
+                click: (params: { data?: { id?: string; name?: string } }) => {
+                  const d = params.data;
+                  if (d?.id) props.onSelect(d.id);
+                  else if (d?.name) props.onSelect(d.name);
+                },
+              }}
+              class="flex-1 w-full max-w-full h-full min-w-0 min-h-0 overflow-hidden"
+              data-testid="rotation-rrg-chart"
+            />
+            <Show when={!chartPainted()}>
+              <div
+                data-testid="rotation-rrg-chart-loading"
+                role="status"
+                class="absolute inset-0 z-10 flex items-center justify-center bg-fin-surface px-4 text-center text-ui-micro text-fin-text-muted"
+              >
+                Loading rotation chart…
+              </div>
+            </Show>
+          </div>
         </Show>
       </Box>
 
