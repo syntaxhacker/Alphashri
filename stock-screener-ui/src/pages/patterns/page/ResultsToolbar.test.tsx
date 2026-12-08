@@ -145,4 +145,21 @@ describe("ResultsToolbar narrow layout", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  test("overflow menu target carries the accessible name for its fallback trigger button", () => {
+    render(() => <ResultsToolbar {...props()} />);
+    // In the real UI, MenuTarget wraps the icon in a fallback <button> when it
+    // cannot adopt the ActionIcon child; that wrapper must not be nameless.
+    // The @/ui mock swaps MenuTarget for a div and drops aria-label, so pin
+    // the forwarded target identity here and the trigger's name; the real
+    // fallback button's name is verified by the AX re-probe.
+    expect(screen.getByTestId("patterns-overflow-target")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "More actions" })).toHaveLength(1);
+    // The trigger must be a bare native <button> (MenuTarget enriches it
+    // deterministically); an ActionIcon component child is what made the
+    // live DOM fall back to a second wrapper button around it.
+    const trigger = screen.getByTestId("patterns-overflow");
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger.className).toContain("w-[30px]");
+  });
 });
