@@ -1,7 +1,8 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Box, Button, Select, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import {
-  alpha,
+  NEGATIVE,
+  POSITIVE,
   VIZ_BG,
   VIZ_DOWN,
   VIZ_GRID,
@@ -11,7 +12,10 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
+import { symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
+import { SymbolLink } from "@/components/common/SymbolLink";
+import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
@@ -466,9 +470,6 @@ export function ThemeBoard(props: VisRenderProps) {
     );
     return { quoted, noQuote };
   });
-  const memberExtent = createMemo(() =>
-    Math.max(0.5, ...members().quoted.map((member) => Math.abs(member.change ?? 0))),
-  );
 
   // Real components: the registry panel polls `rows` every few seconds. Calling
   // these as functions inside JSX would re-run them on each poll, replace the
@@ -786,12 +787,21 @@ export function ThemeBoard(props: VisRenderProps) {
               }}
               data-testid="theme-board-member-tiles"
             >
-              {/* Index keeps the button nodes across a poll. `members()` returns
+              {/* Index keeps the tile (and its symbol text) nodes across a poll. `members()` returns
                   fresh objects on every snapshot, so a keyed For would replace
                   every tile and drop the keyboard focus mid-interaction. */}
               <Index each={members().quoted}>
                 {(member) => {
-                  const fill = () => themeBarColor(member().change ?? 0, memberExtent());
+                  // Semantic P&L tones clear 4.5:1 as text on VIZ_PANEL where
+                  // VIZ_DOWN (4.19:1) and mid-ramp fills do not — the signed
+                  // text carries the value, colour reinforces it.
+                  const changeTone = () => {
+                    const change = member().change;
+                    if (change === null) return VIZ_MUTED;
+                    if (change > 0) return POSITIVE;
+                    if (change < 0) return NEGATIVE;
+                    return VIZ_TEXT;
+                  };
                   const label = () =>
                     `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
                   return (
@@ -801,49 +811,64 @@ export function ThemeBoard(props: VisRenderProps) {
                       aria-label={label()}
                       data-testid={`theme-board-member-${member().symbol}`}
                       onClick={() => props.onSymbolClick?.(member().symbol)}
-                      className={`flex w-full flex-col items-start justify-center rounded-fin border px-2 py-1 text-left hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 ${
+                      className={`flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-fin px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
                         desktop() ? "min-h-[60px]" : "min-h-[44px]"
                       }`}
                       style={{
-                        "background-color": fill(),
-                        "border-color": VIZ_BG,
+                        "background-color": VIZ_PANEL,
                       }}
                     >
+                      {/* Two rows, never one: on a single row the mono numbers
+                          starved the symbol to ~16px at the 320px pane, so an
+                          8-char name ellipsised to a stub. Row 2 cannot take
+                          row 1's width, whatever the numbers print. */}
                       <Box
-                        className="grid w-full min-w-0 items-baseline leading-tight"
+                        className="flex w-full min-w-0 flex-col gap-0.5 leading-tight"
                         data-testid={`theme-board-member-label-${member().symbol}`}
-                        style={{
-                          "grid-template-columns": "minmax(0,1fr) 60px 44px",
-                          "background-color": alpha(VIZ_BG, 0.62),
-                          "border-radius": "3px",
-                          padding: "1px 3px",
-                        }}
                       >
-                        <Text
-                          span
-                          size="xs"
-                          fw={700}
-                          class="col-span-3 min-w-0 overflow-hidden break-words"
-                          style={{ color: VIZ_TEXT, "grid-column": "1 / -1" }}
-                        >
-                          {displaySymbol(member().symbol)}
-                        </Text>
-                        <Text
-                          span
-                          size="xs"
-                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT, "grid-column": "2" }}
-                        >
-                          {changeText(member().change)}
-                        </Text>
-                        <Text
-                          span
-                          size="xs"
-                          class="min-w-0 overflow-hidden break-words text-right font-mono tabular-nums"
-                          style={{ color: VIZ_TEXT, "grid-column": "3" }}
-                        >
-                          {relVolText(member().relVol)}
-                        </Text>
+                        <Box className="flex w-full min-w-0 items-center gap-1.5">
+                          <SymbolAvatar
+                            symbol={member().symbol}
+                            name={member().name}
+                            logo={symbolLogoUrl(member().symbol)}
+                            size={20}
+                          />
+                          <Box
+                            className="min-w-0 flex-1"
+                            title={displaySymbol(member().symbol)}
+                          >
+                            {/* The tile button owns the action; the symbol keeps
+                                SymbolLink's presentation without a nested control. */}
+                            <SymbolLink
+                              symbol={member().symbol}
+                              tvLink={false}
+                              showChart={false}
+                              showOptions={false}
+                              size="xs"
+                              weight={700}
+                              textClassName="text-fin-text"
+                              testId={`theme-board-member-symbol-${member().symbol}`}
+                            />
+                          </Box>
+                        </Box>
+                        <Box className="flex w-full min-w-0 items-center justify-end gap-1.5">
+                          <Text
+                            span
+                            size="xs"
+                            class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                            style={{ color: changeTone() }}
+                          >
+                            {changeText(member().change)}
+                          </Text>
+                          <Text
+                            span
+                            size="xs"
+                            class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
+                            style={{ color: VIZ_MUTED }}
+                          >
+                            {relVolText(member().relVol)}
+                          </Text>
+                        </Box>
                       </Box>
                     </button>
                   );

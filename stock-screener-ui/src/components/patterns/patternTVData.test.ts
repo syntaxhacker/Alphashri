@@ -176,6 +176,60 @@ describe("buildPatternTVData", () => {
     expect(out.zones[0]).toMatchObject({ top: 106, bottom: 104, kind: "resistance" });
   });
 
+  it("keeps unknown touches/strength null instead of fabricating 0/100", () => {
+    const out = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["price_action"],
+        levels: [
+          {
+            id: "unknown", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 101, bottom: 99, start_as_of: "2026-04-01",
+            strength: null, touches: null, evidence: {},
+          },
+          {
+            id: "known", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 96, bottom: 94, start_as_of: "2026-04-01",
+            strength: 0.4, touches: 2, evidence: {},
+          },
+        ],
+      },
+    });
+    // The scored zone wins despite arriving second; unknown evidence ranks last.
+    expect(out.zones).toHaveLength(1);
+    expect(out.zones[0]).toMatchObject({ top: 96, bottom: 94, touches: 2, score: 40 });
+
+    const unknownOnly = buildPatternTVData({
+      candles: CANDLES,
+      hit: null,
+      levelBook: {
+        schema_version: 1,
+        symbol: "AAA",
+        timeframe: "1D",
+        as_of: "2026-04-05",
+        spot: 104,
+        sources: ["price_action"],
+        levels: [
+          {
+            id: "unknown", symbol: "AAA", timeframe: "1D", as_of: "2026-04-05",
+            kind: "support", source: "price_action", geometry: "zone",
+            top: 101, bottom: 99, start_as_of: "2026-04-01",
+            strength: null, touches: null, evidence: {},
+          },
+        ],
+      },
+    });
+    expect(unknownOnly.zones[0]).toMatchObject({ touches: null, score: null });
+  });
+
   it("omits 52W lines when the LevelBook has no usable price", () => {
     const out = buildPatternTVData({
       candles: CANDLES,

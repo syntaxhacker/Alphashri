@@ -19,7 +19,24 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
   const [from, setFrom] = createSignal("");
   const testIdPrefix = () => props.testIdPrefix ?? "patterns-replay";
   const disabled = () => props.disabled ?? false;
-  const canRun = () => asOf() !== "";
+
+  const timestamp = (value: string): number | null => {
+    if (value === "") return null;
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? null : ms;
+  };
+  const windowError = (): string | null => {
+    if (asOf() === "") return null;
+    const asOfMs = timestamp(asOf());
+    if (asOfMs == null) return "Choose a valid as-of date";
+    if (asOfMs > Date.now()) return "As-of must not be in the future";
+    const fromRaw = from();
+    if (fromRaw === "") return null;
+    const fromMs = timestamp(fromRaw);
+    if (fromMs == null || fromMs > asOfMs) return "From must be on or before as-of";
+    return null;
+  };
+  const canRun = () => asOf() !== "" && windowError() == null && !disabled();
 
   const run = (): void => {
     if (!canRun()) return;
@@ -43,12 +60,12 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
           disabled={disabled()}
           data-testid={`${testIdPrefix()}-toggle`}
         />
-        <Show when={enabled()}>
+        <Show when={enabled() && props.onReplayScan}>
           <Button
             size="xs"
             variant="outline"
             onClick={run}
-            disabled={disabled() || !canRun()}
+            disabled={!canRun()}
             data-testid={`${testIdPrefix()}-run`}
           >
             Run replay
@@ -71,9 +88,10 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 onChange={(v) => setAsOf(String(v ?? ""))}
                 size="sm"
                 w={190}
+                disabled={disabled()}
                 data-testid={`${testIdPrefix()}-asof`}
               />
-              <Show when={!canRun()}>
+              <Show when={asOf() === ""}>
                 <Text size="xs" c="dimmed" data-testid={`${testIdPrefix()}-asof-hint`}>
                   Choose an as-of date
                 </Text>
@@ -89,9 +107,22 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 onChange={(v) => setFrom(String(v ?? ""))}
                 size="sm"
                 w={190}
+                disabled={disabled()}
                 data-testid={`${testIdPrefix()}-from`}
               />
             </Box>
+            <Show when={windowError()}>
+              {(error) => (
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid={`${testIdPrefix()}-window-hint`}
+                  className="text-ui-micro"
+                >
+                  {error()}
+                </Text>
+              )}
+            </Show>
           </ToolbarRow>
         </Box>
       </Show>

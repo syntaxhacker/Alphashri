@@ -162,6 +162,47 @@ describe("PatternChartLegend", () => {
     const overflow = screen.getByTestId("patterns-chart-legend-overflow");
     expect(overflow).toHaveTextContent("+2");
     expect(overflow).toHaveAttribute("title", "Delta, Echo");
+    expect(overflow.tagName).toBe("BUTTON");
+    expect(overflow).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the +N chip expands to a wrapped, fully toggleable legend", () => {
+    const lines = [
+      { name: "Alpha", color: palette.POSITIVE },
+      { name: "Bravo", color: palette.NEGATIVE },
+      { name: "Charlie", color: palette.WARNING },
+      { name: "Delta", color: palette.INFO },
+      { name: "Echo", color: palette.PRIMARY },
+    ];
+    const onToggle = vi.fn();
+    render(() => <PatternChartLegend lines={lines} maxEntries={3} onToggle={onToggle} />);
+
+    const overflow = screen.getByTestId("patterns-chart-legend-overflow");
+    expect(overflow).toHaveAttribute("aria-expanded", "false");
+    expect(overflow).toHaveAttribute("aria-label", "2 more legend entries: Delta, Echo");
+
+    fireEvent.click(overflow);
+
+    expect(screen.getByTestId("patterns-chart-legend-overflow")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const delta = screen.getByTestId("patterns-chart-legend-item-Delta");
+    const echo = screen.getByTestId("patterns-chart-legend-item-Echo");
+    expect(delta).toBeInTheDocument();
+    expect(echo).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-chart-legend")).toHaveClass("flex-wrap");
+
+    fireEvent.click(delta);
+    expect(onToggle).toHaveBeenCalledWith("Delta");
+
+    // Collapsing restores the budgeted rows and the +N affordance label.
+    fireEvent.click(screen.getByTestId("patterns-chart-legend-overflow"));
+    expect(screen.getByTestId("patterns-chart-legend-overflow")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByTestId("patterns-chart-legend-item-Delta")).toBeNull();
   });
 
   test("maxEntries is a minimum of one and keeps toggle semantics for visible rows", () => {

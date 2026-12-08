@@ -305,7 +305,24 @@ def test_compute_levels_uses_opposite_extreme_when_tighter_than_cap():
 
 def test_compute_levels_rejects_non_positive_rr():
     _, _, rr = compute_levels("bullish", 100.0, 0.0, 90.0, atr_val=2.0)
-    assert rr == 0.0
+    assert rr is None
+
+
+def test_pattern_hit_base_days_defaults_to_none():
+    from chart_patterns.detectors.common import PatternHit
+
+    # Only consolidation sets a real base; every other hit leaves it
+    # unknown (None), never a fabricated 0.
+    hit = PatternHit(
+        pattern_id="falling_wedge", pattern_name="Falling Wedge",
+        family="reversal", direction="bullish", status="forming",
+        quality="fair", confidence=50.0, start_date="2026-01-01",
+        end_date="2026-02-01", start_price=100.0, end_price=101.0,
+        breakout_level=102.0, target=110.0, stop=95.0, rr=None,
+        bars_ago=1, volume_confirmed=False,
+    )
+    assert hit.base_days is None
+    assert hit.rr is None
 
 
 def test_classify_status_transitions():

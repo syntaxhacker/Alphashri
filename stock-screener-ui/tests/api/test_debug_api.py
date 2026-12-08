@@ -93,7 +93,9 @@ class TestDebugApi:
 
         r = client_with_auth.get("/api/debug/52w/RELIANCE")
         assert r.status_code == 503
-        assert "UPSTOX_ANALYTICS_TOKEN" in r.json()["detail"]
+        detail = r.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
 
     def test_no_hardcoded_secrets_in_module(self):
         text = Path(ROOT / "api" / "debug_api.py").read_text()

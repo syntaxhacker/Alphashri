@@ -1,4 +1,6 @@
+import { hitChangePct, hitLastPrice } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
+import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO, PatternMatrixCell, PatternMatrixRow } from "@/types/chartPatterns";
 
 export type MatrixCell = PatternMatrixCell;
@@ -36,20 +38,16 @@ export function formatTfLabel(tf: string): string {
 // Canonical home is `./patternFormat`; re-exported so existing imports keep working.
 export { formatMatrixPrice, formatMatrixPct } from "./patternFormat";
 
+// Both helpers project the canonical direction map in `patternTone`; the
+// wrappers keep the string/string signature existing matrix consumers import.
 export function directionTone(
   direction: string | null | undefined,
 ): "success" | "error" | "dimmed" {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "success";
-  if (key === "bearish") return "error";
-  return "dimmed";
+  return canonicalDirectionGlyph(direction).tone;
 }
 
 export function directionGlyph(direction: string | null | undefined): string {
-  const key = String(direction ?? "").toLowerCase();
-  if (key === "bullish") return "▲";
-  if (key === "bearish") return "▼";
-  return "◆";
+  return canonicalDirectionGlyph(direction).glyph;
 }
 
 function tfRank(tf: string): number {
@@ -121,31 +119,25 @@ export function mergeMatrixQuotes(
   >();
   for (const hit of hits) {
     const prev = quotes.get(hit.symbol);
-    const ltp = hit.last_close ?? hit.end_price ?? null;
-    const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
-    const change = hit.day_change_pct ?? fallback;
+    const ltp = hitLastPrice(hit);
+    // Day change is `day_change_pct` only (`hitChangePct`): the start→end
+    // pattern-window move is a different measurement and must never stand in
+    // for it — card/list/narrow already show "—" for the same hit.
+    const change = hitChangePct(hit);
+    const explicit = change != null;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
-      change:
-        hit.day_change_pct ??
-        (prev?.explicit ? prev.change : (change ?? prev?.change ?? null)),
+      change: change ?? (prev?.explicit ? prev.change : null),
       explicit: explicit || (prev?.explicit ?? false),
     });
   }
   return rows.map((row) => {
     const quote = quotes.get(row.symbol);
     const best = row.best;
-    const move =
-      best?.start_price && Number.isFinite(best.start_price) && Number.isFinite(best.end_price)
-        ? ((best.end_price - best.start_price) / best.start_price) * 100
-        : null;
     return {
       ...row,
       ltp: quote?.ltp ?? row.ltp ?? best?.end_price ?? null,
-      day_change_pct: quote?.change ?? row.day_change_pct ?? move,
+      day_change_pct: quote?.change ?? row.day_change_pct ?? null,
     };
   });
 }

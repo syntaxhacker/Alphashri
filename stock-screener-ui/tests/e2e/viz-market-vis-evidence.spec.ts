@@ -498,11 +498,9 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
   const breadthCues = await page.locator('[data-testid="market-breadth-scroll"]').count();
   const visCues = await page.locator('[data-testid="market-vis-scroll"]').count();
   const narrow = width === 390;
-  // The zero-row fixture leaves the breadth strip in its no-data state: there
-  // is no scroller to cue. Every other fixture has loaded breadth rows.
-  expect(breadthCues, `${capture.id} @${width}: breadth scroll cues`).toBe(
-    narrow && capture.fixture !== "no-range52" ? 1 : 0,
-  );
+  // Breadth renders in cluster form at every width (ee5aec15 §8.3): one line
+  // of short-form text, full sentence in the title — no scroller/cue exists.
+  expect(breadthCues, `${capture.id} @${width}: breadth scroll cues`).toBe(0);
   if (capture.mode.value === "range52") {
     // Nearness is now a compact select; only the timeline rail cues remain.
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
@@ -609,18 +607,15 @@ async function assertDefectGeometry(page: Page, capture: Capture, width: number)
     expect(rail.clientHeight, `${capture.id} @${width}: rail is not a whole number of rows`).toBe(100);
   }
   if (capture.id === "rel-vol") {
+    // Cluster form (ee5aec15 §8.3) replaces the Avg stat + overflow cue: the
+    // short-form line must not collapse, and the full sentence rides in title.
     const strip = await page.evaluate(() => {
-      const avg = document.querySelector<HTMLElement>('[data-testid="market-breadth-avg"]')!;
-      const cue = document.querySelector<HTMLElement>('[data-testid="market-breadth-scroll"]')!;
-      const avgBox = avg.getBoundingClientRect();
-      const cueBox = cue.parentElement!.getBoundingClientRect();
-      return { avgRight: avgBox.right, avgWidth: avgBox.width, cueLeft: cueBox.left };
+      const text = document.querySelector<HTMLElement>('[data-testid="market-breadth-cluster-text"]')!;
+      const root = document.querySelector<HTMLElement>('[data-testid="market-breadth"]')!;
+      return { textWidth: text.getBoundingClientRect().width, title: root.getAttribute("title") ?? "" };
     });
-    expect(strip.avgWidth, `${capture.id} @${width}: Avg stat collapsed`).toBeGreaterThan(30);
-    expect(
-      strip.avgRight,
-      `${capture.id} @${width}: Avg value runs under the overflow cue`,
-    ).toBeLessThanOrEqual(strip.cueLeft - 1);
+    expect(strip.textWidth, `${capture.id} @${width}: breadth cluster text collapsed`).toBeGreaterThan(30);
+    expect(strip.title.length, `${capture.id} @${width}: breadth title sentence`).toBeGreaterThan(0);
   }
 }
 

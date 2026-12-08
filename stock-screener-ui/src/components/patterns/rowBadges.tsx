@@ -1,7 +1,7 @@
 
 import { createMemo, Show } from "solid-js";
 import { Badge } from "@/ui";
-import { formatChartTimestamp } from "./datetime";
+import { formatChartTimestamp, shortMonthName } from "./datetime";
 
 // `tags` is not declared on `PatternHitDTO` / `WatchRow` (shared types, owned
 // elsewhere) even though the backend sets it on both, so the parameter accepts
@@ -17,7 +17,6 @@ export function hasTag(row: object | null | undefined, tag: string): boolean {
   return rowTags(row).includes(tag);
 }
 
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
@@ -32,7 +31,7 @@ export function shortIstDate(iso: string | null | undefined): string | null {
   const day = Number(m[3]);
   if (!Number.isFinite(month) || month < 1 || month > 12) return null;
   if (!Number.isFinite(day) || day < 1 || day > 31) return null;
-  return `${day} ${MONTHS_SHORT[month - 1]}`;
+  return `${day} ${shortMonthName(month)}`;
 }
 
 export function fullDate(iso: string | null | undefined): string | null {

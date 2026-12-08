@@ -1,3 +1,4 @@
+import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat";
 import { matchSequence } from "@/components/patterns/sequenceMatch";
 import { selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
@@ -102,17 +103,15 @@ export function buildMatrixRows(
     else bySymbol.set(hit.symbol, [hit]);
 
     const prev = quotes.get(hit.symbol);
-    const ltp = hit.last_close ?? hit.end_price ?? null;
-    const explicit = hit.day_change_pct != null;
-    const fallback = hit.start_price
-      ? ((hit.end_price - hit.start_price) / hit.start_price) * 100
-      : null;
-    const change = hit.day_change_pct ?? fallback;
+    const ltp = hitLastPrice(hit);
+    // Day change is `day_change_pct` only (`hitChangePct`): the start→end
+    // pattern-window move is a different measurement and must never stand in
+    // for it — card/list/narrow already show "—" for the same hit.
+    const change = hitChangePct(hit);
+    const explicit = change != null;
     quotes.set(hit.symbol, {
       ltp: prev?.ltp ?? ltp,
-      change:
-        hit.day_change_pct ??
-        (prev?.explicit ? prev.change : (change ?? prev?.change ?? null)),
+      change: change ?? (prev?.explicit ? prev.change : null),
       explicit: explicit || (prev?.explicit ?? false),
     });
   }
@@ -128,16 +127,10 @@ export function buildMatrixRows(
       const best = slimBest
         ? hitsForSymbol.find((hit) => sameMatrixHit(slimBest, hit)) ?? slimBest
         : slimBest;
-      const move =
-        slimBest?.start_price &&
-        Number.isFinite(slimBest.start_price) &&
-        Number.isFinite(slimBest.end_price)
-          ? ((slimBest.end_price - slimBest.start_price) / slimBest.start_price) * 100
-          : null;
       return {
         ...row,
         ltp: quote?.ltp ?? row.ltp ?? slimBest?.end_price ?? null,
-        day_change_pct: quote?.change ?? row.day_change_pct ?? move,
+        day_change_pct: quote?.change ?? row.day_change_pct ?? null,
         hits: selectLastN(hitsForSymbol, history),
         hit_count: hitsForSymbol.length,
         best,

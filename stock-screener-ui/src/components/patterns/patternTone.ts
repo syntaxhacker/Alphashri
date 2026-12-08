@@ -68,14 +68,18 @@ export function qualityBadgeTone(quality: string | null | undefined): BadgeTone 
   return QUALITY_BADGE_TONE[String(quality ?? "").toLowerCase()] ?? "default";
 }
 
+/**
+ * One quality display policy for every surface: a known tier prints its
+ * catalogue label; missing/unknown quality prints "—" — never "Unknown" and
+ * never a capitalised raw value that looks like a tier.
+ */
 export function qualityLabel(
   quality: string | null | undefined,
-  fallback = "Unknown",
+  fallback = "—",
 ): string {
   const key = String(quality ?? "").toLowerCase();
   const info = QUALITY_INFO[key as keyof typeof QUALITY_INFO];
-  if (info) return info.label;
-  return key ? key.charAt(0).toUpperCase() + key.slice(1) : fallback;
+  return info ? info.label : fallback;
 }
 
 export function changeChartColor(value: number | null | undefined): string {

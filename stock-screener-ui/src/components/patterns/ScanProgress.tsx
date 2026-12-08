@@ -1,7 +1,7 @@
 import { createMemo, Show } from "solid-js";
-import { Alert, Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
+import { Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
 import type { JobDTO, ScanProvenance } from "@/types/chartPatterns";
-import { formatAgeLong } from "@/utils/ui-helpers";
+import { formatAgeLong, parseUtcTimestampMs } from "@/utils/ui-helpers";
 
 export interface ScanProgressProps {
   job: JobDTO | null;
@@ -9,7 +9,6 @@ export interface ScanProgressProps {
   universe?: string;
   timeframe?: string;
   variant?: "block" | "banner" | "inline";
-  onForceRefresh?: () => void;
 }
 
 const UNIVERSE_LABELS: Record<string, string> = {
@@ -30,7 +29,8 @@ function comboLabel(universe?: string, timeframe?: string): string {
 
 function etaLabel(job: JobDTO | null): string | null {
   if (!job || !job.started_at || job.done <= 0 || job.total <= 0) return null;
-  const started = Date.parse(job.started_at);
+  // Job stamps are naive UTC from the DB, not local/IST wall time.
+  const started = parseUtcTimestampMs(job.started_at);
   if (Number.isNaN(started)) return null;
   const elapsed = Date.now() - started;
   const perItem = elapsed / job.done;
@@ -49,17 +49,12 @@ export function formatReusedAge(job: JobDTO, now: number = Date.now()): string |
   const stamp = job.reused_finished_at ?? job.finished_at ?? null;
   let totalSec = fromDirect;
   if (totalSec == null && stamp) {
-    const ts = Date.parse(stamp);
+    const ts = parseUtcTimestampMs(stamp);
     if (!Number.isNaN(ts)) totalSec = Math.max(0, Math.round((now - ts) / 1000));
   }
   if (totalSec == null) return null;
   if (totalSec < 60) return `${totalSec}s ago`;
   return formatAgeLong(totalSec * 1000);
-}
-
-export interface ReusedScanNoticeProps {
-  job: JobDTO;
-  onForceRefresh?: () => void;
 }
 
 /** Fresh-vs-cached classification of a finished scan job. */
@@ -171,30 +166,6 @@ export function ScanCacheChip(props: ScanCacheChipProps) {
   );
 }
 
-export function ReusedScanNotice(props: ReusedScanNoticeProps) {
-  const age = createMemo(() => formatReusedAge(props.job));
-  const when = createMemo(() => (age() ? ` from ${age()}` : ""));
-  return (
-    <Show when={props.job.reused}>
-      <Alert color="info" data-testid="patterns-scan-reused">
-        <Box className="flex flex-wrap items-center gap-2">
-          <Text size="xs">{`Reused scan${when()} — data unchanged. Force to re-run.`}</Text>
-          {props.onForceRefresh ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={props.onForceRefresh}
-              data-testid="patterns-scan-reused-force"
-            >
-              Force re-run
-            </Button>
-          ) : null}
-        </Box>
-      </Alert>
-    </Show>
-  );
-}
-
 function LiveScanSummary(props: { text: string }) {
   return (
     <span
@@ -213,7 +184,6 @@ export function ScanProgress(props: ScanProgressProps) {
   const status = createMemo(() => props.job?.status ?? null);
   const queued = createMemo(() => status() === "queued" || (!props.scanning && status() === "queued"));
   const running = createMemo(() => props.scanning || status() === "running");
-  const reused = createMemo(() => Boolean(props.job?.reused && !running() && !queued()));
   const total = createMemo(() => props.job?.total ?? 0);
   const done = createMemo(() => props.job?.done ?? 0);
   const pct = createMemo(() => (total() > 0 ? Math.min(100, Math.round((done() / total()) * 100)) : 0));
@@ -234,9 +204,6 @@ export function ScanProgress(props: ScanProgressProps) {
     return `Scanning${combo() ? ` ${combo()}` : ""} · ${progress}${eta() ? ` · ${eta()}` : ""}`;
   });
 
-  if (reused()) {
-    return <ReusedScanNotice job={props.job!} onForceRefresh={props.onForceRefresh} />;
-  }
   if (!running() && !queued()) return null;
 
   if (queued() && !running()) {

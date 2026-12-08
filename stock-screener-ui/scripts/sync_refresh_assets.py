@@ -898,7 +898,7 @@ def apply_52w_data(
     symbols = data.get("symbols") or {}
     if not isinstance(symbols, dict) or not symbols:
         return 0, 0
-    return upsert_52w_ranges(session_factory, symbols)
+    return upsert_52w_ranges(session_factory, symbols, as_of=data.get("as_of"))
 
 
 def count_52w(session_factory: Callable[[], Any]) -> int:
@@ -1385,7 +1385,10 @@ def _run_sync_unlocked(
         combined_52w.update(item.payload.get("symbols") or {})
     if combined_52w:
         factory = session_factory or _default_session_factory()
-        added, updated = apply_52w_data(factory, {"symbols": combined_52w})
+        added, updated = apply_52w_data(
+            factory,
+            {"symbols": combined_52w, "as_of": week52_assets[-1].as_of},
+        )
         summary.week52_added = added
         summary.week52_updated = updated
         summary.week52_total = count_52w(factory)

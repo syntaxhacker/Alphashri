@@ -1146,6 +1146,29 @@ describe("ReportAlertPanel", () => {
     }
   });
 
+  // jsdom cannot layout, so the short-viewport scroller is asserted at the class-hook level.
+  test("short viewports let the flow block shrink and scroll internally; normal heights keep the body scroller", () => {
+    renderPanel();
+
+    const flowClasses = screen.getByTestId("report-alert-flow").className.split(/\s+/);
+    expect(flowClasses).toContain("[@media(max-height:560px)]:shrink!");
+    expect(flowClasses).toContain("[@media(max-height:560px)]:min-h-0!");
+    expect(flowClasses).toContain("[@media(max-height:560px)]:overflow-y-auto!");
+    // At normal heights the base classes are untouched: pinned flow, no flow scroller.
+    expect(flowClasses).toContain("flex-shrink-0");
+    expect(flowClasses).not.toContain("overflow-y-auto");
+    expect(flowClasses).not.toContain("min-h-0");
+
+    for (const id of ["report-alert-header", "report-alert-controls"]) {
+      expect(screen.getByTestId(id).className).not.toContain("max-height:560px");
+    }
+
+    const bodyClasses = screen.getByTestId("report-alert-body").className.split(/\s+/);
+    expect(bodyClasses).toContain("flex-1");
+    expect(bodyClasses).toContain("min-h-0");
+    expect(bodyClasses).toContain("overflow-y-auto");
+  });
+
   test("OI and fast-move wraps are plain lists, not nested scroll traps", () => {
     renderPanel();
 

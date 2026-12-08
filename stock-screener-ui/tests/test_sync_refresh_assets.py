@@ -402,7 +402,7 @@ class TestShared52wUpsert:
 
         monkeypatch.setattr(sync, "upsert_52w_ranges", spy)
         assert sync.apply_52w_data("factory", data) == (1, 0)
-        assert calls == [("factory", data["symbols"], {})]
+        assert calls == [("factory", data["symbols"], {"as_of": None})]
 
     @staticmethod
     def _make_session_factory():
@@ -479,6 +479,21 @@ class TestShared52wUpsert:
         finally:
             batch_engine.dispose()
             sync_engine.dispose()
+
+    def test_stale_as_of_payload_cannot_roll_back_newer_row(self):
+        # Seeded rows carry as_of=AS_OF; a payload dated before that (e.g. a
+        # legacy ranges asset applied after a newer LevelBook import) is a no-op.
+        Session, engine = self._make_session_factory()
+        try:
+            before = self._snapshot(Session)
+            stale = {
+                "symbols": {"AAA": {"high": 1.0, "low": 1.0, "close": 1.0, "days_ago": 0}},
+                "as_of": SECOND_AS_OF,
+            }
+            assert sync.apply_52w_data(Session, stale) == (0, 0)
+            assert self._snapshot(Session) == before
+        finally:
+            engine.dispose()
 
 
 class TestFlatReleaseNames:

@@ -7,6 +7,7 @@ import {
   EXIT_DEFAULT,
 } from "../config/colors";
 import { formatChartTimeLabel } from "@/utils/chart/time";
+import { normalizeShortMonthLabel, shortMonthName } from "@/utils/istChartTime";
 import { currencyFor, type CurrencyCode } from "../config/currency";
 import { TZ_IST } from "@/config/constants";
 
@@ -66,8 +67,33 @@ export function formatPercentage(
   showSign: boolean = true,
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const magnitude = Math.abs(value).toFixed(precision);
+  // A nonzero move below display precision rounds to zero; a signed "-0.00%"
+  // (or "+0.00%" for a positive move) invents a direction the number cannot
+  // support (mirrors `formatSignedPct1`). Exact zero keeps the app-wide signed
+  // convention so callers that explicitly render parity are unchanged.
+  if (value !== 0 && Number(magnitude) === 0) return `${magnitude}%`;
   const sign = showSign && value >= 0 ? "+" : "";
   return `${sign}${value.toFixed(precision)}%`;
+}
+
+/**
+ * Epoch ms for a backend scan stamp (`finished_at` / `started_at` /
+ * `last_scan_at` / `reused_finished_at`).
+ *
+ * Those values come from naive `Column(DateTime)` rows written in UTC, so a
+ * stamp without an explicit offset must be read as UTC — never as the
+ * browser's local zone or IST wall time. Stamps that already carry `Z`/an
+ * offset are honoured as the true instant. Returns NaN for missing or
+ * unparseable input.
+ */
+export function parseUtcTimestampMs(value: string | null | undefined): number {
+  if (typeof value !== "string") return NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return NaN;
+  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalised = trimmed.includes(" ") ? trimmed.replace(" ", "T") : trimmed;
+  return Date.parse(hasOffset ? normalised : `${normalised}Z`);
 }
 
 /** Grouped integer/float formatting in the app's Indian locale. */
@@ -95,7 +121,6 @@ function parseDateParts(isoStr: string): { d: number; m: number; timePart: strin
   return { d: parseInt(day), m: parseInt(month) - 1, timePart };
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
@@ -109,7 +134,7 @@ export function formatDateTimeHuman(isoStr: string): string {
     const { d, m, timePart } = parsed;
     const date = new Date(new Date().getFullYear(), m, d);
     const dayName = DAYS[date.getDay()];
-    const monthName = MONTHS[m];
+    const monthName = shortMonthName(m + 1);
     return `${d}${getOrdinalSuffix(d)} ${dayName} ${monthName} ${timePart || ""}`;
   } catch {
     return "-";
@@ -135,12 +160,14 @@ export function formatChainAsOf(isoStr: string | null | undefined, now: Date = n
   const dateLabel =
     dayKey(date) === dayKey(now)
       ? "Today"
-      : new Intl.DateTimeFormat("en-GB", {
-          timeZone: TZ_IST,
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }).format(date);
+      : normalizeShortMonthLabel(
+          new Intl.DateTimeFormat("en-GB", {
+            timeZone: TZ_IST,
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }).format(date),
+        );
   // ICU may render a narrow no-break space before AM/PM; normalise it so the
   // label is one predictable string.
   const timeLabel = new Intl.DateTimeFormat("en-US", {
@@ -164,7 +191,7 @@ export function formatDateTimeCompact(isoStr: string): string {
     const parsed = parseDateParts(isoStr);
     if (!parsed) return "-";
     const { d, m, timePart } = parsed;
-    return `${d}${getOrdinalSuffix(d)} ${MONTHS[m]} ${timePart || ""}`;
+    return `${d}${getOrdinalSuffix(d)} ${shortMonthName(m + 1)} ${timePart || ""}`;
   } catch {
     return "-";
   }
@@ -180,21 +207,7 @@ export function formatTradeTime(isoStr: string): string {
     const date = new Date(isoStr);
 
     const day = date.getDate();
-    const months = [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ];
-    const month = months[date.getMonth()];
+    const month = shortMonthName(date.getMonth() + 1);
     const year = date.getFullYear();
 
     const hours = String(date.getHours()).padStart(2, "0");
@@ -387,11 +400,13 @@ export function formatDateHeader(date: string): string {
   const dateObj = dateOnly
     ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
     : new Date(date);
-  return dateObj.toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-  });
+  return normalizeShortMonthLabel(
+    dateObj.toLocaleDateString("en-IN", {
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+    }),
+  );
 }
 
 // ============================================

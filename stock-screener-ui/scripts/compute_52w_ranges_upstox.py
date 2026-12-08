@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
 
@@ -30,6 +30,7 @@ import config
 from db.database import SessionLocal, init_db
 from db.models import Instrument
 from db.models.level_book import StockLevelBook
+from trading.calendar import last_completed_session
 from trading.week52.job import (
     finish_job,
     fail_job,
@@ -37,8 +38,9 @@ from trading.week52.job import (
     start_job,
     update_job_progress,
 )
+from trading.week52.math import build_trailing_52w_range
 from trading.week52.upsert import upsert_52w_ranges
-from trading.week52_utils import build_52w_range_from_ohlc, days_since_52w_high_touch_from_df
+from trading.week52_utils import days_since_52w_high_touch_from_df
 
 NSE_INSTRUMENTS_JSON = (
     _project_root.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
@@ -371,6 +373,42 @@ def write_run_summary(path: str | Path, summary: dict) -> Path:
     return target
 
 
+class StaleFrameError(RuntimeError):
+    """The fetched daily frame ends before the run's expected session."""
+
+
+def expected_session(to_date: str | None, now: datetime | None = None) -> date:
+    """Last session a publishable frame must reach.
+
+    The run's to-date capped at the last completed session: a future (or
+    today pre-close) to-date never demands a bar that cannot exist yet, and a
+    weekend/holiday to-date resolves to the prior trading day.
+    """
+    now_ist = now or datetime.now(config.IST)
+    if to_date:
+        try:
+            target = datetime.strptime(to_date, "%Y-%m-%d").replace(
+                hour=15, minute=30, tzinfo=config.IST
+            )
+            now_ist = min(now_ist, target)
+        except ValueError:
+            pass
+    return last_completed_session(now_ist)
+
+
+def _frame_last_session(df) -> date | None:
+    """IST session date of a candle frame's last bar (never the raw UTC date)."""
+    from chart_patterns.candles import frame_last_date
+
+    value = frame_last_date(df)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def fetch_daily_frame(
     api, symbol: str, to_date: str | None, window: tuple[str, str] | None = None
 ):
@@ -380,6 +418,10 @@ def fetch_daily_frame(
     keeps exactly one historical call per symbol (no live-edge tape splice).
     ``window`` pins the run's from/to dates so a run crossing IST midnight
     cannot mix two as-of dates.
+
+    Freshness is strict: the gateway is told to tolerate zero lagged sessions,
+    and a frame that still ends before :func:`expected_session` is rejected as
+    stale rather than published under the run's as-of stamp.
     """
     from market_feed import frame as feed_frame
 
@@ -390,19 +432,35 @@ def fetch_daily_frame(
         from_date=from_date,
         to_date=to_str,
         daily_only=True,
+        max_lag_sessions=0,
         api_client=api,
     )
     if df is None or df.empty or len(df) < 2:
         return None
+    expected = expected_session(to_str)
+    last = _frame_last_session(df)
+    if last is not None and last < expected:
+        raise StaleFrameError(
+            f"stale_frame last={last.isoformat()} expected={expected.isoformat()}"
+        )
     return df
 
 
 def range_from_frame(df) -> dict | None:
-    """Compute the existing 52W range from an already-fetched frame."""
+    """Compute the published 52W range from an already-fetched frame.
+
+    One definition feeds both the ``*_52w`` columns (via upsert / the ranges
+    payload) and the LevelBook ``week52`` detector level (via
+    ``levels_from_frame``): trailing 252 trading bars INCLUDING the latest
+    completed bar — max high / min low, ``close`` = latest bar close (see
+    ``trading.week52.math.build_trailing_52w_range``). ``days_ago`` keeps its
+    existing semantics: calendar days since the last bar whose high reached
+    the 98% touch band of that high (0 when the latest bar is the high).
+    """
     highs = df["high"].astype(float).tolist()
     lows = df["low"].astype(float).tolist()
     closes = df["close"].astype(float).tolist()
-    entry = build_52w_range_from_ohlc(highs, lows, closes)
+    entry = build_trailing_52w_range(highs, lows, closes)
     if entry:
         days = days_since_52w_high_touch_from_df(df, entry["high"])
         if days is not None:
@@ -535,23 +593,23 @@ def write_levels_jsonl(path: str | Path, rows: dict[str, dict]) -> Path:
     return target
 
 
-def persist_ranges(data: dict, redis: bool) -> tuple[int, int]:
+def persist_ranges(data: dict, redis: bool, as_of: str | None = None) -> tuple[int, int]:
     """Persist one change-only batch; Redis is refreshed once by main()."""
     if not data:
         return 0, 0
 
-    added, updated = upsert_52w_ranges(SessionLocal, data)
+    added, updated = upsert_52w_ranges(SessionLocal, data, as_of=as_of)
 
     # Redis write is deferred to the merge step in main() so the bulk key is
     # written ONCE with the complete merged data, not once per chunk.
     return added, updated
 
 
-def flush_pending(pending: dict) -> tuple[int, int]:
+def flush_pending(pending: dict, as_of: str | None = None) -> tuple[int, int]:
     """Persist and clear the buffered chunk. Never re-writes already-flushed rows."""
     if not pending:
         return 0, 0
-    added, updated = persist_ranges(pending, redis=False)
+    added, updated = persist_ranges(pending, redis=False, as_of=as_of)
     pending.clear()
     return added, updated
 
@@ -561,10 +619,11 @@ def queue_range(
     symbol: str,
     info: dict,
     flush_every: int = DB_FLUSH_EVERY,
+    as_of: str | None = None,
 ) -> tuple[int, int]:
     pending[symbol] = info
     if len(pending) >= flush_every:
-        return flush_pending(pending)
+        return flush_pending(pending, as_of=as_of)
     return 0, 0
 
 
@@ -843,7 +902,7 @@ def main() -> None:
                     else:
                         levels_failed += 1
                 if db_writes:
-                    a, u = queue_range(pending, symbol, entry)
+                    a, u = queue_range(pending, symbol, entry, as_of=run_as_of)
                     total_added += a
                     total_updated += u
                 if JOB_STATUS_ENABLED and (done <= 5 or done % 25 == 0 or done == len(symbols)):
@@ -860,7 +919,7 @@ def main() -> None:
             reporter.update(done, ok, skipped, failed)
 
     if db_writes and pending:
-        a, u = flush_pending(pending)
+        a, u = flush_pending(pending, as_of=run_as_of)
         total_added += a
         total_updated += u
 

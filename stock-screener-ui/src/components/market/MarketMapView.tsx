@@ -734,7 +734,16 @@ function MarketTreemapCanvas(props: {
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
-      <Box className="relative flex-1 w-full flex p-2" style={{ "min-height": "320px" }} data-testid="market-map-canvas-host">
+      {/* The canvas host fills the available main-column space at every
+          width (flex-1, 320px floor below): no height/width caps, so no
+          empty bands above or beside the map on tall or 4K panes. Tile
+          legibility at the resulting sizes is the label gate's job
+          (`suppressTinyFlatLabels` in marketTreemap.ts), not a smaller box. */}
+      <Box
+        className="relative flex-1 w-full flex p-2"
+        style={{ "min-height": "320px" }}
+        data-testid="market-map-canvas-host"
+      >
         <div
           ref={(el) => (chartEl = el)}
           role="img"

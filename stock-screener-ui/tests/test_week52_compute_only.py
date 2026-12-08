@@ -7,10 +7,11 @@ and any DB/Redis call is an assertion failure.
 import gzip
 import json
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -223,11 +224,73 @@ class TestComputeOnlyJson:
         assert set(payload["skip_reasons"]) == set(payload["skipped_symbols"])
 
 
+def _daily_frame_ending(session: str, n: int = 260) -> pd.DataFrame:
+    index = pd.bdate_range(end=session, periods=n, tz="UTC")
+    # ndarray, not Series: a RangeIndex Series would align to NaN on the date index.
+    x = pd.Series(range(n), dtype=float).to_numpy()
+    close = 100.0 + x
+    return pd.DataFrame(
+        {
+            "open": close - 0.2,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": 1000.0 + x,
+        },
+        index=index,
+    )
+
+
+class TestFreshnessGuard:
+    def _run_symbol(self, monkeypatch, tmp_path, frame, expected):
+        monkeypatch.setattr(batch, "expected_session", lambda to_date: expected)
+        monkeypatch.setattr("market_feed.frame", lambda *a, **k: frame)
+        out = tmp_path / "52w" / "ranges.json"
+        summary = tmp_path / "52w" / "summary.json"
+        _run(
+            monkeypatch,
+            [
+                "--source", "json",
+                "--symbol", "AAA",
+                "--to-date", "2026-12-07",
+                "--output-json", str(out),
+                "--summary-json", str(summary),
+                "--delay", "0",
+            ],
+        )
+        payload = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+        return json.loads(summary.read_text(encoding="utf-8")), payload
+
+    def test_lagged_frame_is_counted_as_failure(self, monkeypatch, compute_only_env):
+        summary, payload = self._run_symbol(
+            monkeypatch,
+            compute_only_env,
+            _daily_frame_ending("2026-12-04"),
+            date(2026, 12, 7),
+        )
+
+        assert summary["ok"] == 0
+        assert summary["failed"] == 1
+        assert "stale_frame" in summary["failure_reasons"]["AAA"]
+        assert payload["count"] == 0
+
+    def test_current_frame_computes_a_range(self, monkeypatch, compute_only_env):
+        summary, payload = self._run_symbol(
+            monkeypatch,
+            compute_only_env,
+            _daily_frame_ending("2026-12-07"),
+            date(2026, 12, 7),
+        )
+
+        assert summary["ok"] == 1
+        assert summary["failed"] == 0
+        assert payload["count"] == 1
+
+
 class _FreshRange:
     symbol = "AAA"
     computed_at = None
     updated_at = datetime.now(config.IST).replace(tzinfo=None)
-
 
 class _FakeSession:
     def query(self, *args, **kwargs):

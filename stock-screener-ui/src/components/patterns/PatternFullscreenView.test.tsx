@@ -25,7 +25,7 @@ vi.mock("@/ui", async () => {
   };
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import type { ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
 import { SymbolDockContext } from "@/components/common/symbolDockContext";
@@ -272,6 +272,43 @@ describe("PatternFullscreenView", () => {
     setLoading(true);
     expect(screen.getByTestId("patterns-dock-refresh")).toBeDisabled();
     expect(screen.getByTestId("patterns-dock-refresh")).toHaveAttribute("aria-busy", "true");
+  });
+
+  test("refresh recomputes the fallback LevelBook with source=live alongside onRefresh", async () => {
+    const onRefresh = vi.fn();
+    vi.mocked(fetchLevelBook).mockResolvedValue({
+      schema_version: 1,
+      symbol: "IRCON",
+      timeframe: "1D",
+      as_of: "2026-12-05",
+      spot: 104,
+      sources: ["session"],
+      levels: [],
+    });
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        onRefresh={onRefresh}
+      />
+    ));
+
+    await waitFor(() => expect(fetchLevelBook).toHaveBeenCalledTimes(1));
+    vi.mocked(fetchLevelBook).mockClear();
+
+    fireEvent.click(screen.getByTestId("patterns-dock-refresh"));
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(fetchLevelBook).toHaveBeenCalledWith(
+        "IRCON",
+        "1D",
+        expect.objectContaining({ source: "live" }),
+      ),
+    );
   });
 
   test("loading with no candles does not claim there is no chart data", () => {

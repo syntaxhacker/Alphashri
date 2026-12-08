@@ -55,13 +55,14 @@ describe("StrategyRunnerStats", () => {
     expect(screen.getByText("Run a strategy comparison to see stats")).toBeInTheDocument();
   });
 
-  it("does not put a testid on the root node", () => {
-    const { container } = render(() => (
+  it("puts the testid sweep anchor on the stats root", () => {
+    render(() => (
       <UIProvider>
         <StrategyRunnerStats trades={[makeTrade()]} summary={null} isRunning={false} progress={noProgress} />
       </UIProvider>
     ));
-    expect(container.querySelector("[data-testid]")).toBeNull();
+    // b9e951c5 data-testid sweep: TradeStatsGrid root carries the anchor.
+    expect(screen.getByTestId("strategy-runner-stats")).toBeInTheDocument();
   });
 
   it("renders the shared stats from a summary", () => {

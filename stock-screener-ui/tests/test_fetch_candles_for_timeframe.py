@@ -484,6 +484,38 @@ class TestWindow:
         assert kwargs["to_date"] == "2026-02-10"
         assert kwargs["from_date"] == expected_from
 
+    def test_max_lag_sessions_reaches_the_pattern_fetch(self, monkeypatch):
+        from chart_patterns import candles as candles_mod
+        from chart_patterns.timeframes import (
+            TFSpec,
+            register_timeframe,
+            unregister_timeframe,
+        )
+
+        seen = {}
+
+        def fake_fetch(symbol, timeframe, **kwargs):
+            seen.update(kwargs)
+            return None
+
+        monkeypatch.setattr(candles_mod, "fetch_for_timeframe", fake_fetch)
+        register_timeframe(TFSpec("7m", "7m", 7, False, None, 30, 5))
+        try:
+            fetch_candles_for_timeframe("AAA", "7m", max_lag_sessions=0)
+            assert seen["max_lag_sessions"] == 0
+
+            seen.clear()
+            fetch_candles_for_timeframe("AAA", "7m")
+            assert "max_lag_sessions" not in seen
+            assert set(seen) == {
+                "as_of_date",
+                "api_client",
+                "include_partial_today",
+                "from_date",
+            }
+        finally:
+            unregister_timeframe("7m")
+
     def test_unknown_timeframe_raises(self):
         with pytest.raises(ValueError, match="Unknown timeframe"):
             fetch_candles_for_timeframe("RELIANCE", "9m", api_client=MagicMock())

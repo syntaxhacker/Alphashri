@@ -223,7 +223,9 @@ describe("market.heatmap window panel", () => {
     renderPanel();
 
     await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
-    expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 stocks");
+    // The panel owns the count (showSizeControl={false}); MarketMapView's own
+    // market-map-count row renders only for direct renders (ee5aec15 §8.3).
+    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("2 stocks");
     // The hook is gated exactly like configReady: fixed universe + one-shot latch.
     expect(ctl.universe()).toBe("all_equity");
     expect(ctl.options.enabled).toBeTypeOf("function");
