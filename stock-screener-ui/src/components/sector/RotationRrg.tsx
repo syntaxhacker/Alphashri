@@ -21,6 +21,7 @@ import {
 import { chartTooltip } from "@/utils/chart/tooltip";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { sectorTileName } from "./SectorHeatmapView";
+import { escapeHtml } from "./history/visuals/shared";
 import type { RotationQuadrant, RotationRow } from "@/types/rotation";
 
 const QUADRANT_COLORS: Record<RotationQuadrant, string> = {
@@ -345,21 +346,6 @@ function labelledIds(rows: RotationRow[], selectedId: string | null, compact: bo
     out.add(row.id);
   }
   return out;
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"]/g, (char) => {
-    switch (char) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      default:
-        return "&quot;";
-    }
-  });
 }
 
 export interface RotationRrgProps {
