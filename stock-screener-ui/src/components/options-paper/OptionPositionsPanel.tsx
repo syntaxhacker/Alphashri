@@ -20,6 +20,7 @@ import {
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { reducedMotionClass, transitionClass } from "@/pages/options-replay/replayMotion";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
+import { staleMarkCaption } from "@/components/options/workspace/positions/PositionsPanel.columns";
 import { AddLegDialog } from "./AddLegDialog";
 
 const MAX_LEGS = 4;
@@ -46,6 +47,11 @@ export function OptionPositionsPanel() {
   // Conservative until measured: happy-dom and pre-layout frames keep the cue.
   const [tableOverflows, setTableOverflows] = createSignal(true);
   let tableWrapEl: HTMLDivElement | undefined;
+  // True from first paint until this mount's fetch settles: the shared store's
+  // `loading` starts false, so without this the panel flashes its empty state
+  // before onMount flips loading on.
+  const [bookPending, setBookPending] = createSignal(true);
+  const markCaption = createMemo(() => staleMarkCaption(positions()));
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const selectedPosition = createMemo(
     () => positions().find((row) => row.id === state().selectedPositionId) ?? null,
@@ -62,7 +68,10 @@ export function OptionPositionsPanel() {
       .catch((failure: unknown) => {
         setError(failure instanceof Error ? failure.message : String(failure));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setBookPending(false);
+      });
   });
 
   onMount(() => {
@@ -168,7 +177,26 @@ export function OptionPositionsPanel() {
     },
     {
       id: "pnl",
-      header: "P&L",
+      // Block children, one per line: at 390px the fixed-height nowrap header
+      // cell must never let the caption share (or overlap) the P&L line, and
+      // the caption wraps inside its cell instead of overflowing nowrap.
+      header: () => (
+        <span className="block text-right">
+          <span className="block" data-testid="option-positions-pnl-header-label">
+            P&L
+          </span>
+          <Show when={markCaption()}>
+            {(note) => (
+              <span
+                data-testid="option-positions-pnl-as-of"
+                className="block whitespace-normal break-words font-mono text-ui-micro font-normal normal-case"
+              >
+                {note()}
+              </span>
+            )}
+          </Show>
+        </span>
+      ),
       accessorKey: "totalPnl",
       meta: { align: "right" },
       size: 100,
@@ -234,7 +262,7 @@ export function OptionPositionsPanel() {
         )}
       </Show>
 
-      <Show when={!state().error && state().loading && positions().length === 0}>
+      <Show when={!state().error && (state().loading || bookPending()) && positions().length === 0}>
         <InlineLoader
           data-testid="option-positions-loading"
           message="Loading option positions…"
@@ -242,7 +270,7 @@ export function OptionPositionsPanel() {
         />
       </Show>
 
-      <Show when={!state().error && !state().loading && positions().length === 0}>
+      <Show when={!state().error && !state().loading && !bookPending() && positions().length === 0}>
         <EmptyState
           data-testid="option-positions-empty"
           title="No option positions"
