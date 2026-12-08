@@ -521,3 +521,45 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
     });
   });
 });
+
+describe("SegmentedControl — keyboard model", () => {
+  test("keeps one roving tab stop: the selected item", () => {
+    render(() => <SegmentedControl data={["a", "b", "c"]} defaultValue="b" />);
+    const [a, b, c] = ["a", "b", "c"].map((name) => screen.getByRole("button", { name }));
+    expect(a.tabIndex).toBe(-1);
+    expect(b.tabIndex).toBe(0);
+    expect(c.tabIndex).toBe(-1);
+  });
+
+  test("falls back to the first enabled item when nothing is selected", () => {
+    render(() => <SegmentedControl data={["a", "b"]} />);
+    expect(screen.getByRole("button", { name: "a" }).tabIndex).toBe(0);
+    expect(screen.getByRole("button", { name: "b" }).tabIndex).toBe(-1);
+  });
+
+  test("arrow keys move focus without selecting, Home/End jump to the ends", () => {
+    render(() => <SegmentedControl data={["a", "b", "c"]} defaultValue="a" />);
+    const [a, b, c] = ["a", "b", "c"].map((name) => screen.getByRole("button", { name }));
+
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(b);
+    expect(b).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.keyDown(b, { key: "End" });
+    expect(document.activeElement).toBe(c);
+    fireEvent.keyDown(c, { key: "Home" });
+    expect(document.activeElement).toBe(a);
+    expect(a).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("skips disabled items when moving focus", () => {
+    render(() => <SegmentedControl data={["a", "b", "c"]} defaultValue="a" />);
+    const b = screen.getByRole("button", { name: "b" }) as HTMLButtonElement;
+    b.disabled = true;
+    const a = screen.getByRole("button", { name: "a" });
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "c" }));
+  });
+});

@@ -251,6 +251,37 @@ describe("Button — behaviour preserved", () => {
   });
 });
 
+describe("Button — interaction states", () => {
+  it("paints one neutral focus-visible ring and suppresses the default outline", () => {
+    render(() => <Button>focus me</Button>);
+    const cls = screen.getByRole("button", { name: "focus me" }).className;
+    expect(cls).toContain("focus-visible:outline-none");
+    expect(cls).toContain("focus-visible:ring-2");
+    expect(cls).toContain("focus-visible:ring-fin-text");
+  });
+
+  it("gives every variant an active (pressed) treatment", () => {
+    for (const variant of VARIANTS) {
+      const { container } = render(() => <Button variant={variant}>{variant}</Button>);
+      expect((container.firstElementChild as HTMLElement).className, String(variant)).toMatch(/enabled:active:/);
+    }
+  });
+
+  it("keeps the trailing icon while loading and swaps the leading slot for a spinner", () => {
+    render(() => (
+      <Button loading leftSection={<span data-testid="lead" />} rightSection={<span data-testid="trail" />}>
+        saving
+      </Button>
+    ));
+    const btn = screen.getByRole("button", { name: "saving" });
+    expect(btn).toHaveAttribute("aria-busy", "true");
+    expect(btn).toHaveAttribute("data-loading", "true");
+    expect(screen.queryByTestId("lead")).toBeNull();
+    expect(screen.getByTestId("trail")).toBeInTheDocument();
+    expect(btn.querySelector(".animate-spin")).not.toBeNull();
+  });
+});
+
 describe("Button — component token tier", () => {
   const css = readFileSync(resolve(process.cwd(), "src/tailwind.css"), "utf8");
 

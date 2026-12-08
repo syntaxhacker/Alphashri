@@ -653,7 +653,7 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
         </Show>
         <div
           ref={(el) => (innerEl = el)}
-          className="ui-menu-dropdown-inner overflow-y-auto"
+          className="ui-menu-dropdown-inner overflow-y-auto overscroll-contain"
           style={maxHeight() === undefined ? {} : { "max-height": `${Math.max(0, maxHeight()! - SHELL_CHROME_Y)}px` }}
         >
           {known.children}
@@ -662,6 +662,15 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
     </Show>
   );
 }
+
+const MENU_ITEM_TONE: Record<string, string> = {
+  "fin-primary": "text-fin-primary",
+  "fin-positive": "text-fin-positive",
+  "fin-negative": "text-fin-negative",
+  "fin-warning": "text-fin-warning",
+  "fin-info": "text-fin-info",
+  "fin-text-muted": "text-fin-text-muted",
+};
 
 export function MenuItem(props: UIMenuItemProps) {
   const [known, rest] = splitProps(props, [
@@ -686,8 +695,8 @@ export function MenuItem(props: UIMenuItemProps) {
       case "warning": return "fin-warning";
       case "info": return "fin-info";
       case "secondary": return "fin-text-muted";
-      case "primary":
-      default: return "fin-primary";
+      case "primary": return "fin-primary";
+      default: return undefined;
     }
   });
 
@@ -703,8 +712,11 @@ export function MenuItem(props: UIMenuItemProps) {
       "flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-ui-label border-none bg-transparent outline-none text-fin-text",
       known.disabled
         ? "text-fin-text-muted opacity-60 cursor-default"
-        : "cursor-pointer hover:bg-fin-surface-alt",
-      `text-${tone()}`,
+        : "cursor-pointer hover:bg-fin-surface-alt focus:bg-fin-surface-alt focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-text",
+      // A tone is an explicit request (danger action, success confirmation).
+      // Without one the item keeps the neutral text ink instead of every row
+      // inheriting the amber chrome. Disabled wins over any requested tone.
+      tone() && !known.disabled ? MENU_ITEM_TONE[tone()!] : "",
       known.className,
     ),
   );

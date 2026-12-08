@@ -359,6 +359,86 @@ describe("MultiSelect — tag picker geometry", () => {
   });
 });
 
+describe("MultiSelect — control scale and states", () => {
+  test("uses the full height scale, including lg 38", () => {
+    for (const [size, expected] of [["xs", "24px"], ["sm", "30px"], ["md", "34px"], ["lg", "38px"], ["xl", "42px"]] as const) {
+      const { container, unmount } = render(() => <MultiSelect data={["a"]} size={size} />);
+      const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+      expect(field.style.minHeight, size).toBe(expected);
+      unmount();
+    }
+  });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    const { container } = render(() => <MultiSelect data={["a"]} />);
+    const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+    fireEvent.mouseEnter(field);
+    expect(field.style.borderColor).toBe("var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(field);
+    expect(field.style.borderColor).toBe("var(--color-fin-border)");
+  });
+
+  test("a disabled field dims to the shared 45%", () => {
+    const { container } = render(() => <MultiSelect data={["a"]} disabled />);
+    const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+    expect(field.className).toContain("opacity-[0.45]");
+    expect(screen.getByRole("combobox")).toBeDisabled();
+  });
+
+  test("Backspace on an empty query removes the last chip", async () => {
+    const onChange = vi.fn();
+    render(() => <SectorHarness onChange={onChange} />);
+    await openMenu();
+    for (const label of ["Financials", "Energy"]) {
+      fireEvent.mouseDown(optionInput(label));
+      fireEvent.click(optionInput(label));
+    }
+    expect(chipLabels()).toEqual(["Financials", "Energy"]);
+
+    const combo = screen.getByRole("combobox");
+    fireEvent.keyDown(combo, { key: "Backspace" });
+    expect(onChange).toHaveBeenLastCalledWith(["financials"]);
+    expect(chipLabels()).toEqual(["Financials"]);
+  });
+
+  test("Home/End move the keyboard cursor", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    const combo = screen.getByRole("combobox");
+    const options = () => [...document.querySelectorAll<HTMLElement>('li[role="option"]')];
+
+    fireEvent.keyDown(combo, { key: "End" });
+    expect(options().at(-1)!.className).toContain("bg-fin-surface-alt");
+    fireEvent.keyDown(combo, { key: "Home" });
+    expect(options()[0].className).toContain("bg-fin-surface-alt");
+  });
+
+  test("blurring to an element outside the picker closes it", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: document.body });
+    expect(listboxEl()).toBeNull();
+  });
+
+  test("the clear button is a 24px target", () => {
+    render(() => (
+      <MultiSelect data={[{ value: "BSE", label: "BSE" }]} value={["BSE"]} onChange={vi.fn()} clearable />
+    ));
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    expect(clear.className).toContain("h-6");
+    expect(clear.className).toContain("w-6");
+    expect(clear.className).toContain("focus-visible:ring-1");
+  });
+
+  test("an error points aria-errormessage at the message node", () => {
+    render(() => (
+      <MultiSelect data-testid="ms" id="sectors" data={["IT"]} value={[]} onChange={vi.fn()} error="Pick a sector" />
+    ));
+    const combo = screen.getByTestId("ms").querySelector('[role="combobox"]')!;
+    expect(combo).toHaveAttribute("aria-errormessage", "sectors-error");
+  });
+});
+
 describe("MultiSelect — form error accessibility", () => {
   test("a string error is associated with the combobox, not the wrapper", () => {
     render(() => (

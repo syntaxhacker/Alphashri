@@ -1,9 +1,10 @@
 import { createMemo, createSignal, createEffect, For, onCleanup, Show, splitProps } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
-import { typeSize } from "../typography";
+import { TYPE_CLASS, typeSize } from "../typography";
 import { Checkbox } from "./Checkbox";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox, fieldHeight } from "./fieldScale";
 import * as palette from "../palette";
 import type { UIMultiSelectProps } from "../types";
 
@@ -16,17 +17,11 @@ function normalizeOptions(data: UIMultiSelectProps["data"]): Option[] {
   );
 }
 
-/** Height map shared with the rest of the kit: xs 24 / sm 30 / md 34. */
-function fieldMinHeight(size?: UIMultiSelectProps["size"]): string {
-  if (size === "xs") return "24px";
-  if (size === "sm") return "30px";
-  return "34px";
-}
-
+/** Height map shared with the rest of the kit: xs 24 / sm 30 / md 34 / lg 38. */
 function fieldPadding(size?: UIMultiSelectProps["size"]): string {
-  if (size === "xs") return "pl-1.5 pr-11 text-ui-micro";
-  if (size === "sm") return "pl-2 pr-11 text-xs";
-  return "pl-2 pr-11 text-sm";
+  const box = fieldBox(size);
+  const left = box.padX === 8 ? "pl-2" : box.padX === 12 ? "pl-3" : "pl-2.5";
+  return cn(left, "pr-11", TYPE_CLASS[box.fontRole]);
 }
 
 function labelClasses(size?: UIMultiSelectProps["size"]): string {
@@ -159,6 +154,8 @@ export function MultiSelect(props: UIMultiSelectProps) {
     "h",
     "data-testid",
     "aria-label",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -196,6 +193,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
     setQuery(incoming);
   });
   const [open, setOpen] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(-1);
   let listboxEl: HTMLUListElement | undefined;
 
@@ -331,6 +329,13 @@ export function MultiSelect(props: UIMultiSelectProps) {
       setOpen(false);
       return;
     }
+    if (e.key === "Backspace" && query() === "" && selectedValues().length > 0) {
+      // Empty query + Backspace is the standard "remove the last chip" gesture;
+      // the chips are the value, so the field never needs its own delete button.
+      e.preventDefault();
+      toggle(selectedValues()[selectedValues().length - 1]);
+      return;
+    }
     if (!open() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       setOpen(true);
       return;
@@ -342,6 +347,12 @@ export function MultiSelect(props: UIMultiSelectProps) {
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setHighlighted((p) => Math.max(p - 1, 0));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setHighlighted(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setHighlighted(Math.max(shownOptions().length - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const option = shownOptions()[highlighted()];
@@ -407,9 +418,15 @@ export function MultiSelect(props: UIMultiSelectProps) {
   };
 
   const fieldStyle = createMemo(() => ({
-    "min-height": explicitHeight() ?? fieldMinHeight(known.size),
+    "min-height": explicitHeight() ?? fieldHeight(known.size),
     "border-radius": "6px",
-    "border-color": isError() ? "var(--color-fin-negative)" : open() ? "var(--color-fin-primary)" : "var(--color-fin-border)",
+    "border-color": isError()
+      ? "var(--color-fin-negative)"
+      : open()
+        ? "var(--color-fin-primary)"
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border)",
     "box-shadow": open() && !isError() ? "0 0 0 1px var(--color-fin-primary)" : "none",
   }));
 
@@ -422,7 +439,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
       {known.label && (
         <label id={labelId()} htmlFor={inputId} className={labelClass()}>
           {known.label}
-          {known.required && <span className="text-fin-negative"> *</span>}
+          {known.required && <span aria-hidden="true" className="text-fin-negative"> *</span>}
         </label>
       )}
       <div className="relative w-full">
@@ -434,8 +451,16 @@ export function MultiSelect(props: UIMultiSelectProps) {
           className={cn(
             "flex w-full min-w-0 items-center gap-1 border bg-fin-surface overflow-hidden",
             fieldPadding(known.size),
-            known.disabled ? "opacity-50 cursor-not-allowed" : "",
+            known.disabled ? "opacity-[0.45] cursor-not-allowed" : "",
           )}
+          onMouseEnter={(e) => {
+            setHovered(true);
+            known.onMouseEnter?.(e);
+          }}
+          onMouseLeave={(e) => {
+            setHovered(false);
+            known.onMouseLeave?.(e);
+          }}
           style={fieldStyle()}
         >
           <Show when={!known.hideTags && hasSelection()}>
@@ -459,7 +484,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
                         e.stopPropagation();
                         toggle(v);
                       }}
-                      className="shrink-0 text-fin-text-muted hover:text-fin-text"
+                      className="relative shrink-0 text-fin-text-muted enabled:hover:text-fin-text before:absolute before:-inset-1 before:content-['']"
                       style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1" }}
                     >
                       &times;
@@ -486,12 +511,20 @@ export function MultiSelect(props: UIMultiSelectProps) {
             aria-expanded={open()}
             aria-controls={listboxId()}
             aria-activedescendant={activeDescendant()}
+            aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-invalid={isError()}
+            aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
             aria-describedby={field.describedBy()}
             value={query()}
             onInput={handleInputChange}
             onFocus={() => setOpen(true)}
+            onBlur={(e) => {
+              // Tabbing away closes the picker; a click inside the portalled
+              // listbox must not, or the option would unmount before it commits.
+              const next = e.relatedTarget as Node | null;
+              if (!rootEl?.contains(next) && !listboxEl?.contains(next)) setOpen(false);
+            }}
             onKeyDown={handleKeyDown}
             disabled={known.disabled}
             required={known.required}
@@ -514,7 +547,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
             aria-label="Clear selection"
             onClick={clearAll}
             onMouseDown={(e) => e.stopPropagation()}
-            className="absolute right-7 top-1/2 -translate-y-1/2 shrink-0 leading-none text-fin-text-muted hover:text-fin-text"
+            className="absolute right-7 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 shrink-0 items-center justify-center rounded-[4px] leading-none text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
           >
             &times;
           </button>
@@ -565,7 +598,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
           </Portal>
         </Show>
       </div>
-      {helperText() && <p id={field.messageId} className={helperTextClass()}>{helperText()}</p>}
+      {helperText() && <p id={field.messageId} aria-live="polite" className={helperTextClass()}>{helperText()}</p>}
     </div>
   );
 }

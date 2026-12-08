@@ -76,4 +76,28 @@ describe("Chip — interactive filter", () => {
     expect(screen.getByTestId("c9").style.height).toBe("20px");
     expect(screen.getByTestId("c9").style.fontSize).toBe(`${typeSize("micro")}px`);
   });
+
+  test("has a visible keyboard focus ring and an active press state", () => {
+    render(() => <Chip data-testid="c10">RSI</Chip>);
+    const chip = screen.getByTestId("c10");
+    expect(chip.className).toContain("focus-visible:ring-1");
+    expect(chip.className).toContain("focus-visible:ring-fin-text");
+    expect(chip.className).toContain("enabled:active:brightness-95");
+  });
+
+  test("a checked chip reacts to hover and press without losing its tint", () => {
+    render(() => <Chip checked data-testid="c11">On</Chip>);
+    const chip = screen.getByTestId("c11");
+    expect(chip.className).toContain("bg-fin-primary/12");
+    expect(chip.className).toContain("enabled:hover:brightness-110");
+    expect(chip.className).toContain("enabled:active:brightness-95");
+  });
+
+  test("a disabled chip dims to the shared 45% and gates its hover", () => {
+    render(() => <Chip disabled data-testid="c12">Off</Chip>);
+    const chip = screen.getByTestId("c12");
+    expect(chip.className).toContain("opacity-[0.45]");
+    expect(chip.className).toMatch(/enabled:hover:/);
+    expect(chip.className).not.toMatch(/(^|\s)hover:/);
+  });
 });

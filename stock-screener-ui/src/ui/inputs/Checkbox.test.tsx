@@ -117,4 +117,46 @@ describe("Checkbox — square selection box", () => {
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)).toHaveTextContent("Required");
   });
+
+  it("reserves a 24px hit area around the drawn box", () => {
+    render(() => <Checkbox data-testid="cb" />);
+    const hit = screen.getByTestId("cb").parentElement as HTMLElement;
+    expect(hit.style.minWidth).toBe("24px");
+    expect(hit.style.minHeight).toBe("24px");
+  });
+
+  it("hovers the hairline to the strong border", () => {
+    render(() => <Checkbox label="Row" data-testid="cb" />);
+    fireEvent.mouseEnter(screen.getByTestId("cb"));
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(screen.getByTestId("cb"));
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border)");
+  });
+
+  it("paints the focus ring for keyboard focus only", () => {
+    render(() => <Checkbox label="Row" data-testid="cb" />);
+    const input = screen.getByTestId("cb");
+
+    fireEvent.pointerDown(document.body);
+    fireEvent.focus(input);
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("box-shadow: none");
+
+    // Restore keyboard modality for the next focus and for later tests.
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    fireEvent.blur(input);
+    fireEvent.focus(input);
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+  });
+
+  it("points aria-errormessage at the error, and only for a real message", () => {
+    render(() => <Checkbox label="Accept" error="Required" data-testid="cb" />);
+    const input = screen.getByTestId("cb");
+    const described = input.getAttribute("aria-describedby");
+    expect(described).toBeTruthy();
+    expect(input).toHaveAttribute("aria-errormessage", described!);
+
+    cleanup();
+    render(() => <Checkbox label="Accept" description="Optional note" data-testid="cb" />);
+    expect(screen.getByTestId("cb")).not.toHaveAttribute("aria-errormessage");
+  });
 });

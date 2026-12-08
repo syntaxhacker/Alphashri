@@ -12,19 +12,22 @@ type TooltipProps = UITooltipProps & {
 
 type TooltipPosition = NonNullable<UITooltipProps["position"]>;
 
+// The arrow sits on the edge opposite the tooltip's placement (ARROW_POS) and
+// points away from the box, back at the trigger: a tooltip above the trigger
+// carries a downward triangle on its bottom edge, which is the top border.
 const ARROW_SIDE: Record<TooltipPosition, "t" | "r" | "b" | "l"> = {
-  top: "b",
-  bottom: "t",
-  left: "r",
-  right: "l",
-  "top-start": "b",
-  "top-end": "b",
-  "bottom-start": "t",
-  "bottom-end": "t",
-  "left-start": "r",
-  "left-end": "r",
-  "right-start": "l",
-  "right-end": "l",
+  top: "t",
+  bottom: "b",
+  left: "l",
+  right: "r",
+  "top-start": "t",
+  "top-end": "t",
+  "bottom-start": "b",
+  "bottom-end": "b",
+  "left-start": "l",
+  "left-end": "l",
+  "right-start": "r",
+  "right-end": "r",
 };
 
 type ArrowPos = { bottom?: string; left?: string; transform?: string; top?: string; right?: string };
@@ -77,6 +80,10 @@ export function Tooltip(props: TooltipProps) {
   ]);
 
   const [open, setOpen] = createSignal(false);
+  // Enter fade: the floating box mounts at opacity 0 and settles on the next
+  // microtask, after placement. MOTION_* drives the timing; `motion-reduce`
+  // removes the transition.
+  const [shown, setShown] = createSignal(false);
   // Stable across renders; the floating copy only exists while open, but the
   // trigger must never point at an id that is not in the document.
   const tipId = createUniqueId();
@@ -142,10 +149,15 @@ export function Tooltip(props: TooltipProps) {
   createEffect(() => {
     if (!open()) {
       setPos(null);
+      setShown(false);
       return;
     }
     // Render hidden first, then measure (visibility:hidden still lays out).
-    queueMicrotask(place);
+    queueMicrotask(() => {
+      if (!open()) return;
+      place();
+      setShown(true);
+    });
   });
 
   createEffect(() => {
@@ -239,21 +251,18 @@ export function Tooltip(props: TooltipProps) {
 
   const activePlacement = (): TooltipPosition => pos()?.placement ?? placement;
 
-  const arrowStyle = (): ArrowPos => {
+  // Solid writes style objects through setProperty: keys must be kebab-case or
+  // the declaration is dropped silently. Only the side facing away from the box
+  // is painted, so the triangle points back at the trigger.
+  const arrowStyle = (): Record<string, string> => {
     const p = activePlacement();
-    const style: ArrowPos = { ...ARROW_POS[p] };
     const side = ARROW_SIDE[p];
-    if (side && known.color) {
-      const prop =
-        side === "t"
-          ? "borderTopColor"
-          : side === "r"
-            ? "borderRightColor"
-            : side === "b"
-              ? "borderBottomColor"
-              : "borderLeftColor";
-      (style as Record<string, string>)[prop] = known.color;
-    }
+    const color = known.color ?? palette.TOOLTIP_BORDER;
+    const style: Record<string, string> = { ...(ARROW_POS[p] as Record<string, string>) };
+    if (side === "t") style["border-top-color"] = color;
+    else if (side === "r") style["border-right-color"] = color;
+    else if (side === "b") style["border-bottom-color"] = color;
+    else style["border-left-color"] = color;
     return style;
   };
 
@@ -297,7 +306,8 @@ export function Tooltip(props: TooltipProps) {
             role="tooltip"
             className={cn(
               "fixed z-[1300]",
-              "bg-fin-surface border border-fin-border text-fin-text rounded-sm text-xs px-2 py-1 shadow-md",
+              "bg-fin-surface-alt border border-fin-border text-fin-text rounded-md text-ui-micro px-2 py-1",
+              "transition-opacity duration-[var(--motion-duration-fast)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none",
               known.color ? "text-white" : undefined,
               known.multiline ? "max-w-[280px] whitespace-normal" : "whitespace-nowrap",
             )}
@@ -306,17 +316,17 @@ export function Tooltip(props: TooltipProps) {
               left: `${pos()?.left ?? 0}px`,
               visibility: pos() ? "visible" : "hidden",
               "background-color": known.color ?? undefined,
+              // A tooltip is a popover: it owns the popover elevation step.
+              "box-shadow": palette.ELEVATION_POPOVER,
+              opacity: shown() ? 1 : 0,
             }}
           >
             {known.label}
             {known.withArrow && (
               <span
+                aria-hidden="true"
                 className="absolute w-0 h-0 border-[5px] border-transparent"
-                style={{
-                  [`border${ARROW_SIDE[activePlacement()] === "t" ? "Top" : ARROW_SIDE[activePlacement()] === "r" ? "Right" : ARROW_SIDE[activePlacement()] === "b" ? "Bottom" : "Left"}Color`]:
-                    known.color ?? palette.BORDER,
-                  ...arrowStyle(),
-                }}
+                style={arrowStyle()}
               />
             )}
           </span>

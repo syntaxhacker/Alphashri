@@ -1,33 +1,13 @@
 import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
-import { typeSize, type TypeRole } from "../typography";
+import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox } from "./fieldScale";
 import type { UITextInputProps } from "../types";
-
-type FieldBox = { h: number; fontRole: TypeRole; padY: number; padX: number };
 
 /** Space reserved inside the field for a leading/trailing section. */
 const SECTION_GUTTER = 32;
-
-/**
- * Text-family geometry. Text/password/number deliberately share one look — they
- * are the same control; the distinguishing affordances live inside the field
- * (reveal eye, steppers) or in the element itself (textarea height/resize).
- * `md` is the default step: a text field and a Select have to be the same
- * height when they sit in one row.
- */
-const FIELD_BOX: Record<string, FieldBox> = {
-  xs: { h: 24, fontRole: "micro", padY: 4, padX: 8 },
-  sm: { h: 30, fontRole: "body", padY: 7, padX: 10 },
-  md: { h: 34, fontRole: "body", padY: 9, padX: 10 },
-  lg: { h: 38, fontRole: "label", padY: 11, padX: 12 },
-  xl: { h: 42, fontRole: "title", padY: 13, padX: 12 },
-};
-
-function boxOf(size?: UITextInputProps["size"]): FieldBox {
-  return FIELD_BOX[String(size)] ?? FIELD_BOX.md;
-}
 
 export function TextInput(props: UITextInputProps) {
   // Every prop the component renders itself is claimed here; whatever is left
@@ -40,6 +20,8 @@ export function TextInput(props: UITextInputProps) {
     "onKeyDown",
     "onFocus",
     "onBlur",
+    "onMouseEnter",
+    "onMouseLeave",
     "leftSection",
     "rightSection",
     "type",
@@ -68,6 +50,7 @@ export function TextInput(props: UITextInputProps) {
   });
   const resolvedId = field.controlId;
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const explicitWidth = createMemo(() =>
     props.w != null ? (typeof props.w === "number" ? `${props.w}px` : props.w) : undefined,
   );
@@ -82,15 +65,18 @@ export function TextInput(props: UITextInputProps) {
   );
 
   const inputStyle = createMemo<Record<string, string>>(() => {
-    const box = boxOf(props.size);
+    const box = fieldBox(props.size);
+    // State order is deliberate: an error outranks focus, focus outranks
+    // hover, and a disabled field never paints either.
     const border = isError()
       ? "var(--color-fin-negative)"
       : focused()
         ? "var(--color-fin-primary)"
-        : "var(--color-fin-border)";
+        : hovered() && !props.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border)";
     // Sections sit inside the border, so the value needs a matching inset on
-    // the side where one is present. Without a section keep the plain 2-value
-    // padding the rest of the text family shares.
+    // the side where one is present.
     const padding =
       props.leftSection || props.rightSection
         ? `${box.padY}px ${box.padX + (props.rightSection ? SECTION_GUTTER : 0)}px ${box.padY}px ${box.padX + (props.leftSection ? SECTION_GUTTER : 0)}px`
@@ -114,7 +100,7 @@ export function TextInput(props: UITextInputProps) {
   });
 
   const sectionStyle = (at: "left" | "right"): Record<string, string> => {
-    const box = boxOf(props.size);
+    const box = fieldBox(props.size);
     return {
       top: "1px",
       bottom: "1px",
@@ -149,6 +135,7 @@ export function TextInput(props: UITextInputProps) {
           {...(forwarded as Record<string, unknown>)}
           id={resolvedId}
           aria-invalid={isError()}
+          aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
           aria-describedby={field.describedBy()}
           type={props.type ?? "text"}
           value={(isControlled() ? props.value : props.defaultValue) ?? ""}
@@ -161,6 +148,14 @@ export function TextInput(props: UITextInputProps) {
           onBlur={(e) => {
             setFocused(false);
             props.onBlur?.(e);
+          }}
+          onMouseEnter={(e) => {
+            setHovered(true);
+            props.onMouseEnter?.(e);
+          }}
+          onMouseLeave={(e) => {
+            setHovered(false);
+            props.onMouseLeave?.(e);
           }}
           placeholder={props.placeholder}
           name={props.name}
@@ -186,7 +181,7 @@ export function TextInput(props: UITextInputProps) {
         )}
       </div>
       {helperText() && (
-        <span id={field.messageId} className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
+        <span id={field.messageId} aria-live="polite" className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
           {helperText()}
         </span>
       )}

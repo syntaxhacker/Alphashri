@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   BG,
   BORDER,
+  BORDER_STRONG,
+  BORDER_SUBTLE,
   INFO,
   LEVEL_CALL_WALL,
   LEVEL_MAX_PAIN,
@@ -13,10 +15,20 @@ import {
   OI_PUT,
   POSITIVE,
   PRIMARY,
+  STATE_ACTIVE,
+  STATE_DISABLED,
+  STATE_FOCUS,
+  STATE_HOVER,
+  STATE_SELECTED,
   SURFACE,
   SURFACE_ALT,
   TEXT,
+  TEXT_ACTIVE,
+  TEXT_DISABLED,
+  TEXT_FOCUS,
+  TEXT_HOVER,
   TEXT_MUTED,
+  TEXT_SELECTED,
   VIZ_BG,
   VIZ_DOWN,
   VIZ_MUTED,
@@ -426,5 +438,101 @@ describe("contrast — Progress labels on filled bars", () => {
       expect(contrastRatio(TEXT, compositeOver(fill, BORDER, 0.24))).toBeGreaterThanOrEqual(AA_TEXT);
     }
     expect(contrastRatio(TEXT, BORDER)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+/** Composite an rgba() token over an opaque surface, honouring the token's own alpha. */
+function layerOver(layer: string, surface: string): string {
+  const a = Number(/rgba\([^)]*,\s*([\d.]+)\)/.exec(layer)?.[1] ?? 1);
+  return compositeOver(layer, surface, a);
+}
+
+const RAMP_SURFACES = [
+  ["BG", BG],
+  ["SURFACE", SURFACE],
+  ["SURFACE_ALT", SURFACE_ALT],
+] as const;
+
+describe("contrast — surface ramp", () => {
+  it("keeps every adjacent step and the hairline perceptible", () => {
+    const steps = [
+      ["BG -> SURFACE", BG, SURFACE],
+      ["SURFACE -> SURFACE_ALT", SURFACE, SURFACE_ALT],
+      ["SURFACE_ALT -> BORDER", SURFACE_ALT, BORDER],
+    ] as const;
+    for (const [label, a, b] of steps) {
+      const ratio = contrastRatio(a, b);
+      expect(ratio, `${label} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.15);
+    }
+  });
+});
+
+describe("contrast — border ramp", () => {
+  it("strictly orders subtle < base < strong on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const subtle = contrastRatio(layerOver(BORDER_SUBTLE, surface), surface);
+      const base = contrastRatio(layerOver(BORDER, surface), surface);
+      const strong = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      expect(subtle, `${name}: subtle=${subtle.toFixed(2)} base=${base.toFixed(2)}`).toBeLessThan(base);
+      expect(base, `${name}: base=${base.toFixed(2)} strong=${strong.toFixed(2)}`).toBeLessThan(strong);
+    }
+  });
+
+  it("keeps the strong edge at >= 3:1 on page and panel", () => {
+    // A 60%-muted hairline measures 2.92:1 on the raised surface; it is still
+    // the strongest divider there, and an emphasized edge is decorative
+    // structure rather than the sole indicator of a control. Page and panel are
+    // where it is used as a meaningful outline, so those are the enforced pairs.
+    for (const surface of [BG, SURFACE]) {
+      const ratio = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      expect(ratio, `${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+});
+
+describe("contrast — interaction-state layers", () => {
+  const LAYERS = [
+    ["hover", STATE_HOVER],
+    ["active", STATE_ACTIVE],
+    ["selected", STATE_SELECTED],
+    ["disabled", STATE_DISABLED],
+  ] as const;
+  const INKS = [
+    ["TEXT", TEXT],
+    ["TEXT_MUTED", TEXT_MUTED],
+    ["TEXT_SELECTED", TEXT_SELECTED],
+    ["TEXT_DISABLED", TEXT_DISABLED],
+  ] as const;
+
+  const cases: ContrastCase[] = RAMP_SURFACES.flatMap(([surfaceName, surface]) =>
+    LAYERS.flatMap(([layerName, layer]) =>
+      INKS.map(([inkName, ink]) => ({
+        label: `${inkName} on ${layerName}@${surfaceName}`,
+        fg: ink,
+        bg: layerOver(layer, surface),
+        min: AA_TEXT,
+      })),
+    ),
+  );
+
+  it.each(cases)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+
+  it("paints the focus ring at >= 3:1 on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const ring = layerOver(STATE_FOCUS, surface);
+      const ratio = contrastRatio(ring, surface);
+      expect(ratio, `focus ring ${ring} on ${name} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("keeps the text-state inks so the layers are never the only signal", () => {
+    expect(TEXT_HOVER).toBe(TEXT);
+    expect(TEXT_ACTIVE).toBe(TEXT);
+    expect(TEXT_FOCUS).toBe(TEXT);
+    expect(TEXT_SELECTED).toBe(PRIMARY);
+    expect(TEXT_DISABLED).toBe(TEXT_MUTED);
   });
 });

@@ -1,5 +1,6 @@
-import { createMemo, createSignal, createUniqueId, splitProps } from "solid-js";
+import { createMemo, createSignal, createUniqueId, onCleanup, onMount, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { isFocusVisible, trackFocusModality } from "./focusVisible";
 import type { UISwitchProps } from "../types";
 
 type SwitchProps = UISwitchProps;
@@ -85,12 +86,17 @@ export function Switch(props: SwitchProps) {
   const message = () =>
     typeof known.error === "string" && known.error.trim() ? known.error : known.description;
   const describedBy = () => (message() ? messageId : undefined);
+  const hasErrorMessage = () => typeof known.error === "string" && known.error.trim().length > 0;
 
   const isControlled = createMemo(() => known.checked !== undefined);
   const [internal, setInternal] = createSignal(known.defaultChecked ?? false);
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
+  const [pressed, setPressed] = createSignal(false);
   const isOn = createMemo(() => (isControlled() ? known.checked === true : internal()));
   const isError = createMemo(() => Boolean(known.error));
+
+  onMount(() => onCleanup(trackFocusModality()));
 
   const handleChange = (e: Event & { currentTarget: HTMLInputElement }) => {
     const next = e.currentTarget.checked;
@@ -114,7 +120,9 @@ export function Switch(props: SwitchProps) {
         ? tone
         : isOn() && !known.disabled
           ? tone
-          : "var(--color-fin-border)";
+          : hovered() && !known.disabled
+            ? "var(--color-fin-border-strong)"
+            : "var(--color-fin-border)";
     return {
       width: `${box.w}px`,
       height: `${box.h}px`,
@@ -129,6 +137,7 @@ export function Switch(props: SwitchProps) {
       "background-color": fill,
       transition: "background-color 120ms linear, border-color 120ms linear",
       cursor: known.disabled ? "not-allowed" : "pointer",
+      ...(pressed() && !known.disabled ? { filter: "brightness(0.9)" } : {}),
     };
   });
 
@@ -176,6 +185,7 @@ export function Switch(props: SwitchProps) {
         name={known.name}
         id={known.id ?? `${uid}-control`}
         aria-invalid={isError() ? "true" : undefined}
+        aria-errormessage={hasErrorMessage() ? messageId : undefined}
         aria-describedby={describedBy()}
         data-testid={known["data-testid"]}
         // The native input is an invisible hit area; the global
@@ -183,8 +193,16 @@ export function Switch(props: SwitchProps) {
         // the track's own focused state on every mouse click.
         className="absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none bg-transparent opacity-0 outline-none focus-visible:outline-none disabled:cursor-not-allowed"
         onChange={handleChange}
-        onFocus={() => setFocused(true)}
+        onFocus={() => setFocused(isFocusVisible())}
         onBlur={() => setFocused(false)}
+        onPointerDown={() => {
+          setFocused(false);
+          setPressed(true);
+        }}
+        onPointerUp={() => setPressed(false)}
+        onPointerLeave={() => setPressed(false)}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
       />
       <span aria-hidden="true" data-part="switch-knob" style={knobStyle()} />
     </span>
@@ -218,6 +236,7 @@ export function Switch(props: SwitchProps) {
         {message() ? (
           <span
             id={messageId}
+            aria-live="polite"
             className={
               known.error
                 ? "text-ui-micro text-fin-negative leading-none"
