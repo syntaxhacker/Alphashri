@@ -663,6 +663,90 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(displaced).toBeGreaterThan(0);
   });
 
+  test("graded 390 fixture (range52-evidence quadrant-high): all 12 chips placed, chip 3 discernible, no leader crosses another chip", () => {
+    // Exact freeze fixture (tests/e2e/range52-evidence.spec.ts SNAPSHOT_ROWS +
+    // FULL_BULK high side): symbol, cap, close, high52w, days since high touch.
+    const graded: Array<[string, number, number, number, number, number]> = [
+      ["RELIANCE", 5000, 240, 246, 200, 0],
+      ["TCS", 1000, 100, 102.5, 80, 0],
+      ["INFY", 800, 50, 51.6, 40, 1],
+      ["HDFCBANK", 2000, 1000, 1010, 995, 7],
+      ["SBIN", 900, 200, 210, 180, 14],
+      ["ONGC", 1200, 260, 270, 220, 45],
+      ["COALINDIA", 3000, 400, 420, 350, 33],
+      ["TATAPOWER", 600, 150, 180, 120, 90],
+      ["ITC", 4500, 420, 440, 350, 3],
+      ["TITAN", 3000, 3300, 3600, 2700, 12],
+      ["SUNPHARMA", 2500, 1650, 1720, 1300, 6],
+      ["POWERGRID", 2200, 290, 305, 240, 21],
+    ];
+    const rows = graded.map(([symbol, cap, close, high52w, low52w, days]) =>
+      makeRow({ symbol, marketCapCr: cap, close, high52w, low52w, highDaysAgo: days }),
+    );
+    const { points } = selectRange52Points(rows, "high");
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size, `points=${points.map((p) => p.sym).join(",")} placed=${[...placements.keys()].join(",")}`).toBe(12);
+    // Chip 3 = COALINDIA (cap tie at 3000 broken by symbol asc): placed, in-plot.
+    expect(placements.get("COALINDIA")?.text).toBe("3");
+    const boxes = quadrantLabelBoxes(points, true);
+    expect(boxes.size).toBe(12);
+    const coal = boxes.get("COALINDIA")!;
+    expect((coal.x0 + coal.x1) / 2).toBeGreaterThanOrEqual(0);
+    expect((coal.x0 + coal.x1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width);
+    expect((coal.y0 + coal.y1) / 2).toBeGreaterThanOrEqual(0);
+    expect((coal.y0 + coal.y1) / 2).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height);
+    // Zero chip-chip overlaps.
+    const boxList = [...boxes.entries()];
+    for (let i = 0; i < boxList.length; i++) {
+      for (let j = i + 1; j < boxList.length; j++) {
+        const a = boxList[i]![1];
+        const b = boxList[j]![1];
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `${boxList[i]![0]} vs ${boxList[j]![0]}`).toBe(false);
+      }
+    }
+    // No displaced leader crosses another chip's box (leaders render over
+    // labels in ECharts, so a crossing strikes through that chip's number —
+    // exactly how chip 3 vanished in the freeze frame).
+    const crosses = (x1: number, y1: number, x2: number, y2: number, b: { x0: number; y0: number; x1: number; y1: number }) => {
+      if (Math.max(x1, x2) < b.x0 || Math.min(x1, x2) > b.x1 || Math.max(y1, y2) < b.y0 || Math.min(y1, y2) > b.y1) return false;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      let t0 = 0;
+      let t1 = 1;
+      const clip = (p: number, q: number) => {
+        if (p === 0) return q >= 0;
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+        return true;
+      };
+      return clip(-dx, x1 - b.x0) && clip(dx, b.x1 - x1) && clip(-dy, y1 - b.y0) && clip(dy, b.y1 - y1);
+    };
+    for (const point of points) {
+      const placement = placements.get(point.sym);
+      if (!placement?.offset) continue;
+      const chip = boxes.get(point.sym)!;
+      const seg = {
+        x1: (point.value[0] / 20) * QUADRANT_PLOT_NARROW.width,
+        y1: QUADRANT_PLOT_NARROW.height - (point.value[1] / 90) * QUADRANT_PLOT_NARROW.height,
+        x2: (chip.x0 + chip.x1) / 2,
+        y2: (chip.y0 + chip.y1) / 2,
+      };
+      for (const [sym, other] of boxList) {
+        if (sym === point.sym) continue;
+        // Glyph box (number inset from the chip rect): a leader clipping a
+        // chip's corner is harmless; crossing the glyph strikes the digit.
+        const glyph = { x0: other.x0 + 4, y0: other.y0 + 3, x1: other.x1 - 4, y1: other.y1 - 3 };
+        expect(crosses(seg.x1, seg.y1, seg.x2, seg.y2, glyph), `leader ${point.sym} crosses chip ${sym}`).toBe(false);
+      }
+    }
+  });
+
   test("quadrant axes and reference lines are labelled in days", () => {
     const option = buildRange52QuadrantOption(
       [makeRow({ highDaysAgo: highDays, highLastTouch: highTouch })],
