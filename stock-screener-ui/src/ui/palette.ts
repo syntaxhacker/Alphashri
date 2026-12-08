@@ -1,4 +1,5 @@
 import { compositeOver } from "@/utils/contrast";
+import { alpha as alphaImpl } from "./alpha";
 
 // ============================================================
 // SINGLE SOURCE OF TRUTH FOR ALL COLORS IN THE APP
@@ -51,14 +52,9 @@ export const ERROR = NEGATIVE_COLOR;
 export const WARNING = "#C9912F";
 export const INFO = "#4A8FD8";
 
-/** Derive an rgba() tint from any anchor above — keeps alphas out of components. */
+/** Derive an rgba() tint from any anchor above — keeps alphas out of components. Delegates to the one implementation in `./alpha`. */
 export function alpha(hex: string, a: number): string {
-  const raw = hex.replace("#", "");
-  const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
-  const r = parseInt(full.slice(0, 2), 16);
-  const g = parseInt(full.slice(2, 4), 16);
-  const b = parseInt(full.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
+  return alphaImpl(hex, a);
 }
 
 // ----- Semantic border colors ------------------------------------------------
