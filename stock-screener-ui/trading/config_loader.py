@@ -70,8 +70,17 @@ class StrategyConfigData:
 
     # Blind 52W Parameters
     near_high_threshold_pct: float = 3.0
-    # Persisted field name is historical; the value is trading bars.
-    min_days_since_52w_high: int = 20
+    # Trading bars since the 52W high, not calendar days.
+    min_bars_since_52w_high: int = 20
+
+    @property
+    def min_days_since_52w_high(self) -> int:
+        """Legacy alias for min_bars_since_52w_high (accepted on read/write)."""
+        return self.min_bars_since_52w_high
+
+    @min_days_since_52w_high.setter
+    def min_days_since_52w_high(self, value: int) -> None:
+        self.min_bars_since_52w_high = value
 
     # EMA Crossover Parameters
     ema_fast_period: int = 9
@@ -104,6 +113,9 @@ class StrategyConfigData:
     @classmethod
     def from_db_model(cls, model) -> "StrategyConfigData":
         """Create from SQLAlchemy model."""
+        min_bars = getattr(model, "min_bars_since_52w_high", None)
+        if min_bars is None:
+            min_bars = getattr(model, "min_days_since_52w_high", None)
         return cls(
             id=model.id,
             name=model.name,
@@ -137,7 +149,7 @@ class StrategyConfigData:
             cooldown_days=model.cooldown_days,
             enable_filters=model.enable_filters,
             near_high_threshold_pct=model.near_high_threshold_pct,
-            min_days_since_52w_high=model.min_days_since_52w_high,
+            min_bars_since_52w_high=min_bars if min_bars is not None else 20,
             pivot_type=model.pivot_type,
             breakout_buffer_pct=model.breakout_buffer_pct,
             enable_shorts=model.enable_shorts,
@@ -192,7 +204,7 @@ class StrategyConfigData:
             "cooldown_days": self.cooldown_days,
             "enable_filters": self.enable_filters,
             "near_high_threshold_pct": self.near_high_threshold_pct,
-            "min_days_since_52w_high": self.min_days_since_52w_high,
+            "min_bars_since_52w_high": self.min_bars_since_52w_high,
             "pivot_type": self.pivot_type,
             "breakout_buffer_pct": self.breakout_buffer_pct,
             "enable_shorts": self.enable_shorts,

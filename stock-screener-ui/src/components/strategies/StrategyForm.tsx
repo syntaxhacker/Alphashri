@@ -167,6 +167,11 @@ export function StrategyForm(props: StrategyFormProps) {
       ),
       max_holding_days: getNumVal(formData, "max_holding_days", DEFAULT_VALUES.max_holding_days),
       cooldown_days: getNumVal(formData, "cooldown_days", DEFAULT_VALUES.cooldown_days),
+      min_bars_since_52w_high: getNumVal(
+        formData,
+        "min_bars_since_52w_high",
+        initialValues().min_bars_since_52w_high,
+      ),
       ema_fast_period: getNumVal(formData, "ema_fast_period", DEFAULT_VALUES.ema_fast_period),
       ema_slow_period: getNumVal(formData, "ema_slow_period", DEFAULT_VALUES.ema_slow_period),
       breakout_buffer_pct: getNumVal(

@@ -112,6 +112,22 @@ describe("replay strategy catalog", () => {
     expect(plugin.timeline).toBeUndefined();
   });
 
+  test("52W age params use canonical bars names and labels", () => {
+    const target = getStrategy("52w-target")!;
+    const recentTouch = target.params.find(p => p.name === "recent_touch_bars")!;
+    expect(recentTouch, "52w-target recent_touch_bars param").toBeDefined();
+    expect(recentTouch.label).toContain("bars");
+    expect(recentTouch.default).toBe(5);
+    expect(target.params.some(p => p.name === "recent_touch_days")).toBe(false);
+
+    const blind = getStrategy("blind-52w")!;
+    const minBars = blind.params.find(p => p.name === "min_bars_since_52w_high")!;
+    expect(minBars, "blind-52w min_bars_since_52w_high param").toBeDefined();
+    expect(minBars.label).toContain("bars");
+    expect(minBars.default).toBe(20);
+    expect(blind.params.some(p => p.name === "min_days_since_52w_high")).toBe(false);
+  });
+
   test("normalize maps bars/trades/error through for every added plugin", () => {
     const bars = [{ time: 1, open: 1, high: 2, low: 0.5, close: 1.5 }];
     const trades = [{ time: 1, exit_time: 2 }];

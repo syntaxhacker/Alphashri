@@ -60,7 +60,7 @@ export function makeStrategyConfig(overrides: Partial<StrategyConfig> = {}): Str
     cooldown_days: 1,
     enable_filters: true,
     near_high_threshold_pct: 0.5,
-    min_days_since_52w_high: 5,
+    min_bars_since_52w_high: 5,
     ema_fast_period: 9,
     ema_slow_period: 21,
     pivot_type: "classic",

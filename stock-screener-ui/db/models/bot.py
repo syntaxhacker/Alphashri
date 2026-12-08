@@ -84,7 +84,29 @@ class StrategyConfig(Base):
 
     # Blind 52W parameters
     near_high_threshold_pct = Column(Float, default=3.0)
-    min_days_since_52w_high = Column(Integer, default=20)
+    # Canonical attribute is in trading bars. The physical column keeps its
+    # historical "days" name: renaming it would need an Alembic migration and
+    # break raw-column readers for zero user-visible gain now that every
+    # attribute/API/UI surface above it is canonical. No migration — see
+    # docs/WEEK52_SINGLE_SOURCE.md.
+    min_bars_since_52w_high = Column("min_days_since_52w_high", Integer, default=20)
+
+    @property
+    def min_days_since_52w_high(self):
+        """Legacy alias for min_bars_since_52w_high (accepted on read/write)."""
+        return self.min_bars_since_52w_high
+
+    @min_days_since_52w_high.setter
+    def min_days_since_52w_high(self, value):
+        self.min_bars_since_52w_high = value
+
+    def __init__(self, **kwargs):
+        # Accept the legacy constructor kwarg; canonical wins when both given.
+        if "min_days_since_52w_high" in kwargs:
+            kwargs.setdefault(
+                "min_bars_since_52w_high", kwargs.pop("min_days_since_52w_high")
+            )
+        super().__init__(**kwargs)
 
     ema_fast_period = Column(Integer, default=9)
     ema_slow_period = Column(Integer, default=21)
@@ -151,7 +173,7 @@ class StrategyConfig(Base):
             "cooldown_days": self.cooldown_days,
             "enable_filters": self.enable_filters,
             "near_high_threshold_pct": self.near_high_threshold_pct,
-            "min_days_since_52w_high": self.min_days_since_52w_high,
+            "min_bars_since_52w_high": self.min_bars_since_52w_high,
             "ema_fast_period": self.ema_fast_period,
             "ema_slow_period": self.ema_slow_period,
             "pivot_type": self.pivot_type,
