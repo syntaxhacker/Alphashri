@@ -7,6 +7,7 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
+  onMount,
 } from "solid-js";
 import { Box, Button, Select, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import {
@@ -328,6 +329,7 @@ export function ThemeBoard(props: VisRenderProps) {
   const [detailReload, setDetailReload] = createSignal(0);
   const [focusRequested, setFocusRequested] = createSignal(false);
   const [boardAtBottom, setBoardAtBottom] = createSignal(false);
+  const [boardOverflows, setBoardOverflows] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
   const detailId = createUniqueId();
 
@@ -540,9 +542,23 @@ export function ThemeBoard(props: VisRenderProps) {
     return byKey;
   });
 
+  // Overflow is measured on the scrollport itself (scrollHeight vs
+  // clientHeight), like Range52View's list: the cue keys off real
+  // overflow at every width, so a fitting board never shows it and a
+  // tall desktop board always does.
+  const measureBoardOverflow = (el?: HTMLElement | null) => {
+    const target =
+      el ?? document.querySelector<HTMLElement>('[data-testid="theme-board"]');
+    if (target) setBoardOverflows(target.scrollHeight > target.clientHeight + 1);
+  };
+  const onBoardResize = () => measureBoardOverflow();
+  onMount(() => window.addEventListener("resize", onBoardResize));
+  onCleanup(() => window.removeEventListener("resize", onBoardResize));
+
   createEffect(() => {
     rowKeys();
     setBoardAtBottom(false);
+    measureBoardOverflow();
   });
 
   // F11 empty-panel policy (1600px): panels shrink to content and rows never
@@ -563,6 +579,7 @@ export function ThemeBoard(props: VisRenderProps) {
       onScroll={(event: Event) => {
         const el = event.currentTarget as HTMLElement;
         setBoardAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+        measureBoardOverflow(el);
       }}
     >
       {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes
@@ -870,15 +887,16 @@ export function ThemeBoard(props: VisRenderProps) {
           </Show>
         </Show>
       </Show>
-      {/* Narrow scroll cue in a reserved strip (in-flow, never an overlay
-          over a row): only past 7 rows, which no longer fit the 390px pane
-          even tightened, and only until the board is scrolled to its end. */}
+      {/* Overflow-conditioned scroll cue in a reserved strip (in-flow,
+          never an overlay over a row) at every width: shows only while the
+          scrollport actually overflows (measured, not a row-count guess)
+          and is not scrolled to its end; a fitting board shows no cue. */}
       <Show
         when={
-          !desktop() &&
           !loading() &&
           !error() &&
-          displayGroups().length > 7 &&
+          displayGroups().length > 0 &&
+          boardOverflows() &&
           !boardAtBottom()
         }
       >
