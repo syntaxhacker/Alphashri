@@ -484,8 +484,15 @@ export async function closeOptionPaperPosition(
   );
 }
 
-export async function fetchReplaySessions(signal?: AbortSignal): Promise<ReplaySession[]> {
-  return get("/replay/sessions", "Failed to fetch replay sessions", normalizeSessionList, signal);
+export async function fetchReplaySessions(
+  signal?: AbortSignal,
+  underlying?: string,
+): Promise<ReplaySession[]> {
+  // A known underlying (position/hint context) computes only that symbol
+  // server-side instead of the full picker list; omitted keeps the full list.
+  const symbol = underlying?.trim();
+  const query = symbol ? `?${new URLSearchParams({ underlying: symbol }).toString()}` : "";
+  return get(`/replay/sessions${query}`, "Failed to fetch replay sessions", normalizeSessionList, signal);
 }
 
 export async function fetchReplayFrames(

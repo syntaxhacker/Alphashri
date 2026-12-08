@@ -1071,6 +1071,7 @@ def test_replay_sessions_cache_expiry_rereads_files(db, tmp_path, monkeypatch):
     _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
     _patch_file_root(monkeypatch, service, tmp_path)
     reads = _count_reads(monkeypatch)
+    key = service._sessions_cache_key()
 
     first = service.replay_sessions(db)
     assert len(reads) == 1
@@ -1080,10 +1081,10 @@ def test_replay_sessions_cache_expiry_rereads_files(db, tmp_path, monkeypatch):
     # Expired entry (injected past expiry): stale is served immediately and
     # ONE background refresh recomputes from the files (stale-while-
     # revalidate). Join it before counting reads.
-    service._SESSIONS_CACHE[""]["expires_at"] = 0.0
+    service._SESSIONS_CACHE[key]["expires_at"] = 0.0
     third = service.replay_sessions(db)
     assert third == first
-    thread = service._SESSIONS_REFRESH_THREADS.get("")
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
     assert thread is not None
     thread.join(timeout=10)
     assert not thread.is_alive()
@@ -1092,16 +1093,16 @@ def test_replay_sessions_cache_expiry_rereads_files(db, tmp_path, monkeypatch):
     # TTL monkeypatched to 0: the just-stored entry is already expired, so
     # the next call again serves stale and refreshes in the background.
     monkeypatch.setattr(service, "_SESSIONS_TTL_SEC", 0.0)
-    service._SESSIONS_CACHE[""]["expires_at"] = 0.0
+    service._SESSIONS_CACHE[key]["expires_at"] = 0.0
     fourth = service.replay_sessions(db)
     assert fourth == first
-    thread = service._SESSIONS_REFRESH_THREADS.get("")
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
     assert thread is not None
     thread.join(timeout=10)
     assert len(reads) == 3
     fifth = service.replay_sessions(db)
     assert fifth == first
-    thread = service._SESSIONS_REFRESH_THREADS.get("")
+    thread = service._SESSIONS_REFRESH_THREADS.get(key)
     assert thread is not None
     thread.join(timeout=10)
     assert len(reads) == 4
@@ -1116,7 +1117,8 @@ def test_replay_sessions_swr_serves_stale_and_refreshes_once(db, monkeypatch):
         "firstTs": None, "lastTs": None, "replayable": True,
     }]
     fresh = [{**stale[0], "frames": 4}]
-    service._SESSIONS_CACHE["IRFC"] = {
+    key = service._sessions_cache_key("IRFC")
+    service._SESSIONS_CACHE[key] = {
         "sessions": copy.deepcopy(stale), "expires_at": 0.0,
     }
     gate = threading.Event()
@@ -1135,7 +1137,7 @@ def test_replay_sessions_swr_serves_stale_and_refreshes_once(db, monkeypatch):
     # A concurrent caller during the refresh also gets stale; no second compute.
     assert service.replay_sessions(db, "IRFC") == stale
     assert calls == ["IRFC"]
-    thread = service._SESSIONS_REFRESH_THREADS["IRFC"]
+    thread = service._SESSIONS_REFRESH_THREADS[key]
     gate.set()
     thread.join(timeout=10)
     assert not thread.is_alive()
@@ -1154,7 +1156,8 @@ def test_replay_sessions_background_failure_keeps_stale_entry(db, monkeypatch):
         "source": "snapshot", "frames": 3, "usableFrames": 3,
         "firstTs": None, "lastTs": None, "replayable": True,
     }]
-    service._SESSIONS_CACHE["IRFC"] = {
+    key = service._sessions_cache_key("IRFC")
+    service._SESSIONS_CACHE[key] = {
         "sessions": copy.deepcopy(stale), "expires_at": 0.0,
     }
     calls = []
@@ -1165,22 +1168,26 @@ def test_replay_sessions_background_failure_keeps_stale_entry(db, monkeypatch):
 
     monkeypatch.setattr(service, "_compute_replay_sessions", boom)
     assert service.replay_sessions(db, "IRFC") == stale
-    thread = service._SESSIONS_REFRESH_THREADS["IRFC"]
+    thread = service._SESSIONS_REFRESH_THREADS[key]
     thread.join(timeout=10)
     assert not thread.is_alive()
     # Failure kept the untouched stale entry (no empty/exception poisoning);
     # the next caller serves stale again and retries exactly one refresh.
-    assert service._SESSIONS_CACHE["IRFC"]["sessions"] == stale
+    assert service._SESSIONS_CACHE[key]["sessions"] == stale
     assert service.replay_sessions(db, "IRFC") == stale
-    retry = service._SESSIONS_REFRESH_THREADS["IRFC"]
+    retry = service._SESSIONS_REFRESH_THREADS[key]
     retry.join(timeout=10)
     assert calls == ["IRFC", "IRFC"]
-    assert service._SESSIONS_CACHE["IRFC"]["sessions"] == stale
+    assert service._SESSIONS_CACHE[key]["sessions"] == stale
 
 
 def test_replay_sessions_cold_callers_single_flight(db, monkeypatch):
     from api.options_paper import service
 
+    # Cold start is the premise: drop any entry an earlier test in this
+    # worker stored (the autouse fixture also clears, but be explicit —
+    # a cache hit here would silently skip the single flight entirely).
+    service._clear_sessions_cache()
     calls = []
 
     def compute(session, underlying=None):
