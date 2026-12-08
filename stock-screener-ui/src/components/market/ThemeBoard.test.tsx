@@ -84,6 +84,12 @@ async function flush(): Promise<void> {
   await Promise.resolve();
 }
 
+function setBoardMetrics(el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop = 0) {
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+  Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: scrollTop });
+}
+
 /** Member tiles carry no decorative box/accent border: separation is the grid gap. */
 function expectNoTileBorder(tile: HTMLElement): void {
   expect(tile.className.split(/\s+/).filter((name) => name.startsWith("border"))).toEqual([]);
@@ -1064,7 +1070,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board")).toBe(board);
   });
 
-  test("narrow rows tighten so a 7-theme board fits, and boards over 7 rows carry an in-flow scroll cue", async () => {
+  test("narrow rows tighten so a 7-theme board fits, and an overflowing board carries an in-flow scroll cue", async () => {
     viewport.narrow = true;
     state.groupsHandler = () =>
       Promise.resolve({ ...groupPayload(), groups: groupPayload().groups.slice(0, 7) });
@@ -1084,18 +1090,41 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument();
     cleanup();
 
-    // More than 7 rows: an in-flow cue strip below the scrollport (never an
-    // overlay over a row), cleared once the board is scrolled to its end.
+    // Overflowing board: an in-flow cue strip below the scrollport (never
+    // an overlay over a row), cleared once scrolled to its end. The cue is
+    // overflow-measured now (was a >7-row narrow-only heuristic), so stub
+    // the scrollport metrics before scrolling.
     state.groupsHandler = () => Promise.resolve(groupPayload());
     renderBoard();
     await screen.findByTestId("theme-board");
-    const cue = screen.getByTestId("theme-board-scroll-cue");
+    const board2 = screen.getByTestId("theme-board");
+    setBoardMetrics(board2, 1000, 200, 0);
+    fireEvent.scroll(board2);
+    const cue = await screen.findByTestId("theme-board-scroll-cue");
     expect(cue).toHaveTextContent("Scroll for more");
     expect(cue.className).not.toContain("absolute");
     expect(cue.className).toContain("flex-shrink-0");
-    const board2 = screen.getByTestId("theme-board");
     expect(board2.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    setBoardMetrics(board2, 1000, 200, 796);
     fireEvent.scroll(board2);
+    await vi.waitFor(() => expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument());
+  });
+
+  test("scroll cue is overflow-conditioned at every width: desktop overflow shows it, a fitting board hides it, bottom clears it", async () => {
+    // Desktop width (viewport.narrow defaults false): the old heuristic
+    // (!desktop && rows>7) could never show the cue here, however tall
+    // the board grew — the same affordance gap Range52View just fixed.
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const board = screen.getByTestId("theme-board");
+    // Fitting board (happy-dom 0/0 metrics): no cue reserved.
+    expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument();
+    setBoardMetrics(board, 1000, 200, 0);
+    fireEvent.scroll(board);
+    await vi.waitFor(() => expect(screen.getByTestId("theme-board-scroll-cue")).toBeInTheDocument());
+    // Scrolled to the end (796 + 200 >= 1000 - 4): cue clears.
+    setBoardMetrics(board, 1000, 200, 796);
+    fireEvent.scroll(board);
     await vi.waitFor(() => expect(screen.queryByTestId("theme-board-scroll-cue")).not.toBeInTheDocument());
   });
 
@@ -1278,6 +1307,24 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(noQuote.previousElementSibling).toBe(screen.getByTestId("theme-board-member-tiles"));
     expect(noQuote.className).toContain("flex-shrink-0");
     expect(scroll.className).toContain("overflow-auto");
+  });
+
+  test("no-quote line separates every missing symbol with comma-space", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({
+        ...detailPayload("theme-1"),
+        constituents: ["AAA", "IDEAFORGE", "ASTRAMICRO", "PARAS"],
+      });
+    renderBoard(vi.fn(), [memberRow("AAA", 1.5, 900, 2.2)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await screen.findByTestId("theme-board-member-AAA");
+
+    // Exact textContent (not the whitespace-normalising matcher): a bare
+    // "," join drops the space after every comma, this keeps all of them.
+    expect(screen.getByTestId("theme-board-no-quote").textContent).toBe(
+      "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
+    );
   });
 
   test("out-of-universe members are found in overallRows without a second quote lookup", async () => {
