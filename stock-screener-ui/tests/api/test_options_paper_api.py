@@ -620,6 +620,55 @@ def test_replay_sessions_omits_non_replayable_session(auth_client, db):
     )
 
 
+def test_replay_sessions_underlying_filter_matches_full_list(
+        auth_client, chain, db, tmp_path, monkeypatch):
+    # Isolate from the real recorded-tape tree: DB-snapshot sessions only
+    # (the unpatched full-list compute parses every real day file, ~20s).
+    from options_paper.replay_data import FileChainProvider
+
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=tmp_path),
+    )
+    monkeypatch.setattr(service, "available_sessions", lambda *a, **k: [SESSION])
+    # A second replayable underlying so the filter has something to exclude.
+    for offset in range(4):
+        ts = datetime.fromisoformat(f"{SESSION}T09:{47 + offset}:00")
+        db.add(OptionChainSnapshot(
+            ts=ts, underlying="RELIANCE", expiry=EXPIRY, strike=1300.0,
+            side="CE", ltp=12.0, iv=18.0, oi=900, volume=40, spot=1300.0,
+            session_date=SESSION, quotes_live=False, iv_source="upstox",
+        ))
+    db.commit()
+
+    full = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    assert {s["underlying"] for s in full} >= {UNDERLYING, "RELIANCE"}
+
+    filtered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": UNDERLYING}
+    )
+    assert filtered.status_code == 200, filtered.text
+    filtered = filtered.json()["sessions"]
+    # Server-side filter == full list filtered client-side, exactly.
+    assert filtered == [s for s in full if s["underlying"] == UNDERLYING]
+    assert filtered and all(s["underlying"] == UNDERLYING for s in filtered)
+
+    # Case-insensitive symbol, and a valid-but-unknown symbol is an empty
+    # list (not an error); a path-traversal attempt is a 400.
+    lowered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "irfc"}
+    ).json()["sessions"]
+    assert lowered == filtered
+    unknown = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "ZZTOP"}
+    )
+    assert unknown.status_code == 200 and unknown.json()["sessions"] == []
+    hostile = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "../IRFC"}
+    )
+    assert hostile.status_code == 400, hostile.text
+
+
 def test_chain_at_returns_tuple_legs(auth_client, chain):
     response = auth_client.get(
         "/api/options-paper/chain-at",
