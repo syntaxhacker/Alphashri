@@ -465,6 +465,29 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
+  test("top-3 points by market cap carry direct symbol labels; narrow hides them", () => {
+    const rows = [
+      makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
+      makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
+      makeRow({ symbol: "CCC", marketCapCr: 300, highDaysAgo: 10 }),
+      makeRow({ symbol: "DDD", marketCapCr: 200, highDaysAgo: 10 }),
+      makeRow({ symbol: "EEE", marketCapCr: 50, highDaysAgo: 10 }),
+    ];
+    const bySym = (option: ReturnType<typeof buildRange52QuadrantOption>) =>
+      new Map((option.series[0]!.data as Array<{ sym: string; label?: { show: boolean; formatter: string } }>).map((p) => [p.sym, p]));
+
+    const wide = bySym(buildRange52QuadrantOption(rows, "high"));
+    for (const sym of ["BBB", "CCC", "DDD"]) {
+      expect(wide.get(sym)?.label?.show, sym).toBe(true);
+      expect(wide.get(sym)?.label?.formatter, sym).toBe(sym);
+    }
+    expect(wide.get("AAA")?.label).toBeUndefined();
+    expect(wide.get("EEE")?.label).toBeUndefined();
+
+    const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
+    expect(narrow.get("BBB")?.label?.show).toBe(false);
+  });
+
   test("recent10/recent30 compare calendar days on both sides", () => {
     const rows = [
       makeRow({ symbol: "TEN", highDaysAgo: 10, highLastTouch: highTouch }),

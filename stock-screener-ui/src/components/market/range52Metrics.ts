@@ -984,7 +984,8 @@ const touchCount = (count: number | null): string => (count === null ? "n/a" : `
 /**
  * Pure option builder: x = selected-side distance (0–20%), y = calendar days
  * since that side's last touch (0–365). Hue names the selected side and area is
- * √market cap.
+ * √market cap. The three largest points by market cap carry direct symbol
+ * labels, so the biggest names read without hover (hidden when narrow).
  */
 export function buildRange52QuadrantOption(
   rows: Range52Row[],
@@ -1002,6 +1003,29 @@ export function buildRange52QuadrantOption(
     padding: [2, 4],
     borderRadius: 4,
   };
+  const labelledSymbols = new Set(
+    [...points]
+      .sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.sym.localeCompare(b.sym))
+      .slice(0, 3)
+      .map((point) => point.sym),
+  );
+  const labelledPoints = points.map((point) =>
+    labelledSymbols.has(point.sym)
+      ? {
+          ...point,
+          label: {
+            show: !narrow,
+            formatter: displaySymbol(point.sym),
+            position: "right" as const,
+            color: VIZ_TEXT,
+            fontSize: typeSize("micro"),
+            backgroundColor: VIZ_PANEL,
+            padding: [2, 4],
+            borderRadius: 4,
+          },
+        }
+      : point,
+  );
   return {
     backgroundColor: VIZ_BG,
     animation: false,
@@ -1053,7 +1077,7 @@ export function buildRange52QuadrantOption(
     series: [
       {
         type: "scatter",
-        data: points,
+        data: labelledPoints,
         markLine: {
           silent: true,
           symbol: "none",

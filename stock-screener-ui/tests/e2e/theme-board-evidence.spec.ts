@@ -100,10 +100,16 @@ function snapshotBody(includeFallbackMembers: boolean): string {
   const droneRows = DRONE_MEMBERS.filter(
     (m) => includeFallbackMembers || !FALLBACK_MISSING.has(m.symbol),
   ).map((m) => snapshotRow(m.symbol, m.name, m.change, m.relVol, m.cap));
+  // Change-bearing extras keep day-change coverage ≥80% (10/12 resolved,
+  // 8/9 fallback) so the breadth strip does not fall to coverage-gate dashes;
+  // PARAS/ZENTEC keep null change above so the dash-tile demo still exists.
   const extraRows = [
     snapshotRow("RELIANCE", "Reliance Industries Ltd", 1.82, 2.8, 1994300),
     snapshotRow("TCS", "Tata Consultancy Services Ltd", 0.93, 1.3, 1496000),
     snapshotRow("INFY", "Infosys Ltd", 2.41, 3.9, 913200),
+    snapshotRow("SBIN", "State Bank of India", 0.3, 1.8, 432000),
+    snapshotRow("ONGC", "ONGC Ltd", 0.8, 2.1, 248000),
+    snapshotRow("COALINDIA", "Coal India Ltd", 0.2, 0.9, 231000),
   ];
   const rows = [...droneRows, ...extraRows];
   return JSON.stringify({
