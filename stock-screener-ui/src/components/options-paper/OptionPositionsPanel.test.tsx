@@ -12,6 +12,12 @@ vi.mock("@/api/optionsPaper", () => ({
   fetchOptionPaperPositions: vi.fn(),
   addOptionPaperLeg: vi.fn(),
 }));
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@solidjs/router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useNavigate: () => routerMocks.navigate };
+});
+
 const fetchMock = vi.mocked(fetchOptionPaperPositions);
 
 function position(id: number, overrides: Partial<OptionPaperPosition> = {}): OptionPaperPosition {
@@ -108,7 +114,7 @@ describe("OptionPositionsPanel", () => {
     );
   });
 
-  it("lists positions with book badges and selects a row on click", async () => {
+  it("lists positions with book badges and navigates on row click and keyboard activation", async () => {
     fetchMock.mockResolvedValueOnce([position(1), position(2)]);
     renderPanel();
 
@@ -117,8 +123,23 @@ describe("OptionPositionsPanel", () => {
     expect(screen.getByTestId("option-positions-row-2")).toHaveTextContent("REPLAY");
     expect(screen.getByTestId("option-positions-table")).toBeInTheDocument();
 
+    // TanStackTable makes an onRowClick row focusable, clickable and pointer-cursored.
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(first).toHaveAttribute("data-clickable", "true");
+    expect((first as HTMLElement).style.cursor).toBe("pointer");
+
     fireEvent.click(first);
     expect(getOptionsPaperState().selectedPositionId).toBe(1);
+    expect(first).toHaveClass("row-selected");
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options/replay/1");
+
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/1");
+
+    fireEvent.keyDown(screen.getByTestId("option-positions-row-2"), { key: " " });
+    expect(getOptionsPaperState().selectedPositionId).toBe(2);
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/2");
   });
 
   it("renders a fetch failure inline", async () => {
@@ -151,7 +172,7 @@ describe("OptionPositionsPanel", () => {
     );
   });
 
-  it("renders a titled header and a roomy bare table with an 11px scroll chip", async () => {
+  it("renders a titled header and a standard-density bare table with an 11px scroll chip", async () => {
     stubCompact();
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();
@@ -164,7 +185,14 @@ describe("OptionPositionsPanel", () => {
     expect(title.style.fontSize).toBe("");
 
     const wrap = screen.getByTestId("option-positions-table-wrap");
-    expect(wrap.className).toContain("[&_td]:px-3!");
+    expect(wrap.className).not.toContain("[&_td]");
+    expect(wrap.className).not.toContain("[&_th]");
+
+    // Compact viewport keeps structure (left), status (center) and P&L (right).
+    const cells = Array.from(
+      screen.getByTestId("option-positions-row-1").querySelectorAll<HTMLElement>("td"),
+    );
+    expect(cells.map((cell) => cell.style.textAlign)).toEqual(["left", "center", "right"]);
     expect(
       screen.getByTestId("option-positions-table").closest(".paper-tanstack-container"),
     ).toBeNull();
