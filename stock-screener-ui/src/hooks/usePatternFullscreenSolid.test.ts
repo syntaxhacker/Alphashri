@@ -41,7 +41,6 @@ const chartPayload = (price: number, hits: PatternHitDTO[] = []): ChartPayload =
   timeframe: "1D",
   candles: [{ t: "2026-11-13", o: price, h: price, l: price, c: price, v: 1 }],
   overlays: [],
-  trend_lines: [],
   hits,
   stale: false,
 });
@@ -413,11 +412,10 @@ describe("usePatternFullscreen timeframe options and cache identity", () => {
     vi.clearAllMocks();
   });
 
-  test("a timeframe switch forwards lookbackBars and computeTrendlines to every phase", async () => {
+  test("a timeframe switch forwards lookbackBars to every phase", async () => {
     hook = renderSolidHook(() => usePatternFullscreen({
       timeframe: "1D",
       lookbackBars: 250,
-      computeTrendlines: false,
     }));
     const api = hook.result.current;
     api.openFromSymbol("KAYNES");
@@ -430,8 +428,8 @@ describe("usePatternFullscreen timeframe options and cache identity", () => {
     const calls = vi.mocked(fetchSymbolChart).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((call) => {
-      const opts = call[2] as { lookbackBars?: number; computeTrendlines?: boolean } | undefined;
-      return opts?.lookbackBars === 250 && opts?.computeTrendlines === false;
+      const opts = call[2] as { lookbackBars?: number } | undefined;
+      return opts?.lookbackBars === 250;
     })).toBe(true);
   });
 
@@ -439,7 +437,6 @@ describe("usePatternFullscreen timeframe options and cache identity", () => {
     hook = renderSolidHook(() => usePatternFullscreen({
       timeframe: "1D",
       lookbackBars: 250,
-      computeTrendlines: true,
     }));
     const api = hook.result.current;
     api.openFromSymbol("KAYNES");
@@ -458,14 +455,105 @@ describe("usePatternFullscreen timeframe options and cache identity", () => {
     )).toBe(true);
   });
 
-  test("cache keys separate lookback and trendline options", () => {
+  test("cache keys separate lookback options", () => {
     const base = { asOf: null, fromDate: null };
     const keys = [
-      fullscreenChartCacheKey("KAYNES", "1D", "l", { ...base, lookbackBars: 250, computeTrendlines: true }),
-      fullscreenChartCacheKey("KAYNES", "1D", "l", { ...base, lookbackBars: null, computeTrendlines: true }),
-      fullscreenChartCacheKey("KAYNES", "1D", "l", { ...base, lookbackBars: 250, computeTrendlines: false }),
+      fullscreenChartCacheKey("KAYNES", "1D", "l", { ...base, lookbackBars: 250 }),
+      fullscreenChartCacheKey("KAYNES", "1D", "l", { ...base, lookbackBars: null }),
     ];
-    expect(new Set(keys).size).toBe(3);
+    expect(new Set(keys).size).toBe(2);
+  });
+});
+
+describe("usePatternFullscreen cache freshness invalidation", () => {
+  beforeEach(() => {
+    framePrice = 1000;
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("appended bars are not replayed from the 60s symbol cache", async () => {
+    let appended = 3;
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload(framePrice),
+      appended,
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+
+    framePrice = 2000;
+    appended = 0;
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    // Both phases are re-fetched: the appended payload invalidated the cache.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()?.candles[0].c).toBe(2000);
+  });
+
+  test("a stale frame is never cached, so the next open re-reads the wire", async () => {
+    let stale = true;
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload(framePrice),
+      stale,
+    }));
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+
+    framePrice = 2000;
+    stale = false;
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()?.candles[0].c).toBe(2000);
+    expect(api.fullscreen()?.stale).toBe(false);
+  });
+
+  test("appended bars in the pattern phase invalidate the cached candle phase", async () => {
+    let patternAppended = 3;
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      const detectPatterns = typeof opts === "object" && opts?.detectPatterns === true;
+      return {
+        ...chartPayload(framePrice, detectPatterns ? [makeHit(1, "2026-11-13")] : []),
+        appended: detectPatterns ? patternAppended : 0,
+      };
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+
+    // The phase-2 response appended bars, so the phase-1 candle frame cached
+    // during the same open must not be replayed 60s later.
+    patternAppended = 0;
+    framePrice = 2000;
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()?.candles[0].c).toBe(2000);
   });
 });
 

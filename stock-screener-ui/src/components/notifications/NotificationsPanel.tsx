@@ -4,6 +4,7 @@ import {
   ScrollArea, Loader, Center,
 } from "@/ui";
 import { IconTrendingDown, IconTrendingUp } from "../common/Icons";
+import { displaySymbol } from "@/config/tvSymbols";
 import { fetchSurges } from "../../api/notifications";
 import type { PriceSurgeEvent } from "../../types/notifications";
 import { formatTimeAgo } from "../../utils/ui-helpers";
@@ -13,6 +14,13 @@ import { useSymbolDock } from "../common/symbolDockContext";
 import { resolveTodayCount, acknowledgeFromResponse } from "./surgeAlertCount";
 
 const PAGE_SIZE = 10;
+
+/** Derive the sign from the value so a tiny negative never reads "-0.0%". */
+export function formatSurgeMove(value: number): string {
+  const rounded = Number(value.toFixed(1));
+  const magnitude = Math.abs(rounded).toFixed(1);
+  return `${rounded > 0 ? "+" : rounded < 0 ? "-" : ""}${magnitude}%`;
+}
 
 export function mergeSurgeEvents(previous: PriceSurgeEvent[], next: PriceSurgeEvent[]): PriceSurgeEvent[] {
   return Array.from(
@@ -149,7 +157,6 @@ function SurgeCard(props: { event: PriceSurgeEvent }) {
   const dock = useSymbolDock();
   const isUp = () => props.event.direction === "up";
   const color = () => (isUp() ? "success" : "error");
-  const sign = () => (isUp() ? "+" : "");
   const openSymbol = () => dock.open(props.event.symbol);
 
   return (
@@ -168,13 +175,14 @@ function SurgeCard(props: { event: PriceSurgeEvent }) {
                 openSymbol();
               }
             }}
-            aria-label={`Open ${props.event.symbol} chart`}
+            aria-label={`Open ${displaySymbol(props.event.symbol)} chart`}
+            title={displaySymbol(props.event.symbol)}
             data-testid={`surge-symbol-${props.event.id}`}
             className="cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
           >
-            <Text size="sm" fw={600}>{props.event.symbol}</Text>
+            <Text size="sm" fw={600}>{displaySymbol(props.event.symbol)}</Text>
           </button>
-          <Text size="sm" c={color()} fw={600}>{sign()}{props.event.move_pct.toFixed(1)}%</Text>
+          <Text size="sm" c={color()} fw={600}>{formatSurgeMove(props.event.move_pct)}</Text>
         </Group>
         <Badge size="xs" variant="light" color="secondary">{props.event.screen_label}</Badge>
       </Group>

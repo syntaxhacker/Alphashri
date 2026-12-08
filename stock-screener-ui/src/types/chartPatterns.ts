@@ -109,27 +109,8 @@ export interface MarketStatus {
   reason: string;
 }
 
-/** A single trendline is a list of `{t, price}` points. */
+/** A pattern-boundary trendline: a list of `{t, price}` points. */
 export type Trendline = Array<{ t: string; price: number }>;
-
-/**
- * Auto-computed standalone trendline (support/resistance) attached to a result
- * item or a symbol-chart payload as `trend_lines`. Transport shape only.
- */
-export interface TrendLine {
-  kind: "support" | "resistance";
-  start_date: string;
-  start_price: number;
-  end_date: string;
-  end_price: number;
-  slope: number;
-  touches: number;
-  span_bars: number;
-  violations: number;
-}
-
-/** View-only filter controlling which standalone trendlines are drawn. */
-export type TrendlinesView = "both" | "support" | "resistance" | "none";
 
 /** Server-computed overlay lines (`ChartPayload.indicators`). */
 export type IndicatorSeriesId =
@@ -207,8 +188,6 @@ export interface PatternHitDTO {
   bars_ago: number;
   volume_confirmed: boolean;
   trendlines: Trendline[];
-  /** Auto-computed standalone support/resistance lines (view-only overlay). */
-  trend_lines?: TrendLine[];
   notes: string;
   /** Swing pivots used to define the pattern: on-chart markers + manual audit. */
   pivots?: Array<{ t: string; price: number; kind?: "high" | "low" }>;
@@ -282,6 +261,18 @@ export interface SymbolDetail {
   patterns: PatternHitDTO[];
 }
 
+/**
+ * Where the chart candles came from. `cache+tail` means the cached frame was
+ * extended with a live tail; `cache+tail-failed` means the tail fetch failed
+ * and the cached frame was served stale.
+ */
+export type ChartDataSource =
+  | "provider"
+  | "cache"
+  | "cache+tail"
+  | "cache+tail-failed"
+  | "none";
+
 /** OHLCV candle (`GET /symbol/{symbol}/chart`). */
 export interface ChartCandle {
   t: string;
@@ -315,8 +306,6 @@ export interface ChartPayload {
   timeframe: string;
   candles: ChartCandle[];
   overlays: PatternOverlay[];
-  /** Auto-computed standalone support/resistance lines (view-only overlay). */
-  trend_lines?: TrendLine[];
   /** Server-computed SMA/BB/VWAP overlay bundle (null/absent on older backends). */
   indicators?: ChartIndicators | null;
   /** Server-computed support/resistance bands (view-only overlay). */
@@ -342,7 +331,28 @@ export interface ChartPayload {
    * refresh runs. Fresh wire responses omit these (or send `cached:false`).
    */
   cached?: boolean;
+  /** True when the returned series lags the expected live bar. */
   stale?: boolean;
+  /**
+   * Provenance of the returned candles. `cache+tail` means the cached frame
+   * was merged with a live tail; `cache+tail-failed` means that merge failed
+   * and the stale cache was served instead.
+   */
+  data_source?: ChartDataSource;
+  /** Last bar timestamp covered by the cache before the tail merge. */
+  cache_through?: string | null;
+  /** Latest bar timestamp in the returned candle series. */
+  latest_bar?: string | null;
+  /** Bars the tail merge appended to the cached frame. */
+  appended?: number;
+  /** Bars the tail merge repaired/replaced in the cached frame. */
+  updated?: number;
+  /** Holiday-aware session state for the chart's market. */
+  market_open?: boolean;
+  /** Seconds between the latest returned bar and the response time. */
+  cache_age_sec?: number | null;
+  /** A background cache refresh is still running after this response. */
+  refreshing?: boolean;
   /**
    * Machine-readable failure from the chart endpoint (`no_data`,
    * `fetch_timeout`, `upstream_error`). Present with empty `candles`; the UI
@@ -351,6 +361,8 @@ export interface ChartPayload {
   error?: string | null;
   /** Human-readable explanation that accompanies `error`. */
   note?: string | null;
+  /** Non-fatal data warning, e.g. a failed live-tail merge over cached bars. */
+  warning?: string | null;
   /** Data market: India uses Upstox, USA uses the provider registry. */
   market?: ChartMarket;
   /** Provider feed identifier (e.g. `yahoo`, `alpaca-iex`, `upstox`). */
@@ -448,11 +460,6 @@ export interface PatternFilters {
    * `sort=distance` is never sent to `/results` or `/results/stream`.
    */
   sort: "confidence" | "newest" | "range_pos" | "breakout" | "distance";
-  /**
-   * View-only filter for standalone trendlines. CLIENT-ONLY: never sent to
-   * `/results` or `/summary` (not part of `baseQuery`), never restrictive.
-   */
-  trendlines: TrendlinesView;
 }
 
 /**
@@ -468,8 +475,6 @@ export interface PatternsQuery extends Partial<PatternFilters> {
   offset?: number;
   /** Card candle window in bars (omitted/null = server default). */
   lookback_bars?: number | null;
-  /** Skip server-side trendline computation (false = skip; omitted/true = compute). */
-  compute_trendlines?: boolean;
 }
 
 /** Breakout-watch setup (`GET /api/chart-patterns/watch/setups`). */

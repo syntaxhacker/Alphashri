@@ -80,10 +80,9 @@ Give each wave a theme so the ledger reads as a story. **Archive the agent code*
 ---
 
 ## 8. Cost control
-Default fleet agents to `opencode-go/hy4-flash-free`; escalate a **single** agent only
-for correctness-critical work (adversarial verification / the final audit) and say why. **The gate,
-not the model, is what protects you.**
+Default fleet agents to `opencode-go/hy4`; run **one subagent at a time** until the user changes
+the limit. Escalate only with explicit approval. **The gate, not the model, is what protects you.**
 
 Model routing and concurrency are authoritative in `SUBAGENT_RULES.md §9` — this playbook does not
-restate the pool. When a free tier returns `Free usage limit reached`, fall through the pool there
-(or escalate one agent, stating why).
+restate the pool. When the Go usage limit is reached, stop and report; do not substitute another
+model or dispatch more lanes.

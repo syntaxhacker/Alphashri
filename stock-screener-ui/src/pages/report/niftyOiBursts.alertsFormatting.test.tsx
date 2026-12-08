@@ -4,7 +4,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
-import { MarketAlertRow } from "@/components/notifications/MarketAlertCard";
+import { normalizeBurst } from "@/api/reportNifty";
+import { MarketAlertRow, MarketAlertStack } from "@/components/notifications/MarketAlertCard";
 import type { OiBurst, OiSignal } from "./niftyOiBursts";
 import {
   burstToAlert,
@@ -181,6 +182,56 @@ describe("critical prominence helpers", () => {
     const a = { ...alert("z-99", "critical"), title: "→ BUY PE 22,700 · qty 130" };
     expect(criticalBannerText(undefined, a)).toContain("BUY PE 22,700");
   });
+
+  test("a backend-suppressed burst prints evidence only, never a fuel or plan claim", () => {
+    const b: OiBurst = {
+      id: "x", side: "put", t: "2026-11-26T12:05:00+05:30",
+      delta: -2_400_000, baseline: 100_000, score: 14.2, severity: "critical",
+      cumDoi: -2_400_000, spot: 24_310, tickVol: 900_000,
+      fuel_state: "fresh_sellers",
+      plan_suppressed: true,
+    };
+    const signal: OiSignal = {
+      leg: "PE", strike: 24_300, entry: 210, sl: 157.5, target: 315,
+      qty: 130, lots: 2, basis: "backend plan — must not be shown",
+    };
+    const text = criticalBannerText(b, burstToAlert(b, signal));
+    expect(text).toContain("OI SHIFT · unconfirmed — spot/premium did not confirm");
+    for (const leaked of [
+      "CRITICAL PUT", "WRITERS ADDING", "SHORTS COVERING", "BUYERS ADDING",
+      "LONGS EXITING", "BUY PE", "BUY CE", "entry ", "SL ", "TGT ", "backend plan",
+    ]) {
+      expect(text).not.toContain(leaked);
+    }
+    expect(text).toContain("-2.40M");
+    expect(text).toContain("24,310");
+  });
+
+  test("flow 'unconfirmed' with a backend fuel_state is still evidence-only", () => {
+    const b: OiBurst = {
+      id: "x", side: "put", t: "2026-11-26T12:05:00+05:30",
+      delta: -2_400_000, baseline: 100_000, score: 14.2, severity: "critical",
+      cumDoi: -2_400_000, spot: 24_310, tickVol: 900_000,
+      flow: "unconfirmed", fuel_state: "fresh_sellers",
+    };
+    const text = criticalBannerText(b, burstToAlert(b, null));
+    expect(text).toContain("OI SHIFT · unconfirmed — spot/premium did not confirm");
+    expect(text).not.toContain("WRITERS ADDING");
+    expect(text).not.toContain("CRITICAL PUT");
+  });
+
+  test("a confirmed burst keeps its directional fuel claim in the banner", () => {
+    const b: OiBurst = {
+      id: "x", side: "put", t: "2026-11-26T12:05:00+05:30",
+      delta: -2_400_000, baseline: 100_000, score: 14.2, severity: "critical",
+      cumDoi: -2_400_000, spot: 24_310, tickVol: 900_000,
+      fuel_state: "fresh_sellers",
+    };
+    const text = criticalBannerText(b, burstToAlert(b, null));
+    expect(text).toContain("CRITICAL PUT WRITERS ADDING");
+    expect(text).toContain("-2.40M");
+    expect(text).toContain("24,310");
+  });
 });
 
 /**
@@ -337,7 +388,7 @@ describe("2026-10-22 fuel-state alerts", () => {
     expect(a.detail).toContain("shorts buying back");
   });
 
-  test("a backend-suppressed burst renders NO TRADE and is not actionable", () => {
+  test("a backend-suppressed burst renders an unconfirmed OI shift, not a plan", () => {
     const burst: OiBurst = {
       id: "b2", side: "call", t: "2026-10-22T11:13:00+05:30",
       delta: -162_500, baseline: 20_000, score: 8.1, severity: "critical",
@@ -348,7 +399,7 @@ describe("2026-10-22 fuel-state alerts", () => {
     // The client must not re-derive a plan the backend withheld.
     expect(deriveOiSignal(burst, chain, 22_779.6, {})).toBeNull();
     const a = burstToAlert(burst, null);
-    expect(a.title).toContain("NO TRADE");
+    expect(a.title).toContain("OI SHIFT · unconfirmed");
     expect((a as { actionable?: boolean }).actionable).toBe(false);
   });
 
@@ -507,5 +558,304 @@ describe("strike-wall events", () => {
     expect(a.severity).toBe("critical");
     expect(a.title).toBe("TAPE STALE 3m");
     expect(a.detail).toContain("No new tape row");
+  });
+});
+
+/**
+ * 2026-11-27 — wall relocation is a STATE change (`from` → `to`), not a
+ * one-minute OI impulse. The backend sends no delta; rendering it through the
+ * burst grammar invented `ΔOI +0` and mislabelled it "OI SHIFT · unconfirmed".
+ */
+describe("wall relocation events (type: wall)", () => {
+  type WallRow = OiBurst & {
+    from?: number;
+    to?: number;
+    flip?: boolean;
+    migration_strikes?: number;
+  };
+  const relocation = (over: Partial<WallRow> = {}): WallRow => ({
+    id: "wall-move:2026-11-27T11:20:00+05:30:call:25800:26000",
+    type: "wall",
+    side: "call",
+    t: "2026-11-27T11:20:00+05:30",
+    from: 25_800,
+    to: 26_000,
+    strike: 26_000,
+    delta: 0,
+    baseline: 0,
+    score: 4,
+    severity: "watch",
+    cumDoi: 1_234_000,
+    spot: 25_912,
+    tickVol: 10_000,
+    ...over,
+  });
+
+  test("reads as a wall relocation, not an OI burst with a fake delta", () => {
+    const a = burstToAlert(relocation());
+    expect(a.title).toContain("CALL WALL 25,800 → 26,000");
+    expect(a.title).not.toContain("OI SHIFT");
+    expect(a.detail).not.toContain("ΔOI");
+    expect(a.detail).not.toContain("+0");
+    for (const label of ["ΔOI", "CUM", "TICK"]) {
+      expect(a.metrics?.find((m) => m.label === label)).toBeUndefined();
+    }
+    expect(a.metrics?.some((m) => m.value === "25,800")).toBe(true);
+    expect(a.metrics?.some((m) => m.value === "26,000")).toBe(true);
+    expect(a.actionable).toBe(false);
+  });
+
+  test("a side flip is named and put walls use the PUT label", () => {
+    const a = burstToAlert(
+      relocation({ side: "put", flip: true, severity: "alert", migration_strikes: 4 }),
+    );
+    expect(a.title).toContain("PUT WALL 25,800 → 26,000");
+    expect(a.title).toContain("SIDE FLIP");
+    expect(a.severity).toBe("alert");
+  });
+
+  test("an 'unconfirmed' label cannot turn a relocation into an OI SHIFT", () => {
+    const a = burstToAlert(relocation({ flow: "unconfirmed", plan_suppressed: true }));
+    expect(a.title).toContain("CALL WALL 25,800 → 26,000");
+    expect(a.title).not.toContain("OI SHIFT · unconfirmed");
+    expect(a.metrics?.find((m) => m.label === "ΔOI")).toBeUndefined();
+  });
+});
+
+describe("unconfirmed OI shifts are never trade plans", () => {
+  afterEach(() => cleanup());
+
+  const base = (over: Partial<OiBurst> = {}): OiBurst => ({
+    id: "unconfirmed-1",
+    side: "call",
+    t: "2026-11-26T12:05:00+05:30",
+    delta: -2_400_000,
+    baseline: 100_000,
+    score: 14.2,
+    severity: "critical",
+    cumDoi: -2_400_000,
+    spot: 24_310,
+    tickVol: 900_000,
+    ...over,
+  });
+  const supplied: OiSignal = {
+    leg: "CE", strike: 24_300, entry: 210, sl: 157.5, target: 315,
+    qty: 65, lots: 1, basis: "backend plan — must not be shown",
+  };
+  const planMetric = (a: ReturnType<typeof burstToAlert>) =>
+    a.metrics?.find((m) => ["ENTRY", "SL", "TGT", "QTY"].includes(m.label));
+
+  test("plan_suppressed beats even a supplied backend plan", () => {
+    const a = burstToAlert(base({ plan_suppressed: true }), supplied);
+    expect(a.title).toBe("OI SHIFT · unconfirmed");
+    expect(a.title).not.toContain("BUY");
+    expect(a.detail).not.toContain("backend plan");
+    expect(planMetric(a)).toBeUndefined();
+    expect(a.metrics?.find((m) => m.label === "ΔOI")?.value).toBe("-2.40M");
+    expect(a.metrics?.find((m) => m.label === "SPOT")?.value).toBe("24,310");
+    expect(a.severity).toBe("critical");
+    expect(a.actionable).toBe(false);
+  });
+
+  test("flow: 'unconfirmed' names same-strike and spot evidence in text and metrics", () => {
+    const a = burstToAlert(base({
+      flow: "unconfirmed",
+      confirmation: {
+        same_strike: false,
+        strike_oi_delta: -30_000,
+        strike_premium_change: -4.25,
+        spot_change: -18.4,
+        reasons: ["premium moved at a different strike", "spot did not follow"],
+      },
+    }), supplied);
+
+    expect(a.title).toContain("OI SHIFT · unconfirmed");
+    expect(a.detail).toContain("no same-strike agreement");
+    expect(a.detail).toContain("strike OI -30.0K");
+    expect(a.detail).toContain("strike premium -4.25");
+    expect(a.detail).toContain("spot -18.4 pts");
+    expect(a.detail).toContain("premium moved at a different strike");
+    expect(a.detail).toContain("spot did not follow");
+    expect(a.metrics?.find((m) => m.label === "SAME STRIKE")?.value).toBe("no");
+    expect(a.metrics?.find((m) => m.label === "STRIKE ΔOI")?.value).toBe("-30.0K");
+    expect(a.metrics?.find((m) => m.label === "STRIKE Δ₹")?.value).toBe("-4.25");
+    expect(a.metrics?.find((m) => m.label === "SPOT Δ")?.value).toBe("-18.4");
+    expect(a.metrics?.find((m) => m.label === "REASON")?.value).toBe("premium moved at a different strike");
+    expect(planMetric(a)).toBeUndefined();
+    expect(a.actionable).toBe(false);
+  });
+
+  test("a withheld burst makes no directional fuel claim", () => {
+    const a = burstToAlert(base({ flow: "unconfirmed", fuel_state: "fresh_sellers" }), null);
+    for (const claim of ["writers adding", "shorts covering", "buyers adding", "longs exiting", "BUY CE", "BUY PE"]) {
+      expect(a.detail).not.toContain(claim);
+      expect(a.title).not.toContain(claim);
+    }
+    expect(a.detail).toContain("No trade");
+    expect(a.actionable).toBe(false);
+  });
+
+  test("severity rail and row layout stay unchanged for an unconfirmed alert", () => {
+    const a = burstToAlert(base({ severity: "watch", flow: "unconfirmed" }), null);
+    render(() => (
+      <UIProvider>
+        <MarketAlertRow alert={a} />
+      </UIProvider>
+    ));
+    const row = screen.getByTestId("market-alert-oi_burst");
+    expect(row).toHaveAttribute("data-severity", "watch");
+    expect(row).toHaveTextContent("OI SHIFT · unconfirmed");
+  });
+
+  test("the toast stack prints evidence only — never a BUY CE/PE instruction", () => {
+    const a = burstToAlert(base({ flow: "unconfirmed" }), supplied);
+    render(() => (
+      <UIProvider>
+        <MarketAlertStack alerts={[a]} />
+      </UIProvider>
+    ));
+    const stack = screen.getByTestId("market-alert-stack");
+    expect(stack).toHaveTextContent("OI SHIFT · unconfirmed");
+    expect(stack).not.toHaveTextContent("BUY CE");
+    expect(stack).not.toHaveTextContent("BUY PE");
+    expect(stack).not.toHaveTextContent("backend plan");
+  });
+});
+
+describe("coil heads-ups carry no OI burst metrics", () => {
+  const coil = (over: Partial<OiBurst> = {}): OiBurst => ({
+    id: "coil-1",
+    type: "coil",
+    side: "call",
+    t: "2026-11-27T11:22:00+05:30",
+    delta: 0,
+    baseline: 0,
+    score: 0.12,
+    severity: "watch",
+    cumDoi: 900_000,
+    spot: 25_800,
+    tickVol: 0,
+    wall: 25_800,
+    range_pct: 0.12,
+    dist_pct: 0.03,
+    ...over,
+  });
+  const noOiMetrics = (a: ReturnType<typeof burstToAlert>) => {
+    for (const label of ["ΔOI", "CUM", "TICK"]) {
+      expect(a.metrics?.find((m) => m.label === label)).toBeUndefined();
+    }
+  };
+
+  test("a coil reads as coiling, not a zero-delta burst", () => {
+    const a = burstToAlert(coil());
+    expect(a.title).toContain("COILING @ 25,800");
+    expect(a.title).not.toContain("OI SHIFT");
+    expect(a.detail).toContain("heads-up, no plan");
+    noOiMetrics(a);
+    expect(a.metrics?.find((m) => m.label === "SPOT")?.value).toBe("25,800");
+  });
+
+  test("an unconfirmed-labelled coil stays a coil, never 'OI SHIFT · unconfirmed'", () => {
+    const a = burstToAlert(coil({ flow: "unconfirmed", plan_suppressed: true }));
+    expect(a.title).toContain("COILING @ 25,800");
+    expect(a.title).not.toContain("OI SHIFT · unconfirmed");
+    expect(a.detail).not.toContain("Call OI +0 in 1 min");
+    noOiMetrics(a);
+  });
+});
+
+describe("unconfirmed bursts only print a real delta", () => {
+  const base = (delta: number): OiBurst => ({
+    id: "unconfirmed-delta",
+    side: "call",
+    t: "2026-11-26T12:05:00+05:30",
+    delta,
+    baseline: 100_000,
+    score: 14.2,
+    severity: "critical",
+    cumDoi: delta,
+    spot: 24_310,
+    tickVol: 900_000,
+    flow: "unconfirmed",
+  });
+
+  test("a genuine directional burst keeps its real ΔOI", () => {
+    const a = burstToAlert(base(-2_400_000), null);
+    expect(a.title).toBe("OI SHIFT · unconfirmed");
+    expect(a.detail).toContain("Call OI -2.40M in 1 min");
+    expect(a.metrics?.find((m) => m.label === "ΔOI")?.value).toBe("-2.40M");
+    expect(criticalBannerText(base(-2_400_000), a)).toContain("ΔOI -2.40M");
+  });
+
+  test("a zero or non-finite delta is omitted, never printed as +0 or NaN", () => {
+    for (const delta of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const b = base(delta);
+      const a = burstToAlert(b, null);
+      expect(a.title).toBe("OI SHIFT · unconfirmed");
+      expect(a.detail).not.toContain("+0");
+      expect(a.detail).not.toContain("NaN");
+      expect(a.detail).not.toContain("Infinity");
+      expect(a.metrics?.find((m) => m.label === "ΔOI")).toBeUndefined();
+      expect(criticalBannerText(b, a)).not.toContain("ΔOI +0");
+      expect(criticalBannerText(b, a)).not.toContain("NaN");
+    }
+  });
+});
+
+/**
+ * 2026-11-27 independent verifier defects 1, 2 and 4. Evidence fixtures had a
+ * `wall` field and always supplied range/dist, hiding all three in production:
+ * the backend emits `from`/`to` with no `wall`, coils have delta 0, and the
+ * geometry fields are frequently absent.
+ */
+describe("production-shaped wall and coil payloads", () => {
+  test("a backend wall relocation (from/to, no wall field) renders FROM and TO, never ?", () => {
+    const raw = normalizeBurst({
+      id: "wall-prod", type: "wall", side: "put",
+      t: "2026-11-27T11:20:00+05:30",
+      from: 25_400, to: 25_500, strike: 25_500,
+      flip: false, migration_strikes: 2,
+      spot: 25_480, severity: "watch",
+    });
+    const a = burstToAlert(raw as OiBurst, null);
+    expect(a.title).toContain("PUT WALL 25,400 → 25,500");
+    expect(a.title).not.toContain("?");
+    expect(a.metrics?.find((m) => m.label === "FROM")?.value).toBe("25,400");
+    expect(a.metrics?.find((m) => m.label === "TO")?.value).toBe("25,500");
+    expect(a.metrics?.find((m) => m.label === "STEPS")?.value).toBe("2");
+  });
+
+  test("a zero-delta coil with a premium change prints no FUEL and no flow claim", () => {
+    const coil: OiBurst = {
+      id: "coil-2", type: "coil", side: "call", t: "2026-11-27T11:22:00+05:30",
+      delta: 0, baseline: 0, score: 0.12, severity: "watch",
+      cumDoi: 900_000, spot: 25_800, tickVol: 0, wall: 25_800,
+      premChg: 12, range_pct: 0.12, dist_pct: 0.03,
+    };
+    const a = burstToAlert(coil, null);
+    expect(a.metrics?.find((m) => m.label === "FUEL")).toBeUndefined();
+    for (const claim of ["shorts covering", "buyers adding", "writers adding", "longs exiting"]) {
+      expect(a.detail).not.toContain(claim);
+      expect(a.title).not.toContain(claim);
+    }
+    expect(a.detail).toContain("0.120% range, 0.030% away");
+  });
+
+  test("an explicit backend fuel_state on a coil is suppressed too", () => {
+    const coil: OiBurst = {
+      id: "coil-3", type: "coil", side: "call", t: "2026-11-27T11:22:00+05:30",
+      delta: 0, baseline: 0, score: 0.12, severity: "watch",
+      cumDoi: 900_000, spot: 25_800, tickVol: 0, wall: 25_800,
+      fuel_state: "writers_covering",
+    };
+    const a = burstToAlert(coil, null);
+    expect(a.metrics?.find((m) => m.label === "FUEL")).toBeUndefined();
+  });
+
+  test("missing coil geometry renders an em dash, never ?%", () => {
+    const raw = normalizeBurst({ id: "coil-4", type: "coil", side: "call", t: "11:22", spot: 25_800, wall: 25_800 });
+    const a = burstToAlert(raw as OiBurst, null);
+    expect(a.detail).not.toContain("?%");
+    expect(a.detail).toContain("— range, — away");
   });
 });
