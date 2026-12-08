@@ -9,6 +9,7 @@ import type { NiftyArmingEvent, NiftyBlast } from "@/api/reportNifty";
 import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
 import type { OiPoint } from "./niftyFlowRead";
 import type { PreMoveScore } from "./niftyPreMove";
+import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import { ReportAlertPanel } from "./ReportAlertPanel";
 
 const now = (offset = 0) => Date.now() + offset;
@@ -1457,12 +1458,28 @@ describe("ReportAlertPanel", () => {
       .map((el) => el.textContent?.trim());
     // Newest first: down-adverse @26,000, down-favourable @26,024, up @26,000.
     expect(spots).toEqual(["· @ 26,000", "· @ 26,024", "· @ 26,000"]);
-    const outcomes = screen
-      .getAllByTestId("report-alert-arming-outcome")
-      .map((el) => el.textContent?.trim());
+    const outcomeEls = screen.getAllByTestId("report-alert-arming-outcome");
+    const outcomes = outcomeEls.map((el) => el.textContent?.trim());
     // Latest spot 26,012: down row that fell 12 from 26,024 reads +12, the
     // down row at 26,000 rising against it reads -12, up row rose 12 reads +12.
-    expect(outcomes).toEqual(["· -12", "· +12", "· +12"]);
+    // Line 1 now carries the bare signed outcome (no leading "· ").
+    expect(outcomes).toEqual(["-12", "+12", "+12"]);
+    // Outcome colour follows the sign: adverse red, favourable green.
+    expect(outcomeEls[0]).toHaveStyle({ color: NEGATIVE });
+    expect(outcomeEls[1]).toHaveStyle({ color: POSITIVE });
+    expect(outcomeEls[2]).toHaveStyle({ color: POSITIVE });
+    // Outcome lives on line 1, outside the score element; the score keeps
+    // only "{score} / {max}" + spot.
+    const scores = screen.getAllByTestId("report-alert-arming-score");
+    expect(scores.map((el) => el.textContent?.trim())).toEqual([
+      "8 / 11 · @ 26,000",
+      "8 / 11 · @ 26,024",
+      "7 / 11 · @ 26,000",
+    ]);
+    scores.forEach((scoreEl, i) => {
+      expect(scoreEl.contains(outcomeEls[i])).toBe(false);
+      expect(scoreEl).not.toHaveTextContent(outcomes[i] ?? "");
+    });
   });
 
   test("live memory arming row shows its spot; a row without spot renders exactly as before", () => {
@@ -1482,13 +1499,46 @@ describe("ReportAlertPanel", () => {
     expect(rows).toHaveLength(2);
     expect(screen.getAllByTestId("report-alert-arming-spot")).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("· @ 26,095");
-    // Flat vs the latest spot: signed +0.
-    expect(screen.getAllByTestId("report-alert-arming-outcome")).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("· +0");
+    // Flat vs the latest spot: signed +0 on line 1, coloured positive (>= 0),
+    // and outside the score element (which keeps score + spot only).
+    const outcomeEls = screen.getAllByTestId("report-alert-arming-outcome");
+    expect(outcomeEls).toHaveLength(1);
+    expect(outcomeEls[0].textContent?.trim()).toBe("+0");
+    expect(outcomeEls[0]).toHaveStyle({ color: POSITIVE });
+    const scoreEls = screen.getAllByTestId("report-alert-arming-score");
+    expect(scoreEls[0].contains(outcomeEls[0])).toBe(false);
+    expect(scoreEls[0].textContent?.trim()).toBe("9 / 11 · @ 26,095");
     // No spot: no spot/outcome span and no "@" anywhere in the row.
     expect(rows[1]).not.toHaveTextContent("@");
     expect(rows[1]).toHaveTextContent("3 / 11");
-    expect(screen.getAllByTestId("report-alert-arming-score")[0]).toHaveTextContent("9 / 11");
+    expect(rows[1].querySelector('[data-testid="report-alert-arming-outcome"]')).toBeNull();
+    expect(rows[1].querySelector('[data-testid="report-alert-arming-spot"]')).toBeNull();
+    expect(scoreEls[0]).toHaveTextContent("9 / 11");
+  });
+
+  test("arming reasons render the full string untruncated so they can wrap", () => {
+    const full = "pressure up · puts sold aggressively into strength · call unwinding";
+    arming[1]([
+      {
+        id: "long-reasons",
+        t: now(),
+        score: 9,
+        max: 11,
+        reasons: ["pressure up", "puts sold aggressively into strength", "call unwinding"],
+      },
+    ]);
+    renderPanel();
+
+    const reasons = screen.getByTestId("report-alert-arming-reasons");
+    expect(reasons.textContent?.trim()).toBe(full);
+    expect(reasons).toHaveAttribute("title", full);
+    expect(reasons.className).toContain("whitespace-normal");
+    expect(reasons.className).toContain("break-words");
+    expect(reasons.className).toContain("flex-1");
+    expect(reasons.className.split(/\s+/)).not.toContain("truncate");
+    // The Text truncate prop paints inline nowrap/ellipsis; neither may return.
+    expect(reasons.style.whiteSpace).not.toBe("nowrap");
+    expect(reasons.style.textOverflow).not.toBe("ellipsis");
   });
 
   test("EOD arming rows show spot-at-alert only, never the live outcome", async () => {
@@ -1520,6 +1570,11 @@ describe("ReportAlertPanel", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("· @ 24,480");
     expect(screen.getByTestId("report-alert-arming-spot")).toHaveTextContent("· @ 24,480");
+    // EOD keeps the spot on the score line but never renders an outcome span.
+    expect(screen.getByTestId("report-alert-arming-score").textContent?.trim()).toBe(
+      "6 / 11 · @ 24,480",
+    );
     expect(screen.queryAllByTestId("report-alert-arming-outcome")).toHaveLength(0);
+    expect(rows[0].querySelector('[data-testid="report-alert-arming-outcome"]')).toBeNull();
   });
 });
