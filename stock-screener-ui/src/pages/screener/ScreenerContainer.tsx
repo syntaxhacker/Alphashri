@@ -18,9 +18,6 @@ export function ScreenerContainer() {
   // live store, and destructuring would pin the first snapshot.
   const screener = useScreenerState(urlScreener);
 
-  const totalStocks = () =>
-    (screener.approachingStocks ?? []).length + (screener.touchedStocks ?? []).length;
-
   // One click from a screener row to the options flow, already on the replay
   // path: the chain opens for the symbol and the workspace mirrors it in `?view`.
   const onReplayOptions = (symbol: string) => {
@@ -36,11 +33,7 @@ export function ScreenerContainer() {
       onScreenerChange={screener.onScreenerChange}
       onConfigScreenerSelect={screener.onConfigScreenerSelect}
       title={`${(screener.screenerOptions ?? []).find((s) => s.id === screener.activeScreener)?.label || "Screener"} | Alphashri`}
-      status={
-        screener.isLoading && totalStocks() === 0
-          ? "Loading..."
-          : `${totalStocks()} stocks${screener.isLoading ? " • Updating..." : ""}`
-      }
+      status={screener.statusLabel}
       isLoading={screener.isLoading}
       autoRefreshSeconds={screener.autoRefreshSeconds}
       provider={screener.provider}
