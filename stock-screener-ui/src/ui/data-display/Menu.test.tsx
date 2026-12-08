@@ -681,6 +681,53 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(document.querySelectorAll("button")).toHaveLength(1);
   });
 
+  // Array/fragment children arrive as a non-element node, so detection used
+  // to miss the real button and wrap it in a second, nameless fallback
+  // button — two tabbable triggers for one menu.
+  test("an array-wrapped button keeps exactly one interactive trigger", () => {
+    const IconTrigger = () => (
+      <button type="button" data-testid="frag-trigger" aria-label="Open menu">
+        <svg aria-hidden="true" width="14" height="14" />
+      </button>
+    );
+    render(() => (
+      <Menu>
+        <Menu.Target data-testid="frag-anchor">
+          {[<IconTrigger />]}
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    const trigger = screen.getByTestId("frag-trigger");
+    expect(document.querySelectorAll("button")).toHaveLength(1);
+    expect(screen.getByTestId("frag-anchor").tagName).toBe("SPAN");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.getAllByRole("button", { name: "Open menu" })).toHaveLength(1);
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+  });
+
+  test("a MenuTarget aria-label names the enriched child, not the span wrapper", () => {
+    render(() => (
+      <Menu>
+        <Menu.Target data-testid="label-anchor" aria-label="More actions">
+          <button type="button" data-testid="label-trigger" />
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    expect(screen.getByTestId("label-trigger")).toHaveAttribute("aria-label", "More actions");
+    expect(screen.getByTestId("label-anchor")).not.toHaveAttribute("aria-label");
+    expect(screen.getAllByRole("button", { name: "More actions" })).toHaveLength(1);
+  });
+
   test("advertised-but-unused renderTarget never reaches the DOM", () => {
     const { container } = render(() => (
       <Menu renderTarget={() => <button type="button">custom</button>}>
