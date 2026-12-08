@@ -1,5 +1,6 @@
 import { createContext, createMemo, createSignal, createUniqueId, Show, splitProps, useContext } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET } from "../selection";
 import type { UIAccordionProps, UIAccordionItemProps, UIAccordionControlProps, UIAccordionPanelProps } from "../types";
 
 type AccordionContextValue = {
@@ -171,7 +172,8 @@ export function AccordionControl(props: UIAccordionControlProps) {
   const cls = cn(
     "ui-accordion-control",
     "flex w-full items-center gap-2 px-3 py-1.5 text-left text-ui-label font-medium text-fin-text bg-transparent border-none outline-none cursor-pointer",
-    "hover:bg-fin-surface-alt focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
+    "hover:bg-fin-surface-alt",
+    FOCUS_RING_INSET,
     "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",
     known.className,
   );

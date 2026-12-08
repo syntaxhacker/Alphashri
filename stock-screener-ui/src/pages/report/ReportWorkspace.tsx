@@ -137,17 +137,7 @@ const DOCK_OVERFLOW_WRAP_CLASS = [
   // The shell pins the dock region at order-3; this wrapper is now the flex
   // child, so it must carry that slot or the dock paints above the hero.
   "relative mt-auto w-full shrink-0 max-[600px]:order-3",
-  "max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!",
 ].join(" ");
-const DOCK_OVERFLOW_CUE_CLASS =
-  "pointer-events-none absolute right-0 bottom-0 z-30 hidden h-[36px] w-[28px] items-center justify-center max-[600px]:flex";
-const DOCK_OVERFLOW_CUE_STYLE: JSX.CSSProperties = {
-  background: `linear-gradient(to left, ${palette.TERM_HEADER} 45%, transparent)`,
-  color: palette.TEXT_MUTED,
-  "font-size": `${REPORT_FONT.micro}px`,
-  "font-weight": 800,
-};
 
 const MOBILE_HEAT_METRIC_STYLE: JSX.CSSProperties = {
   height: "24px",
@@ -699,14 +689,6 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
             active={store.ui.deskDockTab()}
             onActiveChange={(key) => store.ui.setDeskDockTab(key)}
           />
-          <Box
-            data-testid="desk-dock-overflow-cue"
-            aria-hidden="true"
-            className={DOCK_OVERFLOW_CUE_CLASS}
-            style={DOCK_OVERFLOW_CUE_STYLE}
-          >
-            ›
-          </Box>
         </Box>
       </Show>
 

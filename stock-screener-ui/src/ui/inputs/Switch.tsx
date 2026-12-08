@@ -1,6 +1,6 @@
-import { createMemo, createSignal, createUniqueId, onCleanup, onMount, splitProps } from "solid-js";
+import { createMemo, createSignal, createUniqueId, splitProps } from "solid-js";
 import { cn } from "../cn";
-import { isFocusVisible, trackFocusModality } from "./focusVisible";
+import { FOCUS_RING } from "../selection";
 import type { UISwitchProps } from "../types";
 
 type SwitchProps = UISwitchProps;
@@ -90,13 +90,10 @@ export function Switch(props: SwitchProps) {
 
   const isControlled = createMemo(() => known.checked !== undefined);
   const [internal, setInternal] = createSignal(known.defaultChecked ?? false);
-  const [focused, setFocused] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
   const [pressed, setPressed] = createSignal(false);
   const isOn = createMemo(() => (isControlled() ? known.checked === true : internal()));
   const isError = createMemo(() => Boolean(known.error));
-
-  onMount(() => onCleanup(trackFocusModality()));
 
   const handleChange = (e: Event & { currentTarget: HTMLInputElement }) => {
     const next = e.currentTarget.checked;
@@ -112,17 +109,15 @@ export function Switch(props: SwitchProps) {
       : isOn()
         ? tone
         : "var(--color-fin-surface-alt)";
-    // A focused track darkens in its own tone: the frame used to stay amber no
-    // matter which tone the fill was, so `color="success"` read as two objects.
+    // The frame follows the fill's tone so a green switch is not an amber frame
+    // around a green pill; hover only strengthens the neutral hairline.
     const border = isError()
       ? "var(--color-fin-negative)"
-      : focused()
+      : isOn() && !known.disabled
         ? tone
-        : isOn() && !known.disabled
-          ? tone
-          : hovered() && !known.disabled
-            ? "var(--color-fin-border-strong)"
-            : "var(--color-fin-border)";
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border-control)";
     return {
       width: `${box.w}px`,
       height: `${box.h}px`,
@@ -133,7 +128,6 @@ export function Switch(props: SwitchProps) {
       "border-width": "1px",
       "border-style": "solid",
       "border-color": border,
-      "box-shadow": focused() ? `0 0 0 1px ${tone}` : "none",
       "background-color": fill,
       transition: "background-color 120ms linear, border-color 120ms linear",
       cursor: known.disabled ? "not-allowed" : "pointer",
@@ -188,17 +182,14 @@ export function Switch(props: SwitchProps) {
         aria-errormessage={hasErrorMessage() ? messageId : undefined}
         aria-describedby={describedBy()}
         data-testid={known["data-testid"]}
-        // The native input is an invisible hit area; the global
-        // `:is(input, …):focus` outline would draw a second, neutral frame over
-        // the track's own focused state on every mouse click.
-        className="absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none bg-transparent opacity-0 outline-none focus-visible:outline-none disabled:cursor-not-allowed"
+        // The input overlays the track, so the shared STATE_FOCUS ring is
+        // painted on it directly; the track has no focus treatment of its own.
+        className={cn(
+          "absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed",
+          FOCUS_RING,
+        )}
         onChange={handleChange}
-        onFocus={() => setFocused(isFocusVisible())}
-        onBlur={() => setFocused(false)}
-        onPointerDown={() => {
-          setFocused(false);
-          setPressed(true);
-        }}
+        onPointerDown={() => setPressed(true)}
         onPointerUp={() => setPressed(false)}
         onPointerLeave={() => setPressed(false)}
         onMouseEnter={() => setHovered(true)}

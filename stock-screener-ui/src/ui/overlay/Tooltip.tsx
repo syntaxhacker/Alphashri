@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createUniqueId, onCleanup, splitProps } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import * as palette from "../palette";
 import type { UITooltipProps } from "../types";
 
@@ -211,9 +212,7 @@ export function Tooltip(props: TooltipProps) {
    */
   const wrapperTabIndex = () => (known.focusable ? 0 : undefined);
   const focusRingClass = () =>
-    known.focusable
-      ? "outline-none focus:ring-1 focus:ring-fin-text focus-visible:ring-2"
-      : undefined;
+    known.focusable ? FOCUS_RING : undefined;
 
   /**
    * Only reference the portalled node while it is mounted. A caller-supplied

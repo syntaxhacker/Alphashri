@@ -82,7 +82,7 @@ const PROPS = [
   { name: "size", value: "xs 24px · sm 30px · md 34px · lg 38px" },
   { name: "Button variant", value: "filled · light · outline · subtle · transparent" },
   { name: "Button color", value: "primary · success · error · warning" },
-  { name: "width", value: "fields default fullWidth — pass w inside a row" },
+  { name: "width", value: "fields default fullWidth: pass w inside a row" },
   { name: "label", value: "visible label or aria-label on every control" },
   { name: "state", value: "disabled · loading · error where supported" },
 ];

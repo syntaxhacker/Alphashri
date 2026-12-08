@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
-import { Badge, Box, Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -24,6 +24,7 @@ import {
 import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
 import { hasTag } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
@@ -196,16 +197,10 @@ function SymbolCell(props: {
           />
         </Show>
         <Show when={missingCandles(row().best)}>
-          <Badge
-            color="error"
-            size="xs"
-            variant="light"
+          <ChartDataBadge
+            symbol={row().symbol}
             data-testid={`patterns-matrix-no-chart-${row().symbol}`}
-            title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-            style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-          >
-            No chart
-          </Badge>
+          />
         </Show>
       </Box>
       <Show when={row().name}>

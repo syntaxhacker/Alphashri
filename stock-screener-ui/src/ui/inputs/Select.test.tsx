@@ -443,7 +443,7 @@ describe("Select — control scale and states", () => {
     fireEvent.mouseEnter(select);
     expect(select.style.borderColor).toBe("var(--color-fin-border-strong)");
     fireEvent.mouseLeave(select);
-    expect(select.style.borderColor).toBe("var(--color-fin-border)");
+    expect(select.style.borderColor).toBe("var(--color-fin-border-control)");
   });
 
   test("the error border outranks hover", () => {
@@ -459,7 +459,8 @@ describe("Select — control scale and states", () => {
     const clear = screen.getByLabelText("clear");
     expect(clear.className).toContain("h-6");
     expect(clear.className).toContain("w-6");
-    expect(clear.className).toContain("focus-visible:ring-1");
+    expect(clear.className).toContain("focus-visible:ring-2");
+    expect(clear.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
   });
 
   test("Home/End move the searchable highlight and aria-activedescendant follows", async () => {
@@ -483,6 +484,20 @@ describe("Select — control scale and states", () => {
     const second = [...document.querySelectorAll<HTMLElement>('li[role="option"]')][1];
     fireEvent.mouseEnter(second);
     expect(second.className).toContain("bg-fin-surface-alt");
+  });
+
+  test("the selected option uses the shared selected ink, not a one-off tint", async () => {
+    render(() => (
+      <Select searchable data={UNIVERSES} value="nifty500" onChange={() => {}} aria-label="Universe" />
+    ));
+    await openMenu();
+    const chosen = option("Nifty 500");
+    expect(chosen).toHaveAttribute("aria-selected", "true");
+    expect(chosen.className).toContain("bg-fin-primary/12");
+    expect(chosen.className).toContain("text-fin-primary");
+    expect(chosen.className).not.toContain("bg-fin-primary/15");
+    // Highlight stays neutral so it can move independently of selection.
+    expect(option("All NSE").className).not.toContain("bg-fin-primary/12");
   });
 
   test("Tab closes the searchable listbox without committing", async () => {

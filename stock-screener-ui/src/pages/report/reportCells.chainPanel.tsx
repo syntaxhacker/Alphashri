@@ -72,6 +72,13 @@ const OI_CHAIN_FOCUS_STYLE: JSX.CSSProperties = {
  * the table viewport (not a clipped panel body) is what scrolls and ATM centring
  * lands on rows the user can actually see.
  */
+/**
+ * Height the floating bottom cue lane reserves inside the chain scroller. The
+ * pill is a 12px line + 4px vertical padding = 16px; the extra 6px keeps the
+ * last strike's ink clear of it, not merely touching.
+ */
+export const OI_CHAIN_CUE_LANE_PX = 22;
+
 const OI_CHAIN_WRAP_CLASS = [
   "flex min-w-0 min-h-0 overflow-x-auto overflow-y-auto",
   "max-[600px]:max-h-full!",
@@ -99,6 +106,10 @@ const OI_CHAIN_WRAP_CLASS = [
   "max-[600px]:[&_.paper-tanstack-container]:[width:max-content]!",
   "max-[600px]:[&_.paper-tanstack-scroll]:[width:max-content]!",
   "max-[600px]:[&_table]:[width:max-content]!",
+  // The vertical cue floats over the bottom of the scrollport. Reserve its lane
+  // in the scroller's own content so the last strike can always scroll clear of
+  // the pill instead of ending underneath it.
+  "[&_.paper-tanstack-scroll]:[padding-bottom:var(--oi-chain-cue-lane)]",
 ].join(" ");
 const OI_CHAIN_WRAP_STYLE: JSX.CSSProperties = {
   height: "auto",
@@ -107,7 +118,8 @@ const OI_CHAIN_WRAP_STYLE: JSX.CSSProperties = {
   "max-height": `${OI_CHAIN_MAX_HEIGHT}px`,
   "overflow-x": "auto",
   "overflow-y": "auto",
-};
+  "--oi-chain-cue-lane": `${OI_CHAIN_CUE_LANE_PX}px`,
+} as JSX.CSSProperties;
 
 const OI_CHAIN_TABLE_STYLE: JSX.CSSProperties = { "min-width": 0 };
 
@@ -127,7 +139,6 @@ const OI_CHAIN_EXPAND_CLASS = "min-w-[22px] px-1 leading-none text-ui-micro";
  * lifts the pills inside the visible window. Both cues share the one overlay;
  * the opaque pills still mask the clipped partial row behind them.
  */
-export const OI_CHAIN_CUE_LANE_PX = 16;
 const OI_CHAIN_SCROLL_CUE_CLASS =
   "pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-end px-2 pb-1 pt-3 max-[600px]:pb-[var(--oi-chain-cue-lane)]";
 const OI_CHAIN_SCROLL_CUE_STYLE: JSX.CSSProperties = {
@@ -229,6 +240,13 @@ export function NiftyOiChain(props: NiftyOiChainProps) {
     setHAtEnd(max <= 2 || el.scrollLeft >= max - 2);
   };
 
+  // The vertical cue is a floating pill, not a layout row: show it only while
+  // the chain can still scroll down, and retire it at the end so it never sits
+  // on the last strike. Defaults keep it visible until a real layout measures
+  // it (happy-dom reports a 0×0 scrollport).
+  const [vScrollable, setVScrollable] = createSignal(true);
+  const [vAtEnd, setVAtEnd] = createSignal(false);
+
   let wrapEl: HTMLDivElement | undefined;
   const attachWrap = (el: HTMLDivElement | undefined) => {
     wrapEl = el;
@@ -245,7 +263,49 @@ export function NiftyOiChain(props: NiftyOiChainProps) {
     const centre = () => centreChainAtm(wrapEl);
     queueMicrotask(centre);
     const timer = setTimeout(centre, 0);
-    onCleanup(() => clearTimeout(timer));
+    // The table's own scrollport owns vertical overflow; the outer wrap can
+    // also scroll when the panel cap is tighter. Watch both and retire the cue
+    // only when neither has anything left to reveal.
+    const scrollers = [
+      wrapEl ?? null,
+      wrapEl?.querySelector<HTMLElement>(".paper-tanstack-scroll") ?? null,
+    ].filter((el): el is HTMLElement => el !== null);
+    const measure = () => {
+      let measured = false;
+      let sawOverflow = false;
+      let atEnd = true;
+      for (const el of scrollers) {
+        // happy-dom reports a 0×0 scrollport: leave the defaults alone until a
+        // real layout can be measured.
+        if (el.clientHeight === 0 && el.scrollHeight === 0) continue;
+        measured = true;
+        const max = el.scrollHeight - el.clientHeight;
+        if (max <= 2) continue;
+        sawOverflow = true;
+        if (el.scrollTop < max - 2) atEnd = false;
+      }
+      if (!measured) return;
+      if (!sawOverflow) {
+        setVScrollable(false);
+        setVAtEnd(true);
+        return;
+      }
+      setVScrollable(true);
+      setVAtEnd(atEnd);
+    };
+    measure();
+    const measureTimer = setTimeout(measure, 0);
+    // Same guard for the sideways cue: happy-dom's 0×0 scrollport is not a
+    // measurement, a real browser's is.
+    if (wrapEl && (wrapEl.scrollWidth !== 0 || wrapEl.clientWidth !== 0)) {
+      measureHorizontal(wrapEl);
+    }
+    for (const el of scrollers) el.addEventListener("scroll", measure, { passive: true });
+    onCleanup(() => {
+      clearTimeout(timer);
+      clearTimeout(measureTimer);
+      for (const el of scrollers) el.removeEventListener("scroll", measure);
+    });
   });
 
   return (
@@ -390,40 +450,44 @@ export function NiftyOiChain(props: NiftyOiChainProps) {
           />
         </Box>
       </Show>
-      <Box
-        data-testid="nifty-chain-v-scroll-overlay"
-        data-chain-cue-lane={OI_CHAIN_CUE_LANE_PX}
-        className={OI_CHAIN_SCROLL_CUE_CLASS}
-        style={OI_CHAIN_SCROLL_CUE_STYLE}
-      >
+      <Show when={!hAtEnd() || (vScrollable() && !vAtEnd())}>
         <Box
-          data-testid="nifty-chain-v-scroll-fade"
-          aria-hidden="true"
-          className="absolute inset-0"
-          style={OI_CHAIN_SCROLL_FADE_STYLE}
-        />
-        <Show when={!hAtEnd()}>
-          <Text
-            data-testid="nifty-chain-h-scroll-cue"
-            className={OI_CHAIN_H_SCROLL_CUE_CLASS}
-            style={OI_CHAIN_SCROLL_PILL_STYLE}
-          >
-            SCROLL →
-          </Text>
-        </Show>
-        <Text
-          data-testid="nifty-chain-v-scroll-cue"
-          className={OI_CHAIN_SCROLL_PILL_CLASS}
-          style={OI_CHAIN_SCROLL_PILL_STYLE}
+          data-testid="nifty-chain-v-scroll-overlay"
+          data-chain-cue-lane={OI_CHAIN_CUE_LANE_PX}
+          className={OI_CHAIN_SCROLL_CUE_CLASS}
+          style={OI_CHAIN_SCROLL_CUE_STYLE}
         >
-          <span data-chain-v-cue-copy="short" className={OI_CHAIN_SCROLL_SHORT_CLASS}>
-            scroll ↓
-          </span>
-          <span data-chain-v-cue-copy="full" className={OI_CHAIN_SCROLL_LONG_CLASS}>
-            Scroll for more strikes ↓
-          </span>
-        </Text>
-      </Box>
+          <Box
+            data-testid="nifty-chain-v-scroll-fade"
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={OI_CHAIN_SCROLL_FADE_STYLE}
+          />
+          <Show when={!hAtEnd()}>
+            <Text
+              data-testid="nifty-chain-h-scroll-cue"
+              className={OI_CHAIN_H_SCROLL_CUE_CLASS}
+              style={OI_CHAIN_SCROLL_PILL_STYLE}
+            >
+              SCROLL →
+            </Text>
+          </Show>
+          <Show when={vScrollable() && !vAtEnd()}>
+            <Text
+              data-testid="nifty-chain-v-scroll-cue"
+              className={OI_CHAIN_SCROLL_PILL_CLASS}
+              style={OI_CHAIN_SCROLL_PILL_STYLE}
+            >
+              <span data-chain-v-cue-copy="short" className={OI_CHAIN_SCROLL_SHORT_CLASS}>
+                scroll ↓
+              </span>
+              <span data-chain-v-cue-copy="full" className={OI_CHAIN_SCROLL_LONG_CLASS}>
+                Scroll for more strikes ↓
+              </span>
+            </Text>
+          </Show>
+        </Box>
+      </Show>
     </CompactPanel>
   );
 }

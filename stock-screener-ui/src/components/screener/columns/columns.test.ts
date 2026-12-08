@@ -246,16 +246,16 @@ describe("trending columns", () => {
     expectCell(columns, "to_52w_high", 1.2, "+1.20%", "");
   });
 
-  test("recent_return_5d high positive shows rocket", () => {
-    expectCell(columns, "recent_return_5d", 8.5, "🚀 +8.5%", "success");
+  test("recent_return_5d high positive is signed success text", () => {
+    expectCell(columns, "recent_return_5d", 8.5, "+8.5%", "success");
   });
 
-  test("recent_return_5d moderate positive shows green circle", () => {
-    expectCell(columns, "recent_return_5d", 3.2, "🟢 +3.2%", "success");
+  test("recent_return_5d moderate positive is signed success text", () => {
+    expectCell(columns, "recent_return_5d", 3.2, "+3.2%", "success");
   });
 
-  test("recent_return_5d negative shows red circle", () => {
-    expectCell(columns, "recent_return_5d", -2.1, "🔴 -2.1%", "error");
+  test("recent_return_5d negative is signed error text", () => {
+    expectCell(columns, "recent_return_5d", -2.1, "-2.1%", "error");
   });
 
   test("perf_w positive gets green", () => {
@@ -266,8 +266,8 @@ describe("trending columns", () => {
     expectCell(columns, "perf_w", -3.2, "-3.2%", "error");
   });
 
-  test("perf_w zero gets red (not > 0)", () => {
-    expectCell(columns, "perf_w", 0, "0.0%", "error");
+  test("perf_w zero is neutral", () => {
+    expectCell(columns, "perf_w", 0, "0.0%", "");
   });
 });
 
@@ -359,26 +359,26 @@ describe("highMomentum columns", () => {
     expectCell(columns, "day_change", 0, "+0.00%", "success");
   });
 
-  test("recent_return_5d > 5 shows rocket", () => {
-    expectCell(columns, "recent_return_5d", 6.0, "🚀 +6.0%", "success");
+  test("recent_return_5d > 5 is signed success text", () => {
+    expectCell(columns, "recent_return_5d", 6.0, "+6.0%", "success");
   });
 
-  test("recent_return_5d 0-5 shows green circle", () => {
-    expectCell(columns, "recent_return_5d", 3.0, "🟢 +3.0%", "success");
+  test("recent_return_5d 0-5 is signed success text", () => {
+    expectCell(columns, "recent_return_5d", 3.0, "+3.0%", "success");
   });
 
-  test("recent_return_5d negative shows red circle", () => {
-    expectCell(columns, "recent_return_5d", -4.5, "🔴 -4.5%", "error");
+  test("recent_return_5d negative is signed error text", () => {
+    expectCell(columns, "recent_return_5d", -4.5, "-4.5%", "error");
   });
 
-  test("recent_return_5d zero shows red circle", () => {
-    expectCell(columns, "recent_return_5d", 0, "🔴 0.0%", "error");
+  test("recent_return_5d zero is neutral text", () => {
+    expectCell(columns, "recent_return_5d", 0, "0.0%", "");
   });
 
-  test("perf_w positive green, zero/negative red", () => {
+  test("perf_w positive green, negative red, zero neutral", () => {
     expectCell(columns, "perf_w", 2.1, "+2.1%", "success");
     expectCell(columns, "perf_w", -1.0, "-1.0%", "error");
-    expectCell(columns, "perf_w", 0, "0.0%", "error");
+    expectCell(columns, "perf_w", 0, "0.0%", "");
   });
 });
 
@@ -446,8 +446,8 @@ describe("buyerInterest columns", () => {
     expectCell(columns, "recent_return_5d", -1.5, "-1.5%", "error");
   });
 
-  test("recent_return_5d zero is red", () => {
-    expectCell(columns, "recent_return_5d", 0, "0.0%", "error");
+  test("recent_return_5d zero is neutral", () => {
+    expectCell(columns, "recent_return_5d", 0, "0.0%", "");
   });
 });
 

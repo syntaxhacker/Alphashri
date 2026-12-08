@@ -118,9 +118,12 @@ for (const [width, height] of [
       await expect(page.locator('[id^="paper-tanstack-cell-score-"]').first()).toBeVisible();
     }
 
+    // Viewport-true only: `fullPage` expands to the overflowing content
+    // (2000px wide, full scroll height), which hides exactly the overflow
+    // the 1600×1000 / 390×844 evidence contract exists to catch.
     await page.screenshot({
       path: `${EVIDENCE_DIR}/${EVIDENCE_NAME}-${width}.png`,
-      fullPage: true,
+      fullPage: false,
     });
   });
 }

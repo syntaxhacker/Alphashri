@@ -3,6 +3,7 @@ import { Box, Button, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize }
 import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
 import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
+import { usePatternsNarrow } from "./narrowLayout";
 
 /**
  * Full timeframe ladder fallback. The server (`GET /timeframes`) is the source
@@ -29,7 +30,11 @@ export interface TimeframeSelectProps {
   onChange: (value: string[]) => void;
 }
 
+const TF_MIN_WIDTH = { wide: 136, narrow: 120 };
+const TF_MAX_WIDTH = { wide: 210, narrow: 140 };
+
 export function TimeframeSelect(props: TimeframeSelectProps) {
+  const narrow = usePatternsNarrow();
   const source = () => (props.timeframes.length > 0 ? props.timeframes : FALLBACK_TIMEFRAMES);
   const selected = () => (props.value && props.value.length > 0 ? props.value : [DEFAULT_TIMEFRAME]);
   const ids = createMemo(() => source().map((tf) => tf.id));
@@ -58,8 +63,8 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
           aria-label="Timeframes"
           title="Timeframes used for pattern detection (select one or more)"
           style={{
-            "min-width": "136px",
-            "max-width": "210px",
+            "min-width": `${narrow() ? TF_MIN_WIDTH.narrow : TF_MIN_WIDTH.wide}px`,
+            "max-width": `${narrow() ? TF_MAX_WIDTH.narrow : TF_MAX_WIDTH.wide}px`,
             "justify-content": "space-between",
             "text-transform": "none",
             "font-size": `${typeSize("micro")}px`,

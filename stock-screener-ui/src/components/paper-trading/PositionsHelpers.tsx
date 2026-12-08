@@ -85,7 +85,7 @@ function PriceCell(props: { price: number; quantity: number; entry: number; flas
   const safeEntry = Number.isFinite(props.entry) ? props.entry : 0;
   const safeQty = Number.isFinite(props.quantity) ? props.quantity : 0;
   return (
-    <Text className="paper-price-cell whitespace-nowrap font-mono tabular-nums" size="sm">
+    <Text className="paper-price-cell whitespace-nowrap font-mono tabular-nums text-ui-micro" size="xs">
       {safeQty}×₹{safeEntry.toFixed(2)}
       <Text className="paper-price-arrow" span c="dimmed" size="xs" mx={0.5}>→</Text>
       <PriceDisplay price={safePrice} flashKey={props.flashKey} />
@@ -387,6 +387,7 @@ export function PositionsTableBody(props: {
           <Tooltip label={`SL: ₹${pos.stop_loss.toFixed(2)} | TP: ${tpLabel}`}>
             <ClickableSymbolSolid
               symbol={pos.symbol}
+              size="xs"
               onClick={() => {
                 handleSelect(pos.symbol, pos.order_id, pos.strategy_name, pos.strategy_type, pos.strategy_id, pos.entry_time)
                   .catch((err) => console.error("Position select failed:", err));

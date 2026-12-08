@@ -10,7 +10,6 @@ import {
   SECTOR_STOCK_METRICS,
   buildStockTreemapOption,
   type StockTreemapStyle,
-  getSignedMetricColor,
 } from "../../components/heatmap/stockTreemap";
 import {
   TOOLTIP_BG,
@@ -25,7 +24,15 @@ import {
 } from "../../config/colors";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
-import { VIZ_TEXT } from "@/ui/palette";
+import {
+  SECTOR_LIGHT_GREEN,
+  SECTOR_LIGHT_RED,
+  SECTOR_NEUTRAL,
+  SECTOR_RED,
+  SECTOR_STRONG_GREEN,
+  SECTOR_STRONG_RED,
+  VIZ_TEXT,
+} from "@/ui/palette";
 
 export type ViewMode = "sector" | "stock";
 
@@ -83,12 +90,46 @@ const SECTOR_STOCK_TREEMAP_STYLE: StockTreemapStyle = {
 };
 
 /**
- * CREAM misses AA on the ramp's mid green/red stops (4.05 and 4.16:1), so the
- * tile label picks white or the page black per fill instead. Those anchors
- * clear 4.5:1 at every interpolated stop while the fill keeps direction.
+ * Stock-mode tile ink: CREAM misses AA on the ramp's mid green/red stops
+ * (4.05 and 4.16:1), so the label picks white or the page black per fill.
+ * Those anchors clear 4.5:1 at every interpolated stop while the fill keeps
+ * direction. Sector mode does NOT use this — see SECTOR_HEATMAP_INK below.
  */
 export function sectorTileTextColor(fill: string): string {
   return pickTextColor(fill, TEXT_ON_ACCENT, BG);
+}
+
+/**
+ * Sector-mode fills are the exact muted SECTOR_* buckets (the same thresholds
+ * as SectorHelpers' getSectorColor), and every tile uses ONE ink:
+ * TEXT_ON_ACCENT clears 4.5:1 on each fill actually used (worst case
+ * SECTOR_STRONG_RED at 4.74:1, measured with utils/contrast).
+ *
+ * SECTOR_GREEN is deliberately not a fill: white on it is 3.98:1, and no
+ * single ink can clear AA on both SECTOR_GREEN (needs a dark ink) and the
+ * dark stops (SECTOR_NEUTRAL needs a light ink) — minting the mild-positive
+ * bucket with it would break the one-ink pairing. Positive intensity reads
+ * through the light→strong green pair instead.
+ */
+export const SECTOR_HEATMAP_INK = TEXT_ON_ACCENT;
+
+export const SECTOR_HEATMAP_FILLS = [
+  SECTOR_STRONG_GREEN,
+  SECTOR_LIGHT_GREEN,
+  SECTOR_NEUTRAL,
+  SECTOR_LIGHT_RED,
+  SECTOR_RED,
+  SECTOR_STRONG_RED,
+] as const;
+
+export function sectorHeatmapFill(avgChange: number): string {
+  if (!Number.isFinite(avgChange)) return SECTOR_NEUTRAL;
+  if (avgChange >= 2.5) return SECTOR_STRONG_GREEN;
+  if (avgChange >= 0.25) return SECTOR_LIGHT_GREEN;
+  if (avgChange <= -2.5) return SECTOR_STRONG_RED;
+  if (avgChange <= -1.25) return SECTOR_RED;
+  if (avgChange <= -0.25) return SECTOR_LIGHT_RED;
+  return SECTOR_NEUTRAL;
 }
 
 type TileLabelData = {
@@ -100,12 +141,17 @@ type TileLabelData = {
  * The shared stock builder uses a luminance heuristic that leaves CREAM on the
  * mid-green stops (~2.9:1). Re-derive every label from its own fill here so the
  * sector page's stock mode reaches the same AA floor as its sector mode.
+ * Stock mode inks per fill; sector mode passes a constant ink so its labels
+ * never flip between tiles.
  */
-function withReadableTileInk<T extends { series: { data: TileLabelData[] }[] }>(option: T): T {
+function withReadableTileInk<T extends { series: { data: TileLabelData[] }[] }>(
+  option: T,
+  inkForFill: (fill: string) => string,
+): T {
   for (const tile of option.series[0]?.data ?? []) {
     const fill = tile.itemStyle?.color;
     if (typeof fill !== "string") continue;
-    tile.label = { ...tile.label, color: sectorTileTextColor(fill) };
+    tile.label = { ...tile.label, color: inkForFill(fill) };
   }
   return option;
 }
@@ -191,10 +237,6 @@ export function treemapLabelFits(
 }
 
 function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compact = false) {
-  const changes = sectors.map((s) => s.avg_change);
-  const minChange = changes.length ? Math.min(...changes) : 0;
-  const maxChange = changes.length ? Math.max(...changes) : 1;
-  const neutralInk = sectorTileTextColor(getSignedMetricColor(0, minChange, maxChange));
   // Tiny tiles get a colour and tooltip but no 2-character label ("Di", "H").
   // On a phone a 12-stock sector can still be a tall 110px tile (Technology),
   // so count is a better visibility floor than area share; squarify can make a
@@ -206,7 +248,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
       : (sector.stock_count || 0) >= 5;
 
   const data = sectors.map((s) => {
-    const color = getSignedMetricColor(s.avg_change, minChange, maxChange);
+    const color = sectorHeatmapFill(s.avg_change);
     return {
       name: s.sector,
       displayName: sectorTileName(s.sector, compact),
@@ -220,7 +262,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
       top_movers: s.top_movers,
       labelBaseShow: showLabel(s),
       label: {
-        color: sectorTileTextColor(color),
+        color: SECTOR_HEATMAP_INK,
         show: showLabel(s),
         lineHeight: 13,
       },
@@ -287,7 +329,7 @@ function buildSectorTreemapOption(sectors: SectorItem[], isDark: boolean, compac
                 ? formatPercentage(params.data.avg_change, 2)
                 : ""
             }`,
-          color: neutralInk,
+          color: SECTOR_HEATMAP_INK,
           fontSize: typeSize("micro"),
           fontWeight: 600,
           lineHeight: 13,
@@ -852,14 +894,13 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
   });
 
   const isSectorMode = () => props.viewMode === "sector";
-  const sectorMin = createMemo(() => {
-    const values = props.sectors.map((sector) => sector.avg_change);
-    return values.length ? Math.min(...values) : 0;
-  });
-  const sectorMax = createMemo(() => {
-    const values = props.sectors.map((sector) => sector.avg_change);
-    return values.length ? Math.max(...values) : 1;
-  });
+  const encodingCaption = () =>
+    isSectorMode()
+      ? "Size = number of stocks · Colour = average change (green positive, red negative)"
+      : `Equal size for every stock · Colour = ${
+          SECTOR_STOCK_METRICS.find((metric) => metric.value === props.metric)?.label ??
+          props.metric
+        }`;
   const chartLabel = () =>
     isSectorMode() ? "Sector performance heatmap" : "Stock performance heatmap";
   const stockState = createMemo<"loading" | "error" | "empty" | null>(() => {
@@ -885,7 +926,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
     if (isSectorMode()) {
       const count = props.sectors.length;
       return count
-        ? `Sector heatmap showing average change and stock count for ${count} sector${count === 1 ? "" : "s"}. Green tiles are positive and red tiles are negative; the same values follow in a text table.`
+        ? `Sector heatmap for ${count} sector${count === 1 ? "" : "s"}: tile size shows the stock count and tile colour shows the average change. Green tiles are positive and red tiles are negative; the same values follow in a text table.`
         : "Sector heatmap with no sector data available.";
     }
     if (showSectorPicker()) {
@@ -957,6 +998,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
             isDark(),
             SECTOR_STOCK_TREEMAP_STYLE,
           ),
+      props.viewMode === "sector" ? () => SECTOR_HEATMAP_INK : sectorTileTextColor,
     );
     if (props.viewMode === "stock" && base?.tooltip && typeof base.tooltip.formatter === "function") {
       const original = base.tooltip.formatter as (params: unknown) => string;
@@ -1077,6 +1119,12 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
       style={{ height: "100%" }}
     >
       <Show when={!showSectorPicker()}>
+        <p
+          data-testid="sector-heatmap-encoding"
+          class="shrink-0 border-b border-fin-border px-2 py-1 text-ui-micro text-fin-text-muted"
+        >
+          {encodingCaption()}
+        </p>
         <Show when={props.onSymbolClick && railSymbols().length > 0}>
           <Box
             data-testid="sector-heatmap-symbol-rail"
@@ -1215,11 +1263,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
                   aria-hidden="true"
                   class="inline-block size-[6px] shrink-0 rounded-full"
                   style={{
-                    "background-color": getSignedMetricColor(
-                      sector.avg_change,
-                      sectorMin(),
-                      sectorMax(),
-                    ),
+                    "background-color": sectorHeatmapFill(sector.avg_change),
                   }}
                 />
                 <span class="min-w-0 truncate text-fin-text-muted">

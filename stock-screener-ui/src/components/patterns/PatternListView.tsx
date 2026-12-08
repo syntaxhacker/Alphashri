@@ -1,5 +1,5 @@
 import { createMemo, Show } from "solid-js";
-import { Badge, Box, Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -21,6 +21,7 @@ import { qualityBadgeTone, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
 import { formatScore, formatSignedPct1, hitChangePct, patternAgeLabel } from "./patternFormat";
 import { PatternTags, hasTag, rowTags } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
@@ -189,16 +190,7 @@ export function PatternListView(props: PatternListViewProps) {
               compact
             />
             <Show when={missingCandles(hit)}>
-              <Badge
-                color="error"
-                size="xs"
-                variant="light"
-                data-testid={`patterns-list-no-chart-${symbol}`}
-                title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                No chart
-              </Badge>
+              <ChartDataBadge symbol={symbol} data-testid={`patterns-list-no-chart-${symbol}`} />
             </Show>
             <Show when={canShowMembers}>
               <MembersButton

@@ -122,6 +122,24 @@ describe("NiftyVolumeProfile render", () => {
     expect(screen.getByTestId("nifty-volume-profile-ce-vol")).toHaveTextContent("720");
   });
 
+  test("volume bars keep their own scale when OI dwarfs them", () => {
+    // OI in millions, traded volume in hundreds: a shared scale clamps every
+    // volume bar to the 1px minimum, so the series reads as equal rectangles.
+    const rows = [
+      row("09:15", 25010, {
+        "25000": [0, 0, 5_000_000, 4_000_000, 100, 80],
+        "25100": [0, 0, 6_000_000, 3_000_000, 500, 400],
+      }),
+    ];
+    render(() => <TestWrapper><NiftyVolumeProfile rows={rows} /></TestWrapper>);
+
+    const near = screen.getByTestId("nifty-volume-profile-ce-25000");
+    const far = screen.getByTestId("nifty-volume-profile-ce-25100");
+    expect(Number(far.getAttribute("width"))).toBeGreaterThan(Number(near.getAttribute("width")));
+    // And the largest bar actually fills the half-axis instead of 1px.
+    expect(Number(far.getAttribute("width"))).toBeGreaterThan(100);
+  });
+
   test("empty tape renders the muted empty state", () => {
     render(() => <TestWrapper><NiftyVolumeProfile rows={[]} /></TestWrapper>);
     expect(screen.getByTestId("nifty-volume-profile")).toHaveTextContent("No tape data");

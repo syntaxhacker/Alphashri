@@ -98,11 +98,13 @@ describe("Switch — track + knob toggle", () => {
     expect(screen.getByTestId("sw")).toBeDisabled();
   });
 
-  it("shows a keyboard focus ring on the track", () => {
+  it("carries the shared focus ring on the native input, not a one-off tone shadow", () => {
     render(() => <Switch label="Toggle" data-testid="sw" />);
-    fireEvent.focus(screen.getByTestId("sw"));
-    const style = trackOf("sw").getAttribute("style") ?? "";
-    expect(style).toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    const input = screen.getByTestId("sw");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(input.className).toContain("focus-visible:ring-offset-2");
+    expect(trackOf("sw").getAttribute("style") ?? "").not.toContain("box-shadow");
   });
 
   it("exposes an error message and invalid state on the switch", () => {
@@ -120,21 +122,14 @@ describe("Switch — track + knob toggle", () => {
     fireEvent.mouseEnter(screen.getByTestId("sw"));
     expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
     fireEvent.mouseLeave(screen.getByTestId("sw"));
-    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border)");
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-control)");
   });
 
-  it("paints the focus ring for keyboard focus only", () => {
+  it("uses :focus-visible only, never a plain :focus ring", () => {
     render(() => <Switch label="Toggle" data-testid="sw" />);
     const input = screen.getByTestId("sw");
-
-    fireEvent.pointerDown(input);
-    fireEvent.focus(input);
-    expect(trackOf("sw").getAttribute("style") ?? "").toContain("box-shadow: none");
-
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    fireEvent.blur(input);
-    fireEvent.focus(input);
-    expect(trackOf("sw").getAttribute("style") ?? "").toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).not.toMatch(/(^|\s)focus:ring-/);
   });
 
   it("dims the track while pressed and restores it on release", () => {

@@ -1,7 +1,7 @@
-import { createEffect, createMemo, createSignal, createUniqueId, onCleanup, onMount, splitProps } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, splitProps } from "solid-js";
 import { cn } from "../cn";
 import { TYPE_SCALE, typeSize } from "../typography";
-import { isFocusVisible, trackFocusModality } from "./focusVisible";
+import { FOCUS_RING } from "../selection";
 import type { UICheckboxProps } from "../types";
 
 const BOX_SIDE: Record<string, number> = { xs: 14, sm: 16, md: 16, lg: 18, xl: 18 };
@@ -83,10 +83,7 @@ export function Checkbox(props: UICheckboxProps) {
     if (inputEl) inputEl.indeterminate = !!known.indeterminate;
   });
 
-  const [focused, setFocused] = createSignal(false);
   const [hovered, setHovered] = createSignal(false);
-
-  onMount(() => onCleanup(trackFocusModality()));
 
   const handleChange = (e: Event & { currentTarget: HTMLInputElement }) => {
     const next = e.currentTarget.checked;
@@ -119,12 +116,11 @@ export function Checkbox(props: UICheckboxProps) {
       "border-style": "solid",
       "border-color": known.error
         ? "var(--color-fin-negative)"
-        : focused() || marked
+        : marked
           ? tone
           : hovered() && !known.disabled
             ? "var(--color-fin-border-strong)"
-            : "var(--color-fin-border)",
-      "box-shadow": focused() ? `0 0 0 1px ${tone}` : "none",
+            : "var(--color-fin-border-control)",
       "background-color": fill,
       color: "var(--color-fin-bg)",
       "font-size": `${snapTypeSize(side - 4)}px`,
@@ -157,9 +153,6 @@ export function Checkbox(props: UICheckboxProps) {
         checked={isControlled() ? isChecked() : undefined}
         defaultChecked={isControlled() ? undefined : known.defaultChecked}
         onChange={handleChange}
-        onFocus={() => setFocused(isFocusVisible())}
-        onBlur={() => setFocused(false)}
-        onPointerDown={() => setFocused(false)}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         disabled={known.disabled}
@@ -170,10 +163,12 @@ export function Checkbox(props: UICheckboxProps) {
         aria-errormessage={hasErrorMessage() ? messageId : undefined}
         aria-describedby={describedBy()}
         data-testid={known["data-testid"]}
-        // The global `:is(input, …):focus` rule paints a neutral outline on every
-        // mouse click; the box below is this control's own indicator, so the
-        // native one must stay off in both focus modes.
-        className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none bg-transparent border-none outline-none focus-visible:outline-none disabled:cursor-not-allowed"
+        // The global rule paints the shared STATE_FOCUS ring on the real
+        // control; the drawn box below has no focus treatment of its own.
+        className={cn(
+          "peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none bg-transparent border-none disabled:cursor-not-allowed",
+          FOCUS_RING,
+        )}
       />
       <span className={boxClass()} style={boxStyle()} data-part="checkbox-box">
         {known.indeterminate ? "—" : isChecked() ? "✔" : ""}

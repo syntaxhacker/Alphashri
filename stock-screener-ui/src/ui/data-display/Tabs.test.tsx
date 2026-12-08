@@ -315,6 +315,42 @@ describe("Tabs", () => {
     expect(screen.getByRole("tab", { name: "Beta" })).not.toHaveAttribute("data-active");
   });
 
+  test("the active tab carries the shared selected wash + ink on top of the indicator", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    const alpha = screen.getByRole("tab", { name: "Alpha" });
+    const beta = screen.getByRole("tab", { name: "Beta" });
+    expect(alpha.className).toContain("bg-fin-primary/12");
+    expect(alpha.className).toContain("text-fin-primary");
+    expect(alpha.className).toContain("border-fin-primary");
+    expect(beta.className).not.toContain("bg-fin-primary/12");
+    expect(beta.className).toContain("hover:bg-fin-surface-alt");
+    expect(beta.className).not.toContain("hover:bg-fin-primary");
+  });
+
+  test("keyboard focus is a ring, never the selected wash", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    const alpha = screen.getByRole("tab", { name: "Alpha" });
+    expect(alpha.className).toContain("focus-visible:ring-2");
+    expect(alpha.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(alpha.className).toContain("focus-visible:ring-offset-2");
+    expect(alpha.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
+  });
+
   test("horizontal strips are the ARIA default and vertical strips move the rule to the right edge", () => {
     render(() => (
       <Tabs defaultValue="a">

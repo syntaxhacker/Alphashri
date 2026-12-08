@@ -730,6 +730,23 @@ describe("Menu — item states", () => {
     expect(item).toHaveAttribute("tabindex", "-1");
   });
 
+  test("the menu row focus ring is STATE_FOCUS, never the selected wash", () => {
+    render(() => (
+      <Menu opened>
+        <Menu.Dropdown>
+          <Menu.Item data-testid="item">Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+
+    const item = screen.getByTestId("item");
+    expect(item.className).toContain("focus-visible:ring-2");
+    expect(item.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    // The dropdown scrolls, so the ring is painted inside the row.
+    expect(item.className).toContain("focus-visible:ring-inset");
+    expect(item.className).not.toContain("bg-fin-primary/12");
+  });
+
   test("a disabled item stays muted even when a tone is requested", () => {
     render(() => (
       <Menu opened>

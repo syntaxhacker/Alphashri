@@ -101,12 +101,13 @@ describe("Checkbox — square selection box", () => {
     expect(screen.getByTestId("cb")).toBeDisabled();
   });
 
-  it("shows a keyboard focus ring on the box", () => {
+  it("carries the shared focus ring on the native input, not a one-off tone shadow", () => {
     render(() => <Checkbox label="Row" data-testid="cb" />);
-    fireEvent.focus(screen.getByTestId("cb"));
-    const style = boxOf("cb").getAttribute("style") ?? "";
-    expect(style).toContain("border-color: var(--color-fin-primary)");
-    expect(style).toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    const input = screen.getByTestId("cb");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(input.className).toContain("focus-visible:ring-offset-2");
+    expect(boxOf("cb").getAttribute("style") ?? "").not.toContain("box-shadow");
   });
 
   it("exposes an error message and invalid state on the checkbox", () => {
@@ -130,22 +131,14 @@ describe("Checkbox — square selection box", () => {
     fireEvent.mouseEnter(screen.getByTestId("cb"));
     expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
     fireEvent.mouseLeave(screen.getByTestId("cb"));
-    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border)");
+    expect(boxOf("cb").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-control)");
   });
 
-  it("paints the focus ring for keyboard focus only", () => {
+  it("uses :focus-visible only, never a plain :focus ring", () => {
     render(() => <Checkbox label="Row" data-testid="cb" />);
     const input = screen.getByTestId("cb");
-
-    fireEvent.pointerDown(document.body);
-    fireEvent.focus(input);
-    expect(boxOf("cb").getAttribute("style") ?? "").toContain("box-shadow: none");
-
-    // Restore keyboard modality for the next focus and for later tests.
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    fireEvent.blur(input);
-    fireEvent.focus(input);
-    expect(boxOf("cb").getAttribute("style") ?? "").toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).not.toMatch(/(^|\s)focus:ring-/);
   });
 
   it("points aria-errormessage at the error, and only for a real message", () => {

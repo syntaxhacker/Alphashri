@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@solidjs/testing-library";
 import type { PatternFilters } from "@/types/chartPatterns";
 
 vi.mock("@/ui", async () => {
@@ -104,6 +104,43 @@ describe("ResultsToolbar narrow layout", () => {
       for (const id of ["symbol-filter", "timeframe-select", "lookback-select", "patterns-open-filters", "patterns-view-toggle"]) {
         expect(screen.getByTestId(id)).toBeInTheDocument();
       }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("groups the phone toolbar into three multi-control rows", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <ResultsToolbar {...props()} />);
+
+      const scope = screen.getByTestId("patterns-toolbar-row-scope");
+      expect(within(scope).getByTestId("symbol-filter")).toBeInTheDocument();
+      expect(within(scope).getByTestId("patterns-overflow")).toBeInTheDocument();
+      expect(within(scope).queryByTestId("patterns-open-filters")).toBeNull();
+
+      const scan = screen.getByTestId("patterns-results-toolbar");
+      expect(within(scan).getByTestId("timeframe-select")).toBeInTheDocument();
+      expect(within(scan).getByTestId("lookback-select")).toBeInTheDocument();
+      expect(within(scan).getByTestId("replay-scan-control")).toBeInTheDocument();
+
+      const results = screen.getByTestId("patterns-results-view-toolbar");
+      expect(within(results).getByTestId("results-search")).toBeInTheDocument();
+      expect(within(results).getByTestId("patterns-view-toggle")).toBeInTheDocument();
+      expect(within(results).getByTestId("patterns-open-filters")).toBeInTheDocument();
+
+      // No row is allowed to strand a single control on its own line.
+      for (const row of [scope, scan, results]) {
+        expect(row.children.length).toBeGreaterThanOrEqual(2);
+      }
+      // The symbol search owns the free space instead of a fixed 116px cell,
+      // so its placeholder is not clipped to "Search sym".
+      expect((scope.firstElementChild as HTMLElement).className).toContain("flex-1");
+      expect((scope.firstElementChild as HTMLElement).className).toContain("min-w-0");
     } finally {
       vi.unstubAllGlobals();
     }

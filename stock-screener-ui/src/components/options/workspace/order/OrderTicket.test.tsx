@@ -148,6 +148,17 @@ describe("OrderTicket", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it("keeps a blocked submit visually inert and described by the reason", () => {
+    renderTicket({ store: store(false), onSubmit: vi.fn() });
+
+    const submit = screen.getByTestId("order-submit");
+    expect(submit).toBeDisabled();
+    // A blocked primary must not keep the saturated filled treatment.
+    expect(submit.className).toContain("bg-transparent");
+    expect(submit).toHaveAttribute("aria-describedby", "order-ticket-empty-message");
+    expect(document.getElementById("order-ticket-empty-message")).toHaveTextContent("No legs");
+  });
+
   it("shows the naked-short margin warning only when a short has no long cover", () => {
     const naked = createOptionsWorkspace({
       urlEncoded: null,

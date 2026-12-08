@@ -567,6 +567,20 @@ describe("HOME window desk", () => {
 });
 
 describe("HOME monitor", () => {
+  it("(targets) home chrome controls are at least 24px tall", async () => {
+    const { transport } = makeTransport();
+    mountHome(transport);
+
+    expect(screen.getByTestId("home-view-monitor").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-view-desk").className).toContain("min-h-6");
+
+    goDesk();
+    expect(await screen.findByTestId("home-layout-tabs")).toBeInTheDocument();
+    expect(screen.getByTestId("home-layout-tab-main").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-preset-menu-trigger").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-new-screen").className).toContain("min-h-6");
+  });
+
   it("(default) Monitor is the first surface: pulse bar, session plan, no window manager", async () => {
     const { transport } = makeTransport();
     mountHome(transport);

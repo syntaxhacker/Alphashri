@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { onMount } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Badge, Box, Button, Divider, Flex, Stack, Text } from "@/ui";
 import { DENSITY_TOKENS, UIProvider, uiTheme } from "@/ui";
@@ -22,6 +23,20 @@ const meta: Meta = {
 export default meta;
 
 type Story = StoryObj;
+
+/**
+ * The specimen documents the focus ring, so it lands real focus on the button
+ * at mount and the baseline captures the painted ring, not a caption.
+ */
+const FocusedTabButton = () => {
+  let host: HTMLDivElement | undefined;
+  onMount(() => host?.querySelector<HTMLButtonElement>("button")?.focus());
+  return (
+    <div ref={(el) => { host = el; }}>
+      <Button size="sm" variant="outline" style={{ "max-width": "240px" }}>Tab to focus</Button>
+    </div>
+  );
+};
 
 /** One composite specimen: the ramp, tones, spacing and focus token inside the hero's single border. */
 const Specimen = () => (
@@ -56,7 +71,7 @@ const Specimen = () => (
           <Text size="sm" className="font-mono">Aa raised</Text>
         </Box>
       </Flex>
-      <Button size="sm" variant="outline" style={{ "max-width": "240px" }}>Tab to focus</Button>
+      <FocusedTabButton />
       <Text size="xs" c="dimmed">Focus ring: PRIMARY · 2px · 1px offset. Never suppress it.</Text>
     </Stack>
   </Stack>
@@ -96,7 +111,7 @@ export const Landing: Story = {
           name="Foundations"
           count={COMPONENTS.length}
           caption="token composite"
-          purpose="Colour, spacing, radius, elevation and density — shared by every component page, with no dedicated Foundations primitives."
+          purpose="Colour, spacing, radius, elevation and density, shared by every component page, with no dedicated Foundations primitives."
           specimen={<Specimen />}
         />
 

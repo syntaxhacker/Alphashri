@@ -354,12 +354,14 @@ function LoadingPanel() {
   );
 }
 
-function ErrorPanel(props: { error: string; onRetry: () => void }) {
+const SECTOR_DATA_ERROR_COPY = "Sector data is unavailable right now. Try again.";
+
+function ErrorPanel(props: { onRetry: () => void }) {
   return (
     <Box data-testid="sector-overview-error" role="alert">
       <CompactPanel
         title="Sector data unavailable"
-        description={props.error}
+        description={SECTOR_DATA_ERROR_COPY}
         className="flex min-h-0 flex-col"
         action={
           <Button variant="filled" color="error" size="sm" onClick={props.onRetry}>
@@ -815,9 +817,9 @@ function useSectorLoadData(state: SectorState) {
       );
       setData(res);
       return true;
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return false;
-      setError(err instanceof Error ? err.message : "Failed to load sector data");
+      setError(SECTOR_DATA_ERROR_COPY);
       return true;
     } finally {
       if (requestAbort.current === controller) {
@@ -1097,7 +1099,7 @@ function DashboardSectionContent(props: {
 }) {
   return (
     <Show when={!props.loading} fallback={<LoadingPanel />}>
-      <Show when={!props.error} fallback={<ErrorPanel error={props.error ?? ""} onRetry={() => props.loadData(props.market)} />}>
+      <Show when={!props.error} fallback={<ErrorPanel onRetry={() => props.loadData(props.market)} />}>
         <Show when={props.data && props.data.sectors.length > 0} fallback={<EmptyPanel />}>
           <DashboardContent
             data={props.data!}

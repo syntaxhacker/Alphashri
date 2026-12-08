@@ -52,7 +52,8 @@ describe("PasswordInput — form error accessibility", () => {
     render(() => <PasswordInput data-testid="pi" />);
     const toggle = screen.getByRole("button", { name: /toggle password visibility/i });
     expect(toggle.className).toContain("before:-inset-1");
-    expect(toggle.className).toContain("focus-visible:ring-1");
+    expect(toggle.className).toContain("focus-visible:ring-2");
+    expect(toggle.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
   });
 
   test("an error points aria-errormessage at the message node", () => {
@@ -66,6 +67,6 @@ describe("PasswordInput — form error accessibility", () => {
     fireEvent.mouseEnter(input);
     expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
     fireEvent.mouseLeave(input);
-    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
   });
 });

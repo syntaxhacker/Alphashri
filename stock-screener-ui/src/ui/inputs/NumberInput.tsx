@@ -169,7 +169,7 @@ export function NumberInput(props: UINumberInputProps) {
         ? "var(--color-fin-primary)"
         : hovered() && !known.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)";
+          : "var(--color-fin-border-control)";
     const padLeft = box.padX + (hasLeading() ? SECTION_GUTTER : 0);
     const padRight =
       box.padX + (showSteppers() ? STEPPER_GUTTER : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
@@ -211,7 +211,7 @@ export function NumberInput(props: UINumberInputProps) {
     "border-radius": "3px",
     "border-width": "1px",
     "border-style": "solid",
-    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border)",
+    "border-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-border-control)",
     "background-color": known.disabled ? "var(--color-fin-surface-alt)" : "var(--color-fin-bg)",
     color: "var(--color-fin-text)",
     "font-size": `${typeSize("micro")}px`,

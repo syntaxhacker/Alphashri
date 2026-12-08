@@ -63,9 +63,9 @@ export function signedFixed(value: number, precision: number, plusAtZero = false
   return `${plus ? "+" : ""}${value.toFixed(precision)}`;
 }
 
-/** Strictly-positive P&L tone: "success" when value > 0 else "error". */
-export function tonePositive(value: number): "success" | "error" {
-  return value > 0 ? "success" : "error";
+/** Signed P&L tone: success above zero, error below, neutral "default" at zero. */
+export function tonePositive(value: number): "success" | "error" | "default" {
+  return value > 0 ? "success" : value < 0 ? "error" : "default";
 }
 
 /** Signed ≥0-tone percent cell via formatPercentage + getPnLTextColor. */
@@ -73,7 +73,7 @@ export function pnlPctCell(value: number, precision = 2): FormattedCell {
   return { value: formatPercentage(value, precision, true), className: getPnLTextColor(value) };
 }
 
-/** Signed >0-tone percent cell (used for strictly-positive momentum/perf metrics). */
+/** Signed percent cell: the sign carries direction, zero stays neutral. */
 export function signedPercentCell(value: number, precision: number): FormattedCell {
   return { value: signedPercent(value, precision), className: tonePositive(value) };
 }

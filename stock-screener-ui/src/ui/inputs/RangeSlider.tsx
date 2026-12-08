@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 
 export interface SliderProps {
   value: number;
@@ -129,7 +130,8 @@ function Thumb(props: {
         "pointer-events-none",
         "border-2 border-fin-primary bg-fin-surface shadow-sm",
         props.disabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing",
-        "transition-[box-shadow,border-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text focus-visible:ring-offset-2 focus-visible:ring-offset-fin-bg",
+        "transition-[box-shadow,border-color]",
+        FOCUS_RING,
       )}
       style={{ left: `${pct(props.value, props.min, props.max)}%` }}
     />

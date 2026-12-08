@@ -50,8 +50,10 @@ export function NiftyVolumeProfile(props: NiftyVolumeProfileProps) {
 
   const maxVol = createMemo(() => points().reduce((m, p) => Math.max(m, p.ceVol, p.peVol), 0) || 1);
   const maxOi = createMemo(() => points().reduce((m, p) => Math.max(m, p.ceOi, p.peOi), 0) || 1);
-  // Shared scale: OI outlines sit behind volume bars on the same axis.
-  const maxScale = createMemo(() => Math.max(maxVol(), maxOi()));
+  // Two scales, not one. Volume and open interest are different quantities and
+  // OI is usually orders of magnitude larger; sharing a scale clamped every
+  // volume bar to the 1px minimum, so the "volume" series was a row of
+  // identical solid rectangles. Each series now normalises on its own max.
   const rowH = createMemo(() => Math.min(24, Math.max(8, 200 / Math.max(points().length, 1))));
   const svgH = createMemo(() => points().length * rowH() + 8);
   // A 11px strike label needs ~13px of vertical room in this fixed viewBox;
@@ -121,10 +123,10 @@ export function NiftyVolumeProfile(props: NiftyVolumeProfileProps) {
               <For each={points()}>{(p, i) => {
                 const y = 4 + i() * rowH();
                 const h = Math.max(2, rowH() - 3);
-                const ceW = (p.ceVol / maxScale()) * HALF;
-                const peW = (p.peVol / maxScale()) * HALF;
-                const ceOiW = (p.ceOi / maxScale()) * HALF;
-                const peOiW = (p.peOi / maxScale()) * HALF;
+                const ceW = (p.ceVol / maxVol()) * HALF;
+                const peW = (p.peVol / maxVol()) * HALF;
+                const ceOiW = (p.ceOi / maxOi()) * HALF;
+                const peOiW = (p.peOi / maxOi()) * HALF;
                 const isAtm = atmStrike() !== null && p.strike === atmStrike();
                 const isTop = topStrike() !== null && p.strike === topStrike();
                 return (

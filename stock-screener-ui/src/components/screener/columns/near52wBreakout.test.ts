@@ -64,8 +64,8 @@ describe("near52wBreakout columns", () => {
   });
 
   describe("recent_return_5d / perf_w", () => {
-    it("rocket >5", () => {
-      expect(cellText(() => fmt("recent_return_5d")(8))).toContain("🚀");
+    it("signed text >5", () => {
+      expect(cellText(() => fmt("recent_return_5d")(8))).toBe("+8.0%");
     });
     it("perf_w green/red", () => {
       expect(cellOf(() => fmt("perf_w")(2)).tone).toBe("success");

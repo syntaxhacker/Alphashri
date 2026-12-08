@@ -32,8 +32,7 @@ describe("Accordion", () => {
     expect(chevron.style.transform).toBe("rotate(180deg)");
   });
 
-  test("control and panel are wired as one disclosure region", () => {
-    render(() => (
+  test("control and panel are wired as one disclosure region", () => {    render(() => (
       <Accordion>
         <Accordion.Item value="a">
           <Accordion.Control>Section A</Accordion.Control>
@@ -89,5 +88,21 @@ describe("Accordion", () => {
     const control = screen.getByRole("button", { name: /Locked/ });
     expect(control).toBeDisabled();
     expect(control).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the control carries the shared inset focus ring", () => {
+    render(() => (
+      <Accordion>
+        <Accordion.Item value="a">
+          <Accordion.Control>Section A</Accordion.Control>
+        </Accordion.Item>
+      </Accordion>
+    ));
+
+    const control = screen.getByRole("button", { name: /Section A/ });
+    expect(control.className).toContain("focus-visible:ring-2");
+    expect(control.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(control.className).toContain("focus-visible:ring-inset");
+    expect(control.className).not.toContain("outline-fin-text");
   });
 });

@@ -69,6 +69,13 @@ export function alpha(hex: string, a: number): string {
 export const BORDER_SUBTLE = alpha(BORDER_COLOR, 0.6);   // faint dividers
 export const BORDER_DEFAULT = BORDER_COLOR;              // canonical hairline
 export const BORDER_STRONG = alpha(TEXT_MUTED_COLOR, 0.6); // emphasized edge
+// Control boundary (R-25): a form control's outline is a meaningful graphic,
+// not a decorative hairline, so it must hold >= 3:1 on every surface —
+// BORDER measures only 1.19–1.61:1 and BORDER_STRONG 2.92:1 on SURFACE_ALT.
+// 0.65 is the darkest 0.05 alpha step that clears the tightest surface
+// (3.19:1 there; 0.61 passes by 0.001 with no margin). Deliberately outside
+// BORDER_RAMP below, which stays the decorative divider ramp.
+export const BORDER_CONTROL = alpha(TEXT_MUTED_COLOR, 0.65);
 export const BORDER_FOCUS = alpha(PRIMARY, 0.9);          // keyboard focus ring
 export const BORDER_POSITIVE = alpha(POSITIVE_COLOR, 0.7);
 export const BORDER_NEGATIVE = alpha(NEGATIVE_COLOR, 0.7);

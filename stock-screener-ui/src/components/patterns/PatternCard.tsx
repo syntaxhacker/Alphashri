@@ -24,6 +24,7 @@ import { changeTextTone, directionGlyph, qualityLabel as qualityLabelFor } from 
 import { triggerLevels } from "./triggerDistance";
 import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
@@ -119,7 +120,9 @@ export function PatternCard(props: PatternCardProps) {
           : undefined
       }
       className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
-        selected() ? "border-fin-primary" : missingCandles() ? "border-fin-negative" : "border-fin-border"
+        // A missing candle payload is routine, not a failure: keep the card
+        // border neutral and let the availability marker carry the state.
+        selected() ? "border-fin-primary" : "border-fin-border"
       } ${props.onClick ? "hover:border-fin-primary" : ""}`}
       style={{
         cursor: props.onClick ? "pointer" : "default",
@@ -167,7 +170,14 @@ export function PatternCard(props: PatternCardProps) {
                 >
                   {direction().glyph}
                 </Text>
-                <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  title={hit().pattern_name}
+                  className="min-w-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
                   {hit().pattern_name}
                 </Text>
               </Box>
@@ -245,21 +255,10 @@ export function PatternCard(props: PatternCardProps) {
             </Text>
           </Show>
           <Show when={missingCandles()}>
-            <Tooltip
-              label="Chart data failed to load (rate limit or fetch error) — pattern levels only. Refresh or force-rescan to retry."
-              withArrow
-              position="top"
-            >
-              <Badge
-                color="error"
-                size="xs"
-                variant="light"
-                data-testid={`patterns-card-no-data-${hit().symbol}`}
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                No chart
-              </Badge>
-            </Tooltip>
+            <ChartDataBadge
+              symbol={hit().symbol}
+              data-testid={`patterns-card-no-data-${hit().symbol}`}
+            />
           </Show>
         </Box>
 

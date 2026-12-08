@@ -1,6 +1,7 @@
 import { createMemo, createSignal, createEffect, For, onCleanup, Show, splitProps } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET } from "../selection";
 import { TYPE_CLASS, typeSize } from "../typography";
 import { Checkbox } from "./Checkbox";
 import { createFieldA11y } from "./fieldError";
@@ -426,7 +427,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
         ? "var(--color-fin-primary)"
         : hovered() && !known.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)",
+          : "var(--color-fin-border-control)",
     "box-shadow": open() && !isError() ? "0 0 0 1px var(--color-fin-primary)" : "none",
   }));
 
@@ -547,7 +548,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
             aria-label="Clear selection"
             onClick={clearAll}
             onMouseDown={(e) => e.stopPropagation()}
-            className="absolute right-7 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 shrink-0 items-center justify-center rounded-[4px] leading-none text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+            className={cn("absolute right-7 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 shrink-0 items-center justify-center rounded-[4px] leading-none text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text", FOCUS_RING_INSET)}
           >
             &times;
           </button>

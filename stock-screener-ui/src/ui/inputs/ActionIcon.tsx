@@ -1,5 +1,6 @@
 import { createMemo, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import type { UIActionIconProps, UISize } from "../types";
 
 /**
@@ -225,7 +226,7 @@ export function ActionIcon(props: UIActionIconProps) {
       data-testid={known["data-testid"]}
       className={cn(
         "inline-flex shrink-0 items-center justify-center p-0 transition-[background-color,border-color,color,filter] duration-150",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text focus-visible:ring-offset-1 focus-visible:ring-offset-fin-bg",
+        FOCUS_RING,
         "disabled:cursor-not-allowed disabled:opacity-[0.45]",
         known.radius == null ? "rounded-[6px]" : undefined,
         variantClass(known.variant, accent(), tinted()),

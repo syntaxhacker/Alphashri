@@ -81,20 +81,20 @@ describe("TextInput — form error accessibility", () => {
   test("hover lifts the hairline to the strong border and leaving restores it", () => {
     render(() => <TextInput data-testid="ti" />);
     const input = screen.getByTestId("ti");
-    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
 
     fireEvent.mouseEnter(input);
     expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
 
     fireEvent.mouseLeave(input);
-    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
   });
 
   test("a disabled field never paints the hover border", () => {
     render(() => <TextInput data-testid="ti" disabled />);
     const input = screen.getByTestId("ti");
     fireEvent.mouseEnter(input);
-    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
     expect(input.getAttribute("style")).not.toContain("border-strong");
   });
 

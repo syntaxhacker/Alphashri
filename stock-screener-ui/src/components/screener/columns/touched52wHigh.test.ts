@@ -45,9 +45,9 @@ describe("touched52wHigh columns", () => {
       expect(cellOf(() => fmt("day_change")(2)).tone).toBe("success");
       expect(cellOf(() => fmt("day_change")(-1)).tone).toBe("error");
     });
-    it("recent_return rocket", () =>
-      expect(cellText(() => fmt("recent_return_5d")(6))).toContain("🚀"));
-    it("perf_w red for 0", () => expect(cellOf(() => fmt("perf_w")(0)).tone).toBe("error"));
+    it("recent_return signed text, no emoji dot", () =>
+      expect(cellText(() => fmt("recent_return_5d")(6))).toBe("+6.0%"));
+    it("perf_w neutral for 0", () => expect(cellOf(() => fmt("perf_w")(0)).tone).toBe(""));
   });
 
   describe("volume_m", () => {

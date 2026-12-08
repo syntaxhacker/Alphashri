@@ -1,14 +1,20 @@
 import { createMemo, createSignal, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING, selectedState } from "../selection";
 import { typeSize, type TypeRole } from "../typography";
-import type { UIChipProps, UIColor } from "../types";
+import type { UIChipProps } from "../types";
 
 /**
  * Chip = an interactive filter. Shape language: 20px tall, 4px radius (a
  * rounded rectangle, never a capsule), 11px label, 1px hairline that goes
- * PRIMARY + 12% PRIMARY wash when checked. Reserving the capsule for nothing
- * keeps the three "small pill" primitives read apart at a glance: a Chip is
- * taller than a Badge (20 vs 16) and shorter than a SegmentedControl item (24).
+ * tone wash + tone ink when checked. Reserving the capsule for nothing keeps
+ * the three "small pill" primitives read apart at a glance: a Chip is taller
+ * than a Badge (20 vs 16) and shorter than a SegmentedControl item (24).
+ *
+ * Checked is the shared selected language (`../selection`): one wash + ink +
+ * hairline shape for every primitive. `variant` is retained for callers but no
+ * longer carves a second, outline-only selected treatment; `color` only
+ * chooses the hue.
  */
 type ChipBox = { h: number; fontRole: TypeRole; px: number };
 
@@ -25,25 +31,6 @@ const CHIP_BOX: Record<string, ChipBox> = {
 
 function chipBox(size?: UIChipProps["size"]): ChipBox {
   return CHIP_BOX[String(size)] ?? CHIP_BOX.md;
-}
-
-/** Checked tone: hairline tone border + 12% tint. `outline` keeps the body clear. */
-function checkedClasses(color?: UIColor): { border: string; tint: string; text: string } {
-  switch (color) {
-    case "success":
-      return { border: "border-fin-positive", tint: "bg-fin-positive/12", text: "text-fin-positive" };
-    case "error":
-    case "danger":
-      return { border: "border-fin-negative", tint: "bg-fin-negative/12", text: "text-fin-negative" };
-    case "warning":
-      return { border: "border-fin-warning", tint: "bg-fin-warning/12", text: "text-fin-warning" };
-    case "info":
-      return { border: "border-fin-info", tint: "bg-fin-info/12", text: "text-fin-info" };
-    case "secondary":
-      return { border: "border-fin-text-muted", tint: "bg-fin-surface-alt", text: "text-fin-text" };
-    default:
-      return { border: "border-fin-primary", tint: "bg-fin-primary/12", text: "text-fin-primary" };
-  }
 }
 
 export function Chip(props: UIChipProps) {
@@ -68,7 +55,6 @@ export function Chip(props: UIChipProps) {
   const isControlled = createMemo(() => known.checked !== undefined);
   const [internalChecked, setInternalChecked] = createSignal<boolean>(known.defaultChecked ?? false);
   const isChecked = createMemo(() => (isControlled() ? known.checked === true : internalChecked()));
-  const isOutline = createMemo(() => known.variant === "outline");
 
   const handleClick = (e: MouseEvent) => {
     if (known.disabled) return;
@@ -98,23 +84,14 @@ export function Chip(props: UIChipProps) {
   const base = createMemo(() =>
     cn(
       "inline-flex items-center justify-center gap-1 whitespace-nowrap select-none transition-colors",
-      "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text focus-visible:ring-offset-1 focus-visible:ring-offset-fin-bg",
+      FOCUS_RING,
       known.disabled ? "opacity-[0.45]" : "",
       known.className,
     ),
   );
 
   const tone = createMemo(() => {
-    if (isChecked()) {
-      const t = checkedClasses(known.color);
-      // `outline` keeps the body transparent: the hairline border carries the state.
-      return cn(
-        t.border,
-        t.text,
-        isOutline() ? "bg-transparent" : t.tint,
-        "enabled:hover:brightness-110 enabled:active:brightness-95",
-      );
-    }
+    if (isChecked()) return selectedState(known.color);
     return "border-fin-border bg-transparent text-fin-text-muted enabled:hover:text-fin-text enabled:hover:border-fin-text-muted enabled:active:brightness-95";
   });
 

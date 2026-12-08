@@ -1,6 +1,7 @@
 import { createMemo, splitProps } from "solid-js";
 import { buttonTone, type UiTone } from "../componentTokens";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import type { UIButtonProps, UISize } from "../types";
 
 /**
@@ -273,10 +274,9 @@ export function Button(props: UIButtonProps) {
       data-testid={known["data-testid"]}
       className={cn(
         "inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,filter] duration-150",
-        // One ring for every variant: the global rule paints the same neutral
-        // outline on native controls, but a filled button's own ring offset
-        // keeps it legible on the solid fill too.
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-text focus-visible:ring-offset-1 focus-visible:ring-offset-fin-bg",
+        // One ring for every variant, shared with the rest of the kit. The
+        // offset keeps it legible on a solid fill as well as on a hairline.
+        FOCUS_RING,
         "disabled:cursor-not-allowed disabled:opacity-[0.45]",
         known.radius == null ? "rounded-[6px]" : undefined,
         variantClass(known.variant, accent(), tinted()),

@@ -354,6 +354,19 @@ describe("market.heatmap window panel", () => {
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("2 of 2");
   });
 
+  it("(ctx-b4) immediate tiles are height-capped rows, never full-panel slabs", async () => {
+    ctl.setRows([row("RELIANCE", 1), row("TCS", -0.5), row("INFY", 0.2)]);
+    renderPanel();
+
+    const wrap = await screen.findByTestId("market-heatmap-immediate-tiles");
+    expect(wrap.className).toContain("content-start");
+    expect(wrap.className).not.toContain("content-stretch");
+    for (const symbol of ["RELIANCE", "TCS", "INFY"]) {
+      const tile = screen.getByTestId(`market-heatmap-tile-${symbol}`);
+      expect(tile.className, `${symbol} tile cap`).toContain("max-h-24");
+    }
+  });
+
   it("(ctx-c) the encoding subtitle names the single shared metric and follows a size change", async () => {
     ctl.setRows([row("RELIANCE", 1)]);
     renderPanel();

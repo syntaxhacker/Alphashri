@@ -625,7 +625,7 @@ describe("NiftyReportShell 390 visual order (including decision tail)", () => {
     }
   });
 
-  test("no unavailable full band or wrapped dock row spends the first viewport", async () => {
+  test("no unavailable full band or clipped dock row spends the first viewport", async () => {
     mountFull();
     await screen.findByTestId("workspace-stub");
 
@@ -633,8 +633,9 @@ describe("NiftyReportShell 390 visual order (including decision tail)", () => {
     expect(content).toContain(
       "max-[600px]:[&_[data-testid='movers-strip']:not([data-report-spacing])]:hidden!",
     );
-    expect(content).toContain("max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!");
-    expect(content).toContain("max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!");
+    // The dock wraps at 390; forcing it into one line is what clipped DESK BAY.
+    expect(content).not.toContain("desk-dock']]:flex-nowrap");
+    expect(content).not.toContain("desk-dock']]:overflow-x-auto");
   });
 
   test("focus follows the unchanged DOM sequence; no positive tabindex shortcut", async () => {

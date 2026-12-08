@@ -238,11 +238,12 @@ describe("SectorPage", () => {
   });
 
   it("shows error state on fetch failure with Retry button", async () => {
-    mockFetchSectorPerformance.mockRejectedValue(new Error("API Error"));
+    mockFetchSectorPerformance.mockRejectedValue(new Error("evidence fixture: upstream 500"));
     render(() => <SectorPage />);
     await waitFor(() => {
-      expect(screen.getByText("API Error")).toBeInTheDocument();
+      expect(screen.getByText("Sector data is unavailable right now. Try again.")).toBeInTheDocument();
     });
+    expect(screen.queryByText(/evidence fixture/)).not.toBeInTheDocument();
     expect(screen.getByText("Retry")).toBeInTheDocument();
     expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
   });

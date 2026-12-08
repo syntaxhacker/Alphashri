@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET, selectedPaint } from "../selection";
 import { createFieldA11y } from "./fieldError";
 import { fieldBox, fieldHeight } from "./fieldScale";
 import { TYPE_CLASS } from "../typography";
@@ -179,7 +180,7 @@ function fieldStyle(opts: {
         ? "var(--color-fin-primary)"
         : opts.hovered && !opts.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)";
+          : "var(--color-fin-border-control)";
   return {
     "height": opts.height ?? fieldHeight(opts.size),
     "border-radius": "6px",
@@ -374,7 +375,7 @@ export function Select(props: UISelectProps) {
           aria-label="clear"
           onClick={handleClear}
           onMouseDown={(e) => e.stopPropagation()}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+          className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text", FOCUS_RING_INSET)}
         >
           &times;
         </button>
@@ -639,9 +640,9 @@ function SearchableSelect(props: {
         onMouseEnter={() => setHighlighted(i)}
         className={cn(
           "px-3 py-2 text-xs cursor-pointer select-none",
-          // Selection is a tint + ink, never text on the solid accent fill:
-          // white on amber is below the text-contrast floor.
-          opt.value === props.value ? "bg-fin-primary/15 text-fin-text font-medium" : "",
+          // Selection is the shared wash + ink, never text on the solid accent
+          // fill: white on amber is below the text-contrast floor.
+          opt.value === props.value && !opt.disabled ? `${selectedPaint()} font-medium` : "",
           highlighted() === i && opt.value !== props.value ? "bg-fin-surface-alt" : "",
           opt.disabled ? "text-fin-text-muted opacity-50" : "",
         )}
@@ -730,7 +731,7 @@ function SearchableSelect(props: {
               aria-label="clear"
               onClick={handleClear}
               onMouseDown={(e) => e.stopPropagation()}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+              className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text", FOCUS_RING_INSET)}
             >
               &times;
             </button>

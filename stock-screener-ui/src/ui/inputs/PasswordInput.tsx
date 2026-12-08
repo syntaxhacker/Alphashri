@@ -1,5 +1,6 @@
 import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET } from "../selection";
 import * as palette from "../palette";
 import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
@@ -97,7 +98,7 @@ export function PasswordInput(props: UIPasswordInputProps) {
         ? "var(--color-fin-primary)"
         : hovered() && !known.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)";
+          : "var(--color-fin-border-control)";
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -198,7 +199,8 @@ export function PasswordInput(props: UIPasswordInputProps) {
               // xs step; the pseudo-element widens the hit area without moving
               // the eye or the layout.
               "absolute flex items-center justify-center p-0 before:absolute before:-inset-1 before:content-['']",
-              "rounded-[4px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
+              "rounded-[4px]",
+              FOCUS_RING_INSET,
               known.disabled ? "cursor-not-allowed" : "cursor-pointer",
             )}
             style={toggleStyle()}

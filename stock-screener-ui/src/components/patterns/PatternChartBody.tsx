@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, Button, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -52,6 +52,7 @@ import {
   type ChartMarket,
 } from "@/utils/chart/time";
 import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
+import { IconChartBar, IconRefresh } from "@/ui/icons";
 import { shortMonthName } from "./datetime";
 
 /** Calendar-only `YYYY-MM-DD` → `13 Nov` — no timezone math on a session key. */
@@ -197,6 +198,8 @@ export interface PatternChartBodyProps {
   /** Chart endpoint failure code, shown under the empty state. */
   chartError?: string | null;
   chartNote?: string | null;
+  /** Re-fetch the chart. Offered under the empty state only when it failed. */
+  onRetry?: () => void;
   /** Live quote from the market snapshot. The LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
@@ -406,7 +409,12 @@ function FullscreenPanel(props: {
             data-testid="patterns-panel-meta"
             className="flex min-w-0 items-center justify-between gap-1"
           >
-            <Text size="xs" c="dimmed" className="min-w-0 truncate text-ui-micro">
+            <Text
+              size="xs"
+              c="dimmed"
+              title={props.hit.pattern_name}
+              className="min-w-0 truncate text-ui-micro"
+            >
               {props.hit.pattern_name}
             </Text>
             <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
@@ -539,6 +547,7 @@ function FullscreenTV(props: {
   historyHits?: PatternHitDTO[];
   chartError?: string | null;
   chartNote?: string | null;
+  onRetry?: () => void;
   loading?: boolean;
   market?: ChartMarket;
   timeZone: string;
@@ -887,7 +896,13 @@ function FullscreenTV(props: {
         </Show>
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
-        <Box className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center">
+        <Box
+          data-testid="patterns-chart-empty-state"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center"
+        >
+          <span className="text-fin-text-muted" aria-hidden="true">
+            <IconChartBar size={18} />
+          </span>
           <Text size="sm" c="dimmed">
             No chart data
           </Text>
@@ -897,14 +912,20 @@ function FullscreenTV(props: {
             </Text>
           </Show>
           <Show when={props.chartError}>
-            <Text
-              size="xs"
-              c="dimmed"
-              data-testid="chart-empty-reason"
-              className="font-mono opacity-70"
-            >
+            <Text size="xs" c="error" data-testid="chart-empty-reason" className="font-mono">
               {props.chartError}
             </Text>
+          </Show>
+          <Show when={props.chartError && props.onRetry}>
+            <Button
+              size="xs"
+              variant="outline"
+              leftSection={<IconRefresh size={12} />}
+              onClick={() => props.onRetry?.()}
+              data-testid="chart-empty-retry"
+            >
+              Retry
+            </Button>
           </Show>
         </Box>
       </Show>
@@ -1063,6 +1084,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             historyHits={historyHits()}
             chartError={props.chartError}
             chartNote={props.chartNote}
+            onRetry={props.onRetry}
             loading={props.loading}
             market={props.market}
             timeZone={timeZone()}

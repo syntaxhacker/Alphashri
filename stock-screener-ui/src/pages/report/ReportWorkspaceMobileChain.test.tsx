@@ -166,23 +166,21 @@ describe("ReportWorkspace — 390 chain rail and dock footer", () => {
     );
   });
 
-  test("the pinned DESK BAY bar scrolls horizontally with a right-edge fade and chevron", () => {
+  test("the pinned DESK BAY bar wraps its tabs at 390 instead of clipping them", () => {
     env.mobile = true;
     mount();
 
     const wrap = screen.getByTestId("desk-dock-overflow-wrap");
     expect(wrap.className).toContain("max-[600px]:order-3");
-    expect(wrap.className).toContain("max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!");
-    expect(wrap.className).toContain("max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!");
+    // No forced one-line scroll: the dock's own narrow layout wraps, so DESK BAY
+    // and every tab label stay whole instead of being cut at the right edge.
+    expect(wrap.className).not.toContain("flex-nowrap");
+    expect(wrap.className).not.toContain("overflow-x-auto");
 
     const bar = screen.getByTestId("desk-dock");
     expect(bar).toHaveTextContent("DESK BAY");
     expect(screen.getByTestId("desk-dock-setup")).toHaveTextContent("Dealer gamma");
-
-    const cue = screen.getByTestId("desk-dock-overflow-cue");
-    expect(cue).toHaveTextContent("›");
-    expect(cue.className).toContain("max-[600px]:flex");
-    expect(cue.className).toContain("pointer-events-none");
-    expect((cue as HTMLElement).style.background).toContain("linear-gradient");
+    expect(screen.getByTestId("desk-dock-tabs").className).toContain("flex-wrap");
+    expect(screen.queryByTestId("desk-dock-overflow-cue")).toBeNull();
   });
 });

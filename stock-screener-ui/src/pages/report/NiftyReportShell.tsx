@@ -207,15 +207,13 @@ const REPORT_DESK_FLOW_FIRST_CLASS = [
 
 /**
  * Two low-value bands cost the phone its first viewport: an unavailable movers
- * strip is a 24px duplicate of the replay banner's "MOVERS unavailable" note,
- * and the dock wraps to five rows at 390. Hide the placeholder (the populated
- * strip is the one carrying `data-report-spacing`) and keep DESK BAY as one
- * scrollable row. Both rules are max-width gated; 1600 keeps its tuned rhythm.
+ * strip is a 24px duplicate of the replay banner's "MOVERS unavailable" note.
+ * Hide the placeholder (the populated strip is the one carrying
+ * `data-report-spacing`). The dock's own narrow layout wraps its tabs, so no
+ * shell rule forces it back into one clipped line.
  */
 const REPORT_MOBILE_UNAVAILABLE_CLASS = [
   "max-[600px]:[&_[data-testid='movers-strip']:not([data-report-spacing])]:hidden!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!",
 ].join(" ");
 
 /**

@@ -451,7 +451,7 @@ export function DeskDock(props: {
       >
         <div
           data-testid="desk-dock-tabs"
-          class="flex min-w-0 shrink-0 items-center gap-1"
+          class={`flex min-w-0 items-center gap-1 ${layout().wrap ? "flex-1 flex-wrap" : "shrink-0"}`}
         >
           <span
             class="shrink-0 whitespace-nowrap font-black tracking-[0.08em] text-ui-micro"

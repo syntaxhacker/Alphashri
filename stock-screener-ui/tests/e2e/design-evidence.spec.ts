@@ -10,8 +10,14 @@
  * design-system evidence wave (it has its own feature spec) — not an
  * unverified gap. Bare `/screener` and `/patterns` have their own capture specs;
  * they stay pending until their PNGs are committed.
+ *
+ * Every capture is viewport-true (`fullPage: false`): exactly 1600×1000 or
+ * 390×844. Sector also captures its loading, empty, error and keyboard-focus
+ * states from the same route mocks (a held `/api/sector` gate, a successful
+ * zero-sector response and a 500), so the state surfaces are evidence, not
+ * captions.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import {
   loginAsTestUser,
   mockNiftyReport,
@@ -147,6 +153,10 @@ type EvidenceRoute = {
   setup?: (page: Page) => Promise<void>;
   afterGoto?: (page: Page) => Promise<void>;
   verify?: (page: Page) => Promise<void>;
+  /** Runs after the painted/settled waits, immediately before the capture. */
+  beforeScreenshot?: (page: Page) => Promise<void>;
+  /** Releases anything the setup deliberately held open (the loading gate). */
+  teardown?: (page: Page) => Promise<void>;
   waitForNetworkIdle?: boolean;
   /**
    * Chart hosts that must exist and have painted pixels before the capture.
@@ -191,6 +201,93 @@ async function expectChartsPainted(
       .poll(async () => canvas.evaluate(paintedPixels), { timeout: PAINT_TIMEOUT_MS })
       .toBeGreaterThan(PAINTED_PIXEL_FLOOR);
   }
+}
+
+/** Holds a response until released, so the loading frame needs no sleep. */
+function deferredGate() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
+
+/** Exact-path matcher keeps the broad `/api/sector` mock out of the overrides. */
+function sectorApiPath(url: URL): boolean {
+  return url.pathname === "/api/sector";
+}
+
+const heldSectorGates = new WeakMap<Page, () => void>();
+
+async function setupSectorLoading(page: Page): Promise<void> {
+  await setupSectorMocks(page);
+  const { gate, release } = deferredGate();
+  heldSectorGates.set(page, release);
+  await page.route(sectorApiPath, async (route) => {
+    await gate;
+    // Teardown/navigation can abort the held request before the gate opens.
+    await route
+      .fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          market: "india",
+          sectors: [],
+          top_stock_movers: [],
+          last_updated: "2026-10-12T10:00:00+05:30",
+        }),
+      })
+      .catch(() => {});
+  });
+}
+
+async function setupSectorEmpty(page: Page): Promise<void> {
+  await setupSectorMocks(page);
+  await page.route(sectorApiPath, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        market: "india",
+        sectors: [],
+        top_stock_movers: [],
+        last_updated: "2026-10-12T10:00:00+05:30",
+      }),
+    }),
+  );
+}
+
+async function setupSectorError(page: Page): Promise<void> {
+  await setupSectorMocks(page);
+  await page.route(sectorApiPath, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "evidence fixture: upstream 500" }),
+    }),
+  );
+}
+
+/**
+ * Land real keyboard focus on a control: blur whatever holds focus, then Tab
+ * until the target is the active element. The press count is a property of
+ * the app shell's tab order, so it is asserted, never counted or slept out.
+ */
+async function focusByKeyboard(page: Page, target: Locator): Promise<void> {
+  await expect(target).toBeVisible();
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  let focused = false;
+  for (let attempt = 0; attempt < 80 && !focused; attempt++) {
+    await page.keyboard.press("Tab");
+    focused = await target.evaluate((el) => document.activeElement === el);
+  }
+  expect(focused, "Tab never reached the focus target").toBe(true);
+  await expect.poll(() => target.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  await target.scrollIntoViewIfNeeded();
 }
 
 const homeConsoleErrors = new WeakMap<Page, string[]>();
@@ -247,6 +344,76 @@ const ROUTES: readonly EvidenceRoute[] = [
     setup: (page) => setupSectorMocks(page),
   },
   {
+    // Held `/api/sector` gate: the overview stays on its loading panel until
+    // teardown releases the request after the capture.
+    name: "sector-loading",
+    path: "/sector",
+    ready: '[data-testid="sector-overview-loading"]',
+    setup: setupSectorLoading,
+    teardown: async (page) => {
+      heldSectorGates.get(page)?.();
+    },
+    verify: async (page) => {
+      await expect(page.getByTestId("sector-overview-loading")).toBeVisible();
+      await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
+      await expect(page.getByTestId("sector-heatmap-panel")).toHaveCount(0);
+    },
+  },
+  {
+    // Empty result, not an error: a successful response with zero sectors
+    // renders the overview's empty panel in place of the dashboard.
+    name: "sector-empty",
+    path: "/sector",
+    ready: '[data-testid="sector-overview-empty"]',
+    // The rotation section below the empty panel loads from the same mocks;
+    // wait for its canvas like the focus route does, or a cold first capture
+    // can land while it is still on its loading spinner.
+    painted: [{ selector: '[data-testid="rotation-rrg-chart"] canvas' }],
+    setup: setupSectorEmpty,
+    verify: async (page) => {
+      const panel = page.getByTestId("sector-overview-empty");
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveAttribute("role", "status");
+      await expect(page.getByTestId("sector-overview-loading")).toHaveCount(0);
+      await expect(page.getByTestId("sector-overview-error")).toHaveCount(0);
+      await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
+    },
+  },
+  {
+    name: "sector-error",
+    path: "/sector",
+    ready: '[data-testid="sector-overview-error"]',
+    setup: setupSectorError,
+    verify: async (page) => {
+      const panel = page.getByTestId("sector-overview-error");
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
+    },
+  },
+  {
+    // Real Tab-key focus on the error panel's Retry button — the recovery
+    // action a keyboard user lands on when data fails. Its @/ui focus ring
+    // paints unclipped (the header toggles sit in overflow-hidden groups
+    // that clip theirs to a single edge), and the ring is asserted via
+    // :focus-visible so the PNG cannot claim a state that is not painted.
+    name: "sector-focus",
+    path: "/sector",
+    ready: '[data-testid="sector-overview-error"]',
+    // The rotation chart below the error panel loads from the same mocks;
+    // wait for its canvas like the loaded route does, or the frame can
+    // catch the section still on its loading spinner.
+    painted: [{ selector: '[data-testid="rotation-rrg-chart"] canvas' }],
+    setup: setupSectorError,
+    verify: async (page) => {
+      await expect(page.getByTestId("sector-overview-error")).toBeVisible();
+    },
+    beforeScreenshot: (page) =>
+      focusByKeyboard(
+        page,
+        page.getByTestId("sector-overview-error").getByRole("button", { name: "Retry" }),
+      ),
+  },
+  {
     name: "home",
     path: "/home",
     ready: '[data-testid="window-manager-canvas"]',
@@ -299,10 +466,15 @@ for (const [width, height] of [
       await expectChartsPainted(page, route.painted, width);
       await waitForSettled(page, route.ready ?? "body");
       await route.verify?.(page);
+      await route.beforeScreenshot?.(page);
+      // Viewport-true only: `fullPage` expands to the overflowing content
+      // (2000px wide, full scroll height), which hides exactly the overflow
+      // the 1600×1000 / 390×844 evidence contract exists to catch.
       await page.screenshot({
         path: `docs/screenshots/app/${route.name}-${width}.png`,
-        fullPage: true,
+        fullPage: false,
       });
+      await route.teardown?.(page);
     });
   }
 }

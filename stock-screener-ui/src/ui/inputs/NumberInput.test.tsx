@@ -84,7 +84,7 @@ describe("NumberInput — form error accessibility", () => {
     fireEvent.mouseEnter(input);
     expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
     fireEvent.mouseLeave(input);
-    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(input.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
   });
 
   test("an error points aria-errormessage at the message node", () => {

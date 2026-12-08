@@ -87,10 +87,10 @@ describe("design scale", () => {
     expect(offenders, `\n${report}\n\nAllowed: ${[...RADIUS_SCALE].join(", ")}`).toEqual([]);
   });
 
-  it("every native control gets a neutral, keyboard-only focus ring", () => {
+  it("every native control gets a keyboard-only STATE_FOCUS ring", () => {
     // One rule in tailwind.css must cover every native control (not a class a
     // raw element would lack), use :focus-visible only so a mouse click never
-    // flashes chrome, and paint a neutral token rather than amber selection.
+    // flashes chrome, and paint the shared focus token rather than selection.
     const css = readFileSync(join(SRC, "tailwind.css"), "utf8");
     const rule = /:is\(([^)]+)\):focus-visible\s*\{([^}]*)\}/.exec(css);
     expect(rule, "no native-control :focus-visible rule in tailwind.css").toBeTruthy();
@@ -98,9 +98,11 @@ describe("design scale", () => {
     for (const control of ["button", "a", '[role="button"]', "summary", "input", "select", "textarea"]) {
       expect(covered, `${control} missing from the focus rule`).toContain(control);
     }
-    expect(rule![2]).toMatch(/outline:\s*2px solid var\(--color-fin-text\)/);
+    expect(rule![2]).toMatch(/outline:\s*2px solid var\(--color-fin-state-focus\)/);
     expect(rule![2]).toMatch(/outline-offset:\s*1px/);
-    expect(rule![2], "focus ring must stay neutral").not.toMatch(/color-fin-(primary|warning)|#/);
+    expect(rule![2], "focus ring must use the focus token, never the selected wash").not.toMatch(
+      /color-fin-state-selected|#/,
+    );
     expect(css, "native controls must not use plain :focus").not.toMatch(/\):focus\s*\{/);
 
     const style = readFileSync(join(SRC, "style.css"), "utf8");
@@ -314,6 +316,45 @@ describe("token foundation", () => {
       strong: palette.BORDER_STRONG,
     });
     expect(palette.BORDER_RAMP.base).toBe(palette.BORDER_DEFAULT);
+  });
+
+  it("derives the control boundary token and mirrors it in both schemes", () => {
+    // Outside the decorative ramp on purpose: the ramp is section hairlines,
+    // the control boundary is a meaningful graphic that must hold >= 3:1
+    // (contrast.test.ts). Same muted anchor as BORDER_STRONG, one alpha step
+    // up — the darkest 0.05 step that clears the raised surface.
+    expect(palette.BORDER_CONTROL).toBe(palette.alpha(palette.TEXT_MUTED, 0.65));
+    expect(Object.values(palette.BORDER_RAMP)).not.toContain(palette.BORDER_CONTROL);
+    expect(cssValue("--color-fin-border-control")).toBe(norm(palette.BORDER_CONTROL));
+    const block = /:root\[data-color-scheme="light"\]\s*\{([\s\S]*?)\}/.exec(THEME_CSS)?.[1];
+    expect(block, "no light theme block").toBeTruthy();
+    const light = /--color-fin-border-control\s*:\s*([^;]+);/.exec(block!)?.[1];
+    expect(light && norm(light), "light control boundary must retint to the light muted anchor").toBe(
+      "rgba(91, 100, 114, 0.75)",
+    );
+  });
+
+  it("points every form control at the control boundary, not the decorative hairline", () => {
+    const controls = [
+      "ui/inputs/TextInput.tsx",
+      "ui/inputs/Select.tsx",
+      "ui/inputs/MultiSelect.tsx",
+      "ui/inputs/Checkbox.tsx",
+      "ui/inputs/Switch.tsx",
+      "ui/inputs/Textarea.tsx",
+      "ui/inputs/NumberInput.tsx",
+      "ui/inputs/PasswordInput.tsx",
+      "ui/inputs/SegmentedControl.tsx",
+    ];
+    for (const rel of controls) {
+      const source = readFileSync(join(SRC, rel), "utf8");
+      expect(source, `${rel} must paint its boundary with the control token`).toContain(
+        "var(--color-fin-border-control)",
+      );
+      expect(source, `${rel} must not paint its boundary with the decorative hairline`).not.toContain(
+        "var(--color-fin-border)",
+      );
+    }
   });
 
   it("derives every interaction-state layer from an anchor with alpha()", () => {

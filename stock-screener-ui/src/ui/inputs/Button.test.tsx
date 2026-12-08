@@ -252,12 +252,14 @@ describe("Button — behaviour preserved", () => {
 });
 
 describe("Button — interaction states", () => {
-  it("paints one neutral focus-visible ring and suppresses the default outline", () => {
+  it("paints one offset STATE_FOCUS ring and suppresses the default outline", () => {
     render(() => <Button>focus me</Button>);
     const cls = screen.getByRole("button", { name: "focus me" }).className;
     expect(cls).toContain("focus-visible:outline-none");
     expect(cls).toContain("focus-visible:ring-2");
-    expect(cls).toContain("focus-visible:ring-fin-text");
+    expect(cls).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(cls).toContain("focus-visible:ring-offset-2");
+    expect(cls).not.toContain("focus-visible:ring-fin-text");
   });
 
   it("gives every variant an active (pressed) treatment", () => {

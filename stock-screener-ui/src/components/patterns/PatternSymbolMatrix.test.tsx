@@ -291,10 +291,12 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
   });
 
-  test("renders a compact No chart marker by symbol when the best hit lacks candles", () => {
+  test("renders a neutral no-candles marker by symbol when the best hit lacks candles", () => {
     const { rowA } = fixtureRows();
     render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-matrix-no-chart-AAA")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-matrix-no-chart-AAA");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
   });
 
   test("omits the No chart marker when the best hit has candles", () => {
