@@ -38,6 +38,16 @@ T0 = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
 EXPIRY = "2026-11-23"
 
 
+@pytest.fixture(autouse=True)
+def _clear_replay_sessions_cache():
+    """Each test gets a cold ``replay_sessions`` cache (fresh DB/files)."""
+    from api.options_paper import service
+
+    service._clear_sessions_cache()
+    yield
+    service._clear_sessions_cache()
+
+
 @dataclass(frozen=True)
 class DatedLeg(structures.ResolvedLeg):
     """A resolved leg that also carries the contract's underlying/expiry."""
@@ -941,6 +951,141 @@ def test_file_session_usable_frames_are_per_expiry(db, tmp_path, monkeypatch):
     assert by_expiry[expiry_c]["usableFrames"] == 0
     assert by_expiry[expiry_c]["firstTs"] is None
     assert by_expiry[expiry_c]["lastTs"] is None
+
+
+# ---------------------------------------------------------------------------
+# Single-pass session summary + replay_sessions TTL cache (perf regression)
+# ---------------------------------------------------------------------------
+def _count_reads(monkeypatch):
+    """Record every ``FileChainProvider._read`` call made after this point."""
+    calls = []
+    orig = FileChainProvider._read
+
+    def counting(self, underlying, day):
+        calls.append((underlying, day))
+        return orig(self, underlying, day)
+
+    monkeypatch.setattr(FileChainProvider, "_read", counting)
+    return calls
+
+
+def test_session_summary_matches_legacy_methods_in_one_read(tmp_path, monkeypatch):
+    day = "2026-12-04"
+    base = datetime.fromisoformat(f"{day}T09:15:00").replace(tzinfo=IST)
+
+    def frame(minutes, expiry, priced):
+        px = 100.0 if priced else 0.0
+        return {
+            "t": (base + timedelta(minutes=minutes)).isoformat(),
+            "spot": 25700.0, "expiry": expiry,
+            "rows": [[25700.0, px, 0, 0, px, 0, 0]],
+        }
+
+    expiry_a, expiry_b, expiry_c = "2026-12-08", "2026-12-15", "2026-12-22"
+    rows = (
+        [frame(i, expiry_a, True) for i in range(4)]
+        + [frame(1, expiry_b, True), frame(3, expiry_b, True),
+           frame(4, expiry_b, False)]
+        + [frame(0, expiry_c, False), frame(2, expiry_c, False)]
+    )
+    path = tmp_path / "options_chain10s" / "NIFTY" / f"{day}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    provider = FileChainProvider(root=tmp_path)
+    day_date = datetime(2026, 12, 4).date()
+    reads = _count_reads(monkeypatch)
+
+    legacy_frames, legacy_replayable = provider.session_stats("NIFTY", day_date)
+    legacy_usable = provider.session_usable_by_expiry("NIFTY", day_date)
+    legacy_expiries = provider.session_expiries("NIFTY", day_date)
+    # The three legacy wrappers each re-read the whole file (3 reads/day was
+    # the pre-fix replay_sessions cost); the summary must need exactly one.
+    assert len(reads) == 3
+    reads.clear()
+
+    frames, replayable, usable, expiries = provider.session_summary(
+        "NIFTY", day_date)
+    assert reads == [("NIFTY", day_date)]
+    assert (frames, replayable) == (legacy_frames, legacy_replayable) == (5, True)
+    assert usable == legacy_usable
+    assert expiries == legacy_expiries == {expiry_a, expiry_b, expiry_c}
+    assert usable[expiry_a] == [base + timedelta(minutes=i) for i in range(4)]
+    assert usable[expiry_b] == [
+        base + timedelta(minutes=1), base + timedelta(minutes=3)
+    ]
+    assert expiry_c not in usable
+
+
+def test_replay_sessions_cache_hit_skips_file_reads_and_isolates_callers(
+        db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _write_file_session(tmp_path, "NIFTY", "2026-12-05", "2026-12-15")
+    _patch_file_root(monkeypatch, service, tmp_path)
+    monkeypatch.setattr(
+        service, "available_sessions",
+        lambda *a, **k: ["2026-12-04", "2026-12-05"],
+    )
+    reads = _count_reads(monkeypatch)
+
+    first = service.replay_sessions(db)
+    # One _read per file day (pre-fix: three legacy reads per day).
+    assert reads == [
+        ("NIFTY", datetime(2026, 12, 4).date()),
+        ("NIFTY", datetime(2026, 12, 5).date()),
+    ]
+    expected = [
+        (s["date"], s["expiry"], s["source"], s["frames"], s["usableFrames"])
+        for s in first
+    ]
+    assert expected == [
+        ("2026-12-04", "2026-12-08", "chain10s", 4, 4),
+        ("2026-12-05", "2026-12-15", "chain10s", 4, 4),
+    ]
+    assert list(first[0]) == [
+        "underlying", "expiry", "date", "source", "frames",
+        "usableFrames", "firstTs", "lastTs", "replayable",
+    ]
+
+    # Caller mutation must not poison the cached entry.
+    first[0]["frames"] = 999
+    first.append({"bogus": True})
+    second = service.replay_sessions(db)
+    assert len(reads) == 2  # cache hit: zero file re-reads
+    assert [
+        (s["date"], s["expiry"], s["source"], s["frames"], s["usableFrames"])
+        for s in second
+    ] == expected
+    assert second[0]["frames"] == 4 and len(second) == 2
+
+
+def test_replay_sessions_cache_expiry_rereads_files(db, tmp_path, monkeypatch):
+    from api.options_paper import service
+
+    _write_file_session(tmp_path, "NIFTY", "2026-12-04", "2026-12-08")
+    _patch_file_root(monkeypatch, service, tmp_path)
+    reads = _count_reads(monkeypatch)
+
+    first = service.replay_sessions(db)
+    assert len(reads) == 1
+    second = service.replay_sessions(db)
+    assert second == first and len(reads) == 1
+
+    # Expired entry (injected past expiry) recomputes from the files.
+    service._SESSIONS_CACHE["expires_at"] = 0.0
+    third = service.replay_sessions(db)
+    assert third == first and len(reads) == 2
+
+    # TTL monkeypatched to 0: the just-stored entry is already expired.
+    monkeypatch.setattr(service, "_SESSIONS_TTL_SEC", 0.0)
+    service._SESSIONS_CACHE["expires_at"] = 0.0
+    fourth = service.replay_sessions(db)
+    assert len(reads) == 3
+    fifth = service.replay_sessions(db)
+    assert fifth == first and len(reads) == 4
 
 
 # ---------------------------------------------------------------------------
