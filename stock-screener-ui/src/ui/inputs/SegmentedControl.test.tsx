@@ -221,17 +221,17 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     const left = screen.getByRole("button", { name: "Scroll tabs left" });
     expect(left).toBeVisible();
     expect(left).toHaveAttribute("tabindex", "-1");
-    // While the left cue shows, the track reserves the fade's width on the
-    // left (mirror of the right reserve) so no label sits under the fade.
-    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
+    // While the left cue shows, the wrapper carries a real 32px layout
+    // gutter and the chevron renders in it — no fade overlays any chip.
+    expect(track.parentElement?.style.marginLeft).toBe("32px");
+    // No left padding reserve on the track itself (only the base 2px track pad).
+    expect(track.style.getPropertyValue("padding-left")).toBe("2px");
     fireEvent.click(left);
     expect(track.scrollLeft).toBe(80);
 
     setScrollMetrics(track, 400, 120, 0);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
-    // The left reserve is structural (unconditional), mirroring the right:
-    // the snapport is inset by 32px at every resting position.
-    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
+    expect(track.parentElement?.style.marginLeft).toBe("0px");
     expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
   });
 
@@ -250,9 +250,10 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     // first chip's label start.
     setScrollMetrics(track, 400, 120, 3);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
-    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
+    expect(track.parentElement?.style.marginLeft).toBe("0px");
     setScrollMetrics(track, 400, 120, 9);
     expect(screen.getByRole("button", { name: "Scroll tabs left" })).toBeVisible();
+    expect(track.parentElement?.style.marginLeft).toBe("32px");
   });
 
   test("F4: a static chip rail re-measures after layout and stays bounded to its parent", async () => {
@@ -373,7 +374,7 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
     });
   });
 
-  test("a scrolled rail rests the active chip clear of the left fade, never mid-label", () => {
+  test("a scrolled rail rests on a chip seam clear of the gutter chevron, never mid-label", () => {
     withFramedLayout((frames) => {
       render(() => (
         <SegmentedControl
@@ -389,12 +390,17 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
       seedFiveBoxes(track);
       for (const cb of frames) cb(0);
 
-      const active = within(track).getByRole("button", { name: "Sections" });
+      const seams = [...track.querySelectorAll("button")].map(
+        (chip) => (chip as HTMLElement).offsetLeft,
+      );
       expect(track.scrollLeft).toBeGreaterThan(0);
-      // Landing is seam − reserve: the active chip starts exactly at the
-      // fade's inner edge (32px), whole — never flush under the fade.
-      expect(active.offsetLeft - track.scrollLeft).toBe(CUE_PX);
-      expect(track.scrollLeft).toBe(active.offsetLeft - CUE_PX);
+      expect(
+        seams.includes(track.scrollLeft),
+        `scrollLeft ${track.scrollLeft} must land on a chip boundary, not inside a label`,
+      ).toBe(true);
+      // The left chevron lives in the layout gutter left of the track, so
+      // the seam-resting chip is whole and uncovered.
+      expect(track.parentElement?.style.marginLeft).toBe("32px");
     });
   });
 

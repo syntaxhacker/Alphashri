@@ -344,7 +344,11 @@ export function ScreenerPage(props: ScreenerPageProps) {
       });
     });
     return (
-    <div ref={(el) => (wrapEl = el)} className="relative flex-1 min-w-0">
+    <div
+      ref={(el) => (wrapEl = el)}
+      className="relative flex-1 min-w-0"
+      style={{ "margin-left": showLeftCue() ? "32px" : "0px" }}
+    >
     <Tabs
       data-testid="screener-tabs"
       value={activeTab()}
@@ -353,12 +357,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
         if (v) setActiveTab(v);
       }}
       className="flex-1 min-w-0 overflow-x-auto"
-      style={{
-        "padding-right": showRightCue() ? "32px" : undefined,
-        // Structural left reserve (unconditional, mirroring SegmentedControl):
-        // resting tabs start clear of the left fade at every scroll position.
-        "padding-left": "32px",
-      }}
+      style={{ "padding-right": showRightCue() ? "32px" : undefined }}
     >
       <Tabs.List
         data-testid="screener-tab-list"
@@ -397,8 +396,8 @@ export function ScreenerPage(props: ScreenerPageProps) {
     </Tabs>
     <Show when={showLeftCue()}>
       <div
-        className="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-start"
-        style={{ background: `linear-gradient(to left, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+        className="pointer-events-none absolute inset-y-0 flex w-8 items-center justify-center"
+        style={{ left: "-32px" }}
       >
         <button
           type="button"

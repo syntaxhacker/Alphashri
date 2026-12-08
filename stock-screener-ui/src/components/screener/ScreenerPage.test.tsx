@@ -1340,9 +1340,9 @@ describe("ScreenerPage", () => {
       expect(marketLabel.className).toContain("min-[640px]:w-[148px]");
 
       const scroller = screen.getByTestId("screener-tabs") as HTMLElement;
-      // Structural left reserve: the strip's snapport is inset by the fade
-      // width unconditionally, so resting tabs never start under the fade.
-      expect(scroller.style.paddingLeft).toBe("32px");
+      // No gutter at rest (cue hidden) and no padding hack on the scroller.
+      expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+      expect(scroller.style.paddingLeft).toBe("");
       expect(screen.queryByTestId("screener-tabs-scroll")).toBeNull();
       Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
       Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
@@ -1358,9 +1358,10 @@ describe("ScreenerPage", () => {
 
       fireEvent.scroll(scroller);
       expect(await screen.findByTestId("screener-tabs-scroll-left")).toBeVisible();
-      // While the left cue shows, the strip reserves its width on the left
-      // so no tab label sits under the fade.
-      expect(scroller.style.paddingLeft).toBe("32px");
+      // While the left cue shows, the wrapper carries a real 32px layout
+      // gutter and the chevron renders in it — no fade overlays any tab.
+      expect(scroller.parentElement?.style.marginLeft).toBe("32px");
+      expect(scroller.style.paddingLeft).toBe("");
     } finally {
       vi.unstubAllGlobals();
     }
