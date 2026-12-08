@@ -1,22 +1,22 @@
 {
   "feature": "theme-board-quotes",
   "route": "/screener?view=vis",
-  "head": "aeb198f1afb2b15a571267517efff2b64d33aa23",
+  "head": "e2355d89bc3fb674d7e2c95619aca320a4f7e0f3",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "theme-board-board-list-1600.png": "b0d73d9dbd88fa599753dabea06069fa6739837220a0794f5481db2dc771381b",
-    "theme-board-board-list-390.png": "7973d52f87d34974d5abc71a069c6dbbfae14801db72f5f55dacfd13e8a63820",
-    "theme-board-drones-resolved-1600.png": "ece6b16156d25cc5b60104172dd0f56bd83ca11e1f710f524889bac0ed0ad5fd",
-    "theme-board-drones-resolved-390.png": "53e0fec193e15d3ca28673fe677ea21ce95b375809f32568909909a1efce21a1",
-    "theme-board-drones-fallback-empty-1600.png": "b8f730e6ee8662f5a7215bd2b5320933f068c57fcce6507a40c645df7f20c2bb",
-    "theme-board-drones-fallback-empty-390.png": "29c89851f2da056361ad818de4d1836eb47b884922e379bec6c8422a0c7a7050",
-    "theme-board-loading-1600.png": "7aa268a27543f792eb05ca3e45ae77cb62a93262f72c91ee96b68db911386a52",
+    "theme-board-board-list-1600.png": "085292621404ecc201179e3aeee6cbf83e1670a3bf4d4a7e4f92e6c5b382e6bb",
+    "theme-board-board-list-390.png": "1e9c016bafd24cc3f49ccf189e2cd09b4d066c9b9c01b375c552c9e7b4b4c18b",
+    "theme-board-drones-resolved-1600.png": "1261d758b4be7ba0e5d1f54a74266e27a81dfc3b7f2c4c58fe3dd3302d7c36ec",
+    "theme-board-drones-resolved-390.png": "a8a92f5bcf4bc2b52b2f240d1da44501bcd3263fae1d1bcaff7f8b3297e8d872",
+    "theme-board-drones-fallback-empty-1600.png": "a80dbdad7d5e6c8f35272f291cbb48bc8e3698ea9354418a9f2a0efb444826d0",
+    "theme-board-drones-fallback-empty-390.png": "27a4803b026e556d9dfc6f7390d3833bd1b1637762c931408ca7f994982bbfbe",
+    "theme-board-loading-1600.png": "2158cf528b4ae9f5454537f58aa5fc71272125371334001da11e42405728fb15",
     "theme-board-loading-390.png": "381b88cd11166b02ed5073bc725a554d52dcf65574f4587276ad141ebfd95656",
-    "theme-board-error-1600.png": "91a0216e75d53b48e5e5aa1d6a87bfd231b98dfcaa6b586902068f6e51034f62",
-    "theme-board-error-390.png": "3adba669840e631ce6d4b7a1c66ab824a29622d7c72efb914518e1ad3871c8fe"
+    "theme-board-error-1600.png": "ced628ed97aac4f0d77d8b33ba1413a329fdd867890c778d1a3e21bc1d7c86be",
+    "theme-board-error-390.png": "b5fda1635f28f74551d45c6d38a0799bd790478ad255deaa0821a6077272cc38"
   },
   "states": [
     {
