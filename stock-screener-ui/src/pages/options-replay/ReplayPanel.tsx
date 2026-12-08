@@ -37,8 +37,10 @@ import {
   setReplay,
   setReplayError,
   setReplayLoading,
+  subscribe,
   upsertPosition,
 } from "@/state/optionsPaper";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { optionsDockState } from "@/state/optionsDock";
 import type {
   OptionPaperOrderRequest,
@@ -543,6 +545,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const isCompact = useMediaQuery("(max-width: 479px)");
   const navigate = useNavigate();
   const pathChart = createECharts();
+  // Reactive snapshot of the paper book, read only by positionComment: a
+  // cold-load positions arrival must re-render the comment on its own, not
+  // wait for a later replay signal. Other store reads stay plain.
+  const paperState = useStoreSnapshot(subscribe, getOptionsPaperState);
 
   const result = replayResult;
   const structure = () => result() ?? getOptionsPaperState().pendingOrder;
@@ -694,7 +700,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
    * in preview until the position is committed and takes over.
    */
   const positionComment = () =>
-    (heldPosition()?.comment ?? getOptionsPaperState().pendingOrder?.comment ?? "").trim();
+    (heldPosition()?.comment ?? paperState().pendingOrder?.comment ?? "").trim();
   const commentSegments = () => parsePositionComment(positionComment());
 
   /** User-picked close time; null follows `?endTs=` or the smart default. */
