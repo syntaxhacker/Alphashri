@@ -11,8 +11,8 @@ import {
   ToolbarRow,
   Tooltip,
   Box,
-  typeSize,
 } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import { IconCheck, IconCopy, IconRefresh, IconPlayerPlay, IconPlayerStop, IconEye, IconEdit, IconTrash } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import type {
