@@ -11,6 +11,14 @@ UI_PORT="${UI_PORT:-5173}"
 API_LOG="${API_LOG:-logs/alphashri.log}"
 API_PID="/tmp/alphashri-api.pid"
 UI_PID="/tmp/alphashri-ui.pid"
+# Supervisor handshake: stop_backend creates this file and signals the
+# supervisor, so a killed uvicorn is not immediately restarted during a
+# deliberate restart. The supervisor removes it on exit; start_backend clears
+# a stale one before launching.
+API_STOP_FILE="/tmp/alphashri-api.stop"
+# First restart delay after the API dies; doubles up to a 60s cap so an
+# OOM/crash loop cannot spin. A child that stayed up 5 min resets it.
+API_RESTART_BACKOFF="${API_RESTART_BACKOFF:-2}"
 START_BOTS="${START_BOTS:-false}"
 QA_EMAIL="${QA_EMAIL:-qa@test.com}"
 QA_PASS="${QA_PASS:-qa123}"
@@ -53,7 +61,6 @@ cleanup() {
   stop_backend 2>/dev/null || true
   echo "All stopped."
 }
-trap cleanup INT TERM
 
 # ── Prerequisites ─────────────────────────────────────────────────────
 check_prereqs() {
@@ -89,14 +96,24 @@ wait_for() {
 # ── Port killer ───────────────────────────────────────────────────────
 kill_port() {
   local port="$1"
-  local pids
+  local pids waited=0
   pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
   if [ -n "$pids" ]; then
     kill $pids 2>/dev/null || true
-    sleep 1
-    pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
-    [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
-    sleep 1
+    # Give a graceful shutdown time to finish. Uvicorn has ~25 background
+    # tasks to cancel and can wait on a stuck to_thread worker; the old 1s
+    # grace guaranteed a SIGKILL, which bash reports as "Killed" and which
+    # skips lifespan cleanup (DB pool, bots). Only escalate if it hangs.
+    while [ -n "$pids" ] && [ "$waited" -lt 15 ]; do
+      sleep 1
+      waited=$((waited + 1))
+      pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+    done
+    if [ -n "$pids" ]; then
+      echo "  Port $port still held after ${waited}s; sending SIGKILL" >&2
+      kill -9 $pids 2>/dev/null || true
+      sleep 1
+    fi
   fi
 }
 
@@ -107,8 +124,14 @@ cleanup_pid() { rm -f "$1"; }
 # ── Log helpers ───────────────────────────────────────────────────────
 setup_log() {
   mkdir -p "$(dirname "$API_LOG")"
+  # Keep the previous run instead of truncating it: an overnight death must
+  # stay diagnosable, and the supervisor appends every restart reason here.
+  # One rotated file is enough for a post-mortem.
+  if [ -s "$API_LOG" ]; then
+    mv -f "$API_LOG" "$API_LOG.1"
+  fi
   : > "$API_LOG"
-  echo "Logging to: $API_LOG"
+  echo "Logging to: $API_LOG (previous run: $API_LOG.1)"
 }
 
 activate_venv() {
@@ -121,12 +144,39 @@ activate_venv() {
 }
 
 # ── Service management ─────────────────────────────────────────────────
+# Run uvicorn forever, restarting it when it dies. A background API death
+# used to leave the UI on ECONNREFUSED until a human noticed; overnight nobody
+# does. The PID file holds this supervisor, not the uvicorn child.
+api_supervisor() {
+  local backoff="$API_RESTART_BACKOFF"
+  local child rc started restarts=0
+  while [ ! -f "$API_STOP_FILE" ]; do
+    uvicorn api_server_fastapi:app --host "$API_HOST" --port "$API_PORT" "$@" >> "$API_LOG" 2>&1 &
+    child=$!
+    started=$SECONDS
+    wait "$child"
+    rc=$?
+    [ -f "$API_STOP_FILE" ] && break
+    # A child that stayed up a while earns a fresh backoff budget; a crash
+    # loop keeps backing off to the cap.
+    [ $((SECONDS - started)) -ge 300 ] && backoff="$API_RESTART_BACKOFF"
+    restarts=$((restarts + 1))
+    echo "[$(date '+%F %T')] supervisor: API (pid $child) exited rc=$rc; restart #$restarts in ${backoff}s" >> "$API_LOG"
+    sleep "$backoff" &
+    wait $!
+    backoff=$((backoff * 2))
+    [ "$backoff" -gt 60 ] && backoff=60
+  done
+  rm -f "$API_STOP_FILE"
+}
+
 start_backend() {
   local reload_args=()
   if is_running "$API_PID"; then
     echo "Backend already running (PID $(cat "$API_PID"))"
     return
   fi
+  rm -f "$API_STOP_FILE"
   kill_port "$API_PORT"
   if [ -n "$RELOAD_FLAG" ]; then
     # Scope the watcher to backend code. Without this uvicorn watches the whole
@@ -138,7 +188,7 @@ start_backend() {
       --reload-exclude 'experiments/*' --reload-exclude 'docs/*')
   fi
   echo "Starting API on http://${API_HOST}:${API_PORT} ..."
-  uvicorn api_server_fastapi:app --host "$API_HOST" --port "$API_PORT" ${reload_args[@]+"${reload_args[@]}"} >> "$API_LOG" 2>&1 &
+  api_supervisor ${reload_args[@]+"${reload_args[@]}"} &
   echo $! > "$API_PID"
   wait_for "API" "http://localhost:${API_PORT}/api/health" 20
 }
@@ -198,8 +248,17 @@ stop_backend() {
   stop_bots
   sleep 1
   echo "  Stopping backend..."
+  # Tell the supervisor to stand down before killing anything: otherwise a
+  # deliberate restart looks like a crash and the API comes straight back.
+  touch "$API_STOP_FILE"
+  if is_running "$API_PID"; then
+    kill "$(cat "$API_PID")" 2>/dev/null || true
+  fi
   kill_port "$API_PORT"
   cleanup_pid "$API_PID"
+  # The stop file is left for the supervisor to consume (it removes it on
+  # exit); start_backend clears a stale one. Removing it here would race a
+  # supervisor that is still in its backoff sleep and could restart the API.
 }
 
 stop_frontend() {
@@ -240,6 +299,12 @@ show_logs() {
 }
 
 # ── Main ──────────────────────────────────────────────────────────────
+# Sourced by tests: define the helpers, never touch the running services.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
+
+trap cleanup INT TERM
 check_prereqs || exit 1
 activate_venv ".venv"
 

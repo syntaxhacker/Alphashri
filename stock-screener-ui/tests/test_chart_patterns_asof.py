@@ -22,6 +22,8 @@ from api.chart_patterns import router
 from chart_patterns import candles as candles_mod
 from chart_patterns import jobs, scan, store
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
 
 IST = pytest.importorskip("trading.timezone").IST
 

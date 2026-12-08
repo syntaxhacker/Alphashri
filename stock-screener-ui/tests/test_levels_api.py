@@ -23,6 +23,8 @@ from api.levels_api.router import ROUTER_PREFIX, router
 from chart_patterns import levels as chart_levels
 from tests.helpers.fastapi_client import client_for
 
+pytestmark = pytest.mark.unit
+
 SYMBOL = "RELIANCE"
 TIMEFRAME = "1D"
 
@@ -67,11 +69,15 @@ def _patch_candles(monkeypatch):
     monkeypatch.setattr(
         "api.levels_api.service._load_week52", lambda symbol: None
     )
-    with patch(
+    # Use monkeypatch, not unittest.mock.patch: tests below re-patch the same
+    # attribute via monkeypatch, and mixing the two leaks the fixture's mock
+    # into later modules (patch restores first, then monkeypatch restores the
+    # mock it saw when the test started).
+    monkeypatch.setattr(
         "chart_patterns.candles.fetch_for_timeframe",
-        return_value=_synthetic_frame(),
-    ):
-        yield
+        lambda *args, **kwargs: _synthetic_frame(),
+    )
+    yield
 
 
 @pytest.fixture
@@ -121,6 +127,41 @@ def test_levels_payload_is_additive_and_wellformed(existing_column_identity):
 
     # Cumulative sources include the additive trendline lane on top of S/R.
     assert "trendline" in payload["sources"]
+
+
+def test_live_daily_fetch_has_zero_session_lag(monkeypatch):
+    """as_of/spot and the levels are published as the current book."""
+    from api.levels_api import service
+
+    seen: dict = {}
+
+    def fake_fetch(*args, **kwargs):
+        seen.update(kwargs)
+        return _synthetic_frame()
+
+    monkeypatch.setattr("chart_patterns.candles.fetch_for_timeframe", fake_fetch)
+    payload = service.build_levels_payload(
+        SYMBOL, TIMEFRAME, source="live", include_patterns=False,
+    )
+    assert payload is not None
+    assert seen.get("max_lag_sessions") == 0
+
+
+def test_live_intraday_fetch_keeps_reader_default(monkeypatch):
+    from api.levels_api import service
+
+    seen: dict = {}
+
+    def fake_fetch(*args, **kwargs):
+        seen.update(kwargs)
+        return _synthetic_frame()
+
+    monkeypatch.setattr("chart_patterns.candles.fetch_for_timeframe", fake_fetch)
+    payload = service.build_levels_payload(
+        SYMBOL, "15m", source="live", include_patterns=False,
+    )
+    assert payload is not None
+    assert "max_lag_sessions" not in seen
 
 
 def test_levels_payload_can_skip_the_pattern_matrix():

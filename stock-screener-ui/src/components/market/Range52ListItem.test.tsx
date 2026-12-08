@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
+import { VIZ_BG, VIZ_TEXT } from "@/ui/palette";
+import { contrastRatio, parseColor } from "@/utils/contrast";
 import { Range52ListItem } from "./Range52ListItem";
 import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
@@ -94,8 +96,8 @@ describe("Range52ListItem plain-language row", () => {
 
     expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High touched 25 Nov");
     const button = screen.getByTestId("range52-row-TEST");
-    expect(button.getAttribute("title")).toContain("H 5d · 2026-11-25 · 3 touches");
-    expect(button.getAttribute("title")).toContain("L 171d · 2026-03-23 · 1 touches");
+    expect(button.getAttribute("title")).toContain("H 5 days · 2026-11-25 · 3 touches");
+    expect(button.getAttribute("title")).toContain("L 171 days · 2026-03-23 · 1 touches");
     expect(button.getAttribute("title")).toContain("16.7% below high");
   });
 
@@ -126,7 +128,7 @@ describe("Range52ListItem plain-language row", () => {
     const recency = screen.getByTestId("range52-recency-DRREDDY");
     expect(recency).toHaveTextContent("High touched 29 Jun");
     expect(recency.textContent).not.toContain("at close");
-    expect(recency.textContent).not.toContain("0d");
+    expect(recency.textContent).not.toContain("0 days");
     expect(screen.getByTestId("range52-distance-DRREDDY")).toHaveTextContent("1.6% below high");
   });
 
@@ -182,8 +184,14 @@ describe("Range52ListItem plain-language row", () => {
     // 10-char symbols need the full cell; w-16/w-20 ellipsis-clipped them (84px of glyphs in 64/80px).
     expect(screen.getByText("AUROPHARMA").className).toContain("w-24");
     const track = screen.getByTestId("range52-track-AUROPHARMA");
-    expect(track.className).toContain("h-7");
+    // Narrow track is tall enough for the two stacked price chips to sit on
+    // separate lines with clearance, without touching each other.
+    expect(track.className).toContain("h-13");
     expect(track.className).toContain("sm:h-4");
+    // Intrinsic-size fallback tracks the taller narrow row (52px track).
+    expect(screen.getByTestId("range52-row-AUROPHARMA").className).toContain(
+      "[contain-intrinsic-size:auto_76px]",
+    );
     const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
     expect(labels?.className).toContain("flex-col");
   });
@@ -193,5 +201,54 @@ describe("Range52ListItem plain-language row", () => {
     expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("n/a");
     expect(screen.getByTestId("range52-na-TEST")).toBeInTheDocument();
     expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("No dated high touch");
+  });
+
+  test("the row's accessible name carries symbol, distance and recency, and it nests no interactive", () => {
+    renderItem(makeRow({ highDaysAgo: 5, highLastTouch: "2026-11-25" }), "high");
+    const button = screen.getByTestId("range52-row-TEST");
+
+    expect(button).toHaveAccessibleName(/TEST/);
+    expect(button).toHaveAccessibleName(/16\.7% below high/);
+    expect(button).toHaveAccessibleName(/High touched 25 Nov/);
+    // Native button: one tab stop, no role override, no nested interactive.
+    expect(button).not.toHaveAttribute("role");
+    expect(button).not.toHaveAttribute("tabindex");
+    expect(button.querySelector("button, a, input, select, textarea, [role='button']")).toBeNull();
+  });
+
+  test("distance words carry the direction, so their colour never encodes the day change", () => {
+    renderItem(makeRow({ symbol: "UPDAY", change: 4.2 }), "high");
+    const up = screen.getByTestId("range52-distance-UPDAY");
+    expect(up).toHaveTextContent("16.7% below high");
+    expect(parseColor(up.style.color)).toEqual(parseColor(VIZ_TEXT));
+    cleanup();
+
+    renderItem(makeRow({ symbol: "DOWNDAY", change: -4.2 }), "high");
+    const down = screen.getByTestId("range52-distance-DOWNDAY");
+    expect(down).toHaveTextContent("16.7% below high");
+    expect(parseColor(down.style.color)).toEqual(parseColor(VIZ_TEXT));
+  });
+
+  test("track price labels sit on a backing chip and cannot wrap or shrink into each other", () => {
+    renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
+    for (const testId of ["range52-low-TEST", "range52-high-TEST"]) {
+      const label = screen.getByTestId(testId);
+      expect(label.className).toContain("whitespace-nowrap");
+      expect(label.className).toContain("flex-shrink-0");
+      expect(label.className).toContain("rounded-fin");
+      expect(label.style.getPropertyValue("background-color")).not.toBe("");
+    }
+    // The position marker is aria-hidden decoration behind the labels; the
+    // backing chip breaks its line wherever a label sits.
+    const dot = screen.getByTestId("range52-dot-TEST");
+    expect(dot.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("the row keeps the shared focus-visible outline, which clears the 3:1 graphic floor", () => {
+    renderItem(makeRow());
+    const button = screen.getByTestId("range52-row-TEST");
+
+    expect(button.className).not.toContain("focus-visible:outline-none");
+    expect(contrastRatio(VIZ_TEXT, VIZ_BG)).toBeGreaterThanOrEqual(3);
   });
 });

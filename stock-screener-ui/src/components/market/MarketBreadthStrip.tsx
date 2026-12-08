@@ -216,8 +216,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   const coverageNote = createMemo(() => breadthCoverageNote(breadth()));
 
   // Inline command-bar form: one line of short-form text, full sentence in
-  // the title (UX plan §8.3). No scroller/cue — the truncation ladder drops
-  // segments in the panel, never a second surface here.
+  // the title (UX plan §8.3). No scroller/cue — the text ellipsis-truncates
+  // inside whichever band hosts it (command bar or the narrow band's
+  // overflow-hidden Paper), never a second surface here.
   if (props.variant === "cluster") {
     const clusterText = () =>
       formatBreadthCluster(breadth(), props.asOf, props.form ?? "compact");
@@ -227,7 +228,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
         role="region"
         aria-label="Market breadth from loaded rows"
         title={breadthTitleSentence(breadth(), props.asOf)}
-        className="flex items-center min-w-0 flex-shrink-0 whitespace-nowrap"
+        className="flex items-center min-w-0 whitespace-nowrap"
       >
         <Show
           when={loading()}
@@ -242,7 +243,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
             >
               <Text
                 size="xs"
-                className="font-mono tabular-nums leading-none"
+                className="min-w-0 truncate font-mono tabular-nums leading-none"
                 data-testid="market-breadth-cluster-text"
               >
                 {clusterText()}

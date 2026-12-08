@@ -33,6 +33,7 @@ class ChaserDefaults:
     volume_mult: float = 1.8
     enable_filters: bool = False
     min_avg_volume: float = 50000
+    # Trading bars since the 52W high touch, not calendar days.
     recent_touch_days: int = 3
 
 
@@ -46,6 +47,7 @@ class TargetDefaults:
     near_high_trail_pct: float = 0.5
     max_holding_days: int = 15
     cooldown_days: int = 7
+    # Trading bars since the 52W high touch, not calendar days.
     recent_touch_days: int = 5
     min_avg_volume: float = 50000
 

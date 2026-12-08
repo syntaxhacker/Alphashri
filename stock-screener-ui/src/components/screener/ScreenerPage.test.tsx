@@ -1281,6 +1281,110 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("fno-tab-panel")).toBeInTheDocument();
   });
 
+  it("fits the tab strip at phone width: decorative icons yield below 640px, labels never wrap", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    // The strip remains a scrollport as the safety net, but at 390px the five
+    // labels must fit on one line without scrolling or wrapping (the old
+    // full-icon strip overflowed ~100px and clipped the trailing tabs).
+    expect(screen.getByTestId("screener-tabs").className).toContain("overflow-x-auto");
+    for (const testId of ["tab-screener", "tab-fno", "tab-market", "tab-correlation", "tab-config"]) {
+      const tab = screen.getByTestId(testId);
+      expect(tab.className, testId).toContain("max-[639px]:px-2");
+      for (const span of tab.querySelectorAll("span")) {
+        expect(span.className, `${testId}: ${span.textContent}`).not.toContain("whitespace-normal");
+      }
+      // Icon is decorative beside its text label: hidden below 640px so the
+      // five full labels fit one line; the label text itself stays visible.
+      const iconWrap = tab.firstElementChild?.firstElementChild as HTMLElement;
+      expect(iconWrap.className, testId).toContain("hidden");
+      expect(iconWrap.className, testId).toContain("min-[640px]:inline-flex");
+    }
+    expect(screen.getByText("(India)").className).toContain("hidden");
+    expect(screen.getByText("(India)").className).toContain("min-[640px]:inline");
+    // Correlation shortens below 640px (same pattern as F&O) so all five tabs
+    // fit beside the 32px structural reserve without clipping Config.
+    const elation = screen.getByText("elation");
+    expect(elation.className).toContain("hidden");
+    expect(elation.className).toContain("min-[640px]:inline");
+    expect(screen.getByTestId("tab-correlation")).toHaveTextContent("Correlation");
+  });
+
+  it("shows a scroll cue on the tab strip only while tabs overflow, and it scrolls", async () => {
+    // Narrow header row (the ≤1023px home of the strip): the fixed 148px
+    // "Market" gutter label beside it starved the scrollport at 390px
+    // (~210px left for five tabs); it must yield below 640px.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width: 1023px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      render(() => (
+        <UIProvider>
+          <ScreenerPage {...defaultProps} />
+        </UIProvider>
+      ), { initialRoute: "/" });
+
+      const marketLabel = screen.getByTestId("market-tab-label");
+      expect(marketLabel.className).toContain("w-auto");
+      expect(marketLabel.className).toContain("min-[640px]:w-[148px]");
+
+      const scroller = screen.getByTestId("screener-tabs") as HTMLElement;
+      // No gutter at rest (cue hidden) and no padding hack on the scroller.
+      expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+      expect(scroller.style.paddingLeft).toBe("");
+      expect(screen.queryByTestId("screener-tabs-scroll")).toBeNull();
+      Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
+      Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
+      window.dispatchEvent(new Event("resize"));
+
+      const cue = await screen.findByTestId("screener-tabs-scroll");
+      expect(cue).toBeVisible();
+      expect(cue).toHaveAttribute("aria-label", "Scroll screener tabs");
+      expect(cue).toHaveAttribute("tabindex", "-1");
+      fireEvent.click(cue);
+      expect(scroller.scrollLeft).toBeGreaterThan(0);
+
+      fireEvent.scroll(scroller);
+      expect(await screen.findByTestId("screener-tabs-scroll-left")).toBeVisible();
+      // While the left cue shows, the wrapper carries a real 32px layout
+      // gutter and the chevron renders in it — no fade overlays any tab.
+      expect(scroller.parentElement?.style.marginLeft).toBe("32px");
+      expect(scroller.style.paddingLeft).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("suppresses the shell strip left cue while the first tab is active", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    const scroller = (await screen.findByTestId("screener-tabs")) as HTMLElement;
+    fireEvent.click(screen.getByTestId("tab-screener"));
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 200 });
+    window.dispatchEvent(new Event("resize"));
+
+    expect(screen.queryByTestId("screener-tabs-scroll-left")).toBeNull();
+    expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+  });
+
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.

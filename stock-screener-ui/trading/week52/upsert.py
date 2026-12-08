@@ -7,10 +7,73 @@ LevelBook row is skipped, because the LevelBook snapshot owns the row.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import math
+from datetime import date, datetime
 
 import config
 from db.models.level_book import StockLevelBook
+
+
+def _checked_range(
+    symbol: str, info: dict, as_of: str | None, today: date
+) -> tuple[float, float, float, int | None]:
+    """Validated ``(high, low, close, days_ago)`` for one symbol or ValueError.
+
+    ``days_ago`` is calendar days since the last touch, never trading bars.
+    The same invariants the compute guarantees by construction are enforced
+    again at the write boundary: a mislabelled or corrupt payload must fail
+    loudly instead of landing in ``stock_level_book``.
+    """
+    if not isinstance(info, dict):
+        raise ValueError(f"{symbol}: 52W entry is not an object")
+    try:
+        high = float(info["high"])
+        low = float(info["low"])
+        close = float(info["close"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{symbol}: 52W entry is missing a numeric high/low/close"
+        ) from exc
+    if not all(math.isfinite(value) for value in (high, low, close)):
+        raise ValueError(f"{symbol}: non-finite 52W price")
+    if min(high, low, close) <= 0:
+        raise ValueError(f"{symbol}: non-positive 52W price")
+    if high <= low:
+        raise ValueError(f"{symbol}: high_52w {high} <= low_52w {low}")
+    if high < close:
+        raise ValueError(f"{symbol}: high_52w {high} < close_52w {close}")
+    if low > close:
+        raise ValueError(f"{symbol}: low_52w {low} > close_52w {close}")
+
+    session = info.get("session")
+    if session is not None:
+        session_text = str(session)[:10]
+        if not as_of:
+            raise ValueError(f"{symbol}: session {session_text} given without as_of")
+        if session_text != str(as_of)[:10]:
+            raise ValueError(
+                f"{symbol}: session {session_text} != payload as_of {str(as_of)[:10]}"
+            )
+    if as_of:
+        as_of_text = str(as_of)[:10]
+        try:
+            as_of_date = date.fromisoformat(as_of_text)
+        except ValueError as exc:
+            raise ValueError(f"{symbol}: invalid payload as_of {as_of_text!r}") from exc
+        if as_of_date > today:
+            raise ValueError(f"{symbol}: payload as_of {as_of_text} is in the future")
+
+    days_ago = info.get("days_ago")
+    if days_ago is not None:
+        if (
+            isinstance(days_ago, bool)
+            or not isinstance(days_ago, (int, float))
+            or not math.isfinite(float(days_ago))
+            or float(days_ago) < 0
+        ):
+            raise ValueError(f"{symbol}: invalid days_ago {days_ago!r}")
+        days_ago = int(days_ago)
+    return high, low, close, days_ago
 
 
 def upsert_52w_ranges(
@@ -20,7 +83,7 @@ def upsert_52w_ranges(
     chunk_size: int = 400,
     as_of: str | None = None,
 ) -> tuple[int, int]:
-    """Update {symbol: {high, low, close[, days_ago]}} on existing 1D LevelBooks.
+    """Update {symbol: {high, low, close[, days_ago, session]}} on existing 1D LevelBooks.
 
     Returns ``(updated, 0)`` to preserve the old call contract (the second
     element used to be inserts). Symbols without a ``timeframe='1D'`` row are
@@ -31,6 +94,12 @@ def upsert_52w_ranges(
     assets are applied by separate polls, and a stale ranges payload (e.g. a
     legacy 52W asset left in an older monthly release) must never roll the
     columns back behind the detector level in ``levels_json``.
+
+    Every entry is validated before any write: positive finite prices,
+    ``high > low`` and ``low <= close <= high``, an optional ``session`` equal
+    to ``as_of``, and an ``as_of`` that is not in the future. A violation
+    raises ``ValueError`` (the caller rolls back) rather than applying a
+    partial or mislabelled snapshot.
     """
     if not symbols:
         return 0, 0
@@ -38,6 +107,7 @@ def upsert_52w_ranges(
         raise ValueError("chunk_size must be positive")
 
     symbol_list = list(symbols)
+    today = datetime.now(config.IST).date()
     updated = 0
     session = session_factory()
     try:
@@ -57,19 +127,21 @@ def upsert_52w_ranges(
                 current = existing.get(symbol)
                 if current is None:
                     continue
+                high, low, close, days_ago = _checked_range(
+                    symbol, symbols[symbol], as_of, today
+                )
                 if as_of and str(current.as_of)[:10] > str(as_of)[:10]:
                     continue
-                info = symbols[symbol]
                 if (
-                    current.high_52w != info["high"]
-                    or current.low_52w != info["low"]
-                    or current.close_52w != info["close"]
-                    or current.days_ago_52w != info.get("days_ago")
+                    current.high_52w != high
+                    or current.low_52w != low
+                    or current.close_52w != close
+                    or current.days_ago_52w != days_ago
                 ):
-                    current.high_52w = info["high"]
-                    current.low_52w = info["low"]
-                    current.close_52w = info["close"]
-                    current.days_ago_52w = info.get("days_ago")
+                    current.high_52w = high
+                    current.low_52w = low
+                    current.close_52w = close
+                    current.days_ago_52w = days_ago
                     current.updated_at = now
                     updated += 1
             session.commit()

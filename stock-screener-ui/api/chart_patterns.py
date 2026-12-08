@@ -517,8 +517,14 @@ def _clear_all_enrichment() -> None:
 # cache files.
 
 #: Hard upper bound on one symbol-chart candle fetch (seconds). Env-overridable
-#: for deployments on slower feeds; 0 disables the cap.
-_CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "30.0"))
+#: for deployments on slower feeds; 0 disables the cap. The fetch normally
+#: takes 1-3s; a 30s cap meant a saturated rate-limit queue held the whole
+#: request for half a minute before the stale fallback could run. The budget
+#: covers the tape/partial append too, because it wraps ``fetch_for_timeframe``.
+_CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "8.0"))
+#: Backoff before the one retry a *fast* failure gets (see
+#: ``_fetch_chart_frame``); a timeout is never retried.
+_CHART_RETRY_BACKOFF_SEC = 0.25
 #: TTL of a negative (empty-result) cache entry (seconds).
 _CHART_NEG_CACHE_TTL_SEC = float(os.environ.get("CHART_NEG_CACHE_TTL_SEC", "300.0"))
 #: TTL for a *timeout* entry. A timeout is transient (cold feed, one slow
@@ -562,6 +568,9 @@ _chart_logger = logging.getLogger(__name__)
 # can never hold a populated chart hostage: on timeout/failure the cached frame
 # is still served (marked stale) and the existing daemon refresh runs.
 _TAIL_TIMEOUT_DEFAULT_SEC = 2.0
+#: Bound on the display-only partial-today append (a provider call made
+#: outside the main fetch timeout when the frame lacks today's bar).
+_PARTIAL_APPEND_TIMEOUT_SEC = 2.0
 
 
 class _TailMergeFallback(NamedTuple):
@@ -1999,9 +2008,15 @@ def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool 
     failure; the SSE worker stays quiet (the stream already surfaces errors).
     """
     last_exc = None
+    fetch_kwargs = {"lookback_bars": lookback_bars}
+    if timeframe == "1D":
+        # Cards and the detail panel draw this frame and publish its
+        # close_bar_date/day change as current; a completed session behind is
+        # never acceptable there.
+        fetch_kwargs["max_lag_sessions"] = 0
     for attempt in (0, 1):
         try:
-            return candles.fetch_for_timeframe(symbol, timeframe, lookback_bars=lookback_bars)
+            return candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
         except Exception as exc:  # noqa: BLE001 - fail-soft per card
             last_exc = exc
             if attempt == 0:
@@ -2014,6 +2029,45 @@ def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool 
             symbol, timeframe, last_exc,
         )
     return None
+
+
+async def _fetch_chart_frame(symbol: str, timeframe: str, fetch_kwargs: dict):
+    """Run one chart candle fetch inside the request budget.
+
+    ``asyncio.wait_for`` bounds the wait, but it cannot stop the threadpool
+    fetch it wraps: a timed-out request is still queued/running upstream, so it
+    is never retried (a second request would only add load behind it). A fast
+    exception, by contrast, leaves most of the budget unused and gets one
+    backed-off retry. A budget of 0 (or less) disables the cap.
+    """
+    def call():
+        return run_in_threadpool(
+            candles.fetch_for_timeframe, symbol, timeframe, **fetch_kwargs
+        )
+
+    budget = _CHART_FETCH_TIMEOUT_SEC
+    if budget <= 0:
+        return await call()
+    deadline = _time.monotonic() + budget
+    last_exc: Optional[Exception] = None
+    for attempt in (0, 1):
+        remaining = deadline - _time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            return await asyncio.wait_for(call(), timeout=remaining)
+        except asyncio.TimeoutError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - re-raised after the retry window
+            last_exc = exc
+            remaining = deadline - _time.monotonic()
+            if attempt == 0 and remaining > _CHART_RETRY_BACKOFF_SEC:
+                await asyncio.sleep(_CHART_RETRY_BACKOFF_SEC)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise asyncio.TimeoutError()
 
 
 def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bars: Optional[int] = None,
@@ -2215,8 +2269,13 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     lookback = _validate_lookback(request.lookback_bars)
     if lookback is None:
         lookback = 150
+    fetch_kwargs = {"lookback_bars": lookback}
+    if tf == "1D":
+        # The response's data_through/close_bar_date describe this frame; never
+        # let a lagged cache hit label an older session as the current read.
+        fetch_kwargs["max_lag_sessions"] = 0
     try:
-        df = candles.fetch_for_timeframe(symbol, tf, lookback_bars=lookback)
+        df = candles.fetch_for_timeframe(symbol, tf, **fetch_kwargs)
     except Exception as exc:  # noqa: BLE001 - surface a clean 502
         raise HTTPException(status_code=502, detail=f"candles unavailable: {exc}") from exc
     if df is None or getattr(df, "empty", True):
@@ -2875,8 +2934,12 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
 
 
 def _candle_fields(symbol: str, timeframe: str) -> dict:
+    fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
+    if timeframe == "1D":
+        # last_close/day_change/close_bar_date are served as the current read.
+        fetch_kwargs["max_lag_sessions"] = 0
     try:
-        df = candles.fetch_for_timeframe(symbol, timeframe, lookback_bars=config.READ_LOOKBACK_BARS)
+        df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
     except Exception:
         df = None
     if df is None or getattr(df, "empty", True):
@@ -3119,6 +3182,28 @@ def _chart_display_frame(base_df, symbol_u: str, timeframe: str) -> tuple:
     except Exception:
         pass
     return display, is_partial
+
+
+async def _chart_display_frame_bounded(base_df, symbol_u: str, timeframe: str) -> tuple:
+    """``_chart_display_frame`` with its provider call bounded and off-loop.
+
+    Appending today's bar may hit the feed; that call must not run on the event
+    loop or outside a timeout. On timeout/failure the completed-session base
+    frame is served unchanged (the freshness fields already say it is stale).
+    """
+    try:
+        return await asyncio.wait_for(
+            run_in_threadpool(_chart_display_frame, base_df, symbol_u, timeframe),
+            timeout=_PARTIAL_APPEND_TIMEOUT_SEC,
+        )
+    except asyncio.TimeoutError:
+        _chart_logger.info(
+            "chart_partial_append timeout symbol=%s timeframe=%s",
+            symbol_u, timeframe,
+        )
+        return base_df, False
+    except Exception:
+        return base_df, False
 
 
 def _mark_partial_last(series: list, is_partial: bool) -> list:
@@ -3900,7 +3985,7 @@ async def get_symbol_chart(
             # The live-tail module keeps 1D completed-only on purpose; the
             # display edge still owns today's synthetic daily bar even when the
             # tail failed — a provider hiccup must not drop it.
-            display_df, _display_partial = _chart_display_frame(
+            display_df, _display_partial = await _chart_display_frame_bounded(
                 frame, symbol_u, timeframe,
             )
         display_df = _filter_frame_from(display_df, from_part)
@@ -4054,14 +4139,7 @@ async def get_symbol_chart(
     if from_part and not detect_patterns:
         fetch_kwargs["from_date"] = from_part
     try:
-        df = await asyncio.wait_for(
-            run_in_threadpool(
-                candles.fetch_for_timeframe,
-                symbol_u, timeframe,
-                **fetch_kwargs,
-            ),
-            timeout=_CHART_FETCH_TIMEOUT_SEC,
-        )
+        df = await _fetch_chart_frame(symbol_u, timeframe, fetch_kwargs)
     except asyncio.TimeoutError:
         df = None
         elapsed_ms = (_time.monotonic() - start) * 1000.0
@@ -4151,7 +4229,9 @@ async def get_symbol_chart(
     # synthetic session bar (1D only) is appended for display only — detection
     # and the frame identity use the completed-session base frame so an
     # unfinished bar can never form a hit.
-    display_df, is_partial = _chart_display_frame(df, symbol_u, timeframe)
+    display_df, is_partial = await _chart_display_frame_bounded(
+        df, symbol_u, timeframe,
+    )
     display_df = _filter_frame_from(display_df, from_part)
     base_df = df
     if getattr(df, "attrs", {}).get("partial_today"):

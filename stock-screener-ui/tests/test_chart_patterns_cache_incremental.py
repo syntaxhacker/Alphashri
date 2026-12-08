@@ -7,6 +7,8 @@ import pytest
 import market_data.market_data as md
 from chart_patterns import candles
 
+pytestmark = pytest.mark.unit
+
 
 def _bar(session: str, close: float = 100.0) -> pd.DataFrame:
     # Daily bars carry the 18:30 UTC stamp of the previous calendar day.
@@ -137,6 +139,8 @@ def test_daily_tail_that_does_not_reach_last_session_falls_back_to_full_fetch(mo
 
 def test_partial_bar_is_cached_for_30s(monkeypatch):
     monkeypatch.setattr(candles, "_today_is_session", lambda: True)
+    # This test covers the 30s cache, not the append gate: force the fetch.
+    monkeypatch.setattr(candles, "missing_today_bar", lambda df: True)
     calls: list[str] = []
     synth = _bar("2026-11-07", 110.0)
 
