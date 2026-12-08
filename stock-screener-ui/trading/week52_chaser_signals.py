@@ -63,8 +63,13 @@ class Week52ChaserSignalGenerator(Base52WSignalGenerator):
         self.rsi_hi = float(config.get("rsi_hi", defaults.rsi_hi))
         self.volume_mult = float(config.get("volume_mult", defaults.volume_mult))
         self.min_avg_volume = float(config.get("min_avg_volume", defaults.min_avg_volume))
-        # Config key keeps its historical name; the value is trading bars.
-        self.recent_touch_bars = int(config.get("recent_touch_days", defaults.recent_touch_days))
+        # Canonical key is recent_touch_bars; the legacy "days" key is
+        # accepted for configs persisted before the rename (same bar count).
+        recent_touch = config.get("recent_touch_bars")
+        self.recent_touch_bars = int(
+            recent_touch if recent_touch is not None
+            else config.get("recent_touch_days", defaults.recent_touch_bars)
+        )
         super().__init__(sl_pct=self.sl_pct, tp_pct=self.tp_pct)
 
     def check_entry(self, symbol: str, market_data: dict) -> Optional[ORBSignal]:

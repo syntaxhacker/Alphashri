@@ -89,8 +89,8 @@ def bars_since_52w_high_touch(
     0 = most recent bar (typically today/yesterday on daily data).
 
     This is a BAR count, not calendar days. The 52W strategy gates
-    (``recent_touch_days``, ``min_days_since_52w_high``) were calibrated on it,
-    so they must keep consuming this value. Calendar-day consumers use
+    (``recent_touch_bars``, ``min_bars_since_52w_high``) were calibrated on
+    it, so they must keep consuming this value. Calendar-day consumers use
     ``days_since_52w_high_touch_from_df`` or
     ``trading.week52.math.calendar_days_between``.
     """

@@ -32,7 +32,7 @@ export function createMockStrategy(overrides: Partial<StrategyConfig> = {}): Str
     entry_threshold_pct: 0,
     min_breakout_pct: 0,
     near_high_threshold_pct: 0,
-    min_days_since_52w_high: 0,
+    min_bars_since_52w_high: 0,
     enable_trailing_stop: false,
     trailing_stop_pct: 0,
     trailing_activation_pct: 0,
