@@ -21,6 +21,8 @@ if str(ROOT) not in sys.path:
 import config
 from scripts import compute_52w_ranges_upstox as batch
 
+pytestmark = pytest.mark.unit
+
 #: Runs before the runner imports it, so no token file / HTTP client is touched.
 UPSTOX_MODULE = "upstox_trader.config_and_utils.upstox_api"
 

@@ -14,6 +14,8 @@ from api.levels_api.service import build_levels_payload, load_snapshot
 from market_feed.snapshots import load_level_snapshot
 from scripts.import_levels_asset import apply_levels_file
 
+pytestmark = pytest.mark.unit
+
 
 def _book(symbol: str) -> dict:
     return {

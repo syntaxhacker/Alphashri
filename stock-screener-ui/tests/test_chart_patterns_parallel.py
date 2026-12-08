@@ -9,6 +9,9 @@ from __future__ import annotations
 import os
 
 from chart_patterns import parallel as par
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _shout(symbol: str) -> str:

@@ -7,6 +7,8 @@ from trading.week52_utils import (
     bars_since_52w_high_touch,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestCalculate52WHigh:
     """Tests for calculate_52w_high() shared utility."""

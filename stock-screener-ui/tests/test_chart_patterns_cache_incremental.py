@@ -7,6 +7,8 @@ import pytest
 import market_data.market_data as md
 from chart_patterns import candles
 
+pytestmark = pytest.mark.unit
+
 
 def _bar(session: str, close: float = 100.0) -> pd.DataFrame:
     # Daily bars carry the 18:30 UTC stamp of the previous calendar day.

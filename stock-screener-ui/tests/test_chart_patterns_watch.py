@@ -18,6 +18,8 @@ from chart_patterns import store
 from chart_patterns import watch as watch_mod
 from chart_patterns.tags import tags_for
 
+pytestmark = pytest.mark.unit
+
 
 
 

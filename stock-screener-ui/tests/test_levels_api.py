@@ -23,6 +23,8 @@ from api.levels_api.router import ROUTER_PREFIX, router
 from chart_patterns import levels as chart_levels
 from tests.helpers.fastapi_client import client_for
 
+pytestmark = pytest.mark.unit
+
 SYMBOL = "RELIANCE"
 TIMEFRAME = "1D"
 

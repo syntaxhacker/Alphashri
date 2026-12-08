@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from api.agri import sources, store
 from api.agri.router import router as agri_router
 
+pytestmark = pytest.mark.unit
+
 TAG = "data-2026-11"
 TODAY = "2026-11-20"
 

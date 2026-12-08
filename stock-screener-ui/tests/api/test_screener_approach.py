@@ -32,6 +32,9 @@ from api.screener_api.screener_models import (
     touch_eps_pct,
 )
 from api.screener_api.screener_scan import _touch_stats_from_df
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _df(highs, end_days_ago=1):

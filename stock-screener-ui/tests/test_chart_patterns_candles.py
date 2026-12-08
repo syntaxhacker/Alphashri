@@ -11,6 +11,8 @@ import pytest
 import market_data.market_data as md
 from chart_patterns import candles as candles_mod
 
+pytestmark = pytest.mark.unit
+
 IST = pytest.importorskip("trading.timezone").IST
 
 

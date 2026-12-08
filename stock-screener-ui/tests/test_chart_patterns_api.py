@@ -23,6 +23,8 @@ from api.chart_patterns import router
 from chart_patterns import config, jobs, store
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1
