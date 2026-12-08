@@ -504,34 +504,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
     structure()?.underlying || props.hintUnderlying || "No structure selected";
   const expiryLabel = () => structure()?.expiry || props.hintExpiry || "";
 
-  /** The paper row behind the replay, when the book has loaded it. */
-  const heldPosition = () => {
-    const id = committedId() ?? result()?.positionId ?? props.positionId ?? null;
-    if (id == null) return null;
-    return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
-  };
-
   /**
    * Launcher context: which recorded sessions the replay could open. `null`
    * means the lookup failed, `[]` means nothing is recorded yet. The key is
-   * the position's underlying when a position id is in the route (else the
-   * hinted underlying, else "" for every session on the plain page); a
-   * non-empty key is passed to the server so only that symbol is computed.
+   * the hinted underlying, or "" for every session on the plain page.
    */
   const [launcherSessions] = createResource<ReplaySession[] | null, string | null>(
-    () => {
-      if (!props.enableLauncher || hasStructure()) return null;
-      const positionUnderlying =
-        props.positionId != null ? heldPosition()?.underlying : null;
-      return (
-        positionUnderlying?.trim().toUpperCase()
-        || props.hintUnderlying?.trim().toUpperCase()
-        || ""
-      );
-    },
+    () =>
+      props.enableLauncher && !hasStructure()
+        ? props.hintUnderlying?.trim().toUpperCase() ?? ""
+        : null,
     async (hint) => {
       try {
-        const sessions = await fetchReplaySessions(undefined, hint || undefined);
+        const sessions = await fetchReplaySessions();
         const rows = hint
           ? sessions.filter((session) => session.underlying?.toUpperCase() === hint)
           : sessions;
@@ -648,6 +633,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
     setLauncherConfirm(null);
     setPendingOrder(pending.order);
     loadReplay();
+  };
+
+  /** The paper row behind the replay, when the book has loaded it. */
+  const heldPosition = () => {
+    const id = committedId() ?? result()?.positionId ?? props.positionId ?? null;
+    if (id == null) return null;
+    return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
   };
 
   /** User-picked close time; null follows `?endTs=` or the smart default. */
