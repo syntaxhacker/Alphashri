@@ -1,9 +1,11 @@
 import { batch, createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
 import type { NiftyStrike } from "@/types/niftyReport";
-import { burstToAlert, deriveOiSignal, dropConflictingSides, entryFreshness, isNonTradeAlertType, resolveOiDirection } from "./niftyOiBursts";
+import { formatNumberIN } from "@/utils/ui-helpers";
+import { burstToAlert, dropConflictingSides, isNonTradeAlertType } from "./niftyOiBursts";
 import { flashAlertTitle, playAlertSound, unlockAlertAudio } from "./alertSound";
-import type { OiBurst, OiSignal } from "./niftyOiBursts";
+import type { OiBurst } from "./niftyOiBursts";
+import { sessionDateKey } from "@/utils/chart/time";
 
 
 export const OI_ALERT_TTL_MS = 45_000;
@@ -32,6 +34,32 @@ function isStoredAlert(value: unknown): value is MarketAlert {
     typeof a.title === "string" &&
     typeof a.severity === "string"
   );
+}
+
+const SESSION_DATE_RE = /\d{4}-\d{2}-\d{2}/;
+
+/** IST date encoded in a session key (`live:2026-11-18:…`, `eod:2026-11-18`),
+ *  or null for legacy undated keys, which keep the historical behaviour. */
+function sessionDateFromKey(sessionKey: string): string | null {
+  return sessionKey.match(SESSION_DATE_RE)?.[0] ?? null;
+}
+
+/** Drop stored rows outside the session key's IST date. `ts` is always
+ *  datable, so a dated key filters strictly. */
+function filterStoredToSessionDate(rows: MarketAlert[], sessionKey: string): MarketAlert[] {
+  const sessionDate = sessionDateFromKey(sessionKey);
+  if (!sessionDate) return rows;
+  return rows.filter((a) => sessionDateKey(new Date(a.ts).toISOString()) === sessionDate);
+}
+
+/** Seeded bursts filter on their own `t`: an ISO timestamp outside the
+ *  session date drops, while an undatable legacy clock (`HH:MM`, no date)
+ *  is kept rather than guessed at. */
+function burstOnSessionDate(t: string, sessionKey: string): boolean {
+  const sessionDate = sessionDateFromKey(sessionKey);
+  if (!sessionDate) return true;
+  const burstDate = sessionDateKey(t);
+  return burstDate === null || burstDate === sessionDate;
 }
 
 /** Restore a persisted trail. Corrupt/blocked storage starts empty, never throws. */
@@ -83,15 +111,15 @@ export interface NiftyOiAlerts {
 
 export function useNiftyOiAlerts(
   bursts: () => OiBurst[],
-  chain: () => NiftyStrike[],
-  spot: () => number,
+  _chain: () => NiftyStrike[],
+  _spot: () => number,
   ready: () => boolean,
   enabled: () => boolean,
   sessionKey: () => string,
   seedTrail = true,
 ): NiftyOiAlerts {
   const [trail, setTrail] = createSignal<MarketAlert[]>(
-    loadStoredOiTrail(oiTrailStorageKey(sessionKey())),
+    filterStoredToSessionDate(loadStoredOiTrail(oiTrailStorageKey(sessionKey())), sessionKey()),
   );
   const [toasts, setToasts] = createSignal<MarketAlert[]>([]);
   const [banners, setBanners] = createSignal<MarketAlert[]>([]);
@@ -134,39 +162,39 @@ export function useNiftyOiAlerts(
     );
   };
 
-  /** Burst → renderable alert. The backend plan wins only when it agrees
-   * with who traded.
+  /** Burst → renderable alert. Directional OI bursts are INFORMATIONAL
+   * only: no trade plan is attached in the UI, whatever signal the backend
+   * supplies (the backend `/bursts` signal field is untouched — the frontend
+   * simply no longer uses it for display). Mapping with `signal = null`
+   * keeps the factual burst grammar — flow wording, ΔOI, the
+   * ×-normal-minute multiple — and `actionable: false` suppresses the
+   * banner, critical chirp and title flash for these rows (trail rows,
+   * toasts and severity badges remain). Measured 2026-12-08: plan-bearing
+   * bursts were a coin flip with negative expectancy, so the plan is gone
+   * rather than re-derived.
    *
-   * The backend derives its `signal.leg` from the OI move alone (call unwind →
-   * CE), while the burst also carries `flow`/`bearish` from `classify_flow`
-   * (call unwind + premium down = **long liquidation** → PE). When those
-   * disagree the banner used to read "LONGS LIQUIDATING → BUY CE" —
-   * 2026-10-23 11:19, call unwind −2.55M, premChg −4.45, bearish true, signal
-   * CE. The flow reading is the reason the alert fired, so it wins; the plan
-   * is re-derived from the live chain instead of trusting the contradiction.
-   *
-   * A backend that says `plan_suppressed` or `flow: "unconfirmed"` has already
-   * looked for same-strike/spot confirmation and found none. Re-deriving from
-   * OI + the chain would smuggle the very plan it withheld back onto the tape,
-   * so those bursts carry no signal at all. Genuinely unlabelled legacy bursts
-   * still get the derivation.
+   * Genuinely unconfirmed/suppressed bursts keep their existing
+   * "OI SHIFT · unconfirmed" rendering via `burstToAlert`; a confirmed flow
+   * is never relabelled that way.
    */
-  const toAlert = (b: OiBurst, chainNow: NiftyStrike[], spotNow: number): MarketAlert => {
-      // Wall geometry, relocations, coils + stale-data warnings carry no trade
-      // plan: map them directly so no signal is derived from a zero-delta event.
-      if (isNonTradeAlertType(b.type)) return burstToAlert(b);
-      const withheld = b.plan_suppressed === true || b.flow === "unconfirmed";
-      const flowDir = withheld ? null : resolveOiDirection(b);
-      const backendAgrees =
-        !withheld && b.signal != null && (flowDir == null || b.signal.leg === flowDir.leg);
-      const signal: OiSignal | null = withheld
-        ? null
-        : backendAgrees
-          ? (b.signal as OiSignal)
-          : deriveOiSignal(b, chainNow, spotNow, { trend: b.trend ?? null, trend5m: b.trend5m ?? null });
-      // A signal priced off a stale chain is void — mark it for re-pricing.
-      const freshness = signal ? entryFreshness(signal, chainNow) : null;
-      return burstToAlert(b, signal, { freshness });
+  const toAlert = (b: OiBurst): MarketAlert => {
+    // Wall geometry, relocations, coils + stale-data warnings carry no trade
+    // plan: map them directly so no signal is derived from a zero-delta event.
+    if (isNonTradeAlertType(b.type)) return burstToAlert(b);
+    const alert = burstToAlert(b, null);
+    // The no-signal grammar carries side/ΔOI/spot but not the burst's own
+    // strike (the plan title's strike was the signal's, not a burst field).
+    // Keep that one factual field when the burst itself supplies it.
+    const strikeTxt =
+      typeof b.strike === "number" && Number.isFinite(b.strike) && b.strike > 0
+        ? formatNumberIN(Math.round(b.strike))
+        : null;
+    const unconfirmed = b.plan_suppressed === true || b.flow === "unconfirmed";
+    const detail =
+      strikeTxt && !unconfirmed && !alert.title.includes(strikeTxt) && !alert.detail.includes(strikeTxt)
+        ? `${alert.detail} · strike ${strikeTxt}`
+        : alert.detail;
+    return { ...alert, detail, actionable: false };
   };
 
   const markSeen = (ids: string[]) => {
@@ -191,7 +219,7 @@ export function useNiftyOiAlerts(
     for (const t of bannerTimers.values()) clearTimeout(t);
     bannerTimers.clear();
     batch(() => {
-      setTrail(loadStoredOiTrail(oiTrailStorageKey(key)));
+      setTrail(filterStoredToSessionDate(loadStoredOiTrail(oiTrailStorageKey(key)), key));
       setToasts([]);
       setBanners([]);
     });
@@ -208,26 +236,22 @@ export function useNiftyOiAlerts(
     const all = bursts();
     const isReady = ready();
     const isEnabled = enabled();
-    sessionKey();
+    const currentSessionKey = sessionKey();
     if (!isReady) return;
-
-    // Chain/spot move on every report frame but only matter when a burst is
-    // actually mapped. Reading them untracked keeps this derivation off the
-    // tick path; each run takes one consistent snapshot for the whole batch.
-    const chainNow = untrack(chain);
-    const spotNow = untrack(spot);
 
     if (!primed) {
       markSeen(all.map((b) => b.id));
       primed = true;
       if (seedTrail) {
-        const seeded = dropConflictingSides(all)
+        const seeded = dropConflictingSides(
+          all.filter((b) => burstOnSessionDate(b.t, currentSessionKey)),
+        )
           .slice(-OI_ALERT_TRAIL_MAX)
-          .map((b) => toAlert(b, chainNow, spotNow))
+          .map((b) => toAlert(b))
           .reverse();
         // Merge with any trail restored from storage (a reload mid-session):
         // rows already persisted win, seeded rows fill the gaps, newest first.
-        const restored = untrack(trail);
+        const restored = filterStoredToSessionDate(untrack(trail), currentSessionKey);
         if (restored.length > 0) {
           const byId = new Map<string, MarketAlert>();
           for (const a of [...restored, ...seeded]) {
@@ -287,7 +311,7 @@ export function useNiftyOiAlerts(
 
     const mapped = deduped
       .slice(-OI_ALERT_TOAST_MAX)
-      .map((b) => toAlert(b, chainNow, spotNow))
+      .map((b) => toAlert(b))
       .reverse();
     batch(() => {
       setTrail((prev) => [...mapped, ...prev].slice(0, OI_ALERT_TRAIL_MAX));
