@@ -1,34 +1,58 @@
 {
   "feature": "options-paper-comment",
-  "head": "see PR",
-  "viewports": ["1600x1000", "390x844"],
+  "route": "/options/replay/17",
+  "head": "65425c97c937f3c7f152d18dcf762671d25ccf6a",
+  "viewports": [
+    1600,
+    390
+  ],
+  "sha256": {
+    "options-paper-comment-comment-empty-1600.png": "14989b50e5453a278c241e9052681b9579810b47a482179379997b9d541b1a37",
+    "options-paper-comment-comment-empty-390.png": "8594834f6440779e5cfecd2d3cd4a79efc49b472f350402de7f9e392fb2373f8",
+    "options-paper-comment-comment-loaded-1600.png": "218252409fc532e73c60e3699dbb1828bbe7753893e7dcab9081e60b89a81c2a",
+    "options-paper-comment-comment-loaded-390.png": "e3edcbb2e240aac554286ffbabcc2ab78af37b0855d1f07e510cd09bb36357f9"
+  },
   "states": [
     {
       "id": "comment-loaded",
-      "description": "Options replay for a booked SENSEX position carrying a Reddit permalink plus note. The COMMENT row sits under the meta line; the URL renders as an external link and the note follows as text.",
-      "positionId": 17,
-      "files": [
-        "options-paper-comment-comment-loaded-1600.png",
-        "options-paper-comment-comment-loaded-390.png"
-      ]
+      "covers": "options replay position carrying a comment",
+      "files": {
+        "1600": "options-paper-comment-comment-loaded-1600.png",
+        "390": "options-paper-comment-comment-loaded-390.png"
+      }
     },
     {
       "id": "comment-empty",
-      "description": "Identical structure booked without a comment. No COMMENT row and no residual gap — the page is otherwise pixel-identical to the loaded state.",
-      "positionId": 19,
-      "files": [
-        "options-paper-comment-comment-empty-1600.png",
-        "options-paper-comment-comment-empty-390.png"
-      ]
+      "covers": "the same structure booked without a comment",
+      "files": {
+        "1600": "options-paper-comment-comment-empty-1600.png",
+        "390": "options-paper-comment-comment-empty-390.png"
+      }
     }
   ],
   "measurements": {
     "commentNode": {
-      "1600": { "x": 192, "y": 132, "width": 1392, "height": 16 },
-      "390": { "x": 16, "y": 292, "width": 358, "height": 72 }
+      "1600": {
+        "x": 192,
+        "y": 132,
+        "width": 1392,
+        "height": 16
+      },
+      "390": {
+        "x": 16,
+        "y": 292,
+        "width": 358,
+        "height": 72
+      }
     },
-    "horizontalOverflow": { "1600": false, "390": false },
-    "commentNodeCount": { "loaded": 1, "empty": 0 }
+    "horizontalOverflow": {
+      "1600": false,
+      "390": false
+    },
+    "commentNodeCount": {
+      "loaded": 1,
+      "empty": 0
+    }
   },
   "capturedWith": "Playwright, isolated context, real QA token against the local dev server; loaded state asserted after the replay settled (no 'Loading replay' placeholder, scrubber present)."
 }
