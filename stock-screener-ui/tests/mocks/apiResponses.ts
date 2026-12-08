@@ -2143,36 +2143,41 @@ export const mockNiftyExpiries = {
 
 /**
  * 10-second chain feed for the report frame. `mockNiftyReport` is the
- * 2026-10-12 session with spot 22,363.35 at 10:00 IST, so this series covers
- * 09:46–10:00 and ends exactly on that spot: the SPOT-15m strip draws the
- * recorded path instead of reconciling a live spot against the frame.
+ * 2026-10-12 session with spot 22,363.35 at 10:00 IST; this series runs
+ * 09:15–10:00 at the real 10-second cadence and ends exactly on that spot, so
+ * the SPOT-15m strip draws the recorded path instead of reconciling a live
+ * spot. Intra-minute variation matters: one snapshot per minute would derive
+ * flat candles (high === low) and `pickFreshestCandles` would then prefer them
+ * over the report's real bars, leaving the chart with nothing plottable.
  */
 const NIFTY_CHAIN10S_SESSION = "2026-10-12";
-const NIFTY_CHAIN10S_START_MIN = 9 * 60 + 46;
-const NIFTY_CHAIN10S_POINTS = 15;
-const NIFTY_CHAIN10S_FIRST_SPOT = 22330;
+const NIFTY_CHAIN10S_START_SEC = (9 * 60 + 15) * 60;
+const NIFTY_CHAIN10S_END_SEC = 10 * 60 * 60;
+const NIFTY_CHAIN10S_STEP_SEC = 10;
+const NIFTY_CHAIN10S_STEPS =
+  (NIFTY_CHAIN10S_END_SEC - NIFTY_CHAIN10S_START_SEC) / NIFTY_CHAIN10S_STEP_SEC;
+const NIFTY_CHAIN10S_FIRST_SPOT = 22300;
 
-function niftyChain10sStamp(index: number): string {
-  const minute = NIFTY_CHAIN10S_START_MIN + index;
-  const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-  const mm = String(minute % 60).padStart(2, "0");
-  return `${NIFTY_CHAIN10S_SESSION}T${hh}:${mm}:00+05:30`;
-}
-
-const niftyChain10sSummary = Array.from({ length: NIFTY_CHAIN10S_POINTS }, (_, i) => {
-  const progress = i / (NIFTY_CHAIN10S_POINTS - 1);
+const niftyChain10sSummary = Array.from({ length: NIFTY_CHAIN10S_STEPS + 1 }, (_, i) => {
+  const second = NIFTY_CHAIN10S_START_SEC + i * NIFTY_CHAIN10S_STEP_SEC;
+  const hh = String(Math.floor(second / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((second % 3600) / 60)).padStart(2, "0");
+  const ss = String(second % 60).padStart(2, "0");
+  const progress = i / NIFTY_CHAIN10S_STEPS;
+  const trend =
+    NIFTY_CHAIN10S_FIRST_SPOT + (mockNiftyReport.spot - NIFTY_CHAIN10S_FIRST_SPOT) * progress;
+  // Fade the wave out so the last point lands exactly on the frame spot.
+  const wave = Math.sin(i / 9) * 2 * (1 - progress);
   return {
-    t: niftyChain10sStamp(i),
-    spot: Number(
-      (NIFTY_CHAIN10S_FIRST_SPOT + (mockNiftyReport.spot - NIFTY_CHAIN10S_FIRST_SPOT) * progress).toFixed(2),
-    ),
-    ce_oi: 1_000_000 + i * 2_000,
-    pe_oi: 900_000 + i * 1_500,
-    ce_vol: 1_200 + i * 40,
-    pe_vol: 1_100 + i * 35,
+    t: `${NIFTY_CHAIN10S_SESSION}T${hh}:${mm}:${ss}+05:30`,
+    spot: Number((trend + wave).toFixed(2)),
+    ce_oi: Math.round(1_000_000 + i * 120 + Math.sin(i / 5) * 4_000),
+    pe_oi: Math.round(900_000 + i * 90 - Math.sin(i / 5) * 3_000),
+    ce_vol: 1_200 + i * 4,
+    pe_vol: 1_100 + i * 3,
     atm_strike: 22400,
-    ce_prem: 120 - i,
-    pe_prem: 100 + i,
+    ce_prem: Number((120 - i * 0.02).toFixed(2)),
+    pe_prem: Number((100 + i * 0.03).toFixed(2)),
   };
 });
 
@@ -2180,22 +2185,6 @@ export const mockNiftyChain10s = {
   date: NIFTY_CHAIN10S_SESSION,
   count: niftyChain10sSummary.length,
   summary: niftyChain10sSummary,
-  // Full-snapshot shape for consumers that ask without `summary=1`; the slim
-  // per-strike rows are derived from the same deterministic points.
-  rows: niftyChain10sSummary.map((point) => ({
-    t: point.t,
-    spot: point.spot,
-    expiry: "2026-10-14",
-    rows: [22300, 22350, 22400, 22450].map((strike, i) => [
-      strike,
-      120 - i * 5,
-      Math.round(point.ce_oi / 4) + i * 100,
-      300 + i * 10,
-      100 + i * 5,
-      Math.round(point.pe_oi / 4) + i * 100,
-      280 + i * 10,
-    ]),
-  })),
 };
 
 export async function setupNiftyReportMocks(page: import("@playwright/test").Page) {
@@ -2219,12 +2208,24 @@ export async function setupNiftyReportMocks(page: import("@playwright/test").Pag
 
   // Registered after the broad `reports/nifty` handler so it wins for the
   // chain feed; the fixture is pinned to the same session and spot as the
-  // report payload above.
+  // report payload above. Non-summary or other-session reads fall through to
+  // the real API (and any earlier spec-local handler).
   await page.route(apiRoute("reports/nifty/chain10s"), async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const date = params.get("date");
+    if (params.get("summary") !== "1" || (date && date !== mockNiftyChain10s.date)) {
+      await route.fallback();
+      return;
+    }
+    const limit = Number(params.get("limit") ?? "");
+    const summary =
+      Number.isFinite(limit) && limit > 0
+        ? mockNiftyChain10s.summary.slice(-limit)
+        : mockNiftyChain10s.summary;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(mockNiftyChain10s),
+      body: JSON.stringify({ ...mockNiftyChain10s, count: summary.length, summary }),
     });
   });
 
