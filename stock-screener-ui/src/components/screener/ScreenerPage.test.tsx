@@ -1456,6 +1456,25 @@ describe("ScreenerPage", () => {
     expect(panel).toHaveClass("overflow-hidden");
   });
 
+  it("shrinks the results panel to content instead of filling the viewport height (F11)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/?tab=screener" });
+    expect(await screen.findByTestId("screener-panel")).toBeInTheDocument();
+
+    // Panel-owned height contract (Market list-mode analogue): the row does
+    // not stretch the results Paper; the Paper follows its content, capped
+    // at the available height so long lists hand scrolling to the tables'
+    // own scrollports instead of stretching a 3-row result over the frame.
+    expect(screen.getByTestId("screener-panel")).toHaveClass("items-start");
+    const results = screen.getByTestId("screener-results-panel");
+    expect(results).toHaveClass("self-start");
+    expect(results).toHaveClass("max-h-full");
+    expect(results).toHaveClass("min-h-0");
+    expect(results).toHaveClass("overflow-hidden");
+  });
+
   it("wraps the chrome controls below the tab strip at 390 instead of clipping the first control", () => {
     render(() => (
       <UIProvider>

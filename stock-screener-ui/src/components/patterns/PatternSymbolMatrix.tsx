@@ -185,7 +185,8 @@ function SymbolCell(props: {
           showCopy
           size="xs"
           weight={700}
-          className="flex-1"
+          className="shrink-0"
+          textClassName="min-w-[36px]"
         />
         <Show when={canShowMembers()}>
           <MembersButton

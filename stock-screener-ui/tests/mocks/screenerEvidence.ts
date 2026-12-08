@@ -62,6 +62,9 @@ const MARKET_SNAPSHOT = {
 const EVIDENCE_TICKERS = {
   MOCK1: {
     symbol: "RELIANCE",
+    // Real sector (Energy) — the shared fixture's "Finance" must not survive
+    // into evidence captures, where RELIANCE is the labelled Energy row.
+    sector: "Energy",
     tv_price: 2940.0,
     upstox_price: 2940.15,
     broker_diff: 0.15,
@@ -70,6 +73,7 @@ const EVIDENCE_TICKERS = {
   },
   MOCK2: {
     symbol: "TCS",
+    sector: "Technology",
     tv_price: 4120.0,
     upstox_price: 4120.05,
     broker_diff: 0.05,
@@ -78,6 +82,8 @@ const EVIDENCE_TICKERS = {
   },
   MOCK3: {
     symbol: "INFY",
+    // Real sector (Technology) — not the shared fixture's "Healthcare".
+    sector: "Technology",
     tv_price: 1850.0,
     upstox_price: 1850.08,
     broker_diff: 0.08,
@@ -86,7 +92,7 @@ const EVIDENCE_TICKERS = {
   },
 } as const;
 
-function evidenceTrendingResponse() {
+export function evidenceTrendingResponse() {
   const relabel = (row: (typeof mockTrendingResponse.approaching)[number]) => {
     const replacement =
       EVIDENCE_TICKERS[row.symbol as keyof typeof EVIDENCE_TICKERS] ?? undefined;

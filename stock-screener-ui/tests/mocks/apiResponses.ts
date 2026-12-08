@@ -2789,6 +2789,11 @@ export async function setupHomeConfigMocks(
 export async function setupHomeDeskMocks(
   page: import("@playwright/test").Page,
 ): Promise<HomeConfigMockHandle> {
+  // HomePage's section registry hydrates user.sections on mount. Register the
+  // broad user-config handler before the exact window.home one below (later
+  // route wins), or the request falls through to the real backend, whose 401
+  // on the fake E2E token also triggers a failing refresh attempt.
+  await setupUserConfigMocks(page);
   const config = await setupHomeConfigMocks(page);
   await setupHomeNetworkMocks(page);
   await setupHomePatternMocks(page);

@@ -545,7 +545,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             <Match when={activeTab() === "screener"}>
               <div
                 data-testid="screener-panel"
-                class="min-w-0 min-h-0 flex-1 flex-row gap-1 overflow-hidden"
+                class="min-w-0 min-h-0 flex-1 flex-row items-start gap-1 overflow-hidden"
                 style={{ display: "flex", flex: 1 }}
               >
                 {/* Below 900px the results own the whole row; the rail stays
@@ -555,11 +555,18 @@ export function ScreenerPage(props: ScreenerPageProps) {
                     <GroupPerformancePanel />
                   </Suspense>
                 </Box>
+                {/* F11 height contract (Market list-mode analogue): the results
+                    panel follows its content instead of stretching to the
+                    frame height, capped at max-h-full so long lists shrink
+                    the inner regions and hand scrolling to each section
+                    table's own scrollport. Residual space below is the
+                    parent row's, never an empty tail inside this panel. */}
                 <Paper
                   radius={2}
                   flex={1}
                   p={0}
-                  className="min-w-0 min-h-0 flex flex-col overflow-hidden bg-fin-surface"
+                  data-testid="screener-results-panel"
+                  className="min-w-0 min-h-0 max-h-full self-start flex flex-col overflow-hidden bg-fin-surface"
                 >
                   {/* Always-mounted 24px band: status, warning notes and the first
                       filter all live here, so none of them can shift the table. */}

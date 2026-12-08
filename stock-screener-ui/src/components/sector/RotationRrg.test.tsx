@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
   ROTATION_IMPROVING,
@@ -608,7 +608,7 @@ describe("RotationRrg label placement de-collision", () => {
     expect(placements.get("technology-services")?.text).toBe("Technology");
   });
 
-  test("coincident points alternate label offsets/sides instead of stacking one label", () => {
+  test("coincident points suppress lesser labels instead of stacking short labels", () => {
     const rows = [
       row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
       row({ id: "b", name: "Beta Sector", rs_pct: 50, mom_pct: 50 }),
@@ -616,18 +616,15 @@ describe("RotationRrg label placement de-collision", () => {
     ];
     const { placements, boxes } = shownBoxes(rows, "a", false);
     expect(placements.get("a")?.show).toBe(true);
-    const variants = new Set(
-      boxes.map(({ placement }) => `${placement.position}:${placement.offset.join(",")}`),
-    );
-    expect(variants.size).toBeGreaterThanOrEqual(2);
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].id} vs ${boxes[j].id}`).toBe(false);
-      }
-    }
+    // Same-point cluster: the legend carries b/c full names; their short
+    // direct labels would collide at any offset (hideOverlap drops them in
+    // the real render today, leaving ghosts — suppression decides earlier).
+    expect(placements.get("b")?.show).toBe(false);
+    expect(placements.get("c")?.show).toBe(false);
+    expect(boxes.map((b) => b.id)).toEqual(["a"]);
   });
 
-  test("narrow widths suppress lesser clustered labels below the desktop count", () => {
+  test("coincident clusters suppress lesser labels at every width; compact never exceeds wide", () => {
     const coincident = Array.from({ length: 8 }, (_, i) =>
       row({
         id: `c${i}`,
@@ -640,13 +637,78 @@ describe("RotationRrg label placement de-collision", () => {
     const wide = shownBoxes(coincident, "c0", false);
     const compact = shownBoxes(coincident, "c0", true);
     expect(compact.placements.get("c0")?.show).toBe(true);
+    expect(wide.placements.get("c0")?.show).toBe(true);
+    // Cluster suppression (points within a few percentile points) decides
+    // before width budgets: only the selected label survives the pile-up.
+    expect(wide.boxes.map((b) => b.id)).toEqual(["c0"]);
     expect(compact.boxes.length).toBeLessThanOrEqual(5);
-    expect(compact.boxes.length).toBeLessThan(wide.boxes.length);
-    for (let i = 0; i < compact.boxes.length; i += 1) {
-      for (let j = i + 1; j < compact.boxes.length; j += 1) {
-        expect(overlaps(compact.boxes[i].box, compact.boxes[j].box)).toBe(false);
-      }
-    }
+    expect(compact.boxes.length).toBeLessThanOrEqual(wide.boxes.length);
+  });
+
+  test("(NEW-1 residual) bottom-left and top-right near-duplicate clusters keep one label each", () => {
+    const rows = [
+      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 28, mom_pct: 26, quadrant: "lagging" }),
+      row({ id: "utilities", name: "Utilities", rs_pct: 31, mom_pct: 23, quadrant: "lagging" }),
+      row({ id: "communications", name: "Communications", rs_pct: 34, mom_pct: 29, quadrant: "lagging" }),
+      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 88, mom_pct: 90, quadrant: "leading" }),
+      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 92, mom_pct: 86, quadrant: "leading" }),
+      row({ id: "finance", name: "Finance", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
+    ];
+    const { placements } = shownBoxes(rows, "distribution-services", false);
+    // Bottom-left cluster (points within 9 percentile points): selected only.
+    expect(placements.get("distribution-services")?.show).toBe(true);
+    expect(placements.get("utilities")?.show).toBe(false);
+    expect(placements.get("communications")?.show).toBe(false);
+    expect(placements.get("finance")?.show).toBe(true);
+    // Top-right pair: stronger (miscellaneous) wins, electronics suppressed.
+    const topRight = ["miscellaneous", "electronic-technology"].filter(
+      (id) => placements.get(id)?.show,
+    );
+    expect(topRight.length).toBeLessThanOrEqual(1);
+    expect(topRight).toContain("miscellaneous");
+  });
+
+  test("(NEW-1 residual) labels pushed out of a neighbour use leader offsets (distance grows)", () => {
+    // B sits 12 percentile points from A (outside the <9 cluster-suppression
+    // radius): its first-choice box still overlaps A's inflated box, so it
+    // survives only at a ladder offset — with a grown leader distance.
+    const rows = [
+      row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "b", name: "Beta Sector", rs_pct: 62, mom_pct: 62 }),
+      row({ id: "c", name: "Gamma Far", rs_pct: 10, mom_pct: 90 }),
+      row({ id: "d", name: "Delta Far", rs_pct: 90, mom_pct: 10 }),
+    ];
+    const { placements } = shownBoxes(rows, "a", false);
+    expect(placements.get("a")?.show).toBe(true);
+    const b = placements.get("b")!;
+    expect(b.show).toBe(true);
+    expect(b.offset[0] !== 0 || b.offset[1] !== 0).toBe(true);
+    expect(b.distance).toBeGreaterThan(5);
+  });
+
+  test("(NEW-11) the plot shows an explicit loading skeleton until the ECharts canvas paints", async () => {
+    renderRrg([
+      row({ id: "a", name: "Alpha Sector", rs_pct: 60, mom_pct: 60 }),
+      row({ id: "b", name: "Beta Sector", rs_pct: 40, mom_pct: 40 }),
+    ]);
+
+    // The EChart stub mounts no canvas: the plot must say "loading", never
+    // render as a blank black rectangle (sector-error-390 capture).
+    const skeleton = screen.getByTestId("rotation-rrg-chart-loading");
+    expect(skeleton).toHaveTextContent(/loading rotation chart/i);
+
+    const host = screen.getByTestId("rotation-rrg-chart");
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(canvas, "width", { configurable: true, value: 600 });
+    Object.defineProperty(canvas, "height", { configurable: true, value: 400 });
+    canvas.getBoundingClientRect = () =>
+      ({ width: 600, height: 400, x: 0, y: 0, top: 0, left: 0, bottom: 400, right: 600, toJSON: () => ({}) }) as DOMRect;
+    host.appendChild(canvas);
+
+    await waitFor(
+      () => expect(screen.queryByTestId("rotation-rrg-chart-loading")).not.toBeInTheDocument(),
+      { timeout: 3000 },
+    );
   });
 
   test("placements never move the points: series values stay the input rs/mom", () => {

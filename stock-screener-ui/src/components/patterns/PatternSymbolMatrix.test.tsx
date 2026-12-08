@@ -192,6 +192,18 @@ describe("PatternSymbolMatrix", () => {
     expect((cell as HTMLElement).style.width).toBe("228px");
   });
 
+  test("symbol text is non-shrinking so common symbols render fully beside the icon cluster", () => {
+    render(() => <PatternSymbolMatrix rows={[fixtureRows().rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const wrap = screen.getByTestId("patterns-matrix-tv-AAA-wrap");
+    expect(wrap.className).toContain("shrink-0");
+    expect(wrap.className).not.toContain("flex-1");
+    const link = screen.getByTestId("patterns-matrix-tv-AAA");
+    expect(link.textContent).toBe("AAA");
+    const text = link.querySelector("span");
+    expect(text?.textContent).toBe("AAA");
+    expect(text?.className).toContain("min-w-[36px]");
+  });
+
   test("marks the row whose symbol is docked in the chart", () => {
     const { rowA, rowB } = fixtureRows();
     render(() => <PatternSymbolMatrix
