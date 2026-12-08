@@ -62,7 +62,7 @@ def get_signals():
         return {
             "count": len(signals),
             "signals": signals,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(config.IST).isoformat(),
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -145,7 +145,7 @@ def health_check():
         "portfolio_value": trader.get_portfolio_status()['total_value'],
         "open_positions": len(trader.positions),
         "total_trades": len(trader.trades),
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(config.IST).isoformat(),
     }
 
 
