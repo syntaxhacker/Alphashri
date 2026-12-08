@@ -153,11 +153,21 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     if (onSeam && minimum === trackEl.scrollLeft) return;
     // A minimum-justified offset cuts the preceding chip mid-word at the rail
     // edge. Chips are min-w-max, so offsetLeft is a real seam: land on the
-    // first seam that still reveals the whole active label instead. Moving the
-    // track itself keeps ancestors (and window.scrollX) untouched.
+    // first seam that still reveals the whole active label instead. When that
+    // landing is past the left-cue tolerance, back off by the cue reserve so
+    // the active chip rests clear of the left fade (its label starts at the
+    // fade's inner edge, not under it) — recomputing the minimum against
+    // both reserves keeps its right edge clear of the right cue too. Moving
+    // the track itself keeps ancestors (and window.scrollX) untouched.
     const seam = seams.find((edge) => edge >= minimum) ?? left;
-    const next = Math.min(seam, left);
-    if (next !== trackEl.scrollLeft) trackEl.scrollLeft = Math.max(0, next);
+    let next = Math.min(seam, left);
+    if (next > SEGMENTED_LEFT_CUE_TOLERANCE_PX) {
+      const bothReservedVisible = trackEl.clientWidth - 2 * SEGMENTED_CUE_RESERVE_PX;
+      const minimumBoth = right - bothReservedVisible;
+      const seamBoth = seams.find((edge) => edge >= minimumBoth) ?? left;
+      next = Math.max(0, Math.min(seamBoth, left) - SEGMENTED_CUE_RESERVE_PX);
+    }
+    if (next !== trackEl.scrollLeft) trackEl.scrollLeft = next;
     measure();
   };
 
