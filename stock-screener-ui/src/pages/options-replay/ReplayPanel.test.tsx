@@ -361,6 +361,7 @@ const position: OptionPaperPosition = {
   closeReason: null,
   closedAt: null,
   notes: "",
+  comment: "",
   legs: [],
   unrealizedPnl: -25,
   totalPnl: -25,
@@ -811,6 +812,49 @@ describe("ReplayPanel", () => {
     expect(back).toHaveTextContent("← Positions");
     fireEvent.click(back);
     expect(routerMocks.navigate).toHaveBeenCalledWith("/options?view=positions");
+  });
+
+  test("renders a position comment with only its URL linkified", async () => {
+    const url = "https://www.reddit.com/r/options/comments/xyz/india_nifty_breakout/";
+    upsertPosition({ ...position, comment: `${url} — retest of the breakout` });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const comment = await screen.findByTestId("replay-comment");
+    expect(comment).toHaveTextContent("retest of the breakout");
+    const link = screen.getByRole("link", { name: url });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    // The note stays plain text beside the link, not inside it.
+    expect(link.textContent).toBe(url);
+    expect(comment.textContent).toContain(url);
+    expect(comment).toHaveTextContent("retest of the breakout");
+  });
+
+  test("renders no comment node when the position comment is empty", async () => {
+    upsertPosition({ ...position, comment: "" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
+    expect(screen.queryByTestId("replay-comment")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  test("a long position comment renders without throwing and wraps", async () => {
+    stubNarrowViewport();
+    const url = `https://www.reddit.com/r/options/comments/${"a".repeat(240)}/`;
+    upsertPosition({
+      ...position,
+      comment: `${url} ${"very long provenance note ".repeat(12)}`,
+    });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const comment = await screen.findByTestId("replay-comment");
+    expect(comment.className).toContain("[overflow-wrap:anywhere]");
+    const link = screen.getByRole("link", { name: url });
+    expect(link).toHaveAttribute("href", url);
+    expect(link.className).toContain("break-all");
+    expect(comment.textContent).toContain("very long provenance note");
   });
 
   test("stat values are never truncated and keep the full value visible", async () => {
