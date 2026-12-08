@@ -141,12 +141,14 @@ export function rrgLabelBox(
 ): RrgLabelBox {
   const nx = normTo(row.rs_pct, xDomain);
   const ny = normTo(row.mom_pct, yDomain);
-  // Deliberately generous (text + padding + background): at 1600 the old
-  // tighter estimates still overlapped in the real render, because ECharts
-  // also shifts labels at paint time (moveOverlap, now removed).
+  // Deliberately generous (text + padding + background), sized for the
+  // SHORTEST real plot (~170-240px tall at 1600, >=180px at narrow): a
+  // rendered label is ~18px, i.e. ~0.09-0.11 of plot height. The earlier
+  // 0.052 estimate assumed a 480px plot, so Miscellaneous/Electronics
+  // "did not overlap" on paper while overlapping on screen.
   const charW = compact ? 0.024 : 0.014;
   const w = Math.min(0.48, placement.text.length * charW + 0.024);
-  const h = compact ? 0.085 : 0.052;
+  const h = compact ? 0.11 : 0.09;
   let cx = nx;
   let cy = ny;
   if (placement.position === "top") cy = ny + h / 2 + 0.014;
@@ -155,7 +157,7 @@ export function rrgLabelBox(
   else cx = nx - w / 2 - 0.012;
   const [dx, dy] = placement.offset;
   cx += dx / (compact ? 340 : 640);
-  cy -= dy / (compact ? 240 : 480);
+  cy -= dy / (compact ? 200 : 240);
   return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
 }
 
@@ -242,10 +244,21 @@ export function rrgLabelPlacements(
     mom: number;
   }> = [];
   const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxOf(r, xDomain, yDomain, compact)]));
+  // Quadrant graphic captions (z10) paint OVER series labels (z5): reserve
+  // the corner zones they actually intrude into the plot (top captions sit
+  // mostly in the 20px top gutter — only ~2px enters the plot; bottom
+  // captions rise ~18px above the plot bottom). Without this, a label like
+  // Utilities' lands under the LAGGING caption and is struck through.
+  const captionBoxes: RrgLabelBox[] = [
+    { x0: -0.02, y0: 0.99, x1: compact ? 0.22 : 0.14, y1: 1.035 },
+    { x0: compact ? 0.78 : 0.86, y0: 0.99, x1: 1.02, y1: 1.035 },
+    { x0: -0.02, y0: -0.035, x1: compact ? 0.22 : 0.14, y1: 0.1 },
+    { x0: compact ? 0.78 : 0.86, y0: -0.035, x1: 1.02, y1: 0.1 },
+  ];
   // Minimum separation between label boxes (1600 residual: the tighter
   // margins still let near-duplicate clusters touch in the real render).
-  const marginX = compact ? 0.025 : 0.02;
-  const marginY = compact ? 0.04 : 0.03;
+  const marginX = compact ? 0.03 : 0.025;
+  const marginY = compact ? 0.055 : 0.045;
   const out = new Map<string, RrgLabelPlacement>();
   let rank = 0;
   for (const row of priority) {
@@ -265,10 +278,11 @@ export function rrgLabelPlacements(
     rank += 1;
     // Near-duplicate clusters: suppress the lesser label outright — the
     // legend carries the full name and colour. Triggers when the point sits
-    // within 9 percentile points of a placed label's point, or shares its
-    // first word ("Health Tech" / "Health") within a wider neighbourhood.
-    // (1600 residual: Distribution/Utilities/Comms and Miscellaneous/
-    // Electronics still collided at any small offset.)
+    // within 9 percentile points (both axes) of a placed label's point, or
+    // shares its first word ("Health Tech" / "Health") in a wider area.
+    // Pairs further apart than that (Miscellaneous/Electronics at
+    // Δrs≈4, Δmom≈13) are caught by the realistic label-box collision
+    // check below and pushed out along a leader offset instead.
     const cx = normTo(row.rs_pct, xDomain);
     const cy = normTo(row.mom_pct, yDomain);
     const inPlacedCluster = placedLabels.some(
@@ -315,6 +329,7 @@ export function rrgLabelPlacements(
             other.id !== row.id && boxesOverlap(pointBoxes.get(other.id)!, box),
         );
         if (coversOtherPoint) continue;
+        if (captionBoxes.some((caption) => boxesOverlap(caption, box))) continue;
         chosen = candidate;
         chosenBox = box;
         break;
@@ -322,7 +337,20 @@ export function rrgLabelPlacements(
       if (chosen) break;
     }
     if (!chosen && row.id === selected) {
-      chosen = base;
+      // Fallback (every candidate blocked): the selected label still shows,
+      // but its offset is clamped into the plot bounds — the ladder path
+      // checks bounds on every candidate, and this path must not be the one
+      // way a label gets clipped by the container (long name near an edge).
+      const refW = compact ? 340 : 640;
+      const refH = compact ? 200 : 240;
+      let [dx, dy] = base.offset;
+      const rawBox = rrgLabelBox(row, base, xDomain, yDomain, compact);
+      // Directional rounding so the clamped box lands inside, not 1px over.
+      if (rawBox.x0 < -0.02) dx = Math.ceil(dx + (-0.02 - rawBox.x0) * refW);
+      else if (rawBox.x1 > 1.02) dx = Math.floor(dx - (rawBox.x1 - 1.02) * refW);
+      if (rawBox.y0 < -0.035) dy = Math.floor(dy - (-0.035 - rawBox.y0) * refH);
+      else if (rawBox.y1 > 1.035) dy = Math.ceil(dy + (rawBox.y1 - 1.035) * refH);
+      chosen = { ...base, offset: [dx, dy] };
       chosenBox = rrgLabelBox(row, chosen, xDomain, yDomain, compact);
     }
     if (chosen && chosenBox) {

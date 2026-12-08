@@ -584,7 +584,13 @@ describe("RotationRrg label placement de-collision", () => {
 
   test("top-right cluster labels stay inside the plot and never overlap each other", () => {
     const { boxes } = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", false);
-    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    // Five points within 15 momentum points on a ~200px plot: with realistic
+    // label heights (~0.09 of plot height) only two labels fit separated —
+    // the rest are suppressed and identified via legend/tooltip. (The old
+    // >=3 expectation was calibrated to the underestimated 0.052 height
+    // that produced the on-screen overlaps.)
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    expect(boxes.map((b) => b.id)).toContain("technology-services");
     for (const { id, box } of boxes) {
       expect(box.x0, `${id} left`).toBeGreaterThanOrEqual(-0.02);
       expect(box.x1, `${id} right`).toBeLessThanOrEqual(1.02);
@@ -684,6 +690,167 @@ describe("RotationRrg label placement de-collision", () => {
     expect(b.show).toBe(true);
     expect(b.offset[0] !== 0 || b.offset[1] !== 0).toBe(true);
     expect(b.distance).toBeGreaterThan(5);
+  });
+
+  test("(NEW-1 residual) Miscellaneous/Electronics-style pair (Δrs small, Δmom >9) cannot collide", () => {
+    const rows = [
+      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 95, mom_pct: 92, quadrant: "leading" }),
+      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 99, mom_pct: 79, quadrant: "leading" }),
+      row({ id: "alpha", name: "Alpha", rs_pct: 10, mom_pct: 10, quadrant: "lagging" }),
+      row({ id: "beta", name: "Beta", rs_pct: 90, mom_pct: 15, quadrant: "weakening" }),
+    ];
+    const xDomain = xDomainOf(rows);
+    const yDomain = yDomainOf(rows);
+    // The real plot at 1600 is ~170-240px tall, so a rendered label is
+    // ~0.09-0.11 of plot height — not the 0.052 a 480px plot would imply.
+    // That underestimate is why the pair overlapped on screen but not on paper.
+    const probe = rrgLabelBox(
+      rows[0],
+      { position: "left", offset: [0, 0], text: "Miscellaneous" },
+      xDomain,
+      yDomain,
+      false,
+    );
+    expect(probe.y1 - probe.y0).toBeGreaterThanOrEqual(0.085);
+
+    const { placements, boxes } = shownBoxes(rows, "miscellaneous", false);
+    expect(placements.get("miscellaneous")?.show).toBe(true);
+    const electronics = placements.get("electronic-technology")!;
+    // Either suppressed (legend carries it) or pushed out along a leader.
+    expect(
+      electronics.show === false ||
+        ((electronics.offset[0] !== 0 || electronics.offset[1] !== 0) && electronics.distance > 5),
+      `electronics placement ${JSON.stringify(electronics)}`,
+    ).toBe(true);
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i].box;
+        const b = boxes[j].box;
+        const separated =
+          a.x1 + 0.02 <= b.x0 || b.x1 + 0.02 <= a.x0 || a.y1 + 0.04 <= b.y0 || b.y1 + 0.04 <= a.y0;
+        expect(separated, `${boxes[i].id} vs ${boxes[j].id} separation`).toBe(true);
+      }
+    }
+  });
+
+  test("(compact audit) selected fallback labels are clamped inside the plot bounds", () => {
+    // Every ladder candidate is bounds-checked, but the selected-row
+    // fallback used the preferred anchor unchecked: a long-named selected
+    // point near the right edge (all sides blocked by neighbour dots) kept
+    // offset [0,0] with its box reaching x1=1.13 — clipped by the container.
+    const rows = [
+      row({ id: "sel", name: "International Consolidated Holdings", rs_pct: 88, mom_pct: 50 }),
+      row({ id: "b1", name: "Blocker One", rs_pct: 80, mom_pct: 50 }),
+      row({ id: "b2", name: "Blocker Two", rs_pct: 80, mom_pct: 54 }),
+      row({ id: "b3", name: "Blocker Three", rs_pct: 80, mom_pct: 46 }),
+      row({ id: "a1", name: "Anchor Low", rs_pct: 20, mom_pct: 20, quadrant: "lagging" }),
+      row({ id: "a2", name: "Anchor High", rs_pct: 20, mom_pct: 80, quadrant: "improving" }),
+    ];
+    for (const compact of [true, false]) {
+      const { placements } = shownBoxes(rows, "sel", compact);
+      const sel = placements.get("sel")!;
+      expect(sel.show, `selected shows (compact=${compact})`).toBe(true);
+      const box = rrgLabelBox(rows[0], sel, xDomainOf(rows), yDomainOf(rows), compact);
+      expect(box.x0, `left compact=${compact}`).toBeGreaterThanOrEqual(-0.02);
+      expect(box.x1, `right compact=${compact}`).toBeLessThanOrEqual(1.02);
+      expect(box.y0, `bottom compact=${compact}`).toBeGreaterThanOrEqual(-0.035);
+      expect(box.y1, `top compact=${compact}`).toBeLessThanOrEqual(1.035);
+    }
+  });
+
+  test("(compact audit) per-cluster visible counts at 390 match the wide layout", () => {
+    const bottomLeft = [
+      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 28, mom_pct: 26, quadrant: "lagging" }),
+      row({ id: "utilities", name: "Utilities", rs_pct: 31, mom_pct: 23, quadrant: "lagging" }),
+      row({ id: "communications", name: "Communications", rs_pct: 34, mom_pct: 29, quadrant: "lagging" }),
+      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 88, mom_pct: 90, quadrant: "leading" }),
+      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 92, mom_pct: 86, quadrant: "leading" }),
+      row({ id: "finance", name: "Finance", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
+    ];
+    for (const compact of [true, false]) {
+      const { placements } = shownBoxes(bottomLeft, "distribution-services", compact);
+      // Bottom-left trio: exactly one direct label (selected), rest in legend.
+      const trio = ["distribution-services", "utilities", "communications"].filter(
+        (id) => placements.get(id)?.show,
+      );
+      expect(trio, `bottom-left compact=${compact}`).toEqual(["distribution-services"]);
+      // Top-right pair: miscellaneous carries the label, electronics suppressed.
+      expect(placements.get("miscellaneous")?.show, `misc compact=${compact}`).toBe(true);
+      expect(placements.get("electronic-technology")?.show, `elec compact=${compact}`).toBe(false);
+    }
+    // Untouched by suppression: no quadrant is left with zero direct labels
+    // in these fixtures — and the legend toggle (compact tests above) is
+    // always rendered when rows exist, collapsed by default at 390.
+    const pileupCompact = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", true);
+    expect(pileupCompact.boxes.map((b) => b.id).sort()).toEqual([
+      "electronic-technology",
+      "technology-services",
+    ]);
+    const pileupWide = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", false);
+    expect(pileupWide.boxes.map((b) => b.id).sort()).toEqual([
+      "electronic-technology",
+      "technology-services",
+    ]);
+  });
+
+  test("(freeze) evidence-fixture Utilities label clears the LAGGING caption and Distribution", () => {
+    // Exact live fixture values (evidence API): Utilities (5,15),
+    // Distribution (15,25) — Δrs=10, Δmom=10, outside the <9 cluster rule.
+    const rows = [
+      row({ id: "health-services", name: "Health Services", rs_pct: 100, mom_pct: 80, quadrant: "leading" }),
+      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 95, mom_pct: 100, quadrant: "leading" }),
+      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 90, mom_pct: 85, quadrant: "leading" }),
+      row({ id: "health-technology", name: "Health Technology", rs_pct: 85, mom_pct: 75, quadrant: "leading" }),
+      row({ id: "consumer-non-durables", name: "Consumer Non-Durables", rs_pct: 80, mom_pct: 45, quadrant: "weakening" }),
+      row({ id: "retail-trade", name: "Retail Trade", rs_pct: 75, mom_pct: 30, quadrant: "weakening" }),
+      row({ id: "finance", name: "Finance", rs_pct: 70, mom_pct: 5, quadrant: "weakening" }),
+      row({ id: "technology-services", name: "Technology Services", rs_pct: 65, mom_pct: 95, quadrant: "leading" }),
+      row({ id: "process-industries", name: "Process Industries", rs_pct: 60, mom_pct: 70, quadrant: "leading" }),
+      row({ id: "producer-manufacturing", name: "Producer Manufacturing", rs_pct: 55, mom_pct: 50, quadrant: "weakening" }),
+      row({ id: "commercial-services", name: "Commercial Services", rs_pct: 50, mom_pct: 90, quadrant: "improving" }),
+      row({ id: "transportation", name: "Transportation", rs_pct: 45, mom_pct: 60, quadrant: "improving" }),
+      row({ id: "consumer-services", name: "Consumer Services", rs_pct: 40, mom_pct: 55, quadrant: "improving" }),
+      row({ id: "consumer-durables", name: "Consumer Durables", rs_pct: 35, mom_pct: 35, quadrant: "lagging" }),
+      row({ id: "industrial-services", name: "Industrial Services", rs_pct: 30, mom_pct: 40, quadrant: "lagging" }),
+      row({ id: "energy-minerals", name: "Energy Minerals", rs_pct: 25, mom_pct: 10, quadrant: "lagging" }),
+      row({ id: "communications", name: "Communications", rs_pct: 20, mom_pct: 20, quadrant: "lagging" }),
+      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 15, mom_pct: 25, quadrant: "lagging" }),
+      row({ id: "non-energy-minerals", name: "Non-Energy Minerals", rs_pct: 10, mom_pct: 65, quadrant: "improving" }),
+      row({ id: "utilities", name: "Utilities", rs_pct: 5, mom_pct: 15, quadrant: "lagging" }),
+    ];
+    for (const compact of [false, true]) {
+      const xDomain = xDomainOf(rows);
+      const yDomain = yDomainOf(rows);
+      const placements = rrgLabelPlacements(rows, "health-services", compact, xDomain, yDomain);
+      const util = placements.get("utilities")!;
+      // Wide: Utilities itself shows, displaced clear of the caption.
+      // Compact: the caption+dot obstacles may suppress it outright — then
+      // another bottom-left label must carry the quadrant (asserted below).
+      if (!compact) expect(util.show, "utilities shows wide").toBe(true);
+      const utilBox = rrgLabelBox(rows[19], util, xDomain, yDomain, compact);
+      // LAGGING graphic caption intrusion zone (bottom-left, normalized).
+      const laggingCaption = { x0: -0.02, y0: -0.035, x1: compact ? 0.22 : 0.14, y1: 0.1 };
+      if (util.show) {
+        expect(overlaps(utilBox, laggingCaption), `utilities vs LAGGING caption compact=${compact}`).toBe(false);
+      }
+      // No two shown bottom-left labels may overlap (with the model's
+      // separation margins): a squeezed-out label is suppressed to the
+      // legend, never painted over its neighbour.
+      const trio = [rows[19], rows[17], rows[16]].flatMap((r) => {
+        const p = placements.get(r.id)!;
+        return p.show ? [{ id: r.id, box: rrgLabelBox(r, p, xDomain, yDomain, compact) }] : [];
+      });
+      const mx = compact ? 0.03 : 0.025;
+      const my = compact ? 0.055 : 0.045;
+      for (let i = 0; i < trio.length; i += 1) {
+        for (let j = i + 1; j < trio.length; j += 1) {
+          const a = trio[i].box;
+          const b = trio[j].box;
+          const inflated = { x0: a.x0 - mx, y0: a.y0 - my, x1: a.x1 + mx, y1: a.y1 + my };
+          expect(overlaps(inflated, b), `${trio[i].id} vs ${trio[j].id} compact=${compact}`).toBe(false);
+        }
+      }
+    }
   });
 
   test("(NEW-11) the plot shows an explicit loading skeleton until the ECharts canvas paints", async () => {
