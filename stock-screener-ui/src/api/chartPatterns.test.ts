@@ -220,16 +220,6 @@ describe("results + summary query building", () => {
     expect(buildPatternsQuery({ lookback_bars: null })).not.toContain("lookback_bars");
   });
 
-  it("buildPatternsQuery serializes compute_trendlines=0 only when false", () => {
-    expect(
-      new URLSearchParams(buildPatternsQuery({ compute_trendlines: false }).slice(1)).get(
-        "compute_trendlines",
-      ),
-    ).toBe("0");
-    expect(buildPatternsQuery({ compute_trendlines: false })).toContain("compute_trendlines=0");
-    expect(buildPatternsQuery({ compute_trendlines: true })).not.toContain("compute_trendlines");
-    expect(buildPatternsQuery({})).not.toContain("compute_trendlines");
-  });
 });
 
 describe("symbol endpoints", () => {
@@ -277,26 +267,6 @@ describe("symbol endpoints", () => {
     expect(queryOf(url).get("lookback_bars")).toBeNull();
   });
 
-  it("fetchSymbolChart sends compute_trendlines=0 only when computeTrendlines is false", async () => {
-    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
-    await fetchSymbolChart("IRCON", "1D", { computeTrendlines: false });
-    let url = mockedFetch.mock.calls[0][0] as string;
-    expect(queryOf(url).get("compute_trendlines")).toBe("0");
-
-    mockedFetch.mockClear();
-    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
-    await fetchSymbolChart("IRCON", "1D", { computeTrendlines: true });
-    url = mockedFetch.mock.calls[0][0] as string;
-    expect(queryOf(url).get("compute_trendlines")).toBeNull();
-
-    mockedFetch.mockClear();
-    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
-    await fetchSymbolChart("IRCON", "1D", { lookbackBars: 120, computeTrendlines: false });
-    url = mockedFetch.mock.calls[0][0] as string;
-    expect(queryOf(url).get("lookback_bars")).toBe("120");
-    expect(queryOf(url).get("compute_trendlines")).toBe("0");
-  });
-
   it("fetchSymbolChart appends market=usa only when market is set", async () => {
     mockedFetch.mockResolvedValue(okResponse({ symbol: "AAPL", candles: [], overlays: [] }));
     await fetchSymbolChart("AAPL", "1D", { market: "usa" });
@@ -307,7 +277,7 @@ describe("symbol endpoints", () => {
 
     mockedFetch.mockClear();
     mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
-    await fetchSymbolChart("IRCON", "1D", { computeTrendlines: true, detectPatterns: false });
+    await fetchSymbolChart("IRCON", "1D", { detectPatterns: false });
     url = mockedFetch.mock.calls[0][0] as string;
     expect(queryOf(url).get("market")).toBeNull();
   });
@@ -430,6 +400,31 @@ describe("results/summary/symbol error messages", () => {
     await expect(fetchSymbolDetail("SBIN", "1D")).rejects.toThrow("Failed to load SBIN");
   });
 
+  it("fetchSymbolChart passes freshness metadata through unchanged", async () => {
+    const payload = {
+      symbol: "IRCON",
+      timeframe: "15m",
+      candles: [{ t: "2026-11-27T10:15:00+05:30", o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }],
+      overlays: [],
+      cached: true,
+      stale: false,
+      data_source: "cache+tail",
+      cache_through: "2026-11-27T10:00:00+05:30",
+      latest_bar: "2026-11-27T10:15:00+05:30",
+      appended: 3,
+      updated: 2,
+      market_open: true,
+      cache_age_sec: 12,
+      refreshing: false,
+      note: "Tail merged.",
+    };
+    mockedFetch.mockResolvedValue(okResponse(payload));
+
+    const result = await fetchSymbolChart("IRCON", "15m");
+
+    expect(result).toMatchObject(payload);
+  });
+
   it("fetchSymbolChart sends refresh=1 only when refresh is true", async () => {
     mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
     await fetchSymbolChart("IRCON", "1D", { refresh: true });
@@ -494,7 +489,7 @@ describe("fetchMarketStatus", () => {
 });
 
 describe("startScan extended body + 429 fallbacks", () => {
-  it("POSTs lookback_bars/symbols/compute_trendlines through untouched", async () => {
+  it("POSTs lookback_bars and symbols through untouched", async () => {
     mockedFetch.mockResolvedValue(
       okResponse({ job_id: "cpj_2", status: "queued", queue_position: 1, queue_size: 2 }),
     );
@@ -504,7 +499,6 @@ describe("startScan extended body + 429 fallbacks", () => {
       timeframe: "1D",
       symbols: ["SBIN", "TCS"],
       lookback_bars: 250,
-      compute_trendlines: false,
     });
 
     const [url, options] = mockedFetch.mock.calls[0];
@@ -514,7 +508,6 @@ describe("startScan extended body + 429 fallbacks", () => {
       timeframe: "1D",
       symbols: ["SBIN", "TCS"],
       lookback_bars: 250,
-      compute_trendlines: false,
     });
   });
 

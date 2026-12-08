@@ -256,16 +256,14 @@ describe("PatternFullscreenView", () => {
         onClose={vi.fn()}
         hit={{
           ...HIT,
-          trend_lines: [
-            { kind: "support", start_date: t, start_price: 98, end_date: t, end_price: 100, slope: 0, touches: 3, span_bars: 1, violations: 0 },
-          ],
+          trendlines: [[{ t, price: 100 }, { t: "2026-09-26T15:00:00+05:30", price: 112 }]],
         }}
         candles={candles}
       />);
 
     expect(screen.getByTestId("patterns-tv-chart")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-chart-legend")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-chart-legend-item-TLS")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-chart-legend-item-Breakout")).toBeNull();
     expect(screen.queryByTestId("patterns-chart-legend-item-Target")).toBeNull();
     expect(screen.queryByTestId("patterns-chart-legend-item-Stop")).toBeNull();
@@ -281,17 +279,15 @@ describe("PatternFullscreenView", () => {
         onClose={vi.fn()}
         hit={{
           ...HIT,
-          trend_lines: [
-            { kind: "support", start_date: t, start_price: 98, end_date: t, end_price: 100, slope: 0, touches: 3, span_bars: 1, violations: 0 },
-          ],
+          trendlines: [[{ t, price: 100 }, { t: "2026-09-26T15:00:00+05:30", price: 112 }]],
         }}
         candles={candles}
       />);
 
-    const item = screen.getByTestId("patterns-chart-legend-item-TLS");
+    const item = screen.getByTestId("patterns-chart-legend-item-Falling Wedge");
     expect(item).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(item);
-    expect(screen.getByTestId("patterns-chart-legend-item-TLS")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute("aria-pressed", "false");
 
     expect(screen.queryByTestId("patterns-chart-legend-item-Target")).toBeNull();
     expect(screen.queryByTestId("patterns-chart-legend-item-Pivots")).toBeNull();
@@ -712,5 +708,63 @@ describe("PatternFullscreenView full-chart page link", () => {
     expect(screen.getByTestId("patterns-open-chart-page").className).toContain(
       "max-[640px]:order-last",
     );
+  });
+});
+
+describe("PatternFullscreenView docked symbol actions", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function renderDock(symbol: string, onClose = vi.fn()) {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={onClose}
+        hit={null}
+        symbol={symbol}
+        candles={[]}
+      />
+    ));
+    return { onClose };
+  }
+
+  test("docked toolbar exposes a TradingView link built from the raw symbol", () => {
+    renderDock("NSE:RELIANCE");
+    const link = screen.getByTestId("patterns-dock-tv");
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=NSE%3ARELIANCE",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("aria-label", "Open RELIANCE on TradingView");
+    expect(link).toHaveAttribute("title", "View RELIANCE on TradingView");
+  });
+
+  test("docked copy writes the displayed symbol and does not close the chart", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const { onClose } = renderDock("NSE:RELIANCE");
+
+    const copy = screen.getByTestId("patterns-dock-copy");
+    expect(copy).toHaveAccessibleName("Copy RELIANCE");
+    await fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith("RELIANCE");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("symbol actions stay on the single dock toolbar row", () => {
+    renderDock("RELIANCE");
+    const toolbar = screen.getByTestId("patterns-chart-toolbar");
+    const tv = screen.getByTestId("patterns-dock-tv");
+    const copy = screen.getByTestId("patterns-dock-copy");
+    const header = toolbar.parentElement?.parentElement as HTMLElement;
+    expect(header).toContainElement(tv);
+    expect(header).toContainElement(copy);
+    expect(header.className).not.toContain("flex-wrap");
   });
 });

@@ -7,6 +7,7 @@ import math
 import pickle
 import threading
 import time as _time
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -26,6 +27,12 @@ from db.database import get_db
 class _FakeUser:
     id = 1
     email = "qa@test.com"
+
+
+@pytest.fixture(autouse=True)
+def _closed_market_by_default(monkeypatch):
+    """Keep the live-tail branch off unless a test opts into an open market."""
+    monkeypatch.setattr(cp_api, "_india_market_open", lambda *a, **k: False)
 
 
 def _make_df(n: int = 80) -> pd.DataFrame:
@@ -615,10 +622,6 @@ def test_symbol_chart_vwap_uses_pre_window_session_bars(
     monkeypatch.setattr(
         cp_api.candles, "fetch_for_timeframe", lambda *a, **k: frame
     )
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     chart = cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
@@ -658,10 +661,6 @@ def test_symbol_chart_asof_vwap_uses_pre_window_session_bars(
     )
     monkeypatch.setattr(
         cp_api.candles, "fetch_for_timeframe", lambda *a, **k: frame
-    )
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
     )
 
     chart = cp_client.get(
@@ -709,10 +708,6 @@ def test_symbol_chart_asof_vwap_without_warmup_stays_null(
         cp_api.candles, "fetch_for_timeframe", lambda *a, **k: frame
     )
     monkeypatch.setattr(cp_api, "_warmup_candles", lambda *a, **k: [])
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     chart = cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
@@ -744,10 +739,6 @@ def test_symbol_chart_carries_aligned_indicators_and_zones(cp_client, monkeypatc
         index=idx,
     )
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: frame)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     chart = cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
@@ -780,7 +771,6 @@ def test_chart_extras_are_recomputed_after_cache_retrieval(cp_client, monkeypatc
         "timeframe": "1D",
         "candles": cp_api._fast_candle_series(df, 30),
         "overlays": [],
-        "trend_lines": [],
         "error": "no_data",
         "note": "cached answer",
     }
@@ -1324,100 +1314,8 @@ def test_scan_with_lookback_bars_too_large_422(cp_client, monkeypatch):
 
 
 
-def _fake_trendline(kind: str) -> dict:
-    return {
-        "kind": kind,
-        "start_date": "2026-01-01T00:00:00+00:00",
-        "start_price": 100.0,
-        "end_date": "2026-03-01T00:00:00+00:00",
-        "end_price": 110.0,
-        "slope": 0.2,
-        "touches": 3,
-        "span_bars": 40,
-        "violations": 0,
-    }
-
-
-def test_results_items_include_trend_lines(cp_client, monkeypatch):
-    store.save_job({
-        "job_id": "cpj_tl", "universe": "nifty500", "timeframe": "1D",
-        "status": "completed", "total": 10, "done": 10,
-    })
-    store.save_hits("cpj_tl", [_hit("AAA")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
-
-    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_tl"})
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert isinstance(items[0]["trend_lines"], list)
-    assert len(items[0]["trend_lines"]) == 1
-    assert items[0]["trend_lines"][0]["kind"] == "support"
-
-
-def test_results_trend_lines_error_falls_back_to_empty(cp_client, monkeypatch):
-    store.save_job({
-        "job_id": "cpj_tl_err", "universe": "nifty500", "timeframe": "1D",
-        "status": "completed", "total": 10, "done": 10,
-    })
-    store.save_hits("cpj_tl_err", [_hit("AAA")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-
-    def _boom(df, lookback_bars=None):
-        raise RuntimeError("detector exploded")
-
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_tl_err"})
-    assert resp.status_code == 200
-    assert resp.json()["items"][0]["trend_lines"] == []
-
-
-def test_symbol_chart_includes_trend_lines(cp_client, monkeypatch):
-    store.save_hits("cpj_tlsym", [_hit("IRCON")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": _fake_trendline("resistance")},
-    )
-
-    chart = cp_client.get("/api/chart-patterns/symbol/IRCON/chart", params={"timeframe": "1D"})
-    assert chart.status_code == 200
-    body = chart.json()
-    assert isinstance(body["trend_lines"], list)
-    assert len(body["trend_lines"]) == 2
-    assert {t["kind"] for t in body["trend_lines"]} == {"support", "resistance"}
-
-
-def test_enrich_keeps_stored_trend_lines_without_detector(monkeypatch):
-    """Fresh stored lines (matching signature) must not trigger the detector."""
-    stored = [_fake_trendline("support"), _fake_trendline("resistance")]
-    item = dict(_hit("AAA"), trend_lines=stored, trend_lines_sig=config.trendline_signature())
-    seen = {}
-
-    def _fetch(symbol, timeframe, **kwargs):
-        seen.update(kwargs)
-        return _make_df(80)
-
-    def _boom(df):
-        raise AssertionError("detect_trendlines must not run for stored lines")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert out[0]["trend_lines"] == stored
-    assert out[0]["candles"], "candle window is still attached"
-    assert seen.get("lookback_bars") == 500
-
-
-def test_enrich_fetches_bounded_lookback_and_recomputes_when_blank(monkeypatch):
-    """Blank stored lines fall back to the detector on a 500-bar fetch."""
+def test_enrich_fetches_bounded_lookback(monkeypatch):
+    """An Auto card fetch still covers the configured detection headroom."""
     seen = {}
 
     def _fetch(symbol, timeframe, **kwargs):
@@ -1425,209 +1323,11 @@ def test_enrich_fetches_bounded_lookback_and_recomputes_when_blank(monkeypatch):
         return _make_df(80)
 
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
 
     out = cp_api._enrich_with_candles([_hit("AAA")], "1D")
 
     assert seen.get("lookback_bars") == 500
-    assert out[0]["trend_lines"] == [_fake_trendline("support")]
-
-
-def test_enrich_recomputes_when_signature_stale(monkeypatch):
-    """Stale stored lines (signature mismatch) are recomputed, not kept."""
-    stored = [_fake_trendline("support")]
-    item = dict(_hit("AAA"), trend_lines=stored, trend_lines_sig="stale-sig")
-    calls = []
-
-    def _boom(df, lookback_bars=None):
-        calls.append(1)
-        raise RuntimeError("detector exploded")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert calls, "stale signature must trigger a detector recompute"
-    assert out[0]["trend_lines"] == []
     assert out[0]["candles"], "candle window is still attached"
-
-
-def test_enrich_keeps_fresh_signature_without_detector(monkeypatch):
-    """A matching signature keeps stored lines (detector NOT called)."""
-    stored = [_fake_trendline("support"), _fake_trendline("resistance")]
-    item = dict(_hit("AAA"), trend_lines=stored, trend_lines_sig=config.trendline_signature())
-
-    def _boom(df, lookback_bars=None):
-        raise AssertionError("detect_trendlines must not run for a fresh signature")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert out[0]["trend_lines"] == stored
-    assert out[0]["candles"], "candle window is still attached"
-
-
-def test_enrich_reuses_scan_lines_when_window_signature_matches(monkeypatch):
-    """A stored hit whose window fingerprint matches the frame skips the detector."""
-    from chart_patterns import trendlines
-
-    df = _make_df(300)
-    stored = [_fake_trendline("support"), _fake_trendline("resistance")]
-    item = dict(
-        _hit("AAA"), trend_lines=stored, trend_lines_sig=config.trendline_signature(),
-        trend_lines_window=trendlines.window_signature(df),
-    )
-    assert item["trend_lines_window"], "fixture must carry a real fingerprint"
-    calls = []
-
-    def _boom(df_, lookback_bars=None):
-        calls.append(1)
-        raise AssertionError("detect_trendlines must not run for a matching window")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: df)
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert not calls
-    assert out[0]["trend_lines"] == stored
-
-
-def test_enrich_recomputes_when_window_signature_is_stale(monkeypatch):
-    """A fingerprint from a different window must not authorise the stored lines."""
-    from chart_patterns import trendlines
-
-    served = _make_df(300)
-    scanned = _make_df(300)
-    scanned.iloc[-1, scanned.columns.get_loc("close")] += 5.0
-    served_fp = trendlines.window_signature(served)
-    scanned_fp = trendlines.window_signature(scanned)
-    assert served_fp != scanned_fp, "fixtures must differ in the trailing window"
-
-    stored = [_fake_trendline("support")]
-    item = dict(
-        _hit("AAA"), trend_lines=stored, trend_lines_sig=config.trendline_signature(),
-        trend_lines_window=scanned_fp,
-    )
-    calls = []
-
-    def _detect(df_, lookback_bars=None):
-        calls.append(1)
-        return {"support": _fake_trendline("support"), "resistance": None}
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: served)
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _detect)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert calls, "a stale window fingerprint must recompute the lines"
-    assert out[0]["trend_lines"] == [_fake_trendline("support")]
-
-
-def test_enrich_recomputes_without_a_window_signature(monkeypatch):
-    """Rows persisted before the fingerprint existed keep the signature-only gate.
-
-    They cannot be proven stale, so they are still honoured (recomputing them
-    on every request is the cost this reuse path exists to avoid); once a
-    fingerprint exists it is enforced.
-    """
-    stored = [_fake_trendline("support")]
-    item = dict(_hit("AAA"), trend_lines=stored, trend_lines_sig=config.trendline_signature())
-
-    def _boom(df_, lookback_bars=None):
-        raise AssertionError("legacy rows keep the signature-only path")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert out[0]["trend_lines"] == stored
-
-
-def test_enrich_reuses_proven_empty_scan_result(monkeypatch):
-    """A scan that found NO lines on this window is an answer, not a miss.
-
-    Treating the empty list as "unknown" re-ran the detector for every such
-    card on every poll — the strictness that made ``/results`` recompute.
-    """
-    from chart_patterns import trendlines
-
-    df = _make_df(300)
-    item = dict(
-        _hit("AAA"), trend_lines=[], trend_lines_sig=config.trendline_signature(),
-        trend_lines_window=trendlines.window_signature(df),
-    )
-
-    def _boom(df_, lookback_bars=None):
-        raise AssertionError("a proven-empty scan result must not recompute")
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: df)
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert out[0]["trend_lines"] == []
-    assert out[0]["candles"], "candle window is still attached"
-
-
-def test_enrich_recomputes_empty_lines_without_a_window_proof(monkeypatch):
-    """An unsigned empty list cannot be told apart from "never ran" → recompute."""
-    item = dict(_hit("AAA"), trend_lines=[], trend_lines_sig=config.trendline_signature())
-    calls = []
-
-    def _detect(df_, lookback_bars=None):
-        calls.append(1)
-        return {"support": _fake_trendline("support"), "resistance": None}
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _detect)
-
-    out = cp_api._enrich_with_candles([item], "1D")
-
-    assert calls
-    assert out[0]["trend_lines"] == [_fake_trendline("support")]
-
-
-def test_scan_persists_trend_lines_window_signature(monkeypatch):
-    """Scan-time hits carry the fingerprint of the window their lines were fitted to."""
-    from chart_patterns import scan as scan_mod
-    from chart_patterns import trendlines
-
-    df = _make_df(300)
-
-    def _detect(df_, timeframe, symbol):
-        return [{"pattern_id": "falling_wedge", "end_date": "2026-09-26", "bars_ago": 1}]
-
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: df)
-    monkeypatch.setattr(scan_mod, "_detect", _detect)
-    monkeypatch.setattr(
-        scan_mod.trendlines_mod, "detect_trendlines",
-        lambda df_, lookback_bars=None: {
-            "support": _fake_trendline("support"), "resistance": None,
-        },
-    )
-
-    result = scan_mod._process_symbol(
-        "AAA", "1D", "cpj_win", compute_trendlines=True, lookback_bars=None,
-    )
-    hit = result["hits"][0]
-    assert hit["trend_lines"], "scan-time lines are still attached"
-    assert hit["trend_lines_sig"] == config.trendline_signature()
-    assert hit["trend_lines_window"] == trendlines.window_signature(df)
-
-    def _boom(df_, lookback_bars=None):
-        raise AssertionError("matching window must not recompute")
-
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-    out = cp_api._enrich_with_candles([dict(hit)], "1D")
-    assert out[0]["trend_lines"] == hit["trend_lines"]
 
 
 def test_results_lookback_bars_spans_full_window(cp_client, monkeypatch):
@@ -1650,10 +1350,6 @@ def test_results_lookback_bars_spans_full_window(cp_client, monkeypatch):
         return _make_df(250)
 
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
 
     resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_lbl", "lookback_bars": 250})
     assert resp.status_code == 200
@@ -1772,70 +1468,7 @@ def test_symbol_chart_live_from_date_and_lookback_intersect(
     assert all(candle["t"][:10] >= "2026-02-01" for candle in body["candles"])
 
 
-def test_results_compute_trendlines_false_skips_detector(cp_client, monkeypatch):
-    store.save_job({
-        "job_id": "cpj_tlskip", "universe": "nifty500", "timeframe": "1D",
-        "status": "completed", "total": 10, "done": 10,
-    })
-    store.save_hits("cpj_tlskip", [_hit("AAA")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-
-    def _boom(df, lookback_bars=None):
-        raise AssertionError("detect_trendlines must not run when compute_trendlines=false")
-
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    resp = cp_client.get(
-        "/api/chart-patterns/results",
-        params={"job_id": "cpj_tlskip", "compute_trendlines": "false"},
-    )
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 1
-    assert items[0]["trend_lines"] == []
-    # Candles + closes are still attached.
-    assert items[0]["candles"], "candle window is still attached"
-    assert items[0]["last_close"] is not None
-    assert items[0]["day_change_pct"] is not None
-
-
-def test_results_compute_trendlines_default_still_computes(cp_client, monkeypatch):
-    store.save_job({
-        "job_id": "cpj_tldef", "universe": "nifty500", "timeframe": "1D",
-        "status": "completed", "total": 10, "done": 10,
-    })
-    store.save_hits("cpj_tldef", [_hit("AAA")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
-
-    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_tldef"})
-    assert resp.status_code == 200
-    assert resp.json()["items"][0]["trend_lines"] == [_fake_trendline("support")]
-
-
-def test_symbol_chart_compute_trendlines_false_skips_detector(cp_client, monkeypatch):
-    store.save_hits("cpj_tlskipchart", [_hit("IRCON")])
-    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-
-    def _boom(df, lookback_bars=None):
-        raise AssertionError("detect_trendlines must not run when compute_trendlines=false")
-
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", _boom)
-
-    chart = cp_client.get(
-        "/api/chart-patterns/symbol/IRCON/chart",
-        params={"timeframe": "1D", "compute_trendlines": "false"},
-    )
-    assert chart.status_code == 200
-    assert chart.json()["trend_lines"] == []
-
-
-
-
-def test_scan_forwards_compute_trendlines_false(cp_client, monkeypatch):
+def test_scan_params_carry_no_trendline_flag(cp_client, monkeypatch):
     captured = {}
 
     def fake_submit(universe, timeframe, requested_by=None, params=None):
@@ -1848,10 +1481,11 @@ def test_scan_forwards_compute_trendlines_false(cp_client, monkeypatch):
     monkeypatch.setattr(cp_api.jobs, "submit", fake_submit)
     resp = cp_client.post(
         "/api/chart-patterns/scan",
-        json={"universe": "nifty500", "timeframe": "1D", "compute_trendlines": False},
+        json={"universe": "nifty500", "timeframe": "1D"},
     )
     assert resp.status_code == 200
-    assert captured["params"]["compute_trendlines"] is False
+    assert "compute_trendlines" not in captured["params"]
+    assert "trend_lines" not in captured["params"]
 
 
 def test_scan_lookback_boundaries_accepted(cp_client, monkeypatch):
@@ -2054,14 +1688,7 @@ def test_results_items_carry_tags(cp_client, monkeypatch):
     })
     store.save_hits("cpj_tags", [_hit("NIFTYBEES"), _hit("RELIANCE"), _hit("AAA")])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
-    resp = cp_client.get(
-        "/api/chart-patterns/results",
-        params={"job_id": "cpj_tags", "compute_trendlines": "false"},
-    )
+    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_tags"})
     assert resp.status_code == 200
     by_symbol = {item["symbol"]: item for item in resp.json()["items"]}
     assert set(by_symbol) == {"NIFTYBEES", "RELIANCE", "AAA"}
@@ -2184,10 +1811,6 @@ def test_results_cards_lookback_bars_clamps_to_exactly_n(cp_client, monkeypatch)
         return _make_df(300)
 
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
 
     resp = cp_client.get(
         "/api/chart-patterns/results",
@@ -2212,10 +1835,6 @@ def test_results_card_series_capped_at_card_max_bars(cp_client, monkeypatch):
     store.save_hits("cpj_cardcap", [_hit("AAA")])
     df = _make_df(713)
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: df)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": _fake_trendline("support"), "resistance": None},
-    )
 
     resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_cardcap"})
     assert resp.status_code == 200
@@ -2225,8 +1844,6 @@ def test_results_card_series_capped_at_card_max_bars(cp_client, monkeypatch):
     assert item["last_close"] == pytest.approx(float(df["close"].iloc[-1]))
     assert item["day_change_pct"] is not None
     assert item["close_bar_date"] is not None, "the close still carries its bar date"
-    # The estimator still ran on the FULL frame, not the capped series.
-    assert len(item["trend_lines"]) == 1
 
 
 def test_results_card_cap_does_not_touch_the_full_chart(cp_client, monkeypatch, no_stale_first):
@@ -2254,10 +1871,6 @@ def test_results_card_and_stream_agree_on_the_capped_series(cp_client, monkeypat
     })
     store.save_hits("cpj_cardcap_stream", [_hit("AAA")])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(713))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     batch = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_cardcap_stream"})
     assert batch.status_code == 200
@@ -2267,7 +1880,7 @@ def test_results_card_and_stream_agree_on_the_capped_series(cp_client, monkeypat
     async def _collect():
         gen = cp_api._results_sse_events(
             [dict(item)], default_timeframe="1D", lookback_bars=None,
-            compute_trendlines=True, total=1, summary={}, data_through=None,
+            total=1, summary={}, data_through=None,
             request=None, max_bars=config.CARD_MAX_BARS,
         )
         out = []
@@ -2358,10 +1971,6 @@ def test_symbol_chart_1d_marks_synthetic_last_bar(cp_client, monkeypatch, tmp_pa
     monkeypatch.setattr(
         "market_data.market_data.get_api_client", lambda: _partial_tape(day=today)
     )
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     chart = cp_client.get("/api/chart-patterns/symbol/IRCON/chart", params={"timeframe": "1D"})
     assert chart.status_code == 200
@@ -2389,10 +1998,6 @@ def test_symbol_chart_1d_empty_tape_has_no_partial_mark(cp_client, monkeypatch, 
     monkeypatch.setattr(
         "market_data.market_data.get_api_client",
         lambda: SimpleNamespace(fetch_intraday_data_v3=lambda **kwargs: empty),
-    )
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
     )
 
     chart = cp_client.get("/api/chart-patterns/symbol/IRCON/chart", params={"timeframe": "1D"})
@@ -2511,9 +2116,8 @@ def test_symbol_chart_detect_patterns_returns_hits(cp_client, monkeypatch, no_st
     assert body["overlays"][-1]["pattern_id"] == "double_bottom"
     assert body["overlays"][-1]["start_date"] == "2026-01-01"
     assert body["overlays"][-1]["end_date"] == "2026-02-01"
-    # Candles and trend_lines are unchanged.
+    # Candles are unchanged.
     assert len(body["candles"]) == 80
-    assert isinstance(body["trend_lines"], list)
 
 
 def test_symbol_chart_without_detect_patterns_returns_stored_hits(cp_client, monkeypatch, no_stale_first):
@@ -2542,9 +2146,9 @@ def test_symbol_chart_without_detect_patterns_returns_stored_hits(cp_client, mon
     # A successful network-path chart now carries the same freshness keys as a
     # cache serve; only the optional expected_as_of may additionally appear.
     assert set(body) - {"expected_as_of"} == {
-        "symbol", "timeframe", "candles", "overlays", "trend_lines",
+        "symbol", "timeframe", "candles", "overlays",
         "as_of", "stale", "detection_as_of", "hits", "close_bar_date",
-        "indicators", "sr_zones",
+        "indicators", "sr_zones", "data_source", "market_open",
     }
     _assert_chart_extras(body)
     assert len(body["overlays"]) == 1
@@ -2577,6 +2181,7 @@ def test_symbol_chart_stale_first_returns_stored_hits(cp_client, monkeypatch):
     store.save_hits("cpj_storedsf", [_hit("IRCON")])
     df = _make_df(80)
     monkeypatch.setattr(cp_api, "_stale_first_frame", lambda *a, **k: (df, "2026-03-11", 1.0))
+    _pin_last_completed_session(monkeypatch, "2026-03-11")
     monkeypatch.setattr(cp_api, "_kick_stale_first_refresh", lambda *a, **k: True)
     monkeypatch.setattr(cp_api.candles, "missing_today_bar", lambda _df: False)
 
@@ -2990,10 +2595,6 @@ def test_large_results_response_is_gzipped_with_identical_body(gz_client, monkey
     })
     store.save_hits("cpj_gz", [_hit(f"GZ{i:03d}") for i in range(10)])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(500))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     plain = gz_client.get(
         "/api/chart-patterns/results",
@@ -3040,10 +2641,6 @@ def test_results_auto_returns_whole_fetched_window(cp_client, monkeypatch):
     })
     store.save_hits("cpj_auto", [_hit("AAA")])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_auto"})
     assert resp.status_code == 200
@@ -3058,10 +2655,6 @@ def test_gzip_wire_bytes_decompress_to_identical_payload(gz_app, monkeypatch):
     })
     store.save_hits("cpj_gz_wire", [_hit(f"GZ{i:03d}") for i in range(10)])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(500))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
     path = "/api/chart-patterns/results?job_id=cpj_gz_wire"
 
     _, plain_headers, plain_body = asyncio.run(_raw_asgi_get(gz_app, path, "identity"))
@@ -3254,6 +2847,16 @@ def test_candle_fields_delegates_to_last_close_change(monkeypatch):
 
 
 
+def test_chart_fetch_timeout_default_is_bounded_30s():
+    """The forced-refresh candle fetch cap defaults to 30s (still bounded and
+    still overridable via CHART_FETCH_TIMEOUT_SEC).
+
+    A 7s cap aborted live refreshes that take ~7.01s and served a stale frame
+    with ``upstream timed out after 7s``.
+    """
+    assert cp_api._CHART_FETCH_TIMEOUT_SEC == 30.0
+
+
 def _hanging_fetch(symbol, timeframe, **kwargs):
     """Simulate a hung Upstox/TV feed that never returns."""
     import threading as _threading
@@ -3296,7 +2899,7 @@ def test_symbol_chart_fetch_timeout_returns_empty_200(cp_client, monkeypatch, tm
     assert body["symbol"] == "POWERMECH" and body["timeframe"] == "1D"
     assert body["indicators"] is None
     assert body["sr_zones"] == []
-    assert set(body) >= {"symbol", "timeframe", "candles", "overlays", "trend_lines", "error", "note"}
+    assert set(body) >= {"symbol", "timeframe", "candles", "overlays", "error", "note"}
     # The timeout bound the wait: nowhere near the 30s hang.
     assert elapsed < 5, f"fetch was not bounded: {elapsed:.1f}s"
 
@@ -3392,10 +2995,6 @@ def test_symbol_chart_normal_path_unchanged(cp_client, monkeypatch, no_stale_fir
         return _make_df(80)
 
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _df)
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df, lookback_bars=None: {"support": None, "resistance": None},
-    )
     cp_api._chart_neg_cache.clear()
 
     chart = cp_client.get("/api/chart-patterns/symbol/RELIANCE/chart", params={"timeframe": "1D", "limit": 50})
@@ -3406,9 +3005,9 @@ def test_symbol_chart_normal_path_unchanged(cp_client, monkeypatch, no_stale_fir
     assert body["candles"][0]["t"] and "o" in body["candles"][0]
     assert "error" not in body and "note" not in body
     assert set(body) - {"expected_as_of"} == {
-        "symbol", "timeframe", "candles", "overlays", "trend_lines",
+        "symbol", "timeframe", "candles", "overlays",
         "as_of", "stale", "detection_as_of", "hits", "close_bar_date",
-        "indicators", "sr_zones",
+        "indicators", "sr_zones", "data_source", "market_open",
     }
     _assert_chart_extras(body)
     assert body["hits"][0]["pattern_id"] == "falling_wedge"
@@ -3467,7 +3066,7 @@ def test_symbol_chart_fetch_timeout_stale_fallback_returns_cached_frame(
     assert "error" not in body
     assert len(body["candles"]) == 80
     assert body["candles"][-1]["c"] == pytest.approx(float(df["close"].iloc[-1]))
-    assert body["overlays"] == [] and body["trend_lines"] == []
+    assert body["overlays"] == []
     _assert_chart_extras(body)
     assert elapsed < 5, f"fetch was not bounded: {elapsed:.1f}s"
     joined = [rec.getMessage() for rec in caplog.records]
@@ -3642,6 +3241,28 @@ def _pin_last_completed_session(monkeypatch, day: str = "2026-11-09"):
     )
 
 
+def _freeze_chart_now(monkeypatch, day: str = "2026-11-09", hh: int = 10, mm: int = 30):
+    from datetime import datetime as _dt
+
+    from trading.timezone import IST
+
+    year, month, dom = (int(p) for p in day.split("-"))
+    monkeypatch.setattr(
+        cp_api, "_chart_now_ist",
+        lambda: _dt(year, month, dom, hh, mm, tzinfo=IST),
+    )
+
+
+def _open_market_tail_fails(monkeypatch, message: str = "tail down"):
+    """Open-market stale-first path whose live tail provider always fails."""
+    monkeypatch.setattr(cp_api, "_india_market_open", lambda *a, **k: True)
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(cp_api, "fetch_live_tail", _fail)
+
+
 def test_symbol_chart_stale_first_serves_cached_frame_immediately(
     cp_client, monkeypatch, tmp_path,
 ):
@@ -3686,13 +3307,16 @@ def test_symbol_chart_stale_first_serves_cached_frame_immediately(
     assert body["cached"] is True and body["stale"] is False
     assert body["as_of"] == "2026-11-09"
     assert body["detection_as_of"] == "2026-11-09"
+    assert body["data_source"] == "cache"
+    assert body["market_open"] is False
+    assert body["refreshing"] is False
     assert "expected_as_of" not in body
-    assert "served cached frame" in body["note"] and "background" in body["note"]
+    assert "served cached frame" in body["note"] and "market closed" in body["note"]
     assert "error" not in body
     assert len(body["candles"]) == 80
     _assert_chart_extras(body)
     assert fetch_calls == [], "stale-first must not touch the network"
-    assert kicks == [("POWERMECH", "1D", config.READ_LOOKBACK_BARS)]
+    assert kicks == [], "a closed market serves the cache without a refresh"
     assert body["hits"] and body["hits"][0]["pattern_id"] == "double_bottom"
     assert len(engine_calls) == 1
     assert elapsed < 2.0, f"stale-first was not instant: {elapsed:.1f}s"
@@ -3705,7 +3329,7 @@ def test_symbol_chart_stale_first_serves_cached_frame_immediately(
     assert again.json()["hits"] == body["hits"]
     assert len(engine_calls) == 1, "second call must be served from the pattern-hit cache"
     assert fetch_calls == []
-    assert len(kicks) == 2
+    assert len(kicks) == 0
 
 
 def test_symbol_chart_stale_first_miss_uses_network_path(cp_client, monkeypatch, tmp_path):
@@ -3819,7 +3443,7 @@ def test_symbol_chart_stale_first_intraday_today_frame_served(cp_client, monkeyp
     assert body["cached"] is True and body["stale"] is True
     assert body["as_of"] == "2026-11-09"
     assert fetch_calls == []
-    assert kicks == [("POWERMECH", "5m", config.READ_LOOKBACK_BARS)]
+    assert kicks == []
 
 
 def test_symbol_chart_stale_first_uses_lookback_variant(cp_client, monkeypatch, tmp_path):
@@ -3854,7 +3478,7 @@ def test_symbol_chart_stale_first_uses_lookback_variant(cp_client, monkeypatch, 
     assert miss.status_code == 200
     assert "cached" not in miss.json()
     assert fetch_calls == [("POWERMECH", "1D")]
-    assert len(kicks) == 1
+    assert len(kicks) == 0
 
 
 def test_symbol_chart_stale_first_oversized_frame_falls_back_to_network(
@@ -3902,7 +3526,7 @@ def test_symbol_chart_stale_first_takes_precedence_over_neg_cache(
     cp_api._chart_neg_cache_put(
         "POWERMECH", "1D", cp_api._ist_session_date(),
         {"symbol": "POWERMECH", "timeframe": "1D", "candles": [],
-         "overlays": [], "trend_lines": [], "error": "no_data", "note": "cached empty"},
+         "overlays": [], "error": "no_data", "note": "cached empty"},
     )
     fetch_calls: list = []
 
@@ -3957,10 +3581,10 @@ def test_symbol_chart_1w_stale_first_resamples_daily_cache(cp_client, monkeypatc
     )
     assert chart.status_code == 200
     body = chart.json()
-    assert body["cached"] is True and body["stale"] is True
+    assert body["cached"] is True and body["stale"] is False
     assert body["as_of"] == "2026-10-09"
     assert fetch_calls == [], "resample serve must not touch the network"
-    assert kicks == [("POWERMECH", "1W", config.READ_LOOKBACK_BARS)]
+    assert kicks == []
     candles = body["candles"]
     assert len(candles) == 2  # weeks ending Fri Oct 2 and Fri Oct 9
     assert candles[0]["o"] == 100.0 and candles[0]["h"] == 102.0
@@ -3995,7 +3619,7 @@ def test_symbol_chart_1w_exact_cache_takes_precedence_over_resample(
     )
     assert chart.status_code == 200
     body = chart.json()
-    assert body["cached"] is True and body["stale"] is True
+    assert body["cached"] is True and body["stale"] is False
     assert body["as_of"] == "2026-10-09"
     assert len(body["candles"]) == len(df)  # exact cache served un-resampled
     assert fetch_calls == []
@@ -4061,7 +3685,7 @@ def test_symbol_chart_period_exact_cache_served_on_wednesday(
     assert body["cached"] is True
     assert body["as_of"] == label
     assert len(body["candles"]) == len(df), "exact cache served un-resampled"
-    assert kicks == [("POWERMECH", timeframe, config.READ_LOOKBACK_BARS)]
+    assert kicks == [], "a closed market serves the cache without a refresh"
 
 
 @pytest.mark.parametrize(
@@ -4139,8 +3763,9 @@ def test_stale_first_resampled_daily_drops_incomplete_current_period(
 
     result = cp_api._stale_first_resampled_daily("POWERMECH", timeframe)
     assert result is not None
-    out, as_of, _ = result
+    out, as_of, _, path = result
     assert as_of == "2026-10-07"
+    assert path == cp_api.candles._cache_path("1D", "POWERMECH", None)
 
     dates = cp_api._ist_session_dates(out.index)
     assert dates, "completed periods must remain"
@@ -4192,18 +3817,12 @@ def test_pattern_hit_cache_hit_skips_engine_and_detector(cp_client, monkeypatch)
     store.save_hits("cpj_patcache", [_hit("IRCON")])
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
     engine_calls: list = []
-    detect_calls: list = []
 
     def fake_detect(df_, timeframe, symbol):
         engine_calls.append(1)
         return [_live_hit(symbol)]
 
-    def fake_tl(df_, lookback_bars=None):
-        detect_calls.append(1)
-        return {"support": _fake_trendline("support"), "resistance": None}
-
     monkeypatch.setattr(cp_api, "engine_mod", SimpleNamespace(detect_patterns=fake_detect))
-    monkeypatch.setattr(cp_api.trendlines_mod, "detect_trendlines", fake_tl)
 
     first = cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
@@ -4215,10 +3834,7 @@ def test_pattern_hit_cache_hit_skips_engine_and_detector(cp_client, monkeypatch)
     )
     assert first.status_code == second.status_code == 200
     assert first.json()["hits"] == second.json()["hits"]
-    assert first.json()["trend_lines"] == second.json()["trend_lines"]
-    assert first.json()["trend_lines"] == [_fake_trendline("support")]
     assert len(engine_calls) == 1
-    assert len(detect_calls) == 1
 
 
 def test_pattern_hit_cache_keyed_by_session(cp_client, monkeypatch):
@@ -4236,10 +3852,6 @@ def test_pattern_hit_cache_keyed_by_session(cp_client, monkeypatch):
         return [_live_hit(symbol)]
 
     monkeypatch.setattr(cp_api, "engine_mod", SimpleNamespace(detect_patterns=fake_detect))
-    monkeypatch.setattr(
-        cp_api.trendlines_mod, "detect_trendlines",
-        lambda df_, lookback_bars=None: {"support": None, "resistance": None},
-    )
 
     cp_client.get(
         "/api/chart-patterns/symbol/IRCON/chart",
@@ -4264,8 +3876,9 @@ def test_pattern_hit_cache_keyed_by_session(cp_client, monkeypatch):
 def test_symbol_chart_stale_first_serves_one_session_behind(
     cp_client, monkeypatch, tmp_path,
 ):
-    """A frame one session behind (weekend/Monday before the fresh scan) is
-    still served instantly with stale=true when no today bar exists."""
+    """After the close a frame behind the last completed session is no longer
+    served stale-first: it is repaired on the network path. The freshness fields
+    still describe the lagging frame the fetch returned."""
     df = _make_df_session_current(80, end="2026-11-08")
     monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
     _seed_live_edge_disk_cache("POWERMECH", "1D", df, variant=_disk_cache_variant())
@@ -4287,11 +3900,13 @@ def test_symbol_chart_stale_first_serves_one_session_behind(
 
     assert chart.status_code == 200
     body = chart.json()
-    assert body["cached"] is True and body["stale"] is True
+    assert "cached" not in body
+    assert body["data_source"] == "provider"
+    assert body["stale"] is True
     assert body["as_of"] == "2026-11-08"
     assert body["detection_as_of"] == "2026-11-08"
     assert body["expected_as_of"] == "2026-11-09"
-    assert fetch_calls == []
+    assert fetch_calls == [("POWERMECH", "1D")]
 
 
 def test_kick_stale_first_refresh_refetches_with_force_refresh(cp_client, monkeypatch):
@@ -4437,6 +4052,8 @@ def test_stale_first_as_of_advances_after_refresh(cp_client, monkeypatch, tmp_pa
     monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(cp_api.candles, "_is_today", lambda *a, **k: True)
     _pin_last_completed_session(monkeypatch, "2026-11-09")
+    _freeze_chart_now(monkeypatch, "2026-11-09", 10, 30)
+    _open_market_tail_fails(monkeypatch)
     fresh = _make_df_session_current(80, end="2026-11-09")
     monkeypatch.setattr(
         md, "fetch_candles_for_timeframe",
@@ -4453,8 +4070,19 @@ def test_stale_first_as_of_advances_after_refresh(cp_client, monkeypatch, tmp_pa
     assert b1["cached"] is True and b1["stale"] is True
     assert b1["as_of"] == "2026-11-08"
     assert b1.get("expected_as_of") == "2026-11-09"
-    assert "expected through 2026-11-09" in b1["note"]
+    assert b1["refreshing"] is True
+    assert "live tail unavailable" in b1["note"]
 
+    # Once the refresh has written the current frame, a working tail confirms
+    # it (no new bar) and the chart is no longer stale.
+    monkeypatch.setattr(
+        cp_api, "fetch_live_tail",
+        lambda symbol, timeframe, cached, **kwargs: SimpleNamespace(
+            frame=cached, appended=0, updated=0,
+            cache_through=cached.index[-1], latest_bar=cached.index[-1],
+            provider_called=True, error=None,
+        ),
+    )
     second = cp_client.get("/api/chart-patterns/symbol/POWERMECH/chart", params={"timeframe": "1D"})
     assert second.status_code == 200
     b2 = second.json()
@@ -4471,6 +4099,8 @@ def test_refresh_failure_keeps_stale_with_retry(cp_client, monkeypatch, tmp_path
     monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(cp_api.candles, "_is_today", lambda *a, **k: True)
     _pin_last_completed_session(monkeypatch, "2026-11-09")
+    _freeze_chart_now(monkeypatch, "2026-11-09", 10, 30)
+    _open_market_tail_fails(monkeypatch)
     _seed_stale_cache(cp_api.candles, tmp_path, "POWERMECH", "2026-11-08")
     _no_intraday_tape(monkeypatch)
 
@@ -4500,7 +4130,7 @@ def test_refresh_failure_keeps_stale_with_retry(cp_client, monkeypatch, tmp_path
 def test_stale_first_too_stale_falls_to_network(cp_client, monkeypatch, tmp_path):
     """A frame older than the max-staleness cap is not served stale-first;
     the request falls through to the normal network path (no refresh kick).
-    Raising the cap makes the same frame eligible again."""
+    With the market open, raising the cap makes the same frame eligible again."""
     import market_data.market_data as md
 
     monkeypatch.setattr(cp_api.candles, "CACHE_DIR", tmp_path)
@@ -4529,17 +4159,30 @@ def test_stale_first_too_stale_falls_to_network(cp_client, monkeypatch, tmp_path
     assert fetch_calls == [("POWERMECH", "1D")]
     assert kicks == [], "no refresh kick on the network path"
 
-    # Phase 2: raising the cap makes the same (still-cached) 2026-11-05 frame
-    # eligible for stale-first again; no new network fetch. Seed the lb500
-    # variant too, since _stale_first_frame reads it before the default entry.
+    # Phase 2: with the market open the cap governs. Raising it makes the same
+    # (still-cached) 2026-11-05 frame eligible again; no new network fetch. Seed
+    # the lb500 variant too, since _stale_first_frame reads it before the default.
+    from types import SimpleNamespace
+
     _seed_stale_cache(cp_api.candles, tmp_path, "POWERMECH", "2026-11-05")
     _seed_stale_cache(cp_api.candles, tmp_path, "POWERMECH", "2026-11-05", variant="lb500")
     monkeypatch.setattr(cp_api, "_MAX_STALE_DAYS", 10)
+    monkeypatch.setattr(cp_api, "_india_market_open", lambda *a, **k: True)
+    _freeze_chart_now(monkeypatch, "2026-11-09", 10, 30)
+    monkeypatch.setattr(
+        cp_api, "fetch_live_tail",
+        lambda *a, **k: SimpleNamespace(
+            frame=a[2], appended=0, updated=0,
+            cache_through=None, latest_bar=None,
+            provider_called=False, error=None,
+        ),
+    )
     again = cp_client.get("/api/chart-patterns/symbol/POWERMECH/chart", params={"timeframe": "1D"})
     b = again.json()
     assert b["cached"] is True and b["stale"] is True
     assert b["as_of"] == "2026-11-05"
     assert b.get("expected_as_of") == "2026-11-09"
+    assert b["data_source"] == "cache"
     assert fetch_calls == [("POWERMECH", "1D")]  # stale-first served, no re-fetch
 
 
@@ -4552,6 +4195,7 @@ def test_refresh_dedupes_no_storm(cp_client, monkeypatch, tmp_path):
     monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(candles, "_is_today", lambda *a, **k: True)
     _pin_last_completed_session(monkeypatch, "2026-11-09")
+    _open_market_tail_fails(monkeypatch)
     _seed_stale_cache(candles, tmp_path, "POWERMECH", "2026-11-08")
 
     gate = threading.Event()
