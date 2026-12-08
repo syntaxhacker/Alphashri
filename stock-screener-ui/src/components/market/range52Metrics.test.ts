@@ -21,6 +21,7 @@ import {
   posBinIndex,
   posBinRange,
   posHistogram,
+  quadrantLabelsToShow,
   range52RowDisplay,
   range52SortEntries,
   selectRange52Points,
@@ -465,7 +466,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
-  test("top-3 points by market cap carry direct symbol labels; narrow hides them", () => {
+  test("top-3 points by market cap carry direct symbol labels; narrow hides colliding ones", () => {
     const rows = [
       makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
       makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
@@ -484,8 +485,39 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(wide.get("AAA")?.label).toBeUndefined();
     expect(wide.get("EEE")?.label).toBeUndefined();
 
+    // Every row sits at the same coordinates, so at narrow width the
+    // higher-cap labels win the space and the rest are hidden.
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    expect(narrow.get("BBB")?.label?.show).toBe(false);
+    expect(narrow.get("BBB")?.label?.show).toBe(true);
+    expect(narrow.get("CCC")?.label).toBeUndefined();
+    expect(narrow.get("DDD")?.label).toBeUndefined();
+  });
+
+  test("narrow quadrant labels: separated top-3 all show", () => {
+    const rows = [
+      makeRow({ symbol: "HI1", marketCapCr: 500, close: 118, highDaysAgo: 10 }),
+      makeRow({ symbol: "HI2", marketCapCr: 400, close: 110, highDaysAgo: 150 }),
+      makeRow({ symbol: "HI3", marketCapCr: 300, close: 102, highDaysAgo: 300 }),
+      makeRow({ symbol: "LO", marketCapCr: 100, close: 100, highDaysAgo: 20 }),
+    ];
+    const option = buildRange52QuadrantOption(rows, "high", true);
+    const bySym = new Map(
+      (option.series[0]!.data as Array<{ sym: string; label?: { show: boolean } }>).map((p) => [p.sym, p]),
+    );
+    for (const sym of ["HI1", "HI2", "HI3"]) {
+      expect(bySym.get(sym)?.label?.show, sym).toBe(true);
+    }
+    expect(bySym.get("LO")?.label).toBeUndefined();
+  });
+
+  test("quadrantLabelsToShow keeps the higher-cap label when chips collide", () => {
+    const points = [
+      { sym: "BIG", cap: 300, value: [5, 100] as [number, number] },
+      { sym: "NEAR", cap: 200, value: [6, 110] as [number, number] },
+      { sym: "FAR", cap: 100, value: [15, 300] as [number, number] },
+    ];
+    expect([...quadrantLabelsToShow(points, true)].sort()).toEqual(["BIG", "FAR"]);
+    expect([...quadrantLabelsToShow(points)].sort()).toEqual(["BIG", "FAR", "NEAR"]);
   });
 
   test("recent10/recent30 compare calendar days on both sides", () => {

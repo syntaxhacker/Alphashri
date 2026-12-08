@@ -237,6 +237,14 @@ async function expectQuadrantPainted(page: Page): Promise<void> {
     .toBeGreaterThan(150);
 }
 
+/** Align the list scrollport to its end so the frame closes on complete
+ *  group rows instead of a group header orphaned at the bottom edge. */
+async function scrollListToEnd(page: Page): Promise<void> {
+  await page.getByTestId("range52-list").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+}
+
 async function shoot(page: Page, stateId: StateId, width: ViewportWidth, settleSelector: string): Promise<void> {
   await waitForSettled(page, settleSelector, { timeout: 40_000 });
   await page.screenshot({ path: `${SHOT_DIR}/${STATE_FILES[stateId][width]}` });
@@ -263,6 +271,8 @@ test.describe("range52 evidence", () => {
           ["TITAN", { highDays: 0, highDate: "2026-12-04", lowDays: 40, lowDate: "2026-10-25" }],
           ["HDFCBANK", { highDays: 0, highDate: "2026-12-04", lowDays: 18, lowDate: "2026-11-16" }],
           ["SBIN", { highDays: 0, highDate: "2026-12-04", lowDays: 26, lowDate: "2026-11-08" }],
+          ["ONGC", { highDays: 0, highDate: "2026-12-04", lowDays: 12, lowDate: "2026-11-22" }],
+          ["SUNPHARMA", { highDays: 0, highDate: "2026-12-04", lowDays: 22, lowDate: "2026-11-12" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
@@ -284,6 +294,8 @@ test.describe("range52 evidence", () => {
           ["POWERGRID", { highDays: 1, highDate: "2026-12-03", lowDays: 8, lowDate: "2026-11-26" }],
           ["COALINDIA", { highDays: 1, highDate: "2026-12-03", lowDays: 22, lowDate: "2026-11-12" }],
           ["TATAPOWER", { highDays: 1, highDate: "2026-12-03", lowDays: 44, lowDate: "2026-10-21" }],
+          ["RELIANCE", { highDays: 1, highDate: "2026-12-03", lowDays: 9, lowDate: "2026-11-25" }],
+          ["HDFCBANK", { highDays: 1, highDate: "2026-12-03", lowDays: 30, lowDate: "2026-11-04" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
@@ -306,6 +318,8 @@ test.describe("range52 evidence", () => {
           ["TITAN", { highDays: 12, highDate: "2026-11-22", lowDays: 0, lowDate: "2026-12-04" }],
           ["INFY", { highDays: 9, highDate: "2026-11-25", lowDays: 0, lowDate: "2026-12-04" }],
           ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 0, lowDate: "2026-12-04" }],
+          ["RELIANCE", { highDays: 16, highDate: "2026-11-18", lowDays: 0, lowDate: "2026-12-04" }],
+          ["SUNPHARMA", { highDays: 28, highDate: "2026-11-06", lowDays: 0, lowDate: "2026-12-04" }],
         ]),
       );
       await clickSide(page, "low");
@@ -314,8 +328,8 @@ test.describe("range52 evidence", () => {
         "Low touched at close",
         { timeout: 30_000 },
       );
-      // Both clicks fully applied: exactly the six at-close low rows remain.
-      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(6, {
+      // Both clicks fully applied: exactly the eight at-close low rows remain.
+      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(8, {
         timeout: 30_000,
       });
       await expect(page.getByTestId("range52-row-SBIN")).toBeVisible({ timeout: 30_000 });
@@ -342,6 +356,7 @@ test.describe("range52 evidence", () => {
       await expect(page.getByTestId("range52-distance-SBIN")).toContainText("above low", {
         timeout: 30_000,
       });
+      await scrollListToEnd(page);
       await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -359,6 +374,8 @@ test.describe("range52 evidence", () => {
           ["SUNPHARMA", { highDays: 35, highDate: "2026-10-30", lowDays: 50, lowDate: "2026-10-15" }],
           ["HDFCBANK", { highDays: 40, highDate: "2026-10-25", lowDays: 35, lowDate: "2026-10-30" }],
           ["SBIN", { highDays: 38, highDate: "2026-10-27", lowDays: 44, lowDate: "2026-10-21" }],
+          ["TITAN", { highDays: 44, highDate: "2026-10-21", lowDays: 38, lowDate: "2026-10-27" }],
+          ["POWERGRID", { highDays: 50, highDate: "2026-10-15", lowDays: 42, lowDate: "2026-10-23" }],
         ]),
       );
       await clickSide(page, "low");
