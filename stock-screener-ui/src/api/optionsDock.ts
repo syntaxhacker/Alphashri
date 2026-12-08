@@ -17,10 +17,9 @@ import {
   retryAfterMsOf,
   type ApiErrorKind,
 } from "./apiError";
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { finiteNumber } from "./wireParse";
 
-const OPTIONS_BASE = `${API_BASE}/api/options`;
 
 /** One retry at most, and only for a failure that can plausibly succeed again. */
 const RETRY_DELAY_MS = 250;
@@ -509,7 +508,7 @@ export async function fetchUnderlying(
   signal?: AbortSignal,
 ): Promise<UnderlyingInfo | null> {
   const body = await requestJson<RawUnderlyingResponse>(
-    `${OPTIONS_BASE}/underlying/${encodeURIComponent(symbol)}`,
+    `${API_ENDPOINTS.OPTIONS}/underlying/${encodeURIComponent(symbol)}`,
     signal,
     "Could not load the option listing",
   );
@@ -525,7 +524,7 @@ export async function fetchChain(
   const refresh = options?.refresh ? "&refresh=1" : "";
   const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
   const body = await requestJson<RawChainResponse>(
-    `${OPTIONS_BASE}/chain/${encodeURIComponent(symbol)}?${query}`,
+    `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
     signal,
     "Could not load the option chain",
   );
