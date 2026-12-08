@@ -448,16 +448,48 @@ class FileChainProvider:
                     return True
         return False
 
+    def session_summary(
+        self, underlying: str, day: date
+    ) -> tuple[int, bool, dict[str, list[datetime]], set[str]]:
+        """All per-session picker stats from a single ``_read`` of the file.
+
+        Returns ``(frames, replayable, usable_by_expiry, expiries)`` — the
+        exact outputs of ``session_stats``, ``session_usable_by_expiry`` and
+        ``session_expiries`` combined. ``replay_sessions`` needs all four per
+        (underlying, day); reading the day's whole chain JSONL three times
+        (once per legacy method) made that endpoint take >110s on the real
+        tape. ``frames`` is distinct timestamps pooled across expiries,
+        ``replayable`` needs a signal bar, the next bar as fill and a priced
+        mark after it (two timestamps are never enough), ``usable_by_expiry``
+        holds sorted priced timestamps per expiry (a timestamp counts only
+        when that expiry's frame carries a priced CE/PE leg), and
+        ``expiries`` is every non-empty expiry recorded that day, priced or
+        not — nothing inferred from today's chain.
+        """
+        by_ts: dict[datetime, bool] = {}
+        by_expiry: dict[str, set[datetime]] = {}
+        expiries: set[str] = set()
+        for row in self._read(underlying, day):
+            priced = self._frame_priced(row)
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
+            if priced:
+                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
+            if row["expiry"]:
+                expiries.add(row["expiry"])
+        usable = {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
+        return len(by_ts), _replayable_marks(by_ts), usable, expiries
+
     def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
         """Distinct frame count and whether the engine can replay the session.
 
         The engine needs a signal bar, the next bar as the fill and a priced
         mark after that fill; two timestamps are never enough.
         """
-        by_ts: dict[datetime, bool] = {}
-        for row in self._read(underlying, day):
-            by_ts[row["t"]] = by_ts.get(row["t"], False) or self._frame_priced(row)
-        return len(by_ts), _replayable_marks(by_ts)
+        frames, replayable, _usable, _expiries = self.session_summary(
+            underlying, day)
+        return frames, replayable
 
     def session_usable_by_expiry(
         self, underlying: str, day: date
@@ -467,13 +499,9 @@ class FileChainProvider:
         A timestamp counts for an expiry only when that expiry's frame at the
         timestamp carries at least one priced (CE or PE, any strike) leg.
         """
-        by_expiry: dict[str, set[datetime]] = {}
-        for row in self._read(underlying, day):
-            if self._frame_priced(row):
-                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
-        return {
-            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
-        }
+        _frames, _replayable, usable, _expiries = self.session_summary(
+            underlying, day)
+        return usable
 
     def session_expiries(self, underlying: str, day: date) -> set[str]:
         """Contract expiries actually recorded in ``day``'s file rows.
@@ -481,10 +509,9 @@ class FileChainProvider:
         The recorded rows carry the expiry, so a file-only session can expose
         it instead of an empty string; nothing is inferred from today's chain.
         """
-        return {
-            row["expiry"] for row in self._read(underlying, day)
-            if row["expiry"]
-        }
+        _frames, _replayable, _usable, expiries = self.session_summary(
+            underlying, day)
+        return expiries
 
     def _recent_rows(self, underlying: str, target: datetime) -> list[dict]:
         day = _ist(target).date()

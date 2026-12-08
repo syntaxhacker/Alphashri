@@ -6,10 +6,13 @@ only wires them to the request's DB session and shapes the wire payloads.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import math
 import re
+import threading
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -45,6 +48,29 @@ logger = logging.getLogger("options_paper.service")
 IST = config.IST
 MAX_SESSIONS = 200
 MAX_UNDERLYINGS = 80
+
+# ``replay_sessions`` result cache: a single global entry (the picker list is
+# not per-user/per-request — it unions every underlying's snapshots and
+# recorded files), TTL 60s. The underlying data only changes when a new
+# recording day lands or new snapshots are written, so serving a picker list
+# up to 60s old is acceptable; in return a cache hit touches neither the DB
+# nor the chain files at all. Without it every page load recomputed up to
+# MAX_UNDERLYINGS underlyings × every recorded day and saturated the sync
+# threadpool (>110s, starving unrelated endpoints). The lock is held across
+# the compute (single-flight) so concurrent callers after expiry share one
+# recomputation instead of stampeding the tape. Callers always receive a
+# deepcopy — mutating a returned list/dict must never poison the cache.
+# Tests can monkeypatch ``_SESSIONS_TTL_SEC`` (e.g. 0 forces a recompute on
+# the next call) or clear via ``_clear_sessions_cache()``.
+_SESSIONS_TTL_SEC = 60.0
+_SESSIONS_CACHE: dict = {}
+_SESSIONS_CACHE_LOCK = threading.Lock()
+
+
+def _clear_sessions_cache() -> None:
+    """Drop the cached ``replay_sessions`` result (test isolation hook)."""
+    with _SESSIONS_CACHE_LOCK:
+        _SESSIONS_CACHE.clear()
 _MAX_SNAPSHOT_ROWS = 2000
 _MAX_EXPIRY_PAST = timedelta(days=365)
 _MAX_EXPIRY_FUTURE = timedelta(days=365 * 3)
@@ -1199,6 +1225,31 @@ def _session_replayable(marks: dict[str, bool]) -> bool:
 
 
 def replay_sessions(db) -> list[dict]:
+    """Underlying/date/expiry pickers, served from the 60s cache when fresh.
+
+    See ``_compute_replay_sessions`` for the payload semantics. The cache is
+    a single global entry guarded by ``_SESSIONS_CACHE_LOCK`` (held across
+    the compute, so post-expiry callers single-flight on one recomputation);
+    every return is a deepcopy so callers cannot mutate the cached list.
+    Note the cached value may be the ``MAX_SESSIONS``-truncated partial list
+    — identical to what an uncached early return produced.
+    """
+    with _SESSIONS_CACHE_LOCK:
+        cached = _SESSIONS_CACHE.get("sessions")
+        expires_at = _SESSIONS_CACHE.get("expires_at")
+        if (
+            cached is not None
+            and expires_at is not None
+            and time.monotonic() < expires_at
+        ):
+            return copy.deepcopy(cached)
+        sessions = _compute_replay_sessions(db)
+        _SESSIONS_CACHE["sessions"] = copy.deepcopy(sessions)
+        _SESSIONS_CACHE["expires_at"] = time.monotonic() + _SESSIONS_TTL_SEC
+        return copy.deepcopy(sessions)
+
+
+def _compute_replay_sessions(db) -> list[dict]:
     """Underlying/date/expiry pickers from DB snapshots and recorded chains.
 
     ``frames`` is the number of distinct timestamps in the session, not the
@@ -1265,6 +1316,10 @@ def replay_sessions(db) -> list[dict]:
         )
         for day in dates:
             usable_by_expiry: dict[str, list[str]] = {}
+            # ``None`` = file not read for this day yet (DB-marks branch);
+            # the file branch fills it from the same single read that
+            # produced frames/usable, so expiries cost no extra parse.
+            file_expiries: set[str] | None = None
             if day in marks:
                 frames = len(marks[day])
                 replayable = _session_replayable(marks[day])
@@ -1274,15 +1329,15 @@ def replay_sessions(db) -> list[dict]:
                 }
             else:
                 try:
-                    frames, replayable = provider.session_stats(
-                        underlying, date.fromisoformat(day)
-                    )
-                    file_usable = provider.session_usable_by_expiry(
-                        underlying, date.fromisoformat(day)
+                    frames, replayable, file_usable, file_expiries = (
+                        provider.session_summary(
+                            underlying, date.fromisoformat(day)
+                        )
                     )
                 except (TypeError, ValueError):
                     frames, replayable = 0, False
                     file_usable = {}
+                    file_expiries = set()
                 usable_by_expiry = {
                     exp: [_as_ist(ts).isoformat() for ts in stamps]
                     for exp, stamps in file_usable.items()
@@ -1291,12 +1346,18 @@ def replay_sessions(db) -> list[dict]:
                 continue
             expiries = {e for e in by_date.get(day, set()) if e}
             if not expiries:
-                try:
-                    expiries = provider.session_expiries(
-                        underlying, date.fromisoformat(day)
-                    )
-                except (TypeError, ValueError):
-                    expiries = set()
+                if file_expiries is not None:
+                    expiries = file_expiries
+                else:
+                    # DB marks present but no expiry on any DB row: the
+                    # recorded file rows may still carry one (pre-existing
+                    # fallback — only this branch pays a file read).
+                    try:
+                        expiries = provider.session_expiries(
+                            underlying, date.fromisoformat(day)
+                        )
+                    except (TypeError, ValueError):
+                        expiries = set()
             for expiry in sorted(expiries or {""}):
                 stamps = usable_by_expiry.get(expiry, [])
                 sessions.append({
