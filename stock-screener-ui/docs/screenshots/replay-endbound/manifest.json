@@ -1,0 +1,20 @@
+{
+  "feature": "replay-endbound",
+  "route": "/options/replay/12",
+  "head": "b49ea181a8164c36052ae4b6cae47b29575e4061",
+  "viewports": [1600, 390],
+  "sha256": {
+    "replay-endbound-loaded-1600.png": "b15245a4c26af8702b29c0d52b1b30431ac165fddd77627984e3221ea7fdfd6c",
+    "replay-endbound-loaded-390.png": "a3129827f4cbc701ff20ecece059baae5d7673ffaecd1f64dd6357c8f8416f91"
+  },
+  "states": [
+    {
+      "id": "endbound-loaded",
+      "files": {
+        "1600": "replay-endbound-loaded-1600.png",
+        "390": "replay-endbound-loaded-390.png"
+      },
+      "covers": "Past-day single-position replay (12) after the end-bound settle fix: exactly one replay request, Frame 1 of 201 stable with exit settled at 15:39, no loader void under the comment. (Playwright-counted requests=1 at both widths; layout defects visible here are the queued S3 wave, graded C by the independent rater.)"
+    }
+  ]
+}

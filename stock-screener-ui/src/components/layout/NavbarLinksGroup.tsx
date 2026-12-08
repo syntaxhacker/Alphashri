@@ -43,18 +43,18 @@ export function NavbarLinksGroup(props: NavbarLinksGroupProps) {
           <IconC size={16} />
         </Box>
         <Show when={!collapsed()}>
+          {/* One line per row: truncate (full name stays in title) instead of wrapping. */}
           <Text
             size="sm"
             title={props.label}
-            className="min-w-0 flex-1 leading-[1.2]"
+            className="min-w-0 flex-1 truncate leading-[1.2]"
             style={{
               "font-size": `${typeSize("micro")}px`,
               "font-family": palette.MONO,
+              // 0.02em keeps the longest label (PROFITABILITY) inside the rail;
+              // truncate (never wrap) means no mid-token break either way.
               "letter-spacing": "0.02em",
-              "white-space": "normal",
-              "overflow-wrap": "normal",
-              "word-break": "normal",
-              "overflow": "hidden",
+              "white-space": "nowrap",
               "text-transform": "uppercase",
               "font-weight": props.active ? 600 : 500,
               color: props.active ? palette.PRIMARY : undefined,

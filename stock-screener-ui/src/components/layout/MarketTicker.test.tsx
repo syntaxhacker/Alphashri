@@ -549,7 +549,7 @@ describe("MarketTicker", () => {
     });
 
     // One type scale and one content-sized grid for every item: a fixed
-    // 128px change track made a single tile ~260px wide in a 148px rail.
+    // 128px change track made a single tile ~260px wide in a 176px rail.
     for (const testId of ["ticker-nsei", "ticker-gcf"]) {
       const item = screen.getByTestId(testId);
       expect(item.children).toHaveLength(3);
@@ -959,10 +959,10 @@ describe("MarketTicker — responsive rail fit (390px drawer / 1600px sidebar)",
     expect(tileWidth).toBeGreaterThan(0);
     expect(tileWidth).toBeLessThanOrEqual(72);
 
-    // 148px rail − 4px tape padding = 144px visible scroller. Two compact
+    // 176px rail − 4px tape padding = 172px visible scroller. Two compact
     // tiles + one gap must fit inside it, so the full BANKNIFTY label and
     // price are on screen at first paint (not just reachable via the cue).
-    const CLIENT_WIDTH = 144;
+    const CLIENT_WIDTH = 172;
     expect(2 * tileWidth + gap + padding).toBeLessThanOrEqual(CLIENT_WIDTH);
 
     // Content-sized fields: no internal clipping (scrollWidth <= clientWidth).

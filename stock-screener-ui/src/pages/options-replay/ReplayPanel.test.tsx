@@ -26,6 +26,7 @@ import type {
 } from "@/types/optionsPaper";
 import { OptionsReplayPage } from "./OptionsReplayPage";
 import { coverageLine, fmtDay, projectedMonthlyExpiries, ReplayPanel } from "./ReplayPanel";
+import { PLAYHEAD_DOT_MARKER_SIZE } from "./legCandles";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
@@ -798,6 +799,20 @@ describe("ReplayPanel", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  test("single-position view defaults to Expiry payoff and links back to Positions", async () => {
+    upsertPosition({ ...position });
+    render(() => <ReplayPanel positionId={9} />);
+    await screen.findByTestId("replay-total");
+
+    expect(screen.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "false");
+
+    const back = screen.getByTestId("replay-back-to-positions");
+    expect(back).toHaveTextContent("← Positions");
+    fireEvent.click(back);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options?view=positions");
+  });
+
   test("stat values are never truncated and keep the full value visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
@@ -1250,7 +1265,8 @@ describe("ReplayPanel", () => {
     expect(emptyRow.className).toContain("min-h-44");
     expect(emptyRow.className).not.toContain("flex-1");
     expect(within(empty).queryByTestId("replay-leg-axis-85-CE")).toBeNull();
-    // One clipped candle on the moving leg: no axis row (needs ≥2 candles).
+    // Single-axis contract: the chart engine's ticks are the only time axis,
+    // so no leg renders a separate custom axis row at any candle count.
     expect(within(panel).queryByTestId("replay-leg-axis-82.5-CE")).toBeNull();
     // Two-leg panels fill the card (flex-1), never the multi-leg min-height.
     expect(panel.className).toContain("flex-1");
@@ -1387,15 +1403,16 @@ describe("ReplayPanel", () => {
     expect(within(moving).getByTestId("mock-leg-chart")).toBeInTheDocument();
     expect(within(moving).queryByTestId("replay-leg-flat-25700-CE")).toBeNull();
     expect(within(moving).queryByTestId("replay-leg-flat")).toBeNull();
-    // Non-flat legs with ≥2 candles get a first/last clock axis row; the
-    // chart wrapper keeps its fill/min-height classes.
+    // Single-axis contract: a non-flat leg with ≥2 candles shows only the
+    // engine chart (its own ticks are the time axis) — never a second custom
+    // first/last clock row duplicating them. The chart wrapper keeps its
+    // fill/min-height classes, and the entry/exit clocks stay in the header.
     const chartWrap = within(moving).getByTestId("replay-leg-candle-chart-25700-CE");
     expect(chartWrap.className).toContain("flex-1");
     expect(chartWrap.className).toContain("max-[1279px]:min-h-44");
-    expect(within(moving).getByTestId("replay-leg-axis-25700-CE")).toHaveTextContent(
-      "13:15 ····· 17:20",
-    );
-    // Scrubbing Home clips the moving leg to one candle: axis row disappears.
+    expect(within(moving).queryByTestId("replay-leg-axis-25700-CE")).toBeNull();
+    expect(moving).toHaveTextContent("At 17:20: ₹168.00");
+    // Scrubbing Home clips the moving leg to one candle: still no axis row.
     moveSlider("replay-scrubber", "Home");
     await waitFor(() =>
       expect(within(moving).getByTestId("mock-leg-chart")).toHaveAttribute("data-candles", "1"),
@@ -2580,13 +2597,11 @@ describe("ReplayPanel exit-time controls", () => {
     const input = await screen.findByTestId("replay-exit-time");
     // The pre-result superset bound (23:59) goes out first…
     await waitFor(() => expect(frames.mock.calls[0][2]).toBe("2026-11-17T23:59:00+05:30"));
-    // …then the default settles on the last recorded frame (09:49) and stays
-    // there: one reload to that bound, no loop.
+    // …then the display bound settles on the last recorded frame (09:49) with
+    // no second load: the loaded bound re-syncs to the response-derived bound.
     await waitFor(() => expect(input).toHaveValue("09:49"));
-    await waitFor(() => expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-11-17T09:49:00+05:30"));
-    const callsAfterSettle = frames.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(frames.mock.calls.length).toBe(callsAfterSettle);
+    expect(frames.mock.calls.length).toBe(1);
     // Declutter: helper line and 24h echo are gone; the label is terse.
     expect(screen.queryByTestId("replay-exit-helper")).toBeNull();
     expect(screen.queryByTestId("replay-exit-echo")).toBeNull();
@@ -2661,9 +2676,9 @@ describe("ReplayPanel exit-time controls", () => {
         expect(frames.mock.calls.some((call) => call[2] === "2026-12-05T23:59:00+05:30")).toBe(true),
       );
       await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("09:49"));
-      await waitFor(() =>
-        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-11-17T09:49:00+05:30"),
-      );
+      // Display settles on the last frame with no second load (see above).
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(frames.mock.calls.length).toBe(1);
     } finally {
       vi.useRealTimers();
     }
@@ -2701,15 +2716,99 @@ describe("ReplayPanel exit-time controls", () => {
       render(() => <ReplayPanel positionId={1} />);
 
       await screen.findByTestId("replay-play");
+      await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("17:22"));
       expect(frames.mock.calls[0][2]).toBe("2026-12-05T23:59:00+05:30");
       expect(screen.queryByTestId("replay-error")).toBeNull();
-      // Settles onto the last recorded frame clock (fixed point, no loop).
-      await waitFor(() =>
-        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-05T17:22:00+05:30"),
-      );
+      // Settle re-syncs the loaded bound to the response-derived bound, so the
+      // display bound (last frame clock) issues no second load.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(frames.mock.calls.length).toBe(1);
+      expect(screen.queryByTestId("replay-loading")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Regression: the backend bound is half-open (frames t < endTs), so settling
+  // the display bound on the last frame and reloading with it drops that frame
+  // and walks backward minute by minute. The loaded bound must re-sync to the
+  // response-derived bound on success. The book is upserted before mount, so
+  // exactly one fetch is expected (no book-arrival reload is exercised here).
+  test("a half-open backend bound does not reload backward minute by minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T08:30:00.000Z")); // 14:00 IST, day after entry
+    try {
+      const allFrames = ["09:15", "15:37", "15:38", "15:39"].map((clock, i) => ({
+        ...replay.frames[1],
+        t: `2026-12-07T${clock}:00+05:30`,
+        spot: 83 + i,
+      }));
+      frames.mockImplementation(async (_id: number, _signal: unknown, endTs?: string | null) => {
+        const held = allFrames.filter((frame) => !endTs || frame.t < endTs);
+        const last = held.at(-1) ?? null;
+        return {
+          ...replay,
+          positionId: 12,
+          expiry: "2030-01-01",
+          frames: held,
+          endTs: last ? `${last.t.slice(0, 16)}:57.921107+05:30` : null,
+          coverage: { frames: held.length, first: held[0]?.t ?? null, last: last?.t ?? null, gaps: 0 },
+        };
+      });
+      upsertPosition({ ...position, id: 12, expiry: "2030-01-01", entryTs: "2026-12-07T09:15:00+05:30" });
+      render(() => <ReplayPanel positionId={12} />);
+
+      await waitFor(() => expect(screen.getByTestId("replay-exit-time")).toHaveValue("15:39"));
+      expect(frames.mock.calls[0][2]).toBe("2026-12-07T23:59:00+05:30");
+      expect(screen.getByTestId("replay-scrubber-readout")).toHaveTextContent("Frame 1 of 4");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(frames.mock.calls.length).toBe(1);
+      expect(screen.queryByTestId("replay-loading")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("initial load shows replay-loading with a message", async () => {
+    let resolveFetch: ((value: OptionReplayResult) => void) | undefined;
+    frames.mockImplementation(
+      () =>
+        new Promise<OptionReplayResult>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    upsertPosition({ ...position, id: 9, expiry: "2030-01-01" });
+    render(() => <ReplayPanel positionId={9} />);
+    try {
+      const loader = await screen.findByTestId("replay-loading");
+      expect(loader).toHaveTextContent("Loading replay…");
+    } finally {
+      resolveFetch?.({ ...replay, expiry: "2030-01-01" });
+    }
+    await waitFor(() => expect(screen.queryByTestId("replay-loading")).toBeNull());
+  });
+
+  test("a reload with a result on screen does not render the replay-loading void", async () => {
+    let resolveReload: ((value: OptionReplayResult) => void) | undefined;
+    let call = 0;
+    frames.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return Promise.resolve({ ...replay, expiry: "2030-01-01" });
+      return new Promise<OptionReplayResult>((resolve) => {
+        resolveReload = resolve;
+      });
+    });
+    upsertPosition({ ...position, id: 9, expiry: "2030-01-01" });
+    render(() => <ReplayPanel positionId={9} />);
+
+    const input = await screen.findByTestId("replay-exit-time");
+    await waitFor(() => expect(input).toHaveValue("09:49"));
+    fireEvent.input(input, { target: { value: "09:48" } });
+    await waitFor(() => expect(frames.mock.calls.length).toBeGreaterThan(1));
+    expect(screen.queryByTestId("replay-loading")).toBeNull();
+    expect(screen.getByTestId("replay-play")).toBeInTheDocument();
+    resolveReload?.({ ...replay, expiry: "2030-01-01" });
+    await waitFor(() => expect(input).toHaveValue("09:48"));
   });
 
   test("a deep link's endTs query fixes the close time", async () => {
@@ -2800,10 +2899,21 @@ describe("ReplayPanel exit-time controls", () => {
           markAt,
         },
       });
-      frames.mockImplementation(async (_id, _signal, endTs) =>
-        endTs === "2026-12-04T15:00:00+05:30"
-          ? bounded(4907.25, 79.19, "2026-12-04T15:00:00+05:30")
-          : bounded(5050.31, 79.13, "2026-12-05T10:03:00+05:30"));
+      // The first (pre-book) request stays in flight until the book arrives
+      // and then resolves with no frames (nothing to settle from), so the
+      // reload effect re-reads the now-known entry day and reloads exactly
+      // once on the entry day's bound.
+      let resolveFirst: ((value: OptionReplayResult) => void) | undefined;
+      let call = 0;
+      frames.mockImplementation(() => {
+        call += 1;
+        if (call === 1) {
+          return new Promise<OptionReplayResult>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return Promise.resolve(bounded(4907.25, 79.19, "2026-12-04T15:00:00+05:30"));
+      });
 
       render(() => <ReplayPanel positionId={4} />);
       await waitFor(() => expect(frames).toHaveBeenCalled());
@@ -2818,13 +2928,23 @@ describe("ReplayPanel exit-time controls", () => {
         entryTs: "2026-12-04T09:15:00+05:30",
       });
 
+      resolveFirst?.({
+        ...bounded(5050.31, 79.13, "2026-12-05T10:03:00+05:30"),
+        frames: [],
+        coverage: { frames: 0, first: null, last: null, gaps: 0 },
+      });
+      // Entry day now known: the reload goes out on that day's 23:59 superset
+      // bound, then settles on the last frame (15:00 display).
       await waitFor(() =>
-        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-04T15:00:00+05:30"),
+        expect(frames.mock.calls.at(-1)?.[2]).toBe("2026-12-04T23:59:00+05:30"),
       );
       const summary = await screen.findByTestId("replay-exit-summary");
       await waitFor(() => expect(summary).toHaveTextContent("net +₹4,907.25"));
       expect(summary).toHaveTextContent("exit costs ₹79.19");
       expect(summary).toHaveAttribute("title", expect.stringContaining("Mark 15:00"));
+      expect(screen.getByTestId("replay-exit-time")).toHaveValue("15:00");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(frames.mock.calls.length).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -3442,6 +3562,11 @@ describe("ReplayPanel transport and playhead clipping", () => {
       within(buyPanel).getByTestId("mock-leg-chart").getAttribute("data-touch-markers") ?? "[]",
     ) as Array<Record<string, unknown>>;
     expect(buyMarkers.some((marker) => String(marker.text).startsWith("₹"))).toBe(false);
+    // The playhead dot is shrunk to the engine's 8px floor size; the entry
+    // arrow keeps the full marker size.
+    const playheadDot = buyMarkers.find((marker) => marker.shape === "circle");
+    expect(playheadDot).toMatchObject({ text: "", size: PLAYHEAD_DOT_MARKER_SIZE });
+    expect(buyMarkers[0]).toMatchObject({ text: "BUY", size: 1 });
 
     // At the last frame (15:05) both exit prints are visible now.
     moveSlider("replay-scrubber", "End");
