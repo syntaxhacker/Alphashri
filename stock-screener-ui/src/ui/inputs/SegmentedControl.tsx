@@ -244,9 +244,11 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
           // position, so no chip label ever sits under the left fade.
           "padding-left": `${SEGMENTED_CUE_RESERVE_PX}px`,
           "scrollbar-width": "none",
-          // Resting positions snap to chip seams so the first visible chip
-          // is whole instead of clipped mid-word at the track's left edge.
-          "scroll-snap-type": "x proximity",
+          // Mandatory snap: every resting position is a chip seam aligned to
+          // the padding-inset snapport, so the first visible chip always
+          // starts clear of the left fade (proximity snapping re-seated
+          // chips flush-left under the fade after programmatic scrolls).
+          "scroll-snap-type": "x mandatory",
         }
       : {}),
   }));
