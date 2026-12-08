@@ -168,6 +168,17 @@ describe("MarketBreadthStrip", () => {
     expect(scroller).toHaveClass("whitespace-nowrap");
   });
 
+  test("the scrolling strip is one keyboard stop with a visible focus ring", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+    ));
+    const scroller = screen.getByTestId("market-breadth").querySelector(".overflow-x-auto");
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(scroller).toHaveAttribute("role", "group");
+    expect(scroller).toHaveAttribute("aria-label", "Market breadth statistics");
+    expect(scroller).toHaveClass("focus-visible:ring-1", "focus-visible:ring-fin-primary");
+  });
+
   test("a missing as-of timestamp is shown as a dash, never Invalid Date", () => {
     renderWithProviders(() => (
       <MarketBreadthStrip rows={ROWS} asOf={null} isLoading={false} />
@@ -200,6 +211,8 @@ describe("MarketBreadthStrip", () => {
     expect(cues).toHaveLength(1);
     expect(cues[0]).toHaveAttribute("aria-label", "Scroll breadth stats");
     expect(cues[0]).toHaveAttribute("tabindex", "-1");
+    // Pointer accelerator for the focusable scroller: keep the xs 24px floor.
+    expect(cues[0]).toHaveClass("size-6");
 
     fireEvent.click(cues[0]!);
     expect(scroller.scrollLeft).toBeGreaterThan(0);

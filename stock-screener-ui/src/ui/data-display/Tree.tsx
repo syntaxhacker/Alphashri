@@ -10,6 +10,7 @@ import {
   useContext,
 } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET, selectedPaint } from "../selection";
 import type { UITreeProps, UITreeNode } from "../types";
 
 type TreeContextValue = {
@@ -145,13 +146,17 @@ function TreeNode(props: TreeNodeProps) {
     if (next) ctx.focusValue(next);
   };
 
+  const isSelected = () => ctx.selectedValue() === value;
   const nodeCls = () =>
     cn(
       "ui-tree-node",
-      "flex items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 pr-1 text-ui-label text-fin-text hover:bg-fin-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
-      // Selection is a state, not just an ARIA attribute: raised surface plus a
-      // primary rail, the same vocabulary the active table row uses.
-      "aria-selected:bg-fin-surface-alt aria-selected:shadow-[inset_2px_0_0_0_var(--color-fin-primary)]",
+      "flex items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 pr-1 text-ui-label hover:bg-fin-surface-alt",
+      FOCUS_RING_INSET,
+      // Selection is a state, not just an ARIA attribute: the shared wash + ink
+      // plus a primary rail. The rail is the selected edge in a list row.
+      isSelected()
+        ? `${selectedPaint()} shadow-[inset_2px_0_0_0_var(--color-fin-primary)]`
+        : "text-fin-text",
       disabled() ? "opacity-50 cursor-not-allowed hover:bg-transparent" : "",
     );
 

@@ -285,7 +285,13 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
           >
             <Box
               ref={captureScroller}
-              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1"
+              // The one keyboard stop for the scroll region: arrow keys scroll
+              // the stats when it is focused (the cue button stays a pointer
+              // accelerator, hence its tabIndex={-1} below).
+              tabIndex={0}
+              role="group"
+              aria-label="Market breadth statistics"
+              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
               style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
             >
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
@@ -394,9 +400,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                   type="button"
                   aria-label="Scroll breadth stats"
                   data-testid="market-breadth-scroll"
-                  // The stats carry no tab stops; the cue must not add a second one.
+                  // The focusable scroller above is the one tab stop; the cue must not add a second one.
                   tabIndex={-1}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+                  className="pointer-events-auto flex size-6 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
                   onClick={scrollRight}
                 >
                   <IconChevronRight size={14} />

@@ -56,17 +56,17 @@ describe("trending columns", () => {
 
   describe("recent_return_5d / perf_w boundaries", () => {
     it.each([
-      [8.5, "🚀"],
-      [3, "🟢"],
-      [-1, "🔴"],
-      [0, "🔴"],
-    ])("recent_return %s contains %s", (v, icon) => {
-      expect(cellText(() => fmt("recent_return_5d")(v))).toContain(icon);
+      [8.5, "+8.5%"],
+      [3, "+3.0%"],
+      [-1, "-1.0%"],
+      [0, "0.0%"],
+    ])("recent_return %s renders signed text %s", (v, text) => {
+      expect(cellText(() => fmt("recent_return_5d")(v))).toBe(text);
     });
     it.each([
       [2, "success"],
       [-1, "error"],
-      [0, "error"],
+      [0, ""],
     ])("perf_w %s -> %s", (v, ec) => expect(cellOf(() => fmt("perf_w")(v)).tone).toBe(ec));
   });
 

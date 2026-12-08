@@ -383,9 +383,12 @@ describe("PatternListView", () => {
     expect(screen.getByTestId("patterns-list-pos-BASE")).toHaveTextContent("62%");
   });
 
-  test("renders a No chart badge in the symbol cell when candles are missing", () => {
+  test("renders a neutral no-candles marker in the symbol cell when candles are missing", () => {
     render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-list-no-chart-IRCON")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-list-no-chart-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
   });
 
   test("omits the No chart badge when candles are present", () => {

@@ -2,6 +2,7 @@ import { createContext, createEffect, createMemo, createSignal, createUniqueId, 
 import type { JSX } from "solid-js";
 import { cn } from "../cn";
 import * as palette from "../palette";
+import { FOCUS_RING_INSET } from "../selection";
 import type { UIMenuProps, UIMenuTargetProps, UIMenuDropdownProps, UIMenuItemProps } from "../types";
 
 type MenuContextValue = {
@@ -712,7 +713,7 @@ export function MenuItem(props: UIMenuItemProps) {
       "flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-ui-label border-none bg-transparent outline-none text-fin-text",
       known.disabled
         ? "text-fin-text-muted opacity-60 cursor-default"
-        : "cursor-pointer hover:bg-fin-surface-alt focus:bg-fin-surface-alt focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-text",
+        : `cursor-pointer hover:bg-fin-surface-alt focus:bg-fin-surface-alt ${FOCUS_RING_INSET}`,
       // A tone is an explicit request (danger action, success confirmation).
       // Without one the item keeps the neutral text ink instead of every row
       // inheriting the amber chrome. Disabled wins over any requested tone.

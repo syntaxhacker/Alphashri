@@ -457,6 +457,15 @@ describe("RangeSlider", () => {
     }
   });
 
+  it("paints the shared offset focus ring on every thumb", () => {
+    renderSlider();
+    for (const thumb of screen.getAllByRole("slider")) {
+      expect(thumb.className).toContain("focus-visible:ring-2");
+      expect(thumb.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+      expect(thumb.className).toContain("focus-visible:ring-offset-2");
+    }
+  });
+
   it("does not move ten steps on PageUp in range mode", () => {
     const { onChange } = renderSlider();
     const [, maxThumb] = screen.getAllByRole("slider");

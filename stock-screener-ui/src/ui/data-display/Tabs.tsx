@@ -9,6 +9,7 @@ import {
   useContext,
 } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING, selectedEdge, selectedPaint } from "../selection";
 import type { UITabsProps, UITabProps, UITabsPanelProps } from "../types";
 
 type TabsContextValue = {
@@ -195,12 +196,13 @@ export function Tab(props: UITabProps) {
   const cls = createMemo(() =>
     cn(
       "ui-tab",
-      "inline-flex items-center justify-center gap-1.5 px-3 min-h-[30px] text-ui-micro font-medium tracking-[0.02em] leading-none transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
+      "inline-flex items-center justify-center gap-1.5 px-3 min-h-[30px] text-ui-micro font-medium tracking-[0.02em] leading-none transition-colors",
+      FOCUS_RING,
       // Full-height indicator instead of a border on the button itself: it reads
       // as one continuous rule with the strip, not a floating chip.
       vertical() ? "border-r-2 -mr-px" : "border-b-2 -mb-px",
       active()
-        ? "text-fin-text font-semibold border-fin-primary"
+        ? `${selectedPaint()} ${selectedEdge(undefined, "strong")} font-semibold`
         : "text-fin-text-muted border-transparent hover:bg-fin-surface-alt hover:text-fin-text",
       known.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
       known.className,

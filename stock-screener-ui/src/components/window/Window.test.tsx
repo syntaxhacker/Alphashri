@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import type { DockPanelContext, DockPanelSpec } from "../dock/types";
 import { Window } from "./Window";
+import { STACKED_WINDOW_HEIGHT } from "./layout";
 import type { WindowState } from "./types";
 
 const STUB_SPEC: DockPanelSpec = {
@@ -18,7 +19,7 @@ const STUB_SPEC: DockPanelSpec = {
   mount: () => <div data-testid="panel-stub" />,
 };
 
-function renderWindow(title: string): HTMLElement {
+function renderWindow(title: string, stacked = false): HTMLElement {
   const state: WindowState = {
     id: "a",
     type: "stub",
@@ -38,6 +39,7 @@ function renderWindow(title: string): HTMLElement {
         context={() => ({}) as DockPanelContext}
         focused={false}
         locked={false}
+        stacked={stacked}
         onFocus={vi.fn()}
         onRectChange={vi.fn()}
         onMinimize={vi.fn()}
@@ -68,4 +70,26 @@ describe("Window — truncated title hover affordance", () => {
       expect(span.tagName).toBe("SPAN");
     },
   );
+});
+
+describe("Window — title-bar controls and stacked height", () => {
+  it("every title-bar control is at least a 24px target (h-6 w-6)", () => {
+    renderWindow("OPTIONS CHAIN");
+
+    for (const action of ["popout", "minimize", "maximize", "close"]) {
+      const button = screen.getByTestId(`window-${action}-a`);
+      expect(button.className, `${action} hit target`).toContain("h-6");
+      expect(button.className, `${action} hit target`).toContain("w-6");
+      expect(button.className, `${action} hit target`).not.toContain("h-[18px]");
+      expect(button.className, `${action} hit target`).not.toContain("w-[18px]");
+    }
+  });
+
+  it("a stacked pane is capped well below the old 520px slab height", () => {
+    renderWindow("MARKET HEATMAP", true);
+
+    expect(STACKED_WINDOW_HEIGHT).toBeLessThanOrEqual(360);
+    const frame = screen.getByTestId("window-a") as HTMLElement;
+    expect(frame.style.height).toBe(`${STACKED_WINDOW_HEIGHT}px`);
+  });
 });

@@ -47,7 +47,7 @@ describe("Textarea — form error accessibility", () => {
     fireEvent.mouseEnter(area);
     expect(area.getAttribute("style")).toContain("border-color: var(--color-fin-border-strong)");
     fireEvent.mouseLeave(area);
-    expect(area.getAttribute("style")).toContain("border-color: var(--color-fin-border)");
+    expect(area.getAttribute("style")).toContain("border-color: var(--color-fin-border-control)");
   });
 
   test("an error points aria-errormessage at the message node", () => {

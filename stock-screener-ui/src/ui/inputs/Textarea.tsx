@@ -90,7 +90,7 @@ export function Textarea(props: UITextareaProps) {
         ? "var(--color-fin-text)"
         : hovered() && !known.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)";
+          : "var(--color-fin-border-control)";
     const rows = effectiveMinRows();
     const natural = `${rows * lineHeight + 18}px`;
     const height = explicitHeight() ?? natural;

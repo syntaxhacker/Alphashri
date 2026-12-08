@@ -413,7 +413,7 @@ describe("MultiSelect — control scale and states", () => {
     fireEvent.mouseEnter(field);
     expect(field.style.borderColor).toBe("var(--color-fin-border-strong)");
     fireEvent.mouseLeave(field);
-    expect(field.style.borderColor).toBe("var(--color-fin-border)");
+    expect(field.style.borderColor).toBe("var(--color-fin-border-control)");
   });
 
   test("a disabled field dims to the shared 45%", () => {
@@ -465,7 +465,8 @@ describe("MultiSelect — control scale and states", () => {
     const clear = screen.getByRole("button", { name: "Clear selection" });
     expect(clear.className).toContain("h-6");
     expect(clear.className).toContain("w-6");
-    expect(clear.className).toContain("focus-visible:ring-1");
+    expect(clear.className).toContain("focus-visible:ring-2");
+    expect(clear.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
   });
 
   test("an error points aria-errormessage at the message node", () => {

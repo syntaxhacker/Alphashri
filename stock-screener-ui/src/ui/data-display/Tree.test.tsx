@@ -225,7 +225,10 @@ describe("Tree — roving tabindex and keyboard navigation", () => {
     fireEvent.click(item("Alpha One"));
     const selected = item("Alpha One");
     expect(selected).toHaveAttribute("aria-selected", "true");
-    expect(selected.className).toContain("aria-selected:bg-fin-surface-alt");
+    expect(selected.className).toContain("bg-fin-primary/12");
+    expect(selected.className).toContain("text-fin-primary");
+    expect(selected.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(selected.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
 
     const group = screen.getByRole("group");
     expect(group.className).toContain("border-l");

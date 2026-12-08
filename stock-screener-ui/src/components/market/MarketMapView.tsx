@@ -627,7 +627,7 @@ function MarketTreemapCanvas(props: {
   const legendNode = createMemo(() =>
     props.stocks.length > 0 ? (
       <Box
-        className="flex flex-wrap items-center gap-2 px-2 h-6 flex-shrink-0 overflow-hidden"
+        className="flex flex-wrap items-center gap-2 px-2 min-h-6 flex-shrink-0"
         title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
           colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
         }`}

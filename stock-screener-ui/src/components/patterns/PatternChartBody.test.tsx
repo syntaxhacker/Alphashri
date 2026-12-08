@@ -206,6 +206,20 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
   });
 
+  test("offers retry under the empty chart only when the request failed", () => {
+    const onRetry = vi.fn();
+    const routine = render(() => <PatternChartBody hit={null} candles={[]} onRetry={onRetry} />);
+    expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
+    routine.unmount();
+
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} chartError="fetch_timeout" onRetry={onRetry} />
+    ));
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("fetch_timeout");
+    fireEvent.click(screen.getByTestId("chart-empty-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   test("no hit and no emptyState: chart fills the width, no dead side column", () => {
     render(() => <PatternChartBody hit={null} candles={[]} />);
     const column = screen.getByTestId("patterns-chart-column");

@@ -11,19 +11,23 @@ export function ScreenerErrorPanel(props: ScreenerErrorPanelProps) {
     <Stack
       gap="sm"
       align="stretch"
+      role="alert"
       data-testid="screener-error-container"
-      className="p-2"
+      className="flex flex-1 flex-col justify-center p-2"
     >
       <Box className="flex items-center justify-between gap-2">
         <Box className="flex items-center gap-2">
-          <IconAlertCircle size={18} />
+          <span aria-hidden="true">
+            <IconAlertCircle size={18} />
+          </span>
           <Text fw={600} size="sm">
             Screener failed to load
           </Text>
         </Box>
+        {/* Light (low-alpha tint + error text): never text on a solid fill. */}
         <Button
           onClick={props.onRefresh}
-          variant="filled"
+          variant="light"
           color="error"
           size="sm"
           data-testid="screener-retry-btn"

@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { cn } from "../cn";
 import { alpha, SURFACE } from "../palette";
+import { FOCUS_RING_INSET, selectedState } from "../selection";
 import { typeSize, type TypeRole } from "../typography";
 import type { UISegmentedControlProps } from "../types";
 import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
@@ -235,7 +236,7 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     "border-radius": `${TRACK_RADIUS}px`,
     "border-width": "1px",
     "border-style": "solid",
-    "border-color": "var(--color-fin-border)",
+    "border-color": "var(--color-fin-border-control)",
     "background-color": "var(--color-fin-surface)",
     padding: `${TRACK_PAD}px`,
     ...(known.scrollable
@@ -338,13 +339,16 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
             handleChange(item.value);
           }}
           className={cn(
-            "flex-1 inline-flex items-center justify-center cursor-pointer select-none whitespace-nowrap transition-colors",
+            "flex-1 inline-flex items-center justify-center border cursor-pointer select-none whitespace-nowrap transition-colors",
             known.scrollable && "min-w-max snap-start",
             current() === item.value
-              ? "bg-fin-surface-alt text-fin-text ring-1 ring-inset ring-fin-text active:brightness-95"
-              : "bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60 active:bg-fin-surface-alt/80",
+              ? selectedState(known.color)
+              : "border-transparent bg-transparent text-fin-text-muted hover:bg-fin-surface-alt/60 active:bg-fin-surface-alt/80",
             item.disabled && "opacity-[0.45] cursor-not-allowed",
-            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
+            // The rail clips its items (overflow-hidden, or a scroll owner), so
+            // the shared focus ring is painted inside the chip, not offset
+            // outside where the rail would cut it off.
+            FOCUS_RING_INSET,
           )}
           style={itemStyle()}
         >

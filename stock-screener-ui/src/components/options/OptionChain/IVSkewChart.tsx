@@ -125,7 +125,7 @@ export function buildIvSkewOption(
     xAxis: {
       type: "category",
       data: strikes,
-      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
+      axisLabel: { color: palette.TEXT_MUTED, fontSize: typeSize("micro"), hideOverlap: true },
       axisLine: { lineStyle: { color: palette.BORDER } },
     },
     yAxis: {

@@ -206,8 +206,10 @@ describe("DatePicker — public contract", () => {
   it("keeps a visible focus ring on the native input", () => {
     const { container } = render(() => <DatePicker />);
     const className = inputOf(container).className;
-    expect(className).toContain("focus:ring-fin-text");
     expect(className).toContain("focus-visible:ring-2");
+    expect(className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(className).toContain("focus-visible:ring-offset-2");
+    expect(className).not.toContain("focus:ring-fin-text");
   });
 });
 

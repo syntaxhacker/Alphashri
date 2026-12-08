@@ -73,7 +73,15 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                 }`}
               >
                 <ToolbarRow justify="space-between" gap={4}>
-                  <Text size="xs" fw={600} truncate style={{ flex: 1, "min-width": 0 }} lh={1.15}>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    truncate
+                    title={hit.pattern_name}
+                    className="min-w-0"
+                    style={{ flex: 1, "min-width": 0 }}
+                    lh={1.15}
+                  >
                     {hit.pattern_name}
                   </Text>
                   <StatusBadge status={hit.status} display={displayStatusForHit(hit)} />

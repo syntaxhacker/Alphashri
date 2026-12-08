@@ -1,5 +1,6 @@
 import { Show, createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING, selectedPaint } from "../selection";
 import type { UINavLinkProps } from "../types";
 
 export function NavLink(props: UINavLinkProps) {
@@ -45,7 +46,7 @@ export function NavLink(props: UINavLinkProps) {
         <>
           <span className="font-medium">{known.label}</span>
           {known.description ? (
-            <span className={activeState ? "text-xs text-fin-bg/80" : "text-xs text-fin-text-muted"}>
+            <span className={activeState ? "text-xs text-fin-primary/80" : "text-xs text-fin-text-muted"}>
               {known.description}
             </span>
           ) : null}
@@ -56,9 +57,14 @@ export function NavLink(props: UINavLinkProps) {
   );
 
   const baseClass = cn(
-    "inline-flex items-center gap-2 rounded-sm cursor-pointer select-none text-fin-text",
+    "inline-flex items-center gap-2 rounded-sm cursor-pointer select-none",
     "px-3 py-2 text-sm",
-    activeState ? "bg-fin-primary text-fin-bg! hover:bg-fin-primary/90" : "hover:bg-fin-surface-alt",
+    FOCUS_RING,
+    // No border box here: the selected edge would add 2px to the rail row, so
+    // the wash + ink carry selection and the metrics stay put.
+    activeState
+      ? `${selectedPaint()} hover:bg-fin-primary/20`
+      : "text-fin-text hover:bg-fin-surface-alt",
     disabledState ? "opacity-50 pointer-events-none" : "",
     known.className,
   );

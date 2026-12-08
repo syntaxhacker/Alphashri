@@ -253,10 +253,11 @@ describe("Tooltip opt-in tab stop", () => {
 
     expect(wrapper()).toHaveAttribute("role", "group");
     expect(wrapper()).toHaveAttribute("aria-label", "Helpful hint");
-    expect(wrapper().className).toContain("focus:ring-fin-text");
     expect(wrapper().className).toContain("focus-visible:ring-2");
+    expect(wrapper().className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(wrapper().className).toContain("focus-visible:ring-offset-2");
     // A plain wrapper must not borrow the focus styling without the tab stop.
-    expect(setup().wrapper().className).not.toContain("focus:ring-fin-text");
+    expect(setup().wrapper().className).not.toContain("focus-visible:ring-");
   });
 
   test("opens on focus of the wrapper and closes on its blur", async () => {

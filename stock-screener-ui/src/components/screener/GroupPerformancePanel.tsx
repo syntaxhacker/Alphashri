@@ -122,12 +122,13 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
           </ToolbarRow>
           {/* 7 periods in one dense row: a 32px gap wrapped them onto two lines
               and cost 56px of rail height for nothing. */}
-          <Box className="grid grid-cols-7 gap-[2px] px-1 pb-1">
+          <Box className="grid grid-cols-7 gap-1 px-1 pb-1">
             <For each={GROUP_PERFORMANCE_PERIODS}>
               {(p) => (
                 <Button
                   size="xs"
                   variant={p === period() ? "filled" : "subtle"}
+                  aria-pressed={p === period()}
                   onClick={() => setPeriod(p)}
                   data-testid={`group-performance-period-${p}`}
                   className="!px-0 !min-w-0 text-ui-micro"
@@ -212,7 +213,7 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
                             props.onSelectGroup?.(g.name);
                           }
                         } : undefined}
-                        className={cn("flex items-center gap-1 px-1 h-[18px] border-b border-fin-border/60 leading-none", props.onSelectGroup ? "cursor-pointer hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt" : "cursor-default")}
+                        className={cn("flex items-center gap-1 px-1 h-6 border-b border-fin-border/60 leading-none", props.onSelectGroup ? "cursor-pointer hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt" : "cursor-default")}
                       >
                         <Text size="xs" truncate span className="flex-1 min-w-0" title={g.name}>
                           {g.name}
@@ -223,8 +224,13 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
                         >
                           {g.stock_count}
                         </span>
-                        <Box className="flex-shrink-0 w-[46px] h-[5px] rounded-sm overflow-hidden bg-fin-surface-alt">
+                        <Box
+                          className="flex-shrink-0 w-[46px] h-[5px] rounded-sm overflow-hidden bg-fin-surface-alt"
+                          role="img"
+                          aria-label={`${g.name} ${formatPercentage(g.change)}, ${g.stock_count} stocks`}
+                        >
                           <Box
+                            aria-hidden="true"
                             data-testid={`group-performance-bar-${sanitizeTestId(g.name)}`}
                             data-value={g.change}
                             data-positive={positive ? "true" : "false"}

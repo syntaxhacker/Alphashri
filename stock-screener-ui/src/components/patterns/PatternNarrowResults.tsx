@@ -8,6 +8,7 @@ import { formatMatrixPct, formatRangePos, formatScore, hitChangePct } from "./pa
 import { changeTextTone } from "./patternTone";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { directionGlyph } from "./symbolMatrix";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternNarrowResultsProps {
   hits: PatternHitDTO[];
@@ -78,7 +79,8 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   title={`${hit.pattern_name} · ${String(hit.timeframe ?? "")}`}
                   // The pattern name is the only element allowed to shrink: at
                   // 360–390px a long label plus CONFIRMED plus the change would
-                  // push the change outside the card (the rows are one line).
+                  // push the change outside the card (this line stays single).
+                  // The full name remains available through the native title.
                   className="min-w-0 truncate border-0 [&>span]:block [&>span]:w-full [&>span]:min-w-0 [&>span]:truncate"
                   style={{ "flex-shrink": 1, "min-width": 0 }}
                 >
@@ -96,19 +98,6 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 >
                   {display().label}
                 </Badge>
-                <Show when={missingCandles(hit)}>
-                  <Badge
-                    color="error"
-                    size="xs"
-                    variant="light"
-                    data-testid={`patterns-narrow-no-chart-${suffix()}`}
-                    title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-                    className="shrink-0 border-0"
-                    style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-                  >
-                    No chart
-                  </Badge>
-                </Show>
                 <Text
                   data-testid={`patterns-narrow-chg-${suffix()}`}
                   size="xs"
@@ -145,6 +134,12 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 >
                   {isBaseHit(hit) ? formatRangePos(hit.range_pos) : "—"}
                 </Text>
+                <Show when={missingCandles(hit)}>
+                  <ChartDataBadge
+                    symbol={hit.symbol}
+                    data-testid={`patterns-narrow-no-chart-${suffix()}`}
+                  />
+                </Show>
                 <Text size="xs" c="dimmed" class="ml-auto shrink-0 font-mono tabular-nums">
                   {formatChartPrice(hit.last_close ?? hit.end_price)}
                 </Text>

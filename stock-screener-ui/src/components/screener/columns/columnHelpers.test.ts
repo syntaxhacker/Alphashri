@@ -117,9 +117,10 @@ describe("signedFixed", () => {
 });
 
 describe("tonePositive", () => {
-  it("strictly positive -> success else error", () => {
+  it("positive -> success, negative -> error, zero -> neutral default", () => {
     expect(tonePositive(1)).toBe("success");
-    expect(tonePositive(0)).toBe("error");
+    // An unsigned "0.0%" must not read as a loss: zero is neutral, not error.
+    expect(tonePositive(0)).toBe("default");
     expect(tonePositive(-1)).toBe("error");
   });
 });
@@ -135,7 +136,7 @@ describe("pnlPctCell", () => {
 describe("signedPercentCell", () => {
   it("formats signed percent with strictly-positive tone", () => {
     expect(signedPercentCell(1.5, 1)).toEqual({ value: "+1.5%", className: "success" });
-    expect(signedPercentCell(0, 1)).toEqual({ value: "0.0%", className: "error" });
+    expect(signedPercentCell(0, 1)).toEqual({ value: "0.0%", className: "default" });
     expect(signedPercentCell(-3.2, 1)).toEqual({ value: "-3.2%", className: "error" });
   });
 });

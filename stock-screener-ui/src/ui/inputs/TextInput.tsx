@@ -74,7 +74,7 @@ export function TextInput(props: UITextInputProps) {
         ? "var(--color-fin-primary)"
         : hovered() && !props.disabled
           ? "var(--color-fin-border-strong)"
-          : "var(--color-fin-border)";
+          : "var(--color-fin-border-control)";
     // Sections sit inside the border, so the value needs a matching inset on
     // the side where one is present.
     const padding =

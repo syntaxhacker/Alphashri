@@ -2141,6 +2141,63 @@ export const mockNiftyExpiries = {
   ],
 };
 
+/**
+ * 10-second chain feed for the report frame. `mockNiftyReport` is the
+ * 2026-10-12 session with spot 22,363.35 at 10:00 IST, so this series covers
+ * 09:46–10:00 and ends exactly on that spot: the SPOT-15m strip draws the
+ * recorded path instead of reconciling a live spot against the frame.
+ */
+const NIFTY_CHAIN10S_SESSION = "2026-10-12";
+const NIFTY_CHAIN10S_START_MIN = 9 * 60 + 46;
+const NIFTY_CHAIN10S_POINTS = 15;
+const NIFTY_CHAIN10S_FIRST_SPOT = 22330;
+
+function niftyChain10sStamp(index: number): string {
+  const minute = NIFTY_CHAIN10S_START_MIN + index;
+  const hh = String(Math.floor(minute / 60)).padStart(2, "0");
+  const mm = String(minute % 60).padStart(2, "0");
+  return `${NIFTY_CHAIN10S_SESSION}T${hh}:${mm}:00+05:30`;
+}
+
+const niftyChain10sSummary = Array.from({ length: NIFTY_CHAIN10S_POINTS }, (_, i) => {
+  const progress = i / (NIFTY_CHAIN10S_POINTS - 1);
+  return {
+    t: niftyChain10sStamp(i),
+    spot: Number(
+      (NIFTY_CHAIN10S_FIRST_SPOT + (mockNiftyReport.spot - NIFTY_CHAIN10S_FIRST_SPOT) * progress).toFixed(2),
+    ),
+    ce_oi: 1_000_000 + i * 2_000,
+    pe_oi: 900_000 + i * 1_500,
+    ce_vol: 1_200 + i * 40,
+    pe_vol: 1_100 + i * 35,
+    atm_strike: 22400,
+    ce_prem: 120 - i,
+    pe_prem: 100 + i,
+  };
+});
+
+export const mockNiftyChain10s = {
+  date: NIFTY_CHAIN10S_SESSION,
+  count: niftyChain10sSummary.length,
+  summary: niftyChain10sSummary,
+  // Full-snapshot shape for consumers that ask without `summary=1`; the slim
+  // per-strike rows are derived from the same deterministic points.
+  rows: niftyChain10sSummary.map((point) => ({
+    t: point.t,
+    spot: point.spot,
+    expiry: "2026-10-14",
+    rows: [22300, 22350, 22400, 22450].map((strike, i) => [
+      strike,
+      120 - i * 5,
+      Math.round(point.ce_oi / 4) + i * 100,
+      300 + i * 10,
+      100 + i * 5,
+      Math.round(point.pe_oi / 4) + i * 100,
+      280 + i * 10,
+    ]),
+  })),
+};
+
 export async function setupNiftyReportMocks(page: import("@playwright/test").Page) {
   // IMPORTANT: Playwright gives higher priority to handlers registered LATER.
   // apiRoute("reports/nifty") also matches /live, /expiries and /snapshot,
@@ -2157,6 +2214,17 @@ export async function setupNiftyReportMocks(page: import("@playwright/test").Pag
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(mockNiftyEodReport),
+    });
+  });
+
+  // Registered after the broad `reports/nifty` handler so it wins for the
+  // chain feed; the fixture is pinned to the same session and spot as the
+  // report payload above.
+  await page.route(apiRoute("reports/nifty/chain10s"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockNiftyChain10s),
     });
   });
 

@@ -87,11 +87,20 @@ describe("PatternNarrowResults", () => {
     expect(status).toHaveAttribute("data-tone", "info");
   });
 
-  test("renders a No chart badge when candles are missing", () => {
+  test("renders a neutral no-candles marker when candles are missing", () => {
     render(() => <PatternNarrowResults hits={[makeIRCONHit()]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-narrow-no-chart-IRCON-falling_wedge-1")).toHaveTextContent(
-      "No chart",
-    );
+    const marker = screen.getByTestId("patterns-narrow-no-chart-IRCON-falling_wedge-1");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
+  });
+
+  test("keeps the full pattern name in the title when the badge truncates", () => {
+    render(() => <PatternNarrowResults hits={[makeIRCONHit()]} onSelect={vi.fn()} />);
+    const pattern = screen.getByTestId("patterns-narrow-pattern-IRCON-falling_wedge-1");
+    expect(pattern.className).toContain("min-w-0");
+    expect(pattern.className).toContain("truncate");
+    expect(pattern.getAttribute("title")).toContain("Falling Wedge");
   });
 
   test("labels the score and position metrics for assistive tech", () => {

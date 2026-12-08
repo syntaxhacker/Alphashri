@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BG,
   BORDER,
+  BORDER_CONTROL,
   BORDER_STRONG,
   BORDER_SUBTLE,
   INFO,
@@ -486,6 +487,30 @@ describe("contrast — border ramp", () => {
     for (const surface of [BG, SURFACE]) {
       const ratio = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
       expect(ratio, `${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("keeps the control boundary at >= 3:1 on every surface (R-25)", () => {
+    // A control's outline is a meaningful graphic, not a decorative hairline:
+    // BORDER measures 1.19–1.61:1 on these surfaces, so form controls paint
+    // BORDER_CONTROL instead. The tightest pair is the raised surface.
+    for (const [name, surface] of RAMP_SURFACES) {
+      const ratio = contrastRatio(layerOver(BORDER_CONTROL, surface), surface);
+      expect(ratio, `control boundary on ${name} = ${ratio.toFixed(2)}:1, need >= ${AA_GRAPHIC}:1`).toBeGreaterThanOrEqual(
+        AA_GRAPHIC,
+      );
+    }
+  });
+
+  it("orders the control boundary above the decorative ramp on every surface", () => {
+    for (const [name, surface] of RAMP_SURFACES) {
+      const control = contrastRatio(layerOver(BORDER_CONTROL, surface), surface);
+      const strong = contrastRatio(layerOver(BORDER_STRONG, surface), surface);
+      const base = contrastRatio(layerOver(BORDER, surface), surface);
+      expect(control, `${name}: base=${base.toFixed(2)} strong=${strong.toFixed(2)} control=${control.toFixed(2)}`).toBeGreaterThan(
+        strong,
+      );
+      expect(base, `${name}: decorative base stays the subtle hairline`).toBeLessThan(AA_GRAPHIC);
     }
   });
 });
