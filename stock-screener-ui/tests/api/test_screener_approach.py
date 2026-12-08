@@ -343,3 +343,23 @@ class TestUnmappedSymbolsDropped:
         symbols = [s['symbol'] for s in data['approaching'] + data['touched']]
         assert 'DAICHI' in symbols
 
+
+def test_fetch_90d_daily_is_strict_for_completed_session(monkeypatch):
+    """The touch/price refresh must not accept a completed session behind."""
+    import market_feed
+    from api.screener_api import screener_scan as scan
+
+    seen: dict = {}
+
+    def fake_frame(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame(
+            {'high': [100.0], 'low': [90.0], 'close': [95.0]},
+            index=pd.date_range('2026-01-01', periods=1, tz='UTC'),
+        )
+
+    monkeypatch.setattr(market_feed, 'frame', fake_frame)
+    df = scan._fetch_90d_daily(None, 'AAA')
+    assert df is not None
+    assert seen.get('max_lag_sessions') == 0
+

@@ -37,13 +37,17 @@ SQLALCHEMY_DATABASE_URL = _cfg.DATABASE_URL
 # jobs commit ~3k rows at a time against a 185MB file, and in `journal_mode=delete`
 # that lock showed up as 3-7s stalls on the auth/config reads.
 # synchronous=NORMAL is the usual WAL pairing: it can lose the last transaction
-# on an OS crash, but not corrupt the file. cache_size is negative = KiB, so
-# -65536 is a 64MB page cache (default is 2MB).
+# on an OS crash, but not corrupt the file. cache_size is negative = KiB.
+# 8MB per connection, not 64MB: the default QueuePool keeps up to 15 SQLite
+# connections open (pool_size 5 + max_overflow 10), so 64MB each is a ~1GB
+# ceiling that a long-running API actually reaches. Local reads are served by
+# the OS page cache anyway; a measured 15-connection scan of the two biggest
+# tables was 188MB RSS at 64MB vs 140MB at 8MB.
 SQLITE_PRAGMAS: tuple[tuple[str, str | int], ...] = (
     ("journal_mode", "WAL"),
     ("busy_timeout", 5000),
     ("synchronous", "NORMAL"),
-    ("cache_size", -65536),
+    ("cache_size", -8192),
 )
 
 

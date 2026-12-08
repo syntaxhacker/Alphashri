@@ -16,11 +16,11 @@ Keep this page a pointer; do not duplicate numbers here.
 | Interactive chart/UI protocol, budgets and scripts (initial targets pending baseline) | [docs/CHART_PERFORMANCE.md](./CHART_PERFORMANCE.md) · [`perf/chart_ui_budgets.json`](../perf/chart_ui_budgets.json) · [`scripts/perf/`](../scripts/perf/) |
 | API benchmark, warm/cold semantics, verdicts, agri cold path re-measured/resolved 2026-11-28 | [docs/API_LATENCY.md](./API_LATENCY.md) · [`scripts/bench_api.py`](../scripts/bench_api.py) · [`scripts/perf/bench_agri.py`](../scripts/perf/bench_agri.py) |
 | Backend fast changed-test runner (selection rules, markers, flags) | [docs/TESTING_SPEED.md](./TESTING_SPEED.md) · [`scripts/test/run_changed.py`](../scripts/test/run_changed.py) |
-| CI shard/tier facts (12 python shards; E2E 20 shards) | [`.github/workflows/test.yml`](../../.github/workflows/test.yml) · `AGENTS.md` |
+| CI shard/tier facts (6 python shards; E2E 16 shards) | [`.github/workflows/test.yml`](../../.github/workflows/test.yml) · `AGENTS.md` |
 
 **Denominators (do not mix):** **~9,237** node ids collected with no marker
 filter → **8,987** after the full exclusion marker → **662** in the PR fast tier.
-The **662-test fast tier** (`-m "unit and not slow"`, 12 shards) is the PR gate.
+The **662-test fast tier** (`-m "unit and not slow"`, 6 shards) is the PR gate.
 The **8,987-test exclusion sweep** is a push/nightly debt alarm: the full suite
 carries a known ~230-failure debt and is **not** a gate until green. Never lower
 a budget silently — optimize, mark the slow test, or record an explicit

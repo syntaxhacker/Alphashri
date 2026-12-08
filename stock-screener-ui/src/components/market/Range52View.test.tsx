@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
@@ -354,7 +355,11 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · n/a");
     expect(screen.getByTestId("range52-touch-count")).toHaveTextContent("0 with touch · 2 n/a");
     expect(screen.queryByTestId("range52-empty")).not.toBeInTheDocument();
-    expect(screen.getByTestId("range52-freshness-warning")).toBeInTheDocument();
+    const warning = screen.getByTestId("range52-freshness-warning");
+    expect(warning).toBeInTheDocument();
+    expect(within(warning).getByRole("alert")).toHaveTextContent(
+      "LevelBook touch dates unavailable",
+    );
   });
 
   test("range→quadrant switches to the ECharts scatter with side colour and click identity", async () => {
@@ -515,6 +520,44 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent("High touched · 25 Nov · 1 stock");
   });
 
+  test("a touch exactly on as-of is labelled 'at close'; one day before shares the window but not the label", async () => {
+    bulkMock.response = {
+      as_of: "2026-12-02",
+      source_hash: "exact-asof",
+      rows: {
+        EXACT: {
+          high: 200, low: 100, close: 150, days_ago: 0, low_days_ago: 5,
+          high_touches: 1, low_touches: 1,
+          high_last_touch: "2026-12-02", low_last_touch: "2026-11-27",
+        },
+        EVE: {
+          high: 200, low: 100, close: 150, days_ago: 1, low_days_ago: 6,
+          high_touches: 1, low_touches: 1,
+          high_last_touch: "2026-12-01", low_last_touch: "2026-11-26",
+        },
+      },
+    };
+    await renderView([
+      row("EXACT", { close: 150, high52w: 200, low52w: 100 }),
+      row("EVE", { close: 150, high52w: 200, low52w: 100 }),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"),
+    );
+
+    expect(screen.getByTestId("range52-group-header-2026-12-02")).toHaveTextContent(
+      "High touched at close · 2 Dec",
+    );
+    const eveHeader = screen.getByTestId("range52-group-header-2026-12-01");
+    expect(eveHeader).toHaveTextContent("High touched · 1 Dec");
+    expect(eveHeader.textContent).not.toContain("at close");
+
+    // Both dates are inside the 0–1 calendar-day at-close WINDOW; only the
+    // exact as-of date gets the "at close" wording.
+    clickSegment("range52-touch-selector", "atClose");
+    await waitFor(() => expect(rowKeys()).toEqual(["EXACT", "EVE"]));
+  });
+
   test("undated touches are noted", async () => {
     await renderWithTouch();
     expect(screen.getByTestId("range52-undated-note")).toHaveTextContent("1 undated");
@@ -652,5 +695,80 @@ describe("Range52View range lab", () => {
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
     expect(rowKeys()).toEqual(expect.arrayContaining(["BBB", "CCC"]));
     expect(screen.getByTestId("range52-histogram-bin-9")).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("Range52View accessibility", () => {
+  test("every control names the data it operates on", async () => {
+    await renderWithTouch();
+
+    expect(screen.getByTestId("range52-side-selector")).toHaveAccessibleName(/52-week level side/i);
+    expect(screen.getByTestId("range52-touch-selector")).toHaveAccessibleName(/touch timeline window/i);
+    expect(
+      screen.getByTestId("range52-nearness-select").querySelector("select"),
+    ).toHaveAccessibleName(/distance to 52-week level/i);
+    expect(screen.getByTestId("range52-undated-note")).toHaveAccessibleName(/show 1 undated row/i);
+  });
+
+  test("the map/list toggle names the view it will show", async () => {
+    await renderWithTouch();
+    const toggle = screen.getByTestId("range52-map-toggle");
+
+    expect(toggle).toHaveAccessibleName(/show quadrant map/i);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByTestId("range52-quadrant")).toBeInTheDocument());
+    expect(toggle).toHaveAccessibleName(/show range list/i);
+  });
+
+  test("the quadrant canvas is an image with a text alternative carrying its axes and counts", async () => {
+    await renderWithTouch();
+    fireEvent.click(screen.getByTestId("range52-map-toggle"));
+    await waitFor(() => expect(screen.getByTestId("range52-canvas")).toBeInTheDocument());
+
+    const canvas = screen.getByTestId("range52-canvas");
+    expect(canvas).toHaveAttribute("role", "img");
+    expect(canvas).toHaveAccessibleName(/distance to high \(0 to 20 percent\)/i);
+    expect(canvas).toHaveAccessibleName(/1 of 4 stocks plotted/i);
+    expect(canvas).toHaveAccessibleName(/1 beyond 20 percent/i);
+    expect(canvas).toHaveAccessibleName(/1 beyond 365 days/i);
+    expect(canvas).toHaveAccessibleName(/1 missing touch data/i);
+  });
+
+  test("a data refresh keeps focus on the same row", async () => {
+    bulkMock.response = TOUCH_BULK;
+    const [rows, setRows] = createSignal<MarketRow[]>(ROWS);
+    renderWithProviders(() => <Range52View rows={rows()} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"),
+    );
+
+    const row = screen.getByTestId("range52-row-AAA");
+    row.focus();
+    expect(document.activeElement).toBe(row);
+
+    // A poll delivers fresh row objects, so every decorated list entry is new.
+    setRows(ROWS.map((entry) => ({ ...entry })));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("range52-row-AAA")),
+    );
+  });
+
+  test("date groups are labelled groups for the rows they contain", async () => {
+    await renderWithTouch();
+
+    const header = screen.getByTestId("range52-group-header-2026-11-25");
+    const group = header.closest('[role="group"]');
+    expect(group).not.toBeNull();
+    expect(group).toHaveAccessibleName(/High touched · 25 Nov/);
+  });
+
+  test("the result count is the single polite status region", async () => {
+    await renderWithTouch();
+
+    expect(screen.getByTestId("range52-count")).toHaveAttribute("role", "status");
+    expect(
+      screen.getByTestId("range52-view").querySelectorAll('[role="status"]'),
+    ).toHaveLength(1);
+    expect(screen.getByTestId("range52-footer")).not.toHaveAttribute("role", "status");
   });
 });

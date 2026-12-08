@@ -682,6 +682,44 @@ def test_process_symbol_none_frame_is_failed(cp_store, monkeypatch):
     assert scan._process_symbol("AAA", "1D", "cpj_none")["status"] == "failed"
 
 
+def test_process_symbol_live_daily_fetch_has_zero_session_lag(cp_store, monkeypatch):
+    """A live scan publishes data_through/hits as the current read."""
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    scan._process_symbol("AAA", "1D", "cpj_lag_live")
+    assert seen.get("max_lag_sessions") == 0
+
+
+def test_process_symbol_asof_daily_fetch_keeps_reader_default(cp_store, monkeypatch):
+    """An as-of replay is pinned to its window; the reader's tolerance stays."""
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    scan._process_symbol("AAA", "1D", "cpj_lag_asof", as_of_date="2026-01-05")
+    assert "max_lag_sessions" not in seen
+
+
+def test_process_symbol_intraday_fetch_keeps_reader_default(cp_store, monkeypatch):
+    seen: dict = {}
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    scan._process_symbol("AAA", "15m", "cpj_lag_15m")
+    assert "max_lag_sessions" not in seen
+
+
 def test_run_job_stale_combo_reruns(cp_store, monkeypatch):
     """A completed job older than the freshness TTL does not short-circuit."""
     from datetime import datetime, timedelta, timezone

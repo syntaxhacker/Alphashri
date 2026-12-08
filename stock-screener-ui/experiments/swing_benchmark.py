@@ -114,7 +114,7 @@ def sim_symbol(symbol, df, config) -> list:
         market_data = {
             'current_price': current_price,
             'high_52w': high_52w,
-            'days_since_52w_high': 0,
+            'bars_since_52w_high': 0,
             'daily_highs': daily_highs,
             'daily_closes': daily_closes,
             'daily_lows': daily_lows,

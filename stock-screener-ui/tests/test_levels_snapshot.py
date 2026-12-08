@@ -18,6 +18,7 @@ from scripts.import_levels_asset import apply_levels_file
 def _book(symbol: str) -> dict:
     return {
         "symbol": symbol,
+        "session": "2026-12-01",
         "as_of": "2026-12-01",
         "payload": {
             "schema_version": 1,
@@ -265,7 +266,7 @@ def test_apply_levels_file_populates_52w_fields(tmp_path: Path, session_factory)
         assert row.low_52w == pytest.approx(78.5)
         assert row.close_52w == pytest.approx(101.5)
         assert row.days_ago_52w == 3
-        assert row.low_days_ago_52w == 12
+        assert row.low_days_ago_52w == 16  # 15 Nov → 1 Dec calendar days
         assert row.high_touches_52w == 4
         assert row.low_touches_52w == 2
         assert row.high_last_touch_52w == "2026-11-28"
