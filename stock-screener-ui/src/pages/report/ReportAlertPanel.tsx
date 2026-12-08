@@ -84,6 +84,8 @@ interface ArmingRow {
   phase: string;
   side: "up" | "down";
   ignition: boolean;
+  /** Spot at alert time; absent on legacy/backend-missing rows. */
+  spot?: number;
 }
 
 /** Backend events carry `side`; legacy files (and the API mapper until it
@@ -95,6 +97,14 @@ function backendSide(event: NiftyArmingEvent): "up" | "down" {
 /** Backend events carry `ignition`; absent reads as not ignited. */
 function backendIgnition(event: NiftyArmingEvent): boolean {
   return (event as NiftyArmingEvent & { ignition?: unknown }).ignition === true;
+}
+
+/** Backend events carry `spot` (parsed by the API mapper); a non-finite or
+ *  missing value yields no spot-at-alert on the row. */
+function backendSpot(event: NiftyArmingEvent): number | undefined {
+  return typeof event.spot === "number" && Number.isFinite(event.spot)
+    ? event.spot
+    : undefined;
 }
 
 /** Fixed right-side drawer. Non-modal: no backdrop, the body behind keeps
@@ -181,6 +191,16 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
       from: points[0].t,
       to: points[points.length - 1].t,
     };
+  });
+
+  /** Latest finite chain10s spot, for the live outcome on arming rows. */
+  const latestSpot = createMemo(() => {
+    const points = oiPoints();
+    for (let i = points.length - 1; i >= 0; i--) {
+      const spot = points[i]?.spot;
+      if (typeof spot === "number" && Number.isFinite(spot)) return spot;
+    }
+    return null;
   });
 
   const spotText = (value: number) =>
@@ -382,6 +402,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           phase: event.phase,
           side: backendSide(event),
           ignition: backendIgnition(event),
+          spot: backendSpot(event),
         });
       }
       // Live memory rows from a previous day (SPA open across midnight)
@@ -406,6 +427,9 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           phase: "",
           side: alert.side ?? "up",
           ignition: alert.ignition === true,
+          ...(typeof alert.spot === "number" && Number.isFinite(alert.spot)
+            ? { spot: alert.spot }
+            : {}),
         }));
       return [...backend, ...memory]
         .sort((a, b) => b.t - a.t)
@@ -423,6 +447,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
         phase: event.phase,
         side: backendSide(event),
         ignition: backendIgnition(event),
+        spot: backendSpot(event),
       }))
       .filter((row) => afterClear(row.t));
   };
@@ -480,6 +505,20 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
   const blastHm = (t: string) => {
     const ms = Date.parse(t);
     return Number.isFinite(ms) ? formatAlertHm(ms) : t;
+  };
+
+  /** Live directional outcome vs the latest spot: signed points in the
+   *  row's direction (`+0` when flat). EOD rows and rows without a
+   *  spot-at-alert (or with no latest spot yet) get no outcome. */
+  const armingOutcome = (row: ArmingRow): string | null => {
+    if (mode() !== "live" || row.spot === undefined || !Number.isFinite(row.spot)) {
+      return null;
+    }
+    const latest = latestSpot();
+    if (latest === null) return null;
+    const directional = row.side === "down" ? row.spot - latest : latest - row.spot;
+    const points = Math.round(directional);
+    return points >= 0 ? `+${points}` : `${points}`;
   };
 
   let panel: HTMLDivElement | undefined;
@@ -893,6 +932,22 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                     <Box className="flex-1 min-w-0">
                       <Text data-testid="report-alert-arming-score" size="xs" className="block">
                         {alert.score} / {alert.max}
+                        <Show when={alert.spot !== undefined ? alert.spot : null}>
+                          {(spot) => (
+                            <span data-testid="report-alert-arming-spot">
+                              {" · @ "}
+                              {spotText(spot())}
+                            </span>
+                          )}
+                        </Show>
+                        <Show when={armingOutcome(alert)}>
+                          {(outcome) => (
+                            <span data-testid="report-alert-arming-outcome">
+                              {" · "}
+                              {outcome()}
+                            </span>
+                          )}
+                        </Show>
                       </Text>
                       <Text
                         data-testid="report-alert-arming-reasons"

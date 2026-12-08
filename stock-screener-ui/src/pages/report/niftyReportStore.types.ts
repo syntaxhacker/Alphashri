@@ -44,6 +44,9 @@ export interface ArmedAlert {
   /** Display escalation only (spot ≥10pts/3m in the event direction);
    *  never filters or suppresses an event. */
   ignition?: boolean;
+  /** Spot at fire time, when a finite chain10s spot was available; absent
+   *  on legacy entries and when no finite spot had been seen. */
+  spot?: number;
 }
 /** The shell's top-level workspace. "monitor" is the chart-first landing view;
  *  "desk" swaps in the windowed report workspace. Independent of `DeskMode`,
@@ -108,6 +111,8 @@ export const REPLAY_PREMOVE_KEEP = 180;
 export const ALERTS_TRAIL_WALK_MS = 1_000;
 /** Session dossier cap for blast rows (toast/banner caps stay separate). */
 export const BLAST_TRAIL_MAX = 100;
+/** Session dossier cap for arming rows (newest first). */
+export const ARMING_TRAIL_MAX = 50;
 
 export interface NiftyReportStoreOptions {
   onOpenSymbol?: (symbol: string) => void;

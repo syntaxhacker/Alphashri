@@ -7,6 +7,7 @@ import {
   fetchOptionsChain10s,
 } from "@/api/reportNifty";
 import type { Chain10sSummaryPoint } from "@/api/reportNifty";
+import { TZ_IST } from "@/config/constants";
 import type { OiBurst } from "./niftyOiBursts";
 import { alertsMuted, flashAlertTitle, playAlertSound } from "./alertSound";
 import {
@@ -23,6 +24,7 @@ import { resolveWallBoard } from "./niftyWallsFormat";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
 import {
   ALERTS_TRAIL_WALK_MS,
+  ARMING_TRAIL_MAX,
   BREADTH_FOCUS_GUARD_MS,
   BREADTH_POLL_MS,
   CHAIN10S_FOCUS_GUARD_MS,
@@ -103,6 +105,25 @@ function ignitionNow(points: OiPoint[], side: "up" | "down"): boolean {
   }
   const velocity = nowSpot - prevSpot;
   return side === "up" ? velocity >= 10 : velocity <= -10;
+}
+
+/** One storage key per alerts session (`SYM:live:<IST-date>:<expiry>` /
+ *  `SYM:eod:<date>`) so a reload restores that session's trails only. */
+export function armingTrailStorageKey(sessionKey: string): string {
+  return `nifty.armingTrail.${sessionKey}`;
+}
+
+export function blastTrailStorageKey(sessionKey: string): string {
+  return `nifty.blastTrail.${sessionKey}`;
+}
+
+/** Last finite spot in a chain10s snapshot series, or undefined when none. */
+function lastFiniteSpot(points: OiPoint[]): number | undefined {
+  for (let i = points.length - 1; i >= 0; i--) {
+    const spot = points[i]?.spot;
+    if (typeof spot === "number" && Number.isFinite(spot)) return spot;
+  }
+  return undefined;
 }
 
 export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHandlers): void {
@@ -324,6 +345,22 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     return score >= PREMOVE_ARMED + 1 && score > opposite.score;
   };
 
+  // Lunch-window margin (arming-outcomes backtest): the 12:00 and 13:00 IST
+  // buckets hit 47.4%/47.0% at 15m (<48%) while 09:00 is ~51%, so inside
+  // [12,14) IST escalation additionally requires score >= PREMOVE_ARMED + 1.
+  // The trail row still appends either way. IST hour via Intl parts, the
+  // sessionLookbackMin idiom in ReportAlertPanel.
+  const lunchMarginOk = (score: number): boolean => {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: TZ_IST,
+      hour: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const hour = Number(parts.find((part) => part.type === "hour")?.value);
+    if (!Number.isFinite(hour) || hour < 12 || hour >= 14) return true;
+    return score >= PREMOVE_ARMED + 1;
+  };
+
   // Wall-context margin: a counter-trend arm (spot held beyond the far wall
   // both now and PREMOVE_WALL_HOLD_MS ago) needs a stronger score to blare.
   // Missing walls/points/spots fail open so an unarmed board never silences.
@@ -380,12 +417,16 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
       const points = untrack(() => oiPoints());
       const ignition = ignitionNow(points, "up");
       const canEscalate =
-        ignition && flipMarginOk("up", score.score, now) && wallContextOk("up", score.score, points);
+        ignition &&
+        flipMarginOk("up", score.score, now) &&
+        wallContextOk("up", score.score, points) &&
+        lunchMarginOk(score.score);
       lastFiredBySide.up = { at: now, score: score.score };
+      const spot = lastFiniteSpot(points);
       setArmingTrail((previous) => [
-        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition },
+        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition, ...(spot !== undefined ? { spot } : {}) },
         ...previous,
-      ].slice(0, 50));
+      ].slice(0, ARMING_TRAIL_MAX));
       if (canEscalate) {
         upSpell.escalated = true;
         setPreMoveAlert(score);
@@ -405,6 +446,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     if (!ignitionNow(points, "up")) return;
     if (!flipMarginOk("up", score.score, now)) return;
     if (!wallContextOk("up", score.score, points)) return;
+    if (!lunchMarginOk(score.score)) return;
     upSpell.escalated = true;
     setPreMoveAlert(score);
     if (!alertsMuted()) {
@@ -426,12 +468,16 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
       const points = untrack(() => oiPoints());
       const ignition = ignitionNow(points, "down");
       const canEscalate =
-        ignition && flipMarginOk("down", score.score, now) && wallContextOk("down", score.score, points);
+        ignition &&
+        flipMarginOk("down", score.score, now) &&
+        wallContextOk("down", score.score, points) &&
+        lunchMarginOk(score.score);
       lastFiredBySide.down = { at: now, score: score.score };
+      const spot = lastFiniteSpot(points);
       setArmingTrail((previous) => [
-        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition },
+        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition, ...(spot !== undefined ? { spot } : {}) },
         ...previous,
-      ].slice(0, 50));
+      ].slice(0, ARMING_TRAIL_MAX));
       if (canEscalate) {
         downSpell.escalated = true;
         setPreMoveAlert(score);
@@ -449,6 +495,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     if (!ignitionNow(points, "down")) return;
     if (!flipMarginOk("down", score.score, now)) return;
     if (!wallContextOk("down", score.score, points)) return;
+    if (!lunchMarginOk(score.score)) return;
     downSpell.escalated = true;
     setPreMoveAlert(score);
     if (!alertsMuted()) {
