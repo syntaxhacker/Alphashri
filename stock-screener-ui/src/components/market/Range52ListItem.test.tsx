@@ -4,7 +4,7 @@ import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
 import { VIZ_BG, VIZ_TEXT } from "@/ui/palette";
-import { contrastRatio } from "@/utils/contrast";
+import { contrastRatio, parseColor } from "@/utils/contrast";
 import { Range52ListItem } from "./Range52ListItem";
 import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
@@ -208,6 +208,34 @@ describe("Range52ListItem plain-language row", () => {
     expect(button).not.toHaveAttribute("role");
     expect(button).not.toHaveAttribute("tabindex");
     expect(button.querySelector("button, a, input, select, textarea, [role='button']")).toBeNull();
+  });
+
+  test("distance words carry the direction, so their colour never encodes the day change", () => {
+    renderItem(makeRow({ symbol: "UPDAY", change: 4.2 }), "high");
+    const up = screen.getByTestId("range52-distance-UPDAY");
+    expect(up).toHaveTextContent("16.7% below high");
+    expect(parseColor(up.style.color)).toEqual(parseColor(VIZ_TEXT));
+    cleanup();
+
+    renderItem(makeRow({ symbol: "DOWNDAY", change: -4.2 }), "high");
+    const down = screen.getByTestId("range52-distance-DOWNDAY");
+    expect(down).toHaveTextContent("16.7% below high");
+    expect(parseColor(down.style.color)).toEqual(parseColor(VIZ_TEXT));
+  });
+
+  test("track price labels sit on a backing chip and cannot wrap or shrink into each other", () => {
+    renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
+    for (const testId of ["range52-low-TEST", "range52-high-TEST"]) {
+      const label = screen.getByTestId(testId);
+      expect(label.className).toContain("whitespace-nowrap");
+      expect(label.className).toContain("flex-shrink-0");
+      expect(label.className).toContain("rounded-fin");
+      expect(label.style.getPropertyValue("background-color")).not.toBe("");
+    }
+    // The position marker is aria-hidden decoration behind the labels; the
+    // backing chip breaks its line wherever a label sits.
+    const dot = screen.getByTestId("range52-dot-TEST");
+    expect(dot.getAttribute("aria-hidden")).toBe("true");
   });
 
   test("the row keeps the shared focus-visible outline, which clears the 3:1 graphic floor", () => {

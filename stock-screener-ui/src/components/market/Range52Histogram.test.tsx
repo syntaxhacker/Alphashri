@@ -113,6 +113,10 @@ describe("Range52Histogram", () => {
     expect(bar(0)).toHaveStyle({ height: "100.0%" });
     expect(bar(1)).toHaveStyle({ height: "2px" });
     expect(detail()).toHaveTextContent("Median 50% · 6 stocks");
+    // Bar heights are counts against a visible scale, not decoration: the
+    // tallest bin is labelled and the linear axis carries its midpoint tick.
+    expect(screen.getByTestId("range52-histogram-max")).toHaveTextContent("2 max per bin");
+    expect(screen.getByTestId("range52-histogram-axis-mid")).toHaveTextContent("50");
   });
 
   test("bins are native buttons with position/count aria-labels and a focus ring", () => {

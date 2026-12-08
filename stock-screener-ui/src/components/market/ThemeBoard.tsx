@@ -526,6 +526,64 @@ export function ThemeBoard(props: VisRenderProps) {
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
     >
+      {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes
+          are named where they are read — tooltips alone left the denominators
+          to hover. Narrow rows carry breadth under the name instead of in a
+          column, so the theme cell labels that line. */}
+      <Box
+        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-1"
+        style={{
+          "grid-template-columns": desktop()
+            ? BOARD_GRID_COLUMNS.wide
+            : BOARD_GRID_COLUMNS.narrow,
+        }}
+        data-testid="theme-board-col-header"
+      >
+        <Box className="min-w-0">
+          <Text span size="xs" fw={600} c={VIZ_MUTED} class="block leading-tight">
+            Theme
+          </Text>
+          <Show when={!desktop()}>
+            <Text span size="xs" c={VIZ_MUTED} class="block leading-tight">
+              52W H/L %
+            </Text>
+          </Show>
+        </Box>
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          class="min-w-0 truncate"
+          title={`${period()} change`}
+        >
+          {period()} change
+        </Text>
+        <Text span size="xs" c={VIZ_MUTED} class="min-w-0 text-right">
+          %
+        </Text>
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          class="min-w-0 text-right"
+          title="stocks · advances/declines"
+          data-testid="theme-board-col-count"
+        >
+          n · A/D
+        </Text>
+        <Show when={desktop()}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            class="min-w-0 text-right"
+            title={BREADTH_LEGEND}
+            data-testid="theme-board-col-breadth"
+          >
+            52W H/L %
+          </Text>
+        </Show>
+      </Box>
       <For each={rowKeys()}>
         {(rowKey, index) => {
           const group = () => rowsByKey().get(rowKey)!;
@@ -823,16 +881,14 @@ export function ThemeBoard(props: VisRenderProps) {
 
       <Show when={detail()}>
         <Box className="flex flex-1 min-h-0 flex-col gap-1" data-testid="theme-board-member-heatmap">
+          {/* Tiles are borderless neutral surfaces (signed text carries the
+              value), so the ramp scale is explained once by the board footer
+              legend — repeating its swatch here duplicated the legend and
+              implied a tile fill. Only the tile-specific codes stay, including
+              the dash a quoted row prints when it has no change. */}
           <Box className="flex flex-shrink-0 items-center gap-2" data-testid="theme-board-member-legend">
-            <Box
-              className="h-2 w-16 rounded-fin"
-              style={{ background: marketColorRampCss() }}
-            />
-            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-member-scale-note">
-              loss ← 0 → gain
-            </Text>
             <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-relvol-note">
-              × = rel vol
+              × = rel vol · — = change unavailable
             </Text>
           </Box>
           {/* One scroll surface for the detail's own content: tiles grow to fit
