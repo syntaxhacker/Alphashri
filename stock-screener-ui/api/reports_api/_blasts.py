@@ -8,6 +8,7 @@ floor/multiplier constants.
 
 from __future__ import annotations
 
+import math
 import statistics
 from datetime import datetime
 from typing import Any, Optional
@@ -26,6 +27,32 @@ def _epoch(value: Any) -> float:
 
 def _median(values: list[float]) -> float:
     return statistics.median(values) if values else 0.0
+
+
+def _grade_chain_severity(abs_delta: float, thr: float, spot_move: Optional[float]) -> str:
+    """Grade by magnitude vs the gate that fired; critical needs a spot move."""
+    if not (math.isfinite(thr) and thr > 0):
+        return "warning"
+    ratio = abs_delta / thr
+    if ratio >= 3.0:
+        if spot_move is not None and math.isfinite(spot_move) and abs(spot_move) >= 5.0:
+            return "critical"
+        return "alert"
+    if ratio >= 1.5:
+        return "alert"
+    return "warning"
+
+
+def _spot_move(a: Any, b: Any) -> Optional[float]:
+    """Signed spot change a-b; None when either side is missing/non-finite."""
+    try:
+        fa = float(a)
+        fb = float(b)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(fa) and math.isfinite(fb)):
+        return None
+    return fa - fb
 
 
 def chain_blasts(
@@ -98,6 +125,7 @@ def chain_blasts(
             continue
         samples.append({
             "i": i,
+            "spot_move": _spot_move(summary[i].get("spot"), summary[j].get("spot")),
             "dt": dt,
             "ce_oi": (_safe_float(summary[i].get("ce_oi")) - _safe_float(summary[j].get("ce_oi"))) / 1e6,
             "pe_oi": (_safe_float(summary[i].get("pe_oi")) - _safe_float(summary[j].get("pe_oi"))) / 1e6,
@@ -126,7 +154,7 @@ def chain_blasts(
                     "label": f"{'CALL' if side == 'CE' else 'PUT'} OI {doi:+.2f}M / {round(x['dt'])}s",
                     "detail": (f"{'call' if side == 'CE' else 'put'} OI moved {doi:+.2f}M "
                                f"in {round(x['dt'])}s (gate {oi_thr:.2f}M)"),
-                    "severity": "critical",
+                    "severity": _grade_chain_severity(abs(doi), oi_thr, x.get("spot_move")),
                     "bias": "neutral",
                 })
             if abs(dvol) >= vol_thr:
@@ -138,7 +166,7 @@ def chain_blasts(
                     "label": f"{side} VOL {dvol:,.2f}M / {round(x['dt'])}s",
                     "detail": (f"{'call' if side == 'CE' else 'put'} volume {dvol:,.2f}M "
                                f"in {round(x['dt'])}s (gate {vol_thr:,.2f}M)"),
-                    "severity": "warning",
+                    "severity": _grade_chain_severity(abs(dvol), vol_thr, x.get("spot_move")),
                     "bias": "neutral",
                 })
     return out

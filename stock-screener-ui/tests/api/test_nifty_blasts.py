@@ -114,6 +114,30 @@ def test_empty_date_returns_empty_shape(tmp_dirs):
     assert set(out["thresholds"]) == {"oi_m", "oi_mult", "vol_m", "vol_mult"}
 
 
+@pytest.mark.parametrize(
+    "delta,expected",
+    [
+        (20.0, "warning"),   # 20 / 15-pt 10s gate = 1.33
+        (21.0, "alert"),     # 21 / 15 = exactly 1.4
+        (25.0, "alert"),     # 25 / 15 = 1.67
+        (30.0, "critical"),  # 30 / 15 = exactly 2
+        (40.0, "critical"),  # 40 / 15 = 2.67
+    ],
+)
+def test_spot_blasts_grade_severity_by_ratio(tmp_dirs, delta, expected):
+    rows = [
+        {"t": f"{DATE}T12:00:00+05:30", "spot": 22500.0},
+        {"t": f"{DATE}T12:00:10+05:30", "spot": 22500.0 + delta},
+    ]
+    _write_ticks(tmp_dirs, rows)
+
+    out = ticks.get_nifty_blasts(date=DATE, lookback_min=30, limit=200)
+    spot = [b for b in out["blasts"] if b["kind"] == "spot"]
+    assert len(spot) == 1
+    assert spot[0]["delta"] == delta
+    assert spot[0]["severity"] == expected
+
+
 def test_full_day_row_count_and_latency(tmp_dirs, capsys):
     rows = [
         {"t": f"{DATE}T09:30:00+05:30", "spot": 22500.0},
