@@ -400,12 +400,16 @@ describe("market.heatmap window panel", () => {
     expect(ctl.refresh).toHaveBeenCalledWith(true);
   });
 
-  it("(a) a 500 renders the error state, not the empty state", () => {
+  it("(a) a 500 renders the error state, not the empty state", async () => {
     ctl.setError(new Error("Market snapshot failed (HTTP 500)"));
     renderPanel();
 
-    expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument());
     expect(screen.queryByTestId("market-heatmap-empty")).not.toBeInTheDocument();
+    const retry = screen.getByTestId("market-heatmap-error-retry");
+    expect(retry.tagName).toBe("BUTTON");
+    expect(retry).toHaveTextContent("Retry");
+    expect(retry.className).toContain("bg-[var(--ui-button-negative-wash)]");
   });
 
   it("(b) a stale snapshot is marked stale with its age instead of looking fresh", () => {

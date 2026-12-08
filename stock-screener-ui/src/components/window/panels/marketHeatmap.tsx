@@ -528,7 +528,8 @@ function MarketHeatmapPanel(props: {
               <Text size="xs" c="dimmed">{error().message}</Text>
               <Button
                 size="xs"
-                variant="subtle"
+                variant="light"
+                color="error"
                 data-testid="market-heatmap-error-retry"
                 onClick={() => snapshot.refresh(true)}
               >
