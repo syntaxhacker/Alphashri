@@ -353,7 +353,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
       className="flex-1 min-w-0 overflow-x-auto"
       style={{
         "padding-right": showRightCue() ? "32px" : undefined,
-        "padding-left": showLeftCue() ? "32px" : undefined,
+        // Structural left reserve (unconditional, mirroring SegmentedControl):
+        // resting tabs start clear of the left fade at every scroll position.
+        "padding-left": "32px",
       }}
     >
       <Tabs.List

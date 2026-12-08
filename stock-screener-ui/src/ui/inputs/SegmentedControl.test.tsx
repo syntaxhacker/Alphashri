@@ -227,7 +227,9 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
 
     setScrollMetrics(track, 400, 120, 0);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
-    expect(track.style.getPropertyValue("padding-left")).toBe("0px");
+    // The left reserve is structural (unconditional), mirroring the right:
+    // the snapport is inset by 32px at every resting position.
+    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
     expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
   });
 
@@ -246,6 +248,7 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     // first chip's label start.
     setScrollMetrics(track, 400, 120, 3);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+    expect(track.style.getPropertyValue("padding-left")).toBe("32px");
     setScrollMetrics(track, 400, 120, 9);
     expect(screen.getByRole("button", { name: "Scroll tabs left" })).toBeVisible();
   });
