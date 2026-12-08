@@ -2,9 +2,9 @@ import { Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
 import { typeSize } from "@/ui/typography";
-import { alpha, SCALE_CYAN, VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, VIZ_UP, WARNING } from "@/ui/palette";
+import { alpha, SCALE_CYAN, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, WARNING } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
-import { isFiniteNumber as finite, vizPnlColor as pnlScaleColor } from "./vis/visScale";
+import { vizPnlColor as pnlScaleColor } from "./vis/visScale";
 import type { Range52Row, Range52RowDisplay, Range52Side } from "./range52Metrics";
 
 const MICRO_PX = typeSize("micro");
@@ -24,10 +24,6 @@ export function Range52ListItem(props: {
   /** Reports the focused symbol so the view can restore it after a list rebuild. */
   onRowFocus?: (symbol: string) => void;
 }) {
-  const rowColor = () => {
-    const change = finite(props.row.change) ? props.row.change : 0;
-    return change > 0 ? VIZ_UP : change < 0 ? VIZ_DOWN : VIZ_MUTED;
-  };
   const dotPct = () => Math.min(100, Math.max(0, props.display.dotPct ?? 0)).toFixed(3);
 
   return (
@@ -107,22 +103,29 @@ export function Range52ListItem(props: {
             />
             {/* Narrow tracks stack the prices (L top-left, H bottom-right) so a
                 wide-range row can never overlap its own labels; ≥sm they sit on
-                one baseline at the track ends. */}
+                one baseline at the track ends. Each label carries a backing
+                chip so the position marker's line breaks behind the text
+                instead of striking through its glyphs, and nowrap+shrink-0
+                keeps a long price from wrapping or compressing into the
+                other label on a short track. */}
             <Box className="absolute inset-0 flex flex-col items-start justify-between px-1 py-0.5 pointer-events-none min-[640px]:flex-row min-[640px]:items-center min-[640px]:py-0">
-              <Text span size="xs" c={VIZ_TEXT} class="font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1 }} data-testid={`range52-low-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-low-${props.row.symbol}`}>
                 {props.display.lowLabel}
               </Text>
-              <Text span size="xs" c={VIZ_TEXT} class="self-end font-mono tabular-nums min-[640px]:self-auto" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1 }} data-testid={`range52-high-${props.row.symbol}`}>
+              <Text span size="xs" c={VIZ_TEXT} class="self-end flex-shrink-0 whitespace-nowrap rounded-fin px-0.5 font-mono tabular-nums min-[640px]:self-auto" style={{ "font-size": `${MICRO_PX}px`, "line-height": 1, "background-color": alpha(VIZ_BG, 0.85) }} data-testid={`range52-high-${props.row.symbol}`}>
                 {props.display.highLabel}
               </Text>
             </Box>
           </Show>
         </Box>
+        {/* Neutral tone on purpose: the words ("16.7% below high") carry the
+            direction, so colouring them by the day change only restated an
+            unrelated number in red/green with no legend. */}
         <Text
           span
           size="xs"
           class="w-28 flex-shrink-0 whitespace-nowrap text-right font-mono tabular-nums sm:w-36"
-          c={rowColor()}
+          c={VIZ_TEXT}
           data-testid={`range52-distance-${props.row.symbol}`}
         >
           {props.display.distanceText}

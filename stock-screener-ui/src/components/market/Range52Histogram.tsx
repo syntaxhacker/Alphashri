@@ -98,6 +98,21 @@ export function Range52Histogram(props: {
           {hist().median === null ? "n/a" : `${Math.round(hist().median ?? 0)}%`}
         </Text>
       </ToolbarRow>
+      {/* Bar heights are stock counts; label the scale's top so heights read
+          as counts at a glance instead of only through hover/focus detail. */}
+      <Show when={hist().total > 0}>
+        <ToolbarRow gap={8} className="h-4">
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="font-mono tabular-nums"
+            data-testid="range52-histogram-max"
+          >
+            {maxBin()} max per bin
+          </Text>
+        </ToolbarRow>
+      </Show>
       <Box
         className="relative h-12 flex-shrink-0 flex items-end gap-px"
         role="group"
@@ -164,6 +179,16 @@ export function Range52Histogram(props: {
       <ToolbarRow gap={8} className="h-4">
         <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">
           0
+        </Text>
+        <Box className="flex-1 min-w-0" />
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          className="font-mono tabular-nums"
+          data-testid="range52-histogram-axis-mid"
+        >
+          50
         </Text>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">

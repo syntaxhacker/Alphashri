@@ -462,9 +462,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       .querySelectorAll("span")[0]!;
     expect(parseColor(bbbChange.style.color)).toEqual(parseColor(NEGATIVE));
     expectNoTileBorder(bbb);
-    const legend = screen.getByTestId("theme-board-member-scale-note");
-    expect(legend).toHaveTextContent("loss ← 0 → gain");
-    expect(legend).not.toHaveTextContent("not gain/loss");
+    // The ramp legend lives only in the board footer; tiles are borderless
+    // neutral surfaces, so a second ramp swatch here would duplicate it and
+    // imply a tile fill that no longer exists.
+    expect(screen.queryByTestId("theme-board-member-scale-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "× = rel vol · — = change unavailable",
+    );
     const tilesBox = screen.getByTestId("theme-board-member-tiles");
     expect(tilesBox.className).toContain("grid");
     expect(tilesBox.className).toContain("grid-cols-2");
@@ -810,7 +814,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(up.g).toBeGreaterThan(up.r);
     expect(down.r).toBeGreaterThan(down.g);
     expect(Math.abs(flat.r - flat.g)).toBeLessThan(12);
-    expect(screen.getByTestId("theme-board-member-scale-note")).toHaveTextContent("loss ← 0 → gain");
+    expect(screen.queryByTestId("theme-board-member-scale-note")).not.toBeInTheDocument();
   });
 
   test("sqrt red-green ramp keeps small gains green beside a 15% extreme", () => {
@@ -876,7 +880,59 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
         expect(numeric.className).toContain("min-w-0");
       }
     }
-    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "× = rel vol · — = change unavailable",
+    );
+  });
+
+  test("board header labels every numeric column on the rows' own grid (wide and narrow)", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const header = screen.getByTestId("theme-board-col-header");
+    expect(header).toHaveTextContent("Theme");
+    expect(header).toHaveTextContent("1D change");
+    expect(header).toHaveTextContent("n · A/D");
+    expect(header).toHaveTextContent("52W H/L %");
+    expect(screen.getByTestId("theme-board-col-count")).toHaveAttribute(
+      "title",
+      "stocks · advances/declines",
+    );
+    expect(screen.getByTestId("theme-board-col-breadth")).toHaveAttribute(
+      "title",
+      "H/L = % within 5% of 52W high / 10% of 52W low",
+    );
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    expect(header.style.getPropertyValue("grid-template-columns")).toBe(
+      row.style.getPropertyValue("grid-template-columns"),
+    );
+    cleanup();
+
+    viewport.narrow = true;
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const narrowHeader = screen.getByTestId("theme-board-col-header");
+    // Narrow rows hide the breadth column; its per-row line under the name is
+    // labelled in the header's theme cell instead of vanishing from the read.
+    expect(narrowHeader).toHaveTextContent("52W H/L %");
+    expect(screen.queryByTestId("theme-board-col-breadth")).not.toBeInTheDocument();
+    const narrowRow = screen.getByTestId("theme-board-row-theme-1");
+    expect(narrowHeader.style.getPropertyValue("grid-template-columns")).toBe(
+      narrowRow.style.getPropertyValue("grid-template-columns"),
+    );
+  });
+
+  test("a member with a rel vol but no change reads its dash through the legend note", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA"] });
+    renderBoard(vi.fn(), [memberRow("AAA", null, 900, 1.4)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+    expect(tile).toHaveTextContent("—1.4×");
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "— = change unavailable",
+    );
+    expect(tile.getAttribute("title")).toContain("rel vol 1.4×");
   });
 
   test("selecting a theme moves focus to the All themes control", async () => {
