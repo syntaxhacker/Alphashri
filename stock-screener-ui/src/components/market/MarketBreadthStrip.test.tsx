@@ -298,4 +298,21 @@ describe("breadth cluster short forms (§8.3)", () => {
     // No strip stat testids in cluster form.
     expect(screen.queryByTestId("market-breadth-advances")).toBeNull();
   });
+
+  test("cluster text truncates inside its band instead of hard-clipping mid-glyph", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip variant="cluster" form="compact" rows={CLUSTER_ROWS} asOf={AS_OF} />
+    ));
+    const root = screen.getByTestId("market-breadth");
+    // The band owns overflow (overflow-hidden Paper / command-bar slot): the
+    // cluster must be allowed to shrink and ellipsis-truncate, never sit at
+    // flex-shrink-0 and clip a field mid-glyph at the band edge. The full
+    // sentence stays in the title either way.
+    expect(root.className).not.toContain("flex-shrink-0");
+    expect(root.className).toContain("min-w-0");
+    const text = screen.getByTestId("market-breadth-cluster-text");
+    expect(text.className).toContain("truncate");
+    expect(text.className).toContain("min-w-0");
+    expect(root.title).toContain("Advances 1");
+  });
 });
