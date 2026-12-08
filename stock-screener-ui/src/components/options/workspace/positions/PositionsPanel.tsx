@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onMount, Show } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import { Box, Button, ToolbarRow, useMediaQuery } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { AddLegDialog } from "@/components/options-paper/AddLegDialog";
@@ -41,6 +42,7 @@ function errorText(error: unknown): string {
  * filters open/closed in one place, and leaves leg editing to the existing dialog.
  */
 export function PositionsPanel(props: PositionsPanelProps) {
+  const navigate = useNavigate();
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const [filter, setFilter] = createSignal<BookFilter>("open");
   const [addLegOpen, setAddLegOpen] = createSignal(false);
@@ -173,7 +175,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
             data-testid="positions-scroll"
             className="min-h-0 min-w-0 w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
           >
-            <Box className={`${isCompact() ? "min-w-0" : "min-w-[520px]"} [&_td]:px-3! [&_td]:py-2! [&_th]:px-3! [&_th]:text-ui-micro! [&_th]:whitespace-normal! [&_th]:leading-tight`}>
+            <Box className={isCompact() ? "min-w-0" : "min-w-[520px]"}>
               <TanStackTable
                 data={visible()}
                 columns={columns()}
@@ -185,7 +187,10 @@ export function PositionsPanel(props: PositionsPanelProps) {
                 getRowClassName={(row) =>
                   selected()?.id === row.id ? "row-selected" : undefined
                 }
-                onRowClick={(row) => setSelectedPosition(row.id)}
+                onRowClick={(row) => {
+                  setSelectedPosition(row.id);
+                  navigate(`/options/replay/${row.id}`);
+                }}
               />
             </Box>
           </Box>

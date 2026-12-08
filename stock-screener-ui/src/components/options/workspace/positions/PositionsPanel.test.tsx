@@ -14,6 +14,12 @@ vi.mock("@/api/optionsPaper", () => ({
   addOptionPaperLeg: vi.fn(),
 }));
 
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@solidjs/router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useNavigate: () => routerMocks.navigate };
+});
+
 const fetchMock = vi.mocked(fetchOptionPaperPositions);
 const closeMock = vi.mocked(closeOptionPaperPosition);
 
@@ -107,6 +113,55 @@ describe("PositionsPanel", () => {
     expect(screen.getByTestId("positions-row-9")).toBeInTheDocument();
     expect(screen.queryByTestId("positions-row-7")).not.toBeInTheDocument();
     expect(screen.queryByTestId("positions-close-9")).not.toBeInTheDocument();
+  });
+
+  it("navigates to the single-position replay on row click and keyboard activation", () => {
+    renderWithProviders(() => (
+      <PositionsPanel positions={[position(7), position(9)]} />
+    ));
+
+    const row = screen.getByTestId("positions-row-7") as HTMLElement;
+    // TanStackTable makes an onRowClick row focusable, clickable and pointer-cursored.
+    expect(row).toHaveAttribute("tabindex", "0");
+    expect(row).toHaveAttribute("data-clickable", "true");
+    expect(row.style.cursor).toBe("pointer");
+
+    fireEvent.click(row);
+    expect(getOptionsPaperState().selectedPositionId).toBe(7);
+    expect(row).toHaveClass("row-selected");
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options/replay/7");
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/7");
+
+    fireEvent.keyDown(screen.getByTestId("positions-row-9"), { key: " " });
+    expect(getOptionsPaperState().selectedPositionId).toBe(9);
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/9");
+  });
+
+  it("uses the shared TanStackTable density and keeps column alignment", () => {
+    const { container } = renderWithProviders(() => (
+      <PositionsPanel positions={[position(7)]} />
+    ));
+
+    for (const node of Array.from(container.querySelectorAll("*"))) {
+      const cls = node.getAttribute("class") ?? "";
+      expect(cls, `<${node.tagName} class="${cls}">`).not.toContain("[&_td]");
+      expect(cls, `<${node.tagName} class="${cls}">`).not.toContain("[&_th]");
+    }
+
+    const cells = Array.from(
+      screen.getByTestId("positions-row-7").querySelectorAll<HTMLElement>("td"),
+    );
+    expect(cells.map((cell) => cell.style.textAlign)).toEqual([
+      "left",
+      "center",
+      "left",
+      "right",
+      "right",
+      "center",
+    ]);
   });
 
   it("closes a position through the shared adapter and selects a row for add-leg", async () => {
