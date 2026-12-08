@@ -256,6 +256,24 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(track.parentElement?.style.marginLeft).toBe("32px");
   });
 
+  test("no left cue when the FIRST chip is active, even scrolled past tolerance", () => {
+    render(() => (
+      <SegmentedControl
+        value="Table"
+        data={FIVE_TABS}
+        scrollable
+        scrollLabel="Scroll tabs"
+        data-testid="seg-first-active"
+      />
+    ));
+    const track = screen.getByTestId("seg-first-active");
+    // Scrolled well past the tolerance: a later active chip would show the
+    // cue+gutter, but the first chip rests at scroll start by construction.
+    setScrollMetrics(track, 400, 120, 200);
+    expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
+    expect(track.parentElement?.style.marginLeft).toBe("0px");
+  });
+
   test("F4: a static chip rail re-measures after layout and stays bounded to its parent", async () => {
     const frames: FrameRequestCallback[] = [];
     const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {

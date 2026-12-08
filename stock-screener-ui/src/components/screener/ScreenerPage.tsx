@@ -316,8 +316,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
       setShowRightCue(
         shouldShowSegmentedScrollCue(el.scrollWidth, el.clientWidth, el.scrollLeft),
       );
+      // First tab active rests at scroll start: no left cue/gutter over it.
       setShowLeftCue(
-        shouldShowSegmentedLeftCue(el.scrollWidth, el.clientWidth, el.scrollLeft),
+        shouldShowSegmentedLeftCue(el.scrollWidth, el.clientWidth, el.scrollLeft) &&
+          activeTab() !== "screener",
       );
     };
     const scrollTabs = (direction: 1 | -1) => {
