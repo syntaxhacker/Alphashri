@@ -251,6 +251,8 @@ test.describe("range52 evidence", () => {
           ["TCS", { highDays: 0, highDate: "2026-12-04", lowDays: 20, lowDate: "2026-11-14" }],
           ["ITC", { highDays: 0, highDate: "2026-12-04", lowDays: 15, lowDate: "2026-11-19" }],
           ["TITAN", { highDays: 0, highDate: "2026-12-04", lowDays: 40, lowDate: "2026-10-25" }],
+          ["HDFCBANK", { highDays: 0, highDate: "2026-12-04", lowDays: 18, lowDate: "2026-11-16" }],
+          ["SBIN", { highDays: 0, highDate: "2026-12-04", lowDays: 26, lowDate: "2026-11-08" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
@@ -270,6 +272,8 @@ test.describe("range52 evidence", () => {
           ["INFY", { highDays: 1, highDate: "2026-12-03", lowDays: 5, lowDate: "2026-11-29" }],
           ["SUNPHARMA", { highDays: 1, highDate: "2026-12-03", lowDays: 12, lowDate: "2026-11-22" }],
           ["POWERGRID", { highDays: 1, highDate: "2026-12-03", lowDays: 8, lowDate: "2026-11-26" }],
+          ["COALINDIA", { highDays: 1, highDate: "2026-12-03", lowDays: 22, lowDate: "2026-11-12" }],
+          ["TATAPOWER", { highDays: 1, highDate: "2026-12-03", lowDays: 44, lowDate: "2026-10-21" }],
         ]),
       );
       await clickTouchWindow(page, "atClose");
@@ -290,6 +294,8 @@ test.describe("range52 evidence", () => {
           ["ONGC", { highDays: 45, highDate: "2026-10-20", lowDays: 0, lowDate: "2026-12-04" }],
           ["POWERGRID", { highDays: 21, highDate: "2026-11-13", lowDays: 0, lowDate: "2026-12-04" }],
           ["TITAN", { highDays: 12, highDate: "2026-11-22", lowDays: 0, lowDate: "2026-12-04" }],
+          ["INFY", { highDays: 9, highDate: "2026-11-25", lowDays: 0, lowDate: "2026-12-04" }],
+          ["COALINDIA", { highDays: 33, highDate: "2026-11-01", lowDays: 0, lowDate: "2026-12-04" }],
         ]),
       );
       await clickSide(page, "low");
@@ -298,8 +304,8 @@ test.describe("range52 evidence", () => {
         "Low touched at close",
         { timeout: 30_000 },
       );
-      // Both clicks fully applied: exactly the four at-close low rows remain.
-      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(4, {
+      // Both clicks fully applied: exactly the six at-close low rows remain.
+      await expect(page.locator('[data-testid^="range52-row-"]')).toHaveCount(6, {
         timeout: 30_000,
       });
       await expect(page.getByTestId("range52-row-SBIN")).toBeVisible({ timeout: 30_000 });
@@ -341,6 +347,8 @@ test.describe("range52 evidence", () => {
           ["TATAPOWER", { highDays: 90, highDate: "2026-09-05", lowDays: 60, lowDate: "2026-10-05" }],
           ["ITC", { highDays: 45, highDate: "2026-10-20", lowDays: 40, lowDate: "2026-10-25" }],
           ["SUNPHARMA", { highDays: 35, highDate: "2026-10-30", lowDays: 50, lowDate: "2026-10-15" }],
+          ["HDFCBANK", { highDays: 40, highDate: "2026-10-25", lowDays: 35, lowDate: "2026-10-30" }],
+          ["SBIN", { highDays: 38, highDate: "2026-10-27", lowDays: 44, lowDate: "2026-10-21" }],
         ]),
       );
       await clickSide(page, "low");

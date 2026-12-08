@@ -368,7 +368,7 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
     });
   });
 
-  test("a scrolled rail starts on a chip seam, never mid-label", () => {
+  test("a scrolled rail rests the active chip clear of the left fade, never mid-label", () => {
     withFramedLayout((frames) => {
       render(() => (
         <SegmentedControl
@@ -384,14 +384,12 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
       seedFiveBoxes(track);
       for (const cb of frames) cb(0);
 
-      const seams = [...track.querySelectorAll("button")].map(
-        (chip) => (chip as HTMLElement).offsetLeft,
-      );
+      const active = within(track).getByRole("button", { name: "Sections" });
       expect(track.scrollLeft).toBeGreaterThan(0);
-      expect(
-        seams.includes(track.scrollLeft),
-        `scrollLeft ${track.scrollLeft} must land on a chip boundary, not inside a label`,
-      ).toBe(true);
+      // Landing is seam − reserve: the active chip starts exactly at the
+      // fade's inner edge (32px), whole — never flush under the fade.
+      expect(active.offsetLeft - track.scrollLeft).toBe(CUE_PX);
+      expect(track.scrollLeft).toBe(active.offsetLeft - CUE_PX);
     });
   });
 

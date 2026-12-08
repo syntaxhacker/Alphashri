@@ -351,7 +351,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
         if (v) setActiveTab(v);
       }}
       className="flex-1 min-w-0 overflow-x-auto"
-      style={{ "padding-right": showRightCue() ? "32px" : undefined }}
+      style={{
+        "padding-right": showRightCue() ? "32px" : undefined,
+        "padding-left": showLeftCue() ? "32px" : undefined,
+      }}
     >
       <Tabs.List
         data-testid="screener-tab-list"

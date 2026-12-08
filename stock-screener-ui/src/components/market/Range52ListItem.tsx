@@ -38,8 +38,8 @@ export function Range52ListItem(props: {
       // Offscreen rows (below the list scrollport) skip layout/paint until
       // scrolled near; `auto` remembers each row's real height after first
       // render. Fallbacks are the measured row heights: 22px at >=640px
-      // (single-line track), 64px below (taller stacked track + recency line).
-      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 [content-visibility:auto] [contain-intrinsic-size:auto_64px] min-[640px]:[contain-intrinsic-size:auto_22px]"
+      // (single-line track), 68px below (taller stacked track + recency line).
+      className="flex w-full min-w-0 items-center gap-2 rounded-fin border px-2 py-0.5 text-left cursor-pointer hover:brightness-110 [content-visibility:auto] [contain-intrinsic-size:auto_68px] min-[640px]:[contain-intrinsic-size:auto_22px]"
       style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
     >
       <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -58,7 +58,7 @@ export function Range52ListItem(props: {
           {displaySymbol(props.row.symbol)}
         </Text>
         <Box
-          className="relative flex min-w-16 flex-1 items-center h-10 rounded-fin overflow-hidden sm:h-4 sm:min-w-20"
+          className="relative flex min-w-16 flex-1 items-center h-11 rounded-fin overflow-hidden sm:h-4 sm:min-w-20"
           style={{
             "background-color": VIZ_GRID,
             border: `1px solid ${alpha(VIZ_MUTED, 0.5)}`,

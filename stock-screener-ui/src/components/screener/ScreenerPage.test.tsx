@@ -1349,6 +1349,9 @@ describe("ScreenerPage", () => {
 
       fireEvent.scroll(scroller);
       expect(await screen.findByTestId("screener-tabs-scroll-left")).toBeVisible();
+      // While the left cue shows, the strip reserves its width on the left
+      // so no tab label sits under the fade.
+      expect(scroller.style.paddingLeft).toBe("32px");
     } finally {
       vi.unstubAllGlobals();
     }
