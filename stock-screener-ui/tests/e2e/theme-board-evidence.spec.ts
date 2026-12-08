@@ -1,0 +1,211 @@
+/**
+ * Theme Board evidence captures for docs/screenshots/theme-board-quotes
+ * (manifest.json states: board-list, drones-resolved, drones-fallback-empty).
+ * Filenames below are exactly the manifest's, per state and viewport.
+ *
+ * Deterministic route mocks only: the sector/groups payload and the
+ * Drones & Space detail are fixed fixtures, and member quotes come from the
+ * mocked market snapshot (the all-equity snapshot ThemeBoard joins detail
+ * constituents against). `drones-resolved` puts all six members in that
+ * snapshot; `drones-fallback-empty` omits IDEAFORGE/ASTRAMICRO/PARAS so the
+ * detail renders the honest `no quote:` line for exactly those three.
+ *
+ * Run (writes the committed evidence PNGs):
+ *   SCREENSHOT_EVIDENCE=1 npx playwright test tests/e2e/theme-board-evidence.spec.ts \
+ *     -c playwright.evidence.config.ts
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
+import { apiRoute } from "../mocks/routeHelper";
+import { blockCaptureNoise, waitForSettled } from "./helpers/evidenceFast";
+
+const SHOT_DIR = "docs/screenshots/theme-board-quotes";
+const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
+const AS_OF = "2026-12-04T09:15:00+05:30";
+const THEMES_PATH = "/screener?tab=market&view=vis&vis=themes";
+
+const VIEWPORTS = [
+  { width: 1600, height: 1000 },
+  { width: 390, height: 844 },
+] as const;
+
+/** Mirrors manifest.json `states[].files` exactly — keep in sync with it. */
+const STATE_FILES = {
+  "board-list": { 1600: "theme-board-board-list-1600.png", 390: "theme-board-board-list-390.png" },
+  "drones-resolved": {
+    1600: "theme-board-drones-resolved-1600.png",
+    390: "theme-board-drones-resolved-390.png",
+  },
+  "drones-fallback-empty": {
+    1600: "theme-board-drones-fallback-empty-1600.png",
+    390: "theme-board-drones-fallback-empty-390.png",
+  },
+} as const;
+
+type StateId = keyof typeof STATE_FILES;
+
+const GROUPS = [
+  { name: "Wires & Cables", change: 2.86, stock_count: 12, advances: 9, declines: 3, slug: "wires-cables", near_high_pct: 71, near_low_pct: 4, median_pos_52w: 68 },
+  { name: "Data Centres & Cloud", change: 2.14, stock_count: 8, advances: 6, declines: 2, slug: "data-centres-cloud", near_high_pct: 68, near_low_pct: 7, median_pos_52w: 63 },
+  { name: "Defence", change: 1.63, stock_count: 13, advances: 10, declines: 3, slug: "defence", near_high_pct: 66, near_low_pct: 9, median_pos_52w: 61 },
+  { name: "EMS / Electronics Manufacturing", change: 0.92, stock_count: 12, advances: 7, declines: 5, slug: "ems-electronics", near_high_pct: 61, near_low_pct: 12, median_pos_52w: 57 },
+  { name: "Building Materials", change: null, stock_count: 17, advances: 0, declines: 0, slug: "building-materials", near_high_pct: null, near_low_pct: null, median_pos_52w: null },
+  { name: "Drones & Space", change: -0.34, stock_count: 6, advances: 2, declines: 4, slug: "drones-space", near_high_pct: 48, near_low_pct: 18, median_pos_52w: 43 },
+  { name: "Semiconductors", change: -1.27, stock_count: 4, advances: 1, declines: 3, slug: "semiconductors", near_high_pct: 39, near_low_pct: 22, median_pos_52w: 44 },
+  { name: "Private Banks", change: -2.05, stock_count: 17, advances: 4, declines: 13, slug: "private-banks", near_high_pct: 29, near_low_pct: 31, median_pos_52w: 38 },
+];
+
+const DRONE_MEMBERS: Array<{
+  symbol: string;
+  name: string;
+  change: number | null;
+  relVol: number | null;
+  cap: number;
+}> = [
+  { symbol: "DATAPATTNS", name: "Data Patterns (India) Ltd", change: 3.42, relVol: 2.6, cap: 8500 },
+  { symbol: "IDEAFORGE", name: "Ideaforge Technology Ltd", change: 1.25, relVol: null, cap: 5200 },
+  { symbol: "ASTRAMICRO", name: "Astra Microwave Products (India) Ltd", change: -0.75, relVol: null, cap: 3100 },
+  { symbol: "MTARTECH", name: "Mtar Technologies Ltd", change: -1.08, relVol: 1.1, cap: 2800 },
+  { symbol: "PARAS", name: "Paras Defence and Space Technologies Ltd", change: null, relVol: null, cap: 1900 },
+  { symbol: "ZENTEC", name: "Zen Technologies Ltd", change: null, relVol: 1.4, cap: 4600 },
+];
+
+const FALLBACK_MISSING = new Set(["IDEAFORGE", "ASTRAMICRO", "PARAS"]);
+
+function snapshotRow(symbol: string, name: string, change: number | null, relVol: number | null, cap: number) {
+  return {
+    symbol,
+    name,
+    sector: "Technology",
+    exchange: "NSE",
+    currency: "INR",
+    close: 100,
+    change,
+    high_52w: 140,
+    low_52w: 70,
+    pos_52w: 55,
+    to_52w_high_pct: -28.6,
+    from_52w_low_pct: 42.9,
+    relative_volume: relVol,
+    market_cap_cr: cap,
+    cap_tier: "mid",
+    volume: 1000,
+    avg_volume: 1000,
+    fno: false,
+    etf: false,
+  };
+}
+
+function snapshotBody(includeFallbackMembers: boolean): string {
+  const droneRows = DRONE_MEMBERS.filter(
+    (m) => includeFallbackMembers || !FALLBACK_MISSING.has(m.symbol),
+  ).map((m) => snapshotRow(m.symbol, m.name, m.change, m.relVol, m.cap));
+  const extraRows = [
+    snapshotRow("RELIANCE", "Reliance Industries Ltd", 1.82, 2.8, 1994300),
+    snapshotRow("TCS", "Tata Consultancy Services Ltd", 0.93, 1.3, 1496000),
+    snapshotRow("INFY", "Infosys Ltd", 2.41, 3.9, 913200),
+  ];
+  const rows = [...droneRows, ...extraRows];
+  return JSON.stringify({
+    as_of: AS_OF,
+    universe: "all_equity",
+    total: rows.length,
+    update_mode: "intraday",
+    rows,
+  });
+}
+
+async function setupThemesPage(page: Page, includeFallbackMembers: boolean): Promise<void> {
+  await blockCaptureNoise(page);
+  await setupApiMocks(page);
+  await setupUserConfigMocks(page);
+  await loginAsTestUser(page);
+  await page.route(apiRoute("market/snapshot"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: snapshotBody(includeFallbackMembers),
+    }),
+  );
+  await page.route(apiRoute("sector/groups"), (route) => {
+    if (!route.request().url().includes("classify=theme")) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        classify: "theme",
+        period: "1D",
+        market: "india",
+        last_updated: AS_OF,
+        groups: GROUPS,
+      }),
+    });
+  });
+  await page.route(apiRoute("sector/themes/drones-space"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        theme: {
+          slug: "drones-space",
+          name: "Drones & Space",
+          category: "Theme",
+          description: "Defence drones and space technology names",
+          member_count: DRONE_MEMBERS.length,
+        },
+        constituents: DRONE_MEMBERS.map((m) => m.symbol),
+      }),
+    }),
+  );
+  await page.goto(THEMES_PATH);
+  await expect(page.getByTestId("theme-board")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("theme-board-col-header")).toBeVisible();
+  await expect(page.locator('[data-testid^="theme-board-row-"]')).toHaveCount(GROUPS.length);
+}
+
+async function openDronesDetail(page: Page): Promise<void> {
+  await page.getByTestId("theme-board-row-drones-space").click();
+  await expect(page.getByTestId("theme-board-detail")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("theme-board-detail-name")).toHaveText("Drones & Space");
+  await expect(page.getByTestId("theme-board-member-tiles")).toBeVisible();
+}
+
+type ViewportWidth = (typeof VIEWPORTS)[number]["width"];
+
+async function shoot(page: Page, stateId: StateId, width: ViewportWidth): Promise<void> {
+  await waitForSettled(page, '[data-testid="theme-board"]');
+  await page.screenshot({ path: `${SHOT_DIR}/${STATE_FILES[stateId][width]}` });
+}
+
+test.describe("theme board evidence", () => {
+  for (const vp of VIEWPORTS) {
+    test(`board-list ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupThemesPage(page, true);
+      await shoot(page, "board-list", vp.width);
+    });
+
+    test(`drones-resolved ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupThemesPage(page, true);
+      await openDronesDetail(page);
+      await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(6);
+      await expect(page.getByTestId("theme-board-no-quote")).toHaveCount(0);
+      await shoot(page, "drones-resolved", vp.width);
+    });
+
+    test(`drones-fallback-empty ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupThemesPage(page, false);
+      await openDronesDetail(page);
+      await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(3);
+      await expect(page.getByTestId("theme-board-no-quote")).toHaveText(
+        "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
+      );
+      await shoot(page, "drones-fallback-empty", vp.width);
+    });
+  }
+});
