@@ -600,8 +600,16 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             # A replay preview carries the same close-bound view as
             # ``replay_for_position``: exit costs booked at the requested
             # bound (``endTs``), or at the last frame when none was supplied
-            # (deterministic, minute-granular — no wall-clock leak).
+            # (deterministic, minute-granular — no wall-clock leak). A
+            # requested bound past the last recorded frame carries the
+            # engine's clamped end instead (see ``build_replay``).
             view_end = requested_end
+            if view_end is not None:
+                clamped = getattr(preview, "effective_end", None)
+                if clamped is not None:
+                    clamped = _as_ist(clamped)
+                    if clamped < view_end:
+                        view_end = clamped
             if view_end is None and preview.frames:
                 try:
                     view_end = _as_ist(
@@ -612,7 +620,10 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             if view_end is not None:
                 payload["summary"].update(_closed_at_view(preview, view_end))
             if requested_end is not None:
-                payload["endTs"] = requested_end.isoformat()
+                payload["endTs"] = (
+                    view_end.isoformat() if view_end is not None
+                    else requested_end.isoformat()
+                )
         return {
             "dryRun": True,
             "position": None,
@@ -1175,7 +1186,9 @@ def replay_for_position(
     existing open-position behaviour). When supplied the grid and every mark
     are clamped to ``t <= end_ts`` and the summary gains ``exitCosts`` /
     ``netIfClosed`` / ``closedAt``; no mark at or before the bound is a 400,
-    never a future mark.
+    never a future mark. An ``end_ts`` past the last recorded frame is
+    clamped to that frame by the engine, and ``closedAt``/``endTs`` here
+    carry the clamped bound, never the future request.
     """
     explicit_end = end_ts is not None
     end = _as_ist(end_ts) if explicit_end else _now()
@@ -1228,8 +1241,14 @@ def replay_for_position(
                 f"endTs: no replay mark at or before {end.isoformat()} ({reason})"
             )
         payload = _shape_replay(result, position.id)
-        payload["endTs"] = end.isoformat()
-        payload["summary"].update(_closed_at_view(result, end))
+        effective_end = end
+        clamped = getattr(result, "effective_end", None)
+        if clamped is not None:
+            clamped = _as_ist(clamped)
+            if clamped < effective_end:
+                effective_end = clamped
+        payload["endTs"] = effective_end.isoformat()
+        payload["summary"].update(_closed_at_view(result, effective_end))
         return payload
     return _shape_replay(result, position.id)
 

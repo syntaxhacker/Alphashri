@@ -458,6 +458,56 @@ def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
     assert summary["markAt"] == f"{SESSION}T09:50:00+05:30"
 
 
+def test_replay_end_ts_beyond_last_frame_clamps_to_last_frame(auth_client, chain):
+    position = _place(auth_client, _replay_order())["position"]
+    # The chain fixture ends at 09:50; 15:50 is hours past the last frame,
+    # like the frontend's now-clock bound after the close.
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": last}
+    )
+    assert at_last.status_code == 200, at_last.text
+    beyond = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": beyond_end}
+    )
+    assert beyond.status_code == 200, beyond.text
+
+    at_last = at_last.json()
+    beyond = beyond.json()
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["coverage"] == at_last["coverage"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
+
+    # Within the recorded range the requested bound is unchanged.
+    within_end = f"{SESSION}T09:49:00+05:30"
+    within = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": within_end}
+    )
+    assert within.status_code == 200, within.text
+    within = within.json()
+    assert within["endTs"] == within_end
+    assert within["summary"]["closedAt"] == within_end
+    assert len(within["frames"]) == 3
+
+
+def test_preview_end_ts_beyond_last_frame_clamps_closed_view(auth_client, chain):
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = _place(auth_client, _replay_order(dryRun=True, endTs=last))["replay"]
+    beyond = _place(
+        auth_client, _replay_order(dryRun=True, endTs=beyond_end))["replay"]
+
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
+
+
 def test_order_request_parses_end_ts_camel_and_snake():
     from api.options_paper.schemas import OptionPaperOrderRequest
 
