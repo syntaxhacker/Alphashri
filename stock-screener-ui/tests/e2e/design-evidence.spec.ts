@@ -31,6 +31,7 @@ import {
 import { collectConsoleErrors } from "./helpers/flowsB";
 import { setupNewsMocks } from "./helpers/newsHelpers";
 import { apiRoute } from "../mocks/routeHelper";
+import { EVIDENCE_SESSION_DATE } from "../mocks/sessionDates";
 import { waitForSettled } from "./helpers/evidenceFast";
 import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
 import { setupPatternEvidenceMocks } from "../mocks/patternEvidence";
@@ -430,8 +431,8 @@ const EMPTY_PATTERN_SUMMARY = {
   confirmed: 0,
   bullish: 0,
   bearish: 0,
-  data_through: "2026-11-20",
-  last_scan_at: "2026-11-20T10:00:00+05:30",
+  data_through: EVIDENCE_SESSION_DATE,
+  last_scan_at: `${EVIDENCE_SESSION_DATE}T10:00:00+05:30`,
 };
 
 const EMPTY_PATTERN_STREAM = [
@@ -525,6 +526,84 @@ async function focusByKeyboard(page: Page, target: Locator): Promise<void> {
 }
 
 const homeConsoleErrors = new WeakMap<Page, string[]>();
+
+/** Same registration order as the loaded home route (home-desk.spec.ts). */
+async function setupHomeEvidence(page: Page): Promise<void> {
+  homeConsoleErrors.set(page, collectConsoleErrors(page));
+  await setupNewsMocks(page);
+  await setupHomeDeskMocks(page);
+}
+
+/** The rail is behind a drawer below 900px, so load /home directly and
+ * switch it to the desk view (same step as the loaded home route). */
+async function gotoHomeDesk(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("home-page")).toBeVisible();
+  await page.getByTestId("home-view-desk").click();
+}
+
+/**
+ * State-route console guard: the desk polls many feeds and the loaded route
+ * already owns the strict zero-console-error assertion, so state frames
+ * guard only against failed fetches (the network-failure honesty check the
+ * screener/patterns evidence specs use).
+ */
+function expectNoFailedFetches(page: Page): void {
+  expect((homeConsoleErrors.get(page) ?? []).filter((text) => text.includes("Failed to fetch"))).toEqual([]);
+}
+
+/** Exact `/api/market/snapshot` — the heatmap panel's primary feed. */
+function snapshotApiPath(url: URL): boolean {
+  return url.pathname === "/api/market/snapshot";
+}
+
+const EMPTY_HOME_SNAPSHOT = {
+  as_of: "2026-10-12T10:00:00+05:30",
+  universe: "all_equity",
+  total: 0,
+  update_mode: "streaming",
+  rows: [],
+};
+
+async function setupHomeLoading(page: Page): Promise<void> {
+  await setupHomeEvidence(page);
+  const { gate, release } = deferredGate();
+  heldGates.set(page, release);
+  await page.route(snapshotApiPath, async (route) => {
+    await gate;
+    await route
+      .fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(EMPTY_HOME_SNAPSHOT),
+      })
+      .catch(() => {});
+  });
+}
+
+async function setupHomeError(page: Page): Promise<void> {
+  await setupHomeEvidence(page);
+  // The panel renders the upstream message under its fixed title, so the
+  // detail is a realistic service sentence, not fixture-labelled text.
+  await page.route(snapshotApiPath, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Market data service unavailable" }),
+    }),
+  );
+}
+
+async function setupHomeEmpty(page: Page): Promise<void> {
+  await setupHomeEvidence(page);
+  await page.route(snapshotApiPath, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(EMPTY_HOME_SNAPSHOT),
+    }),
+  );
+}
 
 const ROUTES: readonly EvidenceRoute[] = [
   {
@@ -756,6 +835,10 @@ const ROUTES: readonly EvidenceRoute[] = [
     // The desk's seeded panels poll every 5s, so networkidle is not a stable
     // readiness signal; the desk root plus the panel assertions below are.
     waitForNetworkIdle: false,
+    // The heatmap's immediate-tiles overlay paints synchronously over an
+    // unpainted ECharts canvas, so panel-ready alone can capture the strip
+    // overlay over a void. Wait for the treemap canvas itself to paint.
+    painted: [{ selector: '[data-testid="market-map-canvas"] canvas' }],
     setup: async (page) => {
       homeConsoleErrors.set(page, collectConsoleErrors(page));
       // Same order as home-desk.spec.ts: Playwright gives later routes priority.
@@ -778,6 +861,55 @@ const ROUTES: readonly EvidenceRoute[] = [
       await expect(page.getByTestId("options-chain-empty")).toHaveCount(0);
       await expect(page.getByTestId("options-chain-error")).toHaveCount(0);
       expect(homeConsoleErrors.get(page)).toEqual([]);
+    },
+  },
+  {
+    // Held `/api/market/snapshot` gate: the desk's heatmap panel stays on
+    // its loading skeleton until teardown releases the request.
+    name: "home-loading",
+    path: "/home",
+    ready: '[data-testid="market-heatmap-loading"]',
+    waitForNetworkIdle: false,
+    setup: setupHomeLoading,
+    teardown: releaseHeldGate,
+    afterGoto: gotoHomeDesk,
+    verify: async (page) => {
+      await expect(page.getByTestId("market-heatmap-loading")).toBeVisible();
+      await expect(page.getByTestId("market-heatmap-error")).toHaveCount(0);
+      expectNoFailedFetches(page);
+    },
+  },
+  {
+    name: "home-error",
+    path: "/home",
+    ready: '[data-testid="market-heatmap-error"]',
+    waitForNetworkIdle: false,
+    setup: setupHomeError,
+    afterGoto: gotoHomeDesk,
+    verify: async (page) => {
+      await expect(page.getByTestId("market-heatmap-error")).toBeVisible();
+      await expect(page.getByTestId("market-heatmap-error-retry")).toBeVisible();
+      await expect(page.getByTestId("market-heatmap-loading")).toHaveCount(0);
+      const bodyText = await page.evaluate(() => document.body.textContent ?? "");
+      expect(bodyText).not.toContain("evidence fixture");
+      expectNoFailedFetches(page);
+    },
+  },
+  {
+    // Zero-content snapshot: the heatmap panel owns its empty state
+    // ("No stocks in this snapshot.") while the other desk panels render
+    // their mocked content — the same primary-feed scoping as sector-empty.
+    name: "home-empty",
+    path: "/home",
+    ready: '[data-testid="market-heatmap-empty"]',
+    waitForNetworkIdle: false,
+    setup: setupHomeEmpty,
+    afterGoto: gotoHomeDesk,
+    verify: async (page) => {
+      await expect(page.getByTestId("market-heatmap-empty")).toBeVisible();
+      await expect(page.getByTestId("market-heatmap-loading")).toHaveCount(0);
+      await expect(page.getByTestId("market-heatmap-error")).toHaveCount(0);
+      expectNoFailedFetches(page);
     },
   },
 ];

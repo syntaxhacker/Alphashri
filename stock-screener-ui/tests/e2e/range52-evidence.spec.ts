@@ -290,11 +290,14 @@ async function expectQuadrantPainted(page: Page): Promise<void> {
     .toBeGreaterThan(150);
 }
 
-/** Align the list scrollport to its end so the frame closes on complete
- *  group rows instead of a group header orphaned at the bottom edge. */
-async function scrollListToEnd(page: Page): Promise<void> {
+/** Reset the list scrollport to its start immediately before capture, so
+ *  the frame opens on the first groups like every other list state instead
+ *  of stranding the tail over a void. Evaluate-set (same style as
+ *  resetTouchRail): no wait — scrollTop applies synchronously and shoot()
+ *  settles afterwards. */
+async function scrollListToTop(page: Page): Promise<void> {
   await page.getByTestId("range52-list").evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = 0;
   });
 }
 
@@ -450,11 +453,12 @@ test.describe("range52 evidence", () => {
         timeout: 30_000,
       });
       // 1600: the status-bar overlay hides the last row at scroll-to-end
-      // (F5); 390 has no overlay at the list end, so the true end is clean.
+      // (F5), so align above it. 390: open at the list top like every other
+      // frame — scrolling to the end stranded only the last groups + void.
       if (vp.width === 1600) {
         await scrollListEndAboveStatusBar(page);
       } else {
-        await scrollListToEnd(page);
+        await scrollListToTop(page);
       }
       await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
     });
