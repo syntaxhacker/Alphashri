@@ -1254,6 +1254,65 @@ describe("ReplayPanel", () => {
     expect(panel.className).not.toContain("min-h-[160px]");
   });
 
+  test("pre-entry leg names the entry fill and first candle; scrubbing past entry renders the taller chart", async () => {
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legs: [
+        { action: "BUY", opt: "CE", strike: 82.5, lots: 1, qty: 5425, entryPremium: 4.8, fillTime: "2026-11-17T14:22:00+05:30" },
+        { action: "SELL", opt: "CE", strike: 85, lots: 1, qty: 5425, entryPremium: 0.5 },
+      ],
+      frames: [
+        {
+          t: "2026-11-17T09:48:00+05:30",
+          spot: 82.5,
+          marks: { "82.5-CE": 4.8, "85-CE": 0 },
+          priced: true,
+          grossPnl: 0,
+          netPnl: -125,
+          netDebit: 2400,
+          equity: -125,
+        },
+        {
+          t: "2026-11-17T14:31:00+05:30",
+          spot: 83,
+          marks: { "82.5-CE": 5.1, "85-CE": 0.1 },
+          priced: true,
+          grossPnl: 100,
+          netPnl: -25,
+          netDebit: 2400,
+          equity: -25,
+        },
+      ],
+      legCandles: {
+        "82.5-CE": [
+          { t: "2026-11-17T14:25:00+05:30", o: 4.8, h: 5, l: 4.6, c: 4.9 },
+          { t: "2026-11-17T14:30:00+05:30", o: 4.9, h: 5.2, l: 4.8, c: 5.1 },
+        ],
+      },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+
+    const panel = await screen.findByTestId("replay-leg-candle-82.5-CE");
+    // Playhead (09:48) is before the first candle, but the series has future
+    // candles: the empty state names the entry fill and the first candle.
+    expect(panel).toHaveTextContent("Entry fill 14:22");
+    expect(within(panel).getByTestId("replay-leg-candle-empty-82.5-CE")).toHaveTextContent(
+      "No candles yet — entry 14:22 · first candle 14:25",
+    );
+    expect(panel).not.toHaveTextContent("No candles at or before the replay time");
+    expect(within(panel).queryByTestId("mock-leg-chart")).toBeNull();
+    // A leg with no candles at all keeps its honest empty text.
+    expect(screen.getByTestId("replay-leg-candle-empty-85-CE")).toHaveTextContent("No priced candles");
+
+    moveSlider("replay-scrubber", "End");
+    const chart = await within(panel).findByTestId("mock-leg-chart");
+    expect(chart).toHaveAttribute("data-candles", "2");
+    // The chart container carries the 110px floor instead of whatever height
+    // the flex squeeze left it.
+    expect(within(panel).getByTestId("replay-leg-candle-chart-82.5-CE").className).toContain("min-h-[110px]");
+  });
+
   test("a flat leg series shows the no-movement state instead of invisible zero-range candles", async () => {
     const flatFrame = (t: string) => ({
       ...replay.frames[0],

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from statistics import median
 from typing import Optional, Sequence
 
@@ -34,9 +34,23 @@ import config
 
 from . import structures
 from .costs import option_entry_cost
-from .replay_data import _CANDLE_INTERVAL_MIN, ChainProvider
+from .replay_data import MAX_WINDOW, _CANDLE_INTERVAL_MIN, ChainProvider
 
 IST = config.IST
+
+# Leg-candle bucket for spans of at most a day: at the multi-day 5-minute
+# bucket a same-day position fetched minutes after entry has only a handful
+# of bars and its mini-chart reads as empty; 1-minute buckets of the same
+# real prints stay honest (snapshot marks bucket to flat-ish 1m bars).
+_INTRADAY_CANDLE_INTERVAL_MIN = 1
+_INTRADAY_CANDLE_SPAN = timedelta(days=1)
+
+
+def _candle_interval_min(fill_at: datetime, end: datetime) -> int:
+    """1-minute buckets for a fill-to-end span of ≤1 day, else the 5-minute bucket."""
+    if end - fill_at <= _INTRADAY_CANDLE_SPAN:
+        return _INTRADAY_CANDLE_INTERVAL_MIN
+    return _CANDLE_INTERVAL_MIN
 
 
 def _r2(value: float) -> float:
@@ -177,6 +191,10 @@ class ReplayResult:
     expiry: str = ""
     entry_time: Optional[datetime] = None
     fill_time: Optional[datetime] = None
+    # Bound actually replayed to: build_replay clamps a requested end past
+    # the last recorded frame to that frame. Deliberately not in as_dict —
+    # the wire shape is unchanged; the service derives closedAt/endTs from it.
+    effective_end: Optional[datetime] = None
     legs: list[dict] = field(default_factory=list)
     frames: list[dict] = field(default_factory=list)
     path: list[dict] = field(default_factory=list)
@@ -319,6 +337,159 @@ def _spot_at(provider: ChainProvider, underlying: str, expiry: str,
     return carry[0], obs if spot is not None else None
 
 
+def _bar_time(bar) -> Optional[datetime]:
+    raw = bar.get("t") if isinstance(bar, dict) else (
+        bar[0] if isinstance(bar, (list, tuple)) and bar else None)
+    return _as_ist(raw) if isinstance(raw, datetime) else None
+
+
+def _leg_meta(legs) -> list[tuple[Optional[float], str]]:
+    """``(strike, opt)`` per leg; a non-numeric strike can never match a row."""
+    meta = []
+    for leg in legs:
+        try:
+            strike = float(getattr(leg, "strike", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            strike = None
+        meta.append((strike, str(getattr(leg, "opt", "") or "").upper()))
+    return meta
+
+
+def _walk_recorded_days(entries_for_day, leg_count: int, earliest: datetime,
+                        end: datetime) -> tuple[Optional[datetime], bool, set]:
+    """(last frame in ``[earliest, end]``, frame past ``end`` that day, legs seen).
+
+    ``entries_for_day(day)`` yields ``(ts, leg_indexes)`` for every recorded
+    frame that day (leg indexes whose series would include that timestamp).
+    Days are walked back from ``end`` until every leg has been seen, so the
+    common post-close case (end hours past today's last frame) probes one
+    day — the same cached day rows the series fetch is about to read. The
+    floor mirrors the providers' own window clamp: frames older than
+    ``end - MAX_WINDOW`` can never enter the grid, so looking for them
+    would only cost queries. ``after`` is True only when the end day
+    itself carries a frame past ``end`` (the bound is inside the recorded
+    range); later days are not scanned.
+    """
+    floor_day = max(earliest.date(), (end - MAX_WINDOW).date())
+    after = False
+    bound: Optional[datetime] = None
+    covered: set = set()
+    day = end.date()
+    while day >= floor_day and len(covered) < leg_count:
+        entries = entries_for_day(day)
+        if day == end.date():
+            after = any(t > end for t, _idx in entries)
+        within = [(t, idx) for t, idx in entries if earliest <= t <= end]
+        if within and bound is None:
+            # Walking back, the first day with a frame holds the maximum.
+            bound = max(t for t, _idx in within)
+        for _t, idx in within:
+            covered.update(idx)
+        day -= timedelta(days=1)
+    return bound, after, covered
+
+
+def _single_recorded_bounds(provider, underlying: str, expiry: str, leg_meta,
+                            earliest: datetime, end: datetime
+                            ) -> tuple[Optional[datetime], bool, set]:
+    """Cheap recorded-frame bounds from one provider, never a series fetch.
+
+    Probing through ``premium_series`` would trigger exactly the network
+    fallthrough the clamp exists to avoid, so only already-loaded local
+    state is read: snapshot day rows, cached chain-file rows, or an
+    in-memory provider's own bars. Anything else (e.g. the Upstox
+    adapter) reports no bound and no leg coverage.
+    """
+    try:
+        day_rows = getattr(provider, "_day_rows", None)
+        if callable(day_rows) and underlying and expiry:
+            def snap_entries(day):
+                entries = []
+                for row in day_rows(underlying, expiry, day) or ():
+                    raw = getattr(row, "ts", None)
+                    if not isinstance(raw, datetime):
+                        continue
+                    try:
+                        strike = float(row.strike)
+                    except (TypeError, ValueError, AttributeError):
+                        strike = None
+                    side = str(getattr(row, "side", "") or "").upper()
+                    idx = tuple(i for i, (want, opt) in enumerate(leg_meta)
+                                if strike is not None and want is not None
+                                and abs(strike - want) < 1e-6 and side == opt)
+                    entries.append((_as_ist(raw), idx))
+                return entries
+
+            return _walk_recorded_days(snap_entries, len(leg_meta), earliest, end)
+        read_rows = getattr(provider, "_read", None)
+        if callable(read_rows) and underlying and expiry:
+            ce_idx = int(getattr(provider, "CE_LTP", 1) or 1)
+            pe_idx = int(getattr(provider, "PE_LTP", 4) or 4)
+
+            def file_entries(day):
+                entries = []
+                for row in read_rows(underlying, day) or ():
+                    if not isinstance(row, dict) or row.get("expiry") != expiry \
+                            or not isinstance(row.get("t"), datetime):
+                        continue
+                    idx = set()
+                    for entry in row.get("rows") or ():
+                        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+                            continue
+                        try:
+                            strike = float(entry[0])
+                        except (TypeError, ValueError):
+                            continue
+                        for i, (want, opt) in enumerate(leg_meta):
+                            want_idx = ce_idx if opt == "CE" else pe_idx
+                            if want is not None and abs(strike - want) < 1e-6 \
+                                    and len(entry) > want_idx:
+                                idx.add(i)
+                    entries.append((_as_ist(row["t"]), tuple(idx)))
+                return entries
+
+            return _walk_recorded_days(file_entries, len(leg_meta), earliest, end)
+        bars = getattr(provider, "bars", None)
+        if bars:
+            stamps = [t for t in (_bar_time(bar) for bar in bars) if t is not None]
+            within = [t for t in stamps if earliest <= t <= end]
+            # An in-memory provider's series includes every bar's timestamp
+            # for every leg, so any in-range bar covers all legs; any later
+            # bar means the bound sits inside the recorded range.
+            covered = set(range(len(leg_meta))) if within else set()
+            return (max(within) if within else None,
+                    any(t > end for t in stamps), covered)
+    except Exception:
+        return None, False, set()
+    return None, False, set()
+
+
+def _recorded_bounds(provider, underlying: str, expiry: str, leg_meta,
+                     earliest: datetime, end: datetime
+                     ) -> tuple[Optional[datetime], bool]:
+    """Aggregate ``_single_recorded_bounds`` over a composite's sources.
+
+    No bound is reported unless every leg has a local series frame: a leg
+    without one is served by network fallthrough whose last frame is
+    unknowable without fetching, and clamping to a local frame (e.g. a
+    spot-only snapshot row) would truncate that leg's real history.
+    """
+    candidates = getattr(provider, "providers", None) or [provider]
+    last: Optional[datetime] = None
+    after = False
+    covered: set = set()
+    for candidate in candidates:
+        found, has_after, seen = _single_recorded_bounds(
+            candidate, underlying, expiry, leg_meta, earliest, end)
+        after = after or has_after
+        covered |= seen
+        if found is not None and (last is None or found > last):
+            last = found
+    if len(covered) < len(leg_meta):
+        return None, after
+    return last, after
+
+
 def build_replay(
     legs: Sequence[structures.ResolvedLeg],
     entry_ts: datetime,
@@ -364,6 +535,19 @@ def build_replay(
     leg_reasons = any(getattr(leg, "entry_time", None) is not None
                       for leg in legs)
     earliest = min(leg_entries)
+
+    # Post-close guard, at the engine entry so every caller is protected
+    # (position replay, order preview/place): a bound past the last recorded
+    # frame — the frontend's now-clock hours after the close — must not be
+    # carried into per-leg series/candle fetches, where each call past the
+    # tape falls through Snapshot -> File -> the Upstox bridge. A bound
+    # inside the recorded range (a frame exists after it on its day) and a
+    # provider with no recorded frames at all keep the requested end.
+    if end >= earliest:
+        last_frame, has_after_end = _recorded_bounds(
+            provider, und, exp, _leg_meta(legs), earliest, end)
+        if last_frame is not None and not has_after_end and last_frame < end:
+            end = last_frame
 
     try:
         series = _series_map(provider, und, exp, legs, earliest, end)
@@ -424,7 +608,7 @@ def build_replay(
             try:
                 candles = candles_for(
                     und, exp, float(leg.strike), str(leg.opt).upper(), fill_at, end,
-                    interval_min=_CANDLE_INTERVAL_MIN,
+                    interval_min=_candle_interval_min(fill_at, end),
                 ) or []
             except NotImplementedError:
                 candles = []
@@ -538,7 +722,7 @@ def build_replay(
     unrealized = frames[-1]["netPnl"] if frames else 0.0
     return ReplayResult(
         underlying=und, expiry=exp, entry_time=entry,
-        fill_time=grid[min(fill_i)],
+        fill_time=grid[min(fill_i)], effective_end=end,
         legs=[{
             "action": leg.action, "opt": leg.opt, "strike": _r2(leg.strike),
             "lots": leg.lots, "qty": leg.qty,
