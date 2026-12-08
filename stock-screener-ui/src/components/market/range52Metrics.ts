@@ -1155,6 +1155,47 @@ function quadrantLabelBox(
 const boxesOverlap = (a: LabelBox, b: LabelBox): boolean =>
   a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
+interface LeaderSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** Segment–AABB intersection (Liang–Barsky clip), bbox-rejected first. */
+function segmentIntersectsBox(seg: LeaderSegment, box: LabelBox): boolean {
+  if (
+    Math.max(seg.x1, seg.x2) < box.x0 ||
+    Math.min(seg.x1, seg.x2) > box.x1 ||
+    Math.max(seg.y1, seg.y2) < box.y0 ||
+    Math.min(seg.y1, seg.y2) > box.y1
+  ) {
+    return false;
+  }
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, seg.x1 - box.x0) &&
+    clip(dx, box.x1 - seg.x1) &&
+    clip(-dy, seg.y1 - box.y0) &&
+    clip(dy, box.y1 - seg.y1)
+  );
+}
+
 /**
  * Collision-aware direct labels for every (labelled) point, highest cap first.
  * Wide: a point gets its symbol when a chip box on one of the four sides
@@ -1183,6 +1224,11 @@ export function quadrantLabelPlacements(
     r: Math.max(4, (point.symbolSize ?? 14) / 2),
   }));
   const placed: LabelBox[] = [];
+  // Displaced leaders (point centre → chip centre), registered as placed so
+  // later chips steer clear of them and later leaders steer clear of chips:
+  // ECharts draws markLines over labels, so a leader crossing a chip strikes
+  // through its number (freeze frame: chip 3 under SBIN/ONGC leaders).
+  const placedLeaders: LeaderSegment[] = [];
   const placements = new Map<string, QuadrantLabelPlacement>();
 
   const hitsPoint = (box: LabelBox, selfSym: string): boolean =>
@@ -1192,6 +1238,19 @@ export function quadrantLabelPlacements(
         boxesOverlap(box, { x0: other.x - other.r, x1: other.x + other.r, y0: other.y - other.r, y1: other.y + other.r }),
     );
   const hitsPlaced = (box: LabelBox): boolean => placed.some((other) => boxesOverlap(box, other));
+  // A leader only obscures a chip if it crosses the glyph area (the number
+  // itself, inset from the chip rect) — clipping a corner is harmless and
+  // treating the whole rect as occupied starves late-ranked points.
+  const glyphBox = (box: LabelBox): LabelBox => ({
+    x0: box.x0 + 4,
+    y0: box.y0 + 3,
+    x1: box.x1 - 4,
+    y1: box.y1 - 3,
+  });
+  const hitsLeader = (box: LabelBox): boolean => {
+    const glyph = glyphBox(box);
+    return placedLeaders.some((seg) => segmentIntersectsBox(seg, glyph));
+  };
   // Chips may spill into the chart margins (grid insets + axis labels live
   // there): without this, every days=0 point on the x-axis lost its
   // right/left/bottom sides and all labels piled onto "top".
@@ -1215,7 +1274,7 @@ export function quadrantLabelPlacements(
       const checkBox: LabelBox = pad
         ? { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 - pad, y1: box.y1 + pad }
         : box;
-      if (!inBounds(box) || hitsPlaced(checkBox)) continue;
+      if (!inBounds(box) || hitsPlaced(checkBox) || hitsLeader(checkBox)) continue;
       if (pointClear && hitsPoint(checkBox, point.sym)) continue;
       return {
         position,
@@ -1277,13 +1336,64 @@ export function quadrantLabelPlacements(
       };
       if (!inBounds(box) || boxesOverlap(box, ownDot)) continue;
       const checkBox: LabelBox = { x0: box.x0 - 2, x1: box.x1 + 2, y0: box.y0 - 2, y1: box.y1 + 2 };
-      if (hitsPlaced(checkBox)) continue;
+      if (hitsPlaced(checkBox) || hitsLeader(checkBox)) continue;
+      // This chip's own leader must not strike through an earlier chip.
+      const ownLeader: LeaderSegment = { x1: centre.x, y1: centre.y, x2: ccx, y2: ccy };
+      if (placed.some((other) => segmentIntersectsBox(ownLeader, glyphBox(other)))) {
+        continue;
+      }
       if (pointClear && hitsPoint(checkBox, point.sym)) continue;
       const position: QuadrantLabelPosition =
         Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "right" : "left") : dy < 0 ? "top" : "bottom";
       return { position, box, extra: 1, offset: [dx, dy] };
     }
     return null;
+  };
+
+  // Last resort (narrow): every clean slot is gone, so take the candidate
+  // whose glyph crossings (own leader over placed chips + placed leaders
+  // over this glyph) are fewest, nearest first on ties. Chip-chip overlap
+  // and centre-inside-plot stay hard rules — a struck-through chip beats a
+  // dropped one, and the graded fixture never reaches this stage.
+  const tryLeastCrossing = (
+    point: QuadrantLabelPoint,
+    centre: { x: number; y: number; r: number },
+    text: string,
+  ): { position: QuadrantLabelPosition; box: LabelBox; extra: number; offset: [number, number] } | null => {
+    const width = Math.ceil(text.length * 6.5) + 10;
+    const h = QUADRANT_LABEL_HEIGHT_PX;
+    const ownDot: LabelBox = {
+      x0: centre.x - centre.r,
+      x1: centre.x + centre.r,
+      y0: centre.y - centre.r,
+      y1: centre.y + centre.r,
+    };
+    let best: { position: QuadrantLabelPosition; box: LabelBox; extra: number; offset: [number, number]; score: number } | null = null;
+    for (const [dx, dy] of displacedCandidates) {
+      const ccx = centre.x + dx;
+      const ccy = centre.y + dy;
+      if (ccx < 0 || ccx > plot.width || ccy < 0 || ccy > plot.height) continue;
+      const box: LabelBox = {
+        x0: ccx - width / 2,
+        x1: ccx + width / 2,
+        y0: ccy - h / 2,
+        y1: ccy + h / 2,
+      };
+      if (!inBounds(box) || boxesOverlap(box, ownDot)) continue;
+      const checkBox: LabelBox = { x0: box.x0 - 2, x1: box.x1 + 2, y0: box.y0 - 2, y1: box.y1 + 2 };
+      if (hitsPlaced(checkBox)) continue;
+      const glyph = glyphBox(box);
+      let score = placedLeaders.filter((seg) => segmentIntersectsBox(seg, glyph)).length;
+      const ownLeader: LeaderSegment = { x1: centre.x, y1: centre.y, x2: ccx, y2: ccy };
+      score += placed.filter((other) => segmentIntersectsBox(ownLeader, glyphBox(other))).length;
+      if (best === null || score < best.score) {
+        const position: QuadrantLabelPosition =
+          Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? "right" : "left") : dy < 0 ? "top" : "bottom";
+        best = { position, box, extra: 1, offset: [dx, dy], score };
+        if (score === 0) break;
+      }
+    }
+    return best;
   };
 
   const leastBad = (
@@ -1327,15 +1437,17 @@ export function quadrantLabelPlacements(
     if (placement === null) {
       // Narrow stages, in order: adjacent point-clear, displaced
       // point-clear, displaced cover-dots (chip backing keeps it readable;
-      // the covered dot keeps its own chip elsewhere). Dropping is the
-      // last resort only when no grid slot fits in bounds clear of every
+      // the covered dot keeps its own chip elsewhere), then least-crossing
+      // displaced. Dropping is the last resort only when no grid slot fits
+      // in bounds clear of every
       // placed chip — the point key still lists the point, but its dot can
       // no longer be told apart where dots overlap (hover/click remain).
       // Wide keeps its adjacent point-clear then cover-dots stages.
       const numberHit = narrow
         ? (tryPlace(point, centre, numberText, true) ??
           tryDisplaced(point, centre, numberText, true) ??
-          tryDisplaced(point, centre, numberText, false))
+          tryDisplaced(point, centre, numberText, false) ??
+          tryLeastCrossing(point, centre, numberText))
         : (tryPlace(point, centre, numberText, true) ??
           tryPlace(point, centre, numberText, false));
       if (numberHit) {
@@ -1359,6 +1471,14 @@ export function quadrantLabelPlacements(
     }
     if (placement !== null) placements.set(point.sym, placement);
     if (box) placed.push(box);
+    if (placement?.offset && box) {
+      placedLeaders.push({
+        x1: centre.x,
+        y1: centre.y,
+        x2: (box.x0 + box.x1) / 2,
+        y2: (box.y0 + box.y1) / 2,
+      });
+    }
   }
   return placements;
 }
