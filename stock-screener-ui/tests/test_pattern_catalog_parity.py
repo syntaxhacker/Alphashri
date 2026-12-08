@@ -17,7 +17,12 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 from chart_patterns.detectors.common import PATTERN_CATALOG
+
+# Pure source-parse parity checks (no DB/network) — PR-tier unit tests.
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_CATALOG_TS = ROOT / "src" / "config" / "patternCatalog.ts"
