@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from statistics import median
 from typing import Optional, Sequence
 
@@ -37,6 +37,20 @@ from .costs import option_entry_cost
 from .replay_data import _CANDLE_INTERVAL_MIN, ChainProvider
 
 IST = config.IST
+
+# Leg-candle bucket for spans of at most a day: at the multi-day 5-minute
+# bucket a same-day position fetched minutes after entry has only a handful
+# of bars and its mini-chart reads as empty; 1-minute buckets of the same
+# real prints stay honest (snapshot marks bucket to flat-ish 1m bars).
+_INTRADAY_CANDLE_INTERVAL_MIN = 1
+_INTRADAY_CANDLE_SPAN = timedelta(days=1)
+
+
+def _candle_interval_min(fill_at: datetime, end: datetime) -> int:
+    """1-minute buckets for a fill-to-end span of ≤1 day, else the 5-minute bucket."""
+    if end - fill_at <= _INTRADAY_CANDLE_SPAN:
+        return _INTRADAY_CANDLE_INTERVAL_MIN
+    return _CANDLE_INTERVAL_MIN
 
 
 def _r2(value: float) -> float:
@@ -424,7 +438,7 @@ def build_replay(
             try:
                 candles = candles_for(
                     und, exp, float(leg.strike), str(leg.opt).upper(), fill_at, end,
-                    interval_min=_CANDLE_INTERVAL_MIN,
+                    interval_min=_candle_interval_min(fill_at, end),
                 ) or []
             except NotImplementedError:
                 candles = []
