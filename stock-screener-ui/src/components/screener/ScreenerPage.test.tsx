@@ -1367,6 +1367,24 @@ describe("ScreenerPage", () => {
     }
   });
 
+  it("suppresses the shell strip left cue while the first tab is active", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    const scroller = (await screen.findByTestId("screener-tabs")) as HTMLElement;
+    fireEvent.click(screen.getByTestId("tab-screener"));
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 200 });
+    window.dispatchEvent(new Event("resize"));
+
+    expect(screen.queryByTestId("screener-tabs-scroll-left")).toBeNull();
+    expect(scroller.parentElement?.style.marginLeft).toBe("0px");
+  });
+
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.

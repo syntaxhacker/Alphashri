@@ -129,8 +129,11 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
     setShowCue(
       shouldShowSegmentedScrollCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
     );
+    // First chip active rests at scroll start by construction: never summon
+    // the left cue/gutter over its label, even if the rail is scrolled.
     setShowLeftCue(
-      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
+      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft) &&
+        items()[0]?.value !== current(),
     );
   };
 
