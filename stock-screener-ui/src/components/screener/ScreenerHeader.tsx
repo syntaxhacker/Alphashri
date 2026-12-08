@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { Box, Text, ActionIcon, NumberInput, Select, Tooltip, ToolbarRow } from "@/ui";
+import { SCREENER_MODES, SCREENER_PROVIDERS } from "@/config/constants";
 import { IconRefresh } from "./icons";
 
 interface ScreenerHeaderProps {
@@ -61,10 +62,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Select
             value={props.provider}
             onChange={(value) => value && props.onProviderChange(value)}
-            data={[
-              { value: "upstox", label: "Upstox" },
-              { value: "indmoney", label: "IND" },
-            ]}
+            data={SCREENER_PROVIDERS}
             size="sm"
             w={96}
             disabled={disableControls()}
@@ -74,10 +72,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Select
             value={props.mode}
             onChange={(value) => value && props.onModeChange(value)}
-            data={[
-              { value: "intraday", label: "Intra" },
-              { value: "historical", label: "5D" },
-            ]}
+            data={SCREENER_MODES}
             size="sm"
             w={96}
             disabled={disableControls()}

@@ -7,6 +7,7 @@ import { ScreenerErrorPanel } from "./ScreenerErrorPanel";
 import { ScreenerSection } from "./ScreenerSection";
 import { getColumnsForScreener } from "./columns";
 import { subscribe, profileMetaById } from "../../state";
+import { hasScreenerResults } from "../../hooks/useScreenerState";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import type { Stock } from "../../types";
 
@@ -96,7 +97,9 @@ export function ScreenerContent(props: Props) {
     return result;
   });
 
-  const hasResults = () => sections().length > 0;
+  // Sections exist iff their stock array is non-empty, so this is the same
+  // boolean the hook's hasResults getter derives — one predicate, one place.
+  const hasResults = () => hasScreenerResults(props.approachingStocks, props.touchedStocks);
   const showLoading = () => props.isLoading && !hasResults();
   const showError = () => !!props.error && !showLoading();
   const showEmpty = () => !showLoading() && !showError() && !hasResults();

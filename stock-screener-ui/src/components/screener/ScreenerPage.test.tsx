@@ -443,6 +443,25 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("screener-loading")).toBeInTheDocument();
   });
 
+  it("shows exactly one visible Loading label while the centred loader owns the state", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage
+          {...defaultProps}
+          isLoading={true}
+          status="Loading..."
+          approachingStocks={[]}
+          touchedStocks={[]}
+        />
+      </UIProvider>
+    ));
+    expect(await screen.findByTestId("screener-loading")).toBeInTheDocument();
+    // The band status chip ("Loading..." from the container) must not repeat
+    // the centred loader's label at the panel's top-right.
+    expect(screen.queryByTestId("screener-status")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Loading...")).toHaveLength(1);
+  });
+
   it("displays error state with retry button", async () => {
     const errorMsg = "Failed to fetch data";
     render(() => (
@@ -699,6 +718,38 @@ describe("ScreenerPage", () => {
     expect(screen.getByTestId("market-tab-panel")).toBeVisible();
     expect(screen.queryByTestId("screener-panel")).not.toBeInTheDocument();
     expect(screen.queryByTestId("screener-table-approaching")).not.toBeInTheDocument();
+  });
+
+  it("keeps keyboard focus on the activated tab when arrows cross the strip's two homes (Market ↔ Correlation)", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener" });
+    // Desktop width: the strip lives in the Market panel's command bar.
+    const marketTab = await screen.findByTestId("tab-market");
+    marketTab.focus();
+    expect(document.activeElement).toBe(marketTab);
+
+    // ArrowRight activates Correlation (ui Tabs automatic activation) and
+    // the strip remounts in its header home — focus must follow the tab,
+    // not drop to <body> with the destroyed panel-home node.
+    fireEvent.keyDown(marketTab, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("tab-correlation")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-correlation")));
+
+    // End jumps within the header home (wrap/Home/End are the Tabs sibling's).
+    fireEvent.keyDown(screen.getByTestId("tab-correlation"), { key: "End" });
+    await waitFor(() => expect(screen.getByTestId("tab-config")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-config")));
+
+    // ArrowLeft back across the boundary (Config wraps? no — End landed on
+    // Config; walk left twice to Market through Correlation).
+    fireEvent.keyDown(screen.getByTestId("tab-config"), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("tab-correlation")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-correlation")));
+    fireEvent.keyDown(screen.getByTestId("tab-correlation"), { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getByTestId("tab-market")).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("tab-market")));
   });
 
   it("does not fetch the market snapshot until the Market tab is opened", async () => {
