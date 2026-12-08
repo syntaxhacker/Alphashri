@@ -1,12 +1,12 @@
 import { createSignal, createMemo, Show } from "solid-js";
 import { Text, Badge, ActionIcon, Button, Select, SegmentedControl, Stack } from "@/ui";
 import { IconX, IconArrowUp, IconArrowDown, IconDownload, IconFilterOff } from "@/components/common/Icons";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import type { Trade } from "../../types/backtest";
 import { formatDateTimeHuman, formatDuration, getPnLTextColor } from "../../utils/ui-helpers";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import * as palette from "@/ui/palette";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
 import { DEFAULT_TRADE_FILTERS, filterTrades, tradeReason, type TradeFilters } from "./tradeFilters";
 /** Safe net P&L % — guards against zero entry_price/quantity. */
 export function tradePnlPct(t: Trade): number {
@@ -418,6 +418,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             }
           >
             <TanStackTable<Trade>
+              metricsPreset="paper"
+              remountChangedRows
               data={sortedTrades()}
               columns={columns()}
               dataTestId="trade-history-table"
