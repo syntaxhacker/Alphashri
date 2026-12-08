@@ -771,6 +771,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   };
   const isNarrow = useMediaQuery("(max-width: 1023px)");
   const isWide = useMediaQuery("(min-width: 1400px)");
+  // The full breadth form only fits the command bar alongside tabs+search
+  // at this width; below it the compact form keeps Config uncropped.
+  const isVeryWide = useMediaQuery("(min-width: 1700px)");
   // Effective desktop rail state: a saved/explicit preference wins at every
   // width; with no preference the rail starts collapsed at every desktop
   // width — the main column owns the viewport by default, and the toolbar
@@ -1346,7 +1349,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                   ? isWide()
                     ? "compact"
                     : "counts"
-                  : isWide()
+                  : isVeryWide()
                     ? "full"
                     : "compact"
               }

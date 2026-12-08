@@ -1334,6 +1334,9 @@ describe("ScreenerPage", () => {
       expect(marketLabel.className).toContain("min-[640px]:w-[148px]");
 
       const scroller = screen.getByTestId("screener-tabs") as HTMLElement;
+      // Structural left reserve: the strip's snapport is inset by the fade
+      // width unconditionally, so resting tabs never start under the fade.
+      expect(scroller.style.paddingLeft).toBe("32px");
       expect(screen.queryByTestId("screener-tabs-scroll")).toBeNull();
       Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 560 });
       Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 280 });

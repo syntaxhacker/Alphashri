@@ -3019,8 +3019,10 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(searchSlot.style.maxWidth).toBe("120px");
     expect(screen.getByTestId("market-view-pill").contains(toggle)).toBe(true);
     expect(breadth).toHaveAttribute("role", "region");
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
+    // Below 1700px the cluster uses the compact form so the shell tabs fit
+    // the command bar without clipping (full form returns at ≥1700px).
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH 1");
     // formatTimeOnly renders local time; assert the HH:MM shape, not a zone.
     expect(screen.getByTestId("market-breadth-cluster-text").textContent).toMatch(/\d{2}:\d{2}/);
     // Full detail stays one hover away (M15).
@@ -3031,12 +3033,28 @@ describe("MarketScreenerPanel — market breadth strip", () => {
 
   test("breadth is computed from the full snapshot even after a filter narrows the table", () => {
     r(() => <MarketScreenerPanel />);
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
 
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "UP" } });
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 4");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+  });
+
+  test("at ≥1700px the breadth cluster returns to the full form", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Med");
   });
 
   test("hidden in Deep Value like the chips row", async () => {
