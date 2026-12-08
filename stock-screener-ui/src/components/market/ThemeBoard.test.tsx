@@ -1699,9 +1699,12 @@ describe("ThemeBoard — accessibility contract", () => {
     expect(within(row).queryAllByRole("link")).toHaveLength(0);
     expect(row).toHaveAccessibleName(/AI Infrastructure/);
     expect(row).toHaveAccessibleName(/\+0\.50%/);
-    // The button carries an explicit accessible name (theme, change, stock
-    // count) instead of relying on the title tooltip alone.
-    expect(row).toHaveAttribute("aria-label", "AI Infrastructure, +0.50%, 5 stocks");
+    // No aria-label override: the accessible name comes from the visible
+    // content (theme name, change, counts) plus the sr-only detail, so it
+    // contains the visible text (axe label-content-name-mismatch fix) —
+    // the long string stays on `title` as the tooltip only.
+    expect(row).not.toHaveAttribute("aria-label");
+    expect(row).toHaveAccessibleName(/Opens theme details/);
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(row).not.toHaveAttribute("aria-controls");
 
