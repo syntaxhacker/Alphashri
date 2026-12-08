@@ -11,7 +11,8 @@ class Blind52WSignalGenerator(Base52WSignalGenerator):
 
     def __init__(self, config: dict):
         self.near_high_threshold_pct = float(config.get("near_high_threshold_pct", 3.0))
-        self.min_days_since_52w_high = int(config.get("min_days_since_52w_high", 20))
+        # Config key keeps its historical name; the value is trading bars.
+        self.min_bars_since_52w_high = int(config.get("min_days_since_52w_high", 20))
         self.max_holding_days = int(config.get("max_holding_days", 30))
         self.sl_pct = float(config.get("sl_pct", 5.0))
         self.min_avg_volume = float(config.get("min_avg_volume", 50000))
@@ -20,9 +21,9 @@ class Blind52WSignalGenerator(Base52WSignalGenerator):
     def check_entry(self, symbol: str, market_data: dict) -> Optional[ORBSignal]:
         current_price = market_data.get("current_price")
         high_52w = market_data.get("high_52w")
-        days_since = market_data.get("days_since_52w_high")
+        bars_since = market_data.get("bars_since_52w_high")
 
-        if not all([current_price, high_52w, days_since is not None]):
+        if not all([current_price, high_52w, bars_since is not None]):
             return None
 
         if self._safe_float(market_data, "avg_volume_20d") < self.min_avg_volume:
@@ -37,7 +38,7 @@ class Blind52WSignalGenerator(Base52WSignalGenerator):
         if pct_from_high > self.near_high_threshold_pct:
             return None
 
-        if days_since < self.min_days_since_52w_high:
+        if bars_since < self.min_bars_since_52w_high:
             return None
 
         take_profit = round(high_52w, 2)
@@ -50,7 +51,7 @@ class Blind52WSignalGenerator(Base52WSignalGenerator):
             stop_loss=stop_loss,
             take_profit=take_profit,
             or_high=round(high_52w, 2),
-            notes=f"Blind 52W: {pct_from_high:.1f}% below 52W high ₹{high_52w:.2f}, {days_since}d drought | threshold={self.near_high_threshold_pct}% min_days={self.min_days_since_52w_high}",
+            notes=f"Blind 52W: {pct_from_high:.1f}% below 52W high ₹{high_52w:.2f}, {bars_since} bars drought | threshold={self.near_high_threshold_pct}% min_bars={self.min_bars_since_52w_high}",
         )
 
     def check_exit(

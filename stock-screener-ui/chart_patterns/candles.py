@@ -816,6 +816,7 @@ def _feed_frame(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     api_client=None,
+    include_partial_today: bool = False,
 ) -> Optional[pd.DataFrame]:
     """Provider-neutral fetch through the single market_feed gateway.
 
@@ -830,6 +831,7 @@ def _feed_frame(
         from_date=from_date,
         to_date=to_date,
         api_client=api_client,
+        include_partial_today=include_partial_today,
     )
 
 
@@ -997,12 +999,19 @@ def fetch_for_timeframe(
                         src_minutes = minutes
                         fetch_tf_id = tf_id
 
+                    # Today's in-progress bar is appended by
+                    # ``_with_partial_today`` below, never requested from the
+                    # feed: the 1D live edge then only fetches its 10-day tape
+                    # when the completed-session backfill is actually needed
+                    # (the fast path in ``_daily_live_edge``), instead of on
+                    # every current-frame chart.
                     out = _feed_frame(
                         symbol,
                         fetch_tf_id,
                         from_date=eff_from,
                         to_date=to_date,
                         api_client=api_client,
+                        include_partial_today=False,
                     )
 
                     if out is not None and not out.empty and source_tf and minutes and minutes != src_minutes:
@@ -1127,6 +1136,14 @@ def _with_partial_today(
         return df
     if not _today_is_session():
         return df
+    if partial_bar is None:
+        session = current_session_date()
+        last = frame_last_date(df)
+        if session is not None and last and last >= session.isoformat():
+            # The frame already carries today's bar (official, backfilled from
+            # the tape, or appended earlier): one more intraday call could only
+            # duplicate it.
+            return df
     try:
         from market_data.market_data import _concat_merge, _has_session_bar
     except Exception:

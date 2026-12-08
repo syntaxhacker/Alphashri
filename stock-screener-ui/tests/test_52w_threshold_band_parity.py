@@ -24,6 +24,8 @@ from api.screener_api import screener_52w, screener_scan
 from api import debug_api
 from trading import week52_utils
 
+pytestmark = pytest.mark.unit
+
 
 def _frame(highs, back=1):
     """Daily frame with deterministic IST dates ending ``back`` days ago."""
@@ -84,6 +86,7 @@ class TestFrozenSiteOutputs:
             'current_price': 99.0,
             'high_52w': 100.0,
             'days_since_52w_high': 3,
+            'bars_since_52w_high': 3,
             'daily_highs': [90.0, 95.0, 99.0, 100.0, 98.5, 99.5],
             'daily_closes': [89.0] * 6,
             'volume': 1.0,
@@ -145,8 +148,8 @@ class TestFrozenSiteOutputs:
             ([100] * 9 + [97.999], 100, 1),
         ],
     )
-    def test_days_since_52w_high_touch(self, highs, high, expected):
-        assert week52_utils.days_since_52w_high_touch(highs, high) == expected
+    def test_bars_since_52w_high_touch(self, highs, high, expected):
+        assert week52_utils.bars_since_52w_high_touch(highs, high) == expected
 
     def test_days_since_52w_high_touch_from_df(self):
         assert week52_utils.days_since_52w_high_touch_from_df(
@@ -165,7 +168,7 @@ class TestFrozenSiteOutputs:
         ],
     )
     def test_check_intraday_52w_touch_default_band(self, high, ins, expected):
-        assert week52_utils.check_intraday_52w_touch(high, ins, days_since_52w_high=9) == expected
+        assert week52_utils.check_intraday_52w_touch(high, ins, bars_since_52w_high=9) == expected
 
 
 class TestDelegation:
@@ -214,7 +217,7 @@ class TestDelegation:
             (screener_scan._touch_stats_from_df, '0.98'),
             (screener_scan._compute_days_ago, '0.98'),
             (screener_52w._fill_days_ago_from_upstox, '0.999'),
-            (week52_utils.days_since_52w_high_touch, '0.98'),
+            (week52_utils.bars_since_52w_high_touch, '0.98'),
             (week52_utils.days_since_52w_high_touch_from_df, '0.98'),
             (week52_utils.check_intraday_52w_touch, '0.98'),
         ],

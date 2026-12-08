@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from api_server_fastapi import app
 from api.auth import get_current_user
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_user():
@@ -53,6 +56,7 @@ class TestDebugApi:
             "current_price": 110.0,
             "high_52w": 100.0,
             "days_since_52w_high": 5,
+            "bars_since_52w_high": 4,
             "daily_highs": [90, 100, 95],
             "daily_closes": [95, 99, 110],
             "volume": 1000,

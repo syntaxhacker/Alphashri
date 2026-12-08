@@ -266,7 +266,7 @@ Raw pytest JSON (`perf/pytest-timings.json`):
 {
   "schema_version": 1, "generator": "tests/perf_plugin.py",
   "tier": "backend-pr-fast", "marker_expr": "unit and not slow",
-  "shard": "1", "total_shards": "12", "xdist_workers": 4,
+  "shard": "1", "total_shards": "6", "xdist_workers": 4,
   "collection_seconds": 0.255, "wall_seconds": 12.3,
   "tests": [
     {"nodeid": "tests/test_correlation.py::TestComputeCorrelation::test_perfectly_correlated_series",

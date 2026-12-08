@@ -8,9 +8,15 @@ export const RANGE52_NARROW_WIDTH = 480;
 type QuadrantOption = ReturnType<typeof buildRange52QuadrantOption>;
 type ClickParams = { data?: { symbol?: unknown; sym?: unknown; name?: unknown } };
 
-/** Owns the ECharts lifecycle; option building stays pure in range52Metrics. */
+/**
+ * Owns the ECharts lifecycle; option building stays pure in range52Metrics.
+ * The chart div flexes to its panel (the ResizeObserver below resizes the
+ * chart) instead of a fixed 260/320px box letterboxed in a taller panel.
+ */
 export function Range52QuadrantCanvas(props: {
   option: QuadrantOption;
+  /** Text alternative for the canvas: axes plus the plotted/beyond/missing counts. */
+  label?: string;
   onSymbolClick?: (symbol: string) => void;
   onWidthChange?: (width: number) => void;
 }) {
@@ -68,9 +74,10 @@ export function Range52QuadrantCanvas(props: {
     <Box className="flex-1 min-w-0 min-h-0 flex p-2">
       <div
         ref={(el) => (chartEl = el)}
-        className="h-[260px] min-[900px]:h-[320px]"
+        className="flex-1 min-w-0 min-h-0"
         data-testid="range52-canvas"
-        style={{ width: "100%" }}
+        role={props.label ? "img" : undefined}
+        aria-label={props.label}
       />
     </Box>
   );

@@ -28,7 +28,8 @@ class Week52TargetSignalGenerator(Base52WSignalGenerator):
         self.near_high_trail_pct: float = float(config.get("near_high_trail_pct", defaults.near_high_trail_pct))
         self.max_holding_days: int = int(config.get("max_holding_days", defaults.max_holding_days))
         self.cooldown_days: int = int(config.get("cooldown_days", defaults.cooldown_days))
-        self.recent_touch_days: int = int(config.get("recent_touch_days", defaults.recent_touch_days))
+        # Config key keeps its historical name; the value is trading bars.
+        self.recent_touch_bars: int = int(config.get("recent_touch_days", defaults.recent_touch_days))
         self.min_avg_volume: float = float(config.get("min_avg_volume", defaults.min_avg_volume))
         super().__init__(sl_pct=self.sl_pct, tp_pct=self.tp_pct)
 
@@ -67,9 +68,10 @@ class Week52TargetSignalGenerator(Base52WSignalGenerator):
         if today_intraday_high > calculated_high:
             return None
 
-        # Skip if 52W high was recently touched (target already achieved)
-        days_since = market_data.get("days_since_52w_high", 99)
-        if days_since < self.recent_touch_days:
+        # Skip if 52W high was recently touched (target already achieved).
+        # The threshold is in trading bars, not calendar days.
+        bars_since = market_data.get("bars_since_52w_high", 99)
+        if bars_since < self.recent_touch_bars:
             return None
 
         entry_threshold = calculated_high * (1 - self.entry_threshold_pct / 100)

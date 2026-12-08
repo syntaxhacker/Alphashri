@@ -3009,10 +3009,20 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     // toggle moved to the floating pill inside main.
     expect(screen.getByTestId("market-command-bar").contains(breadth)).toBe(true);
     expect(toolbar.contains(breadth)).toBe(true);
+    // The cluster wrapper keeps its full width in the command bar; the tab
+    // strip and search absorb shrinkage instead of truncating the cluster.
+    expect(breadth.parentElement).toHaveAttribute("data-testid", "market-breadth-cluster-slot");
+    expect(breadth.parentElement?.className).toContain("flex-shrink-0");
+    // At ≥1400px the search box caps at 120px (not 210px) so the shell tab
+    // strip beside it fits the command bar instead of clipping Config.
+    const searchSlot = screen.getByTestId("market-search").closest('[style*="max-width"]') as HTMLElement;
+    expect(searchSlot.style.maxWidth).toBe("120px");
     expect(screen.getByTestId("market-view-pill").contains(toggle)).toBe(true);
     expect(breadth).toHaveAttribute("role", "region");
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
+    // Below 1700px the cluster uses the compact form so the shell tabs fit
+    // the command bar without clipping (full form returns at ≥1700px).
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH 1");
     // formatTimeOnly renders local time; assert the HH:MM shape, not a zone.
     expect(screen.getByTestId("market-breadth-cluster-text").textContent).toMatch(/\d{2}:\d{2}/);
     // Full detail stays one hover away (M15).
@@ -3023,12 +3033,28 @@ describe("MarketScreenerPanel — market breadth strip", () => {
 
   test("breadth is computed from the full snapshot even after a filter narrows the table", () => {
     r(() => <MarketScreenerPanel />);
-    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
 
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "UP" } });
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 4");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+  });
+
+  test("at ≥1700px the breadth cluster returns to the full form", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Dec 1");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Med");
   });
 
   test("hidden in Deep Value like the chips row", async () => {

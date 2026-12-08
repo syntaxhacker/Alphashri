@@ -47,7 +47,9 @@ Schedules (UTC → IST):
 
 LevelBooks compute compares the payload `as_of` with the requested session
 before upload. If today's daily candle is not final yet, the attempt skips
-without publishing and the later catch-ups retry.
+without publishing and the later catch-ups retry. The expected session is
+derived from the trading calendar's last completed session, not the wall-clock
+date, so a post-midnight or holiday catch-up is not skipped.
 
 GitHub caveats: schedules run only on `main`, are UTC, can be delayed under
 load, and public-repo schedules disable after 60 days without repository

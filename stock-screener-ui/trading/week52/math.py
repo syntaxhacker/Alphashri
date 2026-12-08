@@ -7,6 +7,7 @@ so it stays cheap for every screener caller.
 
 import math
 import re
+from datetime import date
 from typing import Optional
 
 from common.numbers import to_float as _to_float
@@ -24,6 +25,7 @@ WEEK52_WINDOW_BARS = 252
 __all__ = [
     "WEEK52_WINDOW_BARS",
     "build_trailing_52w_range",
+    "calendar_days_between",
     "is_likely_etf",
     "classify_approach",
     "has_live_data",
@@ -78,6 +80,24 @@ def build_trailing_52w_range(
     if not all(math.isfinite(value) for value in (high, low, close)):
         return None
     return {"high": high, "low": low, "close": close}
+
+
+def calendar_days_between(start_as_of: Optional[str], end_as_of: Optional[str]) -> Optional[int]:
+    """Whole calendar days from ``start_as_of`` to ``end_as_of``, or None.
+
+    This is the one unit for every 52W ``days_ago`` field: calendar days between
+    a touch date and the snapshot as-of date. Trading bars are never substituted
+    because the same number is shown beside the touch date and filtered by the
+    date-window buckets. Unusable dates return None; a future touch clamps to 0.
+    """
+    if not start_as_of or not end_as_of:
+        return None
+    try:
+        start = date.fromisoformat(str(start_as_of)[:10])
+        end = date.fromisoformat(str(end_as_of)[:10])
+    except ValueError:
+        return None
+    return max(0, (end - start).days)
 
 
 def is_likely_etf(symbol: Optional[str]) -> bool:

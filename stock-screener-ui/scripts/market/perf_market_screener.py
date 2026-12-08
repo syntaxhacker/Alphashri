@@ -18,8 +18,9 @@ makes the exit code nonzero on any breach):
 Why these numbers: the snapshot backend caches one TV scan per
 (universe, limit) for 15 s, so a warm hit must be well under the upstream
 scan time; the symbol-chart endpoint caps one candle fetch at
-CHART_FETCH_TIMEOUT_SEC (7 s default), so 8 s leaves 1 s of client
-overhead; no-data answers are negative-cached for 5 min, so a cached
+CHART_FETCH_TIMEOUT_SEC (8 s default), so the 8 s chart budget is that same
+ceiling - a cold read slower than it is a server-side timeout, not just a
+slow chart; no-data answers are negative-cached for 5 min, so a cached
 no-data read must be near-instant.
 
 Run with the project venv, e.g.:

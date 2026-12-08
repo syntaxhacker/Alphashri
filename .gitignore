@@ -132,3 +132,45 @@ db/alphashri.db-shm
 db/alphashri.db-wal
 stock-screener-ui/db/alphashri.db-shm
 stock-screener-ui/db/alphashri.db-wal
+
+# ---------------------------------------------------------------------------
+# Secrets and credentials (never commit)
+# ---------------------------------------------------------------------------
+# Real env values stay local; only examples with placeholders are tracked.
+.env
+.env.*
+!.env.example
+!*.env.example
+
+# Broker/API token dumps and local JWTs (e.g. the Upstox analytics token)
+ana.txt
+.upstox_token.json
+*.token
+*.jwt
+*.secret
+
+# Keys, certificates and SSH material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+
+# Cloud / CLI credential stores
+.aws/
+.azure/
+.gcloud/
+.netrc
+.pgpass
+.npmrc
+.pypirc
+secrets.toml
+.streamlit/secrets.toml
+credentials.json
+service-account*.json

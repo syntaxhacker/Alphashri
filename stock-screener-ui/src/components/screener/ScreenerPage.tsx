@@ -1,4 +1,4 @@
-import { Match, Show, Suspense, Switch, createEffect, createMemo, lazy, onCleanup, onMount } from "solid-js";
+import { Match, Show, Suspense, Switch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from "solid-js";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
 import { Box, Stack, Paper, Tabs, Text, Select, Skeleton, useMediaQuery } from "@/ui";
 import { IconTable, IconChartDots, IconSettings, IconChartCandle, IconWorld } from "./icons";
@@ -18,6 +18,13 @@ const GroupPerformancePanel = lazy(() =>
   import("./GroupPerformancePanel").then((m) => ({ default: m.GroupPerformancePanel })),
 );
 import { SelectionBar } from "./SelectionBar";
+import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
+import {
+  SEGMENTED_SCROLL_STEP_PX,
+  shouldShowSegmentedLeftCue,
+  shouldShowSegmentedScrollCue,
+} from "@/ui/inputs/SegmentedControl";
+import { alpha, SURFACE } from "@/ui/palette";
 import { ScreenerInlineFilters } from "./ScreenerInlineFilters";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import {
@@ -290,8 +297,60 @@ export function ScreenerPage(props: ScreenerPageProps) {
   // the explicit Match and the Switch fallback.
   // One tab strip, two homes: this header row below 1024px / on other tabs,
   // the Market panel's command bar at ≥1024px on the Market tab. The gates
-  // are complementary, so exactly one instance is ever mounted.
-  const ScreenerTabs = () => (
+  // are complementary, so exactly one instance is ever mounted. Below 640px
+  // the decorative icons yield and tab padding tightens (five labels ≈280px
+  // at phone metrics with F&O without "(India)" and Correlation shortened
+  // to Corr, fitting beside the structural 32px left reserve); the strip is
+  // a scrollport with
+  // a fade cue like SegmentedControl's, so any residual overflow (narrower
+  // widths, the command-bar home) stays reachable instead of clipping tabs.
+  const ScreenerTabs = () => {
+    let wrapEl: HTMLDivElement | undefined;
+    const [showRightCue, setShowRightCue] = createSignal(false);
+    const [showLeftCue, setShowLeftCue] = createSignal(false);
+    const scrollerEl = () =>
+      wrapEl?.querySelector<HTMLElement>("[data-testid='screener-tabs']") ?? null;
+    const measure = () => {
+      const el = scrollerEl();
+      if (!el) return;
+      setShowRightCue(
+        shouldShowSegmentedScrollCue(el.scrollWidth, el.clientWidth, el.scrollLeft),
+      );
+      // First tab active rests at scroll start: no left cue/gutter over it.
+      setShowLeftCue(
+        shouldShowSegmentedLeftCue(el.scrollWidth, el.clientWidth, el.scrollLeft) &&
+          activeTab() !== "screener",
+      );
+    };
+    const scrollTabs = (direction: 1 | -1) => {
+      const el = scrollerEl();
+      if (!el) return;
+      el.scrollLeft = Math.max(
+        0,
+        Math.min(el.scrollLeft + direction * SEGMENTED_SCROLL_STEP_PX, el.scrollWidth),
+      );
+      measure();
+    };
+    onMount(() => {
+      measure();
+      const el = scrollerEl();
+      el?.addEventListener("scroll", measure);
+      window.addEventListener("resize", measure);
+      const observer =
+        typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(measure) : undefined;
+      if (observer && el) observer.observe(el);
+      onCleanup(() => {
+        el?.removeEventListener("scroll", measure);
+        window.removeEventListener("resize", measure);
+        observer?.disconnect();
+      });
+    });
+    return (
+    <div
+      ref={(el) => (wrapEl = el)}
+      className="relative flex-1 min-w-0"
+      style={{ "margin-left": showLeftCue() ? "32px" : "0px" }}
+    >
     <Tabs
       data-testid="screener-tabs"
       value={activeTab()}
@@ -300,16 +359,17 @@ export function ScreenerPage(props: ScreenerPageProps) {
         if (v) setActiveTab(v);
       }}
       className="flex-1 min-w-0 overflow-x-auto"
+      style={{ "padding-right": showRightCue() ? "32px" : undefined }}
     >
       <Tabs.List
         data-testid="screener-tab-list"
         className="flex-1 min-w-0"
         style={{ "border-bottom-width": "0px", "min-height": "26px" }}
       >
-        <Tabs.Tab value="screener" leftSection={<IconTable size={14} />} data-testid="tab-screener" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="screener" leftSection={<span class="hidden min-[640px]:inline-flex"><IconTable size={14} /></span>} data-testid="tab-screener" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Screener</span>
         </Tabs.Tab>
-        <Tabs.Tab value="fno" leftSection={<IconChartCandle size={14} />} data-testid="tab-fno" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="fno" leftSection={<span class="hidden min-[640px]:inline-flex"><IconChartCandle size={14} /></span>} data-testid="tab-fno" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">
             F&O <span class="hidden min-[640px]:inline">(India)</span>
           </span>
@@ -319,7 +379,8 @@ export function ScreenerPage(props: ScreenerPageProps) {
             warms the chunk instead of silently disappearing. */}
         <Tabs.Tab
           value="market"
-          leftSection={<IconWorld size={14} />}
+          leftSection={<span class="hidden min-[640px]:inline-flex"><IconWorld size={14} /></span>}
+          className="max-[639px]:px-2"
           data-testid="tab-market"
           style={TAB_STRIP_STYLE}
           onMouseEnter={() => void prefetchMarketTab()}
@@ -327,15 +388,51 @@ export function ScreenerPage(props: ScreenerPageProps) {
         >
           <span class="whitespace-nowrap">Market</span>
         </Tabs.Tab>
-        <Tabs.Tab value="correlation" leftSection={<IconChartDots size={14} />} data-testid="tab-correlation" style={TAB_STRIP_STYLE}>
-          <span class="whitespace-nowrap">Correlation</span>
+        <Tabs.Tab value="correlation" leftSection={<span class="hidden min-[640px]:inline-flex"><IconChartDots size={14} /></span>} data-testid="tab-correlation" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
+          <span class="whitespace-nowrap">Corr<span class="hidden min-[640px]:inline">elation</span></span>
         </Tabs.Tab>
-        <Tabs.Tab value="config" leftSection={<IconSettings size={14} />} data-testid="tab-config" style={TAB_STRIP_STYLE}>
+        <Tabs.Tab value="config" leftSection={<span class="hidden min-[640px]:inline-flex"><IconSettings size={14} /></span>} data-testid="tab-config" style={TAB_STRIP_STYLE} className="max-[639px]:px-2">
           <span class="whitespace-nowrap">Config</span>
         </Tabs.Tab>
       </Tabs.List>
     </Tabs>
-  );
+    <Show when={showLeftCue()}>
+      <div
+        className="pointer-events-none absolute inset-y-0 flex w-8 items-center justify-center"
+        style={{ left: "-32px" }}
+      >
+        <button
+          type="button"
+          aria-label="Scroll screener tabs left"
+          data-testid="screener-tabs-scroll-left"
+          tabIndex={-1}
+          className="pointer-events-auto flex h-5 w-5 items-center justify-center text-fin-text hover:text-fin-primary"
+          onClick={() => scrollTabs(-1)}
+        >
+          <IconChevronLeft size={14} />
+        </button>
+      </div>
+    </Show>
+    <Show when={showRightCue()}>
+      <div
+        className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end"
+        style={{ background: `linear-gradient(to right, ${alpha(SURFACE, 0)}, ${SURFACE})` }}
+      >
+        <button
+          type="button"
+          aria-label="Scroll screener tabs"
+          data-testid="screener-tabs-scroll"
+          tabIndex={-1}
+          className="pointer-events-auto flex h-5 w-5 items-center justify-center text-fin-text hover:text-fin-primary"
+          onClick={() => scrollTabs(1)}
+        >
+          <IconChevronRight size={14} />
+        </button>
+      </div>
+    </Show>
+    </div>
+    );
+  };
 
   const MarketPanel = () => (
     <div
@@ -397,7 +494,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
                 </Text>
               </Show>
             }>
-              <Text size="xs" fw={600} data-testid="market-tab-label" className="w-[148px] flex-shrink-0">
+              <Text size="xs" fw={600} data-testid="market-tab-label" className="w-auto flex-shrink-0 min-[640px]:w-[148px]">
                 Market
               </Text>
             </Show>

@@ -13,6 +13,13 @@
  *
  *   node scripts/evidence-audit.mjs                  # gate: exit 1 on any problem
  *   node scripts/evidence-audit.mjs --allow-missing  # non-gating pending report, exit 0
+ *   node scripts/evidence-audit.mjs --fix            # refresh stale heads (head only), then gate
+ *
+ * `--fix` (alias `--refresh-heads`) rewrites the manifest `head` to HEAD for
+ * every manifest the gate would flag as stale, and nothing else: the sha256
+ * map, states, key order and formatting stay byte-identical, and the PNGs are
+ * never opened. It refuses to run while src/api has uncommitted changes,
+ * because the gate counts those too and a head refresh would not clear it.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -23,13 +30,16 @@ import {
   readFileSync,
   readSync,
   readdirSync,
+  renameSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MIN_BYTES = 8 * 1024;
+const HEAD_PATTERN = /^[0-9a-f]{7,40}$/i;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SCREENSHOTS_ROOT = join(ROOT, "docs", "screenshots");
 
@@ -187,6 +197,63 @@ function git(args) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+/**
+ * src/api paths changed since `head`, memoised because every manifest usually
+ * records the same head.
+ *
+ * Deletion-only changes are ignored: removing an un-rendered module cannot
+ * change a screenshot. Uncommitted changes count too, so evidence can never
+ * describe a working tree the manifest head does not.
+ *
+ * Returns { changed: string[] }, { unresolved: true } when `head` is not a
+ * commit in this repository, or { error } when git cannot diff it.
+ */
+const apiChangesCache = new Map();
+function apiChangesSince(head) {
+  if (apiChangesCache.has(head)) return apiChangesCache.get(head);
+  let resolved = "";
+  try {
+    resolved = git(["rev-parse", "--verify", `${head}^{commit}`]);
+  } catch {
+    // CI checks out with --depth=1, so a manifest head committed earlier on
+    // the branch is absent locally. Fetch just that commit once and retry;
+    // if the fetch is unavailable (offline, SHA not advertised), report the
+    // head as missing instead of guessing.
+    try {
+      git(["fetch", "--quiet", "--depth=1", "origin", head]);
+      resolved = git(["rev-parse", "--verify", `${head}^{commit}`]);
+    } catch {
+      const result = { unresolved: true };
+      apiChangesCache.set(head, result);
+      return result;
+    }
+  }
+  const changed = new Set();
+  let result;
+  try {
+    for (const path of git(["diff", "--name-only", "--diff-filter=d", resolved, "--", "src/api"])
+      .split("\n")
+      .filter(Boolean)) {
+      changed.add(path);
+    }
+    for (const line of git(["status", "--porcelain", "--", "src/api"])
+      .split("\n")
+      .filter(Boolean)) {
+      changed.add(
+        line
+          .slice(3)
+          .trim()
+          .replace(/^.* -> /, ""),
+      );
+    }
+    result = { changed: [...changed].sort() };
+  } catch (error) {
+    result = { error: error.message };
+  }
+  apiChangesCache.set(head, result);
+  return result;
 }
 
 /** Feature folders that opted in by committing a manifest.json. */
@@ -398,120 +465,221 @@ function checkManifest(feature) {
     }
   }
 
-  if (typeof manifest.head === "string" && /^[0-9a-f]{7,40}$/i.test(manifest.head)) {
-    let resolved = "";
-    try {
-      resolved = git(["rev-parse", "--verify", `${manifest.head}^{commit}`]);
-    } catch {
-      // CI checks out with --depth=1, so a manifest head committed earlier on
-      // the branch is absent locally. Fetch just that commit once and retry;
-      // if the fetch is unavailable (offline, SHA not advertised), the stale
-      // check below still reports it as missing.
-      try {
-        git(["fetch", "--quiet", "--depth=1", "origin", manifest.head]);
-        resolved = git(["rev-parse", "--verify", `${manifest.head}^{commit}`]);
-      } catch {
-        problem("stale", `head ${manifest.head} is not a commit in this repository`);
-      }
-    }
-    if (resolved) {
-      const changed = new Set();
-      try {
-        // deletion-only src/api changes (e.g. removing an un-rendered module) do not invalidate screenshot evidence
-        for (const path of git(["diff", "--name-only", "--diff-filter=d", resolved, "--", "src/api"])
-          .split("\n")
-          .filter(Boolean)) {
-          changed.add(path);
-        }
-        for (const line of git(["status", "--porcelain", "--", "src/api"])
-          .split("\n")
-          .filter(Boolean)) {
-          changed.add(
-            line
-              .slice(3)
-              .trim()
-              .replace(/^.* -> /, ""),
-          );
-        }
-      } catch (error) {
-        problem("stale", `cannot diff src/api against ${manifest.head}: ${error.message}`);
-      }
-      if (changed.size > 0) {
-        problem(
-          "stale",
-          `head ${manifest.head} predates src/api changes: ${[...changed].sort().join(", ")}`,
-        );
-      }
+  if (typeof manifest.head === "string" && HEAD_PATTERN.test(manifest.head)) {
+    const since = apiChangesSince(manifest.head);
+    if (since.unresolved) {
+      problem("stale", `head ${manifest.head} is not a commit in this repository`);
+    } else if (since.error) {
+      problem("stale", `cannot diff src/api against ${manifest.head}: ${since.error}`);
+    } else if (since.changed.length > 0) {
+      problem("stale", `head ${manifest.head} predates src/api changes: ${since.changed.join(", ")}`);
     }
   }
 
   return problems;
 }
 
-const args = new Set(process.argv.slice(2));
-if (args.has("--help") || args.has("-h")) {
-  console.log("Usage: node scripts/evidence-audit.mjs [--allow-missing]");
-  process.exit(0);
-}
-const unknown = [...args].filter((arg) => arg !== "--allow-missing");
-if (unknown.length > 0) {
-  console.error(`[evidence-audit] Unknown argument(s): ${unknown.join(", ")}`);
-  console.error("Usage: node scripts/evidence-audit.mjs [--allow-missing]");
-  process.exit(1);
-}
-const ALLOW_MISSING = args.has("--allow-missing");
+const USAGE = "Usage: node scripts/evidence-audit.mjs [--allow-missing] [--fix|--refresh-heads]";
+const KNOWN_ARGS = new Set(["--allow-missing", "--fix", "--refresh-heads"]);
 
-const legacyProblems = MANIFEST.map(check).filter(Boolean);
-const manifestFeatures = discoverManifestFeatures();
-const manifestProblems = manifestFeatures.flatMap(checkManifest);
-const problems = [...legacyProblems, ...manifestProblems];
-const GROUPS = [
-  ["missing", "Missing"],
-  ["invalid", "Invalid PNG"],
-  ["small", "Too small"],
-  ["size", "Wrong dimensions"],
-  ["schema", "Manifest schema"],
-  ["hash", "SHA-256 mismatch"],
-  ["alias", "Alias mismatch"],
-  ["duplicate", "Duplicate listing"],
-  ["unlisted", "Unlisted PNG"],
-  ["duplicate-hash", "Duplicate hash"],
-  ["stale", "Stale evidence head"],
-];
-
-console.log(
-  `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * VIEWPORTS.length} app, ` +
-    `${SHOWCASE_NAMES.length * VIEWPORTS.length} showcase): ` +
-    `${MANIFEST.length - legacyProblems.length} ok, ${legacyProblems.length} problem(s).`,
-);
-if (manifestFeatures.length > 0) {
-  const manifestFiles = manifestFeatures.reduce(
-    (total, feature) =>
-      total +
-      readdirSync(join(SCREENSHOTS_ROOT, feature)).filter((name) =>
-        name.toLowerCase().endsWith(".png"),
-      ).length,
-    0,
-  );
-  console.log(
-    `[evidence-audit] ${manifestFeatures.length} feature manifest(s): ` +
-      `${manifestFiles} PNG(s) checked in ${manifestFeatures.join(", ")}; ` +
-      `${manifestProblems.length} problem(s).`,
-  );
-}
-
-if (problems.length > 0) {
-  console.log(ALLOW_MISSING ? "\nPending evidence (non-gating):" : "\nProblems:");
-  for (const [type, label] of GROUPS) {
-    const lines = problems.filter((p) => p.type === type).map((p) => p.line);
-    if (lines.length === 0) continue;
-    console.log(`\n${label} (${lines.length}):`);
-    for (const line of lines) console.log(`  - ${line}`);
+/**
+ * Rewrite only the top-level `head` value of a manifest document.
+ *
+ * The edit is textual and the result is re-parsed before it is accepted: every
+ * other field (sha256 map, states, key order, indentation) must stay identical,
+ * so a refresh can never touch pixel evidence. A manifest whose head is
+ * missing, ambiguous or not a commit hash is rejected instead of rewritten.
+ */
+export function refreshManifestHead(text, head) {
+  if (typeof head !== "string" || !HEAD_PATTERN.test(head)) {
+    return { changed: false, error: `refusing to write invalid head ${JSON.stringify(head)}` };
   }
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch (error) {
+    return { changed: false, error: `cannot parse manifest: ${error.message}` };
+  }
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    return { changed: false, error: "manifest is not a JSON object" };
+  }
+  if (typeof manifest.head !== "string" || !HEAD_PATTERN.test(manifest.head)) {
+    return { changed: false, error: "manifest has no valid head field to refresh" };
+  }
+  if (manifest.head.toLowerCase() === head.toLowerCase()) return { changed: false };
+
+  const source = `("head"\\s*:\\s*")${manifest.head}(")`;
+  const matches = text.match(new RegExp(source, "g")) ?? [];
+  if (matches.length !== 1) {
+    return { changed: false, error: `expected exactly one "head" entry, found ${matches.length}` };
+  }
+  const next = text.replace(new RegExp(source), `$1${head}$2`);
+  let reparsed;
+  try {
+    reparsed = JSON.parse(next);
+  } catch (error) {
+    return { changed: false, error: `refusing to write unparseable result: ${error.message}` };
+  }
+  if (JSON.stringify(reparsed) !== JSON.stringify({ ...manifest, head })) {
+    return { changed: false, error: "refusing to write: edit would change more than head" };
+  }
+  return { changed: true, text: next };
 }
 
-if (ALLOW_MISSING) {
-  console.log("\nExiting 0 because --allow-missing was set; these are not gating results.");
-  process.exit(0);
+/** Refresh one manifest file in place; the write is atomic and only happens on success. */
+export function refreshManifestFile(absPath, head) {
+  const result = refreshManifestHead(readFileSync(absPath, "utf8"), head);
+  if (!result.changed) return result;
+  const tmp = `${absPath}.tmp`;
+  writeFileSync(tmp, result.text);
+  renameSync(tmp, absPath);
+  return result;
 }
-process.exit(problems.length === 0 ? 0 : 1);
+
+/** Refresh head in every manifest the gate would flag as stale. */
+function refreshStaleHeads(head) {
+  const refreshed = [];
+  for (const feature of discoverManifestFeatures()) {
+    const absPath = join(SCREENSHOTS_ROOT, feature, "manifest.json");
+    let manifest;
+    try {
+      manifest = JSON.parse(readFileSync(absPath, "utf8"));
+    } catch {
+      continue; // the audit that follows reports the parse error
+    }
+    const current = manifest?.head;
+    if (typeof current !== "string" || !HEAD_PATTERN.test(current)) continue;
+    if (current.toLowerCase() === head.toLowerCase()) continue;
+    const since = apiChangesSince(current);
+    if (!since.unresolved && !since.error && since.changed.length === 0) continue;
+    const result = refreshManifestFile(absPath, head);
+    refreshed.push({ feature, from: current, changed: result.changed, error: result.error });
+  }
+  return refreshed;
+}
+
+function audit(allowMissing) {
+  const legacyProblems = MANIFEST.map(check).filter(Boolean);
+  const manifestFeatures = discoverManifestFeatures();
+  const manifestProblems = manifestFeatures.flatMap(checkManifest);
+  const problems = [...legacyProblems, ...manifestProblems];
+  const GROUPS = [
+    ["missing", "Missing"],
+    ["invalid", "Invalid PNG"],
+    ["small", "Too small"],
+    ["size", "Wrong dimensions"],
+    ["schema", "Manifest schema"],
+    ["hash", "SHA-256 mismatch"],
+    ["alias", "Alias mismatch"],
+    ["duplicate", "Duplicate listing"],
+    ["unlisted", "Unlisted PNG"],
+    ["duplicate-hash", "Duplicate hash"],
+    ["stale", "Stale evidence head"],
+  ];
+
+  console.log(
+    `[evidence-audit] ${MANIFEST.length} required images (${APP_ROUTES.length * VIEWPORTS.length} app, ` +
+      `${SHOWCASE_NAMES.length * VIEWPORTS.length} showcase): ` +
+      `${MANIFEST.length - legacyProblems.length} ok, ${legacyProblems.length} problem(s).`,
+  );
+  if (manifestFeatures.length > 0) {
+    const manifestFiles = manifestFeatures.reduce(
+      (total, feature) =>
+        total +
+        readdirSync(join(SCREENSHOTS_ROOT, feature)).filter((name) =>
+          name.toLowerCase().endsWith(".png"),
+        ).length,
+      0,
+    );
+    console.log(
+      `[evidence-audit] ${manifestFeatures.length} feature manifest(s): ` +
+        `${manifestFiles} PNG(s) checked in ${manifestFeatures.join(", ")}; ` +
+        `${manifestProblems.length} problem(s).`,
+    );
+  }
+
+  if (problems.length > 0) {
+    console.log(allowMissing ? "\nPending evidence (non-gating):" : "\nProblems:");
+    for (const [type, label] of GROUPS) {
+      const lines = problems.filter((p) => p.type === type).map((p) => p.line);
+      if (lines.length === 0) continue;
+      console.log(`\n${label} (${lines.length}):`);
+      for (const line of lines) console.log(`  - ${line}`);
+    }
+    if (!allowMissing && problems.some((p) => p.type === "stale")) {
+      console.log(
+        "\nIf the src/api change cannot alter the captured screens, refresh the manifest heads\n" +
+          "(head only, pixels untouched) and commit the manifests with the PR:\n" +
+          "  bun run audit:evidence --fix\n" +
+          "If it can, recapture the affected states instead.",
+      );
+    }
+  }
+
+  if (allowMissing) {
+    console.log("\nExiting 0 because --allow-missing was set; these are not gating results.");
+    return 0;
+  }
+  return problems.length === 0 ? 0 : 1;
+}
+
+function main(argv = process.argv.slice(2)) {
+  const args = new Set(argv);
+  if (args.has("--help") || args.has("-h")) {
+    console.log(USAGE);
+    return 0;
+  }
+  const unknown = [...args].filter((arg) => !KNOWN_ARGS.has(arg));
+  if (unknown.length > 0) {
+    console.error(`[evidence-audit] Unknown argument(s): ${unknown.join(", ")}`);
+    console.error(USAGE);
+    return 1;
+  }
+  const allowMissing = args.has("--allow-missing");
+
+  if (args.has("--fix") || args.has("--refresh-heads")) {
+    let dirty = "";
+    try {
+      dirty = git(["status", "--porcelain", "--", "src/api"]);
+    } catch (error) {
+      console.error(`[evidence-audit] cannot inspect src/api: ${error.message}`);
+      return 1;
+    }
+    if (dirty) {
+      console.error(
+        "[evidence-audit] src/api has uncommitted changes; commit them first.\n" +
+          "  The gate counts working-tree changes too, so a head refresh would not clear it.\n" +
+          `  ${dirty.split("\n").slice(0, 5).join("\n  ")}`,
+      );
+      return 1;
+    }
+    let head;
+    try {
+      head = git(["rev-parse", "HEAD"]);
+    } catch (error) {
+      console.error(`[evidence-audit] cannot resolve HEAD: ${error.message}`);
+      return 1;
+    }
+    const refreshed = refreshStaleHeads(head);
+    if (refreshed.length === 0) {
+      console.log("[evidence-audit] no stale manifest heads; nothing to refresh.");
+    } else {
+      console.log(`[evidence-audit] refreshed head to ${head} in ${refreshed.length} manifest(s):`);
+      for (const item of refreshed) {
+        console.log(
+          item.changed
+            ? `  - ${item.feature}: ${item.from} -> ${head}`
+            : `  - ${item.feature}: ${item.from} (skipped: ${item.error})`,
+        );
+      }
+      console.log("[evidence-audit] review and commit the manifest changes with the PR.");
+    }
+    console.log("");
+  }
+
+  return audit(allowMissing);
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  process.exit(main());
+}
