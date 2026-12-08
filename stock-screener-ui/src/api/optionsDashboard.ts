@@ -47,13 +47,12 @@ import type {
   TermPoint,
   Warning,
 } from "../types/optionsDashboard";
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { requestJson } from "./optionsDock";
 import { finiteNumber, finiteText } from "./wireParse";
 
 export { OptionDockError, type DockErrorKind } from "./optionsDock";
 
-const DASHBOARD_BASE = `${API_BASE}/api/options`;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function obj(value: unknown): Record<string, unknown> | null {
@@ -720,7 +719,7 @@ export async function fetchDashboard(
   if (!upper) return null;
 
   const body = await requestJson<unknown>(
-    `${DASHBOARD_BASE}/analytics/${encodeURIComponent(upper)}?expiries=${ANALYTICS_MAX_EXPIRIES}`,
+    `${API_ENDPOINTS.OPTIONS}/analytics/${encodeURIComponent(upper)}?expiries=${ANALYTICS_MAX_EXPIRIES}`,
     signal,
     "Could not load the options analytics",
   );
