@@ -1,6 +1,5 @@
 import { Show } from "solid-js";
 import {
-  ActionIcon,
   Box,
   Button,
   Divider,
@@ -185,16 +184,19 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
 
   const overflowMenu = () => (
     <Menu data-testid="patterns-overflow-menu">
-      <MenuTarget>
-        <ActionIcon
-          variant="outline"
-          size="sm"
+      <MenuTarget aria-label="More actions" data-testid="patterns-overflow-target">
+        {/* Bare native button (ActionIcon outline/sm classes verbatim): a
+            component child is what made MenuTarget fall back to a second
+            wrapper button around it in the live DOM. */}
+        <button
+          type="button"
           aria-label="More actions"
           data-testid="patterns-overflow"
           style={{ width: TOOLBAR_CONTROL_H, height: TOOLBAR_CONTROL_H }}
+          class="inline-flex shrink-0 items-center justify-center p-0 transition-[background-color,border-color,color,filter] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fin-state-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-fin-bg disabled:cursor-not-allowed disabled:opacity-[0.45] rounded-[6px] border bg-transparent border-fin-border text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:border-fin-border enabled:hover:text-fin-text enabled:active:bg-fin-surface w-[30px] h-[30px] text-sm"
         >
           <IconDotsVertical size={14} />
-        </ActionIcon>
+        </button>
       </MenuTarget>
       <MenuDropdown data-testid="patterns-overflow-dropdown">
         <MenuItem onClick={props.copyCsv} disabled={props.resultCount() === 0} data-testid="patterns-copy-csv">
