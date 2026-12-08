@@ -217,9 +217,11 @@ describe("Range52ListItem plain-language row", () => {
     expect(screen.getByTestId("range52-row-AUROPHARMA").className).toContain(
       "[contain-intrinsic-size:auto_66px]",
     );
-    const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
-    expect(labels?.className).toContain("flex-row");
-    expect(labels?.className).not.toContain("flex-col");
+    // No in-bar L/H labels at any width: they flank the track outside it.
+    expect(track.querySelector('[data-testid="range52-low-AUROPHARMA"]')).toBeNull();
+    expect(track.querySelector('[data-testid="range52-high-AUROPHARMA"]')).toBeNull();
+    expect(screen.getByTestId("range52-low-outside-AUROPHARMA")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-high-outside-AUROPHARMA")).toBeInTheDocument();
   });
 
   test("n/a range keeps distance n/a and the n/a track fallback", () => {
@@ -255,11 +257,11 @@ describe("Range52ListItem plain-language row", () => {
     expect(parseColor(down.style.color)).toEqual(parseColor(VIZ_TEXT));
   });
 
-  test("narrow L/H labels sit outside the track (flanking it) instead of fusing with the fill and marker", () => {
+  test("L/H labels sit outside the track at every width (narrow and wide), flanking it instead of fusing with the fill and marker", () => {
     renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
     const track = screen.getByTestId("range52-track-TEST");
-    // Narrow track no longer forces its own full-width line; the outside
-    // labels flank it on that line, so no fill or marker line sits behind them.
+    // The outside labels flank the track on its line at all widths, so no
+    // fill or marker line ever sits behind their glyphs (390px and 1600px).
     expect(track.className).not.toContain("basis-full");
     expect(track.className).toContain("flex-1");
     const lowOutside = screen.getByTestId("range52-low-outside-TEST");
@@ -267,26 +269,32 @@ describe("Range52ListItem plain-language row", () => {
     expect(lowOutside).toHaveTextContent("L₹28,610");
     expect(highOutside).toHaveTextContent("H₹1,53,985");
     for (const label of [lowOutside, highOutside]) {
-      expect(label.className).toContain("sm:hidden");
+      expect(label.className).not.toContain("sm:hidden");
+      expect(label.className).toContain("sm:order-none");
       expect(label.className).toContain("whitespace-nowrap");
       expect(label.className).toContain("flex-shrink-0");
+      expect(track.contains(label)).toBe(false);
     }
-    // The in-bar labels (sm+) stay on their backing chip, hidden below sm.
-    const inBar = screen.getByTestId("range52-low-TEST").parentElement;
-    expect(inBar?.className).toContain("max-sm:hidden");
+    // DOM order flanks the track: low label, then track, then high label.
+    expect(
+      lowOutside.compareDocumentPosition(track) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      track.compareDocumentPosition(highOutside) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // No in-bar labels remain at any width.
+    expect(screen.queryByTestId("range52-low-TEST")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-high-TEST")).not.toBeInTheDocument();
   });
 
-  test("track price labels sit on a backing chip and cannot wrap or shrink into each other", () => {
+  test("outside track price labels cannot wrap or shrink into the track, and the marker stays decorative", () => {
     renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
-    for (const testId of ["range52-low-TEST", "range52-high-TEST"]) {
+    for (const testId of ["range52-low-outside-TEST", "range52-high-outside-TEST"]) {
       const label = screen.getByTestId(testId);
       expect(label.className).toContain("whitespace-nowrap");
       expect(label.className).toContain("flex-shrink-0");
-      expect(label.className).toContain("rounded-fin");
-      expect(label.style.getPropertyValue("background-color")).not.toBe("");
+      expect(label.className).toContain("font-mono");
     }
-    // The position marker is aria-hidden decoration behind the labels; the
-    // backing chip breaks its line wherever a label sits.
     const dot = screen.getByTestId("range52-dot-TEST");
     expect(dot.getAttribute("aria-hidden")).toBe("true");
   });

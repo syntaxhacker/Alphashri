@@ -498,7 +498,7 @@ export const Range52View = (props: VisRenderProps) => {
                   data-testid="range52-quadrant-count"
                 >
                   <span class="sm:hidden">
-                    plotted {quadrantStats().plotted.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} off-axis · {quadrantStats().beyondDays.toLocaleString()} &gt;365d · {quadrantStats().missing.toLocaleString()} n/a
+                    plotted {quadrantStats().plotted.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} off-axis · {quadrantStats().beyondDays.toLocaleString()} &gt;365d · {quadrantStats().missing.toLocaleString()} n/a · x 0–20% · y 0–{quadrantStats().yMax}d
                   </span>
                   <span class="hidden sm:inline">
                     plotted {quadrantStats().plotted.toLocaleString()} of {sorted().length.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} beyond 20% · {quadrantStats().beyondDays.toLocaleString()} beyond 365d · {quadrantStats().missing.toLocaleString()} n/a
@@ -520,7 +520,7 @@ export const Range52View = (props: VisRenderProps) => {
                 </Text>
               </ToolbarRow>
               <Box
-                className="flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-row min-[900px]:flex-none"
+                className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden min-[900px]:flex-row min-[900px]:flex-none"
                 data-testid="range52-quadrant-chart-row"
               >
                 <Range52QuadrantCanvas
@@ -596,8 +596,11 @@ export const Range52View = (props: VisRenderProps) => {
                   </Show>
                 </Box>
               </Box>
+              {/* Desktop-only strip: below 900px the axis ranges fold into
+                  the count line above and this strip reserves no height, so
+                  the canvas/legend column can never paint over it. */}
               <Box
-                className="px-2 py-1 border-t flex-shrink-0"
+                className="hidden px-2 py-1 border-t flex-shrink-0 min-[900px]:block"
                 style={{ "border-color": VIZ_GRID }}
               >
                 <Text
@@ -648,6 +651,12 @@ export const Range52View = (props: VisRenderProps) => {
             </Text>
           </ToolbarRow>
 
+          {/* F11 empty-panel policy (1600px): panels shrink to content and
+              rows never stretch. Below 900px the list flexes/scrolls; at
+              >=900px it sizes to its rows (capped at 58vh, then scrolling)
+              so a short subset pulls the footer up instead of letterboxing
+              empty panel space between the last row and the footer. Any
+              residual space below the footer is panel frame, by design. */}
           <Box
             className="relative flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-none"
             data-testid="range52-list-region"
@@ -717,21 +726,17 @@ export const Range52View = (props: VisRenderProps) => {
               )}
             </For>
           </Box>
-          {/* Narrow-only scroll cue: the collapsed histogram above buys back
-              list rows, and this names the rows still below the fold (it
-              clears once the list is scrolled to its end). */}
+          {/* Narrow-only scroll cue in a RESERVED strip below the scrollport
+              (in-flow sibling, so the list shrinks by the cue height): an
+              absolute overlay painted over the last visible card's meta
+              line. Clears once the list is scrolled to its end. */}
           <Show when={!listAtBottom() && pinnedEntries().length > 3}>
             <Box
-              className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-1 sm:hidden"
+              className="flex h-6 flex-shrink-0 items-center justify-center border-t px-2 sm:hidden"
+              style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
               data-testid="range52-scroll-cue"
             >
-              <Text
-                span
-                size="xs"
-                c={VIZ_MUTED}
-                className="rounded-fin px-1 font-mono tabular-nums"
-                style={{ "background-color": VIZ_PANEL }}
-              >
+              <Text span size="xs" c={VIZ_MUTED} className="font-mono tabular-nums">
                 Scroll for more ↓
               </Text>
             </Box>

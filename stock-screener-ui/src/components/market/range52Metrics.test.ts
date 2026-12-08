@@ -520,6 +520,27 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     }
   });
 
+  test("narrow left-edge cluster declutters: points whose number chip would overlap a placed chip get no chart label (key still lists them)", () => {
+    // Twelve points within ~2px x / ~32px y at the left edge (distance ~0,
+    // age ~0d): only the first few number chips can steer clear of each
+    // other, so the rest must drop their chart label instead of piling
+    // overlapping numbers onto the cluster. The point key (built from every
+    // plotted point) still identifies them.
+    const points = Array.from({ length: 12 }, (_, index) => ({
+      sym: `C${String(index).padStart(2, "0")}`,
+      cap: 1200 - index * 100,
+      value: [index * 0.05, index * 0.4] as [number, number],
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size).toBeLessThan(points.length);
+    expect(placements.get("C11")).toBeUndefined();
+    for (const [sym, placement] of placements) {
+      expect(placement.kind, sym).toBe("number");
+    }
+    // Every plotted point remains in the point key regardless of labelling.
+    expect(quadrantLegendEntries(points).total).toBe(12);
+  });
+
   test("quadrant axes and reference lines are labelled in days", () => {
     const option = buildRange52QuadrantOption(
       [makeRow({ highDaysAgo: highDays, highLastTouch: highTouch })],

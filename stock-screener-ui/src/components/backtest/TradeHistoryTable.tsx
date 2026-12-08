@@ -321,7 +321,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
           <Button size="xs" variant="subtle" color="secondary" onClick={exportCsv} leftSection={<IconDownload size={12} />} data-testid="export-trades-csv">
             CSV
           </Button>
-          <ActionIcon variant="subtle" color="secondary" size="xs" onClick={props.onClose} data-testid="close-trade-history-btn" title="Close">
+          <ActionIcon variant="subtle" color="secondary" size="xs" onClick={props.onClose} aria-label="Close trade history" data-testid="close-trade-history-btn" title="Close">
             <IconX size={12} />
           </ActionIcon>
         </Stack>
@@ -399,6 +399,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
               color="secondary"
               size="xs"
               onClick={() => setFilters(DEFAULT_TRADE_FILTERS)}
+              aria-label="Clear filters"
               data-testid="filter-clear"
               title="Clear filters"
             >

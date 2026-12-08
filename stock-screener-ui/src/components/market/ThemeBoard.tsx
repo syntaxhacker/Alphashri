@@ -311,8 +311,10 @@ const relVolTip = (value: number | null): string =>
  * Market → Vis "Themes": a sorted, zero-centred diverging bar chart (the D3
  * horizontal-bar form, with ECharts-style negative bars). One fetch per period
  * with an AbortController; a superseded response is dropped even if it lands
- * last. Selection opens the constituents beside (wide) or above (narrow) the
- * chart, never instead of it, and the full name is always printed in the row.
+ * last. Selection opens the constituents beside the chart (wide); at narrow
+ * widths the detail is the single surface while open (the board hides
+ * beneath it, mounted but display:none, and returns on close), and the full
+ * name is always printed in the row.
  */
 export function ThemeBoard(props: VisRenderProps) {
   const [period, setPeriod] = createSignal<SectorPeriod>("1D");
@@ -327,6 +329,7 @@ export function ThemeBoard(props: VisRenderProps) {
   const [detailError, setDetailError] = createSignal<string | null>(null);
   const [detailReload, setDetailReload] = createSignal(0);
   const [focusRequested, setFocusRequested] = createSignal(false);
+  const [boardAtBottom, setBoardAtBottom] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
   const detailId = createUniqueId();
 
@@ -539,18 +542,34 @@ export function ThemeBoard(props: VisRenderProps) {
     return byKey;
   });
 
+  createEffect(() => {
+    rowKeys();
+    setBoardAtBottom(false);
+  });
+
+  // F11 empty-panel policy (1600px): panels shrink to content and rows never
+  // stretch. The scrollport sizes to its rows (basis auto, capped at the
+  // available height via max-h-full, shrinking via min-h-0 when the legend
+  // and cue below need their height) so a short board pulls its legend up
+  // instead of letterboxing empty space between the last row and the
+  // legend; residual panel space below the legend is frame, by design.
+  // Narrow rows tighten (gap/py) so a 7-row board fits the 390px pane.
   const BarChart = () => (
     <Box
-      className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden gap-1 p-2"
+      className="min-w-0 min-h-0 max-h-full flex flex-col overflow-y-auto overflow-x-hidden gap-0.5 px-2 py-1 min-[900px]:gap-1 min-[900px]:p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
+      onScroll={(event: Event) => {
+        const el = event.currentTarget as HTMLElement;
+        setBoardAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+      }}
     >
       {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes
           are named where they are read — tooltips alone left the denominators
           to hover. Narrow rows carry breadth under the name instead of in a
           column, so the theme cell labels that line. */}
       <Box
-        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-1"
+        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-0.5 min-[900px]:pb-1"
         style={{
           "grid-template-columns": desktop()
             ? BOARD_GRID_COLUMNS.wide
@@ -659,7 +678,7 @@ export function ThemeBoard(props: VisRenderProps) {
           // centre around the centred bar, and under a squeezed narrow detail
           // the stretched rows spilled past the scroll region into the legend.
           const rowClass = (clickable: boolean) =>
-            `grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
+            `grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 rounded-fin border px-2 py-0.5 min-[900px]:py-1 text-left ${
               clickable ? "cursor-pointer hover:brightness-110" : "cursor-default"
             } ${marked() ? "ring-1 ring-fin-primary" : ""}`;
           const rowStyle = () => ({
@@ -688,7 +707,7 @@ export function ThemeBoard(props: VisRenderProps) {
                   <Text
                     span
                     size="xs"
-                    class="block font-mono tabular-nums"
+                    class="block font-mono tabular-nums leading-tight"
                     title={`${breadthText(group())} · ${medianTip(group())}`}
                     data-testid={`theme-board-breadth-narrow-${key()}`}
                     c={VIZ_MUTED}
@@ -764,6 +783,7 @@ export function ThemeBoard(props: VisRenderProps) {
               type="button"
               data-testid={`theme-board-row-${key()}`}
               title={title()}
+              aria-label={`${group().name}, ${changeText(rawChange())}, ${group().stock_count} stocks`}
               aria-expanded={marked()}
               aria-controls={marked() ? detailId : undefined}
               onClick={(event) => selectTheme(group(), event.currentTarget)}
@@ -848,6 +868,28 @@ export function ThemeBoard(props: VisRenderProps) {
             <BarChart />
           </Show>
         </Show>
+      </Show>
+      {/* Narrow scroll cue in a reserved strip (in-flow, never an overlay
+          over a row): only past 7 rows, which no longer fit the 390px pane
+          even tightened, and only until the board is scrolled to its end. */}
+      <Show
+        when={
+          !desktop() &&
+          !loading() &&
+          !error() &&
+          displayGroups().length > 7 &&
+          !boardAtBottom()
+        }
+      >
+        <Box
+          className="flex h-6 flex-shrink-0 items-center justify-center border-t px-2"
+          style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
+          data-testid="theme-board-scroll-cue"
+        >
+          <Text span size="xs" c={VIZ_MUTED}>
+            Scroll for more ↓
+          </Text>
+        </Box>
       </Show>
       {/* The legend explains bars that are on screen: while loading, in
           error, or empty there is no chart for it to describe. */}
@@ -1158,19 +1200,30 @@ export function ThemeBoard(props: VisRenderProps) {
         fallback={
           <Box className="flex-1 min-w-0 min-h-0 flex flex-col">
             <Show when={selected()}>
-              {/* One surface per concept: a divider plus a background step,
-                  not a second bordered card nested inside the board region.
-                  The 55vh cap bounds the card so the board below always keeps
-                  the remaining height (and its legend stays below its rows). */}
+              {/* Single narrow surface while a theme is open: the detail
+                  fills the frame (divider + background step, not a nested
+                  bordered card) and the board beneath hides instead of
+                  leaving a clipped row visible under the detail. The board
+                  stays mounted (display:none) so closing restores the same
+                  rows, scroll position and focus target. */}
               <Box
-                className="flex max-h-[55vh] min-h-0 flex-shrink-0 flex-col border-t"
+                className="flex flex-1 min-h-0 flex-col border-t"
                 style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
                 data-testid="theme-board-detail-card"
               >
                 <DetailView />
               </Box>
             </Show>
-            <Box className="flex-1 min-w-0 min-h-0 flex flex-col"><BoardView /></Box>
+            <Box
+              className={
+                selected()
+                  ? "hidden min-w-0 min-h-0 flex-col"
+                  : "flex flex-1 min-w-0 min-h-0 flex-col"
+              }
+              data-testid="theme-board-narrow-board-wrap"
+            >
+              <BoardView />
+            </Box>
           </Box>
         }
       >

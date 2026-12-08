@@ -1080,7 +1080,11 @@ export interface QuadrantLabelPlacement {
 // idealised 1200x600: planning on a larger box than the render let chips
 // that "cleared" in planning overlap in the cluster.
 const QUADRANT_PLOT_WIDE = { width: 1000, height: 420 } as const;
-const QUADRANT_PLOT_NARROW = { width: 340, height: 220 } as const;
+// Narrow planning box tracks the real 390px canvas (~300px plot wide, ~150px
+// tall inside the 200px wrapper after grid insets), not the wrapper size:
+// planning on a larger box let number chips that "cleared" in planning
+// cluster-overlap at the left edge in the render.
+const QUADRANT_PLOT_NARROW = { width: 300, height: 150 } as const;
 const QUADRANT_MAX_LABELLED = 80;
 const QUADRANT_LABEL_POSITIONS: readonly QuadrantLabelPosition[] = ["right", "top", "left", "bottom"];
 const QUADRANT_LABEL_HEIGHT_PX = 18;
@@ -1121,9 +1125,11 @@ const boxesOverlap = (a: LabelBox, b: LabelBox): boolean =>
  * Wide: a point gets its symbol when a chip box on one of the four sides
  * clears already-placed chips AND every other point marker; failing that the
  * chip may cover dots (its backing fill keeps it readable) but never another
- * chip; failing that it falls back to its point-key number. Narrow: every
- * point gets its number — short enough to steer around neighbours. Last
- * resort picks the least-colliding side so identity is never dropped.
+ * chip; failing that it falls back to its point-key number. Narrow: points
+ * get their number steered around neighbours; a chip that can only land on
+ * another chip (or out of bounds) is dropped to declutter the cluster, and
+ * the point key still lists the point. Wide last resort picks the
+ * least-colliding side so identity is never dropped.
  */
 export function quadrantLabelPlacements(
   points: readonly QuadrantLabelPoint[],
@@ -1176,7 +1182,7 @@ export function quadrantLabelPlacements(
     point: QuadrantLabelPoint,
     centre: { x: number; y: number; r: number },
     text: string,
-  ): { position: QuadrantLabelPosition; box: LabelBox } => {
+  ): { position: QuadrantLabelPosition; box: LabelBox; score: number } => {
     const width = Math.ceil(text.length * 6.5) + 10;
     let best: { position: QuadrantLabelPosition; box: LabelBox; score: number } | null = null;
     for (const position of QUADRANT_LABEL_POSITIONS) {
@@ -1192,7 +1198,7 @@ export function quadrantLabelPlacements(
           10;
       if (best === null || score < best.score) best = { position, box, score };
     }
-    return best as { position: QuadrantLabelPosition; box: LabelBox };
+    return best as { position: QuadrantLabelPosition; box: LabelBox; score: number };
   };
 
   for (const point of quadrantRankOrder(points).slice(0, QUADRANT_MAX_LABELLED)) {
@@ -1220,10 +1226,23 @@ export function quadrantLabelPlacements(
     }
     if (placement === null) {
       const fallback = leastBad(point, centre, numberText);
-      placement = { text: numberText, kind: "number", position: fallback.position };
-      box = fallback.box;
+      // Narrow declutter: in a dense cluster (>= 6 neighbours within one
+      // chip) a least-bad chip that lands out of bounds or on a placed chip
+      // (score >= 100) is dropped instead of piling onto the cluster — the
+      // point key still lists the point, so identity survives. Sparse
+      // coincidences keep their least-bad number, and wide always does (the
+      // wide safety net shifts/hides).
+      const neighbours = centres.filter(
+        (other) =>
+          other.sym !== point.sym &&
+          Math.hypot(other.x - centre.x, other.y - centre.y) < 30,
+      ).length;
+      if (!(narrow && fallback.score >= 100 && neighbours >= 6)) {
+        placement = { text: numberText, kind: "number", position: fallback.position };
+        box = fallback.box;
+      }
     }
-    placements.set(point.sym, placement);
+    if (placement !== null) placements.set(point.sym, placement);
     if (box) placed.push(box);
   }
   return placements;
@@ -1340,10 +1359,11 @@ export function buildRange52QuadrantOption(
       {
         type: "scatter",
         data: labelledPoints,
-        // Wide safety net for estimate drift (the canvas flexes): ECharts
-        // shifts/hides any chip that still lands on another chip. Narrow
-        // keeps every number — the placer already steered them apart.
-        ...(narrow ? {} : { labelLayout: { hideOverlap: true, moveOverlap: "shiftY" as const } }),
+        // Safety net for estimate drift at every width (the canvas flexes):
+        // ECharts shifts/hides any chip that still lands on another chip, so
+        // a dense left-edge cluster declutters in the render instead of
+        // stacking overlapping numbers (the point key keeps identity).
+        labelLayout: { hideOverlap: true, moveOverlap: "shiftY" as const },
         markLine: {
           silent: true,
           symbol: "none",
