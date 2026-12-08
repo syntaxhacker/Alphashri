@@ -134,12 +134,12 @@ describe("NavbarLinksGroup", () => {
     const el = label as HTMLElement;
     const px = parseFloat(el.style.fontSize || getComputedStyle(el).fontSize);
     expect(px).toBeGreaterThanOrEqual(11);
-    // Long labels wrap inside the fixed-width rail instead of being clipped.
-    expect(el.style.whiteSpace).toBe("normal");
+    // Labels stay on one line so every nav row has the same height.
+    expect(el.style.whiteSpace).toBe("nowrap");
   });
 
-  it.each(["Strategy Runner", "Sector Analysis", "Profitability"])(
-    "wraps the %s label at word boundaries with a full title instead of clipping it",
+  it.each(["Strategy Runner", "Paper Trading", "Sector Analysis", "Profitability"])(
+    "keeps the %s label on one line (nowrap + truncate) with a full title instead of wrapping it",
     (label) => {
       render(() => (<UIProvider>
           <NavbarLinksGroup {...defaultProps} label={label} active />
@@ -152,11 +152,12 @@ describe("NavbarLinksGroup", () => {
       // The pill and the label both expose the untruncated name on hover.
       expect(navItem).toHaveAttribute("title", label);
       expect(labelEl).toHaveAttribute("title", label);
-      // No nowrap / ellipsis: the text is free to wrap within the 148px rail.
-      expect(labelEl.style.whiteSpace).toBe("normal");
-      expect(labelEl.style.textOverflow).toBe("");
-      expect(labelEl).toHaveClass("break-words", "min-w-0", "flex-1");
-      // The icon keeps its 20px slot so wrapping cannot squeeze it.
+      // Single line: nowrap + truncate, with min-w-0 so truncation can engage
+      // at narrow rail widths instead of the label wrapping to a second row.
+      expect(labelEl.style.whiteSpace).toBe("nowrap");
+      expect(labelEl).toHaveClass("truncate", "min-w-0", "flex-1");
+      expect(labelEl).not.toHaveClass("break-words");
+      // The icon keeps its 20px slot so truncation cannot squeeze it.
       expect(navItem.firstElementChild).toHaveClass("shrink-0");
     },
   );
