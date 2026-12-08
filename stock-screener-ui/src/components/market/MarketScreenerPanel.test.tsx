@@ -3013,6 +3013,10 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     // strip and search absorb shrinkage instead of truncating the cluster.
     expect(breadth.parentElement).toHaveAttribute("data-testid", "market-breadth-cluster-slot");
     expect(breadth.parentElement?.className).toContain("flex-shrink-0");
+    // At ≥1400px the search box caps at 160px (not 210px) so the shell tab
+    // strip beside it fits the command bar instead of clipping Config.
+    const searchSlot = screen.getByTestId("market-search").closest('[style*="max-width"]') as HTMLElement;
+    expect(searchSlot.style.maxWidth).toBe("160px");
     expect(screen.getByTestId("market-view-pill").contains(toggle)).toBe(true);
     expect(breadth).toHaveAttribute("role", "region");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Adv 1");
