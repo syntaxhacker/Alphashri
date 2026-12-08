@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(autouse=True)
 def _backtest_analytics_token(monkeypatch):
     """Backtests use the read-only analytics token, never key/secret."""
@@ -918,7 +920,7 @@ class TestBacktestRunCredentialCheck:
 class TestBacktestRunCaching:
     """Test that empty backtest results are not cached."""
 
-    def test_zero_trade_results_not_cached(self, client, auth_headers):
+    def test_zero_trade_results_not_cached(self, client, auth_headers, monkeypatch):
         """Test that results with 0 trades are not cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -930,8 +932,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [],
@@ -958,7 +960,7 @@ class TestBacktestRunCaching:
             rc.cache_get = original_get
             rc.is_cache_available = original_avail
 
-    def test_results_with_trades_are_cached(self, client, auth_headers):
+    def test_results_with_trades_are_cached(self, client, auth_headers, monkeypatch):
         """Test that results with trades > 0 are cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -970,8 +972,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [{'symbol': 'RELIANCE', 'trades': 5, 'net_pnl': 2500}],
