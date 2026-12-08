@@ -29,6 +29,17 @@ function todayISTDate(now = new Date()): string {
   return sessionDateKey(now.toISOString()) ?? "";
 }
 
+/** Live rows only: keep rows dated today IST. An undatable timestamp is
+ *  kept (legacy shape) rather than guessed at; a dated prev-day row drops. */
+function isTodayISTDate(dateKey: string | null, today: string): boolean {
+  return !today || dateKey === null || dateKey === today;
+}
+
+function msIsTodayIST(ms: number, today: string): boolean {
+  const d = new Date(ms);
+  return isTodayISTDate(Number.isNaN(d.getTime()) ? null : sessionDateKey(d.toISOString()), today);
+}
+
 /** Minutes since the 09:15 IST open today (min 1) — the full-session lookback. */
 function sessionLookbackMin(now = new Date()): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -365,7 +376,11 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           ignition: backendIgnition(event),
         });
       }
+      // Live memory rows from a previous day (SPA open across midnight)
+      // drop before merging; backend rows are already today-scoped.
+      const today = todayISTDate();
       const memory: ArmingRow[] = arming()
+        .filter((alert) => msIsTodayIST(alert.t, today))
         .filter(
           (alert) =>
             !backend.some(
@@ -413,7 +428,12 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
    *  `kind:side:t`, the store's appendBlast key) with the recorded blasts —
    *  today's full session in live mode, the selected date's full day in EOD. */
   const fastRows = createMemo(() => {
-    const local = blasts();
+    // Live local rows from a previous day drop before merging; recorded
+    // rows are already scoped (today in live, selected date in EOD).
+    const today = mode() === "eod" ? "" : todayISTDate();
+    const local = today
+      ? blasts().filter((b) => isTodayISTDate(sessionDateKey(b.t), today))
+      : blasts();
     const recorded = mode() === "eod" ? historyBlasts() : liveBlasts();
     const seen = new Set<string>();
     const out: NiftyBlast[] = [];

@@ -18,7 +18,7 @@ import {
   type OiPoint,
 } from "./niftyFlowRead";
 import { appendPreMove } from "./niftyPreMoveHistory";
-import { seedPreMoveHistory } from "./niftyPreMove";
+import { PREMOVE_ARMED, seedPreMoveHistory } from "./niftyPreMove";
 import { resolveWallBoard } from "./niftyWallsFormat";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
 import {
@@ -32,6 +32,7 @@ import {
   LIVE_CHAIN10S_LIMIT,
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_ALERT_TTL_MS,
+  PREMOVE_FLIP_WINDOW_MS,
   REPLAY_PLAY_MS,
   WALL_HISTORY_MAX,
   WALL_HISTORY_WINDOW_MS,
@@ -45,11 +46,13 @@ interface SpellState {
   armedCount: number;
   belowGap: number;
   fired: boolean;
+  /** Loud escalation already sent for this spell (immediate or late). */
+  escalated: boolean;
   lastFireAt: number;
 }
 
 function newSpellState(): SpellState {
-  return { armedCount: 0, belowGap: 0, fired: false, lastFireAt: 0 };
+  return { armedCount: 0, belowGap: 0, fired: false, escalated: false, lastFireAt: 0 };
 }
 
 const SPELL_DIP_TOL_POLLS = 3;
@@ -66,6 +69,7 @@ function pollSpell(state: SpellState, armed: boolean, now: number): boolean {
         state.armedCount = 0;
         state.belowGap = 0;
         state.fired = false;
+        state.escalated = false;
       }
     }
     return false;
@@ -75,11 +79,12 @@ function pollSpell(state: SpellState, armed: boolean, now: number): boolean {
   if (state.fired || state.armedCount < 2) return false;
   if (now - state.lastFireAt < PREMOVE_ALERT_COOLDOWN_MS) return false;
   state.fired = true;
+  state.escalated = false;
   state.lastFireAt = now;
   return true;
 }
 
-/** Display-only ignition flag: spot velocity over 3m in the event direction. */
+/** Ignition confirmation: spot velocity over 3m in the event direction. */
 function ignitionNow(points: OiPoint[], side: "up" | "down"): boolean {
   if (points.length < 2) return false;
   const last = points.length - 1;
@@ -305,21 +310,55 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     );
   });
 
+  // Last trail-appended fire per side: the flip-flop margin keys off the
+  // opposite side's fire, whether or not that fire escalated loudly.
+  const lastFiredBySide: Record<"up" | "down", { at: number; score: number } | null> = {
+    up: null,
+    down: null,
+  };
+  const flipMarginOk = (side: "up" | "down", score: number, now: number): boolean => {
+    const opposite = lastFiredBySide[side === "up" ? "down" : "up"];
+    if (!opposite || now - opposite.at >= PREMOVE_FLIP_WINDOW_MS) return true;
+    return score >= PREMOVE_ARMED + 1 && score > opposite.score;
+  };
+
   const upSpell = newSpellState();
   createEffect(() => {
     const score = preMove();
     if (mode() !== "live") return;
     const now = Date.now();
-    if (!pollSpell(upSpell, score.state === "armed", now)) return;
-    setPreMoveAlert(score);
-    // One ArmedAlert when the spell fires — never on every armed poll.
+    // The trail row is the quiet fuel log and always appends on fire; the
+    // loud escalation additionally needs price confirmation plus the
+    // flip-flop margin, so unconfirmed fuel cannot blare on its own.
     // untrack: the ignition read must not subscribe this poll-counting
     // effect to every chain10s update.
-    const ignition = ignitionNow(untrack(() => oiPoints()), "up");
-    setArmingTrail((previous) => [
-      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition },
-      ...previous,
-    ].slice(0, 50));
+    if (pollSpell(upSpell, score.state === "armed", now)) {
+      const ignition = ignitionNow(untrack(() => oiPoints()), "up");
+      const canEscalate = ignition && flipMarginOk("up", score.score, now);
+      lastFiredBySide.up = { at: now, score: score.score };
+      setArmingTrail((previous) => [
+        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition },
+        ...previous,
+      ].slice(0, 50));
+      if (canEscalate) {
+        upSpell.escalated = true;
+        setPreMoveAlert(score);
+        if (!alertsMuted()) {
+          playAlertSound("alert");
+          flashAlertTitle(
+            `SETUP ARMING ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
+          );
+        }
+      }
+      return;
+    }
+    // Late confirmation: this spell fired unconfirmed but is still armed;
+    // escalate once when ignition (and the margin) arrive, never twice.
+    if (!upSpell.fired || upSpell.escalated || score.state !== "armed") return;
+    if (!ignitionNow(untrack(() => oiPoints()), "up")) return;
+    if (!flipMarginOk("up", score.score, now)) return;
+    upSpell.escalated = true;
+    setPreMoveAlert(score);
     if (!alertsMuted()) {
       playAlertSound("alert");
       flashAlertTitle(
@@ -335,13 +374,31 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     const score = preMoveDown();
     if (mode() !== "live") return;
     const now = Date.now();
-    if (!pollSpell(downSpell, score.state === "armed", now)) return;
-    const ignition = ignitionNow(untrack(() => oiPoints()), "down");
+    if (pollSpell(downSpell, score.state === "armed", now)) {
+      const ignition = ignitionNow(untrack(() => oiPoints()), "down");
+      const canEscalate = ignition && flipMarginOk("down", score.score, now);
+      lastFiredBySide.down = { at: now, score: score.score };
+      setArmingTrail((previous) => [
+        { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition },
+        ...previous,
+      ].slice(0, 50));
+      if (canEscalate) {
+        downSpell.escalated = true;
+        setPreMoveAlert(score);
+        if (!alertsMuted()) {
+          playAlertSound("alert");
+          flashAlertTitle(
+            `SETUP ARMING DOWN ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
+          );
+        }
+      }
+      return;
+    }
+    if (!downSpell.fired || downSpell.escalated || score.state !== "armed") return;
+    if (!ignitionNow(untrack(() => oiPoints()), "down")) return;
+    if (!flipMarginOk("down", score.score, now)) return;
+    downSpell.escalated = true;
     setPreMoveAlert(score);
-    setArmingTrail((previous) => [
-      { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition },
-      ...previous,
-    ].slice(0, 50));
     if (!alertsMuted()) {
       playAlertSound("alert");
       flashAlertTitle(
