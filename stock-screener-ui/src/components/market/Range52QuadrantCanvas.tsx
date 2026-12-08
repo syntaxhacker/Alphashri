@@ -73,11 +73,12 @@ export function Range52QuadrantCanvas(props: {
   });
 
   return (
-    // min-h-[200px]: on a narrow column layout the legend below is a
+    // min-h-[140px]: on a narrow column layout the legend below is a
     // flex-none sibling, so a min-h-0/flex-1 canvas collapsed to a sliver
     // (~30px) whenever the legend took its content height. The floor keeps
-    // the scatter readable; the legend is capped in the view to pay for it.
-    <Box className="flex-1 min-w-0 min-h-[200px] flex p-2 min-[900px]:h-[min(460px,54vh)]">
+    // the scatter readable while leaving the legend its natural height in
+    // frame (the canvas, flex-1, gives up height before the legend does).
+    <Box className="flex-1 min-w-0 min-h-[140px] flex p-2 min-[900px]:h-[min(460px,54vh)]">
       <div
         ref={(el) => (chartEl = el)}
         className="flex-1 min-w-0 min-h-0"

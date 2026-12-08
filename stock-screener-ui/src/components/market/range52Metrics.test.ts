@@ -28,6 +28,7 @@ import {
   sortRange52Entries,
   bothTouchesText,
   freshnessLabel,
+  bulkAsOfMixed,
   quadrantLegendEntries,
   quadrantLabelPlacements,
   quadrantPointNumbers,
@@ -270,6 +271,28 @@ describe("freshnessLabel (one canonical as-of format)", () => {
     expect(freshnessLabel("2026-12-05 18:35:00")).toBe("Levels · 5 Dec");
     expect(freshnessLabel(null)).toBe("Levels · n/a");
     expect(freshnessLabel("not-a-date")).toBe("Levels · n/a");
+  });
+
+  test("mixed bulk sessions name the conservative date and the newest date", () => {
+    // Global as_of is the OLDEST row session (2 Dec); rows run to 4 Dec.
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-04", as_of_mixed: true })).toBe(true);
+    expect(
+      freshnessLabel("2026-12-02", { as_of_min: "2026-12-02", as_of_max: "2026-12-04", as_of_mixed: true }),
+    ).toBe("Levels · 2 Dec · mixed to 4 Dec");
+    // Min/max disagreement alone is mixed even when the flag is absent (legacy payloads).
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-04" })).toBe(true);
+    expect(bulkAsOfMixed({ as_of_mixed: true })).toBe(true);
+    expect(freshnessLabel("2026-12-02", { as_of_mixed: true })).toBe("Levels · 2 Dec · mixed dates");
+  });
+
+  test("uniform or legacy bulk payloads keep the plain freshness label unchanged", () => {
+    expect(bulkAsOfMixed({ as_of_min: "2026-12-02", as_of_max: "2026-12-02", as_of_mixed: false })).toBe(false);
+    expect(bulkAsOfMixed({})).toBe(false);
+    expect(bulkAsOfMixed(null)).toBe(false);
+    expect(bulkAsOfMixed(undefined)).toBe(false);
+    expect(
+      freshnessLabel("2026-12-02", { as_of_min: "2026-12-02", as_of_max: "2026-12-02", as_of_mixed: false }),
+    ).toBe("Levels · 2 Dec");
   });
 });
 
@@ -533,7 +556,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     }));
     const placements = quadrantLabelPlacements(points, true);
     expect(placements.size).toBeLessThan(points.length);
-    expect(placements.get("C11")).toBeUndefined();
+    expect(placements.size).toBeLessThanOrEqual(6);
     for (const [sym, placement] of placements) {
       expect(placement.kind, sym).toBe("number");
     }
@@ -574,17 +597,19 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(wide.get("EEE")?.label?.formatter).toBe("5");
 
     // Narrow: long symbols struck neighbouring dots in evidence, so points
-    // carry point-key numbers instead (cap rank) — but a number chip that
-    // can only overlap an already-placed chip is dropped rather than
-    // piled onto the cluster (the 5th coincident point; the point key
-    // still lists it). Wide keeps the least-bad number above.
+    // carry point-key numbers instead (cap rank) — but only a chip that
+    // clears placed chips AND every other point (with padding) is drawn;
+    // the rest drop to the point key instead of colliding at the left edge.
+    // Wide keeps the least-bad number above.
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4" };
+    const expectedNumbers: Record<string, string> = { BBB: "1" };
     for (const [sym, num] of Object.entries(expectedNumbers)) {
       expect(narrow.get(sym)?.label?.show, sym).toBe(true);
       expect(narrow.get(sym)?.label?.formatter, sym).toBe(num);
     }
-    expect(narrow.get("EEE")?.label).toBeUndefined();
+    for (const sym of ["CCC", "DDD", "AAA", "EEE"]) {
+      expect(narrow.get(sym)?.label, sym).toBeUndefined();
+    }
   });
 
   test("narrow quadrant labels: separated points all show their number", () => {
@@ -628,9 +653,17 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(new Set(widePositions).size).toBe(3);
     expect(wide.get("AAA")?.kind).toBe("symbol");
 
+    // Narrow (padded point-clear only): the first two chips steer clear,
+    // the third can only land on a placed chip, so it drops to the key.
     const narrow = quadrantLabelPlacements(points, true);
-    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", "3"]);
-    expect(new Set(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.position)).size).toBe(3);
+    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", undefined]);
+    expect(
+      new Set(
+        ["AAA", "BBB"]
+          .map((sym) => narrow.get(sym)?.position)
+          .filter((position) => position !== undefined),
+      ).size,
+    ).toBe(2);
   });
 
   test("quadrantPointNumbers ranks by cap then symbol; legend entries cap with a total", () => {

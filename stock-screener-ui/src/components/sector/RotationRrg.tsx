@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text } from "@/ui";
 import { EChart } from "@/components/common/EChart";
 import { typeSize } from "@/ui/typography";
@@ -140,9 +140,12 @@ export function rrgLabelBox(
 ): RrgLabelBox {
   const nx = normTo(row.rs_pct, xDomain);
   const ny = normTo(row.mom_pct, yDomain);
-  const charW = compact ? 0.021 : 0.0125;
-  const w = Math.min(0.48, placement.text.length * charW + 0.02);
-  const h = compact ? 0.075 : 0.045;
+  // Deliberately generous (text + padding + background): at 1600 the old
+  // tighter estimates still overlapped in the real render, because ECharts
+  // also shifts labels at paint time (moveOverlap, now removed).
+  const charW = compact ? 0.024 : 0.014;
+  const w = Math.min(0.48, placement.text.length * charW + 0.024);
+  const h = compact ? 0.085 : 0.052;
   let cx = nx;
   let cy = ny;
   if (placement.position === "top") cy = ny + h / 2 + 0.014;
@@ -157,6 +160,28 @@ export function rrgLabelBox(
 
 function boxesOverlap(a: RrgLabelBox, b: RrgLabelBox): boolean {
   return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+}
+
+function inflateBox(box: RrgLabelBox, mx: number, my: number): RrgLabelBox {
+  return { x0: box.x0 - mx, y0: box.y0 - my, x1: box.x1 + mx, y1: box.y1 + my };
+}
+
+/** Dot box (largest symbol, 18px) used so a label never sits on another point. */
+function dotBoxOf(
+  row: RotationRow,
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+  compact: boolean,
+): RrgLabelBox {
+  const cx = normTo(row.rs_pct, xDomain);
+  const cy = normTo(row.mom_pct, yDomain);
+  const hw = compact ? 0.03 : 0.016;
+  const hh = compact ? 0.042 : 0.021;
+  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+}
+
+function firstWordOf(text: string): string {
+  return text.split(/[\s.]+/).filter(Boolean)[0]?.toLowerCase() ?? "";
 }
 
 function boxInsidePlot(box: RrgLabelBox): boolean {
@@ -187,9 +212,11 @@ function preferredSide(
  * Greedy de-collision in priority order (selected first, then most extreme):
  * each candidate tries its preferred side with the alternating offset ladder,
  * then the flipped side, then the remaining sides. A candidate whose box
- * would overlap a placed label or leave the plot is suppressed instead —
- * lesser labels give way at narrow widths, where boxes are proportionally
- * larger. The selected label always shows. Data values are never touched.
+ * would overlap a placed label (with a separation margin), cover another
+ * point, or leave the plot is suppressed instead — lesser labels give way at
+ * narrow widths, where boxes are proportionally larger. Near-duplicate short
+ * labels in one cluster are suppressed outright (the legend carries the full
+ * name). The selected label always shows. Data values are never touched.
  */
 export function rrgLabelPlacements(
   rows: RotationRow[],
@@ -205,7 +232,10 @@ export function rrgLabelPlacements(
     if (b.id === selected) return 1;
     return extremity(b) - extremity(a);
   });
-  const placed: RrgLabelBox[] = [];
+  const placedLabels: Array<{ box: RrgLabelBox; text: string; cx: number; cy: number }> = [];
+  const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxOf(r, xDomain, yDomain, compact)]));
+  const marginX = compact ? 0.012 : 0.008;
+  const marginY = compact ? 0.02 : 0.012;
   const out = new Map<string, RrgLabelPlacement>();
   let rank = 0;
   for (const row of priority) {
@@ -223,6 +253,21 @@ export function rrgLabelPlacements(
       continue;
     }
     rank += 1;
+    // Duplicate short labels ("Health Tech" / "Health") whose points sit in
+    // the same cluster: suppress the lesser — the legend carries the full
+    // name and colour, and two near-identical short labels only confuse.
+    const cx = normTo(row.rs_pct, xDomain);
+    const cy = normTo(row.mom_pct, yDomain);
+    const duplicateOfPlaced = placedLabels.some(
+      (placed) =>
+        firstWordOf(placed.text) === firstWordOf(text) &&
+        Math.abs(placed.cx - cx) < 0.1 &&
+        Math.abs(placed.cy - cy) < 0.1,
+    );
+    if (duplicateOfPlaced && row.id !== selected) {
+      out.set(row.id, base);
+      continue;
+    }
     const sides = [...new Set<RrgLabelPosition>([
       preferred,
       FLIPPED_SIDE[preferred],
@@ -238,7 +283,17 @@ export function rrgLabelPlacements(
         const candidate: RrgLabelPlacement = { ...base, position: side, offset: [dx, dy] };
         const box = rrgLabelBox(row, candidate, xDomain, yDomain, compact);
         if (!boxInsidePlot(box)) continue;
-        if (placed.some((other) => boxesOverlap(other, box))) continue;
+        if (
+          placedLabels.some((other) =>
+            boxesOverlap(inflateBox(other.box, marginX, marginY), box),
+          )
+        )
+          continue;
+        const coversOtherPoint = rows.some(
+          (other) =>
+            other.id !== row.id && boxesOverlap(pointBoxes.get(other.id)!, box),
+        );
+        if (coversOtherPoint) continue;
         chosen = candidate;
         chosenBox = box;
         break;
@@ -251,7 +306,7 @@ export function rrgLabelPlacements(
     }
     if (chosen && chosenBox) {
       out.set(row.id, { ...chosen, show: true });
-      placed.push(chosenBox);
+      placedLabels.push({ box: chosenBox, text: chosen.text, cx, cy });
     } else {
       out.set(row.id, base);
     }
@@ -444,7 +499,9 @@ export function buildRotationRrgOption(
         // chart box: GRID is wider than the largest dot radius.
         clip: false,
         z: 5,
-        labelLayout: { hideOverlap: true, moveOverlap: "shiftY" },
+        // hideOverlap only — no shiftY: runtime shifting moved labels into
+        // fresh collisions (the 1600 "ghost" pair); placement above decides.
+        labelLayout: { hideOverlap: true },
         emphasis: {
           focus: "self",
           scale: 1.15,
@@ -528,6 +585,12 @@ export function RotationRrg(props: RotationRrgProps) {
     return base;
   });
 
+  // The full-name legend is collapsible: expanded by default at wide widths,
+  // collapsed at narrow widths so it cannot take the plot's height (NEW-8 —
+  // always-expanded at 390 squashed the plot to a ~50px strip).
+  const [legendOpen, setLegendOpen] = createSignal<boolean | null>(null);
+  const legendExpanded = () => legendOpen() ?? !compact();
+
   return (
     <Box
       data-testid="rotation-rrg"
@@ -535,7 +598,7 @@ export function RotationRrg(props: RotationRrgProps) {
     >
       <Box
         data-testid="rotation-rrg-plot"
-        className="relative w-full min-w-0 flex-1 min-h-0 overflow-hidden p-2 pb-[4px]"
+        className="relative w-full min-h-[180px] min-w-0 flex-1 overflow-hidden p-2 pb-[4px] lg:min-h-0"
       >
         <Show
           when={props.rows.length > 0}
@@ -595,6 +658,19 @@ export function RotationRrg(props: RotationRrgProps) {
 
       <Show when={props.rows.length > 0}>
         <Box
+          component="button"
+          type="button"
+          data-testid="rotation-rrg-legend-toggle"
+          aria-expanded={legendExpanded()}
+          onClick={() => setLegendOpen(!legendExpanded())}
+          className="flex min-h-6 shrink-0 cursor-pointer items-center px-2 pb-1 text-left text-ui-micro text-fin-text-muted hover:text-fin-text focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-fin-text"
+        >
+          {legendExpanded()
+            ? "Hide legend"
+            : `Show legend · ${props.rows.length} groups`}
+        </Box>
+        <Show when={legendExpanded()}>
+        <Box
           data-testid="rotation-rrg-legend"
           className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1"
         >
@@ -621,6 +697,7 @@ export function RotationRrg(props: RotationRrgProps) {
             )}
           </For>
         </Box>
+        </Show>
       </Show>
 
       <Show when={props.rows.length > 0}>

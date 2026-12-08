@@ -362,10 +362,12 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        // 192 = dense padding (12) + avatar/copy/chart/options (~72) + row
-        // badges (members/No-chart) + symbol text; at 160 a No-chart row left
-        // the symbol ~38px and the triple-badge row ~0px.
-        size: 192,
+        // 228 = dense padding (12) + avatar/copy/chart/options (~72) + the
+        // 36px "No candles" marker + symbol text. At 192 a missing-candles
+        // row left "IRCON" clipped to "IRC…" because the symbol link itself
+        // could only shrink; long symbols such as RELIANCE still truncate
+        // through min-w-0.
+        size: 228,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell

@@ -233,6 +233,9 @@ def test_week52_bulk_returns_rows_with_as_of_and_source_hash(db, monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert payload["as_of"] == "2026-12-02"
+    assert payload["as_of_min"] == "2026-12-02"
+    assert payload["as_of_max"] == "2026-12-02"
+    assert payload["as_of_mixed"] is False
     assert payload["source_hash"] == "abc123"
     assert set(payload["rows"]) == {"RELIANCE", "TCS"}
     assert payload["rows"]["RELIANCE"] == {
