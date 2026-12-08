@@ -857,6 +857,38 @@ describe("ReplayPanel", () => {
     expect(comment.textContent).toContain("very long provenance note");
   });
 
+  test("renders a position comment that arrives after mount via the async positions load", async () => {
+    const url = "https://www.reddit.com/r/options/comments/abc/cold_load_comment/";
+    let resolvePositions!: (rows: OptionPaperPosition[]) => void;
+    const positionsPromise = new Promise<OptionPaperPosition[]>((resolve) => {
+      resolvePositions = resolve;
+    });
+    let resolveFrames!: (value: OptionReplayResult) => void;
+    const framesPromise = new Promise<OptionReplayResult>((resolve) => {
+      resolveFrames = resolve;
+    });
+    fetchPositions.mockImplementationOnce(() => positionsPromise);
+    frames.mockImplementationOnce(() => framesPromise);
+    render(() => <ReplayPanel positionId={9} />);
+
+    // Cold load: the book is still in flight, so no comment can render yet.
+    expect(screen.queryByTestId("replay-comment")).toBeNull();
+
+    resolvePositions([{ ...position, comment: `${url} — arrived after mount` }]);
+
+    // The comment must track the store update itself, not a later replay
+    // result signal: frames are still pending when it appears.
+    const comment = await screen.findByTestId("replay-comment");
+    expect(comment).toHaveTextContent("arrived after mount");
+    const link = screen.getByRole("link", { name: url });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+    resolveFrames(replay);
+    expect(await screen.findByTestId("replay-total")).toBeInTheDocument();
+  });
+
   test("stat values are never truncated and keep the full value visible", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
