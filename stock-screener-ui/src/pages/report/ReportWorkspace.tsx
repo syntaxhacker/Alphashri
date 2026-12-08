@@ -15,6 +15,7 @@ import type { HeatMetric } from "./niftyReportStore";
 import { NiftyOiChain, getNiftyOiColumns } from "./reportCells";
 import { buildOiHeatmap, readHeatmap } from "./niftyOiHeatmap";
 import { LiveTapeDisclosure } from "./reportBits";
+import { TopMovingStrikes } from "./TopMovingStrikes";
 import { REPORT_FONT, REPORT_GUTTER } from "./reportTokens";
 
 // The chart, greeks, skew and heatmap are the heavy panels of the workspace.
@@ -62,9 +63,15 @@ const DESK_RAIL_REPLAY_WALLS_HEIGHT_PX = 112;
 // On a wide desk the chain hugs its five rows (`align-self: flex-start` on the
 // panel itself), so a growing chain slot would strand the same dead band under
 // it. Pin that slot to its content and let the heatmap own the flex remainder.
+// The hug slot is also capped at 248px: the panel's own inline max-height is
+// 360px, which with tabs (32) + top-moving strikes (111) + the heatmap floor
+// (142) overflows the 549px side column at 1600×1000 and pushed the heatmap
+// canvas below the column. The `!important` child cap beats the panel's
+// inline max-height, so the panel itself is 248px tall and its internal
+// wrap scroll (with the bottom scroll cue) does the work — no clipped cue.
 const CHAIN_SLOT_BASE = "min-h-0 min-w-0 flex [&>*]:flex-1 [&>*]:min-w-0 [&>*]:min-h-0";
 const CHAIN_SLOT_FILL = `flex-auto ${CHAIN_SLOT_BASE}`;
-const CHAIN_SLOT_HUG = `shrink-0 ${CHAIN_SLOT_BASE}`;
+const CHAIN_SLOT_HUG = `shrink-0 max-h-[248px] overflow-hidden [&>*]:max-h-[248px]! ${CHAIN_SLOT_BASE}`;
 
 const ANALYTICS_CELL_CLASS = "min-w-0 min-h-0 flex flex-col [&>*]:flex-1 [&>*]:min-h-0";
 
@@ -561,11 +568,23 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
             </Box>
           </Show>
 
+          {/* Below-chain slot on the wide-desk CHAIN side, capped so the
+              flex-auto heatmap slot underneath renders its canvas fully
+              in-frame: chain ≤248px + ≤128px top-movers + ≥142px heatmap
+              (30px toggle row + legend/readout + canvas). Removing the
+              heatmap slot broke the desk-split contract; the HEATMAP tab
+              and the mobile summary are untouched. */}
+          <Show when={showChain() && deskSplit()}>
+            <Box data-side-slot="top-moving" className="shrink-0 min-h-0 min-w-0 max-h-[128px] overflow-hidden">
+              <TopMovingStrikes />
+            </Box>
+          </Show>
+
           <Show when={showSideHeatmap()}>
             <Box
               data-testid="nifty-chart-side-heatmap"
               data-side-slot="heatmap"
-              className="relative flex-auto min-h-0 min-w-0 flex flex-col"
+              className={`relative flex-auto ${isMobile() ? "min-h-0" : "min-h-[142px]"} min-w-0 flex flex-col`}
             >
               <Show
                 when={!isMobile()}

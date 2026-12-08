@@ -19,6 +19,7 @@ import { istSessionDate } from "./niftyDataFreshness";
 import { formatReportClock, REPORT_DASH } from "./reportFormat";
 import type { DeskDockTab } from "./DeskDock";
 import { ReportToolbar } from "./ReportToolbar";
+import { MovingNowStrip } from "./MovingNowStrip";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowLayout } from "../../components/window/types";
 import type { SavedConfigTransport } from "../../state/savedConfig";
@@ -82,6 +83,7 @@ const REPORT_CHART_FOCUS_CLASS = [
   "[&_[data-testid='nifty-setup-radar']]:hidden!",
   "[&_[data-testid='desk-dock-region']]:hidden!",
   "[&_[data-testid='nifty-side-col']]:hidden!",
+  "[&_[data-testid='moving-now-strip']]:hidden!",
   "[&_[data-testid='nifty-report-strips']]:hidden!",
   "[&_[data-testid='nifty-analytics-row']]:hidden!",
   "[&_[data-testid='nifty-iv-skew-row']]:hidden!",
@@ -171,6 +173,8 @@ const REPORT_NARROW_DASHBOARD_CLASS = [
 const REPORT_MOBILE_ORDER_CLASS = [
   "max-[600px]:[&_[data-testid='nifty-stat-strip']]:order-1",
   "max-[600px]:[&_[data-testid='nifty-main-row']]:order-2",
+  // Same slot as the chart row; DOM order (before the workspace) breaks the tie.
+  "max-[600px]:[&_[data-testid='moving-now-strip']]:order-2",
   "[&_[data-testid='desk-dock-region']]:max-[600px]:order-3",
   // The flow-windows band is a disclosure wrapper with no band testid of its
   // own. :has() pins the wrapper that owns the panel without reaching into the
@@ -194,6 +198,7 @@ const REPORT_MOBILE_ORDER_CLASS = [
  */
 const REPORT_DESK_FLOW_FIRST_CLASS = [
   "min-[1200px]:[&_[data-testid='nifty-stat-strip']]:-order-3",
+  "min-[1200px]:[&_[data-testid='moving-now-strip']]:-order-2",
   "min-[1200px]:[&_[data-testid='nifty-flow-windows-disclosure']]:-order-2",
   "min-[1200px]:[&_[data-testid='movers-strip']]:-order-2",
   "min-[1200px]:[&_[data-testid='nifty-context-rail']]:-order-2",
@@ -567,6 +572,11 @@ function ReportBody(props: ReportBodyProps) {
                 <ReportDecisionStrip />
               </Suspense>
             </ErrorBoundary>
+            <Show when={store.selection.mode() === "live"}>
+              <ErrorBoundary fallback={(err) => <SectionError name="moving now" error={err} />}>
+                <MovingNowStrip />
+              </ErrorBoundary>
+            </Show>
             <ErrorBoundary fallback={(err) => <SectionError name="workspace" error={err} />}>
               <Suspense fallback={<PanelSkeleton h={320} />}>
                 <ReportWorkspace secondaryTabs={secondaryTabs()} />

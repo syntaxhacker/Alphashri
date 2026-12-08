@@ -145,7 +145,55 @@ export interface StrikeLabels {
   showAll: boolean;
 }
 
-export function strikeLabels(strikes: number[]): StrikeLabels {
+/** Minimum vertical spacing (px) between y-axis strike labels. The labels
+ *  render at the 12px font floor, so closer than this they overprint. */
+export const HEATMAP_MIN_LABEL_SPACING_PX = 13;
+
+/** Below this rendered height the topmost label's centre (`cellH/2`) sits
+ *  within half a glyph of the canvas top edge, so it renders half-clipped;
+ *  the max label is dropped and the readout line carries the walls read. */
+export const HEATMAP_TOP_LABEL_DROP_BELOW_PX = 90;
+
+/**
+ * Y-axis strike labels, thinned to the ACTUAL rendered height when one is
+ * given. `vbH` is the measured SVG height in CSS px (the ResizeObserver
+ * mode once mounted; the unmeasured legacy viewBox height before that):
+ * at a ~53px summary canvas the grid is only ~23px tall and every-100pt
+ * labels would sit ~2px apart, so they thin to the endpoints — and below
+ * 90px the top endpoint is dropped entirely (see above), leaving the min
+ * label. At sufficient height the selection is exactly the legacy
+ * every-100pt set (or all strikes when none land on a round hundred),
+ * unchanged in set and placement.
+ */
+export function strikeLabels(strikes: number[], vbH?: number): StrikeLabels {
   const every = strikes.filter((s) => Math.round(s) % 100 === 0);
-  return { every, showAll: every.length === 0 };
+  const showAll = every.length === 0;
+  if (vbH === undefined) return { every, showAll };
+  const candidates = showAll ? strikes : every;
+  if (candidates.length === 0) return { every: [], showAll: false };
+  const gridH = Math.max(0, vbH - HEATMAP_PAD_B);
+  const maxLabels = Math.max(
+    1,
+    Math.floor(gridH / HEATMAP_MIN_LABEL_SPACING_PX) + 1,
+  );
+  let selected: number[];
+  if (candidates.length <= maxLabels) {
+    selected = candidates;
+  } else if (maxLabels === 1) {
+    selected = [candidates[0]];
+  } else {
+    selected = [];
+    for (let i = 0; i < maxLabels; i++) {
+      const idx = Math.round((i * (candidates.length - 1)) / (maxLabels - 1));
+      if (selected[selected.length - 1] !== candidates[idx]) {
+        selected.push(candidates[idx]);
+      }
+    }
+  }
+  if (vbH < HEATMAP_TOP_LABEL_DROP_BELOW_PX && selected.length >= 2) {
+    return { every: selected.slice(0, -1), showAll: false };
+  }
+  return candidates.length <= maxLabels
+    ? { every, showAll }
+    : { every: selected, showAll: false };
 }

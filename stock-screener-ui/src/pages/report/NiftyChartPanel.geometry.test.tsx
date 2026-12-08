@@ -689,6 +689,10 @@ describe("NiftyChartPanel — named overlays and honest spot labels", () => {
     expect(legend).toBeVisible();
     expect(legend).toHaveTextContent("EMA9");
     expect(legend).not.toHaveTextContent("EMA20");
+    // At ≤600px the centred key overprints the right-axis wall pills, so it
+    // drops entirely; the EMA lines themselves still draw (asserted via the
+    // engine's data-emas elsewhere). jsdom has no viewport, so pin the class.
+    expect(legend.className).toContain("max-[600px]:hidden");
     const swatches = legend.querySelectorAll("[data-overlay-swatch]");
     expect(Array.from(swatches).map((el) => (el as HTMLElement).style.backgroundColor)).toEqual([
       palette.WARNING,
@@ -802,6 +806,7 @@ describe("NiftyChartPanel — named overlays and honest spot labels", () => {
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-emas", "2");
     const legend = screen.getByTestId("nifty-chart-overlay-legend");
     expect(wrap).toContainElement(legend);
+    expect(legend.className).toContain("max-[600px]:hidden");
     expect(legend).toHaveTextContent("EMA9");
     expect(legend).not.toHaveTextContent("EMA20");
     const swatches = legend.querySelectorAll("[data-overlay-swatch]");
