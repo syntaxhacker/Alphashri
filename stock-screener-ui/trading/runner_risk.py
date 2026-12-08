@@ -137,7 +137,7 @@ class RunnerRiskMixin:
 
             # Trading BARS since the 52W high was last touched (98% band, not an
             # exact match). Not calendar days: the 52W strategy gates
-            # (recent_touch_days, min_days_since_52w_high) were calibrated in bars.
+            # (recent_touch_bars, min_bars_since_52w_high) were calibrated in bars.
             bars_since_52w_high = 0
             if high_52w > 0 and highs:
                 result = bars_since_52w_high_touch(highs, high_52w)

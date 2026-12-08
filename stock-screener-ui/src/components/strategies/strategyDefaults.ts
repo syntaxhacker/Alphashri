@@ -26,7 +26,7 @@ export const DEFAULT_VALUES: StrategyFormData = {
   cooldown_days: 30,
   enable_filters: false,
   near_high_threshold_pct: 3.0,
-  min_days_since_52w_high: 20,
+  min_bars_since_52w_high: 20,
   ema_fast_period: 9,
   ema_slow_period: 21,
   pivot_type: "classic",
@@ -72,7 +72,9 @@ export function getInitialValues(props: {
       cooldown_days: strategy.cooldown_days,
       enable_filters: strategy.enable_filters,
       near_high_threshold_pct: strategy.near_high_threshold_pct,
-      min_days_since_52w_high: strategy.min_days_since_52w_high,
+      // Older servers send only the legacy "days" key; same bar count.
+      min_bars_since_52w_high:
+        strategy.min_bars_since_52w_high ?? strategy.min_days_since_52w_high ?? 20,
       ema_fast_period: strategy.ema_fast_period,
       ema_slow_period: strategy.ema_slow_period,
       pivot_type: strategy.pivot_type,
@@ -112,7 +114,8 @@ export function getInitialValues(props: {
       cooldown_days: template.cooldown_days,
       enable_filters: template.enable_filters,
       near_high_threshold_pct: template.near_high_threshold_pct,
-      min_days_since_52w_high: template.min_days_since_52w_high,
+      min_bars_since_52w_high:
+        template.min_bars_since_52w_high ?? template.min_days_since_52w_high ?? 20,
       ema_fast_period: template.ema_fast_period,
       ema_slow_period: template.ema_slow_period,
       pivot_type: template.pivot_type,

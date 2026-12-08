@@ -3639,16 +3639,16 @@ components:
           - type: number
           - type: 'null'
           title: Max Trade Value
+        min_bars_since_52w_high:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Min Bars Since 52W High
         min_breakout_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Min Breakout Pct
-        min_days_since_52w_high:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Min Days Since 52W High
         min_or_range_pct:
           anyOf:
           - type: number
@@ -3873,16 +3873,16 @@ components:
           - type: number
           - type: 'null'
           title: Max Trade Value
+        min_bars_since_52w_high:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Min Bars Since 52W High
         min_breakout_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Min Breakout Pct
-        min_days_since_52w_high:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Min Days Since 52W High
         min_or_range_pct:
           anyOf:
           - type: number
