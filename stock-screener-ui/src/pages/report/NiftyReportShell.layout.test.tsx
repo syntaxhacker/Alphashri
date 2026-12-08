@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSignal } from "solid-js";
@@ -16,12 +16,13 @@ const [focus, setFocus] = createSignal(false);
 const [desk, setDesk] = createSignal(false);
 const [view, setView] = createSignal<"monitor" | "desk">("monitor");
 const [updatedAtMs, setUpdatedAtMs] = createSignal<number | null>(null);
+const [loadError, setLoadError] = createSignal<string | null>(null);
 
 // The windowed desk mounts the real report panel adapters, so the mock must
 // answer every accessor they read — not just the ones the monitor shell uses.
 const mockStore = {
   data: {
-    error: () => null,
+    error: () => loadError(),
     refresh: async () => {},
     report,
     loading: () => false,
@@ -209,6 +210,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   setReport(null);
+  setLoadError(null);
   setFocus(false);
   setDesk(false);
   setView("monitor");
@@ -804,5 +806,69 @@ describe("NiftyReportShell no-payload reason", () => {
     expect(screen.getByTestId("nifty-report-panel").className).toContain(
       "max-[600px]:[&_[data-testid='nifty-report-empty']]:px-2!",
     );
+  });
+});
+
+describe("NiftyReportShell error and loading states", () => {
+  test("a load failure shows one fixed-copy banner, no empty-state duplicate, detail only in console", () => {
+    const detail = "evidence fixture: Nifty report feed down";
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    setLoadError(detail);
+    try {
+      mount();
+
+      const banner = screen.getByTestId("nifty-report-error");
+      expect(banner).toBeInTheDocument();
+      expect(screen.getByTestId("nifty-report-error-message")).toHaveTextContent(
+        "The report could not be loaded. Try again.",
+      );
+      // Raw detail is diagnostics: nowhere in the rendered copy...
+      expect(document.body.textContent).not.toContain(detail);
+      expect(document.body.textContent).not.toContain("evidence fixture");
+      // ...and exactly one failure message: no empty state beneath the banner.
+      expect(screen.queryByTestId("nifty-report-empty")).toBeNull();
+      expect(screen.queryByTestId("nifty-report-loading")).toBeNull();
+      expect(screen.getByTestId("nifty-report-error-retry")).toBeInTheDocument();
+      // ...while the detail reaches the console.
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("[nifty-report]"), detail);
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  test("without a load error the empty state still owns the no-payload reason", () => {
+    setUpdatedAtMs(null);
+    mount();
+
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+    expect(screen.getByTestId("nifty-report-empty-reason")).toHaveTextContent(
+      "The report request failed. Retry or pick another selection.",
+    );
+  });
+
+  test("the loading block is centred and inset with a legible label and a real spinner", () => {
+    const liveLoading = mockStore.data.loading;
+    (mockStore.data as { loading: () => boolean }).loading = () => true;
+    try {
+      mount();
+
+      const loading = screen.getByTestId("nifty-report-loading");
+      expect(loading).toBeInTheDocument();
+      expect(loading).toHaveAttribute("role", "status");
+      // Centred column with a phone inset — the spinner keeps its own size
+      // instead of stretching to the row edge.
+      expect(loading.className).toContain("items-center");
+      expect(loading.className).toContain("justify-center");
+      expect(loading.className).toContain("px-4");
+      const spinner = screen.getByRole("progressbar");
+      expect(spinner).toBeInTheDocument();
+      expect(spinner.parentElement).toBe(loading);
+      const label = within(loading).getByText("Loading index report");
+      expect(label).toBeInTheDocument();
+      expect(screen.queryByTestId("nifty-report-empty")).toBeNull();
+      expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+    } finally {
+      (mockStore.data as { loading: () => boolean }).loading = liveLoading;
+    }
   });
 });

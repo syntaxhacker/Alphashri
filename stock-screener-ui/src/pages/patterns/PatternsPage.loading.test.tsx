@@ -9,9 +9,10 @@ describe("PatternsPage loading states", () => {
   beforeEach(resetHarness);
   afterEach(() => cleanup());
 
-  test("shows loading state", () => {
+  test("shows loading state with a visible loading label", () => {
     r(() => <PatternsPage {...makeProps({ loading: true, results: [], total: 0 })} />);
     expect(screen.getByTestId("patterns-loading")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-loading-label")).toHaveTextContent("Loading patterns…");
     expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();

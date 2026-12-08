@@ -13,7 +13,10 @@ describe("PatternsPage single error surface and canonical scope copy", () => {
     r(() => (
       <PatternsPage {...makeProps({ results: [], total: 0, error: "Scan failed: boom" })} />
     ));
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
     expect(screen.queryByTestId("patterns-status-line")).not.toBeInTheDocument();
   });
 
@@ -40,7 +43,10 @@ describe("PatternsPage single error surface and canonical scope copy", () => {
         })}
       />
     ));
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
   });
 });

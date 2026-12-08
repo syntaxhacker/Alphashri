@@ -280,7 +280,7 @@ export const Range52View = (props: VisRenderProps) => {
     `Showing ${visible().length} of ${sorted().length} matches · visible cap ${cap()} (max ${MAX_CEILING}).`;
 
   const freshness = createMemo(() =>
-    bulk() === null && !bulkError() ? "Levels · loading…" : freshnessLabel(bulk()?.as_of),
+    bulk() === null && !bulkError() ? "Levels · loading…" : freshnessLabel(bulk()?.as_of, bulk()),
   );
 
   const sideLabel = () => (side() === "high" ? "highs" : "lows");
@@ -498,7 +498,19 @@ export const Range52View = (props: VisRenderProps) => {
                   data-testid="range52-quadrant-count"
                 >
                   <span class="sm:hidden">
-                    plotted {quadrantStats().plotted.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} off-axis · {quadrantStats().beyondDays.toLocaleString()} &gt;365d · {quadrantStats().missing.toLocaleString()} n/a · x 0–20% · y 0–{quadrantStats().yMax}d
+                    {/* Zero segments omitted at narrow so the count stays on
+                        one line and the plot+key keep their height. */}
+                    plotted {quadrantStats().plotted.toLocaleString()}
+                    <Show when={quadrantStats().beyondDistance > 0}>
+                      {" "}· {quadrantStats().beyondDistance.toLocaleString()} off-axis
+                    </Show>
+                    <Show when={quadrantStats().beyondDays > 0}>
+                      {" "}· {quadrantStats().beyondDays.toLocaleString()} &gt;365d
+                    </Show>
+                    <Show when={quadrantStats().missing > 0}>
+                      {" "}· {quadrantStats().missing.toLocaleString()} n/a
+                    </Show>
+                    {" "}· x 0–20% · y 0–{quadrantStats().yMax}d
                   </span>
                   <span class="hidden sm:inline">
                     plotted {quadrantStats().plotted.toLocaleString()} of {sorted().length.toLocaleString()} · {quadrantStats().beyondDistance.toLocaleString()} beyond 20% · {quadrantStats().beyondDays.toLocaleString()} beyond 365d · {quadrantStats().missing.toLocaleString()} n/a
@@ -530,7 +542,7 @@ export const Range52View = (props: VisRenderProps) => {
                   onWidthChange={(width) => setNarrow(width <= 480)}
                 />
                 <Box
-                  className="flex-none max-h-28 overflow-y-auto border-t px-2 py-1 min-[900px]:w-44 min-[900px]:border-t-0 min-[900px]:border-l min-[900px]:max-h-[min(460px,54vh)]"
+                  className="flex-none overflow-visible border-t px-2 py-1 min-[900px]:w-44 min-[900px]:overflow-y-auto min-[900px]:border-t-0 min-[900px]:border-l min-[900px]:max-h-[min(460px,54vh)]"
                   style={{ "border-color": VIZ_GRID }}
                   data-testid="range52-quadrant-legend"
                 >
@@ -581,7 +593,7 @@ export const Range52View = (props: VisRenderProps) => {
                     span
                     size="xs"
                     c={VIZ_MUTED}
-                    className="block leading-5"
+                    className="hidden leading-5 min-[900px]:block"
                     data-testid="range52-quadrant-area-note"
                   >
                     area ∝ √market cap

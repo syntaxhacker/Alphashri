@@ -205,7 +205,7 @@ type RrgOption = {
       value: unknown,
       params?: { data?: { members?: number } },
     ) => number;
-    labelLayout: { hideOverlap: boolean; moveOverlap: string };
+    labelLayout: { hideOverlap: boolean; moveOverlap?: string };
     markLine: { data: Array<Record<string, number>> };
     markArea: {
       label: { show: boolean };
@@ -344,14 +344,21 @@ describe("RotationRrg legends and compact summary", () => {
         backgroundColor: SURFACE_ALT,
       });
       expect(option.series[0].labelLayout.hideOverlap).toBe(true);
-      expect(option.series[0].labelLayout.moveOverlap).toBe("shiftY");
+      // No shiftY: runtime shifting moved labels into fresh collisions
+      // ("Utilities"/"Communications" ghost at 1600); placement is authoritative.
+      expect(option.series[0].labelLayout.moveOverlap).toBeUndefined();
 
       const summary = screen.getByTestId("rotation-rrg-compact-summary");
       expect(summary).toHaveTextContent("Technology");
       expect(summary).toHaveTextContent("LEADING");
       expect(summary).toHaveTextContent("20 groups");
-      // The legend stays visible at 390 so suppressed labels still match a point.
-      expect(screen.getByTestId("rotation-rrg-legend")).not.toHaveClass("hidden");
+      // At 390 the legend starts collapsed (it must not eat the plot height);
+      // the toggle expands it so suppressed labels still match a point.
+      const toggle = screen.getByTestId("rotation-rrg-legend-toggle");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
       expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Consumer Non-Durables");
     } finally {
       restore();
@@ -447,7 +454,7 @@ describe("RotationRrg domains and edge clamping", () => {
       row({ id: "extra-2", name: "Energy", rs_pct: 50, mom_pct: 50 }),
     ], "selected");
     const series = option.series[0];
-    expect(series.labelLayout).toEqual({ hideOverlap: true, moveOverlap: "shiftY" });
+    expect(series.labelLayout).toEqual({ hideOverlap: true });
     // All three share a dot; the selected label stays and ECharts hides the
     // overlapping extras at paint time.
     expect(series.data.find((datum) => datum.id === "selected")?.label.show).toBe(true);
@@ -661,5 +668,76 @@ describe("RotationRrg label placement de-collision", () => {
     expect(item).not.toHaveTextContent("…");
     expect(item).toHaveAttribute("title", "Consumer Non-Durables");
     expect(item).toHaveAttribute("aria-label", "Consumer Non-Durables — LEADING");
+  });
+
+  test("(NEW-8) the plot box carries a >=180px minimum below lg so a 390px panel cannot squash it", () => {
+    renderRrg([row({ id: "a", name: "Alpha", rs_pct: 60, mom_pct: 60 })]);
+    const plot = screen.getByTestId("rotation-rrg-plot");
+    expect(plot).toHaveClass("min-h-[180px]");
+    expect(plot).toHaveClass("lg:min-h-0");
+  });
+
+  test("(NEW-8) the legend toggle collapses and re-expands the full-name legend", () => {
+    renderRrg([row({ id: "a", name: "Alpha Sector", rs_pct: 60, mom_pct: 60 })]);
+    const toggle = screen.getByTestId("rotation-rrg-legend-toggle");
+    // Wide (no compact stub): expanded by default.
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Alpha Sector");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Alpha Sector");
+  });
+
+  test("(NEW-1 residual) the 1600 overlapping pairs are separated or suppressed, never stacked", () => {
+    const rows = [
+      row({ id: "health-technology", name: "Health Technology", rs_pct: 92, mom_pct: 88, quadrant: "leading" }),
+      row({ id: "health-services", name: "Health Services", rs_pct: 94, mom_pct: 84, quadrant: "leading" }),
+      row({ id: "utilities", name: "Utilities", rs_pct: 40, mom_pct: 30, quadrant: "lagging" }),
+      row({ id: "communications", name: "Communications", rs_pct: 43, mom_pct: 27, quadrant: "lagging" }),
+    ];
+    const { placements, boxes } = shownBoxes(rows, "health-technology", false);
+
+    // Duplicate short labels ("Health Tech" / "Health") share a first word:
+    // the lesser is suppressed and the legend carries its full name.
+    const healthShown = ["health-technology", "health-services"].filter(
+      (id) => placements.get(id)?.show,
+    );
+    expect(healthShown).toEqual(["health-technology"]);
+
+    // Every shown pair keeps a real margin (not merely non-overlap), and no
+    // shown label box covers another row's point centre.
+    const xDomain = xDomainOf(rows);
+    const yDomain = yDomainOf(rows);
+    const centreOf = (r: RotationRow) => ({
+      x: (r.rs_pct - xDomain.lo) / (xDomain.hi - xDomain.lo),
+      y: (r.mom_pct - yDomain.lo) / (yDomain.hi - yDomain.lo),
+    });
+    for (const { id, box } of boxes) {
+      for (const other of rows) {
+        if (other.id === id) continue;
+        const c = centreOf(other);
+        const covered = c.x > box.x0 && c.x < box.x1 && c.y > box.y0 && c.y < box.y1;
+        expect(covered, `${id} label covers ${other.id} point`).toBe(false);
+      }
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i].box;
+        const b = boxes[j].box;
+        const separated =
+          a.x1 + 0.008 <= b.x0 || b.x1 + 0.008 <= a.x0 || a.y1 + 0.012 <= b.y0 || b.y1 + 0.012 <= a.y0;
+        expect(separated, `${boxes[i].id} vs ${boxes[j].id} margin`).toBe(true);
+      }
+    }
+
+    // Runtime must not shift labels back together after placement.
+    const option = optionOf(rows, "health-technology", false);
+    expect(option.series[0].labelLayout.moveOverlap).toBeUndefined();
+    expect(option.series[0].labelLayout.hideOverlap).toBe(true);
   });
 });

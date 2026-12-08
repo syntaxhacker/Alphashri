@@ -599,6 +599,36 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent("High last touched · 25 Nov · 1 stock");
   });
 
+  test("mixed bulk sessions chip the range and at-close grouping still keys off the conservative as_of", async () => {
+    bulkMock.response = {
+      // Backend now publishes the OLDEST row session as the global as_of.
+      as_of: "2026-12-02",
+      as_of_min: "2026-12-02",
+      as_of_max: "2026-12-04",
+      as_of_mixed: true,
+      source_hash: "oldest-cohort",
+      rows: {
+        AAA: {
+          high: 200, low: 100, close: 150, days_ago: 0, low_days_ago: 5,
+          high_touches: 1, low_touches: 1,
+          high_last_touch: "2026-12-02", low_last_touch: "2026-11-27",
+        },
+      },
+    };
+    await renderView([ROWS[0]!]);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec · mixed to 4 Dec"),
+    );
+    expect(screen.getByTestId("range52-asof-note")).toHaveTextContent("as of 2 Dec");
+    // Touch on 2 Dec is atClose only against the conservative 2 Dec stamp;
+    // against the 4 Dec newest session it would be 2 days old (recent7).
+    const selector = screen.getByTestId("range52-touch-selector");
+    expect(selector.querySelector('button[data-value="atClose"]')).toHaveTextContent("At close · 1–2 Dec (1)");
+    clickSegment("range52-touch-selector", "atClose");
+    await waitFor(() => expect(rowKeys()).toEqual(["AAA"]));
+  });
+
   test("a touch exactly on as-of reads 'last touched' (never 'at close'); one day before shares the window only", async () => {
     bulkMock.response = {
       as_of: "2026-12-02",
@@ -833,21 +863,26 @@ describe("Range52View accessibility", () => {
     expect(canvas.className).toContain("flex-1");
     expect(canvas.className).toContain("min-h-0");
     expect(canvas.parentElement?.className).toContain("min-[900px]:h-[min(460px,54vh)]");
-    // Narrow: the canvas wrapper keeps a real minimum height instead of
-    // collapsing to a sliver beside the legend, and the legend block is
-    // capped (scrolling internally) instead of taking the column.
-    expect(canvas.parentElement?.className).toContain("min-h-[200px]");
+    // Narrow: the canvas floor is low enough (140px) that the flex-none
+    // legend below it keeps its full natural height in-frame — the key is
+    // not clipped to its first lines by the chart row.
+    expect(canvas.parentElement?.className).toContain("min-h-[140px]");
     const legend = screen.getByTestId("range52-quadrant-legend");
-    expect(legend.className).toContain("max-h-28");
-    expect(legend.className).toContain("overflow-y-auto");
+    expect(legend.className).toContain("flex-none");
+    expect(legend.className).toContain("overflow-visible");
+    expect(legend.className).not.toContain("max-h-28");
+    expect(legend.className).toContain("min-[900px]:overflow-y-auto");
     expect(legend.className).toContain("min-[900px]:max-h-[min(460px,54vh)]");
     // The point key sits at the TOP of the legend (before the descriptive
-    // area note) with no nested scroll box, so numbers stay visible
-    // in-frame at 390px instead of below the fold inside the legend.
+    // area note, itself hidden below 900px) as a compact wrapping column
+    // set with no nested scroll box, so numbers stay visible in-frame.
     const pointKey = screen.getByTestId("range52-quadrant-point-key");
+    expect(pointKey.className).toContain("flex-wrap");
     expect(pointKey.className).not.toContain("overflow-y-auto");
     expect(pointKey.className).not.toContain("max-h-28");
     const areaNote = screen.getByTestId("range52-quadrant-area-note");
+    expect(areaNote.className).toContain("hidden");
+    expect(areaNote.className).toContain("min-[900px]:block");
     expect(
       pointKey.compareDocumentPosition(areaNote) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

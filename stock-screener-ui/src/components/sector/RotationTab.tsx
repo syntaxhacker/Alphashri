@@ -426,7 +426,7 @@ export function RotationTab(props: { market: "india" | "america" }) {
             >
               <Box
                 data-testid="rotation-rrg-body"
-                className="flex min-h-[300px] w-full min-w-0 flex-1 flex-col lg:min-h-0"
+                className="flex min-h-[440px] w-full min-w-0 flex-1 flex-col lg:min-h-0"
               >
                 <RotationRrg
                   rows={visible()}

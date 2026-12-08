@@ -65,14 +65,18 @@ def _pending_skeleton_filters(profile_filters) -> list[str]:
 
 
 def _last_bar_date(df) -> str | None:
-    """ISO date of the newest daily bar, used as the price's as-of stamp."""
+    """ISO IST session date of the newest daily bar, used as the price as-of.
+
+    Daily bars stamp 18:30 UTC of the prior day, so the raw UTC date names
+    the wrong session; convert through the canonical IST session date.
+    """
     try:
-        last = df.index[-1]
-        if hasattr(last, 'to_pydatetime'):
-            last = last.to_pydatetime()
-        if hasattr(last, 'date'):
-            return last.date().isoformat()
-        return str(last)[:10]
+        if getattr(df.index.dtype, 'kind', '') in 'iuf':
+            return None
+        from chart_patterns._ist_date import ist_date
+
+        session = ist_date(df.index[-1])
+        return session.isoformat() if session is not None else None
     except Exception:
         return None
 

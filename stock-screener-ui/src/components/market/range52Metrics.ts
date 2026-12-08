@@ -805,15 +805,39 @@ export function applyRange52Filters(
   return filterDistanceRows(filterTouchRows(rows, options.touch, options.side), options.distance, options.side);
 }
 
+type BulkAsOfMeta = Pick<Week52BulkResponse, "as_of_min" | "as_of_max" | "as_of_mixed">;
+
+/**
+ * True when a bulk payload's rows carry more than one session. The explicit
+ * flag wins; min/max disagreement alone also counts so legacy payloads that
+ * only gained the bounds (or only the flag) are still read honestly.
+ */
+export function bulkAsOfMixed(bulk?: BulkAsOfMeta | null): boolean {
+  if (!bulk) return false;
+  if (bulk.as_of_mixed === true) return true;
+  const min = asOfCivilDate(bulk.as_of_min);
+  const max = asOfCivilDate(bulk.as_of_max);
+  return min !== null && max !== null && min !== max;
+}
+
 /**
  * `2026-12-02` → `Levels · 2 Dec`; an absent/invalid stamp reads n/a.
  * Formatting goes through asOfCivilDate + formatPlainDate — the SAME canonical
  * plain date as the "as of …" note and the group headers — instead of slicing
  * the raw stamp, which disagreed with them on ISO instants and zero-padding.
+ * A mixed bulk payload appends the newest session it runs to
+ * (`Levels · 2 Dec · mixed to 4 Dec`): the base date is the conservative
+ * oldest session, so the chip never claims the newest date for every row.
  */
-export function freshnessLabel(asOf: string | null | undefined): string {
+export function freshnessLabel(
+  asOf: string | null | undefined,
+  bulk?: BulkAsOfMeta | null,
+): string {
   const plain = formatPlainDate(asOfCivilDate(asOf));
-  return plain ? `Levels · ${plain}` : "Levels · n/a";
+  const base = plain ? `Levels · ${plain}` : "Levels · n/a";
+  if (!bulkAsOfMixed(bulk)) return base;
+  const maxPlain = formatPlainDate(asOfCivilDate(bulk?.as_of_max));
+  return maxPlain && maxPlain !== plain ? `${base} · mixed to ${maxPlain}` : `${base} · mixed dates`;
 }
 
 const touchDate = (date: string | null): string => date ?? "n/a";
@@ -1169,10 +1193,17 @@ export function quadrantLabelPlacements(
     pointClear: boolean,
   ): { position: QuadrantLabelPosition; box: LabelBox } | null => {
     const width = Math.ceil(text.length * 6.5) + 10;
+    // Narrow chips must clear placed chips and every other point with 2px
+    // of air on each side: the render plot is a few px smaller than this
+    // planning box, and unpadded clearance still collided at the left edge.
+    const pad = narrow ? 2 : 0;
     for (const position of QUADRANT_LABEL_POSITIONS) {
       const box = quadrantLabelBox(position, centre.x, centre.y, centre.r, width);
-      if (!inBounds(box) || hitsPlaced(box)) continue;
-      if (pointClear && hitsPoint(box, point.sym)) continue;
+      const checkBox: LabelBox = pad
+        ? { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 - pad, y1: box.y1 + pad }
+        : box;
+      if (!inBounds(box) || hitsPlaced(checkBox)) continue;
+      if (pointClear && hitsPoint(checkBox, point.sym)) continue;
       return { position, box };
     }
     return null;
@@ -1217,8 +1248,13 @@ export function quadrantLabelPlacements(
       }
     }
     if (placement === null) {
-      const numberHit =
-        tryPlace(point, centre, numberText, true) ?? tryPlace(point, centre, numberText, false);
+      // Narrow: point-clear stage ONLY (padded, above) — a chip that would
+      // cover a neighbouring dot is dropped to the key, never placed.
+      // Wide keeps the cover-dots stage (backing chip stays readable).
+      const numberHit = narrow
+        ? tryPlace(point, centre, numberText, true)
+        : (tryPlace(point, centre, numberText, true) ??
+          tryPlace(point, centre, numberText, false));
       if (numberHit) {
         placement = { text: numberText, kind: "number", position: numberHit.position };
         box = numberHit.box;
