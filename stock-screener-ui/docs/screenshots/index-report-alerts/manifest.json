@@ -1,14 +1,14 @@
 {
   "feature": "index-report-alerts",
   "route": "/report/index",
-  "head": "287a826e1095e5294419f62eb022fc4b96ba2e14",
+  "head": "49029107d6d65e57acfed29cc1fd04e56602b7d1",
   "viewports": [1600, 390],
   "sha256": {
-    "index-report-alerts-live-loaded-1600.png": "bfd9798045858ea814749b6de0a2206469fcb4dbb31f2d75c604eb7bd7fae49e",
-    "index-report-alerts-live-loaded-390.png": "8b54a77fe3cf5d0e1556a7eff2d65f8910e90e0bc555e2345fa788c94d6b5c3e",
-    "index-report-alerts-eod-recorded-1600.png": "281e6c162f6dacf54db5d4463109f012a9661aaf40d4eeeb9ee1a0ac7fa1a35c",
+    "index-report-alerts-live-loaded-1600.png": "556f0f6ae512cc5089e337d7c6280cc3beb1b9107b18c18749b0a2fdd283b49c",
+    "index-report-alerts-live-loaded-390.png": "b97fbf3173af2478a824e4046b6c848a91357ada457524597476f7f15522a41a",
+    "index-report-alerts-eod-recorded-1600.png": "778cece076abca4055ba6905b96de69103f3168ba46b8ee2c145ca15e4993a5c",
     "index-report-alerts-eod-recorded-390.png": "bbe9a942b3fe27135d8f094af1e30748ee3bc462027ce42dc233dbf59a2e2bca",
-    "index-report-alerts-eod-empty-1600.png": "c8c7508b2542e60d2200178a7601cb1b29d254fd5adb669a9c4c0fbd95d5dac3",
+    "index-report-alerts-eod-empty-1600.png": "9dff01baa2f27c8c0cb742116b7dd939d55e84ac61efd14a779751f3dea8fa45",
     "index-report-alerts-eod-empty-390.png": "fe0843e806848a95fb2c4894130dd6ef21e3da1217baadfc73bd9dd4d3d7e3ab"
   },
   "states": [
