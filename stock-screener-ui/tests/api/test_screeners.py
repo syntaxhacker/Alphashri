@@ -145,7 +145,7 @@ def mock_trading_api():
 
 
 @pytest.fixture(autouse=True)
-def _isolate_upstox_client():
+def _isolate_upstox_client(monkeypatch):
     """Force the TV-only screener path: block BOTH Upstox client factories.
 
     ``screener_scan.fetch_screener_data`` (and ``screener_52w._create_upstox_api``)
@@ -154,8 +154,14 @@ def _isolate_upstox_client():
     not stop them; a real broker token in this env would otherwise yield
     ``use_api=True`` (live prices, instrument blacklist, real DB ranges) and
     make mock-data tests non-hermetic. The second factory leg
-    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too.
+    (``UpstoxAPI`` + ``UpstoxAuthHandler.load_token``) must be blocked too --
+    and so must its modern resolver leg: both callers now fall back to
+    ``api.upstox_token.get_upstox_token()``, which reads
+    ``UPSTOX_ANALYTICS_TOKEN`` from the environment (config.py loads it from
+    the developer's ``.env``), bypassing ``load_token`` entirely. Removing
+    the env var for the test makes that leg raise and ``use_api`` stay False.
     """
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
     with patch(
         'upstox_trader.config_and_utils.free_indian_apis.TradingAPIFactory.create_from_config',
         side_effect=ValueError('No credentials configured'),
