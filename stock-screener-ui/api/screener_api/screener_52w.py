@@ -470,7 +470,7 @@ def build_52w_skeleton_data(profile_filters=None, provider='upstox', mode='histo
     return {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,
@@ -493,7 +493,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
         return {
             'approaching': [],
             'touched': [],
-            'last_updated': datetime.now().isoformat(),
+            'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
@@ -553,7 +553,7 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
     data = {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,

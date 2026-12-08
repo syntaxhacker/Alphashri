@@ -803,7 +803,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         return {
             'approaching': [],
             'touched': [],
-            'last_updated': datetime.now().isoformat(),
+            'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
@@ -861,7 +861,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     return {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,
