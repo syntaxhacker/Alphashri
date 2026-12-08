@@ -194,6 +194,8 @@ def _spot_blasts(rows: list[dict], lookback_min: int) -> list[dict]:
             delta = price - pts[j][1]
             if abs(delta) < min_pts:
                 continue
+            ratio = abs(delta) / min_pts if min_pts > 0 else 0.0
+            severity = "critical" if ratio >= 2.0 else "alert" if ratio >= 1.4 else "warning"
             out.append({
                 "kind": "spot",
                 # Always render in IST, never the runner's local zone (CI is UTC).
@@ -202,7 +204,7 @@ def _spot_blasts(rows: list[dict], lookback_min: int) -> list[dict]:
                 "delta": round(delta, 2),
                 "label": f"SPOT {'↑' if delta > 0 else '↓'} {delta:+.1f} pts / {window}s",
                 "detail": f"{pts[j][1]:,.1f} → {price:,.1f}",
-                "severity": "critical",
+                "severity": severity,
                 "bias": "bull" if delta > 0 else "bear",
             })
     return out
