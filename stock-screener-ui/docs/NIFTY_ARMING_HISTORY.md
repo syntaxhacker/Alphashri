@@ -206,7 +206,13 @@ lasts; a new event needs a split (4-point dip) and a fresh spell. The live
 frontend effect mirrors this on its polls (≤3 below-armed polls tolerated,
 per-side spell state in closure). Points outside **09:15–15:30 IST** are
 ignored, and the tape prefix used for a point only contains rows stamped at
-or before it.
+or before it. That prefix property covers the tape/score inputs *given* the
+points; it does not make the overall derivation prefix-stable. The points
+themselves come from `chain10s.summarise_snapshots` over the whole snapshot
+list (newest-snapshot reference strike, all-snapshot strike intersection,
+median-of-3 peeking at *i+1*), so appending a snapshot can change earlier
+points — intraday event files can churn and a partial day's file is **not**
+guaranteed to be a prefix of the final full-day file.
 
 Every event also carries **`ignition`** (bool): spot velocity over the prior
 3 minutes at the event point (up ≥ +10 pts, down ≤ −10 pts). It is a display
@@ -240,9 +246,11 @@ Event shape:
 
 ## Backfill
 
-Today's file is also written automatically after the cash close by the order-flow
-autostart task (`api/orderflow/auto_start.py`, combined up+down derivation), so
-a manual run is no longer needed for today. The script below remains the path
+Today's file is also written automatically by the order-flow autostart task
+(`api/orderflow/auto_start.py`, combined up+down derivation): intraday whenever
+the chain file changes during the session (subject to the non-causal churn
+described in the event rule above), then again after the cash close, so a
+manual run is no longer needed for today. The script below remains the path
 for historical/backfill repair and dry-run validation — note it still derives
 upside events only (see the downside-mirror ⚠️ above).
 

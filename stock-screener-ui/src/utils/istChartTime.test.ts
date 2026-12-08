@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { TZ_US } from "@/utils/chart/time";
-import { formatChartTick, formatChartTimestamp, formatISTCrosshair, formatISTTick } from "./istChartTime";
+import {
+  formatChartTick,
+  formatChartTimestamp,
+  formatISTCrosshair,
+  formatISTTick,
+  normalizeShortMonthLabel,
+  shortMonthName,
+} from "./istChartTime";
 import {
   IST_DAILY_EPOCH,
   IST_TICK_EPOCH,
@@ -109,5 +116,31 @@ describe("formatChartTimestamp / formatChartTick (ISO inputs)", () => {
     expect(formatChartTimestamp("not-a-date")).toBe("not-a-date");
     expect(formatChartTimestamp("")).toBe("");
     expect(formatChartTick("garbage")).toBe("garbage");
+  });
+
+  it("spells September as Sep, never Sept, in every formatter", () => {
+    expect(formatChartTimestamp("2026-09-26")).toBe("26 Sep 2026");
+    expect(formatChartTick("2026-09-26")).toBe("26 Sep");
+    expect(formatISTCrosshair(Date.parse("2026-09-26T00:00:00+05:30") / 1000)).toBe("26 Sep 2026");
+    expect(formatISTTick(Date.parse("2026-09-26T00:00:00+05:30") / 1000, "month")).toBe("Sep");
+  });
+});
+
+describe("shortMonthName / normalizeShortMonthLabel", () => {
+  it("maps 1-based months to the three-letter names", () => {
+    expect(shortMonthName(1)).toBe("Jan");
+    expect(shortMonthName(9)).toBe("Sep");
+    expect(shortMonthName(12)).toBe("Dec");
+  });
+
+  it("returns empty for out-of-range months", () => {
+    expect(shortMonthName(0)).toBe("");
+    expect(shortMonthName(13)).toBe("");
+    expect(shortMonthName(Number.NaN)).toBe("");
+  });
+
+  it("normalises an en-GB Sept token in formatted text", () => {
+    expect(normalizeShortMonthLabel("26 Sept 2026")).toBe("26 Sep 2026");
+    expect(normalizeShortMonthLabel("26 Sep 2026")).toBe("26 Sep 2026");
   });
 });

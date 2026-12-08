@@ -35,6 +35,21 @@ describe("SymbolLink", () => {
     expect(screen.getByTestId("symbol-chart-SBIN")).toBeInTheDocument();
   });
 
+  test("does not render the options icon unless showOptions is explicitly true", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" />);
+    expect(screen.queryByTestId("symbol-options-SBIN")).toBeNull();
+  });
+
+  test("showChart={false} no longer cascades into the options icon", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" showChart={false} />);
+    expect(screen.queryByTestId("symbol-options-SBIN")).toBeNull();
+  });
+
+  test("renders the options icon when showOptions is explicitly true", () => {
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" showOptions />);
+    expect(screen.getByTestId("symbol-options-SBIN")).toBeInTheDocument();
+  });
+
   test("strips an exchange prefix from the label without changing the TV destination", () => {
     r(<SymbolLink symbol="BSE:TATA" testId="sym-tv" />);
     const link = screen.getByTestId("sym-tv");
@@ -109,7 +124,7 @@ describe("SymbolLink", () => {
       <SymbolDockContext.Provider
         value={{ open, preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
       >
-        <SymbolLink symbol="AAPL" market="NASDAQ" testId="sym-tv" />
+        <SymbolLink symbol="AAPL" market="NASDAQ" showOptions testId="sym-tv" />
       </SymbolDockContext.Provider>,
     );
     await fireEvent.click(screen.getByTestId("symbol-options-AAPL"));
@@ -127,6 +142,50 @@ describe("SymbolLink", () => {
     await fireEvent.click(screen.getByTestId("sym-chart"));
     expect(onOpen).toHaveBeenCalledWith("SBIN");
     expect(parent).not.toHaveBeenCalled();
+  });
+
+  test("chart prefetch fires on mouseenter and focus", () => {
+    const onChartPrefetch = vi.fn();
+    r(
+      <SymbolLink
+        symbol="SBIN"
+        testId="sym-tv"
+        chartTestId="sym-chart"
+        onChartPrefetch={onChartPrefetch}
+      />,
+    );
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledWith("SBIN");
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledTimes(2);
+    expect(onChartPrefetch).toHaveBeenLastCalledWith("SBIN");
+  });
+
+  test("clicking the chart still opens exactly once and never prefetches", async () => {
+    const onOpen = vi.fn();
+    const onChartPrefetch = vi.fn();
+    r(
+      <SymbolLink
+        symbol="SBIN"
+        testId="sym-tv"
+        chartTestId="sym-chart"
+        onOpen={onOpen}
+        onChartPrefetch={onChartPrefetch}
+      />,
+    );
+    await fireEvent.click(screen.getByTestId("sym-chart"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onChartPrefetch).not.toHaveBeenCalled();
+  });
+
+  test("without onChartPrefetch the chart button stays a no-op prefetch target", async () => {
+    const onOpen = vi.fn();
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" chartTestId="sym-chart" onOpen={onOpen} />);
+    const chart = screen.getByTestId("sym-chart");
+    fireEvent.mouseEnter(chart);
+    fireEvent.focus(chart);
+    await fireEvent.click(chart);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   test("hover fires the preview intent and its end", async () => {
@@ -227,6 +286,14 @@ describe("SymbolLink inAppText — symbol body / ↗ inversion", () => {
     expect(row).not.toHaveBeenCalled();
   });
 
+  test("symbol body is width-bound to its clipped container, never spilling onto sibling icons", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym" inAppText onOpen={vi.fn()} />);
+    const text = screen.getByTestId("sym");
+    expect(text.className).toContain("w-full");
+    expect(text.className).toContain("max-w-full");
+    expect(text.parentElement?.className).toContain("overflow-hidden");
+  });
+
   test("onTextClick is the in-app action and wins over onOpen", async () => {
     const onTextClick = vi.fn();
     const onOpen = vi.fn();
@@ -242,6 +309,15 @@ describe("SymbolLink inAppText — symbol body / ↗ inversion", () => {
     await fireEvent.click(screen.getByTestId("sym"));
     expect(onTextClick).toHaveBeenCalledWith("RELIANCE", expect.any(MouseEvent));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  test("every icon sibling is shrink-0 so the symbol text takes the squeeze, never the icons", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym" showCopy showOptions onOpen={vi.fn()} />);
+    expect(screen.getByTestId("symbol-copy-RELIANCE").className).toContain("shrink-0");
+    // The ↗ and options buttons sit inside Tooltip wrappers — the wrapper span
+    // is the actual flex item in SymbolLink's root, so it must not shrink.
+    expect(screen.getByTestId("symbol-chart-RELIANCE").className).toContain("flex-shrink-0");
+    expect(screen.getByTestId("symbol-options-RELIANCE").parentElement?.className).toContain("shrink-0");
   });
 
   test("↗ is a real TradingView anchor with an accessible name and stops propagation", async () => {
@@ -262,5 +338,48 @@ describe("SymbolLink inAppText — symbol body / ↗ inversion", () => {
     expect(external).toHaveAccessibleName("Open RELIANCE on TradingView");
     await fireEvent.click(external);
     expect(row).not.toHaveBeenCalled();
+  });
+
+  test("the ↗ tooltip wrapper (the flex item) is shrink-0", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym" inAppText onOpen={vi.fn()} />);
+    expect(screen.getByTestId("symbol-tv-RELIANCE").parentElement?.className).toContain("shrink-0");
+  });
+});
+
+describe("SymbolLink width chain — TV and plain branches ellipsize inside clipped cells", () => {
+  afterEach(() => cleanup());
+
+  test("TV-link anchor is width-bound (w-full max-w-full) like the button branches", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym-tv" />);
+    const link = screen.getByTestId("sym-tv");
+    expect(link.className).toContain("w-full");
+    expect(link.className).toContain("max-w-full");
+    expect(link.className).toContain("overflow-hidden");
+    expect(link.className).toContain("min-w-0");
+    // Custom children (SymbolTvLink) have no inner truncate Text, so the
+    // anchor itself must ellipsize instead of wrapping over sibling icons.
+    expect(link.className).toContain("whitespace-nowrap");
+    expect(link.className).toContain("text-ellipsis");
+    expect(link.parentElement?.className).toContain("min-w-0");
+    expect(link.parentElement?.className).toContain("flex-1");
+    expect(link.parentElement?.className).toContain("overflow-hidden");
+  });
+
+  test("plain-text branch is width-bound (block w-full max-w-full min-w-0)", () => {
+    r(<SymbolLink symbol="RELIANCE" testId="sym-plain" tvLink={false} showChart={false} />);
+    const text = screen.getByTestId("sym-plain");
+    expect(text.className).toContain("block");
+    expect(text.className).toContain("w-full");
+    expect(text.className).toContain("max-w-full");
+    expect(text.className).toContain("min-w-0");
+    expect(text.parentElement?.className).toContain("overflow-hidden");
+  });
+
+  test("copy action renders at its pinned 16px and never shrinks", () => {
+    r(<SymbolLink symbol="RELIANCE" showCopy testId="sym-tv" />);
+    const copy = screen.getByTestId("symbol-copy-RELIANCE");
+    expect(copy.className).toContain("shrink-0");
+    expect(copy.getAttribute("style")).toMatch(/width:\s*16px/);
+    expect(copy.getAttribute("style")).toMatch(/min-height:\s*16px/);
   });
 });

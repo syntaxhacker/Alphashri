@@ -5,6 +5,7 @@ import {
   formatNumber,
   formatCurrencyCompact,
   formatPercentage,
+  parseUtcTimestampMs,
   formatPnl,
   formatSignedPnl,
   formatChainAsOf,
@@ -118,8 +119,15 @@ describe("formatPercentage", () => {
     expect(formatPercentage(5.567, 3)).toBe("+5.567%");
   });
 
-  test("handles zero", () => {
+  test("keeps the app-wide signed positive zero", () => {
     expect(formatPercentage(0)).toBe("+0.00%");
+  });
+
+  test("a sub-precision move renders 0.00%, never -0.00% or +0.00%", () => {
+    expect(formatPercentage(-0.0001)).toBe("0.00%");
+    expect(formatPercentage(-0.004)).toBe("0.00%");
+    expect(formatPercentage(0.004)).toBe("0.00%");
+    expect(formatPercentage(-0.04, 1)).toBe("0.0%");
   });
 
   test("returns dash for null, undefined, NaN and infinities without throwing", () => {
@@ -140,6 +148,36 @@ describe("formatPercentage", () => {
     expect(formatPercentage(-3.2, 2, false)).toBe("-3.20%");
     expect(formatPercentage(5.567, 1)).toBe("+5.6%");
     expect(formatPercentage(5.567, 3)).toBe("+5.567%");
+  });
+});
+
+describe("parseUtcTimestampMs", () => {
+  test("reads a naive backend scan stamp as UTC, not local/IST wall time", () => {
+    expect(parseUtcTimestampMs("2026-09-30 10:00:00")).toBe(
+      Date.parse("2026-09-30T10:00:00Z"),
+    );
+    expect(parseUtcTimestampMs("2026-09-30T10:00:00")).toBe(
+      Date.parse("2026-09-30T10:00:00Z"),
+    );
+    expect(parseUtcTimestampMs("2026-09-30T10:00:00.123456")).toBe(
+      Date.parse("2026-09-30T10:00:00.123456Z"),
+    );
+  });
+
+  test("honours an explicit offset as the true instant", () => {
+    expect(parseUtcTimestampMs("2026-09-30T15:30:00+05:30")).toBe(
+      Date.parse("2026-09-30T10:00:00Z"),
+    );
+    expect(parseUtcTimestampMs("2026-09-30T10:00:00Z")).toBe(
+      Date.parse("2026-09-30T10:00:00Z"),
+    );
+  });
+
+  test("returns NaN for missing or unparseable input", () => {
+    expect(parseUtcTimestampMs(null)).toBeNaN();
+    expect(parseUtcTimestampMs(undefined)).toBeNaN();
+    expect(parseUtcTimestampMs("")).toBeNaN();
+    expect(parseUtcTimestampMs("not-a-stamp")).toBeNaN();
   });
 });
 
@@ -180,12 +218,22 @@ describe("formatDateTimeHuman", () => {
     const result = formatDateTimeHuman("invalid");
     expect(typeof result).toBe("string");
   });
+
+  test("spells September as Sep", () => {
+    const result = formatDateTimeHuman("2025-09-15T10:30:00+05:30");
+    expect(result).toContain("Sep");
+    expect(result).not.toContain("Sept");
+  });
 });
 
 describe("formatDateTimeCompact", () => {
   test("formats ISO string compactly", () => {
     const result = formatDateTimeCompact("2025-06-20T14:45:00Z");
     expect(result).toBe("20th Jun 14:45");
+  });
+
+  test("spells September as Sep", () => {
+    expect(formatDateTimeCompact("2025-09-20T14:45:00Z")).toBe("20th Sep 14:45");
   });
 
   test("handles ordinal suffixes correctly", () => {
@@ -207,6 +255,12 @@ describe("formatTradeTime", () => {
   test("formats trade time with seconds", () => {
     const result = formatTradeTime("2026-02-24T10:38:36Z");
     expect(result).toMatch(/\d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}/);
+  });
+
+  test("spells September as Sep", () => {
+    const result = formatTradeTime("2026-09-26T10:38:36+05:30");
+    expect(result).toContain(" Sep ");
+    expect(result).not.toContain("Sept");
   });
 
   test("handles empty string", () => {

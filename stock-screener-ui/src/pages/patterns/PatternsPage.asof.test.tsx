@@ -111,6 +111,7 @@ type FSVProps = {
   hit?: PatternHitDTO | null;
   candles?: unknown[];
   asOf?: string | null;
+  appliedAsOf?: string | null;
   fromDate?: string | null;
   onAsOfChange?: (asOf: string | null, fromDate: string | null) => void;
   loading?: boolean;
@@ -121,6 +122,9 @@ type FSVProps = {
 vi.mock("@/components/patterns/PatternFullscreenView", () => ({
   PatternFullscreenView: (props: FSVProps) => {
     const asOf = () => props.asOf;
+    const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
+    const pendingAsOf = () =>
+      Boolean(props.loading) && (props.asOf ?? "") !== (appliedAsOf() ?? "");
     const fromDate = () => props.fromDate;
     const hit = () => props.hit;
     const candles = () => props.candles;
@@ -153,7 +157,14 @@ vi.mock("@/components/patterns/PatternFullscreenView", () => ({
               }
             />
           </Show>
-          <Show when={asOf()}>
+          <Show when={pendingAsOf()}>
+            <div data-testid="patterns-fullscreen-asof-banner">
+              {asOf()
+                ? `Loading as-of ${String(asOf()).replace("T", " ")}`
+                : "Loading live"}
+            </div>
+          </Show>
+          <Show when={asOf() && !pendingAsOf()}>
             <div data-testid="patterns-fullscreen-asof-banner">
               {`Viewing as of ${String(asOf()).replace("T", " ")}`}
             </div>
@@ -329,6 +340,12 @@ describe("PatternsPage fullscreen as-of replay", () => {
       }),
     );
     expect(screen.getByTestId("patterns-fullscreen-loading")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
+      "Loading as-of 2026-09-30 14:30",
+    );
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).not.toHaveTextContent(
+      "Viewing as of",
+    );
 
     resolveReplay({
       symbol: "IRCON",

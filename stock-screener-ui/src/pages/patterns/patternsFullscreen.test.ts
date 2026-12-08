@@ -12,6 +12,7 @@ import type {
 } from "@/types/chartPatterns";
 import {
   __resetFullscreenChartCacheForTests,
+  prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
 import { buildMatrixRows } from "./patternsDerived";
@@ -393,21 +394,47 @@ describe("usePatternFullscreen (page) live quote polling (15s, fake timers)", ()
 
     api.changeFullscreenAsOf("2026-11-10", null);
     expect(api.fullscreen()?.asOf).toBe("2026-11-10");
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
     expect(api.fullscreen()?.livePrice).toBeNull();
     expect(api.fullscreen()?.liveChange).toBeNull();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.fullscreen()?.appliedAsOf).toBe("2026-11-10");
 
     await vi.advanceTimersByTimeAsync(15_000);
     expect(fetchQuotes).toHaveBeenCalledTimes(1); // no poll while historical
 
     api.changeFullscreenAsOf(null, null);
     expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.appliedAsOf).toBe("2026-11-10");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchQuotes).toHaveBeenCalledTimes(2); // restarted: immediate fetch
     expect(api.fullscreen()?.livePrice).toBe(2986);
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
 
     api.closeFullscreen();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fetchQuotes).toHaveBeenCalledTimes(2);
+  });
+
+  test("a failed live as-of reset fetches the quote exactly once", async () => {
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 2986, change: -12.94 },
+    ]);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchQuotes).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchSymbolChart).mockRejectedValueOnce(new Error("reset down"));
+    api.changeFullscreenAsOf(null, null);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The sync restart arms the poll; the failure catch must not arm it again.
+    expect(fetchQuotes).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.chartError).toBe("request_failed");
   });
 
   test("closed market: no immediate quote fetch and no 15s interval", async () => {
@@ -697,6 +724,47 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     expect(api.fullscreen()?.hit).toBeNull();
     expect(api.fullscreen()?.hits).toEqual([]);
     expect(api.fullscreen()?.candles).toEqual([]);
+  });
+
+  test("switching timeframe drops the previous frame's indicators and zones while the candles stay", async () => {
+    const daily = {
+      ...chartPayload([makeHit(1, "2026-11-13")]),
+      indicators: INDICATORS,
+      sr_zones: SR_ZONES,
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, tf) =>
+      tf === "1D" ? daily : chartPayload(),
+    );
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    expect(api.fullscreen()?.indicators).not.toBeNull();
+    expect(api.fullscreen()?.srZones).toHaveLength(1);
+
+    const phase1 = deferred<ChartPayload>();
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart)
+      .mockImplementationOnce(() => phase1.promise)
+      .mockImplementationOnce(() => phase2.promise);
+
+    api.changeFullscreenTimeframe("5m");
+    // The old daily candles stay painted, but every 1D indicator payload must
+    // drop: a stale SMA over a 5m series would be labelled as current.
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.indicators).toBeNull();
+    expect(api.fullscreen()?.srZones).toEqual([]);
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    phase1.resolve({ ...chartPayload(), timeframe: "5m", candles: candleSeries(2) });
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(api.fullscreen()?.indicators).toBeNull();
+    expect(api.fullscreen()?.srZones).toEqual([]);
+
+    phase2.resolve({ ...chartPayload(), timeframe: "5m", candles: candleSeries(2) });
+    await settled(api);
   });
 
   test("phase-2 extra candle is applied together with its indicator bundle", async () => {
@@ -1082,6 +1150,7 @@ describe("usePatternFullscreen (page) failure surfacing", () => {
     // The failed replay must not claim the historical frame or drop the live
     // chart that is still on screen.
     expect(api.fullscreen()?.asOf).toBeNull();
+    expect(api.fullscreen()?.appliedAsOf).toBeNull();
     expect(api.fullscreen()?.fromDate).toBeNull();
     expect(api.fullscreen()?.candles).toEqual(previousFrame?.candles);
     expect(api.fullscreen()?.hit?.id).toBe(previousFrame?.hit?.id);
@@ -1119,5 +1188,82 @@ describe("usePatternFullscreen (page) failure surfacing", () => {
     await vi.waitFor(() => expect(api.fullscreen()?.chartError).toBe("request_failed"));
     expect(api.fullscreen()?.chartNote).toContain("Could not load chart");
     expect(api.fullscreen()?.loading).toBe(false);
+  });
+});
+
+describe("usePatternFullscreen (page) chart prefetch", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([
+      { symbol: "KAYNES", close: 100, change: 1 },
+    ]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async (symbol, tf, opts) => ({
+      ...chartPayload(typeof opts === "object" && opts?.detectPatterns ? [makeHit(1, "2026-11-13")] : []),
+      symbol,
+      timeframe: tf,
+    }));
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("prefetch fills the cache but leaves fullscreen untouched", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    await api.prefetchSymbolChart("KAYNES");
+
+    // Page defaults detect live: candles + patterns phases, both cached.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(api.fullscreen()).toBeNull();
+  });
+
+  test("opening after a prefetch paints without a second fetchSymbolChart call", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    await api.prefetchSymbolChart("KAYNES");
+    vi.mocked(fetchSymbolChart).mockClear();
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchSymbolChart).not.toHaveBeenCalled();
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.candles).toHaveLength(1);
+    expect(api.fullscreen()?.hit?.id).toBe(1);
+  });
+
+  test("prefetching during an open chart does not disturb it", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    const before = api.fullscreen();
+
+    await api.prefetchSymbolChart("OTHER");
+
+    expect(api.fullscreen()?.symbol).toBe("KAYNES");
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.candles).toBe(before?.candles);
+
+    // The prefetch must not bump the request token: a refresh still supersedes.
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.refreshSymbolChart();
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    expect(fetchSymbolChart).toHaveBeenCalled();
+  });
+
+  test("the module export accepts the host frame defaults", async () => {
+    await prefetchSymbolChart("KAYNES", { timeframe: "1h", lookbackBars: 250, detectPatterns: false });
+
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchSymbolChart)).toHaveBeenCalledWith(
+      "KAYNES",
+      "1h",
+      expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
+    );
   });
 });

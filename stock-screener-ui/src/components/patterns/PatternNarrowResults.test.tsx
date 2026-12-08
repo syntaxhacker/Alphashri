@@ -38,6 +38,14 @@ describe("PatternNarrowResults", () => {
     );
   });
 
+  test("shows — when the day change is missing instead of the pattern-window move", () => {
+    const hit = makeIRCONHit({ day_change_pct: null, last_close: null });
+    render(() => <PatternNarrowResults hits={[hit]} onSelect={vi.fn()} />);
+    expect(
+      screen.getByTestId("patterns-narrow-chg-IRCON-falling_wedge-1"),
+    ).toHaveTextContent("—");
+  });
+
   test("shows the real position for a consolidation base", () => {
     const hit = makeIRCONHit({
       pattern_id: "consolidation",

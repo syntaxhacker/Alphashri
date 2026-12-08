@@ -48,6 +48,14 @@ API_URL = f"https://api.data.gov.in/resource/{RESOURCE_ID}"
 # data.gov.in hangs on the default `python-requests` UA; curl/8.x is accepted.
 HEADERS = {"User-Agent": "curl/8.5.0", "Accept": "application/json"}
 PAGE_SIZE = 1000
+#: ``requests`` timeout is a ``(connect, read)`` pair. GitHub runners have
+#: intermittently failed to reach api.data.gov.in at all (connect timeout /
+#: no route to host since ~2026-12-03), so connect gets its own generous
+#: budget instead of sharing the read budget, and failures retry below.
+CONNECT_TIMEOUT_SEC = 30
+READ_TIMEOUT_SEC = 60
+REQUEST_TIMEOUT = (CONNECT_TIMEOUT_SEC, READ_TIMEOUT_SEC)
+MAX_REQUEST_ATTEMPTS = 3
 OUT_DIR = ROOT / "reports" / "agri"
 
 OUTPUT_COLUMNS: tuple[str, ...] = (
@@ -80,6 +88,7 @@ class CollectResult:
     api_updated_at: str = ""
     run_id: str = ""
     missing_keys: tuple[str, ...] = ()
+    failed_offsets: tuple[int, ...] = ()
     duplicates: int = 0
     untracked: int = 0
     skipped: bool = False
@@ -154,15 +163,18 @@ def _api_date(iso_day: str) -> str:
     return datetime.strptime(iso_day, "%Y-%m-%d").strftime("%d/%m/%Y")
 
 
-def _get(params: dict[str, Any], *, api_key: str, tries: int = 3) -> requests.Response:
+def _get(params: dict[str, Any], *, api_key: str, tries: int = MAX_REQUEST_ATTEMPTS) -> requests.Response:
     query = {"api-key": api_key, "format": "json", **params}
     last_error: Optional[BaseException] = None
     for attempt in range(tries):
         try:
-            response = requests.get(API_URL, params=query, headers=HEADERS, timeout=60)
+            response = requests.get(
+                API_URL, params=query, headers=HEADERS, timeout=REQUEST_TIMEOUT,
+            )
         except requests.RequestException as exc:  # network flake — retry
             last_error = exc
-            time.sleep(2 * (attempt + 1))
+            if attempt < tries - 1:
+                time.sleep(2 * (2 ** attempt))
             continue
         if response.status_code == 200:
             return response
@@ -173,7 +185,8 @@ def _get(params: dict[str, Any], *, api_key: str, tries: int = 3) -> requests.Re
             )
         if response.status_code in (502, 503, 504):
             last_error = FetchError(f"data.gov.in returned HTTP {response.status_code}")
-            time.sleep(2 * (attempt + 1))
+            if attempt < tries - 1:
+                time.sleep(2 * (2 ** attempt))
             continue
         raise FetchError(f"data.gov.in returned HTTP {response.status_code}")
     raise FetchError(f"data.gov.in request failed: {last_error}")
@@ -187,6 +200,22 @@ def _payload(response: requests.Response) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise FetchError("data.gov.in response was not a JSON object")
     return payload
+
+
+def preflight_probe(*, api_key: str, tries: int = MAX_REQUEST_ATTEMPTS) -> dict[str, Any]:
+    """One cheap ``limit=1`` request proving the host is reachable at all.
+
+    Runs before any date collection so a runner that cannot route to
+    api.data.gov.in fails fast as a *network* outage, not as missing data.
+    Retries/backoff come from :func:`_get`; the wrapped message keeps the
+    word "preflight" so workflow logs never confuse it with a data result.
+    """
+    if not api_key:
+        raise FetchError("data.gov.in preflight failed: DATA_GOV_IN_API_KEY is not set")
+    try:
+        return _payload(_get({"limit": 1}, api_key=api_key, tries=tries))
+    except FetchError as exc:
+        raise FetchError(f"data.gov.in preflight unreachable/rejected: {exc}") from exc
 
 
 def probe_date(iso_day: str, *, api_key: str) -> tuple[int, str]:
@@ -226,40 +255,56 @@ def fetch_whole_date(
     api_key: str,
     max_pages: int = 0,
     workers: int = 1,
-) -> tuple[list[dict[str, Any]], int, bool]:
+) -> tuple[list[dict[str, Any]], int, bool, tuple[tuple[int, str], ...]]:
     """Fetch every offset for a date, optionally in parallel.
 
     Offsets are independent, so a 16-page day can be fetched in four waves
     instead of 16 serial round-trips. The caller still validates the total, so
     a short/rate-limited page cannot masquerade as a complete date.
+
+    A page that still fails after :func:`_get` retries does **not** abort the
+    other offsets: it is recorded in the returned failures
+    ``((offset, error), ...)`` and the caller marks the date partial (or
+    failed, when every page failed). ``pages`` counts pages attempted.
     """
     offsets = list(range(0, total, PAGE_SIZE))
     capped = bool(max_pages and len(offsets) > max_pages)
     if capped:
         offsets = offsets[:max_pages]
     if not offsets:
-        return [], 0, False
+        return [], 0, False, ()
 
+    failures: list[tuple[int, str]] = []
     if workers <= 1 or len(offsets) == 1:
         records: list[dict[str, Any]] = []
         pages = 0
         for offset in offsets:
-            page = fetch_page(iso_day, offset, api_key=api_key)
             pages += 1
+            try:
+                page = fetch_page(iso_day, offset, api_key=api_key)
+            except CollectError as exc:
+                failures.append((offset, str(exc)))
+                continue
             if not page:
                 break
             records.extend(page)
             if len(page) < PAGE_SIZE:
                 break
-        return records, pages, capped
+        return records, pages, capped, tuple(failures)
 
+    pages_by_offset: list[list[dict[str, Any]]] = []
     with ThreadPoolExecutor(max_workers=min(8, max(2, workers))) as pool:
-        pages_by_offset = list(pool.map(
-            lambda offset: fetch_page(iso_day, offset, api_key=api_key),
-            offsets,
-        ))
+        futures = {
+            offset: pool.submit(fetch_page, iso_day, offset, api_key=api_key)
+            for offset in offsets
+        }
+        for offset in offsets:
+            try:
+                pages_by_offset.append(futures[offset].result())
+            except CollectError as exc:
+                failures.append((offset, str(exc)))
     records = [row for page in pages_by_offset for row in page]
-    return records, len(offsets), capped
+    return records, len(offsets), capped, tuple(failures)
 
 
 def _natural_key(row: dict[str, Any]) -> tuple[Any, ...]:
@@ -321,10 +366,14 @@ def _assess(
     selected_keys: Iterable[str],
     keys_present: set[str],
     duplicates: int,
+    page_failures: Iterable[tuple[int, str]] = (),
 ) -> tuple[str, list[str]]:
+    failures = list(page_failures)
     reasons: list[str] = []
     if rows_seen != total:
         reasons.append(f"rows_seen {rows_seen} != api total {total} after {pages} page(s)")
+    for offset, error in failures:
+        reasons.append(f"page offset {offset} failed after retries: {error}")
     missing = [key for key in selected_keys if key not in keys_present]
     if missing:
         reasons.append(f"missing tracked keys: {', '.join(missing)}")
@@ -333,7 +382,7 @@ def _assess(
         reasons.append(f"deduped {duplicates} duplicate natural key row(s)")
     if capped:
         reasons.append(f"stopped at --max-pages={pages} before the whole date was fetched")
-    blocking = bool(missing) or capped or rows_seen != total
+    blocking = bool(missing) or capped or rows_seen != total or bool(failures)
     return ("partial" if blocking else "complete"), reasons
 
 
@@ -404,12 +453,21 @@ def collect_date(
         try:
             total, updated_at = probe_date(iso_day, api_key=key)
             if total > 0:
-                records, pages, capped = fetch_whole_date(
+                records, pages, capped, page_failures = fetch_whole_date(
                     iso_day, total, api_key=key, max_pages=max_pages,
                     workers=fetch_workers,
                 )
             else:
-                records, pages, capped = [], 0, False
+                records, pages, capped, page_failures = [], 0, False, ()
+            if page_failures and not records:
+                # Page failures and nothing collected: a failed date, not a
+                # partial one with rows to keep.
+                detail = "; ".join(
+                    f"offset {offset}: {error}" for offset, error in page_failures
+                )
+                raise FetchError(
+                    f"all page fetches failed for {iso_day} (no rows collected): {detail}"
+                )
 
             normalized, untracked = normalize_records(records, ingested_at=ingested_at)
             unique_rows, duplicates = dedupe_rows(normalized)
@@ -430,6 +488,7 @@ def collect_date(
                     selected_keys=selected_keys,
                     keys_present=keys_present,
                     duplicates=duplicates,
+                    page_failures=page_failures,
                 )
             missing = tuple(key_name for key_name in selected_keys if key_name not in keys_present)
 
@@ -474,6 +533,7 @@ def collect_date(
                 api_updated_at=updated_at,
                 run_id=run,
                 missing_keys=missing,
+                failed_offsets=tuple(offset for offset, _error in page_failures),
                 duplicates=duplicates,
                 untracked=untracked,
                 output_jsonl=output_path,
@@ -546,12 +606,28 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--fetch-workers", type=int, default=4,
                     help="Parallel page fetches per date (default 4; use 1 for strict serial)")
     ap.add_argument("--db", type=Path, default=None, help="Target SQLite path")
+    ap.add_argument("--probe-only", action="store_true",
+                    help="Only run the limit=1 connectivity preflight, then exit")
     args = ap.parse_args(argv)
 
     if not API_KEY:
         print("ERROR: DATA_GOV_IN_API_KEY environment variable is not set.", file=sys.stderr)
         print("Export it before running, e.g.: export DATA_GOV_IN_API_KEY=...", file=sys.stderr)
         return 1
+
+    if args.probe_only:
+        try:
+            preflight_probe(api_key=API_KEY)
+        except FetchError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            print(
+                "data.gov.in is unreachable/rejected from this runner; "
+                "this is a network/auth outage, not an empty date.",
+                file=sys.stderr,
+            )
+            return 1
+        print("PREFLIGHT OK: data.gov.in reachable (limit=1 probe)")
+        return 0
 
     keys, invalid = _parse_keys(args.commodity)
     if invalid:

@@ -250,11 +250,15 @@ def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
     unchanged. An optional ``variant`` (e.g. ``"lb250"``) namespaces scans that
     fetch a different history window so they cannot poison the default cache.
     """
+    safe_symbol = "".join(
+        c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
+        for c in str(symbol).upper()
+    )
     if as_of_date:
         safe = "".join(c for c in str(as_of_date) if c.isalnum() or c in ("-", "_"))
-        base = f"{symbol.upper()}.{safe or 'nodate'}"
+        base = f"{safe_symbol}.{safe or 'nodate'}"
     else:
-        base = symbol.upper()
+        base = safe_symbol
     if variant:
         base = f"{base}.{variant}"
     return CACHE_DIR / str(tf_id) / f"{base}.v{CACHE_VERSION}.pkl"
@@ -972,6 +976,18 @@ def fetch_for_timeframe(
                             )
                             if tail is not None and not tail.empty:
                                 out = _merge_frames(stale, tail)
+                            # A tail that does not reach the last completed
+                            # session leaves the merged frame just as stale as
+                            # the cache it came from (the V3 daily endpoint can
+                            # omit the final bar for a narrow window). Treat it
+                            # as no top-up so the full window below runs.
+                            if out is not None:
+                                merged_last = frame_last_date(out)
+                                if (
+                                    not merged_last
+                                    or merged_last < _last_completed_session().isoformat()
+                                ):
+                                    out = None
                 if out is None:
                     if source_tf:
                         src_spec = _resolve_timeframe(source_tf)

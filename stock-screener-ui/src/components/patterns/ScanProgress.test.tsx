@@ -145,56 +145,40 @@ describe("ScanProgress", () => {
     }
   });
 
-  test("omits ETA before any stock finishes", () => {
-    render(() => <ScanProgress job={makeJob({ total: 0, done: 0 })} scanning variant="inline" />);
-    expect(screen.getByTestId("patterns-scan-progress")).not.toHaveTextContent("left");
-  });
-
-  test("shows the reused notice when the job reused a previous scan", () => {
-    render(() =>       <ScanProgress
-        job={makeJob({ status: "completed", reused: true, reused_age_sec: 720 })}
-        scanning={false}
-      />);
-    const notice = screen.getByTestId("patterns-scan-reused");
-    expect(notice).toHaveTextContent("Reused scan from 12 min ago");
-    expect(notice).toHaveTextContent("data unchanged");
-    expect(notice).toHaveTextContent("Force to re-run");
-  });
-
-  test("reused notice falls back when no age signal is available", () => {
-    render(() => <ScanProgress job={makeJob({ status: "completed", reused: true })} scanning={false} />);
-    expect(screen.getByTestId("patterns-scan-reused")).toHaveTextContent(
-      "Reused scan — data unchanged",
-    );
-  });
-
-  test("reused notice derives the age from reused_finished_at", () => {
+  test("reads a naive backend started_at as UTC when computing ETA", () => {
     vi.useFakeTimers();
     try {
-      const now = new Date("2026-10-03T10:00:00Z").getTime();
-      vi.setSystemTime(now);
-      const finishedAt = new Date(now - 12 * 60_000).toISOString();
-      render(() =>         <ScanProgress
-          job={makeJob({ status: "completed", reused: true, reused_finished_at: finishedAt })}
-          scanning={false}
-        />,
-      );
-      expect(screen.getByTestId("patterns-scan-reused")).toHaveTextContent(
-        "Reused scan from 12 min ago",
-      );
+      // now is 10:00Z; a naive 09:59:00 must be 60s ago (UTC), not 5h30m.
+      vi.setSystemTime(new Date("2026-10-03T10:00:00Z").getTime());
+      render(() => (
+        <ScanProgress
+          job={makeJob({ started_at: "2026-10-03 09:59:00", done: 25, total: 50 })}
+          scanning
+          variant="inline"
+        />
+      ));
+      expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("~1 min left");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test("reused notice renders the force action when a handler is provided", () => {
-    const onForceRefresh = vi.fn();
-    render(() =>       <ScanProgress
-        job={makeJob({ status: "completed", reused: true, reused_age_sec: 60 })}
+  test("omits ETA before any stock finishes", () => {
+    render(() => <ScanProgress job={makeJob({ total: 0, done: 0 })} scanning variant="inline" />);
+    expect(screen.getByTestId("patterns-scan-progress")).not.toHaveTextContent("left");
+  });
+
+  // The reused state has one owner: the toolbar ScanCacheChip (with its
+  // force re-run). ScanProgress renders only live states, so a finished
+  // reused job renders nothing here. (Its page gates only mount it while a
+  // scan is active, which made the old reused branch unreachable there.)
+  test("renders nothing for a finished reused job (chip owns that state)", () => {
+    const { container } = render(() =>       <ScanProgress
+        job={makeJob({ status: "completed", reused: true, reused_age_sec: 720 })}
         scanning={false}
-        onForceRefresh={onForceRefresh}
       />);
-    expect(screen.getByTestId("patterns-scan-reused-force")).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByTestId("patterns-scan-reused")).not.toBeInTheDocument();
   });
 
   test("updates when the job prop changes", () => {

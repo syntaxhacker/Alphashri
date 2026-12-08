@@ -66,7 +66,11 @@ vi.mock("./FullscreenPatternList", () => {
       {hits.map((h) => h.symbol).join(", ")}
     </div>
   );
-  return { FullscreenPatternList, fullscreenHitKey: vi.fn(() => "hk-1") };
+  return {
+    FullscreenPatternList,
+    fullscreenHitKey: (hit: PatternHitDTO) =>
+      `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`,
+  };
 });
 
 const CANDLES: ChartCandle[] = [
@@ -252,6 +256,14 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument();
   });
 
+  test("dock confidence goes through formatScore: one decimal, no raw float", () => {
+    render(() => (
+      <PatternChartBody hit={{ ...HIT, confidence: 78.4367 }} candles={CANDLES} />
+    ));
+    expect(screen.getByTestId("patterns-fullscreen-panel")).toHaveTextContent("78.4%");
+    expect(screen.getByTestId("patterns-fullscreen-panel")).not.toHaveTextContent("78.4367");
+  });
+
   test("emptyState keeps the side column instead of collapsing the chart", () => {
     render(() => <PatternChartBody hit={null} candles={[]} emptyState={<div data-testid="panel-empty">No pattern selected</div>} />);
     const column = screen.getByTestId("patterns-chart-column");
@@ -268,6 +280,39 @@ describe("PatternChartBody", () => {
     setAsOf(null);
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
     setAsOf("");
+    expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
+  });
+
+  test("banner says Loading as-of while the requested frame trails the applied one", () => {
+    const [applied, setApplied] = createSignal<string | null>("2026-09-01T09:15");
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        asOf="2026-09-26T10:00"
+        appliedAsOf={applied()}
+        loading
+      />
+    ));
+    const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
+    expect(banner).toHaveTextContent("Loading as-of 2026-09-26 10:00");
+    expect(banner).not.toHaveTextContent("Viewing as of");
+    expect(banner.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+
+    setApplied("2026-09-26T10:00");
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
+      "Viewing as of 2026-09-26 10:00",
+    );
+  });
+
+  test("banner labels a return to live as loading and disappears once applied", () => {
+    const [applied, setApplied] = createSignal<string | null>("2026-09-01T09:15");
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} asOf={null} appliedAsOf={applied()} loading />
+    ));
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent("Loading live");
+
+    setApplied(null);
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
   });
 
@@ -970,6 +1015,47 @@ describe("PatternChartBody", () => {
     );
   });
 
+  test("the pattern legend hidden set resets when the timeframe changes", () => {
+    const illustrated: PatternHitDTO = {
+      ...HIT,
+      trendlines: [
+        [
+          { t: "2026-09-25", price: 103 },
+          { t: "2026-09-26", price: 106 },
+        ],
+        [
+          { t: "2026-09-25", price: 99 },
+          { t: "2026-09-26", price: 101 },
+        ],
+      ],
+    };
+    const [timeframe, setTimeframe] = createSignal("1D");
+    render(() => (
+      <PatternChartBody
+        hit={illustrated}
+        candles={CANDLES}
+        timeframe={timeframe()}
+        indicators={INDICATORS}
+        srZones={ZONES}
+      />
+    ));
+
+    const boundary = screen.getByTestId("patterns-chart-legend-item-Falling Wedge");
+    expect(boundary).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(boundary);
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    setTimeframe("5m");
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-timeframe", "5m");
+  });
+
   test("Crosses legend appears only while the indicator pref is enabled", () => {
     const noPivots: PatternHitDTO = { ...HIT, pivots: [] };
     const crossIndicators: ChartIndicators = {
@@ -1348,9 +1434,18 @@ describe("PatternChartBody", () => {
     expect(screen.queryByText("Levels")).toBeNull();
   });
 
-  test("docked loading reserves chart, indicator and panel skeleton slots", () => {
+  test("docked loading reserves chart, indicator and panel identity slots", () => {
     render(() => (
-      <PatternChartBody hit={null} candles={[]} loading indicators={null} docked fill />
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        loading
+        indicators={null}
+        docked
+        fill
+        symbol="IRCON"
+        timeframe="1D"
+      />
     ));
     const chartSkeleton = screen.getByTestId("dock-chart-skeleton");
     expect(chartSkeleton).toBeInTheDocument();
@@ -1359,10 +1454,16 @@ describe("PatternChartBody", () => {
     const indicatorsSkeleton = screen.getByTestId("dock-indicators-skeleton");
     expect(indicatorsSkeleton).toBeInTheDocument();
     expect(indicatorsSkeleton.className).toContain("h-[18px]");
-    const panelSkeleton = screen.getByTestId("dock-panel-skeleton");
-    expect(panelSkeleton).toBeInTheDocument();
+
+    const identity = screen.getByTestId("dock-panel-identity");
     // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
-    expect(panelSkeleton.className).toContain("flex-[0_1_34%]");
+    expect(identity.className).toContain("flex-[0_1_34%]");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).getByText("1D")).toBeInTheDocument();
+    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
+      "Loading chart…",
+    );
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByText("No chart data")).toBeNull();
   });
 
@@ -1380,6 +1481,7 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
   });
 
   test("loaded-empty indicators (null after load) collapse skeletons, no permanent bars", () => {
@@ -1416,7 +1518,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
-  test("patterns pending after candles paint keeps only the panel skeleton reserved", () => {
+  test("patterns pending after candles paint keeps only the panel identity slot reserved", () => {
     render(() => (
       <PatternChartBody
         hit={null}
@@ -1426,10 +1528,20 @@ describe("PatternChartBody", () => {
         indicators={INDICATORS}
         docked
         fill
+        symbol="IRCON"
+        timeframe="1D"
       />
     ));
     expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
-    expect(screen.getByTestId("dock-panel-skeleton")).toBeInTheDocument();
+    const identity = screen.getByTestId("dock-panel-identity");
+    // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
+    expect(identity.className).toContain("flex-[0_1_34%]");
+    expect(within(identity).getByText("IRCON")).toBeInTheDocument();
+    expect(within(identity).getByText("1D")).toBeInTheDocument();
+    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
+      "Loading chart…",
+    );
+    expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
@@ -1446,12 +1558,23 @@ describe("PatternChartBody", () => {
       />
     ));
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
     expect(screen.queryByTestId("patterns-chart-panel-column")).toBeNull();
   });
 
   test("modal (non-fill) loading shows chart skeleton but reserves no panel column", () => {
-    render(() => <PatternChartBody hit={null} candles={[]} loading indicators={null} />);
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        loading
+        indicators={null}
+        symbol="IRCON"
+        timeframe="1D"
+      />
+    ));
     expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
   });
 });

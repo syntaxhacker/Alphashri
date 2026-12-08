@@ -119,6 +119,14 @@ const TOGGLE_PRESSED_CLASS =
 const STRIP_FIT_CLASS =
   "[&_[data-testid='nifty-10s-strip']]:flex-wrap! [&_[data-testid='nifty-10s-strip']]:h-auto! [&_[data-testid='nifty-10s-strip']]:min-h-0! [&_[data-testid='nifty-10s-strip']]:overflow-visible! [&_[data-testid='nifty-10s-strip']]:whitespace-normal! [&_[data-testid='nifty-10s-strip']]:gap-y-1! [&_[data-testid='nifty-10s-strip']]:py-1";
 
+/** The pinned header/controls/flow blocks (~330px) would collapse the body
+ *  scroller to ~0 on a short viewport (landscape phone, split-screen),
+ *  clipping the flow's bottom under the root's overflow-hidden. At
+ *  <=560px tall the flow shrinks and scrolls internally instead; taller
+ *  viewports keep the single body scroller. */
+const FLOW_SHORT_VIEWPORT_CLASS =
+  "[@media(max-height:560px)]:shrink! [@media(max-height:560px)]:min-h-0! [@media(max-height:560px)]:overflow-y-auto!";
+
 /** Severity → badge tone + uppercase label used in the compact log rows. */
 const SEV_BADGE: Record<MarketAlert["severity"], { color: "primary" | "secondary" | "success" | "error" | "warning" | "info"; label: string }> = {
   info: { color: "info", label: "Info" },
@@ -669,7 +677,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
 
         <Box
           data-testid="report-alert-flow"
-          className="flex flex-col gap-2 px-3 py-2 flex-shrink-0 min-w-0"
+          className={`flex flex-col gap-2 px-3 py-2 flex-shrink-0 min-w-0 ${FLOW_SHORT_VIEWPORT_CLASS}`}
           style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
         >
           <Box className="flex items-center justify-between gap-2 min-w-0">

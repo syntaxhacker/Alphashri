@@ -1,6 +1,11 @@
 """Tests for 52-week high calculation shared utility."""
 import pytest
-from trading.week52_utils import calculate_52w_high, check_intraday_52w_touch, days_since_52w_high_touch
+from trading.week52_utils import (
+    build_52w_range_from_ohlc,
+    calculate_52w_high,
+    check_intraday_52w_touch,
+    days_since_52w_high_touch,
+)
 
 
 class TestCalculate52WHigh:
@@ -58,6 +63,33 @@ class TestCalculate52WHigh:
         result = calculate_52w_high(highs, period=252, exclude_current=True)
         # Last 252 values are 49-300, exclude current (300) = max is 299
         assert result == 299
+
+    def test_window_boundary_252_and_253_bars(self):
+        """exclude_current drops the last bar, then keeps the last 252.
+
+        253 bars total -> window is bars 0..251 (oldest spike included);
+        254 bars total -> window is bars 1..252 (oldest spike falls out).
+        """
+        def build(total):
+            highs = [100.0] * total
+            highs[0] = 999.0
+            highs[-1] = 50.0
+            entry = build_52w_range_from_ohlc(
+                highs, [1.0] * total, [10.0] * total, exclude_current=True
+            )
+            return entry["high"]
+
+        assert build(253) == 999.0
+        assert build(254) == 100.0
+
+    def test_close_may_exceed_high_under_exclude_current(self):
+        """Spot above high_52w is the documented breakout design, not an error."""
+        highs = [100.0, 110.0, 130.0]  # last bar: new high, excluded from high_52w
+        entry = build_52w_range_from_ohlc(
+            highs, [90.0, 95.0, 120.0], [105.0, 108.0, 125.0], exclude_current=True
+        )
+        assert entry["high"] == 110.0
+        assert entry["close"] == 125.0 > entry["high"]
 
     def test_lookahead_bias_prevention(self):
         """

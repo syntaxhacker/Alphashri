@@ -70,6 +70,19 @@ describe("PatternListView", () => {
     expect(onSymbolOpen).not.toHaveBeenCalled();
   });
 
+  test("symbol column is wide enough for symbol + copy/chart/options + row badges", () => {
+    // Dense padding 12px. Worst realistic stack (F&O tag + No-chart badge +
+    // members) is ~180px before the symbol text; at 176px the text got 0px.
+    // 216px leaves ≥100px (≈14 chars) for the typical F&O row and ≥24px even
+    // in the triple-badge case.
+    const { container } = render(() => (
+      <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />
+    ));
+    const cell = container.querySelector('[id^="paper-tanstack-cell-symbol-"]');
+    expect(cell).not.toBeNull();
+    expect((cell as HTMLElement).style.width).toBe("216px");
+  });
+
   test("emits the rendered (header-sorted) order for prev/next navigation", async () => {
     const hits = [
       makeHit({ id: 1, symbol: "BBB", confidence: 90 }),
@@ -241,15 +254,15 @@ describe("PatternListView", () => {
     }
   });
 
-  test("falls back to the pattern-window move and shows — for a missing 52W gap", () => {
+  test("shows — for a missing day change and 52W gap, never the pattern-window move", () => {
     render(() =>       <PatternListView
         hits={[makeHit({ day_change_pct: null, last_close: null, to_52w_high: null })]}
         onSelect={vi.fn()}
       />);
     const row = screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1");
-    expect(within(row).getByText("+12.60%")).toBeInTheDocument();
+    expect(within(row).queryByText("+12.60%")).not.toBeInTheDocument();
     expect(within(row).getByText("₹112.60")).toBeInTheDocument();
-    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(3);
   });
 
   test("renders the To trigger column with a signed percentage", () => {

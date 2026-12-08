@@ -38,6 +38,7 @@ export interface PatternSymbolMatrixProps {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }
 
 const MAX_CHIPS = 8;
@@ -162,6 +163,7 @@ function SymbolCell(props: {
   onSymbolPreview?: (symbol: string) => void;
   onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
 }) {
   matrixStats.symbolCellRenders += 1;
   const row = () => props.row;
@@ -176,6 +178,7 @@ function SymbolCell(props: {
           chartTestId={`patterns-matrix-chart-${row().symbol}`}
           showOptions={hasTag(row().best, "F&O")}
           onOpen={props.onSymbolOpen}
+          onChartPrefetch={props.onChartPrefetch}
           onPreview={props.onSymbolPreview}
           onPreviewEnd={props.onSymbolPreviewEnd}
           showCopy
@@ -364,7 +367,10 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        size: 160,
+        // 192 = dense padding (12) + avatar/copy/chart/options (~72) + row
+        // badges (members/No-chart) + symbol text; at 160 a No-chart row left
+        // the symbol ~38px and the triple-badge row ~0px.
+        size: 192,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell
@@ -373,6 +379,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
             onSymbolPreview={props.onSymbolPreview}
             onSymbolPreviewEnd={props.onSymbolPreviewEnd}
             onSymbolOpen={props.onSymbolOpen}
+            onChartPrefetch={props.onChartPrefetch}
           />
         ),
       },

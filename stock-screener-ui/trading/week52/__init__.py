@@ -50,6 +50,8 @@ from .keys import (
     per_symbol,
 )
 from .math import (
+    WEEK52_WINDOW_BARS,
+    build_trailing_52w_range,
     classify_approach,
     gap_pct_to_52w_high,
     has_live_data,
@@ -90,6 +92,8 @@ __all__ = [
     "PAPER_52W_CACHE_DIR",
     "per_symbol",
     # math
+    "WEEK52_WINDOW_BARS",
+    "build_trailing_52w_range",
     "is_likely_etf",
     "classify_approach",
     "has_live_data",

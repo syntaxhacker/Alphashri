@@ -19,6 +19,7 @@ import { MARKET_INTRADAY_CHANGES, type MarketIntradayChange } from "../../config
 import { MARKET_EXTRA_COLUMNS, type MarketExtraColumn } from "../../config/marketExtraColumns";
 import { formatCurrencyCompact, formatNumber } from "../../utils/ui-helpers";
 import { DashCell, FlashValue } from "../common/tableCells";
+import { formatScore } from "../patterns/patternFormat";
 
 const DASH = "–";
 
@@ -155,7 +156,7 @@ function patternTooltip(patterns: PatternSummaryItem["patterns"]) {
         {(pattern) => (
           <span className="block whitespace-nowrap">
             {pattern.name}
-            {pattern.confidence === null ? "" : ` · ${Math.round(pattern.confidence)}`}
+            {pattern.confidence === null ? "" : ` · ${formatScore(pattern.confidence)}`}
           </span>
         )}
       </For>

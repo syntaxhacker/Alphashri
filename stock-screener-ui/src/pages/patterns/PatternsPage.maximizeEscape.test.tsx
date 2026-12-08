@@ -276,7 +276,7 @@ describe("PatternsPage fullscreen state wiring", () => {
     }
   });
 
-  test("phase-2 detection reserves the dock panel skeleton without shrinking the chart", async () => {
+  test("phase-2 detection reserves the dock panel identity slot without shrinking the chart", async () => {
     vi.stubGlobal("matchMedia", desktopMatchMedia);
     let resolvePhase2!: (value: unknown) => void;
     fetchSymbolChart
@@ -299,10 +299,12 @@ describe("PatternsPage fullscreen state wiring", () => {
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
 
-      const skeleton = await screen.findByTestId("dock-panel-skeleton");
+      const identity = await screen.findByTestId("dock-panel-identity");
       const chartColumn = screen.getByTestId("patterns-chart-column");
       expect(chartColumn).toBeInTheDocument();
-      expect(skeleton.className).toContain("flex-[0_1_34%]");
+      // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
+      expect(identity.className).toContain("flex-[0_1_34%]");
+      expect(identity).toHaveTextContent("IRCON");
       // Candles are painted, so the chart itself never falls back to a skeleton.
       await waitFor(() =>
         expect(screen.queryByTestId("dock-chart-skeleton")).not.toBeInTheDocument(),
@@ -319,8 +321,8 @@ describe("PatternsPage fullscreen state wiring", () => {
       await waitFor(() =>
         expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument(),
       );
-      expect(screen.queryByTestId("dock-panel-skeleton")).not.toBeInTheDocument();
-      // The loaded panel carries the identical flex basis the skeleton reserved.
+      expect(screen.queryByTestId("dock-panel-identity")).not.toBeInTheDocument();
+      // The loaded panel carries the identical flex basis the identity slot reserved.
       expect(screen.getByTestId("patterns-chart-panel-column").className).toContain(
         "flex-[0_1_34%]",
       );
@@ -427,7 +429,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
       expect(screen.queryByTestId("patterns-loading")).not.toBeInTheDocument();
       expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
-      expect(screen.getByTestId("dock-panel-skeleton")).toBeInTheDocument();
+      expect(screen.getByTestId("dock-panel-identity")).toBeInTheDocument();
 
       resolveChart({
         symbol: "IRCON",

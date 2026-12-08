@@ -903,6 +903,24 @@ describe("MarketMapView — narrow legend keeps notes visible at 390", () => {
   });
 });
 
+describe("MarketMapView — canvas host fills the available pane", () => {
+  test("canvas host has no size caps or centering at any width", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 70)]} />);
+    const host = screen.getByTestId("market-map-canvas-host");
+    const classes = host.className.split(/\s+/);
+    // No empty bands: nothing caps the host height/width or centres it, so
+    // the flex-1 host spans the main column on tall and 4K panes alike.
+    expect(classes.filter((c) => c.includes("max-h") || c.includes("max-w"))).toEqual([]);
+    expect(classes).not.toContain("mx-auto");
+    expect(classes).toContain("flex-1");
+    expect(classes).toContain("w-full");
+    expect(host).toHaveStyle({ "min-height": "320px" });
+    expect(captured.option.series[0].top).toBe(44);
+    expect(captured.option.series[0].squareRatio).toBe(1);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+  });
+});
+
 /** The flat-only gate must not leak into the two shared treemap callers. */
 describe("shared-code guard — NSE heatmap and sector treemap stay byte-identical", () => {
   const guardStyle = {

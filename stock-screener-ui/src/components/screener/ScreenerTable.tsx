@@ -214,6 +214,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                   inAppText
                   tvIcon
                   showChart={false}
+                  showOptions={false}
                   onTextClick={(sym) => props.onSymbolClick(sym)}
                   onPreview={(value: string) => {
                     props.onSymbolHover?.(value);

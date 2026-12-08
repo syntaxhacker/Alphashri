@@ -29,11 +29,14 @@ function recency(zone: SummaryZone): string | null {
 export function srZoneSummaryText(zone: SummaryZone, market?: ChartMarket): string {
   const low = Math.min(zone.top, zone.bottom);
   const high = Math.max(zone.top, zone.bottom);
-  const touches = zone.touches;
   const parts = [
     `${SR_ZONE_LEGEND_NAMES[zone.kind]}: ${formatChartPrice(low, market)} to ${formatChartPrice(high, market)}`,
-    `${touches} ${touches === 1 ? "touch" : "touches"}`,
   ];
+  // Unknown touch counts are omitted (like recency) rather than printed as 0.
+  const touches = zone.touches;
+  if (typeof touches === "number" && Number.isFinite(touches) && touches >= 0) {
+    parts.push(`${touches} ${touches === 1 ? "touch" : "touches"}`);
+  }
   const when = recency(zone);
   if (when) parts.push(when);
   return parts.join(", ");

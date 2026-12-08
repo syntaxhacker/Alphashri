@@ -188,6 +188,9 @@ function EntryButton(props: {
 export function PatternChartLegend(props: PatternChartLegendProps) {
   let rootEl: HTMLDivElement | undefined;
   const [available, setAvailable] = createSignal(0);
+  // The `+N` chip is an affordance, not a dead end: expanding renders the full
+  // wrapped list (still toggleable) and the chip flips back to collapse.
+  const [expanded, setExpanded] = createSignal(false);
 
   onMount(() => {
     const measure = () => {
@@ -219,15 +222,19 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
     return [...seen.values()];
   });
 
-  const budget = createMemo(() => {
+  const expandedLayout = () => Boolean(props.wrap) || expanded();
+  const collapsedBudget = createMemo(() => {
     if (props.wrap) return Number.POSITIVE_INFINITY;
     return legendFitCount(entries(), available(), props.maxEntries);
   });
+  const budget = createMemo(() =>
+    expandedLayout() ? Number.POSITIVE_INFINITY : collapsedBudget(),
+  );
   const visible = createMemo(() => entries().slice(0, budget()));
-  const overflow = createMemo(() => Math.max(0, entries().length - visible().length));
+  const overflow = createMemo(() => Math.max(0, entries().length - collapsedBudget()));
   const overflowNames = createMemo(() =>
     entries()
-      .slice(visible().length)
+      .slice(collapsedBudget())
       .map((entry) => entry.name)
       .join(", "),
   );
@@ -238,14 +245,14 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
         ref={(el) => {
           rootEl = el;
         }}
-        class={`min-w-0 ${props.wrap ? "" : "overflow-hidden"}`}
+        class={`min-w-0 ${expandedLayout() ? "" : "overflow-hidden"}`}
       >
         <Flex
           gap="xs"
           justify="flex-start"
           align="center"
           data-testid="patterns-chart-legend"
-          className={`min-w-0 ${props.wrap ? "flex-wrap" : "flex-nowrap"}`}
+          className={`min-w-0 ${expandedLayout() ? "flex-wrap" : "flex-nowrap"}`}
         >
           <For each={visible()}>
             {(entry) => (
@@ -258,14 +265,21 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
             )}
           </For>
           <Show when={overflow() > 0}>
-            <span
-              class="m-0 inline-flex shrink-0 items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none text-fin-text-muted"
+            <button
+              type="button"
+              class="m-0 inline-flex shrink-0 cursor-pointer items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none text-fin-text-muted hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
               data-testid="patterns-chart-legend-overflow"
-              title={overflowNames()}
-              aria-label={`${overflow()} more legend entries: ${overflowNames()}`}
+              title={expanded() ? "Show fewer entries" : overflowNames()}
+              aria-expanded={expanded()}
+              aria-label={
+                expanded()
+                  ? "Show fewer legend entries"
+                  : `${overflow()} more legend entries: ${overflowNames()}`
+              }
+              onClick={() => setExpanded((prev) => !prev)}
             >
-              +{overflow()}
-            </span>
+              {expanded() ? "−" : `+${overflow()}`}
+            </button>
           </Show>
         </Flex>
       </div>

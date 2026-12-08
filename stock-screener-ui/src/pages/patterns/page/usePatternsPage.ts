@@ -70,6 +70,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     openFromCard,
     openFromSymbol,
     previewFromSymbol,
+    prefetchSymbolChart,
     pinFullscreen,
     changeFullscreenTimeframe,
     changeFullscreenAsOf,
@@ -115,7 +116,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       previewCloseTimerRef.current = null;
     }
   };
-  createEffect(() => clearPreviewTimers);
+  onCleanup(clearPreviewTimers);
 
   const closeChart = () => batch(() => {
     setChartMaximized(false);
@@ -143,6 +144,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     loading: fullscreen()?.loading ?? false,
     patternsLoading: fullscreen()?.patternsLoading ?? false,
     asOf: fullscreen()?.asOf ?? null,
+    appliedAsOf: fullscreen()?.appliedAsOf ?? null,
     fromDate: fullscreen()?.fromDate ?? null,
     onAsOfChange: changeFullscreenAsOf,
     onRefresh: refreshSymbolChart,
@@ -540,6 +542,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     openChartHit,
     openFromCard,
     openFromSymbol,
+    prefetchSymbolChart,
     pinFullscreen,
     changeFullscreenAsOf,
     closeChart,
