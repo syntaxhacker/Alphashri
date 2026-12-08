@@ -199,7 +199,7 @@ export function MovingNowStrip() {
                   size="sm"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 >
                   {formatReportNum(spark().last, { digits: 1 })}
                 </Text>
@@ -208,7 +208,7 @@ export function MovingNowStrip() {
                   size="xs"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                   style={{
                     color: spark().delta >= 0 ? palette.POSITIVE : palette.NEGATIVE,
                   }}
@@ -253,7 +253,7 @@ export function MovingNowStrip() {
                   size="sm"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 >
                   {fmtFlowOi(spark().last)}
                 </Text>
@@ -275,7 +275,7 @@ export function MovingNowStrip() {
               size="sm"
               fw={700}
               span
-              className="whitespace-nowrap tabular-nums"
+              className="whitespace-nowrap font-mono tabular-nums"
               style={{
                 color: (basis() ?? 0) >= 0 ? palette.POSITIVE : palette.NEGATIVE,
               }}

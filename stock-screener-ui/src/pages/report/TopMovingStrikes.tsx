@@ -43,7 +43,7 @@ function LegCell(props: {
         size="xs"
         fw={700}
         span
-        className="shrink-0 whitespace-nowrap tabular-nums"
+        className="shrink-0 whitespace-nowrap font-mono tabular-nums"
         style={{ color: legTone(props.value), "line-height": "1" }}
       >
         {props.value === null ? "—" : fmtFlowOi(props.value)}
@@ -170,7 +170,7 @@ export function TopMovingStrikes() {
                   size="sm"
                   fw={700}
                   span
-                  className="w-[64px] shrink-0 whitespace-nowrap tabular-nums"
+                  className="w-[64px] shrink-0 whitespace-nowrap font-mono tabular-nums"
                   style={{ "line-height": "1" }}
                 >
                   {formatNumberIN(move.strike)}

@@ -229,6 +229,14 @@ describe("Screener tab strip at 390px", () => {
     const visSelector = screen.getByTestId("market-vis-selector");
     expect(visSelector.className).toMatch(SCROLL_OWNER);
     expect(strip.className).toMatch(SCROLL_OWNER);
+
+    // At 390px the two tracks must not share one squeezed row: the pill
+    // stacks them full-width (each track keeps its min-w-max chips whole),
+    // and main reserves the taller two-row band so nothing renders under it.
+    expect(pill).toHaveClass("flex-col");
+    expect(pill.className).not.toContain("h-8");
+    expect(screen.getByTestId("market-vis-selector-cell")).toHaveClass("flex-1");
+    expect(screen.getByTestId("market-main-column")).toHaveClass("pt-[88px]");
     const owners = [...pill.querySelectorAll<HTMLElement>("*")].filter((el) =>
       SCROLL_OWNER.test(el.className),
     );

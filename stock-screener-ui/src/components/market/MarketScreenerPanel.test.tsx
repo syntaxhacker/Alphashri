@@ -2874,8 +2874,9 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     const hovered = within(selector).getByText("Sector 52W");
 
     expect(selected).toHaveAttribute("aria-pressed", "true");
-    expect(selected.className).toContain("bg-fin-surface-alt");
-    expect(selected.className).toContain("text-fin-text");
+    // The selection primitive's current selected paint (ui/selection.ts).
+    expect(selected.className).toContain("bg-fin-primary/12");
+    expect(selected.className).toContain("text-fin-primary");
     expect(hovered).toHaveAttribute("aria-pressed", "false");
     expect(hovered.className).toContain("text-fin-text-muted");
     expect(hovered.className).toContain("hover:bg-fin-surface-alt/60");
@@ -2913,12 +2914,16 @@ describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
     const toolbar = await openVisAt390();
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
-    // Pill contract (§8.3): one fixed-height row; the segmented tracks own
-    // horizontal scrolling (single owner per track — no nested scrollers).
+    // Phone pill: the two segmented tracks stack full-width instead of
+    // sharing one squeezed row (which cut chip labels mid-word at 390px);
+    // each track still owns its own horizontal scrolling.
     const pill = screen.getByTestId("market-view-pill");
     expect(pill.className).not.toMatch(/overflow-x-(auto|scroll)/);
     expect(screen.getByTestId("market-vis-selector")).toHaveClass("overflow-x-auto");
-    expect(pill).toHaveClass("h-8");
+    expect(pill).toHaveClass("flex-col");
+    expect(pill.className).not.toContain("h-8");
+    expect(screen.getByTestId("market-vis-selector-cell")).toHaveClass("flex-1");
+    expect(screen.getByTestId("market-main-column")).toHaveClass("pt-[88px]");
     expect(within(toolbar).queryByText("Visualization")).toBeNull();
     expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
@@ -3023,8 +3028,9 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     // the command bar without clipping (full form returns at ≥1700px).
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH 1");
-    // formatTimeOnly renders local time; assert the HH:MM shape, not a zone.
-    expect(screen.getByTestId("market-breadth-cluster-text").textContent).toMatch(/\d{2}:\d{2}/);
+    // One canonical as-of: the mock stamp is +05:30, so the cluster shows
+    // its IST wall time on any browser zone (ThemeBoard's asOfTime agrees).
+    expect(screen.getByTestId("market-breadth-cluster-text").textContent).toContain("09:41");
     // Full detail stays one hover away (M15).
     expect(breadth.title).toContain("Unchanged");
     expect(breadth.title).toContain("Rows 4");
@@ -3469,7 +3475,7 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     // Status bar carries the breadth string + loaded-row count below 1024px.
     expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("▲");
-    expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 · \d{2}:\d{2}/);
+    expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 rows · \d{2}:\d{2}/);
   });
 
   test("below 1024px the toolbar wraps instead of shrinking the fixed-width universe/search controls", async () => {

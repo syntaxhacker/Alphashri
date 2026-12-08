@@ -269,9 +269,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     // One shared grid template keeps every row's numeric columns aligned.
     for (const row of rows) {
       expect(row.className).toContain("grid");
-      // Rows grow to fill the panel (min-content floor keeps long lists
-      // scrollable) instead of leaving the panel's lower half empty.
-      expect(row.className).toContain("flex-1");
+      // Rows are content-height and never stretch: a short board stays
+      // compact instead of tall rows with a large empty centre, and long
+      // boards scroll inside the board region rather than spilling.
+      expect(row.className).not.toContain("flex-1");
+      expect(row.className).toContain("flex-shrink-0");
       expect(row.className).not.toContain("gap-2");
       expect(row.style.getPropertyValue("grid-template-columns")).toBe(
         "160px minmax(0,1fr) 56px 72px 112px",
@@ -393,7 +395,11 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(await screen.findByTestId("theme-board-detail")).toBeInTheDocument();
     expect(screen.getByTestId("theme-board-detail-name")).toHaveTextContent("AI Infrastructure");
     expect(screen.getByTestId("theme-board-detail-count")).toHaveTextContent("3 members");
-    expect(screen.getByTestId("theme-board-detail-asof")).toHaveTextContent("as of 05:30");
+    // One canonical as-of per frame: the toolbar stamp only. The detail
+    // repeats no second stamp (same or different) beside it.
+    expect(screen.queryByTestId("theme-board-detail-asof")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/asof/)).toHaveLength(1);
+    expect(screen.getByTestId("theme-board-asof")).toHaveTextContent("as of 05:30");
     expect(screen.getByTestId("theme-board-detail-breadth")).toHaveTextContent(
       "58% near high · 0% near low · median 42% of range",
     );
@@ -456,7 +462,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(parseColor(aaaNumbers[1]!.style.color)).toEqual(parseColor(VIZ_MUTED));
 
     const bbb = screen.getByTestId("theme-board-member-BBB");
-    expect(bbb).toHaveTextContent("—");
+    // Missing rel vol is spelled out in the tile itself, not as a bare dash
+    // that only the footnote explains.
+    expect(bbb).toHaveTextContent("no rel vol");
     expect(bbb.getAttribute("title")).toContain("rel vol n/a");
     // Direction and magnitude are double-encoded in the signed text: + green,
     // − red, no-change dash neutral.
@@ -469,9 +477,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     // neutral surfaces, so a second ramp swatch here would duplicate it and
     // imply a tile fill that no longer exists.
     expect(screen.queryByTestId("theme-board-member-scale-note")).not.toBeInTheDocument();
-    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
-      "× = rel vol · — = change unavailable",
-    );
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
     const tilesBox = screen.getByTestId("theme-board-member-tiles");
     expect(tilesBox.className).toContain("grid");
     expect(tilesBox.className).toContain("grid-cols-2");
@@ -630,13 +636,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     const [row1, row2] = Array.from(label.children);
     expect(row1!.contains(symbolText)).toBe(true);
     expect(row2!.contains(symbolText)).toBe(false);
-    expect(row2!.textContent).toBe("-1.20%—");
+    expect(row2!.textContent).toBe("-1.20%no rel vol");
     // No nested controls, no stray anchor/chart/options affordance: the tile
     // button is the only interactive element and owns every hit area.
     expect(tile.querySelectorAll("button, a")).toHaveLength(0);
     expect(tile.querySelector("button button")).toBeNull();
     expect(tile).toHaveTextContent("-1.20%");
-    expect(tile).toHaveTextContent("—");
+    expect(tile).toHaveTextContent("no rel vol");
     fireEvent.click(symbolText);
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("BBB");
@@ -674,16 +680,79 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(state.calls).toHaveLength(1);
   });
 
-  test("an error shows its message and retry recovers the chart", async () => {
-    state.groupsHandler = () => Promise.reject(new Error("theme feed down"));
+  test("an error shows fixed human copy (never the raw upstream string) and retry recovers the chart", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.groupsHandler = () => Promise.reject(new Error("theme feed down at upstream.internal:8765"));
     renderBoard();
     const error = await screen.findByTestId("theme-board-error");
-    expect(error).toHaveTextContent("theme feed down");
+    expect(error).toHaveTextContent("Themes could not be loaded. Try again.");
+    expect(error.textContent).not.toContain("upstream.internal");
+    expect(error.textContent).not.toContain("theme feed down");
+    // The raw detail is logged for diagnosis, not rendered.
+    expect(errSpy).toHaveBeenCalled();
+    expect(screen.queryByTestId("theme-board-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-asof")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
 
+    errSpy.mockClear();
     state.groupsHandler = () => Promise.resolve(groupPayload());
     fireEvent.click(screen.getByTestId("theme-board-retry"));
     expect(await screen.findByTestId("theme-board")).toBeInTheDocument();
     expect(screen.queryByTestId("theme-board-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-count")).toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
+  test("a detail failure shows fixed human copy instead of the raw error", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.detailHandler = () => Promise.reject(new Error("rotation exploded internally"));
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const error = await screen.findByTestId("theme-board-detail-error");
+    expect(error).toHaveTextContent("Theme details could not be loaded. Try again.");
+    expect(error.textContent).not.toContain("rotation exploded");
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  test("loading shows a visible label and suppresses count, as-of and legend", async () => {
+    const pending = deferred<SectorGroupsPayload>();
+    state.groupsHandler = () => pending.promise;
+    renderBoard();
+    const loading = screen.getByTestId("theme-board-loading");
+    expect(screen.getByTestId("theme-board-loading-label")).toHaveTextContent("Loading themes...");
+    expect(loading).toHaveTextContent("Loading themes");
+    expect(screen.queryByTestId("theme-board-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-asof")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
+    pending.resolve(groupPayload());
+    await flush();
+    expect(screen.getByTestId("theme-board-count")).toHaveTextContent("24 themes");
+    expect(screen.getByTestId("theme-board-asof")).toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-legend")).toBeInTheDocument();
+  });
+
+  test("a single theme reads '1 theme', never '1 themes'", async () => {
+    state.groupsHandler = () =>
+      Promise.resolve({ ...groupPayload(), groups: groupPayload().groups.slice(0, 1) });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    expect(screen.getByTestId("theme-board-count")).toHaveTextContent("1 theme");
+    expect(screen.getByTestId("theme-board-count").textContent).not.toContain("1 themes");
+  });
+
+  test("narrow change scale drops the colliding endpoints and keeps only 0", async () => {
+    viewport.narrow = true;
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const scale = screen.getByTestId("theme-board-change-scale");
+    expect(screen.queryByTestId("theme-board-scale-min")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-scale-max")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-scale-zero")).toHaveTextContent("0");
+    expect(scale.textContent).not.toContain("2.8%");
+    // The legend still names the ramp direction at narrow widths.
+    expect(screen.getByTestId("theme-board-legend-text")).toHaveTextContent("loss");
   });
 
   test("a late response from an older period never overwrites the newer one", async () => {
@@ -726,7 +795,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     state.groupsHandler = () => pending.promise;
     renderBoard();
     const skeleton = screen.getByTestId("theme-board-loading");
-    expect(skeleton.children.length).toBe(12);
+    // Visible loading label + 12 skeleton rows.
+    expect(screen.getByTestId("theme-board-loading-label")).toHaveTextContent("Loading themes...");
+    expect(skeleton.children.length).toBe(13);
     cleanup();
 
     state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
@@ -883,9 +954,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
         expect(numeric.className).toContain("min-w-0");
       }
     }
-    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
-      "× = rel vol · — = change unavailable",
-    );
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
   });
 
   test("board header labels every numeric column on the rows' own grid (wide and narrow)", async () => {
@@ -924,18 +993,112 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     );
   });
 
-  test("a member with a rel vol but no change reads its dash through the legend note", async () => {
+  test("change column carries ±extent scale labels and each bar track carries quarter ticks", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    // Extent over the fixture payload is 2.8% (|change| of theme-24).
+    const scale = screen.getByTestId("theme-board-change-scale");
+    expect(screen.getByTestId("theme-board-scale-min")).toHaveTextContent("-2.8%");
+    expect(screen.getByTestId("theme-board-scale-zero")).toHaveTextContent("0");
+    expect(screen.getByTestId("theme-board-scale-max")).toHaveTextContent("+2.8%");
+    expect(scale).toHaveTextContent("-2.8%");
+    expect(scale).toHaveTextContent("+2.8%");
+
+    const track = screen.getByTestId("theme-board-bar-track-theme-1");
+    const tickLefts = Array.from(track.querySelectorAll(".theme-board-bar-tick")).map(
+      (tick) => (tick as HTMLElement).style.getPropertyValue("left"),
+    );
+    expect(tickLefts).toEqual(["25%", "50%", "75%"]);
+  });
+
+  test("narrow detail frame keeps the legend in flow after the board scroll region, never over a row", async () => {
+    viewport.narrow = true;
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await screen.findByTestId("theme-board-detail");
+
+    const region = screen.getByTestId("theme-board-board-region");
+    expect(region.className).toContain("flex");
+    expect(region.className).toContain("flex-col");
+    expect(region.className).toContain("min-h-0");
+    const board = screen.getByTestId("theme-board");
+    const legend = screen.getByTestId("theme-board-legend");
+    // Legend is a later in-flow sibling of the scroll region inside the same
+    // bounded column: the scroll region clips rows, the legend cannot paint
+    // over the first row, and its opaque surface hides nothing behind it.
+    expect(board.parentElement).toBe(region);
+    expect(legend.parentElement).toBe(region);
+    expect(board.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(legend.className).toContain("flex-shrink-0");
+    expect(legend.style.getPropertyValue("background-color")).toBe(VIZ_BG);
+    expect(board.className).toContain("min-h-0");
+    expect(board.className).toContain("overflow-y-auto");
+    expect(board.className).toContain("overflow-x-hidden");
+    // Rows are content-height: under the squeezed narrow detail the board
+    // scrolls its own rows instead of stretching/spilling into the legend.
+    for (const row of screen.getAllByTestId(/^theme-board-row-/)) {
+      expect(row.className).not.toContain("flex-1");
+      expect(row.className).toContain("flex-shrink-0");
+    }
+    const card = screen.getByTestId("theme-board-detail-card");
+    expect(card.className).toContain("max-h-[55vh]");
+    expect(card.className).toContain("min-h-0");
+  });
+
+  test("only the toolbar carries an as-of stamp when the detail is open", async () => {
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    await screen.findByTestId("theme-board-detail");
+    expect(screen.getAllByTestId(/asof/)).toHaveLength(1);
+    expect(screen.getByTestId("theme-board-asof")).toHaveTextContent("as of 05:30");
+  });
+
+  test("a member with a rel vol but no change explains the missing change inline in its tile", async () => {
     state.detailHandler = () =>
       Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA"] });
     renderBoard(vi.fn(), [memberRow("AAA", null, 900, 1.4)]);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     const tile = await screen.findByTestId("theme-board-member-AAA");
-    expect(tile).toHaveTextContent("—1.4×");
-    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
-      "— = change unavailable",
-    );
+    expect(tile).toHaveTextContent("no change1.4×");
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
+    expect(tile.getAttribute("title")).toContain("no change");
     expect(tile.getAttribute("title")).toContain("rel vol 1.4×");
+    const spans = Array.from(
+      screen.getByTestId("theme-board-member-label-AAA").querySelectorAll("span"),
+    );
+    expect(spans[0]).toHaveTextContent(/^no change$/);
+    expect(spans[1]).toHaveTextContent(/^1\.4×$/);
+  });
+
+  test("a tile missing both change and rel vol explains both amounts inline, still two rows", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["PARAS", "ZENTEC"] });
+    renderBoard(vi.fn(), [
+      memberRow("PARAS", null, 1900, null),
+      memberRow("ZENTEC", null, 4600, 1.4),
+    ]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const paras = await screen.findByTestId("theme-board-member-PARAS");
+    const parasLabel = screen.getByTestId("theme-board-member-label-PARAS");
+    expect(parasLabel.children).toHaveLength(2);
+    expect(Array.from(parasLabel.children)[1]!.textContent).toBe("no changeno rel vol");
+    expect(paras).toHaveTextContent("no change");
+    expect(paras).toHaveTextContent("no rel vol");
+    expect(paras.textContent).not.toContain("--");
+    expect(paras.getAttribute("title")).toContain("no change");
+    expect(paras.getAttribute("title")).toContain("rel vol n/a");
+
+    const zentec = screen.getByTestId("theme-board-member-ZENTEC");
+    expect(
+      Array.from(screen.getByTestId("theme-board-member-label-ZENTEC").children)[1]!.textContent,
+    ).toBe("no change1.4×");
+    expect(zentec).toHaveTextContent("no change");
+    expect(zentec.className).not.toContain("border");
   });
 
   test("selecting a theme moves focus to the All themes control", async () => {
@@ -962,7 +1125,12 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
     const card = await screen.findByTestId("theme-board-detail-card");
+    // The card itself is height-capped (flex column, min-h-0) so the board
+    // below always keeps the remaining height — the member scroll must not
+    // size the card by content alone and push the legend over the rows.
+    expect(card.className).toContain("max-h-[55vh]");
     expect(card.className).not.toContain("max-h-[45vh]");
+    expect(card.className).toContain("min-h-0");
     expect(card.className).not.toContain("overflow-auto");
     expect(screen.getByTestId("theme-board-detail").className).not.toContain("overflow-auto");
     const tiles = screen.getAllByTestId(/^theme-board-member-[A-Z]/);
@@ -976,7 +1144,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(tiles.every((tile) => tile.className.includes("min-h-[44px]"))).toBe(true);
     const scroll = screen.getByTestId("theme-board-member-scroll");
     expect(scroll.className).toContain("overflow-auto");
-    expect(scroll.className).toContain("max-h-[45vh]");
+    expect(scroll.className).toContain("min-h-0");
+    expect(scroll.className).toContain("flex-1");
+    expect(scroll.className).not.toContain("max-h-[45vh]");
     expect(tiles.every((tile) => tile.style.getPropertyValue("grid-column") === "")).toBe(true);
     const labels = screen.getAllByTestId(/^theme-board-member-label-/);
     expect(labels).toHaveLength(13);
@@ -1095,7 +1265,8 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       "theme-board-member-PARAS",
     ]);
     expect(screen.getByTestId("theme-board-member-IDEAFORGE")).toHaveTextContent("+1.25%");
-    expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("—");
+    expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("no change");
+    expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("no rel vol");
     expect(screen.getByTestId("theme-board-member-PARAS").textContent).not.toContain("0.00%");
   });
 
@@ -1148,7 +1319,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
     const aaa = await screen.findByTestId("theme-board-member-AAA");
-    expect(aaa).toHaveTextContent("—");
+    expect(aaa).toHaveTextContent("no change");
     expect(aaa.textContent).not.toContain("0.00%");
     expect(aaa.textContent).not.toContain("NaN");
     expect(aaa.getAttribute("title")).toContain("AAA Full Name");

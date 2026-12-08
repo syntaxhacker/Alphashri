@@ -205,6 +205,14 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   const allPoints = [...ce, ...pe];
   const ivs = allPoints.map((point) => point.iv).filter((iv) => Number.isFinite(iv));
   const levelY = ivs.length ? roundIv(Math.min(...ivs)) : 0;
+  // Pad the IV domain below the lowest quote: the level-marker label hangs
+  // under that point, so an unpadded axis put it on the strike ticks (and
+  // clipped it at the plot bottom in short bands).
+  const ivMin = ivs.length ? Math.min(...ivs) : 0;
+  const ivMax = ivs.length ? Math.max(...ivs) : 1;
+  const ivPad = Math.max(0.5, (ivMax - ivMin) * 0.12);
+  const yMin = roundIv(ivMin - ivPad);
+  const yMax = roundIv(ivMax + ivPad);
   const seeds = [
     ...(spot > 0
       ? [{ x: spot, name: "SPOT", symbol: "triangle" as const, symbolSize: 10, color: palette.PRIMARY }]
@@ -246,7 +254,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     // captions and strike ticks into the same few pixels. The right gutter
     // reserves room for the CALLS/PUTS end labels and the final full strike
     // tick so neither is clipped at 390.
-    grid: { left: 2, right: 46, top: 24, bottom: 8, containLabel: true },
+    grid: { left: 2, right: 46, top: 24, bottom: 24, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.TOOLTIP_BG,
@@ -263,6 +271,8 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         color: ink,
         fontSize: CHART_LABEL_FONT_SIZE,
         margin: 4,
+        // The first tick shares the corner with the lowest % tick.
+        showMinLabel: false,
         // Belt and braces: an explicit step thins 38 strikes, hideOverlap drops
         // any residual collision instead of painting labels on top of each other.
         hideOverlap: true,
@@ -275,6 +285,8 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     yAxis: {
       type: "value",
       scale: true,
+      min: yMin,
+      max: yMax,
       splitNumber: 3,
       axisLine: { show: false },
       axisTick: { show: false },
