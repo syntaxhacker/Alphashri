@@ -1,5 +1,5 @@
 import { createMemo, For } from "solid-js";
-import { Box, Button, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize } from "@/ui";
+import { Box, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize } from "@/ui";
 import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
 import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
@@ -55,13 +55,15 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
   return (
     <Menu closeOnItemClick={false} data-testid="patterns-timeframe-menu">
       <MenuTarget>
-        <Button
-          size="xs"
-          variant="outline"
-          rightSection={<IconChevronDown size={12} />}
-          data-testid="patterns-timeframe-select"
-          aria-label="Timeframes"
+        {/* Bare native button (Button outline/xs classes verbatim): a
+            component child made MenuTarget fall back to a second wrapper
+            button around it in the live DOM (nested-interactive). */}
+        <button
+          type="button"
+          aria-label={`Timeframe · ${summary()} — select timeframes`}
           title="Timeframes used for pattern detection (select one or more)"
+          data-testid="patterns-timeframe-select"
+          class="inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,filter] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fin-state-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-fin-bg disabled:cursor-not-allowed disabled:opacity-[0.45] rounded-[6px] border bg-transparent border-[var(--ui-button-neutral-border)] text-[var(--ui-button-neutral-text)] enabled:hover:bg-[var(--ui-button-neutral-surface-alt)] enabled:active:bg-fin-surface-alt h-[24px] px-2 text-xs gap-1"
           style={{
             "min-width": `${narrow() ? TF_MIN_WIDTH.narrow : TF_MIN_WIDTH.wide}px`,
             "max-width": `${narrow() ? TF_MAX_WIDTH.narrow : TF_MAX_WIDTH.wide}px`,
@@ -72,7 +74,10 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
           }}
         >
           {`Timeframe · ${summary()}`}
-        </Button>
+          <span class="flex-shrink-0">
+            <IconChevronDown size={12} />
+          </span>
+        </button>
       </MenuTarget>
       <MenuDropdown data-testid="patterns-timeframe-dropdown">
         <Box className="max-h-[320px] min-w-[170px] overflow-y-auto py-[2px]">

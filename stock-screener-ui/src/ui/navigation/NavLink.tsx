@@ -46,7 +46,7 @@ export function NavLink(props: UINavLinkProps) {
         <>
           <span className="font-medium">{known.label}</span>
           {known.description ? (
-            <span className={activeState ? "text-xs text-fin-primary/80" : "text-xs text-fin-text-muted"}>
+            <span className={activeState ? "text-xs text-fin-primary" : "text-xs text-fin-text-muted"}>
               {known.description}
             </span>
           ) : null}

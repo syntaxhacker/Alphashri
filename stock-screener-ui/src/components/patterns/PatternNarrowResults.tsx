@@ -38,7 +38,6 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
               data-testid={`patterns-narrow-result-${suffix()}`}
               role="button"
               tabIndex={0}
-              aria-label={`Open ${hit.symbol} ${hit.pattern_name} chart`}
               onClick={() => props.onSelect(hit)}
               onKeyDown={(event: KeyboardEvent) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
