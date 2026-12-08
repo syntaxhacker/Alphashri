@@ -14,7 +14,7 @@
  */
 import type { Page } from "@playwright/test";
 import { mockTrendingResponse, setupSectorMocks, setupUserConfigMocks } from "./apiResponses";
-import { apiRoute } from "./routeHelper";
+import { apiRoute, json } from "./routeHelper";
 
 export const SCREENER_EVIDENCE_PATH = "/screener/screener";
 
@@ -104,12 +104,6 @@ export function evidenceTrendingResponse() {
     touched: mockTrendingResponse.touched.map(relabel),
   };
 }
-
-const json = (body: object) => ({
-  status: 200,
-  contentType: "application/json",
-  body: JSON.stringify(body),
-});
 
 /** Call after `setupApiMocks` + `loginAsTestUser`, before `page.goto()`. */
 export async function setupScreenerEvidenceMocks(page: Page): Promise<void> {
