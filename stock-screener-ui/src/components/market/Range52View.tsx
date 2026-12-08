@@ -62,6 +62,7 @@ export const Range52View = (props: VisRenderProps) => {
   const [bulkError, setBulkError] = createSignal(false);
   const [narrow, setNarrow] = createSignal(false);
   const [listAtBottom, setListAtBottom] = createSignal(false);
+  const [listOverflows, setListOverflows] = createSignal(false);
 
   let bulkController: AbortController | null = null;
   const loadBulk = () => {
@@ -233,9 +234,23 @@ export const Range52View = (props: VisRenderProps) => {
     return result;
   });
 
+  // Overflow is measured on the scrollport itself (scrollHeight vs
+  // clientHeight): the scroll cue keys off real overflow at every width,
+  // so a fitting list (single-group timeline frames) never shows it and a
+  // clipped grouped list at desktop widths always does.
+  const measureListOverflow = (el?: HTMLElement | null) => {
+    const target =
+      el ?? document.querySelector<HTMLElement>('[data-testid="range52-list"]');
+    if (target) setListOverflows(target.scrollHeight > target.clientHeight + 1);
+  };
+  const onListResize = () => measureListOverflow();
+  onMount(() => window.addEventListener("resize", onListResize));
+  onCleanup(() => window.removeEventListener("resize", onListResize));
+
   createEffect(() => {
     grouped();
     setListAtBottom(false);
+    measureListOverflow();
   });
 
   // A poll replaces every decorated entry, so Solid's keyed For rebuilds the
@@ -676,21 +691,26 @@ export const Range52View = (props: VisRenderProps) => {
               rows never stretch. Below 900px the list flexes/scrolls; at
               >=900px it sizes to its rows (capped at 58vh, then scrolling)
               so a short subset pulls the footer up instead of letterboxing
-              empty panel space between the last row and the footer. Any
-              residual space below the footer is parent-owned frame height:
-              MarketScreenerPanel.tsx mounts this vis via Dynamic inside its
-              flex row (renderer roots are flex-1), so the panel height
-              itself is that file's, not this view's. */}
+              empty panel space between the last row and the footer. The
+              >=900px chain is shrinkable (grow-0/shrink/basis-auto), not
+              flex-none: a tall grouped list shrinks into the panel and
+              scrolls internally instead of clipping past the footer —
+              shrink-to-content still holds whenever the content fits.
+              Any residual space below the footer is parent-owned frame
+              height: MarketScreenerPanel.tsx mounts this vis via Dynamic
+              inside its flex row (renderer roots are flex-1), so the panel
+              height itself is that file's, not this view's. */}
           <Box
-            className="relative flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-none"
+            className="relative flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:grow-0 min-[900px]:shrink min-[900px]:basis-auto"
             data-testid="range52-list-region"
           >
           <Box
-            className="flex-1 min-w-0 min-h-0 flex flex-col gap-1 overflow-auto p-2 min-[900px]:flex-none min-[900px]:max-h-[58vh]"
+            className="flex-1 min-w-0 min-h-0 flex flex-col gap-1 overflow-auto p-2 min-[900px]:grow-0 min-[900px]:shrink min-[900px]:basis-auto min-[900px]:max-h-[58vh]"
             data-testid="range52-list"
             onScroll={(event: Event) => {
               const el = event.currentTarget as HTMLElement;
               setListAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+              measureListOverflow(el);
             }}
           >
             {/* While the bulk fetch is pending the rows below still read
@@ -750,13 +770,15 @@ export const Range52View = (props: VisRenderProps) => {
               )}
             </For>
           </Box>
-          {/* Narrow-only scroll cue in a RESERVED strip below the scrollport
-              (in-flow sibling, so the list shrinks by the cue height): an
-              absolute overlay painted over the last visible card's meta
-              line. Clears once the list is scrolled to its end. */}
-          <Show when={!listAtBottom() && pinnedEntries().length > 3}>
+          {/* Overflow-conditioned scroll cue (every width) in a RESERVED
+              strip below the scrollport (in-flow sibling, so the list
+              shrinks by the cue height): never an overlay painting over
+              the last visible card's meta line. Shows only while the
+              scrollport actually overflows and is not scrolled to its
+              end; a fitting list shows no cue at any width. */}
+          <Show when={listOverflows() && !listAtBottom() && pinnedEntries().length > 3}>
             <Box
-              className="flex h-6 flex-shrink-0 items-center justify-center border-t px-2 sm:hidden"
+              className="flex h-6 flex-shrink-0 items-center justify-center border-t px-2"
               style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
               data-testid="range52-scroll-cue"
             >

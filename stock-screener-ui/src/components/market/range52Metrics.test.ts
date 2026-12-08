@@ -29,7 +29,9 @@ import {
   bothTouchesText,
   freshnessLabel,
   bulkAsOfMixed,
+  QUADRANT_PLOT_NARROW,
   quadrantLegendEntries,
+  quadrantLabelBoxes,
   quadrantLabelPlacements,
   quadrantPointNumbers,
   selectedTouchStatement,
@@ -543,25 +545,122 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     }
   });
 
-  test("narrow left-edge cluster declutters: points whose number chip would overlap a placed chip get no chart label (key still lists them)", () => {
-    // Twelve points within ~2px x / ~32px y at the left edge (distance ~0,
-    // age ~0d): only the first few number chips can steer clear of each
-    // other, so the rest must drop their chart label instead of piling
-    // overlapping numbers onto the cluster. The point key (built from every
-    // plotted point) still identifies them.
+  test("narrow left-edge cluster fans out: every point keeps a displaced number chip and no two chips overlap", () => {
+    // Twelve points within a few px at the left edge (distance ~0, age ~0d):
+    // adjacent slots run out immediately, so chips fan into displaced grid
+    // slots (leader offsets) instead of dropping to the key untraceable.
     const points = Array.from({ length: 12 }, (_, index) => ({
       sym: `C${String(index).padStart(2, "0")}`,
       cap: 1200 - index * 100,
       value: [index * 0.05, index * 0.4] as [number, number],
     }));
     const placements = quadrantLabelPlacements(points, true);
-    expect(placements.size).toBeLessThan(points.length);
-    expect(placements.size).toBeLessThanOrEqual(6);
+    expect(placements.size).toBe(points.length);
     for (const [sym, placement] of placements) {
       expect(placement.kind, sym).toBe("number");
     }
+    expect([...placements.values()].filter((p) => p.offset).length).toBeGreaterThan(0);
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(12);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
     // Every plotted point remains in the point key regardless of labelling.
     expect(quadrantLegendEntries(points).total).toBe(12);
+  });
+
+  test("390px 4-5% cluster fixture: every point keeps its number chip, no two chips overlap, displaced chips carry leader offsets", () => {
+    // Mirrors range52-quadrant-high-390x844: a dozen cap-ranked points packed
+    // at 1-8% distance / 8-48d (numbers 5/6/3/2 inside the 4-5% huddle,
+    // 9/10/11 in the same blob) plus one isolated point at ~17%/82d.
+    const cluster = [
+      { sym: "P01", cap: 1200, dist: 1.2, days: 8, size: 26 },
+      { sym: "P02", cap: 1100, dist: 5.2, days: 14, size: 25 },
+      { sym: "P03", cap: 1000, dist: 4.6, days: 20, size: 24 },
+      { sym: "P04", cap: 900, dist: 8.4, days: 12, size: 23 },
+      { sym: "P05", cap: 800, dist: 4.2, days: 26, size: 22 },
+      { sym: "P06", cap: 700, dist: 5.0, days: 30, size: 21 },
+      { sym: "P07", cap: 600, dist: 1.8, days: 42, size: 20 },
+      { sym: "P08", cap: 500, dist: 3.6, days: 48, size: 19 },
+      { sym: "P09", cap: 400, dist: 3.0, days: 18, size: 18 },
+      { sym: "P10", cap: 300, dist: 2.4, days: 24, size: 17 },
+      { sym: "P11", cap: 200, dist: 4.8, days: 8, size: 16 },
+      { sym: "P12", cap: 100, dist: 16.8, days: 82, size: 15 },
+    ];
+    const points = cluster.map((p) => ({
+      sym: p.sym,
+      cap: p.cap,
+      value: [p.dist, p.days] as [number, number],
+      symbolSize: p.size,
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    // No dropped numbers in the cluster: every point (incl. 9/10/11) keeps
+    // its point-key number on the plot, traceable via its leader offset.
+    expect([...placements.keys()].sort()).toEqual(cluster.map((p) => p.sym).sort());
+    for (const placement of placements.values()) expect(placement.kind).toBe("number");
+    expect([...quadrantLabelPlacements(points, true)]).toEqual([...placements]);
+    expect([...placements.values()].filter((p) => p.offset).length).toBeGreaterThan(0);
+    // Zero chip-chip overlaps in planning px.
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(12);
+    const overlaps = (a: (typeof boxes)[number], b: (typeof boxes)[number]) =>
+      a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlaps(boxes[i]!, boxes[j]!), `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
+    // Builder: every point is labelled; displaced chips render offset from
+    // their point with one two-point leader line each in markLine.
+    const rows = cluster.map((p) =>
+      makeRow({ symbol: p.sym, marketCapCr: p.cap, close: 120 * (1 - p.dist / 100), highDaysAgo: p.days }),
+    );
+    const option = buildRange52QuadrantOption(rows, "high", true);
+    const data = option.series[0]!.data as Array<{
+      sym: string;
+      label?: { show: boolean; formatter: string; offset?: [number, number] };
+    }>;
+    for (const p of cluster) {
+      expect(data.find((d) => d.sym === p.sym)?.label?.show, p.sym).toBe(true);
+    }
+    const displaced = data.filter((d) => d.label?.offset);
+    expect(displaced.length).toBeGreaterThan(0);
+    const markData = option.series[0]!.markLine.data as Array<unknown>;
+    expect(markData.length).toBe(2 + displaced.length);
+    expect(markData.slice(2).every((entry) => Array.isArray(entry))).toBe(true);
+  });
+
+  test("narrow displaced chip centres stay inside the plot so their leader lines render in-axis", () => {
+    // Corner cluster (bottom-left): displaced chips fan toward the margins.
+    // A chip centre outside the axes (data x<0/>20 or y<0/>yMax) makes
+    // ECharts drop its markLine leader entirely — chips 9/11 in the 390
+    // quadrant evidence frame rendered with no traceable line.
+    const points = Array.from({ length: 8 }, (_, i) => ({
+      sym: `K${i}`,
+      cap: 900 - i * 100,
+      value: [0.3 + i * 0.15, 1 + i] as [number, number],
+      symbolSize: 20,
+    }));
+    const placements = quadrantLabelPlacements(points, true);
+    expect(placements.size).toBe(points.length);
+    const boxes = quadrantLabelBoxes(points, true);
+    let displaced = 0;
+    for (const [sym, placement] of placements) {
+      if (!placement.offset) continue;
+      displaced++;
+      const box = boxes.get(sym)!;
+      const cx = (box.x0 + box.x1) / 2;
+      const cy = (box.y0 + box.y1) / 2;
+      expect(cx, sym).toBeGreaterThanOrEqual(0);
+      expect(cx, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.width);
+      expect(cy, sym).toBeGreaterThanOrEqual(0);
+      expect(cy, sym).toBeLessThanOrEqual(QUADRANT_PLOT_NARROW.height);
+    }
+    expect(displaced).toBeGreaterThan(0);
   });
 
   test("quadrant axes and reference lines are labelled in days", () => {
@@ -574,7 +673,7 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(option.series[0]!.markLine.data[1]!.label.formatter).toBe("10 days");
   });
 
-  test("direct labels: symbols wide (number fallback), numbers narrow with cluster declutter", () => {
+  test("direct labels: symbols wide (number fallback), numbers narrow with cluster fan-out", () => {
     const rows = [
       makeRow({ symbol: "AAA", marketCapCr: 100, highDaysAgo: 10 }),
       makeRow({ symbol: "BBB", marketCapCr: 500, highDaysAgo: 10 }),
@@ -597,18 +696,16 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(wide.get("EEE")?.label?.formatter).toBe("5");
 
     // Narrow: long symbols struck neighbouring dots in evidence, so points
-    // carry point-key numbers instead (cap rank) — but only a chip that
-    // clears placed chips AND every other point (with padding) is drawn;
-    // the rest drop to the point key instead of colliding at the left edge.
-    // Wide keeps the least-bad number above.
+    // carry point-key numbers instead (cap rank). All five share one
+    // coordinate, so after the first adjacent chip the rest fan out to
+    // displaced slots (label offset + leader) instead of dropping — every
+    // point keeps its number traceable to its dot. Wide keeps the
+    // least-bad number above.
     const narrow = bySym(buildRange52QuadrantOption(rows, "high", true));
-    const expectedNumbers: Record<string, string> = { BBB: "1" };
+    const expectedNumbers: Record<string, string> = { BBB: "1", CCC: "2", DDD: "3", AAA: "4", EEE: "5" };
     for (const [sym, num] of Object.entries(expectedNumbers)) {
       expect(narrow.get(sym)?.label?.show, sym).toBe(true);
       expect(narrow.get(sym)?.label?.formatter, sym).toBe(num);
-    }
-    for (const sym of ["CCC", "DDD", "AAA", "EEE"]) {
-      expect(narrow.get(sym)?.label, sym).toBeUndefined();
     }
   });
 
@@ -653,17 +750,21 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     expect(new Set(widePositions).size).toBe(3);
     expect(wide.get("AAA")?.kind).toBe("symbol");
 
-    // Narrow (padded point-clear only): the first two chips steer clear,
-    // the third can only land on a placed chip, so it drops to the key.
+    // Narrow: the first two chips take adjacent slots; the third fans out
+    // to a displaced slot (leader offset) instead of dropping to the key.
+    // No two chip boxes overlap in planning px.
     const narrow = quadrantLabelPlacements(points, true);
-    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", undefined]);
-    expect(
-      new Set(
-        ["AAA", "BBB"]
-          .map((sym) => narrow.get(sym)?.position)
-          .filter((position) => position !== undefined),
-      ).size,
-    ).toBe(2);
+    expect(["AAA", "BBB", "CCC"].map((sym) => narrow.get(sym)?.text)).toEqual(["1", "2", "3"]);
+    expect(narrow.get("CCC")?.offset).toBeDefined();
+    const boxes = [...quadrantLabelBoxes(points, true).values()];
+    expect(boxes.length).toBe(3);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `chip ${i} vs ${j}`).toBe(false);
+      }
+    }
   });
 
   test("quadrantPointNumbers ranks by cap then symbol; legend entries cap with a total", () => {

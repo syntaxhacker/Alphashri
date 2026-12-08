@@ -101,6 +101,25 @@ describe("Range52Histogram", () => {
     expect(bar(5)).toHaveAttribute("data-bin-color", VIZ_SCALE_PNL[4]);
   });
 
+  test("every bin button carries the shared inset focus ring and no inline box-shadow overriding it", () => {
+    renderHistogram();
+
+    // The ring paints via box-shadow; an inline box-shadow (the old pinned
+    // paint) overrides it wholesale, leaving keyboard focus invisible.
+    for (let index = 0; index < 10; index += 1) {
+      const el = bin(index);
+      expect(el.className, `bin-${index}`).toContain("focus-visible:ring-inset");
+      expect(el.className, `bin-${index}`).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+      expect(el.className, `bin-${index}`).toContain("focus-visible:ring-2");
+      expect(el.style.boxShadow, `bin-${index}`).toBe("");
+    }
+    // Pinned paint is class-based now, so focus ring and pin coexist.
+    fireEvent.click(bin(0));
+    expect(bin(0)).toHaveAttribute("data-pinned", "true");
+    expect(bin(0).className).toContain("shadow-[inset_0_0_0_2px_var(--color-fin-text)]");
+    expect(bin(0).style.boxShadow).toBe("");
+  });
+
   test("keeps the median marker, count header, 0/100 axis and bin heights", () => {
     renderHistogram();
 
@@ -184,7 +203,13 @@ describe("Range52Histogram", () => {
     expect(mid.tagName).toBe("BUTTON");
     expect(mid).toHaveAttribute("aria-label", "40 to 50 percent of range, 1 stock");
     expect(mid).toHaveAttribute("aria-pressed", "false");
-    expect(mid).toHaveClass("focus-visible:ring-1", "focus-visible:ring-fin-text");
+    // Shared inset ring vocabulary (was ad-hoc ring-1/fin-text, overridden
+    // by the old inline pinned box-shadow — see the ring test above).
+    expect(mid).toHaveClass(
+      "focus-visible:ring-2",
+      "focus-visible:ring-inset",
+      "focus-visible:ring-[var(--color-fin-state-focus)]",
+    );
   });
 
   test("the bin rail is an announced group and the median marker is decorative", () => {

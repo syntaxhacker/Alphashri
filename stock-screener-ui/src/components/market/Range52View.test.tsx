@@ -181,6 +181,12 @@ function clickSegment(testId: string, value: string) {
   fireEvent.click(button);
 }
 
+function setListMetrics(el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop = 0) {
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+  Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: scrollTop });
+}
+
 function setScrollMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number, scrollLeft = 0) {
   Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
@@ -413,19 +419,40 @@ describe("Range52View range lab", () => {
     expect(screen.queryByTestId("range52-loading")).not.toBeInTheDocument();
   });
 
-  test("narrow list shows a scroll cue in a reserved strip below the scrollport (never overlaying a card)", async () => {
+  test("list shows a scroll cue in a reserved strip below the scrollport when it overflows (never overlaying a card)", async () => {
     await renderWithTouch();
-    const cue = screen.getByTestId("range52-scroll-cue");
+    const list = screen.getByTestId("range52-list");
+    // Cue is overflow-conditioned at every width now (was narrow-only and
+    // default-on): stub an overflowing scrollport, then it appears.
+    setListMetrics(list, 1000, 200, 0);
+    fireEvent.scroll(list);
+    const cue = await screen.findByTestId("range52-scroll-cue");
     expect(cue).toHaveTextContent("Scroll for more");
-    expect(cue.className).toContain("sm:hidden");
+    expect(cue.className).not.toContain("sm:hidden");
     // In-flow strip after the list: the scrollport shrinks by the cue height
     // instead of the cue painting over the last visible card's meta line.
     expect(cue.className).not.toContain("absolute");
     expect(cue.className).toContain("flex-shrink-0");
-    const list = screen.getByTestId("range52-list");
     expect(list.parentElement).toBe(cue.parentElement);
     expect(list.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(list.contains(cue)).toBe(false);
+  });
+
+  test("scroll cue is overflow-conditioned at every width: absent when the list fits, present on overflow, clears at bottom", async () => {
+    await renderWithTouch();
+    const list = screen.getByTestId("range52-list");
+    // No overflow (happy-dom 0/0 metrics): no cue even with >3 rows — a
+    // fitting list (e.g. single-group timeline frames) never shows one.
+    expect(screen.queryByTestId("range52-scroll-cue")).not.toBeInTheDocument();
+    setListMetrics(list, 1000, 200, 0);
+    fireEvent.scroll(list);
+    await waitFor(() => expect(screen.getByTestId("range52-scroll-cue")).toBeInTheDocument());
+    // Same affordance at desktop widths: not narrow-only (no sm:hidden).
+    expect(screen.getByTestId("range52-scroll-cue").className).not.toContain("sm:hidden");
+    // Scrolled to the end (796 + 200 >= 1000 - 4): cue clears.
+    setListMetrics(list, 1000, 200, 796);
+    fireEvent.scroll(list);
+    await waitFor(() => expect(screen.queryByTestId("range52-scroll-cue")).not.toBeInTheDocument());
   });
 
   test("range→quadrant switches to the ECharts scatter with side colour and click identity", async () => {
@@ -483,10 +510,18 @@ describe("Range52View range lab", () => {
     await renderView(ROWS);
     const list = screen.getByTestId("range52-list");
     // Mobile keeps the flex-1 scrollport; >=900px the list sizes to its rows
-    // (capped, still scrolling) so the footer follows short subsets.
+    // (capped, still scrolling) so the footer follows short subsets. The
+    // chain is shrinkable (grow-0/shrink/basis-auto) rather than flex-none
+    // so a tall grouped list shrinks into the panel instead of clipping
+    // past the footer; fitting content still sizes to its rows.
     expect(list.className).toContain("flex-1");
-    expect(list.className).toContain("min-[900px]:flex-none");
+    expect(list.className).not.toContain("min-[900px]:flex-none");
+    expect(list.className).toContain("min-[900px]:shrink");
+    expect(list.className).toContain("min-[900px]:basis-auto");
     expect(list.className).toContain("min-[900px]:max-h-[58vh]");
+    const region = screen.getByTestId("range52-list-region");
+    expect(region.className).not.toContain("min-[900px]:flex-none");
+    expect(region.className).toContain("min-[900px]:shrink");
   });
 
   test("the toolbar wraps and the timeline rail scrolls instead of clipping", async () => {

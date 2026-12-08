@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import {
   POS_BIN_COUNT,
@@ -176,10 +177,14 @@ export function Range52Histogram(props: {
             const isPinned = () => pinnedBin() === bin();
             const range = posBinRange(bin());
             const color = range52HistogramBinColor(bin());
+            // Pinned paint is a class, never inline box-shadow: an inline
+            // shadow overrides the focus ring's shadow wholesale.
             return (
               <button
                 type="button"
-                className="flex-1 h-full min-w-0 flex items-end cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                className={`flex-1 h-full min-w-0 flex items-end cursor-pointer ${FOCUS_RING_INSET} ${
+                  isPinned() ? "shadow-[inset_0_0_0_2px_var(--color-fin-text)]" : ""
+                }`}
                 data-testid={`range52-histogram-bin-${bin()}`}
                 data-bin={bin()}
                 data-count={count}
@@ -188,9 +193,6 @@ export function Range52Histogram(props: {
                 aria-label={`${range.low} to ${range.high} percent of range, ${count} ${count === 1 ? "stock" : "stocks"}`}
                 aria-pressed={isPinned()}
                 aria-disabled={count === 0}
-                style={{
-                  "box-shadow": isPinned() ? `inset 0 0 0 2px ${VIZ_TEXT}` : "none",
-                }}
                 onMouseEnter={() => setHoverBin(bin())}
                 onMouseLeave={() => clearPeek(bin())}
                 onFocus={() => setHoverBin(bin())}
