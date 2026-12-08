@@ -11,7 +11,7 @@ import {
   updatePositionNotesAction,
 } from "../../state/paperTrading";
 import type { PaperPosition, PaperScanItem } from "../../types/paperTrading";
-import { TanStackTable, type TableColumnDef, type SortEntry } from "./TanStackTable";
+import { TanStackTable, type TableColumnDef, type SortEntry } from "../common/TanStackTable";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { FlashValue } from "../common/tableCells";
 import {
@@ -452,6 +452,8 @@ export function PositionsTableBody(props: {
 
   return (
     <TanStackTable<PaperPosition>
+      metricsPreset="paper"
+      remountChangedRows
       className="paper-positions-table"
       data={props.positions}
       columns={columns()}
@@ -525,6 +527,8 @@ export function StrategySummaryFooter(props: {
         Strategy Summary
       </Text>
       <TanStackTable
+        metricsPreset="paper"
+        remountChangedRows
         data={summaries()}
         columns={columns}
         enableSorting={false}
