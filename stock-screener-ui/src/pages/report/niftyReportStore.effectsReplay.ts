@@ -33,6 +33,8 @@ import {
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_ALERT_TTL_MS,
   PREMOVE_FLIP_WINDOW_MS,
+  PREMOVE_WALL_CONTEXT_MIN_SCORE,
+  PREMOVE_WALL_HOLD_MS,
   REPLAY_PLAY_MS,
   WALL_HISTORY_MAX,
   WALL_HISTORY_WINDOW_MS,
@@ -322,6 +324,48 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     return score >= PREMOVE_ARMED + 1 && score > opposite.score;
   };
 
+  // Wall-context margin: a counter-trend arm (spot held beyond the far wall
+  // both now and PREMOVE_WALL_HOLD_MS ago) needs a stronger score to blare.
+  // Missing walls/points/spots fail open so an unarmed board never silences.
+  const wallContextOk = (side: "up" | "down", score: number, points: OiPoint[]): boolean => {
+    if (!points.length) return true;
+    const current = untrack(() => report());
+    if (!current) return true;
+    const board = resolveWallBoard(current.wallsNear, current.walls);
+    const callWall = board?.calls?.[0]?.strike;
+    const putWall = board?.puts?.[0]?.strike;
+    const last = points.length - 1;
+    const j = indexAgo(points, last, PREMOVE_WALL_HOLD_MS / 1000);
+    const nowSpot = points[last]?.spot;
+    const agoSpot = points[j]?.spot;
+    if (
+      nowSpot == null ||
+      agoSpot == null ||
+      !Number.isFinite(nowSpot) ||
+      !Number.isFinite(agoSpot)
+    ) {
+      return true;
+    }
+    let trend: "up" | "down" | null = null;
+    if (
+      callWall != null &&
+      Number.isFinite(callWall) &&
+      nowSpot > callWall &&
+      agoSpot > callWall
+    ) {
+      trend = "up";
+    } else if (
+      putWall != null &&
+      Number.isFinite(putWall) &&
+      nowSpot < putWall &&
+      agoSpot < putWall
+    ) {
+      trend = "down";
+    }
+    if (!trend || trend === side) return true;
+    return score >= PREMOVE_WALL_CONTEXT_MIN_SCORE;
+  };
+
   const upSpell = newSpellState();
   createEffect(() => {
     const score = preMove();
@@ -333,8 +377,10 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     // untrack: the ignition read must not subscribe this poll-counting
     // effect to every chain10s update.
     if (pollSpell(upSpell, score.state === "armed", now)) {
-      const ignition = ignitionNow(untrack(() => oiPoints()), "up");
-      const canEscalate = ignition && flipMarginOk("up", score.score, now);
+      const points = untrack(() => oiPoints());
+      const ignition = ignitionNow(points, "up");
+      const canEscalate =
+        ignition && flipMarginOk("up", score.score, now) && wallContextOk("up", score.score, points);
       lastFiredBySide.up = { at: now, score: score.score };
       setArmingTrail((previous) => [
         { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition },
@@ -355,8 +401,10 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     // Late confirmation: this spell fired unconfirmed but is still armed;
     // escalate once when ignition (and the margin) arrive, never twice.
     if (!upSpell.fired || upSpell.escalated || score.state !== "armed") return;
-    if (!ignitionNow(untrack(() => oiPoints()), "up")) return;
+    const points = untrack(() => oiPoints());
+    if (!ignitionNow(points, "up")) return;
     if (!flipMarginOk("up", score.score, now)) return;
+    if (!wallContextOk("up", score.score, points)) return;
     upSpell.escalated = true;
     setPreMoveAlert(score);
     if (!alertsMuted()) {
@@ -375,8 +423,10 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     if (mode() !== "live") return;
     const now = Date.now();
     if (pollSpell(downSpell, score.state === "armed", now)) {
-      const ignition = ignitionNow(untrack(() => oiPoints()), "down");
-      const canEscalate = ignition && flipMarginOk("down", score.score, now);
+      const points = untrack(() => oiPoints());
+      const ignition = ignitionNow(points, "down");
+      const canEscalate =
+        ignition && flipMarginOk("down", score.score, now) && wallContextOk("down", score.score, points);
       lastFiredBySide.down = { at: now, score: score.score };
       setArmingTrail((previous) => [
         { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition },
@@ -395,8 +445,10 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
       return;
     }
     if (!downSpell.fired || downSpell.escalated || score.state !== "armed") return;
-    if (!ignitionNow(untrack(() => oiPoints()), "down")) return;
+    const points = untrack(() => oiPoints());
+    if (!ignitionNow(points, "down")) return;
     if (!flipMarginOk("down", score.score, now)) return;
+    if (!wallContextOk("down", score.score, points)) return;
     downSpell.escalated = true;
     setPreMoveAlert(score);
     if (!alertsMuted()) {
