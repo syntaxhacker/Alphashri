@@ -8,6 +8,7 @@ import {
   legCandleMarkers,
   legExitCandle,
   legMark,
+  PLAYHEAD_DOT_MARKER_SIZE,
   toChartCandles,
 } from "./legCandles";
 import * as palette from "@/ui/palette";
@@ -174,7 +175,13 @@ describe("leg candle markers", () => {
       shape: "circle",
       color: palette.PRIMARY,
       text: "",
+      size: PLAYHEAD_DOT_MARKER_SIZE,
     });
+    // The engine floors circle diameter at 8px, and any size ≤0.4 stays at
+    // that floor even at its 30px bar-spacing cap — so the dot never again
+    // covers the bar it marks. Entry/exit markers keep the full size.
+    expect(PLAYHEAD_DOT_MARKER_SIZE).toBeLessThanOrEqual(0.4);
+    expect(markers[0].size).toBe(1);
     expect(markers.some((marker) => marker.text?.startsWith("₹"))).toBe(false);
   });
 
