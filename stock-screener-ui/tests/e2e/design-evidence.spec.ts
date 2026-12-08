@@ -553,19 +553,27 @@ const ROUTES: readonly EvidenceRoute[] = [
     },
   },
   {
-    // The shell's page-level ErrorAlert carries no testid, so the state is
-    // asserted by its fixture message and Retry action; the no-report
-    // testid below it is asserted too.
+    // Fixed-copy contract: every load failure shows the one human message
+    // (`nifty-report-error`), the raw fixture detail stays in the console
+    // only, and the empty/loading states below stay silent instead of
+    // repeating the failure in second copy.
     name: "report-error",
     path: "/report/index",
-    ready: '[data-testid="nifty-report-panel"]',
+    ready: '[data-testid="nifty-report-error"]',
     setup: setupReportError,
     verify: async (page) => {
-      await expect(
-        page.getByText("evidence fixture: Nifty report feed down"),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
-      await expect(page.getByTestId("nifty-report-empty")).toBeVisible();
+      const banner = page.getByTestId("nifty-report-error");
+      await expect(banner).toHaveCount(1);
+      await expect(banner).toBeVisible();
+      await expect(page.getByTestId("nifty-report-error-message")).toHaveText(
+        "The report could not be loaded. Try again.",
+      );
+      await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
+      await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
+      await expect(page.getByTestId("nifty-report-loading")).toHaveCount(0);
+      const bodyText = await page.evaluate(() => document.body.textContent ?? "");
+      expect(bodyText).not.toContain("evidence fixture");
+      expect(bodyText).not.toContain("Nifty report feed down");
     },
   },
   {
