@@ -968,6 +968,9 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
             from_date=from_date,
             to_date=to_date,
             daily_only=True,
+            # The 52W high/low is cached under today's date and used as the
+            # current level; never derive it from a completed session behind.
+            max_lag_sessions=0,
         )
         if df is not None and not df.empty:
             highs = df['high'].tolist()

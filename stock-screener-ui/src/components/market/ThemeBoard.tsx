@@ -1,4 +1,13 @@
-import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Index,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  onCleanup,
+} from "solid-js";
 import { Box, Button, Select, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import {
   NEGATIVE,
@@ -307,14 +316,32 @@ export function ThemeBoard(props: VisRenderProps) {
   const [detailReload, setDetailReload] = createSignal(0);
   const [focusRequested, setFocusRequested] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
+  const detailId = createUniqueId();
 
   let listController: AbortController | null = null;
   let detailController: AbortController | null = null;
+  /** The row that opened the detail, so closing it can put focus back. */
+  let selectedRowEl: HTMLElement | null = null;
 
   /** Only an explicit selection moves focus; an initial render never does. */
-  const selectTheme = (group: SectorGroup) => {
+  const selectTheme = (group: SectorGroup, origin?: HTMLElement) => {
+    selectedRowEl = origin ?? null;
     setFocusRequested(true);
     setSelected(group);
+  };
+
+  /**
+   * The detail is an in-flow disclosure, not a modal, so closing it must return
+   * focus to the row instead of dropping it on <body>. Escape is the keyboard
+   * equivalent of the visible "All themes" control.
+   */
+  const closeDetail = () => {
+    const origin = selectedRowEl;
+    selectedRowEl = null;
+    setSelected(null);
+    queueMicrotask(() => {
+      if (origin?.isConnected) origin.focus();
+    });
   };
 
   createEffect(() => {
@@ -471,27 +498,110 @@ export function ThemeBoard(props: VisRenderProps) {
     return { quoted, noQuote };
   });
 
-  // Real components: the registry panel polls `rows` every few seconds. Calling
-  // these as functions inside JSX would re-run them on each poll, replace the
-  // focused row/detail button and blur it (UX_PRINCIPLES §10).
+  // Rows reconcile by theme key (a string), not by the group object: the
+  // registry panel polls `rows` every few seconds and hands back fresh objects,
+  // so an object-keyed For would replace every row on each poll (and drop focus
+  // from an interactive row). The keyed list keeps the DOM node while the row
+  // content updates in place from rowsByKey(). Name-less groups get an
+  // occurrence suffix so duplicate names still get distinct keys.
+  const rowEntries = createMemo(() => {
+    const seen = new Map<string, number>();
+    return rows().map((group) => {
+      const base = themeSlug(group) ?? `no-slug:${group.name}`;
+      const occurrence = seen.get(base) ?? 0;
+      seen.set(base, occurrence + 1);
+      return { key: occurrence === 0 ? base : `${base}#${occurrence}`, group };
+    });
+  });
+  const rowKeys = createMemo(() => rowEntries().map((entry) => entry.key));
+  const rowsByKey = createMemo(() => {
+    const byKey = new Map<string, SectorGroup>();
+    for (const entry of rowEntries()) byKey.set(entry.key, entry.group);
+    return byKey;
+  });
+
   const BarChart = () => (
     <Box
       className="flex-1 min-w-0 min-h-0 flex flex-col overflow-auto gap-1 p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
     >
-      <For each={rows()}>
-        {(group, index) => {
-          const key = () => themeSlug(group) ?? `no-slug-${index()}`;
-          const marked = () => selectedKey() !== null && themeSlug(group) === selectedKey();
-          const rawChange = group.change;
-          const change = finite(rawChange);
-          const geometry = themeBarGeometry(change, extent());
+      {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes
+          are named where they are read — tooltips alone left the denominators
+          to hover. Narrow rows carry breadth under the name instead of in a
+          column, so the theme cell labels that line. */}
+      <Box
+        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-1"
+        style={{
+          "grid-template-columns": desktop()
+            ? BOARD_GRID_COLUMNS.wide
+            : BOARD_GRID_COLUMNS.narrow,
+        }}
+        data-testid="theme-board-col-header"
+      >
+        <Box className="min-w-0">
+          <Text span size="xs" fw={600} c={VIZ_MUTED} class="block leading-tight">
+            Theme
+          </Text>
+          <Show when={!desktop()}>
+            <Text span size="xs" c={VIZ_MUTED} class="block leading-tight">
+              52W H/L %
+            </Text>
+          </Show>
+        </Box>
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          class="min-w-0 truncate"
+          title={`${period()} change`}
+        >
+          {period()} change
+        </Text>
+        <Text span size="xs" c={VIZ_MUTED} class="min-w-0 text-right">
+          %
+        </Text>
+        <Text
+          span
+          size="xs"
+          c={VIZ_MUTED}
+          class="min-w-0 text-right"
+          title="stocks · advances/declines"
+          data-testid="theme-board-col-count"
+        >
+          n · A/D
+        </Text>
+        <Show when={desktop()}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            class="min-w-0 text-right"
+            title={BREADTH_LEGEND}
+            data-testid="theme-board-col-breadth"
+          >
+            52W H/L %
+          </Text>
+        </Show>
+      </Box>
+      <For each={rowKeys()}>
+        {(rowKey, index) => {
+          const group = () => rowsByKey().get(rowKey)!;
+          const key = () => themeSlug(group()) ?? `no-slug-${index()}`;
+          const marked = () => selectedKey() !== null && themeSlug(group()) === selectedKey();
+          const rawChange = () => group().change;
+          const change = () => finite(rawChange());
+          const geometry = () => themeBarGeometry(change(), extent());
+          const changeTone = () => {
+            const value = rawChange();
+            if (typeof value !== "number") return VIZ_MUTED;
+            return value >= 0 ? VIZ_UP : VIZ_DOWN;
+          };
+          // flex-1 lets the rows share leftover panel height (min-content
+          // floor keeps long boards scrollable instead of compressing rows).
           const rowClass = (clickable: boolean) =>
-            `grid w-full min-w-0 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
-              clickable
-                ? "cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1"
-                : "cursor-default"
+            `grid w-full min-w-0 flex-1 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
+              clickable ? "cursor-pointer hover:brightness-110" : "cursor-default"
             } ${marked() ? "ring-1 ring-fin-primary" : ""}`;
           const rowStyle = () => ({
             "border-color": VIZ_GRID,
@@ -500,7 +610,7 @@ export function ThemeBoard(props: VisRenderProps) {
               ? BOARD_GRID_COLUMNS.wide
               : BOARD_GRID_COLUMNS.narrow,
           });
-          const title = tooltipText(group);
+          const title = () => tooltipText(group());
           const RowContent = () => (
             <>
               <Box className="min-w-0">
@@ -508,23 +618,23 @@ export function ThemeBoard(props: VisRenderProps) {
                   span
                   size="xs"
                   fw={600}
-                  title={group.name}
+                  title={group().name}
                   data-testid={`theme-board-name-${key()}`}
                   class="block whitespace-normal break-words leading-tight"
                   c={VIZ_TEXT}
                 >
-                  {group.name}
+                  {group().name}
                 </Text>
                 <Show when={!desktop()}>
                   <Text
                     span
                     size="xs"
                     class="block font-mono tabular-nums"
-                    title={`${breadthText(group)} · ${medianTip(group)}`}
+                    title={`${breadthText(group())} · ${medianTip(group())}`}
                     data-testid={`theme-board-breadth-narrow-${key()}`}
                     c={VIZ_MUTED}
                   >
-                    {breadthText(group)}
+                    {breadthText(group())}
                   </Text>
                 </Show>
               </Box>
@@ -537,9 +647,9 @@ export function ThemeBoard(props: VisRenderProps) {
                   data-testid={`theme-board-bar-${key()}`}
                   className="absolute inset-y-1 rounded-fin"
                   style={{
-                    left: geometry.left,
-                    width: geometry.width,
-                    "background-color": themeBarColor(change, extent()),
+                    left: geometry().left,
+                    width: geometry().width,
+                    "background-color": themeBarColor(change(), extent()),
                   }}
                 />
               </Box>
@@ -547,40 +657,44 @@ export function ThemeBoard(props: VisRenderProps) {
                 span
                 size="xs"
                 class="w-14 min-w-0 text-right font-mono tabular-nums"
-                c={typeof rawChange !== "number" ? VIZ_MUTED : rawChange >= 0 ? VIZ_UP : VIZ_DOWN}
+                c={changeTone()}
               >
-                {changeText(rawChange)}
+                {changeText(rawChange())}
               </Text>
               <Text
                 span
                 size="xs"
                 class="min-w-0 text-right font-mono tabular-nums"
-                title={`${group.advances} advances / ${group.declines} declines`}
+                title={`${group().advances} advances / ${group().declines} declines`}
                 c={VIZ_MUTED}
               >
-                {group.stock_count} · {group.advances}/{group.declines}
+                {group().stock_count} · {group().advances}/{group().declines}
+                <span class="sr-only">
+                  {` ${group().stock_count} stocks, ${group().advances} advances, ${group().declines} declines, ${breadthWords(group())}. Opens theme details.`}
+                </span>
               </Text>
               <Show when={desktop()}>
                 <Text
                   span
                   size="xs"
                   class="min-w-0 text-right font-mono tabular-nums"
-                  title={medianTip(group)}
+                  title={medianTip(group())}
                   data-testid={`theme-board-breadth-${key()}`}
                   c={VIZ_MUTED}
                 >
-                  {breadthText(group)}
+                  {breadthText(group())}
                 </Text>
               </Show>
             </>
           );
-          return themeSlug(group) ? (
+          return themeSlug(group()) ? (
             <button
               type="button"
               data-testid={`theme-board-row-${key()}`}
-              title={title}
-              aria-label={title}
-              onClick={() => selectTheme(group)}
+              title={title()}
+              aria-expanded={marked()}
+              aria-controls={marked() ? detailId : undefined}
+              onClick={(event) => selectTheme(group(), event.currentTarget)}
               className={rowClass(true)}
               style={rowStyle()}
             >
@@ -589,7 +703,7 @@ export function ThemeBoard(props: VisRenderProps) {
           ) : (
             <div
               data-testid={`theme-board-row-${key()}`}
-              title={title}
+              title={title()}
               className={rowClass(false)}
               style={rowStyle()}
             >
@@ -608,6 +722,8 @@ export function ThemeBoard(props: VisRenderProps) {
         fallback={
           <Box
             className="flex-1 min-w-0 min-h-0 flex flex-col gap-2 overflow-auto p-2"
+            role="status"
+            aria-label="Loading themes"
             data-testid="theme-board-loading"
           >
             <For each={Array.from({ length: 12 }, (_, index) => index)}>
@@ -708,15 +824,22 @@ export function ThemeBoard(props: VisRenderProps) {
 
   const DetailView = () => (
     <Box
+      id={detailId}
       className="flex-1 min-w-0 min-h-0 flex flex-col gap-2 p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board-detail"
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeDetail();
+      }}
     >
       <ToolbarRow gap={8} wrap={false} clip className="flex-shrink-0">
         <Button
           size="xs"
           variant="subtle"
-          onClick={() => setSelected(null)}
+          onClick={closeDetail}
           data-testid="theme-board-detail-close"
         >
           ← All themes
@@ -760,16 +883,14 @@ export function ThemeBoard(props: VisRenderProps) {
 
       <Show when={detail()}>
         <Box className="flex flex-1 min-h-0 flex-col gap-1" data-testid="theme-board-member-heatmap">
+          {/* Tiles are borderless neutral surfaces (signed text carries the
+              value), so the ramp scale is explained once by the board footer
+              legend — repeating its swatch here duplicated the legend and
+              implied a tile fill. Only the tile-specific codes stay, including
+              the dash a quoted row prints when it has no change. */}
           <Box className="flex flex-shrink-0 items-center gap-2" data-testid="theme-board-member-legend">
-            <Box
-              className="h-2 w-16 rounded-fin"
-              style={{ background: marketColorRampCss() }}
-            />
-            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-member-scale-note">
-              loss ← 0 → gain
-            </Text>
             <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-relvol-note">
-              × = rel vol
+              × = rel vol · — = change unavailable
             </Text>
           </Box>
           {/* One scroll surface for the detail's own content: tiles grow to fit
@@ -808,10 +929,9 @@ export function ThemeBoard(props: VisRenderProps) {
                     <button
                       type="button"
                       title={label()}
-                      aria-label={label()}
                       data-testid={`theme-board-member-${member().symbol}`}
                       onClick={() => props.onSymbolClick?.(member().symbol)}
-                      className={`flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-fin px-2 py-1 text-left hover:brightness-110 focus-within:ring-1 ${
+                      className={`flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-fin px-2 py-1 text-left hover:brightness-110 ${
                         desktop() ? "min-h-[60px]" : "min-h-[44px]"
                       }`}
                       style={{
@@ -827,12 +947,16 @@ export function ThemeBoard(props: VisRenderProps) {
                         data-testid={`theme-board-member-label-${member().symbol}`}
                       >
                         <Box className="flex w-full min-w-0 items-center gap-1.5">
-                          <SymbolAvatar
-                            symbol={member().symbol}
-                            name={member().name}
-                            logo={symbolLogoUrl(member().symbol)}
-                            size={20}
-                          />
+                          {/* The symbol text beside it already names the stock;
+                              the avatar's alt would repeat it in the tile name. */}
+                          <div aria-hidden="true" class="contents">
+                            <SymbolAvatar
+                              symbol={member().symbol}
+                              name={member().name}
+                              logo={symbolLogoUrl(member().symbol)}
+                              size={20}
+                            />
+                          </div>
                           <Box
                             className="min-w-0 flex-1"
                             title={displaySymbol(member().symbol)}
@@ -870,6 +994,9 @@ export function ThemeBoard(props: VisRenderProps) {
                           </Text>
                         </Box>
                       </Box>
+                      {/* The visible tile is symbol + signed change + multiple;
+                          the theme and the words behind the × are only here. */}
+                      <span class="sr-only">{`${themeName()} · ${relVolTip(member().relVol)}`}</span>
                     </button>
                   );
                 }}

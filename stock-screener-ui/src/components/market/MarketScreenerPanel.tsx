@@ -771,6 +771,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   };
   const isNarrow = useMediaQuery("(max-width: 1023px)");
   const isWide = useMediaQuery("(min-width: 1400px)");
+  // The full breadth form only fits the command bar alongside tabs+search
+  // at this width; below it the compact form keeps Config uncropped.
+  const isVeryWide = useMediaQuery("(min-width: 1700px)");
   // Effective desktop rail state: a saved/explicit preference wins at every
   // width; with no preference the rail starts collapsed at every desktop
   // width — the main column owns the viewport by default, and the toolbar
@@ -1267,7 +1270,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         <Show when={showMarketChrome()}>
           <Box
             className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
-            style={dockCompact() ? undefined : { "max-width": "210px" }}
+            style={dockCompact() ? undefined : { "max-width": isWide() ? "120px" : "210px" }}
           >
             <TextInput
               placeholder={dockCompact() ? "" : isWide() ? "Search symbol or name…" : "Search symbol…"}
@@ -1323,6 +1326,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
             strip band below renders only in the <1024px stacked layout. */}
         <Show when={!isNarrow() && showMarketChrome()}>
+          {/* Fixed-width slot: the cluster keeps its full text at 1600px
+              while the tab strip (now a cued scrollport) and search shrink. */}
+          <Box data-testid="market-breadth-cluster-slot" className="flex-shrink-0">
           <Show
             when={universe() !== "us"}
             fallback={
@@ -1343,7 +1349,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                   ? isWide()
                     ? "compact"
                     : "counts"
-                  : isWide()
+                  : isVeryWide()
                     ? "full"
                     : "compact"
               }
@@ -1352,6 +1358,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               isLoading={isLoading() || waitingForConfig()}
             />
           </Show>
+          </Box>
         </Show>
         {/* Inline chips (§8.3): first chip with its ×, overflow opens the
             rail. Empty renders nothing — the bar height never changes. */}
@@ -1616,18 +1623,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               top-left inside main, inside the reserved band above. */}
           <Box
             data-testid="market-view-pill"
-            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
           >
-            <SegmentedControl
-              value={activeTab()}
-              onChange={(value) => chooseView(value as ScreenerTab)}
-              data={SECTION_TABS}
-              size="xs"
-              data-testid="market-view-toggle"
-              scrollable
-              scrollLabel="Scroll tabs"
-              scrollTestId="market-view-scroll"
-            />
+            {/* Same bounded-cell pattern as the vis selector below: pinning the
+                primitive's wrapper to the cell keeps its w-full track inside
+                the pill, so the two scrollable tracks share the pill width at
+                390px instead of the second one spilling past its right edge. */}
+            <Box
+              data-testid="market-view-cell"
+              className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+            >
+              <SegmentedControl
+                value={activeTab()}
+                onChange={(value) => chooseView(value as ScreenerTab)}
+                data={SECTION_TABS}
+                size="xs"
+                data-testid="market-view-toggle"
+                scrollable
+                scrollLabel="Scroll tabs"
+                scrollTestId="market-view-scroll"
+              />
+            </Box>
             <Show when={viewMode() === "vis"}>
               <Box className="h-4 w-px flex-shrink-0 bg-fin-border" />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">

@@ -487,7 +487,7 @@ class TestShared52wUpsert:
         try:
             before = self._snapshot(Session)
             stale = {
-                "symbols": {"AAA": {"high": 1.0, "low": 1.0, "close": 1.0, "days_ago": 0}},
+                "symbols": {"AAA": {"high": 1.2, "low": 1.0, "close": 1.1, "days_ago": 0}},
                 "as_of": SECOND_AS_OF,
             }
             assert sync.apply_52w_data(Session, stale) == (0, 0)

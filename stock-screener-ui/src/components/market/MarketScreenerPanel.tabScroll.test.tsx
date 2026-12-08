@@ -203,4 +203,35 @@ describe("Screener tab strip at 390px", () => {
       "true",
     );
   });
+
+  test("in Vis mode both pill tracks are bounded scrollports and nothing paints outside the pill", async () => {
+    render(() => <UIProvider>{<MarketScreenerPanel /> as JSX.Element}</UIProvider>);
+
+    const strip = screen.getByTestId("market-view-toggle");
+    await fireEvent.click(within(strip).getByText("Vis"));
+
+    const pill = screen.getByTestId("market-view-pill");
+    // The pill is a fixed-height visual shell: its content scrolls inside the
+    // two segmented tracks, never by spilling past the pill's border.
+    expect(pill.className).toContain("overflow-hidden");
+    expect(pill.className).not.toMatch(SCROLL_OWNER);
+
+    // The view toggle gets the same bounded cell as the vis selector, so its
+    // w-full track resolves to the cell width instead of the sum of min-w-max
+    // items pushing the vis selector off the pill's right edge at 390px.
+    const viewCell = screen.getByTestId("market-view-cell");
+    expect(viewCell.className).toContain("min-w-0");
+    expect(viewCell.className).toContain("[&>div]:w-full");
+    expect(viewCell.className).toContain("[&>div]:max-w-full");
+    expect(viewCell.contains(strip)).toBe(true);
+    expect(strip.parentElement?.parentElement).toBe(viewCell);
+
+    const visSelector = screen.getByTestId("market-vis-selector");
+    expect(visSelector.className).toMatch(SCROLL_OWNER);
+    expect(strip.className).toMatch(SCROLL_OWNER);
+    const owners = [...pill.querySelectorAll<HTMLElement>("*")].filter((el) =>
+      SCROLL_OWNER.test(el.className),
+    );
+    expect(owners).toEqual([strip, visSelector]);
+  });
 });

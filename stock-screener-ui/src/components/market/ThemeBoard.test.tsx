@@ -1,11 +1,22 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { contrastRatio, parseColor } from "@/utils/contrast";
-import { NEGATIVE, POSITIVE, TEXT, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
+import {
+  NEGATIVE,
+  POSITIVE,
+  PRIMARY,
+  TEXT,
+  VIZ_BG,
+  VIZ_DOWN,
+  VIZ_MUTED,
+  VIZ_PANEL,
+  VIZ_TEXT,
+  VIZ_UP,
+} from "@/ui/palette";
 import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
@@ -258,6 +269,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     // One shared grid template keeps every row's numeric columns aligned.
     for (const row of rows) {
       expect(row.className).toContain("grid");
+      // Rows grow to fill the panel (min-content floor keeps long lists
+      // scrollable) instead of leaving the panel's lower half empty.
+      expect(row.className).toContain("flex-1");
       expect(row.className).not.toContain("gap-2");
       expect(row.style.getPropertyValue("grid-template-columns")).toBe(
         "160px minmax(0,1fr) 56px 72px 112px",
@@ -451,9 +465,13 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       .querySelectorAll("span")[0]!;
     expect(parseColor(bbbChange.style.color)).toEqual(parseColor(NEGATIVE));
     expectNoTileBorder(bbb);
-    const legend = screen.getByTestId("theme-board-member-scale-note");
-    expect(legend).toHaveTextContent("loss ← 0 → gain");
-    expect(legend).not.toHaveTextContent("not gain/loss");
+    // The ramp legend lives only in the board footer; tiles are borderless
+    // neutral surfaces, so a second ramp swatch here would duplicate it and
+    // imply a tile fill that no longer exists.
+    expect(screen.queryByTestId("theme-board-member-scale-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "× = rel vol · — = change unavailable",
+    );
     const tilesBox = screen.getByTestId("theme-board-member-tiles");
     expect(tilesBox.className).toContain("grid");
     expect(tilesBox.className).toContain("grid-cols-2");
@@ -577,15 +595,21 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
 
     tile.focus();
     expect(tile).toHaveFocus();
-    expect(tile.className).toContain("focus-within:ring-1");
-    // Native <button>: Enter/Space activate via click in browsers (user-event
-    // is banned by the no-react guard, so the keydown is paired with click).
+    expect(tile.tagName).toBe("BUTTON");
+    expect(tile).toHaveAttribute("type", "button");
+    // Native tab order: no explicit tabindex and no role override.
+    expect(tile).not.toHaveAttribute("tabindex");
+    expect(tile).not.toHaveAttribute("role");
+    // Native <button>: the browser turns Enter/Space into a click, so there is
+    // deliberately no JS key handler that could fire the action twice.
+    // (user-event is banned by the no-react guard; happy-dom has no default
+    // keyboard action, so the platform's click is what we can assert here.)
     fireEvent.keyDown(tile, { key: "Enter" });
+    fireEvent.keyDown(tile, { key: " " });
+    expect(onSymbolClick).not.toHaveBeenCalled();
     fireEvent.click(tile);
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(tile, { key: " " });
-    fireEvent.click(tile);
-    expect(onSymbolClick).toHaveBeenCalledTimes(2);
+    expect(onSymbolClick).toHaveBeenLastCalledWith("AAA");
   });
 
   test("member tile puts avatar and symbol text on row 1, numbers on row 2, with no nested interactives", async () => {
@@ -629,7 +653,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(tile.textContent).toContain("RELIANCE");
     expect(tile.textContent).not.toContain("NSE:RELIANCE");
     expect(tile.getAttribute("title") ?? "").toContain("(RELIANCE)");
-    expect(tile.getAttribute("aria-label") ?? "").toContain("(RELIANCE)");
+    expect(tile).toHaveAccessibleName(/RELIANCE/);
     expect(screen.getByTestId("theme-board-member-symbol-NSE:RELIANCE")).toHaveTextContent(
       "RELIANCE",
     );
@@ -793,7 +817,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(up.g).toBeGreaterThan(up.r);
     expect(down.r).toBeGreaterThan(down.g);
     expect(Math.abs(flat.r - flat.g)).toBeLessThan(12);
-    expect(screen.getByTestId("theme-board-member-scale-note")).toHaveTextContent("loss ← 0 → gain");
+    expect(screen.queryByTestId("theme-board-member-scale-note")).not.toBeInTheDocument();
   });
 
   test("sqrt red-green ramp keeps small gains green beside a 15% extreme", () => {
@@ -859,7 +883,59 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
         expect(numeric.className).toContain("min-w-0");
       }
     }
-    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent("× = rel vol");
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "× = rel vol · — = change unavailable",
+    );
+  });
+
+  test("board header labels every numeric column on the rows' own grid (wide and narrow)", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const header = screen.getByTestId("theme-board-col-header");
+    expect(header).toHaveTextContent("Theme");
+    expect(header).toHaveTextContent("1D change");
+    expect(header).toHaveTextContent("n · A/D");
+    expect(header).toHaveTextContent("52W H/L %");
+    expect(screen.getByTestId("theme-board-col-count")).toHaveAttribute(
+      "title",
+      "stocks · advances/declines",
+    );
+    expect(screen.getByTestId("theme-board-col-breadth")).toHaveAttribute(
+      "title",
+      "H/L = % within 5% of 52W high / 10% of 52W low",
+    );
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    expect(header.style.getPropertyValue("grid-template-columns")).toBe(
+      row.style.getPropertyValue("grid-template-columns"),
+    );
+    cleanup();
+
+    viewport.narrow = true;
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const narrowHeader = screen.getByTestId("theme-board-col-header");
+    // Narrow rows hide the breadth column; its per-row line under the name is
+    // labelled in the header's theme cell instead of vanishing from the read.
+    expect(narrowHeader).toHaveTextContent("52W H/L %");
+    expect(screen.queryByTestId("theme-board-col-breadth")).not.toBeInTheDocument();
+    const narrowRow = screen.getByTestId("theme-board-row-theme-1");
+    expect(narrowHeader.style.getPropertyValue("grid-template-columns")).toBe(
+      narrowRow.style.getPropertyValue("grid-template-columns"),
+    );
+  });
+
+  test("a member with a rel vol but no change reads its dash through the legend note", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({ ...detailPayload("theme-1"), constituents: ["AAA"] });
+    renderBoard(vi.fn(), [memberRow("AAA", null, 900, 1.4)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+    expect(tile).toHaveTextContent("—1.4×");
+    expect(screen.getByTestId("theme-board-relvol-note")).toHaveTextContent(
+      "— = change unavailable",
+    );
+    expect(tile.getAttribute("title")).toContain("rel vol 1.4×");
   });
 
   test("selecting a theme moves focus to the All themes control", async () => {
@@ -1330,5 +1406,139 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.getByTestId("theme-board-detail-breadth")).toHaveTextContent(
       "58% near high · L — · median 42% of range",
     );
+  });
+});
+
+describe("ThemeBoard — accessibility contract", () => {
+  test("board rows carry theme + change in their name and expose their expanded state", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    expect(row.tagName).toBe("BUTTON");
+    expect(row).toHaveAttribute("type", "button");
+    expect(row).not.toHaveAttribute("tabindex");
+    expect(row).not.toHaveAttribute("role");
+    expect(within(row).queryAllByRole("button")).toHaveLength(0);
+    expect(within(row).queryAllByRole("link")).toHaveLength(0);
+    expect(row).toHaveAccessibleName(/AI Infrastructure/);
+    expect(row).toHaveAccessibleName(/\+0\.50%/);
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(row).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(row);
+    await screen.findByTestId("theme-board-detail");
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    const controls = row.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    expect(screen.getByTestId("theme-board-detail").id).toBe(controls);
+  });
+
+  test("the period filter is a named combobox", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    expect(screen.getByRole("combobox", { name: "Theme period" })).toBe(periodSelect());
+  });
+
+  test("the member tile is one control whose name carries symbol, theme, change and rel vol", async () => {
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+
+    expect(tile).toHaveAccessibleName(/\(?AAA\)?/);
+    expect(tile).toHaveAccessibleName(/AI Infrastructure/);
+    expect(tile).toHaveAccessibleName(/\+3\.35%/);
+    expect(tile).toHaveAccessibleName(/rel vol 3\.0×/);
+    expect(within(tile).queryAllByRole("button")).toHaveLength(0);
+    expect(within(tile).queryAllByRole("link")).toHaveLength(0);
+    expect(tile.querySelectorAll("[tabindex]")).toHaveLength(0);
+    // The avatar's alt is the symbol too; it is hidden from the name while the
+    // visible symbol text stays in the tile.
+    const avatar = tile.querySelector('[data-testid="symbol-avatar"]');
+    expect(avatar?.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  test("a poll keeps each theme's row node when the ranking reorders", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    const [rows, setRows] = createSignal<MarketRow[]>([
+      rangeRow("A1", "Alpha", 100, 110, 90, 2),
+      rangeRow("B1", "Beta", 100, 110, 90, 1),
+    ]);
+    renderWithProviders(() => (
+      <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
+    ));
+    await screen.findByTestId("theme-board");
+    const rowFor = (name: string) =>
+      screen.getByText(name).closest('[data-testid^="theme-board-row-"]') as HTMLElement;
+    const alpha = rowFor("Alpha");
+
+    // A fresh snapshot: new objects, and Alpha drops below Beta in the ranking.
+    setRows([
+      rangeRow("A1", "Alpha", 100, 110, 90, -1),
+      rangeRow("B1", "Beta", 100, 110, 90, 5),
+    ]);
+    await flush();
+
+    expect(rowFor("Alpha")).toBe(alpha);
+    expect(alpha).toHaveAccessibleName(/-1\.00%/);
+  });
+
+  test("closing the detail returns focus to its row, and Escape closes it", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    row.focus();
+    fireEvent.click(row);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("theme-board-detail-close")),
+    );
+
+    fireEvent.keyDown(screen.getByTestId("theme-board-detail-close"), { key: "Escape" });
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("theme-board-detail")).not.toBeInTheDocument(),
+    );
+    expect(document.activeElement).toBe(row);
+
+    row.focus();
+    fireEvent.click(row);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("theme-board-detail-close")),
+    );
+    fireEvent.click(screen.getByTestId("theme-board-detail-close"));
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("theme-board-detail")).not.toBeInTheDocument(),
+    );
+    expect(document.activeElement).toBe(row);
+  });
+
+  test("loading is announced as a status instead of a stack of hidden skeletons", async () => {
+    const pending = deferred<SectorGroupsPayload>();
+    state.groupsHandler = () => pending.promise;
+    renderBoard();
+    const loading = screen.getByTestId("theme-board-loading");
+    expect(loading).toHaveAttribute("role", "status");
+    expect(loading).toHaveAccessibleName(/loading themes/i);
+    pending.resolve(groupPayload());
+    await flush();
+  });
+
+  test("interactive rows and tiles keep the shared focus-visible outline", async () => {
+    renderBoard(vi.fn(), quotedRows());
+    await screen.findByTestId("theme-board");
+    const row = screen.getByTestId("theme-board-row-theme-1");
+    expect(row.className).not.toContain("focus-visible:outline-none");
+    fireEvent.click(row);
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+    expect(tile.className).not.toContain("focus-within");
+
+    // The shared :focus-visible outline is the text token (2px). Both
+    // interactive surfaces clear the 3:1 UI-graphic floor.
+    expect(contrastRatio(TEXT, VIZ_BG)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(TEXT, VIZ_PANEL)).toBeGreaterThanOrEqual(3);
+    // The selected-row ring is the amber primary on the board surface.
+    expect(contrastRatio(PRIMARY, VIZ_BG)).toBeGreaterThanOrEqual(3);
+    // Signed board text stays >= 4.5:1 on the board surface.
+    expect(contrastRatio(VIZ_UP, VIZ_BG)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(VIZ_DOWN, VIZ_BG)).toBeGreaterThanOrEqual(4.5);
   });
 });

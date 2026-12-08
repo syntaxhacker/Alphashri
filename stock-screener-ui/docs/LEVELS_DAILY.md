@@ -105,6 +105,11 @@ stored rows.
   publishes nothing for a partial run.
 - Import a local asset:
   `.venv/bin/python scripts/import_levels_asset.py --path levels-YYYY-MM-DD.jsonl.gz --manifest levels-YYYY-MM-DD.json`
+  The importer rejects the asset whole unless every row is stamped with the
+  manifest session, carries the same `as_of`, and has sane 52W values; rows
+  from before the session stamp require `--allow-legacy-session`. `--latest`
+  tries the newest complete asset first and falls back to the next older one
+  when it is rejected.
 - The watcher checks the newest published Levels asset on its normal 15-minute
   poll; it only applies a newer `as_of`.
 - `stock_level_book` is a latest-snapshot table. Daily history is not retained

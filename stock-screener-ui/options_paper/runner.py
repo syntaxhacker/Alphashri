@@ -77,7 +77,7 @@ def cmd_setup(args) -> int:
     if args.dry_run:
         _say("  (rolled back — nothing written)")
     else:
-        _say(f"  password: {book.PASSWORD}")
+        _say(f"  password: {book.PASSWORD or '(set OPTIONS_PAPER_PASSWORD)'}")
     return 0
 
 

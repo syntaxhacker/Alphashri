@@ -37,6 +37,9 @@ from api.market_screen.wire import (  # noqa: E402
     to_columnar,
 )
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 ROWS = [
     {
         "symbol": "RELIANCE",

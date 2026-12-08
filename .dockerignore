@@ -42,9 +42,38 @@ logs/
 reports/
 needs_review/
 
-# Local development
-.env
-.env.local
+# Secrets and credentials (never send to the build context)
+# `COPY . .` would otherwise bake these into an image layer.
+.env*
+ana.txt
+.upstox_token.json
+*.token
+*.jwt
+*.secret
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+id_rsa*
+id_ed25519*
+.netrc
+.pgpass
+.npmrc
+.pypirc
+secrets.toml
+.streamlit/secrets.toml
+credentials.json
+service-account*.json
+
+# Local databases (user accounts, positions, trade history)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+dump.rdb
 
 # Heavy files
 *.model
