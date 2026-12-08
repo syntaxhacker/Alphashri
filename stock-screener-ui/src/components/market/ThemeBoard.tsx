@@ -801,7 +801,6 @@ export function ThemeBoard(props: VisRenderProps) {
               type="button"
               data-testid={`theme-board-row-${key()}`}
               title={title()}
-              aria-label={`${group().name}, ${changeText(rawChange())}, ${group().stock_count} stocks`}
               aria-expanded={marked()}
               aria-controls={marked() ? detailId : undefined}
               onClick={(event) => selectTheme(group(), event.currentTarget)}
