@@ -16,7 +16,7 @@ import {
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { OPTIONS_ACCENT, OPTIONS_BORDER, OPTIONS_MUTED, OPTIONS_TEXT } from "@/ui/palette";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
-import { createPositionsColumns } from "./PositionsPanel.columns";
+import { createPositionsColumns, staleMarkCaption } from "./PositionsPanel.columns";
 import { WorkspacePanel } from "../common/WorkspacePanel";
 import { WorkspaceState } from "../common/WorkspaceState";
 
@@ -48,11 +48,17 @@ export function PositionsPanel(props: PositionsPanelProps) {
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const [closing, setClosing] = createSignal<number | null>(null);
   const [localError, setLocalError] = createSignal<string | null>(null);
+  // True from first paint until this mount's fetch settles: the shared store's
+  // `loading` starts false, so without this the panel flashes its empty state
+  // before onMount flips loading on. Injected books never fetch, never pend.
+  const [bookPending, setBookPending] = createSignal(!props.positions);
+  const isPending = () => bookPending() || (!props.positions && state().loading);
 
   const all = createMemo<OptionPaperPosition[]>(() => [...(props.positions ?? state().positions)]);
   const visible = createMemo(() =>
     all().filter((row) => (filter() === "open" ? row.status === "open" : row.status !== "open")),
   );
+  const markCaption = createMemo(() => staleMarkCaption(visible()));
   const openCount = createMemo(() => all().filter((row) => row.status === "open").length);
   const closedCount = createMemo(() => all().filter((row) => row.status !== "open").length);
   const selected = createMemo(
@@ -65,7 +71,10 @@ export function PositionsPanel(props: PositionsPanelProps) {
     void fetchOptionPaperPositions("all")
       .then(setPositions)
       .catch((failure: unknown) => setError(errorText(failure)))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setBookPending(false);
+      });
   });
 
   const close = async (position: OptionPaperPosition) => {
@@ -93,6 +102,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
       },
       close: (position) => void close(position),
       closing,
+      pnlHeaderNote: markCaption,
       compact: isCompact(),
     }),
   );
@@ -156,18 +166,21 @@ export function PositionsPanel(props: PositionsPanelProps) {
           {(text) => <WorkspaceState kind="error" message={text()} data-testid="positions-error" />}
         </Show>
 
-        <Show
-          when={visible().length > 0}
-          fallback={
-            <WorkspaceState
-              kind="empty"
-              message={filter() === "open" ? "No open positions." : "No closed positions."}
-              actionLabel={props.onBuild ? "Build a strategy" : undefined}
-              onAction={props.onBuild}
-              data-testid="positions-empty"
-            />
-          }
-        >
+        <Show when={isPending() && visible().length === 0}>
+          <WorkspaceState kind="loading" message="Loading positions…" data-testid="positions-loading" />
+        </Show>
+
+        <Show when={!isPending() && visible().length === 0}>
+          <WorkspaceState
+            kind="empty"
+            message={filter() === "open" ? "No open positions." : "No closed positions."}
+            actionLabel={props.onBuild ? "Build a strategy" : undefined}
+            onAction={props.onBuild}
+            data-testid="positions-empty"
+          />
+        </Show>
+
+        <Show when={visible().length > 0}>
           <Box
             role="region"
             aria-label="Paper positions — scroll sideways for all columns"

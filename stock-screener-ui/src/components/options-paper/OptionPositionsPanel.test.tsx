@@ -69,6 +69,22 @@ function position(id: number, overrides: Partial<OptionPaperPosition> = {}): Opt
   };
 }
 
+/** Naive IST wall-clock string, exactly as the API emits markTs (no offset). */
+function istWallClock(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}`;
+}
+
 function renderPanel() {
   return render(() => (
     <UIProvider>
@@ -155,7 +171,61 @@ describe("OptionPositionsPanel", () => {
     fetchMock.mockReturnValueOnce(new Promise(() => undefined));
     renderPanel();
 
-    expect(await screen.findByTestId("option-positions-loading")).toBeInTheDocument();
+    expect(await screen.findByTestId("option-positions-loading")).toHaveTextContent(
+      "Loading option positions…",
+    );
+    expect(screen.queryByTestId("option-positions-empty")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state only after a completed fetch returns zero rows", async () => {
+    fetchMock.mockResolvedValueOnce([]);
+    renderPanel();
+
+    expect(await screen.findByTestId("option-positions-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("option-positions-loading")).not.toBeInTheDocument();
+  });
+
+  it("labels a stale naive IST mark under the P&L header and stays silent for a fresh mark", async () => {
+    const stale = istWallClock(new Date(Date.now() - 5 * 60_000));
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: stale })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    const caption = screen.getByTestId("option-positions-pnl-as-of");
+    // Naive wire time is IST wall-clock: caption keeps its exact digits in any
+    // runner TZ (no double shift through a UTC parse + IST format).
+    expect(caption).toHaveTextContent(`as of ${stale.slice(11, 16)}`);
+    // Caption stacks on its own block line below the block P&L label, and
+    // wraps inside its cell (no nowrap overflow into the next header).
+    expect(caption.className).toContain("block");
+    expect(caption.className).toContain("break-words");
+    expect(caption.className).not.toContain("whitespace-nowrap");
+    const label = screen.getByTestId("option-positions-pnl-header-label");
+    expect(label).toHaveTextContent("P&L");
+    expect(label.className).toContain("block");
+    expect(label.nextElementSibling).toBe(caption);
+
+    // Cross-day mark: date-qualified so a bare clock never reads as today.
+    cleanup();
+    resetOptionsPaper();
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: "2026-11-16T22:27:00" })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    const crossCaption = screen.getByTestId("option-positions-pnl-as-of");
+    expect(crossCaption).toHaveTextContent("as of 16 Nov 22:27");
+    expect(crossCaption.className).toContain("block");
+    expect(crossCaption.className).toContain("break-words");
+    expect(crossCaption.className).not.toContain("whitespace-nowrap");
+    expect(screen.getByTestId("option-positions-pnl-header-label").nextElementSibling).toBe(
+      crossCaption,
+    );
+
+    cleanup();
+    resetOptionsPaper();
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: istWallClock(new Date()) })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    expect(screen.queryByTestId("option-positions-pnl-as-of")).not.toBeInTheDocument();
+    expect(screen.getByTestId("option-positions-pnl-header-label").nextElementSibling).toBeNull();
   });
 
   it("signposts horizontal scrolling at narrow widths and labels the table", async () => {
