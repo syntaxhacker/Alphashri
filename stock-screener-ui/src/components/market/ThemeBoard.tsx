@@ -26,6 +26,7 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
+import { medianFinite } from "./vis/visScale";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
@@ -160,11 +161,8 @@ function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: stri
     if (acc.rangeValid > 0 && acc.positions.length > 0) {
       nearHighPct = Number(((acc.nearHigh / acc.rangeValid) * 100).toFixed(1));
       nearLowPct = Number(((acc.nearLow / acc.rangeValid) * 100).toFixed(1));
-      const sorted = [...acc.positions].sort((a, b) => a - b);
-      const mid = Math.floor(sorted.length / 2);
-      const median =
-        sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-      medianPos52w = Number(median.toFixed(1));
+      const median = medianFinite(acc.positions);
+      medianPos52w = median === null ? null : Number(median.toFixed(1));
     }
     items.push({
       name,
