@@ -201,14 +201,6 @@ def test_rows_written_through_the_write_boundary_keep_the_range_invariant(
     assert row["high"] > row["low"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TODO(52w-read-honesty): load_week52_bulk swallows a DB failure into "
-        "HTTP 200 {as_of: null, rows: {}}; AGENTS.md failure-modes requires a "
-        "failure to stay observable instead of looking like 'no data'."
-    ),
-)
 def test_db_failure_is_not_reported_as_an_empty_200(client, monkeypatch):
     def broken_session():
         raise RuntimeError("database is down")
@@ -217,17 +209,10 @@ def test_db_failure_is_not_reported_as_an_empty_200(client, monkeypatch):
 
     response = client.get(f"{ROUTER_PREFIX}/bulk/week52")
 
-    assert response.status_code >= 500
+    assert response.status_code == 503
+    assert response.json()["detail"] == "52W range store unavailable"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TODO(52w-read-honesty): _load_week52 swallows a DB failure and the "
-        "overlay answers 404 'no synced 52W range', conflating 'absent' with "
-        "'could not read'."
-    ),
-)
 def test_overlay_db_failure_is_not_a_404(client, monkeypatch):
     def broken_session():
         raise RuntimeError("database is down")
@@ -236,4 +221,5 @@ def test_overlay_db_failure_is_not_a_404(client, monkeypatch):
 
     response = client.get(f"{ROUTER_PREFIX}/RELIANCE/week52")
 
-    assert response.status_code >= 500
+    assert response.status_code == 503
+    assert response.json()["detail"] == "52W range store unavailable"
