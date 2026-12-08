@@ -269,6 +269,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     // One shared grid template keeps every row's numeric columns aligned.
     for (const row of rows) {
       expect(row.className).toContain("grid");
+      // Rows grow to fill the panel (min-content floor keeps long lists
+      // scrollable) instead of leaving the panel's lower half empty.
+      expect(row.className).toContain("flex-1");
       expect(row.className).not.toContain("gap-2");
       expect(row.style.getPropertyValue("grid-template-columns")).toBe(
         "160px minmax(0,1fr) 56px 72px 112px",

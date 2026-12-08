@@ -53,12 +53,12 @@ export function Range52Histogram(props: {
     if (bin === null) {
       return hist().median === null
         ? "No stocks with a 52-week position"
-        : `Median ${Math.round(hist().median ?? 0)}% · ${total} stocks`;
+        : `Median ${Math.round(hist().median ?? 0)}% · ${total} ${total === 1 ? "stock" : "stocks"}`;
     }
     const count = hist().bins[bin] ?? 0;
     const range = posBinRange(bin);
     const share = total > 0 ? Math.round((count / total) * 100) : 0;
-    return `${range.low}–${range.high}% of range · ${count} of ${total} stocks (${share}%)`;
+    return `${range.low}–${range.high}% of range · ${count} of ${total} ${total === 1 ? "stock" : "stocks"} (${share}%)`;
   });
 
   const setPinned = (bin: number | null) => {
@@ -94,7 +94,7 @@ export function Range52Histogram(props: {
           className="font-mono tabular-nums"
           data-testid="range52-histogram-count"
         >
-          {hist().total} stocks · median{" "}
+          {hist().total} {hist().total === 1 ? "stock" : "stocks"} · median{" "}
           {hist().median === null ? "n/a" : `${Math.round(hist().median ?? 0)}%`}
         </Text>
       </ToolbarRow>

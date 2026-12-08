@@ -158,6 +158,12 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
       SCROLL_OWNER.test(el.className),
     );
     expect(owners).toEqual([track]);
+    // Resting scroll positions snap to chip seams, so the first visible chip
+    // is never clipped mid-word at the track's left edge after scrolling.
+    expect(track.style.getPropertyValue("scroll-snap-type")).toContain("proximity");
+    for (const button of track.querySelectorAll("button")) {
+      expect(button.className, button.textContent ?? "").toContain("snap-start");
+    }
   });
 
   test("one cue appears only while a clipped label still has unseen content", () => {

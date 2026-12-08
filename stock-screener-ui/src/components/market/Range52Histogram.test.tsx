@@ -119,6 +119,16 @@ describe("Range52Histogram", () => {
     expect(screen.getByTestId("range52-histogram-axis-mid")).toHaveTextContent("50");
   });
 
+  test("a single stock reads '1 stock', never '1 stocks', in header and detail", () => {
+    renderWithProviders(() => <Range52Histogram rows={[makeRow("ONLY", 50)]} />);
+
+    expect(screen.getByTestId("range52-histogram-count")).toHaveTextContent("1 stock · median 50%");
+    expect(detail()).toHaveTextContent("Median 50% · 1 stock");
+    fireEvent.mouseEnter(bin(5));
+    expect(detail()).toHaveTextContent("50–60% of range · 1 of 1 stock (100%)");
+    expect(document.body.textContent).not.toContain("1 stocks");
+  });
+
   test("bins are native buttons with position/count aria-labels and a focus ring", () => {
     renderHistogram();
 
