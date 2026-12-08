@@ -4,32 +4,16 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { formatChartPrice } from "./chartFormat";
-import { formatMatrixPct, formatRangePos, formatScore, hitChangePct } from "./patternFormat";
+import { formatMatrixPct, formatRangePos, formatScore, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone } from "./patternTone";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { directionGlyph } from "./symbolMatrix";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { StatusBadge } from "./StatusBadge";
 
 export interface PatternNarrowResultsProps {
   hits: PatternHitDTO[];
   onSelect: (hit: PatternHitDTO) => void;
-}
-
-const STATUS_BADGE_COLOR: Record<string, string> = {
-  success: "success",
-  warning: "warning",
-  error: "error",
-  info: "info",
-  neutral: "default",
-};
-
-/** range_pct/range_pos describe a consolidation box only. */
-function isBaseHit(hit: PatternHitDTO): boolean {
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-}
-
-function missingCandles(hit: PatternHitDTO): boolean {
-  return (hit.candles ?? []).length === 0;
 }
 
 /**
@@ -86,18 +70,17 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 >
                   {hit.pattern_name}
                 </Badge>
-                <Badge
-                  data-testid={`patterns-narrow-status-${suffix()}`}
-                  data-tone={display().tone}
+                <StatusBadge
+                  status={hit.status}
+                  display={display()}
                   size="xs"
-                  variant="light"
-                  color={STATUS_BADGE_COLOR[display().tone]}
+                  uppercase
+                  data-tone={display().tone}
                   title={display().tooltip}
                   className="shrink-0 border-0"
                   style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-                >
-                  {display().label}
-                </Badge>
+                  data-testid={`patterns-narrow-status-${suffix()}`}
+                />
                 <Text
                   data-testid={`patterns-narrow-chg-${suffix()}`}
                   size="xs"
@@ -134,14 +117,14 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 >
                   {isBaseHit(hit) ? formatRangePos(hit.range_pos) : "—"}
                 </Text>
-                <Show when={missingCandles(hit)}>
+                <Show when={hitMissingCandles(hit)}>
                   <ChartDataBadge
                     symbol={hit.symbol}
                     data-testid={`patterns-narrow-no-chart-${suffix()}`}
                   />
                 </Show>
                 <Text size="xs" c="dimmed" class="ml-auto shrink-0 font-mono tabular-nums">
-                  {formatChartPrice(hit.last_close ?? hit.end_price)}
+                  {formatChartPrice(hitLastPrice(hit))}
                 </Text>
               </Box>
             </Box>

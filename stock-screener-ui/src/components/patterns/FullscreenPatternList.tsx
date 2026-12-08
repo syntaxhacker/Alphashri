@@ -5,7 +5,7 @@ import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { formatScore, patternAgeLabel } from "./patternFormat";
 
-/** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
+/** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
   return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
 }
