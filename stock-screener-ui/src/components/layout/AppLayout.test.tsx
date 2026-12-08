@@ -7,6 +7,7 @@ import { MemoryRouter, createMemoryHistory } from "@solidjs/router";
 import { UIProvider } from "@/ui";
 import type { JSX } from "solid-js";
 import { fetchSurges } from "../../api/notifications";
+import * as palette from "@/ui/palette";
 
 // A MemoryRouter with plain children mounts no route — children render nothing,
 // so these tests mount through the router's `root` prop instead.
@@ -302,7 +303,7 @@ describe("AppLayout", () => {
       </TestWrapper>
     ));
 
-    expect(screen.getByTestId("app-navbar").getAttribute("style")).toMatch(/width:\s*148px/);
+    expect(screen.getByTestId("app-navbar").getAttribute("style")).toMatch(/width:\s*176px/);
 
     await fireEvent.click(screen.getAllByLabelText("Toggle sidebar").pop()!);
 
@@ -459,5 +460,53 @@ describe("AppLayout mobile nav gutter", () => {
     // its own internal region in charge so the page chrome never scrolls away.
     expect(main.style.overflow).toBe("hidden");
     expect(main.className).toContain("overflow-hidden");
+  });
+
+  it("gives the mobile drawer a solid surface and a right hairline edge", async () => {
+    render(() => (
+      <TestWrapper>
+        <AppLayout>
+          <div data-testid="page-header">Page title</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+
+    const drawer = screen.getByTestId("app-mobile-drawer") as HTMLElement;
+    // Closed state keeps the existing display gate.
+    expect(drawer.style.display).toBe("none");
+
+    await fireEvent.click(screen.getByTestId("app-mobile-nav-toggle"));
+
+    await waitFor(() => expect(drawer.style.display).toBe("flex"));
+    // Solid SURFACE token (never transparent page-through) + BORDER hairline.
+    expect(drawer.style.backgroundColor).toBe(palette.SURFACE);
+    expect(drawer.style.borderRightWidth).toBe("1px");
+    expect(drawer.style.borderRightStyle).toBe("solid");
+    expect(drawer.style.borderRightColor).toBe(palette.BORDER);
+    expect(drawer.style.zIndex).toBe("1300");
+  });
+
+  it("renders the scrim only while the drawer is open and closes it on scrim click", async () => {
+    render(() => (
+      <TestWrapper>
+        <AppLayout>
+          <div data-testid="page-header">Page title</div>
+        </AppLayout>
+      </TestWrapper>
+    ));
+
+    expect(screen.queryByTestId("app-mobile-nav-scrim")).toBeNull();
+
+    await fireEvent.click(screen.getByTestId("app-mobile-nav-toggle"));
+
+    const scrim = (await screen.findByTestId("app-mobile-nav-scrim")) as HTMLElement;
+    expect(scrim.style.position).toBe("fixed");
+    expect(scrim.style.zIndex).toBe("1299");
+    expect(scrim.style.backgroundColor).toBe(palette.alpha(palette.BG, 0.78));
+
+    await fireEvent.click(scrim);
+
+    await waitFor(() => expect(screen.queryByTestId("app-mobile-nav-scrim")).toBeNull());
+    expect((screen.getByTestId("app-mobile-drawer") as HTMLElement).style.display).toBe("none");
   });
 });
