@@ -806,3 +806,36 @@ describe("useNiftyOiAlerts trail persistence", () => {
     expect(a2.result.trail().map((x) => x.id)).toEqual(aIds);
   });
 });
+
+describe("useNiftyOiAlerts dated session keys", () => {
+  test("a dated live sessionKey restores only that IST date's stored rows and seeds only that date's bursts", () => {
+    const datedKey = "NIFTY:live:2026-11-18:nearest";
+    window.localStorage.setItem(
+      oiStorageKey(datedKey),
+      JSON.stringify([
+        { id: "stored-prev", ts: Date.parse("2026-11-17T10:00:00+05:30"), title: "prev day", severity: "watch" },
+        { id: "stored-today", ts: Date.parse("2026-11-18T10:00:00+05:30"), title: "today", severity: "watch" },
+      ]),
+    );
+    const prevBurst: OiBurst = {
+      ...FRESH,
+      id: "seed-prev",
+      t: "2026-11-17T09:40:00+05:30",
+      strike: 22_600,
+    };
+    const todayBurst: OiBurst = {
+      ...FRESH,
+      id: "seed-today",
+      t: "2026-11-18T09:50:00+05:30",
+      strike: 22_700,
+    };
+
+    const { result } = useAlerts({ bursts: [prevBurst, todayBurst], sessionKey: datedKey });
+
+    const ids = result.trail().map((a) => a.id);
+    expect(ids).toContain("stored-today");
+    expect(ids).toContain("seed-today");
+    expect(ids).not.toContain("stored-prev");
+    expect(ids).not.toContain("seed-prev");
+  });
+});
