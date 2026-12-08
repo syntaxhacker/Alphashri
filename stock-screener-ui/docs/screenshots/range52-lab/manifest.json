@@ -1,30 +1,30 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "0aefe08020936c6ec67cc3a517a2ee087b950aee",
+  "head": "89995050139a554bcbf3c9f4bd1422cc01f8a99a",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "range52-both-ends-1600x1000.png": "9445751ba51847a6d3a914602b3027bc48b1960eba4fc863ca34fc246784a47e",
-    "range52-both-ends-390x844.png": "964c08c32a6576ab0af870598799af1bacf19b1045c4a7daf739b3484802b387",
+    "range52-both-ends-1600x1000.png": "57b8f2f5319924c2c7ac9d6c514f35954819d82f6c031f6310ad0fec33c66f55",
+    "range52-both-ends-390x844.png": "c8ca38af9fef5dd5ca40d7f4c9ba21b82132bafacdab2405a3716de56f2ac8da",
     "range52-quadrant-high-1600x1000.png": "4c55cd60f0771fd21c7c879ad9503b492b5c017287204422d901a7bcce550a3f",
-    "range52-quadrant-high-390x844.png": "e7b3f85353f1bafb9769885351151df8c5fc4598d1c349821a25d6fa682fd83b",
+    "range52-quadrant-high-390x844.png": "ce790e116a2e0473ff73bab260c8f02a228faa32646d7f324c7736d27efb7e22",
     "range52-range-high-1600x1000.png": "98e8dcf577467a93653e75dd33e63a9b8bf2cb52e49cbf2f3005c4cec04d08f1",
-    "range52-range-high-390x844.png": "0d27be92ba0ec03ac83a735b804e57fd49d16c4d763d1433a55b55bcbcec0289",
-    "range52-range-low-1600x1000.png": "005c525b66f2568e3b0567d0aaa79f8346d9b79889da41843b69c27d6d007c40",
-    "range52-range-low-390x844.png": "d6a33804a756fc5e4089d6c127600d252d98def9ff7f95c70567417e6bbc7255",
-    "range52-timeline-today-1600x1000.png": "4a309484abf39076e236f29b04dffaee17b82257b9cf26e47dfe7a9238a56250",
-    "range52-timeline-today-390x844.png": "6a0fdde51b974c606a10ffab6aa1359e7906cea1cbb8486437447e63050d76d9",
-    "range52-timeline-yesterday-1600x1000.png": "33537d84b8282db7996bce53e84af5f28bcecdb697757a315943d3b73fa78e48",
-    "range52-timeline-yesterday-390x844.png": "33e4938d9d05e972f6878cf5f6172d85351126541c5370972e656152422034c0",
-    "range52-timeline-low-1600x1000.png": "c57013484493dbe66ad253309936694ba92df2da6515fa5e5bf8cd3476d70d0a",
-    "range52-timeline-low-390x844.png": "b95d07f849596e70dda5b72b5f5caf87689caea01cc874935b344ecb8c55a7f3",
-    "range52-timeline-untouched-1600x1000.png": "06dae1d5df78dba4e4d53220f4963ef7bc3246b5fe166e9df278d1b92b032782",
-    "range52-timeline-untouched-390x844.png": "9c23d9700054d49756855bd77e78a299337e8cac247e749a9c14525e489cd812",
+    "range52-range-high-390x844.png": "285a3a34224f4ad4837901fe9ca64b60ac491774ae83cbe121d762bb4ed2a091",
+    "range52-range-low-1600x1000.png": "2883256c00b5199bd499438518b09dbd824a7a5c5551ec9ba9361fc68f05d667",
+    "range52-range-low-390x844.png": "8821029d6226d76cdbcf11be28dd75ac76af4d7ebebaeb251a2f5d1007aa4eb4",
+    "range52-timeline-today-1600x1000.png": "0f6b29e93e9ee896eed3d914db70e7b2fa911e5035784564a9254d5cf95ffb4c",
+    "range52-timeline-today-390x844.png": "ff711585d8ecc23c6367cf1edfca7a8600a2b2a1d2d4c20e80d9afe5634e506a",
+    "range52-timeline-yesterday-1600x1000.png": "08df847a0241132435eba51f070b93739bd4de22687b4326b49cb3af527cb6fd",
+    "range52-timeline-yesterday-390x844.png": "1956997d5f3a8b3d49d42e91d15d6dcc2ab830fa08af847a891070655911376f",
+    "range52-timeline-low-1600x1000.png": "6035736b25084a59223e6e26ccf85345cf204b83539c7f33058eb9c2a2d131c2",
+    "range52-timeline-low-390x844.png": "6c4aa7d0e669689b6d4a123cb9c41f8d1e7ac2b53f7aff68b208210098fbcf22",
+    "range52-timeline-untouched-1600x1000.png": "b618384c939b9bd7e704c5d756b523399bebd8dedc9be878fb02efae8d2ce480",
+    "range52-timeline-untouched-390x844.png": "7ba604314b5868d4c81d971eb2c8dae47b4f1d11455345d63333d70117779026",
     "range52-timeline-30dplus-1600x1000.png": "30f5cd1a25f0a9799c8205f0d750e730b0d3f763921367ea961358b2659259a6",
-    "range52-timeline-30dplus-390x844.png": "d38dda86519695d5267b29b06549c0b071d0e7f146eddd76769a6501c5d68bad"
+    "range52-timeline-30dplus-390x844.png": "26eff56feb271c3487b6a2ef917b90d0f0881fb7e9c60e5642340ba3a8439ee6"
 
   },
   "states": [
