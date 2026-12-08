@@ -337,7 +337,10 @@ class TestBlasts:
         assert blast["side"] == "CE"
         assert blast["delta"] == 1.1     # millions
         assert blast["bias"] == "neutral"   # OI alone cannot tell buyer/writer
-        assert blast["severity"] == "critical"
+        # 1.1M vs the 0.25M generic floor (flat samples keep the median at 0)
+        # is ratio 4.4, but the fixture spot is flat at 2900, so the
+        # coincident-spot rule downgrades critical to alert.
+        assert blast["severity"] == "alert"
         assert "gate" in blast["detail"]
         assert out["count"] == len(out["blasts"]) == 1
 

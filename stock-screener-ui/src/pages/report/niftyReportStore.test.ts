@@ -894,11 +894,11 @@ describe("createNiftyReportStore", () => {
     store.data.refresh();
     await vi.advanceTimersByTimeAsync(0);
   };
-  const gateSetup = async (spots: number[]) => {
+  const gateSetup = async (spots: number[], reportFn: () => NiftyReport = liveReport) => {
     setChainSpots(spots);
     gateSetQuiet();
     const { store, dispose } = build();
-    vi.mocked(api.fetchLiveNifty).mockImplementation(() => liveReport());
+    vi.mocked(api.fetchLiveNifty).mockImplementation(reportFn);
     await vi.advanceTimersByTimeAsync(0);
     for (let q = 0; q < 4; q++) await gatePulse(store);
     return { store, dispose };
@@ -1043,6 +1043,99 @@ describe("createNiftyReportStore", () => {
       expect(trail[0].ignition).toBe(true);
       expect(store.alerts.preMoveAlert()?.score).toBe(6);
       expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-6"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  // Wall-context margin: spot held strictly above the first call wall now
+  // and 5m ago reads as an uptrend, so a DOWN arm is counter-trend and needs
+  // score >= 8 to escalate; the trail row still appends either way.
+  const walledReport = (): NiftyReport =>
+    ({
+      ...liveReport(),
+      walls: {
+        calls: [{ strike: 22_900, oi: 1_000_000 }],
+        puts: [{ strike: 22_800, oi: 1_000_000 }],
+      },
+    }) as NiftyReport;
+
+  test("wall context: down arm score 7 held above call wall trails without escalating, score 8 late-escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      // Down ignition (last -15 over 3m) while both spots sit above 22,900.
+      const { store, dispose } = await gateSetup([23_000, 22_985], walledReport);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(7, ["down-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(8, ["down-8"]) }));
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.preMoveAlert()?.score).toBe(8);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-8"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: down arm score 8 held above call wall escalates immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 22_985], walledReport);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(8, ["down-8"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(8);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-8"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: up arm held above call wall is with-trend and unaffected at score 7", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_015], walledReport);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(7, ["up-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: no wall data leaves a down arm score 7 unrestricted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 22_985]);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(7, ["down-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-7"]);
       dispose();
     } finally {
       gateRestore();
