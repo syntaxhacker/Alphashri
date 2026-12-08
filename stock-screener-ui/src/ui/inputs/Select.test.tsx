@@ -200,6 +200,22 @@ describe("Select — portalled listbox (searchable)", () => {
   });
 });
 
+describe("Select — searchable blur only closes on a real exit", () => {
+  test("a blur into the portalled listbox keeps it open", async () => {
+    render(() => <UniverseHarness />);
+    const menu = await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: menu });
+    expect(listboxEl()).not.toBeNull();
+  });
+
+  test("a blur outside the picker still closes it", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: document.body });
+    expect(listboxEl()).toBeNull();
+  });
+});
+
 describe("Select — legacy props are outside the public type", () => {
   test("the swallowed Mantine props are rejected by UISelectProps", () => {
     const props: UISelectProps = { data: ["a"] };

@@ -46,12 +46,15 @@ export function NavbarLinksGroup(props: NavbarLinksGroupProps) {
           <Text
             size="sm"
             title={props.label}
-            className="min-w-0 flex-1 break-words leading-[1.2]"
+            className="min-w-0 flex-1 leading-[1.2]"
             style={{
               "font-size": `${typeSize("micro")}px`,
               "font-family": palette.MONO,
-              "letter-spacing": "0.06em",
+              "letter-spacing": "0.02em",
               "white-space": "normal",
+              "overflow-wrap": "normal",
+              "word-break": "normal",
+              "overflow": "hidden",
               "text-transform": "uppercase",
               "font-weight": props.active ? 600 : 500,
               color: props.active ? palette.PRIMARY : undefined,

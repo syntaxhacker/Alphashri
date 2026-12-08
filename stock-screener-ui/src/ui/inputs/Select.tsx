@@ -700,7 +700,12 @@ function SearchableSelect(props: {
                 setOpen(true);
               }}
               onFocus={() => setOpen(true)}
-              onBlur={() => {
+              onBlur={(e) => {
+                // Focus moving into the portalled listbox (or the field's own
+                // controls) is not leaving: closing here unmounts the row
+                // before its click can commit.
+                const next = e.relatedTarget as Node | null;
+                if (props.rootRef()?.contains(next) || listboxEl?.contains(next)) return;
                 setTyping(false);
                 setOpen(false);
               }}

@@ -133,6 +133,13 @@ function evidenceWalls() {
   };
 }
 
+type PaintedHost = {
+  /** CSS selector for the canvas itself. */
+  selector: string;
+  /** The host only mounts at this viewport width and above. */
+  minWidth?: number;
+};
+
 type EvidenceRoute = {
   name: string;
   path: string;
@@ -141,7 +148,50 @@ type EvidenceRoute = {
   afterGoto?: (page: Page) => Promise<void>;
   verify?: (page: Page) => Promise<void>;
   waitForNetworkIdle?: boolean;
+  /**
+   * Chart hosts that must exist and have painted pixels before the capture.
+   * ECharts and lightweight-charts load through lazy chunks, so the route root
+   * can be visible while every chart is still blank; `waitForSettled` alone
+   * accepts an empty or not-yet-mounted canvas as stable.
+   */
+  painted?: readonly PaintedHost[];
 };
+
+const PAINTED_PIXEL_FLOOR = 150;
+const PAINT_TIMEOUT_MS = 45_000;
+
+/** Non-background pixels on a canvas (same read as range52-evidence). */
+function paintedPixels(element: HTMLCanvasElement): number {
+  if (element.width === 0 || element.height === 0) return 0;
+  const ctx = element.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return 0;
+  const { data } = ctx.getImageData(0, 0, element.width, element.height);
+  if (!data.length) return 0;
+  const bg = [data[0], data[1], data[2], data[3]];
+  let painted = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const alphaDiff = Math.abs(data[i + 3]! - bg[3]!);
+    const rgbDiff =
+      Math.abs(data[i]! - bg[0]!) + Math.abs(data[i + 1]! - bg[1]!) + Math.abs(data[i + 2]! - bg[2]!);
+    if (alphaDiff > 8 || rgbDiff > 24) painted += 1;
+  }
+  return painted;
+}
+
+async function expectChartsPainted(
+  page: Page,
+  hosts: readonly PaintedHost[] | undefined,
+  width: number,
+): Promise<void> {
+  for (const host of hosts ?? []) {
+    if (host.minWidth !== undefined && width < host.minWidth) continue;
+    const canvas = page.locator(host.selector).first();
+    await expect(canvas).toBeAttached({ timeout: PAINT_TIMEOUT_MS });
+    await expect
+      .poll(async () => canvas.evaluate(paintedPixels), { timeout: PAINT_TIMEOUT_MS })
+      .toBeGreaterThan(PAINTED_PIXEL_FLOOR);
+  }
+}
 
 const homeConsoleErrors = new WeakMap<Page, string[]>();
 
@@ -150,6 +200,12 @@ const ROUTES: readonly EvidenceRoute[] = [
     name: "report",
     path: "/report/index",
     ready: '[data-testid="nifty-report-content"]',
+    // The candle chart is the primary surface at every width; the OI heatmap
+    // shares the side column at desktop widths and is a tab at 390.
+    painted: [
+      { selector: '[data-testid="nifty-chart-wrap"] canvas' },
+      { selector: 'canvas[data-testid="nifty-heatmap-canvas"]', minWidth: 601 },
+    ],
     setup: async (page) => {
       await setupNiftyTapeMocks(page);
       // The shared tape fixture has no per-strike chain, so the heatmap would
@@ -182,6 +238,12 @@ const ROUTES: readonly EvidenceRoute[] = [
     name: "sector",
     path: "/sector",
     ready: '[data-testid="sector-analysis-view"]',
+    // Treemap tiles are drawn asynchronously after the lazy ECharts chunk
+    // resolves; the legend renders from props before the canvas has a tile.
+    painted: [
+      { selector: '[data-testid="sector-heatmap-canvas"] canvas' },
+      { selector: '[data-testid="rotation-rrg-chart"] canvas' },
+    ],
     setup: (page) => setupSectorMocks(page),
   },
   {
@@ -224,6 +286,9 @@ for (const [width, height] of [
   for (const route of ROUTES) {
     test(`captures ${route.name} at ${width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      // A cold dev server transforms the lazy chart chunks on first request,
+      // which can outlast the config's 60s cap while the paint poll waits.
+      test.setTimeout(120_000);
       await page.setViewportSize({ width, height });
       await setupApiMocks(page);
       await loginAsTestUser(page);
@@ -231,6 +296,7 @@ for (const [width, height] of [
       await page.goto(route.path);
       await route.afterGoto?.(page);
       if (route.ready) await page.waitForSelector(route.ready, { timeout: 20000 });
+      await expectChartsPainted(page, route.painted, width);
       await waitForSettled(page, route.ready ?? "body");
       await route.verify?.(page);
       await page.screenshot({

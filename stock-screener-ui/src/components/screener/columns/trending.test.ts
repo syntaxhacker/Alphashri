@@ -28,15 +28,15 @@ describe("trending columns", () => {
 
   describe("to_52w_high", () => {
     it.each([
-      [-5.76, "-5.76%", "success"],
-      [0.3, "+0.30%", ""],
-      [0.51, "+0.51%", "error"],
-      [0.5, "+0.50%", ""],
-      [1.2, "+1.20%", "error"],
-    ])("to_52w_high %s -> %s %s", (v, ev, ec) => {
+      [-5.76, "-5.76%"],
+      [0.3, "+0.30%"],
+      [0.51, "+0.51%"],
+      [0.5, "+0.50%"],
+      [1.2, "+1.20%"],
+    ])("to_52w_high %s -> %s with no threshold tone", (v, ev) => {
       const cell = cellOf(() => fmt("to_52w_high")(v));
       expect(cell.text).toBe(ev);
-      expect(cell.tone).toBe(ec);
+      expect(cell.tone).toBe("");
     });
     it("NaN handled", () => expect(() => cellText(() => fmt("to_52w_high")(NaN))).not.toThrow());
     it("Infinity handled", () =>

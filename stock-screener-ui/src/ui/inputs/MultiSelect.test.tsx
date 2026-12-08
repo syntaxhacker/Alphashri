@@ -114,10 +114,14 @@ const listboxEl = () => document.querySelector<HTMLElement>('[data-part="multise
 const chipLabels = () =>
   [...document.querySelectorAll<HTMLElement>('[data-part="multiselect-tag"]')].map((c) => c.firstElementChild?.textContent ?? "");
 
-function optionInput(label: string): HTMLInputElement {
+function optionRow(label: string): HTMLElement {
   const row = [...document.querySelectorAll<HTMLElement>('li[role="option"]')].find((li) => li.textContent?.includes(label));
   if (!row) throw new Error(`option ${label} not rendered`);
-  return row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  return row;
+}
+
+function optionInput(label: string): HTMLInputElement {
+  return optionRow(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 }
 
 async function openMenu(): Promise<HTMLElement> {
@@ -203,6 +207,40 @@ describe("MultiSelect — portalled listbox selection", () => {
     render(() => <SectorHarness />);
     await openMenu();
     expect(document.querySelectorAll('[data-part="multiselect-listbox"]').length).toBe(1);
+  });
+});
+
+/**
+ * The option row is a non-focusable <li> around a label + checkbox. A real
+ * press on it therefore runs the browser's focus change: the query input
+ * blurs with `relatedTarget = null`, and the blur-close unmounted the listbox
+ * before the click could commit. The row has to cancel that press.
+ */
+describe("MultiSelect — pressing an option row keeps the menu mounted", () => {
+  /** Browser press semantics: focus only moves when mousedown is not cancelled. */
+  function press(target: Element, focused: HTMLElement) {
+    if (fireEvent.mouseDown(target)) fireEvent.blur(focused, { relatedTarget: null });
+  }
+
+  test("a press on a non-focusable option row leaves the row clickable", async () => {
+    const onChange = vi.fn();
+    render(() => <SectorHarness onChange={onChange} />);
+    await openMenu();
+
+    press(optionRow("Financials"), screen.getByRole("combobox"));
+
+    // A closed menu has no row left for the click to land on.
+    expect(listboxEl()).not.toBeNull();
+    fireEvent.click(optionInput("Financials"));
+    expect(onChange).toHaveBeenCalledWith(["financials"]);
+    expect(chipLabels()).toEqual(["Financials"]);
+  });
+
+  test("a blur to a non-focusable element outside still closes the menu", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: null });
+    expect(listboxEl()).toBeNull();
   });
 });
 

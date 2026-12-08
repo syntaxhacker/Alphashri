@@ -36,7 +36,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
           <Tooltip label="Refresh">
             <ActionIcon
               variant="subtle"
-              size="xs"
+              size="sm"
               aria-label="Refresh"
               onClick={props.onRefresh}
               loading={props.isLoading}
@@ -52,8 +52,8 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
             min={0}
             max={3600}
             step={10}
-            w={64}
-            size="xs"
+            w={80}
+            size="sm"
             disabled={disableControls()}
             data-testid="auto-refresh-input"
             aria-label="Auto-refresh seconds"
@@ -65,7 +65,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
               { value: "upstox", label: "Upstox" },
               { value: "indmoney", label: "IND" },
             ]}
-            size="xs"
+            size="sm"
             w={96}
             disabled={disableControls()}
             data-testid="provider-select"
@@ -78,7 +78,7 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
               { value: "intraday", label: "Intra" },
               { value: "historical", label: "5D" },
             ]}
-            size="xs"
+            size="sm"
             w={96}
             disabled={disableControls()}
             data-testid="mode-select"

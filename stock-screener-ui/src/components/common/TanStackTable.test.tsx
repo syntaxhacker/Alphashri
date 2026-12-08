@@ -9,9 +9,15 @@ afterEach(() => {
 });
 
 /** happy-dom has no layout; give the scrollport explicit dimensions for the contract. */
-function setHorizontalMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number) {
+function setHorizontalMetrics(
+  el: HTMLElement,
+  scrollWidth: number,
+  clientWidth: number,
+  boxWidth: number = clientWidth,
+) {
   Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
+  Object.defineProperty(el, "offsetWidth", { configurable: true, value: boxWidth });
 }
 
 interface TestItem {
@@ -1937,6 +1943,25 @@ describe("TanStackTable — horizontal scroll region", () => {
     setHorizontalMetrics(scroll, 400, 400);
     fireEvent.scroll(scroll);
     await waitFor(() => expect(screen.queryByTestId("hint-table-scroll-hint")).toBeNull());
+  });
+
+  it("does not treat the reserved scrollbar gutter as horizontal overflow", async () => {
+    const { container } = render(() => (
+      <TanStackTable<TestItem> data={data} columns={columns} dataTestId="gutter-table" />
+    ));
+    const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+
+    // A real 100px overflow past a 15px gutter still shows the cue.
+    setHorizontalMetrics(scroll, 515, 400, 415);
+    fireEvent.scroll(scroll);
+    expect(await screen.findByTestId("gutter-table-scroll-hint")).toHaveTextContent("Scroll →");
+
+    // scrollbar-gutter:stable reserves 15px even when nothing overflows; that
+    // reserved strip must not read as "scroll sideways".
+    setHorizontalMetrics(scroll, 415, 400, 415);
+    fireEvent.scroll(scroll);
+    await waitFor(() => expect(screen.queryByTestId("gutter-table-scroll-hint")).toBeNull());
+    expect(scroll).not.toHaveAttribute("role");
   });
 });
 
