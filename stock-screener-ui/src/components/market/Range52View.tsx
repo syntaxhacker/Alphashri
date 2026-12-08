@@ -530,7 +530,7 @@ export const Range52View = (props: VisRenderProps) => {
                   onWidthChange={(width) => setNarrow(width <= 480)}
                 />
                 <Box
-                  className="flex-none max-h-24 overflow-y-auto border-t px-2 py-1 min-[900px]:w-44 min-[900px]:border-t-0 min-[900px]:border-l min-[900px]:max-h-[min(460px,54vh)]"
+                  className="flex-none max-h-28 overflow-y-auto border-t px-2 py-1 min-[900px]:w-44 min-[900px]:border-t-0 min-[900px]:border-l min-[900px]:max-h-[min(460px,54vh)]"
                   style={{ "border-color": VIZ_GRID }}
                   data-testid="range52-quadrant-legend"
                 >
@@ -548,31 +548,14 @@ export const Range52View = (props: VisRenderProps) => {
                       {side() === "high" ? "near high" : "near low"}
                     </Text>
                   </ToolbarRow>
-                  <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
-                    area ∝ √market cap
-                  </Text>
-                  <Text
-                    span
-                    size="xs"
-                    c={VIZ_MUTED}
-                    className="hidden leading-5 min-[900px]:block"
-                  >
-                    lines: 5% · 10 days
-                  </Text>
-                  <Text
-                    span
-                    size="xs"
-                    c={VIZ_MUTED}
-                    className="hidden leading-5 whitespace-normal break-words min-[900px]:block"
-                    data-testid="range52-quadrant-logo-note"
-                  >
-                    Logos: top 40 by mkt cap
-                  </Text>
+                  {/* Point key first (below): at narrow widths it must stay
+                      in-frame inside the capped legend, ahead of the
+                      descriptive notes that follow it. */}
                   <Text span size="xs" c={VIZ_MUTED} className="block leading-5">
                     Point key: chart labels without hover
                   </Text>
                   <Box
-                    className="flex max-h-28 flex-wrap gap-x-3 gap-y-0.5 overflow-y-auto min-[900px]:max-h-none min-[900px]:flex-col min-[900px]:flex-nowrap min-[900px]:gap-x-0"
+                    className="flex flex-wrap gap-x-3 gap-y-0.5 min-[900px]:flex-col min-[900px]:flex-nowrap min-[900px]:gap-x-0"
                     data-testid="range52-quadrant-point-key"
                   >
                     <For each={quadrantLegend().entries}>
@@ -594,6 +577,32 @@ export const Range52View = (props: VisRenderProps) => {
                       +{quadrantLegend().total - quadrantLegend().entries.length} more points. Hover to identify
                     </Text>
                   </Show>
+                  <Text
+                    span
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="block leading-5"
+                    data-testid="range52-quadrant-area-note"
+                  >
+                    area ∝ √market cap
+                  </Text>
+                  <Text
+                    span
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="hidden leading-5 min-[900px]:block"
+                  >
+                    lines: 5% · 10 days
+                  </Text>
+                  <Text
+                    span
+                    size="xs"
+                    c={VIZ_MUTED}
+                    className="hidden leading-5 whitespace-normal break-words min-[900px]:block"
+                    data-testid="range52-quadrant-logo-note"
+                  >
+                    Logos: top 40 by mkt cap
+                  </Text>
                 </Box>
               </Box>
               {/* Desktop-only strip: below 900px the axis ranges fold into
@@ -656,7 +665,10 @@ export const Range52View = (props: VisRenderProps) => {
               >=900px it sizes to its rows (capped at 58vh, then scrolling)
               so a short subset pulls the footer up instead of letterboxing
               empty panel space between the last row and the footer. Any
-              residual space below the footer is panel frame, by design. */}
+              residual space below the footer is parent-owned frame height:
+              MarketScreenerPanel.tsx mounts this vis via Dynamic inside its
+              flex row (renderer roots are flex-1), so the panel height
+              itself is that file's, not this view's. */}
           <Box
             className="relative flex-1 min-w-0 min-h-0 flex flex-col min-[900px]:flex-none"
             data-testid="range52-list-region"

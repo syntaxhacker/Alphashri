@@ -123,6 +123,18 @@ type ScreenerTab = MarketViewMode | "sections";
 // scale (ranks, periods, coefficients), so a Size by control there is a lie.
 const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
 
+// Vis height contract (F11 residual). Canvas modes below host an ECharts div
+// at height:100% over a px floor (treemaps/scatter 320px, bar race 280px), so
+// they need a definite full height or the chart collapses to that floor. Every
+// other mode (themes, 52W range, sector breadth/period, trend, relative
+// volume, correlation, money flow) is a list/table whose body already owns
+// bounded internal scrolling, so its region follows content — capped at the
+// available height — instead of stretching a short list over the full frame
+// height and leaving a 35-55% empty tail at 1600px. Range52View already
+// shrinks its own body to content at ≥900px and records the residual space
+// below it as parent-owned; that parent height is decided here, not there.
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race"]);
+
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
 // that actually differs from the defaults is a persisted user choice.
@@ -1813,18 +1825,37 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         this JSX slot; calling the renderer directly re-invoked it on
                         every poll, recreating the viz's signals — fullscreen
                         `expanded` reset to false and the modal closed itself.
-                        `Dynamic` re-instantiates only when visMode changes. */}
-                    <Dynamic
-                      component={VIS_RENDERERS[visMode()]}
-                      rows={filteredRows()}
-                      overallRows={overallRows()}
-                      onSymbolClick={selectAndOpen}
-                      currency={currency()}
-                      sizeBy={sizeBy()}
-                      onSizeByChange={setSizeBy}
-                      showSizeControl={false}
-                      onLegend={setVisLegend}
-                    />
+                        `Dynamic` re-instantiates only when visMode changes.
+                        Height decision (see VIS_FILL_HEIGHT_MODES): renderer
+                        roots are all flex-1, which as direct main-column
+                        children stretches every view to the full frame height.
+                        This wrapper is the panel-owned height contract —
+                        canvas modes stay flex-1 (definite full height), list/
+                        table modes are flex-none up to max-h-full so the
+                        region follows content while their own overflow-auto
+                        bodies keep long content bounded and scrolling. The
+                        content-row itself is untouched, so the rail and the
+                        chart dock keep their stretched heights at every width. */}
+                    <Box
+                      data-testid="market-vis-region"
+                      className={
+                        VIS_FILL_HEIGHT_MODES.has(visMode())
+                          ? "flex-1 min-w-0 min-h-0 flex flex-col"
+                          : "flex-none min-w-0 min-h-0 max-h-full flex flex-col"
+                      }
+                    >
+                      <Dynamic
+                        component={VIS_RENDERERS[visMode()]}
+                        rows={filteredRows()}
+                        overallRows={overallRows()}
+                        onSymbolClick={selectAndOpen}
+                        currency={currency()}
+                        sizeBy={sizeBy()}
+                        onSizeByChange={setSizeBy}
+                        showSizeControl={false}
+                        onLegend={setVisLegend}
+                      />
+                    </Box>
                   </Show>
                 </Show>
               }

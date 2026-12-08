@@ -114,7 +114,7 @@ describe("ReportWorkspace — 390 chain rail and dock footer", () => {
 
     const grid = screen.getByTestId("nifty-main-row");
     expect(grid).toHaveAttribute("data-report-order", "chart");
-    expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,156px)]!");
+    expect(grid.className).toContain("max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!");
     expect(grid.className).not.toContain("min-h-[300px]");
     expect(grid.className).not.toContain("max-h-[58vh]");
     expect(screen.getByTestId("nifty-side-tab-chain")).toBeInTheDocument();
@@ -137,6 +137,20 @@ describe("ReportWorkspace — 390 chain rail and dock footer", () => {
     expect(sig).toHaveTextContent("PE SIG");
     expect(sig).toHaveTextContent("LB");
     expect(sig).toHaveTextContent("SB");
+    // Stacked, not one line: CE and PE each own a line at a real line height,
+    // with no fixed 16px strip for the pair to garble inside.
+    expect(sig.className).toContain("flex-col");
+    expect(sig.className).not.toContain("h-[16px]");
+    expect(sig.className).not.toContain("leading-none");
+    const ceLine = screen.getByTestId("nifty-chain-mobile-sig-ce");
+    const peLine = screen.getByTestId("nifty-chain-mobile-sig-pe");
+    expect(ceLine).toHaveTextContent("CE SIG");
+    expect(peLine).toHaveTextContent("PE SIG");
+    expect(ceLine.className).toContain("leading-4");
+    expect(peLine.className).toContain("leading-4");
+    expect(
+      Boolean(ceLine.compareDocumentPosition(peLine) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
   });
 
   test("the collapsed phone heatmap names the CE/PE OI walls from the tape", () => {
@@ -166,21 +180,40 @@ describe("ReportWorkspace — 390 chain rail and dock footer", () => {
     );
   });
 
-  test("the pinned DESK BAY bar wraps its tabs at 390 instead of clipping them", () => {
+  test("the DESK BAY bar is one non-wrapping scroll row at 390 with a cue", () => {
     env.mobile = true;
     mount();
 
     const wrap = screen.getByTestId("desk-dock-overflow-wrap");
     expect(wrap.className).toContain("max-[600px]:order-3");
-    // No forced one-line scroll: the dock's own narrow layout wraps, so DESK BAY
-    // and every tab label stay whole instead of being cut at the right edge.
-    expect(wrap.className).not.toContain("flex-nowrap");
-    expect(wrap.className).not.toContain("overflow-x-auto");
+    // The shell no longer forces the dock into (or out of) a row: DeskDock
+    // owns the single-row contract itself.
+    expect(wrap.className).not.toContain("desk-dock']]:flex-nowrap");
+    expect(wrap.className).not.toContain("desk-dock']]:overflow-x-auto");
 
     const bar = screen.getByTestId("desk-dock");
+    expect(bar.className).toContain("flex-nowrap");
+    expect(bar.className).not.toContain("flex-wrap");
     expect(bar).toHaveTextContent("DESK BAY");
     expect(screen.getByTestId("desk-dock-setup")).toHaveTextContent("Dealer gamma");
-    expect(screen.getByTestId("desk-dock-tabs").className).toContain("flex-wrap");
+
+    // DESK BAY is pinned outside the tab scroller; the tabs themselves are one
+    // nowrap scroll row, and the cue sits in flow after them.
+    const label = screen.getByTestId("desk-dock-bay-label");
+    expect(label.parentElement).toBe(bar);
+    const tabs = screen.getByTestId("desk-dock-tabs");
+    expect(tabs.parentElement).toBe(bar);
+    expect(tabs.contains(label)).toBe(false);
+    expect(tabs.className).toContain("flex-nowrap");
+    expect(tabs.className).toContain("overflow-x-auto");
+    expect(tabs.className).not.toContain("flex-wrap");
+    for (const tab of tabs.querySelectorAll("button")) {
+      expect(tab.className).toContain("shrink-0");
+      expect(tab.className).toContain("whitespace-nowrap");
+    }
+    const cue = screen.getByTestId("desk-dock-scroll-cue");
+    expect(cue).toHaveTextContent("›");
+    expect(cue.parentElement).toBe(bar);
     expect(screen.queryByTestId("desk-dock-overflow-cue")).toBeNull();
   });
 });

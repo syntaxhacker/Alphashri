@@ -161,9 +161,14 @@ describe("report composition — decision and unavailable bands", () => {
     expectMarkers(SHELL, [
       "max-[600px]:[&_[data-testid='movers-strip']:not([data-report-spacing])]:hidden!",
     ]);
-    // The desk-dock bar wraps its tabs at 390 instead of forcing one clipped
-    // line: DESK BAY and every tab label stay whole.
-    expectMarkers("DeskDock.tsx", ["flex-1 flex-wrap"]);
+    // The desk-dock bar is one non-wrapping scroll row at 390: DESK BAY pinned
+    // outside the tab scroller, tabs nowrap behind an in-flow cue.
+    expectMarkers("DeskDock.tsx", [
+      'data-testid="desk-dock-bay-label"',
+      'data-testid="desk-dock-scroll-cue"',
+      "flex-1 flex-nowrap",
+    ]);
+    expect(source("DeskDock.tsx"), "dock still wraps its tabs").not.toContain("flex-1 flex-wrap");
     expectMarkers("ReportWorkspace.tsx", ["relative mt-auto w-full shrink-0 max-[600px]:order-3"]);
     expectMarkers("BreadthStrip.tsx", [
       'REPLAY_UNAVAILABLE_TEXT = "Not captured in replay"',

@@ -19,7 +19,13 @@ import {
 } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
 import type { RotationRow } from "../../types/rotation";
-import { RotationRrg, buildRotationRrgOption, rrgDomainOf } from "./RotationRrg";
+import {
+  RotationRrg,
+  buildRotationRrgOption,
+  rrgDomainOf,
+  rrgLabelBox,
+  rrgLabelPlacements,
+} from "./RotationRrg";
 
 /**
  * The ECharts canvas cannot be inspected in happy-dom. The stub captures the
@@ -297,16 +303,17 @@ describe("RotationRrg quadrant labels and benchmark", () => {
 });
 
 describe("RotationRrg legends and compact summary", () => {
-  test("keeps the rich sector legend for xl and shows a compact summary at 390", () => {
+  test("keeps the rich sector legend at every width and shows a compact summary at 390", () => {
     renderRrg([
       row({ id: "technology", name: "Technology", quadrant: "leading" }),
       row({ id: "financials", name: "Financials", quadrant: "improving" }),
       row({ id: "energy", name: "Energy", quadrant: "lagging" }),
     ]);
 
+    // Unlabelled points match by this legend, so it must never be width-gated.
     const legend = screen.getByTestId("rotation-rrg-legend");
-    expect(legend).toHaveClass("hidden");
-    expect(legend).toHaveClass("xl:flex");
+    expect(legend).not.toHaveClass("hidden");
+    expect(legend).toHaveClass("flex");
     expect(legend).toHaveTextContent("Technology");
     expect(legend).toHaveTextContent("Financials");
     expect(legend).toHaveTextContent("Energy");
@@ -343,7 +350,9 @@ describe("RotationRrg legends and compact summary", () => {
       expect(summary).toHaveTextContent("Technology");
       expect(summary).toHaveTextContent("LEADING");
       expect(summary).toHaveTextContent("20 groups");
-      expect(screen.getByTestId("rotation-rrg-legend")).toHaveClass("hidden");
+      // The legend stays visible at 390 so suppressed labels still match a point.
+      expect(screen.getByTestId("rotation-rrg-legend")).not.toHaveClass("hidden");
+      expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Consumer Non-Durables");
     } finally {
       restore();
     }
@@ -535,5 +544,122 @@ describe("RotationRrg edge cases", () => {
     expect(screen.getByTestId("rotation-rrg-empty")).toBeInTheDocument();
     expect(screen.queryByTestId("rotation-rrg-chart")).not.toBeInTheDocument();
     expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
+  });
+});
+
+describe("RotationRrg label placement de-collision", () => {
+  const xDomainOf = (rows: RotationRow[]) => rrgDomainOf(rows.map((r) => r.rs_pct));
+  const yDomainOf = (rows: RotationRow[]) => rrgDomainOf(rows.map((r) => r.mom_pct));
+  const overlaps = (
+    a: { x0: number; y0: number; x1: number; y1: number },
+    b: { x0: number; y0: number; x1: number; y1: number },
+  ) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  const shownBoxes = (rows: RotationRow[], selectedId: string | null, compact: boolean) => {
+    const xDomain = xDomainOf(rows);
+    const yDomain = yDomainOf(rows);
+    const placements = rrgLabelPlacements(rows, selectedId, compact, xDomain, yDomain);
+    const boxes = rows.flatMap((r) => {
+      const placement = placements.get(r.id)!;
+      return placement.show
+        ? [{ id: r.id, placement, box: rrgLabelBox(r, placement, xDomain, yDomain, compact) }]
+        : [];
+    });
+    return { placements, boxes };
+  };
+
+  const TOP_RIGHT_CLUSTER: RotationRow[] = [
+    row({ id: "technology-services", name: "Technology Services", rs_pct: 96, mom_pct: 94, quadrant: "leading" }),
+    row({ id: "health-technology", name: "Health Technology", rs_pct: 93, mom_pct: 88, quadrant: "leading" }),
+    row({ id: "consumer-non-durables", name: "Consumer Non-Durables", rs_pct: 97, mom_pct: 82, quadrant: "leading" }),
+    row({ id: "health-services", name: "Health Services", rs_pct: 90, mom_pct: 90, quadrant: "leading" }),
+    row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 88, mom_pct: 79, quadrant: "leading" }),
+  ];
+
+  test("top-right cluster labels stay inside the plot and never overlap each other", () => {
+    const { boxes } = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", false);
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    for (const { id, box } of boxes) {
+      expect(box.x0, `${id} left`).toBeGreaterThanOrEqual(-0.02);
+      expect(box.x1, `${id} right`).toBeLessThanOrEqual(1.02);
+      expect(box.y0, `${id} bottom`).toBeGreaterThanOrEqual(-0.035);
+      expect(box.y1, `${id} top`).toBeLessThanOrEqual(1.035);
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].id} vs ${boxes[j].id}`).toBe(false);
+      }
+    }
+    // Short display names, not the raw sector names that clipped in evidence.
+    const placements = rrgLabelPlacements(
+      TOP_RIGHT_CLUSTER,
+      "technology-services",
+      false,
+      xDomainOf(TOP_RIGHT_CLUSTER),
+      yDomainOf(TOP_RIGHT_CLUSTER),
+    );
+    expect(placements.get("electronic-technology")?.text).toBe("Electronics");
+    expect(placements.get("technology-services")?.text).toBe("Technology");
+  });
+
+  test("coincident points alternate label offsets/sides instead of stacking one label", () => {
+    const rows = [
+      row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "b", name: "Beta Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "c", name: "Gamma Sector", rs_pct: 50, mom_pct: 50 }),
+    ];
+    const { placements, boxes } = shownBoxes(rows, "a", false);
+    expect(placements.get("a")?.show).toBe(true);
+    const variants = new Set(
+      boxes.map(({ placement }) => `${placement.position}:${placement.offset.join(",")}`),
+    );
+    expect(variants.size).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].id} vs ${boxes[j].id}`).toBe(false);
+      }
+    }
+  });
+
+  test("narrow widths suppress lesser clustered labels below the desktop count", () => {
+    const coincident = Array.from({ length: 8 }, (_, i) =>
+      row({
+        id: `c${i}`,
+        name: `Cluster Sector ${i}`,
+        rs_pct: 60 + (i % 3),
+        mom_pct: 62 + (i % 2),
+        quadrant: "leading",
+      }),
+    );
+    const wide = shownBoxes(coincident, "c0", false);
+    const compact = shownBoxes(coincident, "c0", true);
+    expect(compact.placements.get("c0")?.show).toBe(true);
+    expect(compact.boxes.length).toBeLessThanOrEqual(5);
+    expect(compact.boxes.length).toBeLessThan(wide.boxes.length);
+    for (let i = 0; i < compact.boxes.length; i += 1) {
+      for (let j = i + 1; j < compact.boxes.length; j += 1) {
+        expect(overlaps(compact.boxes[i].box, compact.boxes[j].box)).toBe(false);
+      }
+    }
+  });
+
+  test("placements never move the points: series values stay the input rs/mom", () => {
+    const option = optionOf(TOP_RIGHT_CLUSTER, "technology-services", true);
+    expect(option.series[0].data.map((datum) => datum.value)).toEqual(
+      TOP_RIGHT_CLUSTER.map((r) => [r.rs_pct, r.mom_pct]),
+    );
+    const shown = option.series[0].data.filter((datum) => datum.label.show);
+    expect(shown.map((datum) => datum.id)).toContain("technology-services");
+    expect(shown.length).toBeLessThanOrEqual(5);
+  });
+
+  test("legend names are full-length with a title, so unlabelled points match by colour + name", () => {
+    renderRrg([
+      row({ id: "consumer-non-durables", name: "Consumer Non-Durables", quadrant: "leading" }),
+    ]);
+    const item = screen.getByTestId("rrg-legend-consumer-non-durables");
+    expect(item).toHaveTextContent("Consumer Non-Durables");
+    expect(item).not.toHaveTextContent("…");
+    expect(item).toHaveAttribute("title", "Consumer Non-Durables");
+    expect(item).toHaveAttribute("aria-label", "Consumer Non-Durables — LEADING");
   });
 });

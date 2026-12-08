@@ -166,7 +166,10 @@ describe("option-chain row emphasis and panel sizing", () => {
   });
 
   test("the phone reserve fits two full strike rows below the sticky header", () => {
-    const chrome = 32 + 40 + OI_CHAIN_HEADER_HEIGHT; // tabs + panel header + table header
+    // tabs + panel header + stacked CE/PE readout (2×16px lines + 8px padding
+    // + 2px gap + 1px hairline) + table header
+    const sigReadout = 43;
+    const chrome = 32 + 40 + sigReadout + OI_CHAIN_HEADER_HEIGHT;
     const rowsArea = OI_CHAIN_MOBILE_ROW_PX - chrome;
     expect(rowsArea).toBeGreaterThanOrEqual(2 * OI_CHAIN_METRICS.rowHeight);
     expect(rowsArea).toBeLessThan(3 * OI_CHAIN_METRICS.rowHeight);

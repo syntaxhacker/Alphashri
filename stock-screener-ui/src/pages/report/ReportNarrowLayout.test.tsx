@@ -121,14 +121,24 @@ describe("narrow-viewport layout contract (390 × 844)", () => {
     expectFits(layout, AUDIT.verdictWrap);
   });
 
-  test("desk dock wraps its tabs so the DATA tab is reachable", () => {
+  test("desk dock is one non-wrapping scroll row at 390 with the cue", () => {
     const layout = dockLayout(true) as Layout;
-    expect(layout.wrap).toBe(true);
+    expect(layout.wrap).toBe(false);
     expect(layout.showHint).toBe(false);
-    // A wrapped second row is useless if overflow-y stays hidden — that was
-    // the original "DATA tab off-screen" defect in a different guise.
-    expect(layout.overflowY).toBe("visible");
-    expectFits(layout, AUDIT.dock);
+    expect(layout.height).toBe(`${DESK_DOCK_BAR_HEIGHT}px`);
+    expect(layout.overflowX).toBe("auto");
+    expect(layout.overflowY).toBe("hidden");
+    // The tabs do not fit one row at 390 — that is the point of the scroller:
+    // every tab is reachable in order, none is wrapped onto a clipped line
+    // or overlapped by a sibling.
+    const { scrollWidth, clientWidth, rects } = model(layout, AUDIT.dock.children, AUDIT.dock.client);
+    expect(scrollWidth).toBeGreaterThan(clientWidth);
+    expect(rects[rects.length - 1].right).toBe(scrollWidth);
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        expect(overlaps(rects[i], rects[j]), `siblings ${i}/${j} overlap`).toBe(false);
+      }
+    }
   });
 
   test("intel strip wraps readouts and never truncates a value", () => {

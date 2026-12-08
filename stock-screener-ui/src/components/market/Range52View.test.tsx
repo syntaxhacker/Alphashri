@@ -838,9 +838,19 @@ describe("Range52View accessibility", () => {
     // capped (scrolling internally) instead of taking the column.
     expect(canvas.parentElement?.className).toContain("min-h-[200px]");
     const legend = screen.getByTestId("range52-quadrant-legend");
-    expect(legend.className).toContain("max-h-24");
+    expect(legend.className).toContain("max-h-28");
     expect(legend.className).toContain("overflow-y-auto");
     expect(legend.className).toContain("min-[900px]:max-h-[min(460px,54vh)]");
+    // The point key sits at the TOP of the legend (before the descriptive
+    // area note) with no nested scroll box, so numbers stay visible
+    // in-frame at 390px instead of below the fold inside the legend.
+    const pointKey = screen.getByTestId("range52-quadrant-point-key");
+    expect(pointKey.className).not.toContain("overflow-y-auto");
+    expect(pointKey.className).not.toContain("max-h-28");
+    const areaNote = screen.getByTestId("range52-quadrant-area-note");
+    expect(
+      pointKey.compareDocumentPosition(areaNote) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.getByTestId("range52-quadrant-chart-row").className).toContain("min-[900px]:flex-none");
     // No caption/legend overlap at narrow: the bottom caption strip carries
     // no height below 900px (its axis ranges fold into the count line) and
