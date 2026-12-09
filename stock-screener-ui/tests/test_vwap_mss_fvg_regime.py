@@ -20,6 +20,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import regime_attribution as RA  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _day(n=40, t0=570):
     t = np.arange(t0, t0 + n)
@@ -224,6 +226,7 @@ def test_gate_is_pre_registered_fail_closed():
     assert RA.gate_result(30, 0.1, 0.01, 0.0, {**good, "2.0": -0.1}) == "FAIL"
 
 
+@pytest.mark.slow
 def test_result_has_exact_schema_and_delta():
     baseline = [0.1, 0.2, -0.3]
     hold = [0.4, 0.2, -0.1]
@@ -255,6 +258,7 @@ def test_result_has_exact_schema_and_delta():
 # real-data reproduction (same parquet / same cut as v1)
 # --------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_w01_htf15_next_open_baseline_reproduces_exactly():
     tr = RA.w01_baseline_trades()
     train = [t for t in tr if str(t["date"]) < RA.CUT_DATE]
@@ -265,6 +269,7 @@ def test_w01_htf15_next_open_baseline_reproduces_exactly():
     assert float(np.mean([t["R"] for t in hold])) == pytest.approx(0.140292, abs=1e-6)
 
 
+@pytest.mark.slow
 def test_w04_baseline_check_discloses_exact_match_and_metric_definition():
     text = RA.w04_baseline_check(RA.baseline_trades())
     assert "match exactly" in text
@@ -272,6 +277,7 @@ def test_w04_baseline_check_discloses_exact_match_and_metric_definition():
     assert "would-be target" in text
 
 
+@pytest.mark.slow
 def test_no_filter_is_mss5_plus_next_open():
     from scripts.research.vwap_mss_fvg.variants import entry_timing as ET
     from scripts.research.vwap_mss_fvg.variants import htf_bias as HB

@@ -21,6 +21,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import stop_placement as P  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 BULL_ZONE = {"idx": 0, "top": 100.2, "bottom": 100.0, "dir": "bull"}
 BEAR_ZONE = {"idx": 0, "top": 100.2, "bottom": 100.0, "dir": "bear"}

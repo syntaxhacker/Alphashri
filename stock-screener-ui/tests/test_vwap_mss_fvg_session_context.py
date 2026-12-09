@@ -19,6 +19,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import session_context as SC  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _day(t0=570, n=8):
     """Synthetic session: a long MSS at idx 0 and a short MSS at idx 3."""
@@ -74,6 +76,7 @@ def v2_cut():
     return v2.CUT_DATE
 
 
+@pytest.mark.slow
 def test_v1_split_matches_hardcoded_cut():
     """The v1 70% date split really is 2026-07-14 (v2's frozen cut)."""
     df = S.load_bars()

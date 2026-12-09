@@ -15,6 +15,8 @@ if ROOT not in sys.path:
 from scripts.research.ict_pine import compute_ict, imbalance, structure  # noqa: E402
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _vwap_frame():
     idx = pd.DatetimeIndex(

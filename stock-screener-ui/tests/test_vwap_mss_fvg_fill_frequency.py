@@ -21,6 +21,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import fill_frequency as F  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 _DAY = S.Day(
     date="d", t=np.arange(570, 600), o=np.full(30, 100.0),
     h=np.full(30, 100.4), l=np.full(30, 99.6), c=np.full(30, 100.0),

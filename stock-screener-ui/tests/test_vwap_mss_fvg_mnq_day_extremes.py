@@ -22,6 +22,8 @@ from scripts.research.vwap_mss_fvg import oos_yf, strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import mnq_ny_session as MN  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import mnq_day_extremes as MX  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 RECORD_KEYS = {
     "id", "topic", "variant", "gate_result", "numbers", "artifact", "note"
@@ -99,6 +101,7 @@ def _trades(n: int) -> list[dict]:
 # contract / constants
 # --------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_constants_variants_and_gate_text_are_verbatim():
     assert MX.VARIANTS == VARIANTS
     assert MX.SYMBOL == MN.SYMBOL_MNQ == "MNQ=F"

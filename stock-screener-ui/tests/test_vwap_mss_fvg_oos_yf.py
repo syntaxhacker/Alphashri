@@ -19,6 +19,8 @@ if ROOT not in sys.path:
 
 from scripts.research.vwap_mss_fvg import oos_yf, v2  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 EXPECTED_FVG_ATR_MIN = 0.6009911963204518
 EXPECTED_COST_RISK_MAX = 0.10009547066807306
@@ -115,6 +117,7 @@ def test_frozen_spread_uses_train_rth_only():
         oos_yf.frozen_spread_from_train(_contract_frame(["2026-09-15 14:00+00:00"]))
 
 
+@pytest.mark.slow
 def test_frozen_thresholds_equal_v2_json_unchanged():
     th = oos_yf.load_frozen_thresholds()
     with open(v2.JSON_OUT) as fh:
@@ -124,6 +127,7 @@ def test_frozen_thresholds_equal_v2_json_unchanged():
     assert th["frozen_before_holdout"] is True
 
 
+@pytest.mark.slow
 def test_filter_predicate_is_v2_unchanged():
     th = oos_yf.load_frozen_thresholds()
     base = dict(side=-1, fvg_atr=1.0, cost_risk=0.05, dist_atr=-0.5)
@@ -206,6 +210,7 @@ def test_empty_chunk_records_upstream_reason(monkeypatch):
     assert all("not available" in row["upstream_note"] for row in manifest)
 
 
+@pytest.mark.slow
 def test_run_and_main_are_offline_with_injected_data(monkeypatch, tmp_path):
     frame = _contract_frame(["2026-10-23 14:00+00:00", "2026-11-27 20:00+00:00"])
     parquet = _contract_frame(["2026-09-15 03:59+00:00"])

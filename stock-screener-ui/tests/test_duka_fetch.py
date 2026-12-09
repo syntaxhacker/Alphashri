@@ -18,6 +18,8 @@ import pytest
 
 from scripts.research import duka_fetch
 
+pytestmark = pytest.mark.unit
+
 ARGS = [
     "--instrument",
     "usatechidxusd",

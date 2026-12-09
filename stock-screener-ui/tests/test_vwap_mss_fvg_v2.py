@@ -18,6 +18,8 @@ if ROOT not in sys.path:
 
 from scripts.research.vwap_mss_fvg import v2  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _row(date, side=-1, fvg_atr=1.0, cost_risk=0.05, dist_atr=-1.0, R=0.1):
     return {
