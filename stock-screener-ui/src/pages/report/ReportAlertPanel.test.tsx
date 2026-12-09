@@ -9,6 +9,7 @@ import type { NiftyArmingEvent, NiftyBlast } from "@/api/reportNifty";
 import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
 import type { OiPoint } from "./niftyFlowRead";
 import type { PreMoveScore } from "./niftyPreMove";
+import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import { ReportAlertPanel } from "./ReportAlertPanel";
 
 const now = (offset = 0) => Date.now() + offset;
@@ -508,7 +509,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -518,7 +519,7 @@ describe("ReportAlertPanel", () => {
       },
       {
         kind: "oi",
-        t: "2026-11-18T11:25:00+05:30",
+        t: `${todayIST()}T11:25:00+05:30`,
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -559,7 +560,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "volume",
-        t: "2026-11-18T11:30:00+05:30",
+        t: `${todayIST()}T11:30:00+05:30`,
         side: "CE",
         delta: 12,
         label: "CE VOL 12M / 10s",
@@ -651,7 +652,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "oi",
-        t: "2026-11-18T11:30:00+05:30",
+        t: `${todayIST()}T11:30:00+05:30`,
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -751,7 +752,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -912,6 +913,9 @@ describe("ReportAlertPanel", () => {
 
   test("clear-all is a persisted view-clear: backend rows stay hidden after remount", async () => {
     const today = todayIST();
+    // Recorded rows predate the clear, so stamp them in the past relative to
+    // now: a fixed clock time (e.g. 09:30 IST) is future-dated on pre-market
+    // runs and would read as a new row arriving after the clear.
     fetchArmingMock.mockResolvedValue({
       date: today,
       count: 1,
@@ -919,7 +923,7 @@ describe("ReportAlertPanel", () => {
         {
           id: "arm:be-old",
           date: today,
-          t: `${today}T09:30:00+05:30`,
+          t: new Date(now(-120_000)).toISOString(),
           score: 6,
           max: 11,
           reasons: ["puts sold"],
@@ -931,7 +935,7 @@ describe("ReportAlertPanel", () => {
     fetchBlastsMock.mockResolvedValue([
       {
         kind: "oi",
-        t: `${today}T09:35:00+05:30`,
+        t: new Date(now(-60_000)).toISOString(),
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -965,6 +969,51 @@ describe("ReportAlertPanel", () => {
     expect(screen.getByTestId("report-alert-fast-empty")).toHaveTextContent("No fast-move blasts yet");
     expect(screen.queryByTestId("report-alert-arming-row")).toBeNull();
     expect(screen.queryByTestId("report-alert-fast-row")).toBeNull();
+    // Header counts derive from the filtered rows, so the hidden backend
+    // rows must not resurrect in the count either.
+    await waitFor(() => expect(screen.getByTestId("report-alert-count")).toHaveTextContent("0 total"));
+    expect(screen.getByTestId("report-alert-count").getAttribute("title")).toBe(
+      "Arming events: 0 · Fast moves: 0 · OI bursts: 0",
+    );
+
+    // Rows recorded after the clear are new alerts, not resurrections: the
+    // marker hides only what existed at clear time.
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 1,
+      events: [
+        {
+          id: "arm:be-new",
+          date: today,
+          t: new Date(now(60_000)).toISOString(),
+          score: 6,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 24_400,
+          phase: "live",
+        },
+      ],
+    });
+    fetchBlastsMock.mockResolvedValue([
+      {
+        kind: "oi",
+        t: new Date(now(120_000)).toISOString(),
+        side: "PE",
+        delta: 2.4,
+        label: "PE OI +2.4M / 10s",
+        detail: "22,700 PE build",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+    cleanup();
+    renderPanel();
+    const freshArming = await screen.findAllByTestId("report-alert-arming-row");
+    expect(freshArming).toHaveLength(1);
+    expect(freshArming[0]).toHaveTextContent("puts sold");
+    const freshFast = await screen.findAllByTestId("report-alert-fast-row");
+    expect(freshFast).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId("report-alert-count")).toHaveTextContent("2 total"));
   });
 
   test("live history fetch failure falls back to in-memory rows only", async () => {
@@ -974,7 +1023,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "SPOT ↑ +18.5 pts / 10s",
@@ -1062,7 +1111,7 @@ describe("ReportAlertPanel", () => {
     blasts[1]([
       {
         kind: "spot",
-        t: "2026-11-18T11:30:00Z",
+        t: `${todayIST()}T11:30:00Z`,
         side: null,
         delta: 18.5,
         label: "LOCAL BLAST",
@@ -1283,6 +1332,114 @@ describe("ReportAlertPanel", () => {
     );
   });
 
+  test("live mode drops yesterday's memory arming and local blast rows, keeping today's backend rows", async () => {
+    const today = todayIST();
+    const yesterdayMs = Date.parse(`${today}T12:00:00+05:30`) - 86_400_000;
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 1,
+      events: [
+        {
+          id: "arm:today-be",
+          date: today,
+          t: `${today}T10:00:00+05:30`,
+          score: 7,
+          max: 11,
+          reasons: ["backend today"],
+          spot: 24_480,
+          phase: "live",
+        },
+      ],
+    });
+    fetchBlastsMock.mockResolvedValue([
+      {
+        kind: "oi",
+        t: `${today}T10:05:00+05:30`,
+        side: "PE",
+        delta: 2.4,
+        label: "BACKEND BLAST TODAY",
+        detail: "today backend blast",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+    arming[1]([
+      { id: "mem-yesterday", t: yesterdayMs, score: 9, max: 11, reasons: ["yesterday memory"] },
+      {
+        id: "mem-today",
+        t: Date.parse(`${today}T09:45:00+05:30`),
+        score: 5,
+        max: 11,
+        reasons: ["today memory"],
+      },
+    ]);
+    blasts[1]([
+      {
+        kind: "oi",
+        t: new Date(yesterdayMs).toISOString(),
+        side: "CE",
+        delta: 9,
+        label: "YESTERDAY LOCAL BLAST",
+        detail: "stale local blast",
+        severity: "critical",
+        bias: "bull",
+      },
+    ]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-arming-row")).toHaveLength(2);
+    });
+    const armingList = screen.getByTestId("report-alert-arming-list");
+    expect(armingList).toHaveTextContent("backend today");
+    expect(armingList).toHaveTextContent("today memory");
+    expect(armingList).not.toHaveTextContent("yesterday memory");
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-fast-row")).toHaveLength(1);
+    });
+    const fastList = screen.getByTestId("report-alert-fast-list");
+    expect(fastList).toHaveTextContent("BACKEND BLAST TODAY");
+    expect(fastList).not.toHaveTextContent("YESTERDAY LOCAL BLAST");
+  });
+
+  test("EOD mode still renders the selected date's local blast row", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    const local: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T11:30:00+05:30",
+      side: "PE",
+      delta: 2.4,
+      label: "EOD LOCAL BLAST",
+      detail: "selected date local blast",
+      severity: "warning",
+      bias: "bull",
+    };
+    const recorded: NiftyBlast = {
+      kind: "oi",
+      t: "2026-11-18T10:15:00+05:30",
+      side: "CE",
+      delta: 5,
+      label: "EOD RECORDED BLAST",
+      detail: "selected date recorded blast",
+      severity: "alert",
+      bias: "bull",
+    };
+    blasts[1]([local]);
+    fetchBlastsMock.mockResolvedValue([recorded]);
+
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("report-alert-fast-row")).toHaveLength(2);
+    });
+    const fastList = screen.getByTestId("report-alert-fast-list");
+    expect(fastList).toHaveTextContent("EOD LOCAL BLAST");
+    expect(fastList).toHaveTextContent("EOD RECORDED BLAST");
+  });
+
   test("Escape returns focus to the element that opened the drawer", () => {
     const trigger = document.createElement("button");
     trigger.textContent = "ALERTS";
@@ -1294,5 +1451,178 @@ describe("ReportAlertPanel", () => {
 
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
+  });
+
+  test("live backend arming rows show spot-at-alert and the directional outcome vs the latest spot", async () => {
+    const today = todayIST();
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 3,
+      events: [
+        {
+          id: "arm:up",
+          date: today,
+          t: `${today}T09:45:00+05:30`,
+          score: 7,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 26_000,
+          phase: "live",
+        },
+        {
+          id: "arm:down-favourable",
+          date: today,
+          t: `${today}T10:30:00+05:30`,
+          score: 8,
+          max: 11,
+          reasons: ["puts bought"],
+          spot: 26_024,
+          phase: "live",
+          side: "down",
+        },
+        {
+          id: "arm:down-adverse",
+          date: today,
+          t: `${today}T11:15:00+05:30`,
+          score: 8,
+          max: 11,
+          reasons: ["calls bought"],
+          spot: 26_000,
+          phase: "live",
+          side: "down",
+        },
+      ],
+    });
+    oiPoints[1]([
+      { t: `${today}T11:20:00+05:30`, ce: 1, pe: 1, spot: 26_012 },
+    ]);
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(3);
+    const spots = screen
+      .getAllByTestId("report-alert-arming-spot")
+      .map((el) => el.textContent?.trim());
+    // Newest first: down-adverse @26,000, down-favourable @26,024, up @26,000.
+    expect(spots).toEqual(["· @ 26,000", "· @ 26,024", "· @ 26,000"]);
+    const outcomeEls = screen.getAllByTestId("report-alert-arming-outcome");
+    const outcomes = outcomeEls.map((el) => el.textContent?.trim());
+    // Latest spot 26,012: down row that fell 12 from 26,024 reads +12, the
+    // down row at 26,000 rising against it reads -12, up row rose 12 reads +12.
+    // Line 1 now carries the bare signed outcome (no leading "· ").
+    expect(outcomes).toEqual(["-12", "+12", "+12"]);
+    // Outcome colour follows the sign: adverse red, favourable green.
+    expect(outcomeEls[0]).toHaveStyle({ color: NEGATIVE });
+    expect(outcomeEls[1]).toHaveStyle({ color: POSITIVE });
+    expect(outcomeEls[2]).toHaveStyle({ color: POSITIVE });
+    // Outcome lives on line 1, outside the score element; the score keeps
+    // only "{score} / {max}" + spot.
+    const scores = screen.getAllByTestId("report-alert-arming-score");
+    expect(scores.map((el) => el.textContent?.trim())).toEqual([
+      "8 / 11 · @ 26,000",
+      "8 / 11 · @ 26,024",
+      "7 / 11 · @ 26,000",
+    ]);
+    scores.forEach((scoreEl, i) => {
+      expect(scoreEl.contains(outcomeEls[i])).toBe(false);
+      expect(scoreEl).not.toHaveTextContent(outcomes[i] ?? "");
+    });
+  });
+
+  test("live memory arming row shows its spot; a row without spot renders exactly as before", () => {
+    const tWithSpot = now(60_000);
+    const tWithout = now(0);
+    arming[1]([
+      { id: "with", t: tWithSpot, score: 9, max: 11, reasons: ["pressure up"], spot: 26_095 },
+      { id: "without", t: tWithout, score: 3, max: 11, reasons: ["puts sold"] },
+    ]);
+    oiPoints[1]([
+      { t: `${todayIST()}T11:20:00+05:30`, ce: 1, pe: 1, spot: 26_095 },
+    ]);
+
+    renderPanel();
+
+    const rows = screen.getAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(2);
+    expect(screen.getAllByTestId("report-alert-arming-spot")).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("· @ 26,095");
+    // Flat vs the latest spot: signed +0 on line 1, coloured positive (>= 0),
+    // and outside the score element (which keeps score + spot only).
+    const outcomeEls = screen.getAllByTestId("report-alert-arming-outcome");
+    expect(outcomeEls).toHaveLength(1);
+    expect(outcomeEls[0].textContent?.trim()).toBe("+0");
+    expect(outcomeEls[0]).toHaveStyle({ color: POSITIVE });
+    const scoreEls = screen.getAllByTestId("report-alert-arming-score");
+    expect(scoreEls[0].contains(outcomeEls[0])).toBe(false);
+    expect(scoreEls[0].textContent?.trim()).toBe("9 / 11 · @ 26,095");
+    // No spot: no spot/outcome span and no "@" anywhere in the row.
+    expect(rows[1]).not.toHaveTextContent("@");
+    expect(rows[1]).toHaveTextContent("3 / 11");
+    expect(rows[1].querySelector('[data-testid="report-alert-arming-outcome"]')).toBeNull();
+    expect(rows[1].querySelector('[data-testid="report-alert-arming-spot"]')).toBeNull();
+    expect(scoreEls[0]).toHaveTextContent("9 / 11");
+  });
+
+  test("arming reasons render the full string untruncated so they can wrap", () => {
+    const full = "pressure up · puts sold aggressively into strength · call unwinding";
+    arming[1]([
+      {
+        id: "long-reasons",
+        t: now(),
+        score: 9,
+        max: 11,
+        reasons: ["pressure up", "puts sold aggressively into strength", "call unwinding"],
+      },
+    ]);
+    renderPanel();
+
+    const reasons = screen.getByTestId("report-alert-arming-reasons");
+    expect(reasons.textContent?.trim()).toBe(full);
+    expect(reasons).toHaveAttribute("title", full);
+    expect(reasons.className).toContain("whitespace-normal");
+    expect(reasons.className).toContain("break-words");
+    expect(reasons.className).toContain("flex-1");
+    expect(reasons.className.split(/\s+/)).not.toContain("truncate");
+    // The Text truncate prop paints inline nowrap/ellipsis; neither may return.
+    expect(reasons.style.whiteSpace).not.toBe("nowrap");
+    expect(reasons.style.textOverflow).not.toBe("ellipsis");
+  });
+
+  test("EOD arming rows show spot-at-alert only, never the live outcome", async () => {
+    mode[1]("eod");
+    date[1]("2026-11-18");
+    fetchArmingMock.mockResolvedValue({
+      date: "2026-11-18",
+      count: 1,
+      events: [
+        {
+          id: "arm:eod",
+          date: "2026-11-18",
+          t: "2026-11-18T10:00:00+05:30",
+          score: 6,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 24_480,
+          phase: "historical",
+        },
+      ],
+    });
+    oiPoints[1]([
+      { t: "2026-11-18T10:05:00+05:30", ce: 1, pe: 1, spot: 24_500 },
+    ]);
+
+    renderPanel();
+
+    const rows = await screen.findAllByTestId("report-alert-arming-row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("· @ 24,480");
+    expect(screen.getByTestId("report-alert-arming-spot")).toHaveTextContent("· @ 24,480");
+    // EOD keeps the spot on the score line but never renders an outcome span.
+    expect(screen.getByTestId("report-alert-arming-score").textContent?.trim()).toBe(
+      "6 / 11 · @ 24,480",
+    );
+    expect(screen.queryAllByTestId("report-alert-arming-outcome")).toHaveLength(0);
+    expect(rows[0].querySelector('[data-testid="report-alert-arming-outcome"]')).toBeNull();
   });
 });

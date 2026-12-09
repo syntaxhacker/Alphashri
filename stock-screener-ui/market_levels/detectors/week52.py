@@ -2,7 +2,11 @@
 
 The 52W math is owned by ``trading/week52`` and the EOD release. This adapter
 does not recompute the range; it projects the already-computed high/low (and
-optional touch count/day-age) into the LevelBook contract.
+optional touch count/day-age) into the LevelBook contract. Batch callers pass
+the trailing-252-including-latest entry from
+``trading.week52.math.build_trailing_52w_range``, so this level's price equals
+the ``high_52w``/``low_52w`` columns written from the same entry; the live
+levels path passes those columns instead.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from market_levels import (
     register,
 )
 from market_levels.touches import touch_stats
+from trading.week52.math import calendar_days_between
 
 SPEC = DetectorSpec(
     id="week52",
@@ -36,6 +41,13 @@ def _finite_positive(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) and number > 0 else None
+
+
+def _non_negative_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return int(number) if math.isfinite(number) and number >= 0 else None
 
 
 def _strength(days_ago: Any, touches: int) -> float:
@@ -79,7 +91,14 @@ def detect(ctx: dict[str, Any]) -> list[Level]:
             "last_close": None,
         }
         touches = int(stats.get("count") or 0)
-        days_ago = data.get("days_ago") if role == "52w_high" else None
+        # One unit for every 52W age: calendar days. The published 98%-band age
+        # wins when present (the documented contract); the delivered touch date
+        # fills the gap in the same unit. Trading bars are never substituted.
+        days_ago = _non_negative_int(
+            data.get("days_ago" if role == "52w_high" else "low_days_ago")
+        )
+        if days_ago is None:
+            days_ago = calendar_days_between(stats.get("last_as_of"), as_of)
         evidence = {
             "role": role,
             "days_ago": days_ago,

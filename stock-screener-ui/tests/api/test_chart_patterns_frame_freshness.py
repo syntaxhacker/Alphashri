@@ -23,6 +23,8 @@ import api.chart_patterns as cp_api
 from api.auth import get_current_user
 from api.chart_patterns import router
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1
@@ -853,6 +855,31 @@ def test_in_progress_tape_bar_is_marked_partial(monkeypatch):
     assert series[-1]["t"] == "2026-11-15T18:30:00+00:00"
     assert series[-1]["is_partial"] is True
     assert all("is_partial" not in bar for bar in series[:-1])
+
+
+def test_display_frame_append_is_bounded(monkeypatch):
+    """A hanging partial-bar append can never hold the chart past its budget."""
+    import asyncio
+    import threading
+
+    release = threading.Event()
+
+    def _hang(*args, **kwargs):
+        release.wait(2)
+        return "merged", True
+
+    monkeypatch.setattr(cp_api, "_chart_display_frame", _hang)
+    monkeypatch.setattr(cp_api, "_PARTIAL_APPEND_TIMEOUT_SEC", 0.05)
+    base = _daily_frame([3300.0, 3382.0, 3430.0], "2026-11-13")
+    try:
+        display, is_partial = asyncio.run(
+            cp_api._chart_display_frame_bounded(base, "KAYNES", "1D")
+        )
+    finally:
+        release.set()
+
+    assert display is base
+    assert is_partial is False
 
 
 def test_refresh_query_skips_stale_first_and_forces_fetch(monkeypatch, tmp_path):

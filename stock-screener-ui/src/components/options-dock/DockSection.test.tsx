@@ -84,6 +84,18 @@ describe("DockSection type scale and spacing", () => {
     expect(body.className).not.toContain("px-3");
   });
 
+  test("hideHeader drops the 40px header band entirely (analytics band owns its strip)", () => {
+    render(() => (
+      <UIProvider>
+        <DockSection title="PAYOFF" testId="band" headerTestId="band-header" hideHeader padded={false} fill>
+          <span>chart</span>
+        </DockSection>
+      </UIProvider>
+    ));
+    expect(screen.queryByTestId("band-header")).toBeNull();
+    expect(screen.getByTestId("band")).toHaveTextContent("chart");
+  });
+
   test("the default variant stays the 40px translucent band (no compact leakage)", () => {
     renderSection();
     const header = screen.getByTestId("section-header");

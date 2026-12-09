@@ -1,6 +1,5 @@
 import { Show } from "solid-js";
 import {
-  ActionIcon,
   Box,
   Button,
   Divider,
@@ -15,7 +14,6 @@ import {
   Tooltip,
   typeStyle,
 } from "@/ui";
-import { cn } from "@/ui/cn";
 import { IconAdjustmentsHorizontal, IconDotsVertical } from "@/components/common/Icons";
 import { PatternScrollRegion } from "@/components/patterns/PatternScrollRegion";
 import { SymbolFilter } from "@/components/patterns/SymbolFilter";
@@ -69,201 +67,257 @@ export interface ResultsToolbarProps {
 export function ResultsToolbar(props: ResultsToolbarProps) {
   const narrow = usePatternsNarrow();
 
-  const scanSetup = () => (
-    <Box
-      data-testid="patterns-scan-scope"
-      role="group"
-      aria-label="Scan setup"
-      className={cn(
-        "flex shrink-0 items-center gap-2",
-        narrow() && "w-full shrink-0 flex-wrap gap-1",
-      )}
-    >
-      <Box className={narrow() ? "w-[116px] shrink-0" : "w-[210px] shrink-0"}>
-        <SymbolFilter
-          filters={props.filters()}
-          setFilter={props.setFilter}
-          onChange={props.selectSymbols}
-          placeholder="Search symbol…"
-          helperText=""
-        />
-      </Box>
-      <Box className={narrow() ? "shrink-0" : undefined}>
-        <TimeframeSelect
-          timeframes={props.timeframes()}
-          value={props.tfSelection()}
-          onChange={(next) => {
-            if (props.setSelectedTimeframes) props.setSelectedTimeframes(next);
-            else props.setTimeframe(next[0] ?? props.timeframe());
-          }}
-        />
-      </Box>
-      <Box className={narrow() ? "shrink-0" : undefined}>
-        <LookbackSelect value={props.lookbackBars()} onChange={props.setLookbackBars} />
-      </Box>
-    </Box>
+  const symbolFilter = () => (
+    <SymbolFilter
+      filters={props.filters()}
+      setFilter={props.setFilter}
+      onChange={props.selectSymbols}
+      placeholder="Search symbol…"
+      helperText=""
+    />
   );
 
-  const scanOptions = () => (
-    <Box
-      role="group"
-      aria-label="Scan options"
-      className={cn(
-        "flex shrink-0 items-center gap-2",
-        narrow() && "w-full flex-wrap gap-1",
-      )}
-    >
-      <ReplayScanControl onReplayScan={props.scanReplay} />
-      {props.replayAsOf() ? (
-        <Text size="xs" c="dimmed" data-testid="patterns-scan-asof">
-          {`as of ${formatAsOfLabel(props.replayAsOf() ?? "")}`}
-        </Text>
-      ) : null}
-    </Box>
-  );
-
-  const viewControls = () => (
+  const timeframeAndBars = () => (
     <>
-      <ResultsSearch filters={props.filters()} setFilter={props.setFilter} />
-      <SegmentedControl
-        data={[
-          { value: "matrix", label: "Matrix" },
-          { value: "list", label: "List" },
-          { value: "grid", label: "Grid" },
-        ]}
-        value={props.view()}
-        onChange={(v) => {
-          if (v === "matrix" || v === "list" || v === "grid") props.changeView(v);
+      <TimeframeSelect
+        timeframes={props.timeframes()}
+        value={props.tfSelection()}
+        onChange={(next) => {
+          if (props.setSelectedTimeframes) props.setSelectedTimeframes(next);
+          else props.setTimeframe(next[0] ?? props.timeframe());
         }}
-        size="xs"
-        data-testid="patterns-view-toggle"
       />
-      {props.tfSelection().length > 1 ? (
-        <Text
-          size="xs"
-          c="dimmed"
-          style={{ ...typeStyle("micro"), "white-space": "nowrap" }}
-          data-testid="patterns-multi-tf-hint"
-        >
-          {`List/Grid: ${props.timeframe()}`}
-        </Text>
-      ) : null}
-      {props.universe() === "indices" ? (
-        <Select
-          data={[
-            { value: "all", label: "All" },
-            { value: "big", label: "Big" },
-            { value: "others", label: "Other" },
-          ]}
-          value={props.indexGroup()}
-          onChange={(v) => {
-            if (v === "all" || v === "big" || v === "others") props.changeIndexGroup(v);
-          }}
-          leftSection={<Text size="xs" c="dimmed" style={typeStyle("micro")}>IDX</Text>}
-          w={106}
-          size="xs"
-          data-testid="patterns-index-group"
-        />
-      ) : null}
-      <Tooltip
-        label={
-          props.activeFilterGroups().length > 0
-            ? `${props.activeFilterCount()} active — ${props.activeFilterGroups().join(", ")}`
-            : "No filters applied (press F)"
-        }
-      >
-        <Box className="inline-flex">
-          <Button
-            size="xs"
-            variant="filled"
-            leftSection={<IconAdjustmentsHorizontal size={14} />}
-            onClick={props.openFilters}
-            data-testid="patterns-open-filters"
-            style={{ height: TOOLBAR_CONTROL_H }}
-          >
-            {props.activeFilterCount() > 0 ? `Filters (${props.activeFilterCount()})` : "Filters"}
-          </Button>
-        </Box>
-      </Tooltip>
-      <Menu data-testid="patterns-overflow-menu">
-        <MenuTarget>
-          <ActionIcon
-            variant="outline"
-            size="sm"
-            aria-label="More actions"
-            data-testid="patterns-overflow"
-            style={{ width: TOOLBAR_CONTROL_H, height: TOOLBAR_CONTROL_H }}
-          >
-            <IconDotsVertical size={14} />
-          </ActionIcon>
-        </MenuTarget>
-        <MenuDropdown data-testid="patterns-overflow-dropdown">
-          <MenuItem onClick={props.copyCsv} disabled={props.resultCount() === 0} data-testid="patterns-copy-csv">
-            Copy CSV
-          </MenuItem>
-          <MenuItem onClick={props.copySymbols} disabled={props.resultCount() === 0} data-testid="patterns-copy-symbols">
-            Copy symbols
-          </MenuItem>
-          <MenuItem
-            onClick={props.forceRefresh}
-            disabled={props.scanning() || props.emptyCustom()}
-            data-testid="patterns-force-refresh"
-          >
-            Force refresh
-          </MenuItem>
-        </MenuDropdown>
-      </Menu>
-      {props.copyMsg() ? (
-        <Text size="xs" c={props.copyFailed() ? "error" : "success"} data-testid="patterns-copy-toast">
-          {props.copyMsg()}
-        </Text>
-      ) : null}
-      {props.streaming() && props.rawResultCount() > 0 ? (
-        <Text size="xs" c="dimmed" data-testid="patterns-streaming">
-          {`loading more… ${props.rawResultCount()} of ${props.total()}`}
-        </Text>
-      ) : null}
+      <LookbackSelect value={props.lookbackBars()} onChange={props.setLookbackBars} />
     </>
   );
 
-  const controls = () => (
-    <Box
-      className={cn(
-        narrow()
-          ? "flex w-full min-w-0 flex-col gap-1"
-          : "flex w-max min-w-full flex-row flex-nowrap items-center gap-2",
-      )}
+  const replayControl = () => (
+    <>
+      <ReplayScanControl onReplayScan={props.scanReplay} />
+      <Show when={props.replayAsOf()}>
+        <Text size="xs" c="dimmed" data-testid="patterns-scan-asof">
+          {`as of ${formatAsOfLabel(props.replayAsOf() ?? "")}`}
+        </Text>
+      </Show>
+    </>
+  );
+
+  const resultsSearch = () => (
+    <ResultsSearch filters={props.filters()} setFilter={props.setFilter} />
+  );
+
+  const viewToggle = () => (
+    <SegmentedControl
+      data={[
+        { value: "matrix", label: "Matrix" },
+        { value: "list", label: "List" },
+        { value: "grid", label: "Grid" },
+      ]}
+      value={props.view()}
+      onChange={(v) => {
+        if (v === "matrix" || v === "list" || v === "grid") props.changeView(v);
+      }}
+      size="xs"
+      data-testid="patterns-view-toggle"
+    />
+  );
+
+  const multiTfHint = () => (
+    <Show when={props.tfSelection().length > 1}>
+      <Text
+        size="xs"
+        c="dimmed"
+        style={{ ...typeStyle("micro"), "white-space": "nowrap" }}
+        data-testid="patterns-multi-tf-hint"
+      >
+        {`List/Grid: ${props.timeframe()}`}
+      </Text>
+    </Show>
+  );
+
+  const indexGroupSelect = () => (
+    <Show when={props.universe() === "indices"}>
+      <Select
+        data={[
+          { value: "all", label: "All" },
+          { value: "big", label: "Big" },
+          { value: "others", label: "Other" },
+        ]}
+        value={props.indexGroup()}
+        onChange={(v) => {
+          if (v === "all" || v === "big" || v === "others") props.changeIndexGroup(v);
+        }}
+        leftSection={
+          <Text size="xs" c="dimmed" style={typeStyle("micro")}>
+            IDX
+          </Text>
+        }
+        w={106}
+        size="xs"
+        data-testid="patterns-index-group"
+      />
+    </Show>
+  );
+
+  const filtersButton = () => (
+    <Tooltip
+      label={
+        props.activeFilterGroups().length > 0
+          ? `${props.activeFilterCount()} active — ${props.activeFilterGroups().join(", ")}`
+          : "No filters applied (press F)"
+      }
     >
+      <Box className="inline-flex">
+        <Button
+          size="xs"
+          variant="filled"
+          leftSection={<IconAdjustmentsHorizontal size={14} />}
+          onClick={props.openFilters}
+          data-testid="patterns-open-filters"
+          style={{ height: TOOLBAR_CONTROL_H }}
+        >
+          {props.activeFilterCount() > 0 ? `Filters (${props.activeFilterCount()})` : "Filters"}
+        </Button>
+      </Box>
+    </Tooltip>
+  );
+
+  const overflowMenu = () => (
+    <Menu data-testid="patterns-overflow-menu">
+      <MenuTarget aria-label="More actions" data-testid="patterns-overflow-target">
+        {/* Bare native button (ActionIcon outline/sm classes verbatim): a
+            component child is what made MenuTarget fall back to a second
+            wrapper button around it in the live DOM. */}
+        <button
+          type="button"
+          aria-label="More actions"
+          data-testid="patterns-overflow"
+          style={{ width: TOOLBAR_CONTROL_H, height: TOOLBAR_CONTROL_H }}
+          class="inline-flex shrink-0 items-center justify-center p-0 transition-[background-color,border-color,color,filter] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fin-state-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-fin-bg disabled:cursor-not-allowed disabled:opacity-[0.45] rounded-[6px] border bg-transparent border-fin-border text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:border-fin-border enabled:hover:text-fin-text enabled:active:bg-fin-surface w-[30px] h-[30px] text-sm"
+        >
+          <IconDotsVertical size={14} />
+        </button>
+      </MenuTarget>
+      <MenuDropdown data-testid="patterns-overflow-dropdown">
+        <MenuItem onClick={props.copyCsv} disabled={props.resultCount() === 0} data-testid="patterns-copy-csv">
+          Copy CSV
+        </MenuItem>
+        <MenuItem onClick={props.copySymbols} disabled={props.resultCount() === 0} data-testid="patterns-copy-symbols">
+          Copy symbols
+        </MenuItem>
+        <MenuItem
+          onClick={props.forceRefresh}
+          disabled={props.scanning() || props.emptyCustom()}
+          data-testid="patterns-force-refresh"
+        >
+          Force refresh
+        </MenuItem>
+      </MenuDropdown>
+    </Menu>
+  );
+
+  const statusNotes = () => (
+    <>
+      <Show when={props.copyMsg()}>
+        <Text size="xs" c={props.copyFailed() ? "error" : "success"} data-testid="patterns-copy-toast">
+          {props.copyMsg()}
+        </Text>
+      </Show>
+      <Show when={props.streaming() && props.rawResultCount() > 0}>
+        <Text size="xs" c="dimmed" data-testid="patterns-streaming">
+          {`loading more… ${props.rawResultCount()} of ${props.total()}`}
+        </Text>
+      </Show>
+    </>
+  );
+
+  const wideControls = () => (
+    <Box className="flex w-max min-w-full flex-row flex-nowrap items-center gap-2">
       <ToolbarRow
         justify="flex-start"
         gap={8}
-        wrap={narrow()}
+        wrap={false}
         className="min-w-0"
         data-testid="patterns-results-toolbar"
       >
-        {scanSetup()}
-        <Divider
-          orientation="vertical"
-          style={{ height: "18px", "align-self": "center" }}
-          className={narrow() ? "hidden" : undefined}
-        />
-        {scanOptions()}
+        <Box
+          data-testid="patterns-scan-scope"
+          role="group"
+          aria-label="Scan setup"
+          className="flex shrink-0 items-center gap-2"
+        >
+          <Box className="w-[210px] shrink-0">{symbolFilter()}</Box>
+          {timeframeAndBars()}
+        </Box>
+        <Divider orientation="vertical" style={{ height: "18px", "align-self": "center" }} />
+        <Box role="group" aria-label="Scan options" className="flex shrink-0 items-center gap-2">
+          {replayControl()}
+        </Box>
       </ToolbarRow>
       <ToolbarRow
-        justify={narrow() ? "flex-start" : "flex-end"}
+        justify="flex-end"
         gap={8}
-        wrap={narrow()}
-        className={narrow() ? "min-w-0" : "ml-auto shrink-0"}
+        wrap={false}
+        className="ml-auto shrink-0"
         data-testid="patterns-results-view-toolbar"
       >
-        {viewControls()}
+        {resultsSearch()}
+        {viewToggle()}
+        {multiTfHint()}
+        {indexGroupSelect()}
+        {filtersButton()}
+        {overflowMenu()}
+        {statusNotes()}
       </ToolbarRow>
     </Box>
   );
 
-  // Narrow widths wrap into a normal flow container: no sideways scrollport
-  // means no stranded sideways-scroll cue. Desktop keeps the single scroll
-  // line and the dense table below it.
+  // Phone grouping is deliberate, not flow-wrap: scope+actions, scan setup,
+  // then results controls. Each row owns at least two controls, so a stray
+  // BARS/Filters never ends up alone on a ragged line.
+  const narrowControls = () => (
+    <Box className="flex w-full min-w-0 flex-col gap-1">
+      <Box
+        className="flex w-full min-w-0 items-center gap-2"
+        data-testid="patterns-toolbar-row-scope"
+      >
+        <Box className="min-w-0 flex-1">{symbolFilter()}</Box>
+        {indexGroupSelect()}
+        {overflowMenu()}
+      </Box>
+      <ToolbarRow
+        justify="flex-start"
+        gap={8}
+        wrap={false}
+        className="min-w-0"
+        data-testid="patterns-results-toolbar"
+      >
+        <Box
+          data-testid="patterns-scan-scope"
+          role="group"
+          aria-label="Scan setup"
+          className="flex min-w-0 items-center gap-2"
+        >
+          {timeframeAndBars()}
+        </Box>
+        <Box className="flex min-w-[104px] flex-1 items-center gap-2">{replayControl()}</Box>
+      </ToolbarRow>
+      <Box
+        className="flex w-full min-w-0 items-center gap-2"
+        data-testid="patterns-results-view-toolbar"
+      >
+        <Box className="min-w-0 flex-1">{resultsSearch()}</Box>
+        {viewToggle()}
+        {filtersButton()}
+      </Box>
+      {multiTfHint()}
+      {statusNotes()}
+    </Box>
+  );
+
+  // Narrow widths use explicit rows instead of a sideways scrollport, so no
+  // control is stranded off-screen and no scroll cue is needed. Desktop keeps
+  // the single scroll line and the dense table below it.
   return (
     <Show
       when={narrow()}
@@ -275,11 +329,11 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           className="w-full"
           cueClassName="px-1 pb-0.5"
         >
-          {controls()}
+          {wideControls()}
         </PatternScrollRegion>
       }
     >
-      <Box className="w-full min-w-0 py-0.5">{controls()}</Box>
+      <Box className="w-full min-w-0 py-0.5">{narrowControls()}</Box>
     </Show>
   );
 }

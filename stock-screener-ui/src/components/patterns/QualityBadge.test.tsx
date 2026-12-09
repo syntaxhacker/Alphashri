@@ -65,4 +65,17 @@ describe("QualityBadge", () => {
     render(() => <QualityBadge quality="strong" data-testid="custom-quality" />);
     expect(screen.getByTestId("custom-quality")).toHaveTextContent("Strong");
   });
+
+  test("plain variant reproduces the card's inline quality text", () => {
+    render(() => <QualityBadge quality="strong" variant="plain" />);
+    const el = screen.getByTestId("patterns-quality-strong");
+    expect(el).toHaveTextContent("Strong");
+    expect(el.getAttribute("class") ?? "").toContain("cursor-help");
+    expect(el.getAttribute("class") ?? "").toContain("shrink-0");
+  });
+
+  test("plain variant prints — for missing quality, still tooltip-wrapped", () => {
+    render(() => <QualityBadge quality={null} variant="plain" />);
+    expect(screen.getByTestId("patterns-quality-unknown")).toHaveTextContent("—");
+  });
 });

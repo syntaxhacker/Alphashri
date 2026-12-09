@@ -37,6 +37,9 @@ from api.market_screen.wire import (  # noqa: E402
     to_columnar,
 )
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 ROWS = [
     {
         "symbol": "RELIANCE",
@@ -241,13 +244,17 @@ def test_unknown_format_is_400(client, bad):
         resp = client.get(f"/api/market/snapshot?format={bad}")
 
     assert resp.status_code == 400
-    assert "unknown format" in resp.json()["detail"]
-    assert bad in resp.json()["detail"]
+    detail = resp.json()["detail"]
+    assert detail["code"] == "invalid_format"
+    assert "unknown format" in detail["detail"]
+    assert bad in detail["detail"]
     # Validated before the scan: a typo must not burn a TradingView call.
     build.assert_not_called()
 
 
 
+# Per cache miss the router now encodes twice: body + ETag rows-hash (4b284b85),
+# so miss counts below are doubled; cache-hit zero-encode assertions are unchanged.
 def _counted_encode():
     return patch("api.market_screen.router.dumps", wraps=dumps)
 
@@ -260,7 +267,7 @@ def test_same_frame_is_encoded_once_and_served_from_the_cache(client):
 
     assert first.status_code == second.status_code == 200
     assert first.content == second.content
-    assert encode.call_count == 1
+    assert encode.call_count == 2
     # The JSON contract is untouched by the cache.
     assert second.json() == payload
 
@@ -273,7 +280,7 @@ def test_each_format_is_cached_separately_and_reused(client):
         json_second = client.get("/api/market/snapshot?format=json")
         columns_second = client.get("/api/market/snapshot?format=columns")
 
-    assert encode.call_count == 2
+    assert encode.call_count == 4
     assert json_first.content == json_second.content
     assert columns_first.content == columns_second.content
     assert json_second.json()["rows"] == payload["rows"]
@@ -294,7 +301,7 @@ def test_changed_rows_produce_a_new_body(client):
         second = client.get("/api/market/snapshot?format=columns")
 
     # Same length and envelope; only the row identity differs, which must miss.
-    assert encode.call_count == 2
+    assert encode.call_count == 4
     assert first.content != second.content
     assert first.json()["columns"]["close"] == [2946.0, 4102.5, 0.0]
     assert second.json()["columns"]["close"] == [3000.0, 4102.5, 0.0]
@@ -313,7 +320,7 @@ def test_symbol_filter_subsets_never_share_an_encoded_body(client):
 
     assert first.status_code == 200, first.text
     assert second.status_code == 200, second.text
-    assert encode.call_count == 2
+    assert encode.call_count == 4
     assert first.json()["columns"]["symbol"] == ["RELIANCE", "NEWCO", "FOURTH"]
     assert second.json()["columns"]["symbol"] == ["RELIANCE", "TCS", "FOURTH"]
 
@@ -324,7 +331,7 @@ def test_empty_frame_is_encoded_once_and_cached(client):
         first = client.get("/api/market/snapshot?format=columns")
         second = client.get("/api/market/snapshot?format=columns")
 
-    assert encode.call_count == 1
+    assert encode.call_count == 2
     assert first.content == second.content
     assert second.json()["fields"] == []
     assert second.json()["columns"] == {}
@@ -337,13 +344,13 @@ def test_cache_evicts_the_oldest_entry_and_keeps_the_newest(client):
             with patch("api.market_screen.router.build_snapshot", return_value=payload):
                 client.get("/api/market/snapshot")
         assert len(_encoded_cache) == _ENCODED_CACHE_MAX_ENTRIES
-        assert encode.call_count == 5
+        assert encode.call_count == 10
 
         with patch("api.market_screen.router.build_snapshot", return_value=payloads[-1]):
             client.get("/api/market/snapshot")
 
     # The newest entry survived; the first one was evicted.
-    assert encode.call_count == 5
+    assert encode.call_count == 10
 
 
 def test_sliced_frame_with_a_new_age_sec_still_hits(client):
@@ -359,7 +366,7 @@ def test_sliced_frame_with_a_new_age_sec_still_hits(client):
         first = client.get("/api/market/snapshot")
         second = client.get("/api/market/snapshot")
 
-    assert encode.call_count == 1
+    assert encode.call_count == 2
     assert first.content == second.content
     # The age from the first encode is what a hit serves (documented tradeoff).
     assert second.json()["age_sec"] == 0.4
@@ -371,7 +378,7 @@ def test_filter_order_and_case_share_one_encoded_body(client):
         first = client.get("/api/market/snapshot?symbols=tcs,reliance")
         second = client.get("/api/market/snapshot?symbols=RELIANCE,TCS")
 
-    assert encode.call_count == 1
+    assert encode.call_count == 2
     assert first.content == second.content
     assert second.json()["total"] == 2
 

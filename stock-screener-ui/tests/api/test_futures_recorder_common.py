@@ -21,6 +21,8 @@ from api.reports_api import futures_common as common
 from api.reports_api import nifty_futures as nf
 from api.reports_api import sensex_futures as sf
 
+pytestmark = pytest.mark.unit
+
 TODAY = "2026-11-18"
 
 
@@ -317,3 +319,4 @@ async def test_single_writer_guard_rejects_a_second_loop():
     finally:
         first.cancel()
         second.cancel()
+        nf._task = None

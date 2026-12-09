@@ -71,6 +71,15 @@ describe("buildFnoColumns", () => {
   // Build once, reuse across assertions.
   const columns = buildFnoColumns("call");
 
+  it("symbol column leaves ≥80px for the symbol text after padding and icons", () => {
+    // Dense cell padding is 12px; copy (16) + TV ↗ (12) + chart (18) + options
+    // (18) + 2px gaps (8) = 72px of affordances. At the old 124px size only
+    // ~40px (≈5 chars at text-xs bold) remained, so RELIANCE ellipsized away.
+    const symbol = columns.find((c) => c.id === "symbol");
+    expect(symbol?.size).toBe(168);
+    expect((symbol?.size ?? 0) - 12 - 72).toBeGreaterThanOrEqual(80);
+  });
+
   it("exposes every expected data column plus the expander", () => {
     const ids = columns.map((c) => c.id);
     EXPECTED_DATA_COLUMNS.forEach((id) => expect(ids).toContain(id));

@@ -70,6 +70,19 @@ describe("PatternListView", () => {
     expect(onSymbolOpen).not.toHaveBeenCalled();
   });
 
+  test("symbol column is wide enough for symbol + copy/chart/options + row badges", () => {
+    // Dense padding 12px. Worst realistic stack (F&O tag + No-chart badge +
+    // members) is ~180px before the symbol text; at 176px the text got 0px.
+    // 216px leaves ≥100px (≈14 chars) for the typical F&O row and ≥24px even
+    // in the triple-badge case.
+    const { container } = render(() => (
+      <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />
+    ));
+    const cell = container.querySelector('[id^="paper-tanstack-cell-symbol-"]');
+    expect(cell).not.toBeNull();
+    expect((cell as HTMLElement).style.width).toBe("216px");
+  });
+
   test("emits the rendered (header-sorted) order for prev/next navigation", async () => {
     const hits = [
       makeHit({ id: 1, symbol: "BBB", confidence: 90 }),
@@ -370,9 +383,12 @@ describe("PatternListView", () => {
     expect(screen.getByTestId("patterns-list-pos-BASE")).toHaveTextContent("62%");
   });
 
-  test("renders a No chart badge in the symbol cell when candles are missing", () => {
+  test("renders a neutral no-candles marker in the symbol cell when candles are missing", () => {
     render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-list-no-chart-IRCON")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-list-no-chart-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
   });
 
   test("omits the No chart badge when candles are present", () => {

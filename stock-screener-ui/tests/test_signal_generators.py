@@ -6,6 +6,8 @@ from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
 from trading.orb_signals import SignalType
 
+pytestmark = pytest.mark.unit
+
 
 class TestSRBreakoutSignalGenerator:
 
@@ -516,7 +518,7 @@ class TestWeek52TargetSignalGenerator:
         self.gen = Week52TargetSignalGenerator(config={})
 
     def test_check_entry_within_threshold(self):
-        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "days_since_52w_high": 99, "avg_volume_20d": 100000})
+        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "bars_since_52w_high": 99, "avg_volume_20d": 100000})
         assert signal is not None
         assert signal.signal_type == SignalType.LONG_ENTRY
         assert signal.price == 495.0
@@ -528,7 +530,7 @@ class TestWeek52TargetSignalGenerator:
     def test_check_entry_fallback_to_daily_highs(self):
         daily_highs = [400.0] * 200 + [500.0]
         signal = self.gen.check_entry("TEST", {
-            "current_price": 495.0, "daily_highs": daily_highs, "days_since_52w_high": 99, "avg_volume_20d": 100000,
+            "current_price": 495.0, "daily_highs": daily_highs, "bars_since_52w_high": 99, "avg_volume_20d": 100000,
         })
         assert signal is not None
         assert signal.signal_type == SignalType.LONG_ENTRY
@@ -564,13 +566,13 @@ class TestWeek52TargetSignalGenerator:
 
     def test_check_entry_no_tp(self):
         """52W Target has no take profit — trailing stop manages exits."""
-        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "days_since_52w_high": 99, "avg_volume_20d": 100000})
+        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "bars_since_52w_high": 99, "avg_volume_20d": 100000})
         assert signal is not None
         assert signal.take_profit == 0.0
 
     def test_check_entry_recent_touch_rejected(self):
-        """Skip entry if 52W high was touched within recent_touch_days."""
-        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "days_since_52w_high": 2})
+        """Skip entry if 52W high was touched within recent_touch_bars."""
+        signal = self.gen.check_entry("TEST", {"current_price": 495.0, "high_52w": 500.0, "bars_since_52w_high": 2})
         assert signal is None
 
     def test_check_exit_stop_loss_always_active(self):
@@ -698,4 +700,4 @@ class TestWeek52TargetSignalGenerator:
         assert gen.near_high_trail_pct == 0.5
         assert gen.max_holding_days == 15
         assert gen.cooldown_days == 7
-        assert gen.recent_touch_days == 5
+        assert gen.recent_touch_bars == 5

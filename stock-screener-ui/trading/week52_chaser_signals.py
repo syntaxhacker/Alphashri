@@ -63,7 +63,13 @@ class Week52ChaserSignalGenerator(Base52WSignalGenerator):
         self.rsi_hi = float(config.get("rsi_hi", defaults.rsi_hi))
         self.volume_mult = float(config.get("volume_mult", defaults.volume_mult))
         self.min_avg_volume = float(config.get("min_avg_volume", defaults.min_avg_volume))
-        self.recent_touch_days = int(config.get("recent_touch_days", defaults.recent_touch_days))
+        # Canonical key is recent_touch_bars; the legacy "days" key is
+        # accepted for configs persisted before the rename (same bar count).
+        recent_touch = config.get("recent_touch_bars")
+        self.recent_touch_bars = int(
+            recent_touch if recent_touch is not None
+            else config.get("recent_touch_days", defaults.recent_touch_bars)
+        )
         super().__init__(sl_pct=self.sl_pct, tp_pct=self.tp_pct)
 
     def check_entry(self, symbol: str, market_data: dict) -> Optional[ORBSignal]:
@@ -80,9 +86,10 @@ class Week52ChaserSignalGenerator(Base52WSignalGenerator):
         if self._safe_float(market_data, "avg_volume_20d") < self.min_avg_volume:
             return None
 
-        # Skip if 52W high was touched too recently (stale breakout)
-        days_since = market_data.get("days_since_52w_high", 99)
-        if days_since < self.recent_touch_days:
+        # Skip if 52W high was touched too recently (stale breakout). The
+        # threshold is in trading bars, not calendar days.
+        bars_since = market_data.get("bars_since_52w_high", 99)
+        if bars_since < self.recent_touch_bars:
             return None
 
         # Chaser enters on confirmed breakout: price must be min_breakout_pct above the 52W high

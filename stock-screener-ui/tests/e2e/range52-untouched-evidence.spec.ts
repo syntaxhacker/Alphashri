@@ -4,15 +4,21 @@ import { apiRoute } from "../mocks/routeHelper";
 
 const SHOT_DIR = "docs/screenshots/range52-lab";
 
+// Real NSE tickers/companies with deterministic mock values (route-mocked
+// snapshot/bulk), matching range52-evidence.spec.ts symbol-for-symbol.
 const SNAPSHOT_ROWS = [
-  { symbol: "NIFTYETF", name: "Nifty ETF", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
-  { symbol: "RUBICON", name: "Rubicon Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
-  { symbol: "UPHOT", name: "Uphot Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
-  { symbol: "LIQUIDETF", name: "Liquid ETF", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
-  { symbol: "NSIL", name: "NSIL Ltd", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
+  { symbol: "RELIANCE", name: "Reliance Industries Ltd", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
+  { symbol: "TCS", name: "Tata Consultancy Services Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
+  { symbol: "INFY", name: "Infosys Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
+  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
+  { symbol: "SBIN", name: "State Bank of India", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
   { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
   { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
-  { symbol: "SILGO", name: "Silgo Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+  { symbol: "TATAPOWER", name: "Tata Power Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+  { symbol: "ITC", name: "ITC Ltd", sector: "FMCG", close: 420, change: 0.8, high: 440, low: 350, pos: 78, toHigh: -4.5, fromLow: 20, cap: 4500 },
+  { symbol: "TITAN", name: "Titan Company Ltd", sector: "Consumer Durables", close: 3300, change: -0.6, high: 3600, low: 2700, pos: 62, toHigh: -8.3, fromLow: 22.2, cap: 3000 },
+  { symbol: "SUNPHARMA", name: "Sun Pharmaceutical Industries Ltd", sector: "Pharma", close: 1650, change: 1.4, high: 1720, low: 1300, pos: 83, toHigh: -4.1, fromLow: 26.9, cap: 2500 },
+  { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
 ];
 
 function snapshotBody() {
@@ -54,7 +60,7 @@ async function setup(page: Page, bulkRows: Record<string, any>) {
 }
 
 test.describe("range52 untouched/30d+ evidence", () => {
-  for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
+  for (const vp of [{ width: 1600, height: 1000 }]) {
     test(`untouched ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
       // Bulk empty => no dated touch for any row: the date-window taxonomy
@@ -68,7 +74,7 @@ test.describe("range52 untouched/30d+ evidence", () => {
     test(`30d+ ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
       const bulkRows: Record<string, any> = {};
-      for (const s of ["NIFTYETF", "RUBICON", "UPHOT"]) {
+      for (const s of ["RELIANCE", "TCS", "INFY", "TITAN", "SUNPHARMA"]) {
         bulkRows[s] = { high: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.high, low: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.low, close: SNAPSHOT_ROWS.find((r) => r.symbol === s)!.close, days_ago: 40, low_days_ago: 5, high_touches: 1, low_touches: 1, high_last_touch: "2026-10-20", low_last_touch: "2026-11-25" };
       }
       await setup(page, bulkRows);

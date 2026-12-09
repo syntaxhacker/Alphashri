@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import List
 
+from config import IST
+
 from fastapi import HTTPException, Depends
 from sqlalchemy.orm import Session
 
@@ -49,7 +51,7 @@ def _sync_list_available_strategies(db: Session) -> list:
             "entry_threshold_pct": s.entry_threshold_pct,
             "min_breakout_pct": s.min_breakout_pct,
             "near_high_threshold_pct": s.near_high_threshold_pct,
-            "min_days_since_52w_high": s.min_days_since_52w_high,
+            "min_bars_since_52w_high": s.min_bars_since_52w_high,
             "enable_trailing_stop": s.enable_trailing_stop,
             "trailing_stop_pct": s.trailing_stop_pct,
             "max_holding_days": s.max_holding_days,
@@ -91,7 +93,7 @@ def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusR
             },
             strategies={},
             positions=[],
-            last_update=datetime.now().isoformat(),
+            last_update=datetime.now(IST).isoformat(),
         )
     return BotStatusResponse(
         bot_id=bot.uuid,

@@ -15,6 +15,8 @@ import pytest
 
 from api.reports_api import nifty_arming
 
+pytestmark = pytest.mark.unit
+
 
 def _points() -> list[dict]:
     """Port of the frontend fixture: 13:12-13:18, put writing then calls bid."""
@@ -134,6 +136,21 @@ class TestScorePreMoveGolden:
     def test_needs_enough_history_to_say_anything(self):
         assert nifty_arming.score_pre_move(points=_points()[:4])["state"] == "quiet"
 
+    def test_gex_rising_without_a_flip_earns_no_point(self):
+        # Arming-outcomes backtest: a plain rise underperformed its absence
+        # (15m hit 49.4% with vs 55.1% without); only a fresh flip scores.
+        rows = [{"t": f"13:1{i}", "net_gex": value}
+                for i, value in enumerate((5, 15, 25, 35, 45, 55))]
+        result = nifty_arming.score_pre_move(**_input(rows=rows))
+        assert "gex" not in _keys(result)
+        assert "GEX rising" not in result["reasons"]
+
+    def test_gex_fresh_flip_still_scores(self):
+        result = nifty_arming.score_pre_move(**_input())
+        gex = next(c for c in result["components"] if c["key"] == "gex")
+        assert gex["label"] == "GEX flipped positive"
+        assert gex["points"] == 1
+
 
 def _down_points(mode: str = "sold") -> list[dict]:
     """Port of the frontend downside fixture: put premium bid throughout;
@@ -229,6 +246,21 @@ class TestScorePreMoveDownGolden:
         assert result["state"] == "quiet"
         assert result["score"] == 0
         assert nifty_arming.score_pre_move_down(points=_down_points()[:4])["state"] == "quiet"
+
+    def test_gex_falling_without_a_flip_earns_no_point(self):
+        # Arming-outcomes backtest: a plain fall on down events was a
+        # negative predictor (42.3% 15m hit, -1.51 mean); only a flip scores.
+        rows = [{"t": f"13:1{i}", "net_gex": value}
+                for i, value in enumerate((-5, -15, -25, -35, -45, -55))]
+        result = nifty_arming.score_pre_move_down(**_down_input(rows=rows))
+        assert "gex" not in _keys(result)
+        assert "GEX falling" not in result["reasons"]
+
+    def test_gex_fresh_flip_still_scores_down(self):
+        result = nifty_arming.score_pre_move_down(**_down_input())
+        gex = next(c for c in result["components"] if c["key"] == "gex")
+        assert gex["label"] == "GEX flipped negative"
+        assert gex["points"] == 1
 
 
 def _hyst_points(ce_prem_step: float = 0.25, pe_prem_step: float = -0.25) -> list[dict]:

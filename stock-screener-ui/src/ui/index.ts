@@ -3,6 +3,8 @@ export { Flex } from "./layout/Flex";
 export { Stack } from "./layout/Stack";
 export { Group } from "./layout/Group";
 export { ToolbarRow } from "./layout/ToolbarRow";
+export { Panel } from "./layout/Panel";
+export { PageHeader } from "./layout/PageHeader";
 export { Center } from "./layout/Center";
 export { Paper } from "./layout/Paper";
 export { Card } from "./layout/Card";

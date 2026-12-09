@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { PositionsPanel } from "@/components/options/workspace/positions/PositionsPanel";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, PAPER_POSITIONS, Specimen } from "./workspaceStoryFixtures";
+import { DESKTOP, NARROW, PAPER_POSITIONS, RouterFallback, Specimen } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/PositionsPanel",
@@ -47,7 +47,7 @@ export const OpenAndClosed: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={DESKTOP} height={440}>
-        <Book />
+        <RouterFallback><Book /></RouterFallback>
       </Specimen>
     )),
 };
@@ -60,7 +60,7 @@ export const NarrowBook: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={NARROW} height={500}>
-        <Book />
+        <RouterFallback><Book /></RouterFallback>
       </Specimen>
     )),
 };
@@ -73,7 +73,7 @@ export const EmptyBook: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={DESKTOP} height={220}>
-        <PositionsPanel positions={[]} onBuild={() => undefined} />
+        <RouterFallback><PositionsPanel positions={[]} onBuild={() => undefined} /></RouterFallback>
       </Specimen>
     )),
 };

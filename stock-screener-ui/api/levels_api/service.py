@@ -77,7 +77,11 @@ def _last_hlc(frame: Any) -> Optional[dict[str, Any]]:
 
 
 def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
-    """Read the existing 52W snapshot; no recomputation and no network."""
+    """Read the existing 52W snapshot; no recomputation and no network.
+
+    ``days_ago`` / ``low_days_ago`` are calendar days since that side's last
+    touch (one unit end-to-end), never trading bars.
+    """
     try:
         from db.database import SessionLocal
         from db.models.level_book import StockLevelBook
@@ -101,7 +105,7 @@ def _load_week52(symbol: str) -> Optional[dict[str, Any]]:
                 "high": row.high_52w,
                 "low": row.low_52w,
                 "close": row.close_52w,
-                "days_ago": row.days_ago_52w,
+                "days_ago": _as_non_negative_int(row.days_ago_52w),
                 "low_days_ago": _as_non_negative_int(row.low_days_ago_52w),
                 "high_touches": _as_non_negative_int(row.high_touches_52w),
                 "low_touches": _as_non_negative_int(row.low_touches_52w),
@@ -130,10 +134,18 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
     The Redis bulk key keeps only the range values, while ``as_of`` and
     ``source_hash`` live on the LevelBook rows, so the metadata is read from
     the same rows as the ranges instead of a cache shortcut.
+
+    Rows from different syncs can carry different sessions. ``as_of`` is
+    therefore the OLDEST row session (the conservative freshness claim, equal
+    to ``as_of_min``), ``as_of_max`` names the newest session, and
+    ``as_of_mixed`` flags any disagreement — publishing ``max`` as the one
+    global stamp would silently attribute the oldest rows to the newest date.
+    ``source_hash`` pairs with the published ``as_of`` (oldest cohort).
     """
     from trading.week52.ranges import sanitize_entry
 
     entries: dict[str, dict[str, Any]] = {}
+    earliest_as_of: Optional[str] = None
     latest_as_of: Optional[str] = None
     for row in rows:
         entry = sanitize_entry(
@@ -141,7 +153,7 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
                 "high": row.high_52w,
                 "low": row.low_52w,
                 "close": row.close_52w,
-                "days_ago": row.days_ago_52w,
+                "days_ago": _as_non_negative_int(row.days_ago_52w),
                 "updated_at": row.computed_at or row.updated_at,
             }
         )
@@ -166,18 +178,28 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
             continue
         entries[symbol] = entry
         row_as_of = str(row.as_of or "")[:10]
-        if row_as_of and (latest_as_of is None or row_as_of > latest_as_of):
-            latest_as_of = row_as_of
+        if row_as_of:
+            if earliest_as_of is None or row_as_of < earliest_as_of:
+                earliest_as_of = row_as_of
+            if latest_as_of is None or row_as_of > latest_as_of:
+                latest_as_of = row_as_of
 
     source_hash: Optional[str] = None
     for row in rows:
         if not row.source_hash:
             continue
-        if latest_as_of is None or str(row.as_of or "")[:10] == latest_as_of:
+        if earliest_as_of is None or str(row.as_of or "")[:10] == earliest_as_of:
             source_hash = row.source_hash
             break
 
-    return {"as_of": latest_as_of, "source_hash": source_hash, "rows": entries}
+    return {
+        "as_of": earliest_as_of,
+        "as_of_min": earliest_as_of,
+        "as_of_max": latest_as_of,
+        "as_of_mixed": earliest_as_of is not None and earliest_as_of != latest_as_of,
+        "source_hash": source_hash,
+        "rows": entries,
+    }
 
 
 def load_week52_bulk() -> dict[str, Any]:
@@ -202,7 +224,14 @@ def load_week52_bulk() -> dict[str, Any]:
         finally:
             db.close()
     except Exception:
-        return {"as_of": None, "source_hash": None, "rows": {}}
+        return {
+            "as_of": None,
+            "as_of_min": None,
+            "as_of_max": None,
+            "as_of_mixed": False,
+            "source_hash": None,
+            "rows": {},
+        }
 
 
 def _vwap_config(timeframe: str) -> Optional[dict[str, Any]]:
@@ -377,13 +406,16 @@ def build_levels_payload(
 
     from chart_patterns.candles import fetch_for_timeframe
 
-    df = fetch_for_timeframe(
-        symbol=symbol,
-        tf_id=timeframe,
-        lookback_bars=lookback_bars,
-        api_client=api_client,
-        include_partial_today=False,
-    )
+    fetch_kwargs = {
+        "lookback_bars": lookback_bars,
+        "api_client": api_client,
+        "include_partial_today": False,
+    }
+    if timeframe == "1D":
+        # as_of/spot and every level are published as the current book; a
+        # one-session-lagged cache would label Friday's book as Monday's.
+        fetch_kwargs["max_lag_sessions"] = 0
+    df = fetch_for_timeframe(symbol=symbol, tf_id=timeframe, **fetch_kwargs)
     if df is None or df.empty:
         return None
     frame = df.tail(lookback_bars) if lookback_bars else df

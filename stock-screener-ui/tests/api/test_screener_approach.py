@@ -32,6 +32,9 @@ from api.screener_api.screener_models import (
     touch_eps_pct,
 )
 from api.screener_api.screener_scan import _touch_stats_from_df
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _df(highs, end_days_ago=1):
@@ -130,6 +133,78 @@ class TestTouchStatsFromDf:
         df = _df([90, 90, 90, 90, 90, 90, 90, 90, 102, 101])
         _, touch = _touch_stats_from_df(df, ref_high=100.0)
         assert touch == 1
+
+
+class TestCalendarDayTouchAge:
+    """Screener touch age is calendar days from the touch DATE to as_of.
+
+    Business-day frames put a weekend between Friday's bar and Monday's, so a
+    bar count (1) and a calendar count (3) differ: the published
+    ``days_ago`` / ``days_since_touch`` must be the calendar count, exactly
+    like ``trading.week52.math.calendar_days_between``.
+    """
+
+    def _bday_frame(self, highs, start="2026-11-23"):
+        idx = pd.bdate_range(start, periods=len(highs))
+        return pd.DataFrame(
+            {'high': highs, 'low': [h * 0.98 for h in highs], 'close': [h * 0.99 for h in highs]},
+            index=idx,
+        )
+
+    def test_touch_across_weekend_is_calendar_not_bars(self):
+        # Mon 23 .. Fri 27 (touch) .. Mon 30: 1 bar back, 3 calendar days back.
+        df = self._bday_frame([90, 90, 90, 90, 100, 90])
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert (near, touch) == (3, 3)
+
+    def test_naive_utc_stamps_use_ist_session_date(self):
+        # Daily bars stamp 18:30 UTC of the prior day; naive stamps are UTC
+        # candle indexes, so 2026-11-26 18:30 is the Fri 27 IST session.
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-11-24 18:30"),
+            pd.Timestamp("2026-11-26 18:30"),
+            pd.Timestamp("2026-11-29 18:30"),
+        ])
+        df = pd.DataFrame(
+            {'high': [90.0, 100.0, 90.0], 'low': [88.0, 98.0, 88.0], 'close': [89.0, 99.0, 89.0]},
+            index=idx,
+        )
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert (near, touch) == (3, 3)
+
+    def test_touch_stamp_time_of_day_does_not_floor_the_age(self):
+        # Session-close stamps (15:30 IST): date subtraction, not elapsed
+        # 24h periods, so Fri -> Mon is 3 even at Monday 00:00.
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-11-27 15:30", tz=config.IST),
+            pd.Timestamp("2026-11-30 15:30", tz=config.IST),
+        ])
+        df = pd.DataFrame(
+            {'high': [100.0, 90.0], 'low': [98.0, 88.0], 'close': [99.0, 89.0]},
+            index=idx,
+        )
+        _, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert touch == 3
+
+    def test_retest_window_stays_five_calendar_days(self):
+        # Window parity: 5 calendar days back is a retest, 6 is fresh, even
+        # though the 6-calendar-day touch is only 4 bars back from Monday.
+        for touch_pos, expected_touch, expected_bucket in ((2, 5, 'retest'), (1, 6, 'fresh')):
+            highs = [90] * 6
+            highs[touch_pos] = 100
+            df = self._bday_frame(highs)
+            _, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+            assert touch == expected_touch
+            assert classify_approach(False, touch) == expected_bucket
+
+    def test_no_usable_date_never_substitutes_bars(self):
+        df = pd.DataFrame(
+            {'high': [90.0, 100.0, 90.0], 'low': [88.0, 98.0, 88.0], 'close': [89.0, 99.0, 89.0]},
+            index=pd.RangeIndex(3),
+        )
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert near is None
+        assert touch is None
 
 class TestIsLikelyEtf:
     def test_flags_etfs(self):
@@ -342,4 +417,24 @@ class TestUnmappedSymbolsDropped:
             data = fetch_52w_high_data(provider='other', profile_filters={'min_turnover_cr': 0})
         symbols = [s['symbol'] for s in data['approaching'] + data['touched']]
         assert 'DAICHI' in symbols
+
+
+def test_fetch_90d_daily_is_strict_for_completed_session(monkeypatch):
+    """The touch/price refresh must not accept a completed session behind."""
+    import market_feed
+    from api.screener_api import screener_scan as scan
+
+    seen: dict = {}
+
+    def fake_frame(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return pd.DataFrame(
+            {'high': [100.0], 'low': [90.0], 'close': [95.0]},
+            index=pd.date_range('2026-01-01', periods=1, tz='UTC'),
+        )
+
+    monkeypatch.setattr(market_feed, 'frame', fake_frame)
+    df = scan._fetch_90d_daily(None, 'AAA')
+    assert df is not None
+    assert seen.get('max_lag_sessions') == 0
 

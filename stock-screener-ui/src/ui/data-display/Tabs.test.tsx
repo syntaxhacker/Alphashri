@@ -288,4 +288,89 @@ describe("Tabs", () => {
     expect(panel).toHaveTextContent("Panel B");
     expect(panel).toHaveProperty("hidden", true);
   });
+
+  test("tabs are explicit type=button so they never submit a surrounding form", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    expect(screen.getByRole("tab", { name: "Alpha" })).toHaveAttribute("type", "button");
+  });
+
+  test("the active tab exposes data-active for styling and the rest do not", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    expect(screen.getByRole("tab", { name: "Alpha" })).toHaveAttribute("data-active", "true");
+    expect(screen.getByRole("tab", { name: "Beta" })).not.toHaveAttribute("data-active");
+  });
+
+  test("the active tab carries the shared selected wash + ink on top of the indicator", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    const alpha = screen.getByRole("tab", { name: "Alpha" });
+    const beta = screen.getByRole("tab", { name: "Beta" });
+    expect(alpha.className).toContain("bg-fin-primary/12");
+    expect(alpha.className).toContain("text-fin-primary");
+    expect(alpha.className).toContain("border-fin-primary");
+    expect(beta.className).not.toContain("bg-fin-primary/12");
+    expect(beta.className).toContain("hover:bg-fin-surface-alt");
+    expect(beta.className).not.toContain("hover:bg-fin-primary");
+  });
+
+  test("keyboard focus is a ring, never the selected wash", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    const alpha = screen.getByRole("tab", { name: "Alpha" });
+    expect(alpha.className).toContain("focus-visible:ring-2");
+    expect(alpha.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(alpha.className).toContain("focus-visible:ring-offset-2");
+    expect(alpha.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
+  });
+
+  test("horizontal strips are the ARIA default and vertical strips move the rule to the right edge", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List data-testid="horizontal">
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.List orientation="vertical" data-testid="vertical">
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+
+    const horizontal = screen.getByTestId("horizontal");
+    expect(horizontal).not.toHaveAttribute("aria-orientation");
+    expect(horizontal).toHaveClass("border-b");
+    expect(horizontal).not.toHaveClass("border-r");
+
+    const vertical = screen.getByTestId("vertical");
+    expect(vertical).toHaveAttribute("aria-orientation", "vertical");
+    expect(vertical).toHaveClass("border-r");
+    expect(vertical).not.toHaveClass("border-b");
+  });
 });

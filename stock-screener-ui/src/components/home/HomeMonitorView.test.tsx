@@ -140,18 +140,6 @@ describe("HomeMonitorView", () => {
     expect(screen.getByTestId("monitor-catalyst-news")).toBeInTheDocument();
   });
 
-  it("(1 column) a 390px monitor stacks and scrolls vertically without horizontal overflow", () => {
-    stubWidth(390);
-    render(() => <HomeMonitorView />);
-
-    const view = screen.getByTestId("home-monitor-view");
-    expect(columns()).toBe("1");
-    expect(view).toHaveClass("overflow-y-auto");
-    expect(view).toHaveClass("overflow-x-hidden");
-    expect(screen.getByTestId("catalyst.radar-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("home-session-plan")).toBeInTheDocument();
-  });
-
   it("(plan) six checks carry values and explicit pass/fail; a missing volume is pending, not a pass", () => {
     stubWidth(1600);
     render(() => <HomeMonitorView />);

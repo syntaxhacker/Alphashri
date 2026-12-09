@@ -27,7 +27,14 @@ export interface Week52BulkRow {
 
 /** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */
 export interface Week52BulkResponse {
+  /** Conservative global stamp: the oldest row session (equals `as_of_min` when present). */
   as_of: string | null;
+  /** Oldest row session. Optional so legacy/mocked payloads without it stay valid. */
+  as_of_min?: string | null;
+  /** Newest row session; differs from `as_of` only when rows carry mixed sessions. */
+  as_of_max?: string | null;
+  /** True when rows carry more than one session date. */
+  as_of_mixed?: boolean;
   source_hash: string | null;
   rows: Record<string, Week52BulkRow>;
 }
@@ -45,18 +52,29 @@ export async function fetchWeek52Bulk(options?: RequestInit): Promise<Week52Bulk
   return (await response.json()) as Week52BulkResponse;
 }
 
+export type LevelBookSource = "auto" | "live" | "snapshot";
+
+export interface FetchLevelBookOptions extends RequestInit {
+  /**
+   * `auto` reads the precomputed book (falling back live); `live` forces a
+   * candle fetch and detector run; `snapshot` returns 404 without one.
+   */
+  source?: LevelBookSource;
+}
+
 export async function fetchLevelBook(
   symbol: string,
   timeframe = "1D",
-  options?: RequestInit,
+  options?: FetchLevelBookOptions,
 ): Promise<LevelBookPayload | null> {
+  const { source = "auto", ...init } = options ?? {};
   const params = new URLSearchParams({
     timeframe,
-    source: "auto",
+    source,
     include_patterns: "false",
   });
   const url = `${API_BASE}/api/levels/${encodeURIComponent(symbol)}?${params}`;
-  const response = await fetchWithAuth(url, options);
+  const response = await fetchWithAuth(url, init);
   if (response.status === 404) return null;
   if (!response.ok) {
     throw await apiErrorFromResponse(response, "Failed to load the LevelBook");

@@ -330,6 +330,57 @@ async def touch_recorder_task():
             break
 
 
+def resource_sample(proc_status: str = "/proc/self/status", fd_dir: str = "/proc/self/fd") -> dict:
+    """Current RSS (MB), thread count and open fd count for the API process.
+
+    Pure read of /proc so it is safe to call from the event loop; a missing
+    entry is reported as 0 instead of raising.
+    """
+    rss_kb = threads = fds = 0
+    try:
+        with open(proc_status) as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    rss_kb = int(line.split()[1])
+                elif line.startswith("Threads:"):
+                    threads = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        fds = len(os.listdir(fd_dir))
+    except OSError:
+        pass
+    return {"rss_mb": round(rss_kb / 1024, 1), "threads": threads, "fds": fds}
+
+
+async def resource_monitor_task():
+    """Log RSS/threads/fds periodically so an overnight death is diagnosable.
+
+    An OOM kill leaves nothing in the app log; the last sample before it is the
+    only in-process evidence of growth. Disable with RESOURCE_LOG_INTERVAL_SEC=0.
+    """
+    import os
+
+    try:
+        interval = int(os.environ.get("RESOURCE_LOG_INTERVAL_SEC", "300"))
+    except (TypeError, ValueError):
+        interval = 300
+    if interval <= 0 or _ci_mode():
+        return
+    while True:
+        try:
+            sample = resource_sample()
+            print(
+                f"[resources] rss_mb={sample['rss_mb']} "
+                f"threads={sample['threads']} fds={sample['fds']}"
+            )
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(interval)
+
+
 async def db_backup_task():
     """Daily local SQLite backup with retention (see scripts/backup_db.py).
 
@@ -555,9 +606,9 @@ async def lifespan(app: FastAPI):
     _sensex_futures_task = None
     _options_recorder_task = None
     _tick_tape_task = None
-    _event_radar_task = None
     _orderflow_auto_task = None
     _fyers_refresh_task = None
+    _resource_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -725,10 +776,6 @@ async def lifespan(app: FastAPI):
                 print(f"⚠️ Nifty OI stream failed: {e}")
                 _nifty_oi_task = None
 
-            # --- Event Radar ---
-            from api.event_radar.poller import event_radar_poller
-            _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
-
             # --- Order flow auto-start (market hours) ---
             _orderflow_auto_task = _spawn_task(
                 "Order flow auto-start",
@@ -746,6 +793,13 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 print(f"⚠️ Fyers refresh task failed: {e}")
                 _fyers_refresh_task = None
+
+            _resource_task = _spawn_task(
+                "Resource monitor",
+                resource_monitor_task,
+                started="📈 Resource monitor started",
+                failed="⚠️ Resource monitor failed: {e}",
+            )
     except Exception as e:
         import traceback
         print(f"❌ Startup failed: {e}")
@@ -779,10 +833,9 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Five tasks were started above but never cancelled. Cancel them and wait
+    # Four tasks were started above but never cancelled. Cancel them and wait
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
     await _shutdown_cancel_and_wait(
-        _event_radar_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
@@ -800,6 +853,8 @@ async def lifespan(app: FastAPI):
             await _fyers_refresh_task
         except asyncio.CancelledError:  # pragma: no cover
             pass
+    if _resource_task:
+        _resource_task.cancel()
     if _touch_task:
         _touch_task.cancel()
     if _nifty_tape_task:
@@ -878,7 +933,6 @@ OPENAPI_TAGS = [
     {"name": "news-charts", "description": "News-linked chart annotations."},
     {"name": "value", "description": "Deep Value screener (India / USA / Global)."},
     {"name": "market", "description": "NSE market snapshot powering the one-page screener."},
-    {"name": "events", "description": "Event Radar: scheduled corporate catalysts and intraday tripwires."},
     {"name": "catalysts", "description": "Home Monitor: ranked scheduled and breaking market catalysts."},
     {"name": "sector", "description": "Sector rotation and sector-level analytics."},
     {"name": "rotation", "description": "Market rotation analytics."},
@@ -1531,9 +1585,6 @@ _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty R
 _include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
 
 _include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
-
-# --- Event Radar ---
-_include_api("api.event_radar.router", "router", "event radar", msg="✅ Event radar API loaded at /api/events")
 
 # --- Home Monitor ---
 _include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")

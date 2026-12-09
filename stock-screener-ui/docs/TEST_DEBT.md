@@ -11,7 +11,7 @@ changed-test runner and timing pipeline.
   **debt alarm**, not a PR gate. `AGENTS.md` records a historical **~230-failure
   debt** for the full suite; treat that number as a dated reference, not a live
   count — re-measure before quoting it (see [How to get a fresh list](#how-to-get-a-fresh-list)).
-- **The PR fast tier (662 tests, `-m "unit and not slow"`, 12 shards) is a
+- **The PR fast tier (662 tests, `-m "unit and not slow"`, 6 shards) is a
   separate job and is green.** Do not conflate the two: ~9,237 node ids collect
   unfiltered → **8,987** after the full exclusion marker → **662** in the PR
   fast tier. Most tests are unmarked, so the 662 tier is an *include* filter that
@@ -128,7 +128,7 @@ alarm), using the exact CI marker expression:
 ```
 
 - Marker (exact): `not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`
-- `-n 4 --dist loadfile` mirrors CI's 4 xdist workers per shard (12 shards in CI);
+- `-n 4 --dist loadfile` mirrors CI's 4 xdist workers per shard (6 shards in CI);
   locally it is a single full run, not the sharded matrix.
 - The PR fast tier uses a different marker, `unit and not slow`, and is a
   separate job — do not use it to assess this debt.

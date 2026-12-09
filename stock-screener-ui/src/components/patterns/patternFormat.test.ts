@@ -8,6 +8,8 @@ import {
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
+  hitMissingCandles,
+  isBaseHit,
   patternAgeLabel,
   patternAgeTooltip,
 } from "./patternFormat";
@@ -44,6 +46,31 @@ describe("formatRangePos", () => {
     expect(formatRangePos(Number.NaN)).toBe("—");
     expect(formatRangePos(Number.POSITIVE_INFINITY)).toBe("—");
     expect(formatRangePos(Number.NEGATIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("isBaseHit", () => {
+  test("consolidation hits are bases by id, whatever their base_days", () => {
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: 80 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: 0 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: undefined })).toBe(true);
+    expect(isBaseHit({ pattern_id: "consolidation", base_days: null })).toBe(true);
+  });
+
+  test("any hit with reported base days is a base, whatever its pattern id", () => {
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: 1 })).toBe(true);
+    expect(isBaseHit({ pattern_id: "rectangle", base_days: 45 })).toBe(true);
+  });
+
+  test("non-consolidation hits without base days are not bases", () => {
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: 0 })).toBe(false);
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: undefined })).toBe(false);
+    expect(isBaseHit({ pattern_id: "falling_wedge", base_days: null })).toBe(false);
+  });
+
+  test("missing hits are not bases", () => {
+    expect(isBaseHit(null)).toBe(false);
+    expect(isBaseHit(undefined)).toBe(false);
   });
 });
 
@@ -101,6 +128,30 @@ describe("hitLastPrice", () => {
   test("falls back to the pattern end price", () => {
     expect(hitLastPrice({ last_close: null, end_price: 110 })).toBe(110);
     expect(hitLastPrice({ last_close: undefined, end_price: 110 })).toBe(110);
+  });
+
+  test("returns null when both prices are missing", () => {
+    expect(hitLastPrice({ last_close: null, end_price: null })).toBeNull();
+    expect(hitLastPrice({ last_close: undefined, end_price: null })).toBeNull();
+  });
+});
+
+describe("hitMissingCandles", () => {
+  const candle = { t: "2026-01-01", o: 1, h: 1, l: 1, c: 1, v: 1 };
+
+  test("missing or empty candles mean no chart data", () => {
+    expect(hitMissingCandles({ candles: undefined })).toBe(true);
+    expect(hitMissingCandles({ candles: [] })).toBe(true);
+    expect(hitMissingCandles({ candles: null } as unknown as { candles?: typeof candle[] })).toBe(true);
+  });
+
+  test("a hit with candles has chart data", () => {
+    expect(hitMissingCandles({ candles: [candle] })).toBe(false);
+  });
+
+  test("a missing hit is not missing-candles", () => {
+    expect(hitMissingCandles(null)).toBe(false);
+    expect(hitMissingCandles(undefined)).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ on:
       - '.github/workflows/**'
       - 'stock-screener-ui/src/**'
       - 'stock-screener-ui/tests/**'
+      - 'stock-screener-ui/pytest.ini'
       - 'stock-screener-ui/api/**'
       - 'stock-screener-ui/options_paper/**'
       # Tested core Python packages that previously bypassed this gate: a PR
@@ -74,6 +75,9 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The changed-test tier guard diffs against the PR base.
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -94,6 +98,24 @@ jobs:
           # (MIT; removed from PyPI/GitHub). PYTHONPATH resolves imports there; no install needed.
         env:
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
+      # Ratchet: a changed test file must not merge with tests that the PR
+      # tier silently skips. Every collected test in the changed files must be
+      # PR-tiered (`unit`) or explicitly heavy-tiered; unmarked ones fail with
+      # their node ids. This is what let five stale files hide until main.
+      - name: Guard changed test files are tiered
+        if: matrix.shard == 1 && github.event_name == 'pull_request'
+        run: |
+          cd stock-screener-ui
+          uv run --python 3.12 python scripts/ci/check_pytest_tiers.py \
+            --base "$BASE_SHA" --pr-marker "$MARKER_EXPR"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MARKER_EXPR: unit and not slow
+          CI_MODE: "1"
+          JWT_SECRET_KEY: test-secret
+          DATABASE_URL: sqlite:///./test.db
+          PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
+          SKIP_ALEMBIC: "1"
       # Tiered selection. PRs to develop/main run the fast known-green set
       # (`unit and not slow`, ~660 tests) so the branch gate stays quick and
       # meaningful. Push to main and the nightly schedule run the full
@@ -380,7 +402,7 @@ jobs:
           retention-days: 14
 
   e2e-smoke:
-    name: E2E Smoke (22 tests)
+    name: E2E Smoke (34 tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')

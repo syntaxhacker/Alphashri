@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from api_server_fastapi import app
 from api.auth import get_current_user
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_user():
@@ -53,6 +56,7 @@ class TestDebugApi:
             "current_price": 110.0,
             "high_52w": 100.0,
             "days_since_52w_high": 5,
+            "bars_since_52w_high": 4,
             "daily_highs": [90, 100, 95],
             "daily_closes": [95, 99, 110],
             "volume": 1000,
@@ -93,7 +97,9 @@ class TestDebugApi:
 
         r = client_with_auth.get("/api/debug/52w/RELIANCE")
         assert r.status_code == 503
-        assert "UPSTOX_ANALYTICS_TOKEN" in r.json()["detail"]
+        detail = r.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
 
     def test_no_hardcoded_secrets_in_module(self):
         text = Path(ROOT / "api" / "debug_api.py").read_text()

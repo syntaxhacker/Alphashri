@@ -1,12 +1,12 @@
 import { createSignal, createMemo, Show } from "solid-js";
 import { Text, Badge, ActionIcon, Button, Select, SegmentedControl, Stack } from "@/ui";
 import { IconX, IconArrowUp, IconArrowDown, IconDownload, IconFilterOff } from "@/components/common/Icons";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "../common/TanStackTable";
 import type { Trade } from "../../types/backtest";
 import { formatDateTimeHuman, formatDuration, getPnLTextColor } from "../../utils/ui-helpers";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import * as palette from "@/ui/palette";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import { TanStackTable } from "../common/TanStackTable";
 import { DEFAULT_TRADE_FILTERS, filterTrades, tradeReason, type TradeFilters } from "./tradeFilters";
 /** Safe net P&L % — guards against zero entry_price/quantity. */
 export function tradePnlPct(t: Trade): number {
@@ -321,7 +321,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
           <Button size="xs" variant="subtle" color="secondary" onClick={exportCsv} leftSection={<IconDownload size={12} />} data-testid="export-trades-csv">
             CSV
           </Button>
-          <ActionIcon variant="subtle" color="secondary" size="xs" onClick={props.onClose} data-testid="close-trade-history-btn" title="Close">
+          <ActionIcon variant="subtle" color="secondary" size="xs" onClick={props.onClose} aria-label="Close trade history" data-testid="close-trade-history-btn" title="Close">
             <IconX size={12} />
           </ActionIcon>
         </Stack>
@@ -399,6 +399,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
               color="secondary"
               size="xs"
               onClick={() => setFilters(DEFAULT_TRADE_FILTERS)}
+              aria-label="Clear filters"
               data-testid="filter-clear"
               title="Clear filters"
             >
@@ -417,6 +418,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             }
           >
             <TanStackTable<Trade>
+              metricsPreset="paper"
+              remountChangedRows
               data={sortedTrades()}
               columns={columns()}
               dataTestId="trade-history-table"

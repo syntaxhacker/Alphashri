@@ -317,7 +317,9 @@ describe("RotationTab", () => {
     expect(screen.getByTestId("rotation-regime")).toHaveClass("flex-wrap");
 
     const rrgBody = screen.getByTestId("rotation-rrg-body");
-    expect(rrgBody).toHaveClass("min-h-[300px]");
+    // 440px at narrow: plot (>=180px) + collapsible legend + summary/footer
+    // must fit without the plot being squashed to a strip (NEW-8).
+    expect(rrgBody).toHaveClass("min-h-[440px]");
     expect(rrgBody).toHaveClass("lg:min-h-0");
     const rrgPanel = screen.getByTestId("rotation-rrg-panel");
     expect(rrgPanel.getAttribute("style") ?? "").not.toContain("min-height: 300px");

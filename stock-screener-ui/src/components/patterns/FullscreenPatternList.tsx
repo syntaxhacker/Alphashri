@@ -5,7 +5,7 @@ import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { formatScore, patternAgeLabel } from "./patternFormat";
 
-/** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
+/** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
   return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
 }
@@ -73,7 +73,15 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                 }`}
               >
                 <ToolbarRow justify="space-between" gap={4}>
-                  <Text size="xs" fw={600} truncate style={{ flex: 1, "min-width": 0 }} lh={1.15}>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    truncate
+                    title={hit.pattern_name}
+                    className="min-w-0"
+                    style={{ flex: 1, "min-width": 0 }}
+                    lh={1.15}
+                  >
                     {hit.pattern_name}
                   </Text>
                   <StatusBadge status={hit.status} display={displayStatusForHit(hit)} />

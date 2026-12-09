@@ -5,7 +5,7 @@ import { JobStatus } from "@/components/patterns/JobStatus";
 import { PatternGridSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
 import { QualityBadge } from "@/components/patterns/QualityBadge";
 import { PatternTags } from "@/components/patterns/rowBadges";
-import { ScanCacheChip, ScanProgress, ReusedScanNotice } from "@/components/patterns/ScanProgress";
+import { ScanCacheChip, ScanProgress } from "@/components/patterns/ScanProgress";
 import { ScanStats } from "@/components/patterns/ScanStats";
 import { ScrollSidewaysCue } from "@/components/patterns/ScrollSidewaysCue";
 import { StatusBadge } from "@/components/patterns/StatusBadge";
@@ -23,7 +23,7 @@ const meta: Meta = {
       description: {
         component:
           "Small pattern controls and scan-state surfaces: QualityBadge, StatusBadge and PatternTags " +
-          "(rowBadges) badges; JobStatus, ScanProgress with ScanCacheChip/ReusedScanNotice, and ScanStats " +
+          "(rowBadges) badges; JobStatus, ScanProgress with ScanCacheChip, and ScanStats " +
           "scan read-outs; PatternSkeleton / PatternGridSkeleton loading placeholders; and ScrollSidewaysCue. " +
           "Excluded: the pure rowBadges helpers (rowTags, hasTag, shortIstDate, fullDate) — logic with no " +
           "rendered surface, covered by rowBadges.test.tsx; constants such as scan-timing values are likewise " +
@@ -125,9 +125,6 @@ export const ScanProgressAndCache: Story = {
                   <ScanCacheChip job={MIXED_CACHE_JOB} />
                   <ScanCacheChip job={null} />
                 </Group>
-              </Specimen>
-              <Specimen label="ReusedScanNotice">
-                <ReusedScanNotice job={REUSED_JOB} onForceRefresh={force} />
               </Specimen>
               <Text size="xs" c="secondary" aria-live="polite">{forced()}</Text>
             </Stack>

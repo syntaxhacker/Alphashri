@@ -20,6 +20,68 @@ function legSummary(position: OptionPaperPosition): string {
     .join(" / ")}`;
 }
 
+const OFFSET_SUFFIX = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Parse a wire mark timestamp to epoch ms. The options-paper API emits naive
+ * IST wall-clock strings (`2026-12-08T18:31:00`, no offset): `Date.parse`
+ * would read those in the runner's local zone and an IST format would then
+ * double-shift the clock. Naive values are therefore pinned to +05:30;
+ * offset-aware values (`+05:30`, `Z`) parse as written.
+ */
+export function parseMarkTs(raw: string): number {
+  const value = raw.trim();
+  if (!value) return Number.NaN;
+  if (OFFSET_SUFFIX.test(value)) return Date.parse(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return Date.parse(`${value}T00:00:00+05:30`);
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(value)) {
+    return Date.parse(`${value.replace(" ", "T")}+05:30`);
+  }
+  return Date.parse(value);
+}
+
+/** IST calendar day (`YYYY-MM-DD`) of an instant; pinned TZ, runner-independent. */
+function istDayKey(ms: number): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
+}
+
+/**
+ * "as of HH:MM" (IST) of the stalest mark, only when a mark is >60s old.
+ * A mark from a different IST day is date-qualified ("as of 16 Nov 22:27"):
+ * a bare clock next to a "Today" header would read as today/future.
+ */
+export function staleMarkCaption(
+  rows: readonly OptionPaperPosition[],
+  nowMs: number = Date.now(),
+): string | null {
+  let oldest: number | null = null;
+  for (const row of rows) {
+    if (!row.markTs) continue;
+    const ts = parseMarkTs(row.markTs);
+    if (!Number.isFinite(ts) || nowMs - ts <= 60_000) continue;
+    if (oldest === null || ts < oldest) oldest = ts;
+  }
+  if (oldest === null) return null;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(oldest));
+  if (istDayKey(oldest) === istDayKey(nowMs)) return `as of ${clock}`;
+  const day = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(oldest));
+  return `as of ${day} ${clock}`;
+}
+
 function replayHref(position: OptionPaperPosition): string {
   const query = new URLSearchParams({ underlying: position.underlying, expiry: position.expiry });
   return `/options/replay/${position.id}?${query.toString()}`;
@@ -32,6 +94,8 @@ export interface PositionsColumnsOptions {
   closing: () => number | null;
   /** Narrow viewport: keep the P&L and the action reachable without scrolling. */
   compact?: boolean;
+  /** Stale-mark caption ("as of HH:MM") shown under the P&L header; null hides it. */
+  pnlHeaderNote?: () => string | null;
 }
 
 /** Column definitions only; the panel owns selection, filtering and fetching. */
@@ -91,7 +155,27 @@ export function createPositionsColumns(
     },
     {
       id: "pnl",
-      header: "P&L",
+      // Block children, one per line: at 390px the fixed-height nowrap header
+      // cell must never let the caption share (or overlap) the P&L line, and
+      // the caption wraps inside its cell instead of overflowing nowrap.
+      header: () => (
+        <span className="block text-right">
+          <span className="block" data-testid="positions-pnl-header-label">
+            P&L
+          </span>
+          <Show when={options.pnlHeaderNote?.()}>
+            {(note) => (
+              <span
+                data-testid="positions-pnl-as-of"
+                className="block whitespace-normal break-words font-mono text-ui-micro font-normal normal-case"
+                style={{ color: OPTIONS_MUTED }}
+              >
+                {note()}
+              </span>
+            )}
+          </Show>
+        </span>
+      ),
       accessorKey: "totalPnl",
       meta: { align: "right" },
       size: 96,

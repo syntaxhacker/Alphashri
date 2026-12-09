@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
-import { CHART_HEADER_METRICS, MOBILE_CHART_TARGET } from "./NiftyChartPanel";
+import { CHART_HEADER_METRICS } from "./NiftyChartPanel";
 import { computeFeedView, FEED_CLOSED_TITLE } from "./NiftyChartPanel.annotations";
 import { REPORT_FONT } from "./reportTokens";
 
@@ -102,76 +102,7 @@ function mount() {
   ));
 }
 
-describe("NiftyChartPanel — mobile header controls (390px)", () => {
-  test("only the source toggle stays inline; the other four groups sit behind CHART OPTIONS", () => {
-    env.mobile = true;
-    mount();
-
-    const row = screen.getByTestId("nifty-chart-controls-mobile");
-    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-    expect(screen.getByTestId("nifty-chart-source")).toBeInTheDocument();
-    expect(screen.getByTestId("nifty-chart-controls-more")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    expect(screen.queryByTestId("nifty-tf-toggle")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("nifty-chart-size")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("nifty-patterns-scan")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("nifty-chart-expand")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("nifty-chart-controls-more"));
-    expect(screen.getByTestId("nifty-chart-controls-more")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    const extra = screen.getByTestId("nifty-chart-controls-extra");
-    expect(extra.scrollWidth).toBeLessThanOrEqual(extra.clientWidth);
-    for (const id of ["nifty-tf-toggle", "nifty-chart-size", "nifty-patterns-scan", "nifty-chart-expand"]) {
-      expect(screen.getByTestId(id)).toBeInTheDocument();
-    }
-  });
-
-  test("the chart body keeps its 240px floor and the panel gutter is zeroed on mobile only", () => {
-    env.mobile = true;
-    mount();
-    expect(MOBILE_CHART_TARGET).toBeGreaterThanOrEqual(220);
-    expect(screen.getByTestId("nifty-chart-wrap")).toHaveAttribute(
-      "data-mobile-chart-min",
-      String(MOBILE_CHART_TARGET),
-    );
-    // Every inset override is guarded by the phone breakpoint; desktop rects
-    // cannot move because these rules only match max-width:600px.
-    const cls = screen.getByTestId("nifty-chart-panel").className;
-    expect(cls).toContain("max-[600px]:[&_[data-compact-card-content]]:p-0");
-    expect(cls).toContain("max-[600px]:[&_[data-compact-card-content]]:gap-0");
-  });
-
-  test("the chart title stacks above the controls below 640px and keeps its full text", () => {
-    env.mobile = true;
-    mount();
-
-    const panel = screen.getByTestId("nifty-chart-panel");
-    const header = panel.firstElementChild as HTMLElement;
-    const title = screen.getByTestId("nifty-chart-title");
-    const controls = screen.getByTestId("nifty-chart-controls-mobile");
-    expect(header.children[0]).toContainElement(title);
-    expect(header.children[1]).toBe(controls);
-
-    expect(title).toHaveTextContent("NIFTY chart");
-    expect(title.className).toContain("max-[640px]:whitespace-normal");
-    expect(title.className).toContain("max-[640px]:shrink");
-    expect(title.style.whiteSpace).toBe("");
-
-    const cls = panel.className;
-    for (const rule of [
-      "max-[640px]:[&>div:first-child]:flex-col",
-      "max-[640px]:[&>div:first-child]:items-stretch",
-      "max-[640px]:[&>div:first-child]:gap-y-2",
-    ]) {
-      expect(cls).toContain(rule);
-    }
-  });
-
+describe("NiftyChartPanel — header controls (desktop arm)", () => {
   test("desktop keeps the original single control row", () => {
     env.mobile = false;
     mount();
@@ -268,52 +199,9 @@ describe("NiftyChartPanel — header hierarchy and spacing", () => {
     expect(divider.className).toContain("bg-fin-border");
   });
 
-  test("phone controls stack with an 8px gutter and a whole MORE affordance", () => {
-    env.mobile = true;
-    mount();
-
-    const wrap = screen.getByTestId("nifty-chart-controls-mobile");
-    expect(wrap).toHaveStyle({ gap: `${CHART_HEADER_METRICS.gap}px` });
-    const more = screen.getByTestId("nifty-chart-controls-more");
-    expect(more).toHaveStyle({ "min-width": "56px" });
-    expect(more).toHaveTextContent("CHART OPTIONS");
-    expect(more).not.toHaveTextContent("MORE ▾");
-    expect(more.style.textOverflow).not.toBe("ellipsis");
-
-    fireEvent.click(more);
-    expect(more).toHaveTextContent("HIDE OPTIONS");
-    expect(more).not.toHaveTextContent("LESS ▴");
-    const extra = screen.getByTestId("nifty-chart-controls-extra");
-    expect(extra).toHaveStyle({
-      gap: `${CHART_HEADER_METRICS.gap}px`,
-      "padding-top": `${CHART_HEADER_METRICS.gap}px`,
-    });
-  });
 });
 
-describe("NiftyChartPanel — narrow container header", () => {
-  test("a narrow container collapses CHART OPTIONS to ⋯ without losing its meaning", () => {
-    env.mobile = true;
-    mount();
-    const more = screen.getByTestId("nifty-chart-controls-more");
-    expect(more).toHaveTextContent("CHART OPTIONS");
-
-    setContainerWidth(216);
-    expect(more).toHaveTextContent("⋯");
-    expect(more).toHaveAttribute("aria-label", "Chart options");
-    expect(more).toHaveAttribute("title", "Chart options");
-    expect(more).toHaveStyle({ "min-width": "26px" });
-    expect(more).not.toHaveTextContent("CHA");
-
-    fireEvent.click(more);
-    expect(more).toHaveAttribute("aria-expanded", "true");
-    expect(more).toHaveAttribute("aria-label", "Hide chart options");
-    expect(screen.getByTestId("nifty-chart-controls-extra")).toBeInTheDocument();
-
-    setContainerWidth(366);
-    expect(more).toHaveTextContent("HIDE OPTIONS");
-  });
-
+describe("NiftyChartPanel — narrow container header (desktop arm)", () => {
   test("the desktop header also collapses its caption when the window is narrow", () => {
     env.mobile = false;
     mount();

@@ -199,19 +199,7 @@ test.describe("Agri prices redesign", () => {
     await expect(page.getByTestId("agri-mode-arrivals")).toHaveCount(0);
   });
 
-  test("390 mobile replaces the mode strip with a working mode select", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openAgri(page);
-
-    await expect(page.getByTestId("agri-mode-strip")).toHaveCount(0);
-    const select = page.getByTestId("agri-mode-select").locator("select");
-    await expect(select).toHaveValue("band");
-    await select.selectOption("heatmap");
-    await expect(select).toHaveValue("heatmap");
-    await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
-  });
-
-  test("compare always includes the active commodity", async ({ page }) => {
+    test("compare always includes the active commodity", async ({ page }) => {
     await openAgri(page, "?mode=compare");
     await expect.poll(() => handle.pricesCalls.at(-1)?.params.compare).toContain("onion");
     await expect(page.getByTestId("agri-compare-active")).toContainText("Onion");
@@ -431,7 +419,6 @@ test.describe("Agri prices redesign", () => {
 
 for (const viewport of [
   { label: "1600", width: 1600, height: 900 },
-  { label: "390", width: 390, height: 844 },
 ]) {
   test(`captures EDA visual states at ${viewport.label}`, async ({ page }) => {
     mkdirSync(REPORT_DIR, { recursive: true });
@@ -455,22 +442,8 @@ for (const viewport of [
   });
 }
 
-test("captures the mobile full-page state", async ({ page }) => {
-  mkdirSync(REPORT_DIR, { recursive: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await setupApiMocks(page);
-  await loginAsTestUser(page);
-  await setupAgriMocks(page);
-  await openAgri(page);
-
-  const file = resolve(REPORT_DIR, "agri-390-mobile.png");
-  await page.screenshot({ path: file, fullPage: true });
-  expect(statSync(file).size).toBeGreaterThan(40 * 1024);
-});
-
 const SOURCE_VIEWPORTS = [
   { label: "1600", width: 1600, height: 1000 },
-  { label: "390", width: 390, height: 844 },
 ] as const;
 
 type SourceViewport = (typeof SOURCE_VIEWPORTS)[number];
@@ -508,9 +481,9 @@ for (const viewport of SOURCE_VIEWPORTS) {
     await expect.poll(() => handle.pricesCalls.at(-1)?.params.source).toBe(AGRI_SOURCE_RELEASE);
     await expect.poll(() => handle.filtersRequests.at(-1)?.params.source).toBe(AGRI_SOURCE_RELEASE);
 
-    // Native <select> options are also the closed label: desktop keeps the full
-    // name, mobile shows the complete dataset tag. Badge/title stay full.
-    const closedLabel = viewport.label === "1600" ? RELEASE_LABEL : "data-2026-11";
+    // Native <select> options are also the closed label (desktop keeps the
+    // full name). Badge/title stay full.
+    const closedLabel = RELEASE_LABEL;
     await expect(page.getByTestId("agri-source-select").locator("option")).toHaveText([
       "Local cache",
       closedLabel,

@@ -11,6 +11,8 @@ import pytest
 import market_data.market_data as md
 from chart_patterns import candles as candles_mod
 
+pytestmark = pytest.mark.unit
+
 IST = pytest.importorskip("trading.timezone").IST
 
 
@@ -458,6 +460,49 @@ def test_fill_provenance_session_stale(cache_dir, monkeypatch):
     candles_mod._fill_provenance(prov_miss, path, False)
     assert prov_miss["session_stale"] is False
     assert prov_miss["session_pin"] is None
+
+
+def test_fetch_for_timeframe_leaves_the_partial_append_to_the_candles_layer(
+    cache_dir, monkeypatch,
+):
+    """The feed is never asked for today's in-progress bar.
+
+    That is what lets the 1D live edge take its fast path (no 10-day tape)
+    when the completed frame is already current; ``_with_partial_today``
+    appends the bar once afterwards.
+    """
+    seen: dict = {}
+
+    def _feed(symbol, timeframe, **kwargs):
+        seen.update(kwargs)
+        return _make_df()
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", include_partial_today=True, force_refresh=True,
+    )
+
+    assert out is not None
+    assert seen.get("include_partial_today") is False
+
+
+def test_with_partial_today_skips_the_fetch_when_today_is_already_present(monkeypatch):
+    """A frame that already ends today gets no extra intraday call."""
+    calls: list = []
+    monkeypatch.setattr(candles_mod, "_today_is_session", lambda: True)
+    # ``_make_df`` ends 2026-09-10; pretend that is the live session date.
+    monkeypatch.setattr(
+        candles_mod, "current_session_date", lambda now=None: date(2026, 9, 10)
+    )
+    monkeypatch.setattr(md, "_synthetic_today_bar", lambda api, symbol: calls.append(symbol))
+    candles_mod._PARTIAL_CACHE.clear()
+
+    df = _make_df()
+    out = candles_mod._with_partial_today(df, "AAA", api_client=object())
+
+    assert calls == []
+    assert out is df
 
 
 def test_fetch_for_timeframe_daily_serves_stale_cache_no_fetch(cache_dir, monkeypatch):

@@ -78,7 +78,7 @@ def build_52w_range_from_ohlc(
     return {"high": float(high), "low": float(low), "close": close}
 
 
-def days_since_52w_high_touch(
+def bars_since_52w_high_touch(
     highs: List[float],
     high_52w: float,
     *,
@@ -87,6 +87,12 @@ def days_since_52w_high_touch(
     """
     Trading bars since the last daily high reached threshold * 52w high.
     0 = most recent bar (typically today/yesterday on daily data).
+
+    This is a BAR count, not calendar days. The 52W strategy gates
+    (``recent_touch_bars``, ``min_bars_since_52w_high``) were calibrated on
+    it, so they must keep consuming this value. Calendar-day consumers use
+    ``days_since_52w_high_touch_from_df`` or
+    ``trading.week52.math.calendar_days_between``.
     """
     if not highs or high_52w <= 0:
         return None
@@ -98,7 +104,12 @@ def days_since_52w_high_touch(
 
 
 def days_since_52w_high_touch_from_df(df: "pd.DataFrame", high_52w: float) -> Optional[int]:
-    """Calendar days from last 52w-high touch to the last bar date."""
+    """Calendar days from last 52w-high touch to the last bar date.
+
+    Calendar days is the published 52W ``days_ago`` unit. When the frame index
+    is not date-like the age is unknowable, so this returns None rather than
+    silently substituting a trading-bar count.
+    """
     if df is None or df.empty or high_52w <= 0:
         return None
     level = high_52w * LEGACY_TOUCH_BAND_MULTIPLIER
@@ -117,15 +128,14 @@ def days_since_52w_high_touch_from_df(df: "pd.DataFrame", high_52w: float) -> Op
         if getattr(last_bar, "tzinfo", None):
             last_bar = last_bar.replace(tzinfo=None)
         return max(0, (last_bar - last_touch).days)
-    except Exception:
-        highs = df["high"].astype(float).tolist()
-        return days_since_52w_high_touch(highs, high_52w)
+    except (TypeError, ValueError, AttributeError, KeyError):
+        return None
 
 
 def check_intraday_52w_touch(
     intraday_high: float,
     high_52w: float,
-    days_since_52w_high: int,
+    bars_since_52w_high: int,
     *,
     threshold: float = LEGACY_TOUCH_BAND_MULTIPLIER,
 ) -> int:
@@ -133,22 +143,22 @@ def check_intraday_52w_touch(
     Detect if today's intraday high has broken above the 52W high.
 
     When a stock breaks its 52W high intraday but the daily bar hasn't closed,
-    days_since_52w_high computed from daily data alone misses today's touch.
+    ``bars_since_52w_high`` computed from daily data alone misses today's touch.
     This function overrides it to 0 so callers can block stale breakouts.
 
     Args:
         intraday_high: Today's highest price so far (from intraday data).
         high_52w: Current 52-week high (may or may not include today's candle).
-        days_since_52w_high: Value computed from daily data only.
+        bars_since_52w_high: Trading-bar value computed from daily data only.
         threshold: Fraction of 52W high considered a break (default: legacy 2% band).
 
     Returns:
-        Corrected days_since value (0 if broken today, original otherwise).
+        Corrected bar count (0 if broken today, original otherwise).
     """
     if intraday_high > 0 and high_52w > 0:
-        if intraday_high >= high_52w * threshold and days_since_52w_high > 0:
+        if intraday_high >= high_52w * threshold and bars_since_52w_high > 0:
             return 0
-    return days_since_52w_high
+    return bars_since_52w_high
 
 
 # --- Shared helpers for 52W backtest Nautilus strategies (DRY fix) ---

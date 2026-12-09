@@ -22,4 +22,26 @@ describe("ScreenerEmpty", () => {
     ));
     expect(screen.getByText("No stocks match your criteria")).toBeInTheDocument();
   });
+
+  it("does not repeat the heading as its own description by default", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerEmpty />
+      </UIProvider>
+    ));
+    expect(screen.getAllByText("No results found")).toHaveLength(1);
+    expect(screen.getByText(/different screener|widen/i)).toBeInTheDocument();
+  });
+
+  it("centres in its panel and announces itself as a status", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerEmpty />
+      </UIProvider>
+    ));
+    const empty = screen.getByTestId("screener-empty");
+    expect(empty).toHaveAttribute("role", "status");
+    expect(empty).toHaveClass("flex-1");
+    expect(empty).toHaveClass("justify-center");
+  });
 });

@@ -33,7 +33,7 @@ import {
   useMediaQuery,
 } from "@/ui";
 import { IconAlertCircle, IconFilter, IconPlus, IconRefresh, IconSearch, IconX } from "../common/Icons";
-import { formatNumberIN, formatTimeOnly } from "@/utils/ui-helpers";
+import { formatNumberIN, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import { MARKET_UNIVERSES, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
 import type { SortEntry, TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
@@ -122,6 +122,18 @@ type ScreenerTab = MarketViewMode | "sections";
 // Only the two treemaps size their tiles. Every other Vis mode owns its own
 // scale (ranks, periods, coefficients), so a Size by control there is a lie.
 const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
+
+// Vis height contract (F11 residual). Canvas modes below host an ECharts div
+// at height:100% over a px floor (treemaps/scatter 320px, bar race 280px), so
+// they need a definite full height or the chart collapses to that floor. Every
+// other mode (themes, 52W range, sector breadth/period, trend, relative
+// volume, correlation, money flow) is a list/table whose body already owns
+// bounded internal scrolling, so its region follows content — capped at the
+// available height — instead of stretching a short list over the full frame
+// height and leaving a 35-55% empty tail at 1600px. Range52View already
+// shrinks its own body to content at ≥900px and records the residual space
+// below it as parent-owned; that parent height is decided here, not there.
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race"]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
@@ -771,6 +783,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   };
   const isNarrow = useMediaQuery("(max-width: 1023px)");
   const isWide = useMediaQuery("(min-width: 1400px)");
+  // The full breadth form only fits the command bar alongside tabs+search
+  // at this width; below it the compact form keeps Config uncropped.
+  const isVeryWide = useMediaQuery("(min-width: 1700px)");
   // Effective desktop rail state: a saved/explicit preference wins at every
   // width; with no preference the rail starts collapsed at every desktop
   // width — the main column owns the viewport by default, and the toolbar
@@ -904,7 +919,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           ? (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
           : "Table";
     if (sectionsActive() || viewMode() === "value") return label;
-    const time = asOf() ? ` · as of ${formatTimeOnly(asOf()!)}` : "";
+    const time = asOf() ? ` · as of ${formatTimeOnlyIst(asOf()!)}` : "";
     return viewMode() === "vis"
       ? `${label} · ${formatNumberIN(matchCount())} stocks${time}`
       : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
@@ -1267,7 +1282,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         <Show when={showMarketChrome()}>
           <Box
             className={dockCompact() ? "min-w-[120px] flex-1" : "min-w-0 flex-shrink"}
-            style={dockCompact() ? undefined : { "max-width": "210px" }}
+            style={dockCompact() ? undefined : { "max-width": isWide() ? "120px" : "210px" }}
           >
             <TextInput
               placeholder={dockCompact() ? "" : isWide() ? "Search symbol or name…" : "Search symbol…"}
@@ -1323,6 +1338,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
             strip band below renders only in the <1024px stacked layout. */}
         <Show when={!isNarrow() && showMarketChrome()}>
+          {/* Fixed-width slot: the cluster keeps its full text at 1600px
+              while the tab strip (now a cued scrollport) and search shrink. */}
+          <Box data-testid="market-breadth-cluster-slot" className="flex-shrink-0">
           <Show
             when={universe() !== "us"}
             fallback={
@@ -1343,7 +1361,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                   ? isWide()
                     ? "compact"
                     : "counts"
-                  : isWide()
+                  : isVeryWide()
                     ? "full"
                     : "compact"
               }
@@ -1352,6 +1370,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               isLoading={isLoading() || waitingForConfig()}
             />
           </Show>
+          </Box>
         </Show>
         {/* Inline chips (§8.3): first chip with its ×, overflow opens the
             rail. Empty renders nothing — the bar height never changes. */}
@@ -1606,30 +1625,54 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
 
-        {/* pt-11 reserves the pill band in layout (44px = pill 32 + top 8 +
-            gap): no renderer toolbar, table header or data ever sits under
-            the overlay. The band is panel-level; the treemap's own 44px
+        {/* The padding-top reserves the pill band in layout so no renderer
+            toolbar, table header or data ever sits under the overlay. Wide:
+            pt-11 (44px = pill 32 + top 8 + gap). Phone (visToolbarCompact):
+            the pill stacks its two tracks full-width, so the reserve grows
+            with the stacked height (top 8 + p-1 8 + track 32, +4 gap +32s
+            for the Vis row). The band is panel-level; the treemap's own 44px
             canvas-internal inset stays on top of it. */}
-        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col pt-11" data-testid="market-main-column">
+        <Box
+          className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${
+            visToolbarCompact() ? (viewMode() === "vis" ? "pt-[88px]" : "pt-[52px]") : "pt-11"
+          }`}
+          data-testid="market-main-column"
+        >
           {/* Floating view pill (§8.3): the view segmented control plus, in
               Vis mode, the variant selector — one solid cluster overlaid
-              top-left inside main, inside the reserved band above. */}
+              top-left inside main, inside the reserved band above. At phone
+              width the two tracks stack full-width instead of sharing one
+              squeezed row, which cut chip labels mid-word (e.g. "De…",
+              "Mo›") inside their scrollports at 390px. */}
           <Box
             data-testid="market-view-pill"
-            className="absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            className={
+              visToolbarCompact()
+                ? "absolute top-2 left-2 z-20 flex flex-col h-auto w-[calc(100%-16px)] items-stretch gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface p-1 shadow-sm"
+                : "absolute top-2 left-2 z-20 flex h-8 max-w-[calc(100%-16px)] items-center gap-1 overflow-hidden rounded border border-fin-border bg-fin-surface px-1 shadow-sm"
+            }
           >
-            <SegmentedControl
-              value={activeTab()}
-              onChange={(value) => chooseView(value as ScreenerTab)}
-              data={SECTION_TABS}
-              size="xs"
-              data-testid="market-view-toggle"
-              scrollable
-              scrollLabel="Scroll tabs"
-              scrollTestId="market-view-scroll"
-            />
+            {/* Same bounded-cell pattern as the vis selector below: pinning the
+                primitive's wrapper to the cell keeps its w-full track inside
+                the pill, so a track resolves to its cell width instead of
+                pushing the vis selector past the pill's right edge. */}
+            <Box
+              data-testid="market-view-cell"
+              className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+            >
+              <SegmentedControl
+                value={activeTab()}
+                onChange={(value) => chooseView(value as ScreenerTab)}
+                data={SECTION_TABS}
+                size="xs"
+                data-testid="market-view-toggle"
+                scrollable
+                scrollLabel="Scroll tabs"
+                scrollTestId="market-view-scroll"
+              />
+            </Box>
             <Show when={viewMode() === "vis"}>
-              <Box className="h-4 w-px flex-shrink-0 bg-fin-border" />
+              <Box className={visToolbarCompact() ? "hidden" : "h-4 w-px flex-shrink-0 bg-fin-border"} />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">
                 <Show when={!visToolbarCompact()}>
                   <Text size="xs" c="dimmed" className="whitespace-nowrap">
@@ -1641,7 +1684,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     width, making the track a real scrollport. */}
                 <Box
                   data-testid="market-vis-selector-cell"
-                  className="min-w-0 [&>div]:w-full [&>div]:max-w-full"
+                  className={`${visToolbarCompact() ? "flex-1 min-w-0" : "min-w-0"} [&>div]:w-full [&>div]:max-w-full`}
                   style={{ width: "100%", "max-width": "100%" }}
                 >
                   <SegmentedControl
@@ -1782,18 +1825,37 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         this JSX slot; calling the renderer directly re-invoked it on
                         every poll, recreating the viz's signals — fullscreen
                         `expanded` reset to false and the modal closed itself.
-                        `Dynamic` re-instantiates only when visMode changes. */}
-                    <Dynamic
-                      component={VIS_RENDERERS[visMode()]}
-                      rows={filteredRows()}
-                      overallRows={overallRows()}
-                      onSymbolClick={selectAndOpen}
-                      currency={currency()}
-                      sizeBy={sizeBy()}
-                      onSizeByChange={setSizeBy}
-                      showSizeControl={false}
-                      onLegend={setVisLegend}
-                    />
+                        `Dynamic` re-instantiates only when visMode changes.
+                        Height decision (see VIS_FILL_HEIGHT_MODES): renderer
+                        roots are all flex-1, which as direct main-column
+                        children stretches every view to the full frame height.
+                        This wrapper is the panel-owned height contract —
+                        canvas modes stay flex-1 (definite full height), list/
+                        table modes are flex-none up to max-h-full so the
+                        region follows content while their own overflow-auto
+                        bodies keep long content bounded and scrolling. The
+                        content-row itself is untouched, so the rail and the
+                        chart dock keep their stretched heights at every width. */}
+                    <Box
+                      data-testid="market-vis-region"
+                      className={
+                        VIS_FILL_HEIGHT_MODES.has(visMode())
+                          ? "flex-1 min-w-0 min-h-0 flex flex-col"
+                          : "flex-none min-w-0 min-h-0 max-h-full flex flex-col"
+                      }
+                    >
+                      <Dynamic
+                        component={VIS_RENDERERS[visMode()]}
+                        rows={filteredRows()}
+                        overallRows={overallRows()}
+                        onSymbolClick={selectAndOpen}
+                        currency={currency()}
+                        sizeBy={sizeBy()}
+                        onSizeByChange={setSizeBy}
+                        showSizeControl={false}
+                        onLegend={setVisLegend}
+                      />
+                    </Box>
                   </Show>
                 </Show>
               }

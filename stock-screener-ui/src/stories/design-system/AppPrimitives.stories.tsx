@@ -221,7 +221,7 @@ const TableSpecimen = () => {
       <Show when={narrow()}>
         <Flex gap="xs" align="center" wrap="wrap" data-testid="story-table-scroll-hint">
           <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">Scroll sideways →</Text>
-          <Text size="xs" c="dimmed">LTP, Chg % and OI continue to the right — no values are hidden.</Text>
+          <Text size="xs" c="dimmed">LTP, Chg % and OI continue to the right: no values are hidden.</Text>
         </Flex>
       </Show>
       <div

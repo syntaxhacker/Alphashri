@@ -10,6 +10,7 @@ import {
   useContext,
 } from "solid-js";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET, selectedPaint } from "../selection";
 import type { UITreeProps, UITreeNode } from "../types";
 
 type TreeContextValue = {
@@ -53,6 +54,8 @@ function Chevron(props: { expanded: () => boolean }) {
 type TreeNodeProps = {
   node: UITreeNode;
   level: number;
+  posInSet: number;
+  setSize: number;
   renderNode?: UITreeProps["renderNode"];
 };
 
@@ -62,10 +65,12 @@ function TreeNode(props: TreeNodeProps) {
   onCleanup(() => ctx.registerNode(value, null));
 
   const hasChildren = () => !!(props.node.children && props.node.children.length > 0);
+  const disabled = () => props.node.disabled === true;
   const expanded = createMemo(() => ctx.expandedSet().has(value));
   const paddingLeft = () => props.level * ctx.levelOffset;
 
   const activate = () => {
+    if (disabled()) return;
     ctx.selectValue(value);
     ctx.onNodeClick?.(props.node);
     if (hasChildren()) ctx.onToggle(value);
@@ -75,11 +80,14 @@ function TreeNode(props: TreeNodeProps) {
     // Children are nested inside their parent treeitem; without this a click on
     // a descendant would also toggle every ancestor on the way to the root.
     e.stopPropagation();
+    if (disabled()) return;
     ctx.setActive(value);
     activate();
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    // Not focusable, but never trap Tab if focus lands here programmatically.
+    if (disabled()) return;
     const nodes = ctx.visibleNodes();
     const index = nodes.findIndex((n) => n.value === value);
     if (index < 0) return;
@@ -99,7 +107,12 @@ function TreeNode(props: TreeNodeProps) {
         next = nodes[nodes.length - 1]?.value;
         break;
       case "ArrowRight":
-        if (!hasChildren()) return;
+        if (!hasChildren()) {
+          // A leaf has nowhere to go; still cancel the browser's horizontal
+          // page scroll, or Right inside the tree scrolls the layout sideways.
+          e.preventDefault();
+          return;
+        }
         if (!expanded()) {
           e.preventDefault();
           e.stopPropagation();
@@ -133,20 +146,31 @@ function TreeNode(props: TreeNodeProps) {
     if (next) ctx.focusValue(next);
   };
 
+  const isSelected = () => ctx.selectedValue() === value;
   const nodeCls = () =>
     cn(
       "ui-tree-node",
-      "flex items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 text-ui-label text-fin-text hover:bg-fin-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
+      "flex items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 pr-1 text-ui-label hover:bg-fin-surface-alt",
+      FOCUS_RING_INSET,
+      // Selection is a state, not just an ARIA attribute: the shared wash + ink
+      // plus a primary rail. The rail is the selected edge in a list row.
+      isSelected()
+        ? `${selectedPaint()} shadow-[inset_2px_0_0_0_var(--color-fin-primary)]`
+        : "text-fin-text",
+      disabled() ? "opacity-50 cursor-not-allowed hover:bg-transparent" : "",
     );
 
   return (
     <li
       role="treeitem"
       ref={(el) => ctx.registerNode(value, el)}
-      tabIndex={ctx.isActive(value) ? 0 : -1}
+      tabIndex={disabled() ? -1 : ctx.isActive(value) ? 0 : -1}
       aria-expanded={hasChildren() ? expanded() : undefined}
       aria-selected={ctx.selectedValue() === value}
+      aria-disabled={disabled() || undefined}
       aria-level={props.level + 1}
+      aria-posinset={props.posInSet}
+      aria-setsize={props.setSize}
       className={nodeCls()}
       style={{ "padding-left": `${paddingLeft()}px` }}
       onClick={handleClick}
@@ -169,9 +193,17 @@ function TreeNode(props: TreeNodeProps) {
         </span>
       </span>
       <Show when={hasChildren() && expanded()}>
-        <ul role="group" className="list-none p-0 m-0 pl-2">
+        <ul role="group" className="list-none p-0 m-0 pl-2 ml-[10px] border-l border-fin-border-subtle">
           <For each={props.node.children}>
-            {(child) => <TreeNode node={child} level={props.level + 1} renderNode={props.renderNode} />}
+            {(child, i) => (
+              <TreeNode
+                node={child}
+                level={props.level + 1}
+                posInSet={i() + 1}
+                setSize={props.node.children!.length}
+                renderNode={props.renderNode}
+              />
+            )}
           </For>
         </ul>
       </Show>
@@ -290,7 +322,17 @@ export function Tree(props: UITreeProps) {
         {...(rest as Record<string, unknown>)}
         role="tree"
       >
-        <For each={known.data}>{(node) => <TreeNode node={node} level={0} renderNode={known.renderNode} />}</For>
+        <For each={known.data}>
+          {(node, i) => (
+            <TreeNode
+              node={node}
+              level={0}
+              posInSet={i() + 1}
+              setSize={known.data.length}
+              renderNode={known.renderNode}
+            />
+          )}
+        </For>
       </ul>
     </TreeContext.Provider>
   );

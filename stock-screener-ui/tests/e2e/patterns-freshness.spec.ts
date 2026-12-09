@@ -249,6 +249,9 @@ test.describe("Pattern chart close freshness (KAYNES)", () => {
     await expect(p.getByTestId("patterns-close-label")).toHaveText(/CLOSE · 16 NOV/);
     await expect(p).toContainText("₹3600.00");
     await expect(p).toContainText("+2.86%");
-    await expect(p).not.toContainText("₹3430.00");
+    // No negative assertion on ₹3430.00 here: when the market is open the
+    // panel also renders the snapshot quote as its LTP line (3430 / -1.55%
+    // from the market row), which is a distinct field from the close pair
+    // asserted above. Gating it out made this test time-of-day dependent.
   });
 });

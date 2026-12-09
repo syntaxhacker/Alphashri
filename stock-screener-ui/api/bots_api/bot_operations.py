@@ -110,7 +110,7 @@ def _get_sync_functions():
                     "watchlist": [],
                     "positions": [],
                     "strategies": {},
-                    "timestamp": datetime.now().isoformat(),
+                    "timestamp": datetime.now(IST).isoformat(),
                 }
             portfolio = dict(state["portfolio"])
             cash = portfolio.get("cash", 0)
@@ -416,7 +416,7 @@ def get_bot_scan(
             "bot_id": bot.uuid,
             "scan_items": scan_items,
             "count": len(scan_items),
-            "timestamp": state['timestamp'] if state else datetime.now().isoformat(),
+            "timestamp": state['timestamp'] if state else datetime.now(IST).isoformat(),
             "bot_running": running,
         }
 
@@ -534,7 +534,7 @@ def get_bot_performance(
                 },
                 "by_strategy": {},
                 "period_days": days,
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(IST).isoformat(),
             }
 
         portfolio = state['portfolio']
@@ -585,7 +585,7 @@ def compare_strategy_performance(
             return {
                 "bot_id": bot.uuid,
                 "comparison": [],
-                "timestamp": datetime.now().isoformat(),
+                "timestamp": datetime.now(IST).isoformat(),
             }
 
         strategies = state['strategies']

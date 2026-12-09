@@ -4,6 +4,7 @@ import {
   FLAT_LABEL_ASPECT_SAFETY,
   FLAT_LABEL_MIN_HEIGHT_PX,
   FLAT_LABEL_MIN_WIDTH_PX,
+  FLAT_DENSE_TILE_THRESHOLD,
   MARKET_METRICS,
   MAX_FLAT_LABELS,
   MAX_STOCKS_PER_SECTOR,
@@ -1208,7 +1209,6 @@ describe("flat heatmap uses the sector label gate", () => {
 describe("flat map labels are all-or-nothing", () => {
   const FLAT_WIDTH = 1600;
   const FLAT_HEIGHT = 1000;
-  const FLAT_MAX_LABELS = 24;
 
   /** Rank-sized caps: a few ₹lakh-cr names and a long tail — the live shape. */
   const largeUniverse = (): MarketRow[] =>
@@ -1246,27 +1246,45 @@ describe("flat map labels are all-or-nothing", () => {
   test("3,598 tiles: only the largest few are labelled, and each one is complete", () => {
     const { series, tiles } = flat(largeUniverse(), "market_cap");
     const labelled = tiles.filter((tile) => tile.label.show !== false);
-    // The old 38px proxy lit ~361 of them; every one was a clipped stub.
+    // The old 38px proxy lit ~361 of them; every one was a clipped stub. The
+    // gate is symbol-aware now, so the labelled set is the tiles whose
+    // worst-case strip rect fits the whole symbol — more than the old 24 cap,
+    // still a small fraction of the map.
     expect(labelled.length, `${labelled.length} of ${tiles.length} tiles were labelled`).toBeLessThanOrEqual(
-      FLAT_MAX_LABELS,
+      MAX_FLAT_LABELS,
     );
-    expect(labelled.length).toBeLessThan(tiles.length / 20);
+    expect(labelled.length).toBeGreaterThan(24);
+    // 288 of 3,598 (8%) on this generator: the flat-topped cap curve puts
+    // hundreds of tiles above the strip-fit side at 1600×1000.
+    expect(labelled.length).toBeLessThan(tiles.length / 10);
     for (const tile of labelled) {
       const { symbol, change, text } = renderLabel(tile, series);
       expect(symbol, `truncated symbol on ${tile.name}`).toBe(tile.name);
-      expect(change, `truncated change on ${tile.name}`).toBe(tile.metricValue);
       expect(text).not.toContain("…");
       expect(text).not.toContain("...");
+      if (tile.label.formatter === undefined) {
+        // Two-line tile: inherited formatter prints the metric too.
+        expect(change, `truncated change on ${tile.name}`).toBe(tile.metricValue);
+      } else {
+        // Ticker-only tile: the whole symbol and nothing else.
+        expect(text, `ticker-only text on ${tile.name}`).toBe(tile.name);
+      }
     }
   });
 
-  test("3,598 tiles: a label is only allowed on a tile with two full lines of room", () => {
+  test("3,598 tiles: a label is only allowed on a tile whose strip rect fits it", () => {
     const { tiles } = flat(largeUniverse(), "market_cap");
     const total = tiles.reduce((sum, tile) => sum + tile.value, 0);
     for (const tile of tiles.filter((t) => t.label.show !== false)) {
       const side = estimatedTileHeightPx(tile.value, total, FLAT_WIDTH, FLAT_HEIGHT);
-      expect(side / 1.4, `${tile.name} is a squarified strip`).toBeGreaterThanOrEqual(44);
-      expect(tile.label.formatter).toBeUndefined();
+      const policy = labelPolicy(tile, {
+        width: side * Math.sqrt(FLAT_LABEL_ASPECT_SAFETY),
+        height: side / Math.sqrt(FLAT_LABEL_ASPECT_SAFETY),
+      });
+      expect(policy.show, `${tile.name} labelled outside its strip rect`).toBe(true);
+      expect(tile.label.formatter === undefined, `${tile.name} formatter tier`).toBe(
+        policy.lines === 2,
+      );
     }
   });
 
@@ -1299,30 +1317,67 @@ describe("flat map labels are all-or-nothing", () => {
     };
     // The 1600px snapshot's leftmost tiles were ~60×34: the series formatter
     // painted two lines into them and ECharts clipped both to `SO…`/`+20…`.
+    // 9 glyphs at 7.5px need 67.5px — the 60px strip fits neither tier.
     expect(labelPolicy(tile, { width: 60, height: 34 })).toEqual({
       show: false,
+      lines: 0,
       symbol: "SOLARINDS",
       change: "+20.0%",
     });
     expect(labelPolicy(tile, { width: 120, height: 64 })).toEqual({
       show: true,
+      lines: 2,
       symbol: "SOLARINDS",
       change: "+20.0%",
     });
-    // A symbol never becomes a stub, whatever the box: suppression is the
-    // only response to a tile that cannot hold the whole block.
+    // Tall enough for one line but not two: ticker only, whole symbol.
+    expect(labelPolicy(tile, { width: 100, height: FLAT_LABEL_MIN_HEIGHT_PX - 1 })).toEqual({
+      show: true,
+      lines: 1,
+      symbol: "SOLARINDS",
+      change: "+20.0%",
+    });
+    // A symbol never becomes a stub, whatever the box: the only outcomes are
+    // the whole symbol or nothing.
     for (const rect of [
       { width: 0, height: 0 },
       { width: FLAT_LABEL_MIN_WIDTH_PX - 1, height: 100 },
-      { width: 100, height: FLAT_LABEL_MIN_HEIGHT_PX - 1 },
+      { width: 100, height: MIN_LABEL_LINE_HEIGHT_PX - 1 },
     ]) {
       const policy = labelPolicy(tile, rect);
       expect(policy.show).toBe(false);
+      expect(policy.lines).toBe(0);
       expect(policy.symbol).toBe("SOLARINDS");
       expect(policy.symbol).not.toMatch(/…|\.\.\./);
     }
     expect(FLAT_LABEL_ASPECT_SAFETY).toBeGreaterThan(1);
-    expect(MAX_FLAT_LABELS).toBe(24);
+    expect(MAX_FLAT_LABELS).toBe(512);
+    expect(FLAT_DENSE_TILE_THRESHOLD).toBe(24);
+  });
+
+  test("ticker-only tiles keep the whole symbol through their formatter", () => {
+    // Dense map (30 tiles) at 1600×1000: SBIN's √area side is ~30px — below
+    // the two-line strip height (30px at √1.4 ⇒ side ≥35.5) but wide enough
+    // for its 4 glyphs on one line. The formatter must return SBIN whole.
+    const tiles = [
+      { name: "SBIN", value: 163, label: { color: "ink" } },
+      ...Array.from({ length: 29 }, (_, i) => ({
+        name: `SYN${String(i).padStart(4, "0")}`,
+        value: 10000,
+        label: { color: "ink" },
+      })),
+    ];
+    const out = suppressTinyFlatLabels(tiles, 1600, 1000);
+    const sbin = out.find((tile) => tile.name === "SBIN")!;
+    expect(sbin.label?.show).toBe(true);
+    const formatter = sbin.label?.formatter as ((p: { name?: string }) => string) | undefined;
+    expect(formatter, "one-line band must carry a ticker-only formatter").toBeTypeOf("function");
+    expect(formatter!({ name: "SBIN" })).toBe("SBIN");
+    // A filler tile is two-line: no per-tile formatter (series formatter).
+    const filler = out.find((tile) => tile.name !== "SBIN")!;
+    expect(filler.label?.formatter).toBeUndefined();
+    // Re-suppressing the decorated tiles is a stable no-op.
+    expect(suppressTinyFlatLabels(out, 1600, 1000)).toBe(out);
   });
 
   test("a legacy one-line formatter can never revive a 2-character stub", () => {

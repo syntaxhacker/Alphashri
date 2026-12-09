@@ -105,6 +105,7 @@ def candles(
     as_of_date: str | None = None,
     include_partial_today: bool = False,
     daily_only: bool = False,
+    max_lag_sessions: int | None = None,
     api_client=None,
 ) -> CandleBatch:
     return feed.candles(
@@ -118,6 +119,7 @@ def candles(
             as_of_date=as_of_date,
             include_partial_today=include_partial_today,
             daily_only=daily_only,
+            max_lag_sessions=max_lag_sessions,
             api_client=api_client,
         )
     )
@@ -146,6 +148,7 @@ def frame(
     as_of_date: str | None = None,
     include_partial_today: bool = False,
     daily_only: bool = False,
+    max_lag_sessions: int | None = None,
     api_client=None,
 ) -> Optional[pd.DataFrame]:
     """Legacy-shaped frame read; preserves ``DataFrame | None``."""
@@ -162,6 +165,7 @@ def frame(
             as_of_date=as_of_date,
             include_partial_today=include_partial_today,
             daily_only=daily_only,
+            max_lag_sessions=max_lag_sessions,
             api_client=api_client,
         ).frame
     except NoDataError:

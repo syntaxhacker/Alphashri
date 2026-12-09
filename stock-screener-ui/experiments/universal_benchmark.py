@@ -62,7 +62,7 @@ def run_adx_trend():
         in_pos = False; pos = {}
         for i in range(60, len(closes)):
             cp = float(closes[i]); ts = df.index[i]; month = ts.strftime('%Y-%m')
-            md = {'current_price': cp, 'high_52w': max(highs[:i]), 'days_since_52w_high': 0,
+            md = {'current_price': cp, 'high_52w': max(highs[:i]), 'bars_since_52w_high': 0,
                 'daily_highs': highs[:i], 'daily_closes': closes[:i], 'daily_lows': lows[:i],
                 'ma50': sum(closes[i-50:i])/50, 'ma200': 0, 'volume': 0, 'avg_volume_20d': 0}
             if in_pos:
@@ -141,7 +141,7 @@ def run_volume_surge():
         for i in range(60, len(closes)):
             cp = float(closes[i]); ts = df.index[i]; month = ts.strftime('%Y-%m')
             md = {
-                'current_price': cp, 'high_52w': max(highs[:i]), 'days_since_52w_high': 0,
+                'current_price': cp, 'high_52w': max(highs[:i]), 'bars_since_52w_high': 0,
                 'daily_highs': highs[:i], 'daily_lows': lows[:i], 'daily_closes': closes[:i],
                 'volume': float(vols[i]) if vols else 0,
                 'avg_volume_20d': sum(float(vols[j]) for j in range(max(0,i-20), i)) / min(20, max(1,i)),

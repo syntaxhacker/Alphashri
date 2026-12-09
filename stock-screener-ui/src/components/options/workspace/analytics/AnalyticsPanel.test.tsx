@@ -195,7 +195,7 @@ describe("AnalyticsPanel", () => {
     expect(panel.parentElement).toBe(wrap);
 
     const chartSlot = screen.getByTestId("smile-chart-slot");
-    expect(chartSlot.className).toContain("min-h-[220px]");
+    expect(chartSlot.className).toContain("min-h-[160px]");
     expect(chartSlot.className).not.toContain("overflow-hidden");
     expect(panel.contains(chartSlot)).toBe(true);
   });
@@ -210,7 +210,7 @@ describe("AnalyticsPanel", () => {
     expect(panel.className).toContain("lg:overflow-hidden");
 
     const chartSlot = screen.getByTestId("smile-chart-slot");
-    expect(chartSlot.className).toContain("min-h-[220px]");
+    expect(chartSlot.className).toContain("min-h-[160px]");
 
     const footer = screen.getByTestId("smile-footer");
     expect(panel.contains(footer)).toBe(true);

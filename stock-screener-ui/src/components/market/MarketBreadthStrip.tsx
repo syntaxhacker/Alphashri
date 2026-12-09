@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { Box, Loader, Paper, Text } from "@/ui";
 import { alpha, SURFACE } from "@/ui/palette";
 import { IconChevronRight } from "@/components/common/Icons";
-import { formatNumberIN, formatPercentage, formatTimeOnly } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import type { MarketRow } from "../../types/marketScreener";
 import {
   BREADTH_MIN_COVERAGE,
@@ -41,7 +41,7 @@ export function breadthCoverageNote(b: MarketBreadth): string | null {
 }
 
 const timeText = (asOf: string | null | undefined): string =>
-  asOf ? formatTimeOnly(asOf) : DASH;
+  asOf ? formatTimeOnlyIst(asOf) : DASH;
 
 /**
  * Command-bar cluster forms (UX plan §8.3): the full short form at wide
@@ -68,11 +68,14 @@ export function formatBreadthCluster(
 /**
  * Status-bar breadth string (<1024px, where the command bar hides the
  * cluster). Measured at 390px the §8.3 rows-inclusive string truncates the
- * time, so the segment is the bare loaded-row count (the toolbar count pill
- * hides below 640px — this is where the count lives at phone width).
+ * time, so the segment is the loaded-row count (the toolbar count pill
+ * hides below 640px — this is where the count lives at phone width). The
+ * count is labelled (`4 rows`): a bare `4 ·` reads as a stray fragment.
  */
 export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
-  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${countText(b.loadedRows)} · ${timeText(asOf)}`;
+  const rows =
+    b.loadedRows === 1 ? "1 row" : `${countText(b.loadedRows)} rows`;
+  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${rows} · ${timeText(asOf)}`;
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
@@ -145,7 +148,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   const breadth = createMemo(() => computeMarketBreadth(props.rows ?? []));
   const empty = () => (props.rows?.length ?? 0) === 0;
   const loading = () => props.isLoading === true && empty();
-  const asOfText = () => (props.asOf ? `as of ${formatTimeOnly(props.asOf)}` : `as of ${DASH}`);
+  const asOfText = () => (props.asOf ? `as of ${formatTimeOnlyIst(props.asOf)}` : `as of ${DASH}`);
 
   let scroller: HTMLDivElement | undefined;
   let watched: HTMLDivElement | undefined;
@@ -216,8 +219,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   const coverageNote = createMemo(() => breadthCoverageNote(breadth()));
 
   // Inline command-bar form: one line of short-form text, full sentence in
-  // the title (UX plan §8.3). No scroller/cue — the truncation ladder drops
-  // segments in the panel, never a second surface here.
+  // the title (UX plan §8.3). No scroller/cue — the text ellipsis-truncates
+  // inside whichever band hosts it (command bar or the narrow band's
+  // overflow-hidden Paper), never a second surface here.
   if (props.variant === "cluster") {
     const clusterText = () =>
       formatBreadthCluster(breadth(), props.asOf, props.form ?? "compact");
@@ -227,7 +231,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
         role="region"
         aria-label="Market breadth from loaded rows"
         title={breadthTitleSentence(breadth(), props.asOf)}
-        className="flex items-center min-w-0 flex-shrink-0 whitespace-nowrap"
+        className="flex items-center min-w-0 whitespace-nowrap"
       >
         <Show
           when={loading()}
@@ -242,7 +246,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
             >
               <Text
                 size="xs"
-                className="font-mono tabular-nums leading-none"
+                className="min-w-0 truncate font-mono tabular-nums leading-none"
                 data-testid="market-breadth-cluster-text"
               >
                 {clusterText()}
@@ -284,7 +288,13 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
           >
             <Box
               ref={captureScroller}
-              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1"
+              // The one keyboard stop for the scroll region: arrow keys scroll
+              // the stats when it is focused (the cue button stays a pointer
+              // accelerator, hence its tabIndex={-1} below).
+              tabIndex={0}
+              role="group"
+              aria-label="Market breadth statistics"
+              className="flex items-center gap-3 min-w-0 flex-1 overflow-x-auto whitespace-nowrap max-[899px]:gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
               style={showCue() ? { "padding-right": `${BREADTH_CUE_RESERVE_PX}px` } : undefined}
             >
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
@@ -393,9 +403,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                   type="button"
                   aria-label="Scroll breadth stats"
                   data-testid="market-breadth-scroll"
-                  // The stats carry no tab stops; the cue must not add a second one.
+                  // The focusable scroller above is the one tab stop; the cue must not add a second one.
                   tabIndex={-1}
-                  className="pointer-events-auto flex h-5 w-5 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
+                  className="pointer-events-auto flex size-6 items-center justify-center rounded-sm text-fin-text hover:text-fin-primary"
                   onClick={scrollRight}
                 >
                   <IconChevronRight size={14} />

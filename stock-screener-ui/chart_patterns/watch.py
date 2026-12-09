@@ -595,8 +595,9 @@ def _near52w_fetch_detect(symbol: str, timeframe: str = "1D") -> Optional[dict]:
     try:
         from chart_patterns import candles
 
+        fetch_kwargs = {"max_lag_sessions": 0} if timeframe == "1D" else {}
         try:
-            df = candles.fetch_for_timeframe(symbol, timeframe)
+            df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
         except Exception:
             return None
         return _near52w_row(symbol, df)
