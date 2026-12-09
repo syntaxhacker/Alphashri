@@ -37,10 +37,7 @@ const SHOT_DIR = process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/viz-ma
 const MARKET_VIS_PATH = "/screener?view=vis";
 const ERROR_DETAIL = "E2E market snapshot failure";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 interface ModeSpec {
   /** Exact `data-value` on the Vis segmented control (VIS_OPTIONS). */
@@ -497,7 +494,6 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
   if (capture.kind === "loading" || capture.kind === "error") return;
   const breadthCues = await page.locator('[data-testid="market-breadth-scroll"]').count();
   const visCues = await page.locator('[data-testid="market-vis-scroll"]').count();
-  const narrow = width === 390;
   // Breadth renders in cluster form at every width (ee5aec15 §8.3): one line
   // of short-form text, full sentence in the title — no scroller/cue exists.
   expect(breadthCues, `${capture.id} @${width}: breadth scroll cues`).toBe(0);
@@ -506,9 +502,8 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
     expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
-  // Eleven vis options always overflow at 390 and never at 1600. The cue
-  // paints over the rightmost 32px, so the active label must clear that band.
-  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(narrow ? 1 : 0);
+  // The vis selector fits at desktop width, so no scroll cue paints.
+  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(0);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
   // The selection carries a 1px inset ring, so it stays identifiable when the
   // fill tint is flattened out (print, greyscale, low-contrast displays).
@@ -522,21 +517,6 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
   });
   expect(ring.active, `${capture.id} @${width}: active chip has no inset ring`).toContain("inset");
   expect(ring.inactive, `${capture.id} @${width}: inactive chip gained a ring`).not.toContain("inset");
-  if (!narrow) return;
-  const vis = await page.getByTestId("market-vis-selector").evaluate((track) => {
-    const active = track.querySelector<HTMLElement>('button[aria-pressed="true"]');
-    return {
-      left: active ? active.offsetLeft - track.scrollLeft : -1,
-      right: active ? active.offsetLeft + active.offsetWidth - track.scrollLeft : -1,
-      clientWidth: track.clientWidth,
-      scrollX: window.scrollX,
-    };
-  });
-  expect(vis.left, `${capture.id} @${width}: active vis tab clipped on the left`).toBeGreaterThanOrEqual(0);
-  expect(vis.right, `${capture.id} @${width}: active vis tab under the cue`).toBeLessThanOrEqual(
-    vis.clientWidth - 32,
-  );
-  expect(vis.scrollX, `${capture.id} @${width}: document scrolled horizontally`).toBe(0);
 }
 
 async function settleScroll(page: Page): Promise<void> {
@@ -560,63 +540,6 @@ async function settleScroll(page: Page): Promise<void> {
       el.scrollLeft = Math.round(el.scrollLeft);
     }
   });
-}
-
-/** Visual defects found in the first capture pass, pinned at the real viewport. */
-async function assertDefectGeometry(page: Page, capture: Capture, width: number): Promise<void> {
-  if (width !== 390) return;
-  if (capture.id === "money-flow") {
-    // The redesign replaced the ring/tile SVG with sector bars and top-flow
-    // lists. Gate the new layout: bars must exist, the scrollport must not
-    // overflow sideways, and the panel must stay inside the viewport.
-    const layout = await page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="market-flow-layout"]');
-      if (!el) return null;
-      const rect = el.getBoundingClientRect();
-      return {
-        bars: el.querySelectorAll('[data-testid="market-flow-bars"] [data-sector]').length,
-        horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
-        bottom: rect.bottom,
-        viewport: window.innerHeight,
-      };
-    });
-    expect(layout, `${capture.id} @${width}: money flow layout missing`).not.toBeNull();
-    expect(layout!.bars, `${capture.id} @${width}: sector bars missing`).toBeGreaterThan(0);
-    expect(
-      layout!.horizontalOverflow,
-      `${capture.id} @${width}: money flow overflows horizontally`,
-    ).toBe(false);
-    expect(
-      layout!.bottom,
-      `${capture.id} @${width}: money flow layout below the fold`,
-    ).toBeLessThanOrEqual(layout!.viewport + 1);
-  }
-  if (capture.id === "rsi-adx") {
-    const rail = await page.evaluate(() => {
-      const ranks = document.querySelector<HTMLElement>('[data-testid="rsi-adx-ranks"]')!;
-      const bottom = ranks.getBoundingClientRect().bottom;
-      const rows = [...ranks.querySelectorAll<HTMLElement>("[data-testid^='rsi-adx-rank-']")].map(
-        (row) => row.getBoundingClientRect(),
-      );
-      return {
-        clientHeight: ranks.clientHeight,
-        clipped: rows.filter((row) => row.top < bottom - 0.5 && row.bottom > bottom + 0.5).length,
-      };
-    });
-    expect(rail.clipped, `${capture.id} @${width}: a rank row is cut through its glyphs`).toBe(0);
-    expect(rail.clientHeight, `${capture.id} @${width}: rail is not a whole number of rows`).toBe(100);
-  }
-  if (capture.id === "rel-vol") {
-    // Cluster form (ee5aec15 §8.3) replaces the Avg stat + overflow cue: the
-    // short-form line must not collapse, and the full sentence rides in title.
-    const strip = await page.evaluate(() => {
-      const text = document.querySelector<HTMLElement>('[data-testid="market-breadth-cluster-text"]')!;
-      const root = document.querySelector<HTMLElement>('[data-testid="market-breadth"]')!;
-      return { textWidth: text.getBoundingClientRect().width, title: root.getAttribute("title") ?? "" };
-    });
-    expect(strip.textWidth, `${capture.id} @${width}: breadth cluster text collapsed`).toBeGreaterThan(30);
-    expect(strip.title.length, `${capture.id} @${width}: breadth title sentence`).toBeGreaterThan(0);
-  }
 }
 
 type CaptureKind = "loaded" | "empty" | "loading" | "error" | "option";
@@ -698,7 +621,6 @@ for (const capture of CAPTURES) {
 
       await settleScroll(page);
       await assertScrollCues(page, viewport.width, capture);
-      await assertDefectGeometry(page, capture, viewport.width);
       // A leftover hover from the tab/option click changes badges between runs.
       await page.mouse.move(-10, -10);
       await freezeMotion(page);

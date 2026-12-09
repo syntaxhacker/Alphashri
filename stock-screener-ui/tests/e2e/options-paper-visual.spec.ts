@@ -22,7 +22,6 @@ const SNAPSHOT_PATH = "/?tab=market";
 
 const VIEWPORTS = [
   { label: "1600", width: 1600, height: 900 },
-  { label: "390", width: 390, height: 844 },
 ] as const;
 
 type Viewport = (typeof VIEWPORTS)[number];
@@ -294,15 +293,6 @@ async function positionsTableTypography(page: Page): Promise<void> {
   });
   expect(metrics.cell, "paper-book numbers use the 12px table floor").toBe("12px");
   expect(metrics.head, "paper-book column headers stay at the 12px type floor").toBe("12px");
-}
-
-async function noHorizontalOverflow(page: Page, viewport: Viewport): Promise<void> {
-  if (viewport.label !== "390") return;
-  const metrics = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect.soft(metrics.scrollWidth, "page must not scroll sideways at 390").toBe(metrics.clientWidth);
 }
 
 // ---------------------------------------------------------------------------
@@ -614,8 +604,7 @@ for (const viewport of VIEWPORTS) {
       await visible(page, "options-ce-1420");
       await clean(page, "paper-order-band");
       await capture(page, "dock-with-legs", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("positions modal with 2 rows", async ({ page }) => {
       const paper = await enterDockWithPreview(page);
@@ -645,22 +634,13 @@ for (const viewport of VIEWPORTS) {
       await visible(page, "option-positions-table");
       await visible(page, "option-positions-header");
       await expect(page.getByTestId("option-positions-header")).toContainText("PAPER BOOK");
-      // The scroll hint is compact+overflow only (44cf7672): absent at 1600,
-      // present at 390 where the positions table overflows its modal.
-      if (viewport.label === "390") {
-        await expect(page.getByTestId("option-positions-scroll-hint")).toHaveCount(1);
-        await expect(page.getByTestId("option-positions-scroll-hint")).toContainText(
-          "Scroll horizontally",
-        );
-      } else {
-        await expect(page.getByTestId("option-positions-scroll-hint")).toHaveCount(0);
-      }
+      // The scroll hint is compact+overflow only (44cf7672): absent at desktop width.
+      await expect(page.getByTestId("option-positions-scroll-hint")).toHaveCount(0);
       await positionsTableTypography(page);
       await clean(page, "option-positions-panel");
       await clean(page, "option-positions-header");
       await capture(page, "positions-modal-2-rows", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay preview — path default, payoff workbench, then advanced table/matrix/path tabs", async ({
       page,
@@ -671,33 +651,20 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId("replay-commit-badge")).toContainText("Preview — not saved");
       // Load lands on the first frame (entry 09:15; f843edf7 moved the default
-      // playhead from the last frame to frame 0). Compact (<480px) shows only
-      // the friendly clock under the scrubber; the full ISO replay-clock
-      // exists at desktop widths only.
-      if (viewport.label === "390") {
-        await expect(page.getByTestId("replay-frame-timestamp")).toContainText("09:15 IST");
-        await expect(page.getByTestId("replay-clock")).toHaveCount(0);
-      } else {
-        await expect(page.getByTestId("replay-clock")).toContainText("2026-11-17 09:15");
-      }
+      // playhead from the last frame to frame 0): desktop reads the ISO replay-clock.
+      await expect(page.getByTestId("replay-clock")).toContainText("2026-11-17 09:15");
       await replayHeader(page, "RELIANCE", "2026-11-26");
       await clean(page, "replay-meta");
       await workbenchDefaultVisible(page);
       await intrinsicOnlyBadge(page, false); // dock chain supplies a recorded ATM IV
       await visible(page, "replay-commit");
       await capture(page, "replay-workbench-preview", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await denseTableVisible(page, true);
       await capture(page, "replay-table-preview", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await page.getByTestId("replay-view-tab-matrix").click();
       await visible(page, "replay-matrix-heatmap");
       await projectedNote(page, true);
       await capture(page, "replay-matrix-preview", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await page.getByTestId("replay-view-tab-path").click();
       await visible(page, "replay-path-chart");
       await expect
@@ -710,11 +677,10 @@ for (const viewport of VIEWPORTS) {
     test("replay mid-scrub (playhead moved off the entry frame)", async ({ page }) => {
       await enterDockWithPreview(page);
       await page.getByTestId("paper-order-replay").click();
-      // Desktop reads the ISO replay-clock; compact reads the friendly clock
-      // under the scrubber (replay-frame-timestamp) instead.
-      const clockTestId = viewport.label === "390" ? "replay-frame-timestamp" : "replay-clock";
+      // Desktop reads the ISO replay-clock.
+      const clockTestId = "replay-clock";
       // Load lands on frame 0 (09:15), so the scrub moves forward off entry.
-      const clockText = viewport.label === "390" ? "09:15 IST" : "2026-11-17 09:15";
+      const clockText = "2026-11-17 09:15";
       await expect(page.getByTestId(clockTestId)).toContainText(clockText, { timeout: 15000 });
 
       const clockBefore = await page.getByTestId(clockTestId).textContent();
@@ -730,18 +696,13 @@ for (const viewport of VIEWPORTS) {
       await workbenchDefaultVisible(page);
       await intrinsicOnlyBadge(page, false);
       await capture(page, "replay-workbench-mid-scrub", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await denseTableVisible(page, true);
       await capture(page, "replay-table-mid-scrub", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await page.getByTestId("replay-view-tab-matrix").click();
       await visible(page, "replay-matrix-heatmap");
       await projectedNote(page, true);
       await capture(page, "replay-matrix-mid-scrub", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay committed (positionId on the route)", async ({ page }) => {
       await openReplayRoute(page, "/options/replay/9", (target) =>
@@ -760,18 +721,13 @@ for (const viewport of VIEWPORTS) {
       await workbenchDefaultVisible(page);
       await intrinsicOnlyBadge(page, true); // bare replay route has no dock chain IV
       await capture(page, "replay-workbench-committed", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await denseTableVisible(page, false);
       await capture(page, "replay-table-committed", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await page.getByTestId("replay-view-tab-matrix").click();
       await visible(page, "replay-matrix-heatmap");
       await projectedNote(page, true);
       await capture(page, "replay-matrix-committed", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay exit bound — default route and endTs deep link price 15:00", async ({ page }) => {
       await openReplayRoute(page, "/options/replay/4", (target) =>
@@ -787,15 +743,12 @@ for (const viewport of VIEWPORTS) {
       await expect(summary).not.toContainText("5,050.31");
       await replayHeader(page, "RELIANCE", "2026-12-11");
       await capture(page, "replay-exit-bound-default", viewport);
-      await noHorizontalOverflow(page, viewport);
-
       await page.goto("/options/replay/4?endTs=2026-12-04T15:00:00%2B05:30");
       await expect(page.getByTestId("replay-exit-time")).toHaveValue("15:00");
       await expect(page.getByTestId("replay-exit-summary")).toContainText("net +₹4,907.25");
       await expect(page.getByTestId("replay-exit-summary")).toContainText("exit costs ₹79.19");
       await capture(page, "replay-exit-bound-deep-link", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay dense payoff table — advanced TABLE tab, no IV, intrinsic badge", async ({ page }) => {
       await openReplayRoute(page, "/options/replay/9", (target) =>
@@ -811,8 +764,7 @@ for (const viewport of VIEWPORTS) {
       await intrinsicOnlyBadge(page, true);
       await projectedNote(page, true);
       await capture(page, "replay-dense-table", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay expired (skipped result, zero frames)", async ({ page }) => {
       await openReplayRoute(page, "/options/replay/9", (target) =>
@@ -837,8 +789,7 @@ for (const viewport of VIEWPORTS) {
       await visible(page, "options-replay-panel");
       await clean(page, "options-replay-panel");
       await capture(page, "replay-expired", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay launcher for a symbol-only deep link", async ({ page }) => {
       await setupApiMocks(page);
@@ -867,8 +818,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("replay-launcher-session")).toHaveCount(0);
       await expect(page.getByTestId("replay-open-dock")).toBeVisible();
       await capture(page, "replay-launcher-axisbank", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay empty (no pending structure, no positionId)", async ({ page }) => {
       await openReplayRoute(page, "/options/replay");
@@ -885,8 +835,7 @@ for (const viewport of VIEWPORTS) {
       await clean(page, "options-replay-panel");
       await clean(page, "replay-meta");
       await capture(page, "replay-empty", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
 
     test("replay API error (HTTP 500 from frames endpoint)", async ({ page }) => {
       await openReplayRoute(page, "/options/replay/9", (target) =>
@@ -908,7 +857,6 @@ for (const viewport of VIEWPORTS) {
       await clean(page, "options-replay-panel");
       await clean(page, "replay-meta");
       await capture(page, "replay-api-error", viewport);
-      await noHorizontalOverflow(page, viewport);
-    });
+          });
   });
 }

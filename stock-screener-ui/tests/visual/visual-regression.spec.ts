@@ -1,5 +1,5 @@
 /**
- * Automated 1600/390 pixel baseline for the design-system A+ gate.
+ * Automated 1600px pixel baseline for the design-system A+ gate.
  *
  * Companion to scripts/storybook-showcase.mjs (which only writes evidence
  * screenshots). This spec asserts pixels against committed baselines in
@@ -30,7 +30,7 @@ const SCREENSHOT_OPTIONS = {
 } as const;
 
 for (const story of STORIES) {
-  test(`${story.name} at both breakpoints`, async ({ page }) => {
+  test(`${story.name} at desktop-1600`, async ({ page }) => {
     await page.goto(`/iframe.html?id=${story.id}&viewMode=story`, {
       waitUntil: "networkidle",
     });

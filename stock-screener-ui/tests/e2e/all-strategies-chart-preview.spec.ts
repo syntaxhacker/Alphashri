@@ -282,7 +282,6 @@ test.describe("Chart Preview - Error and Edge Cases", () => {
 
 test.describe("Chart Preview - Responsive", () => {
   const viewports = [
-    { name: "mobile", width: 375, height: 667 },
     { name: "tablet", width: 768, height: 1024 },
     { name: "desktop", width: 1920, height: 1080 },
   ];

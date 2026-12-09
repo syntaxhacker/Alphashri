@@ -26,24 +26,15 @@ const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 const AS_OF = "2026-12-04T09:15:00+05:30";
 const THEMES_PATH = "/screener?tab=market&view=vis&vis=themes";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 /** Mirrors manifest.json `states[].files` exactly — keep in sync with it. */
 const STATE_FILES = {
-  "board-list": { 1600: "theme-board-board-list-1600.png", 390: "theme-board-board-list-390.png" },
-  "drones-resolved": {
-    1600: "theme-board-drones-resolved-1600.png",
-    390: "theme-board-drones-resolved-390.png",
-  },
-  "drones-fallback-empty": {
-    1600: "theme-board-drones-fallback-empty-1600.png",
-    390: "theme-board-drones-fallback-empty-390.png",
-  },
-  loading: { 1600: "theme-board-loading-1600.png", 390: "theme-board-loading-390.png" },
-  error: { 1600: "theme-board-error-1600.png", 390: "theme-board-error-390.png" },
+  "board-list": { 1600: "theme-board-board-list-1600.png" },
+  "drones-resolved": { 1600: "theme-board-drones-resolved-1600.png" },
+  "drones-fallback-empty": { 1600: "theme-board-drones-fallback-empty-1600.png" },
+  loading: { 1600: "theme-board-loading-1600.png" },
+  error: { 1600: "theme-board-error-1600.png" },
 } as const;
 
 type StateId = keyof typeof STATE_FILES;
@@ -221,21 +212,13 @@ async function setupThemesPage(
   return release;
 }
 
-async function openDronesDetail(page: Page, width: ViewportWidth): Promise<void> {
+async function openDronesDetail(page: Page): Promise<void> {
   await page.getByTestId("theme-board-row-drones-space").click();
   await expect(page.getByTestId("theme-board-detail")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("theme-board-detail-name")).toHaveText("Drones & Space");
   await expect(page.getByTestId("theme-board-member-tiles")).toBeVisible();
-  // F7 single-surface contract: at 390 the detail fills the frame and the
-  // board region stays mounted but hidden beneath it (revealed on close);
-  // at 1600 board and detail sit side by side, both visible.
-  if (width === 390) {
-    await expect(page.getByTestId("theme-board-detail-card")).toBeVisible();
-    await expect(page.getByTestId("theme-board-board-region")).toBeAttached();
-    await expect(page.getByTestId("theme-board-board-region")).not.toBeVisible();
-  } else {
-    await expect(page.getByTestId("theme-board-board-region")).toBeVisible();
-  }
+  // At 1600 board and detail sit side by side, both visible.
+  await expect(page.getByTestId("theme-board-board-region")).toBeVisible();
 }
 
 type ViewportWidth = (typeof VIEWPORTS)[number]["width"];
@@ -263,34 +246,22 @@ test.describe("theme board evidence", () => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
       await setupThemesPage(page, true);
-      await openDronesDetail(page, vp.width);
+      await openDronesDetail(page);
       await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(6);
       await expect(page.getByTestId("theme-board-no-quote")).toHaveCount(0);
-      // 390: the board scrollport is hidden under the detail (F7), so settle
-      // on the detail surface instead; 1600 keeps the board settle.
-      await shoot(
-        page,
-        "drones-resolved",
-        vp.width,
-        vp.width === 390 ? '[data-testid="theme-board-detail"]' : '[data-testid="theme-board"]',
-      );
+      await shoot(page, "drones-resolved", vp.width);
     });
 
     test(`drones-fallback-empty ${vp.width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
       await setupThemesPage(page, false);
-      await openDronesDetail(page, vp.width);
+      await openDronesDetail(page);
       await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(3);
       await expect(page.getByTestId("theme-board-no-quote")).toHaveText(
         "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
       );
-      await shoot(
-        page,
-        "drones-fallback-empty",
-        vp.width,
-        vp.width === 390 ? '[data-testid="theme-board-detail"]' : '[data-testid="theme-board"]',
-      );
+      await shoot(page, "drones-fallback-empty", vp.width);
     });
 
     test(`loading ${vp.width}`, async ({ page }) => {

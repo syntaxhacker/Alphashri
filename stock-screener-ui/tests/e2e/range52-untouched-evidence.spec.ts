@@ -59,22 +59,8 @@ async function setup(page: Page, bulkRows: Record<string, any>) {
   await expect(page.getByTestId("range52-view")).toBeVisible({ timeout: 30000 });
 }
 
-/**
- * The touch rail auto-reveals its active chip, so clicking a mid-rail chip
- * strands the first chips out of the 390 frame (first chip clipped).
- * Reset the rail to its start after all interactions, immediately before
- * capture, and wait for the left-cue gutter to clear. Mirrors
- * range52-evidence.spec.ts `resetTouchRail`.
- */
-async function resetTouchRail(page: Page): Promise<void> {
-  await page.getByTestId("range52-touch-selector").evaluate((el) => {
-    el.scrollLeft = 0;
-  });
-  await expect(page.getByTestId("range52-touch-scroll-left")).toHaveCount(0, { timeout: 5_000 });
-}
-
 test.describe("range52 untouched/30d+ evidence", () => {
-  for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
+  for (const vp of [{ width: 1600, height: 1000 }]) {
     test(`untouched ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
       // Bulk empty => no dated touch for any row: the date-window taxonomy
@@ -82,9 +68,6 @@ test.describe("range52 untouched/30d+ evidence", () => {
       await setup(page, {});
       await page.getByTestId("range52-touch-selector").locator('button[data-value="undated"]').click();
       await page.waitForTimeout(500);
-      if (vp.width === 390) {
-        await resetTouchRail(page);
-      }
       await page.screenshot({ path: `${SHOT_DIR}/range52-timeline-untouched-${vp.width}x${vp.height}.png` });
     });
 

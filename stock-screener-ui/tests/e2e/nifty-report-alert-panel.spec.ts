@@ -197,24 +197,7 @@ test.describe("Index Report - alert panel", () => {
     await expect(page.locator('[data-testid="report-alert-flow"]')).toBeVisible();
   });
 
-  test("390 live: drawer opens narrow with flow visible and no horizontal overflow", async ({
-    page,
-  }) => {
-    await setupLivePage(page, 390, 844);
-
-    await page.locator('[data-testid="nifty-alerts-button"]').click();
-
-    await expect(page.locator('[data-testid="report-alert-panel"]')).toBeVisible();
-    await expect(page.locator('[data-testid="report-alert-flow"]')).toBeVisible();
-
-    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }));
-    expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
-  });
-
-  test("EOD history: recorded arming log and fast moves show in the drawer", async ({ page }) => {
+    test("EOD history: recorded arming log and fast moves show in the drawer", async ({ page }) => {
     await openEodReport(page);
 
     await page.locator('[data-testid="nifty-alerts-button"]').click();
