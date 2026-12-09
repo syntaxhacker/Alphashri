@@ -2,10 +2,15 @@ import json
 from datetime import datetime
 from typing import Optional
 
-from db.models import Position, BotRuntimeState, StrategyRuntimeState, BotConfig, StrategyConfig, bot_strategies
+from db.models import Position, BotRuntimeState, StrategyRuntimeState, BotConfig, StrategyConfig, bot_strategies, Trade
 from cache.redis_client import get_redis_client
 from config import IST
 from api.watchlist_utils import parse_watchlist_json
+from trading.week52.math import (
+    gap_pct_to_52w_high,
+    pct_from_52w_low,
+    signed_gap_pct_to_52w_high,
+)
 
 # Max age of a scan item before it's considered stale and dropped from the UI.
 # Intraday strategies scan every ~5s; swing strategies (52W, ADX, VOLUME_SURGE)
@@ -49,6 +54,130 @@ def _is_fresh_scan_item(item: dict, now_ist: datetime) -> bool:
         return False
 
 
+def _positive_float(value):
+    try:
+        num = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+    return num if num is not None and num > 0 else None
+
+
+def _entry_costs_est(entry_price, quantity, side) -> float:
+    """Entry-leg cost estimate from the existing schedule (amounts unchanged)."""
+    try:
+        from backtest.costs import calculate_trading_costs
+        is_sell = str(getattr(side, 'value', side) or '').upper() in ('SELL', 'SHORT')
+        costs = calculate_trading_costs(
+            float(entry_price), float(entry_price), int(quantity),
+            'SHORT' if is_sell else 'LONG',
+        )
+        return float(costs['sell_costs'] if is_sell else costs['buy_costs'])
+    except Exception:
+        return 0.0
+
+
+def enrich_position_pnl_fields(pos_dict: dict, lot_size=None) -> dict:
+    """Fill canonical PnL aliases/net fields in place (only when missing/None)."""
+    if not isinstance(pos_dict, dict):
+        return pos_dict
+    entry = _positive_float(pos_dict.get('entry_price'))
+    current = _positive_float(pos_dict.get('current_price'))
+    qty_raw = pos_dict.get('quantity')
+    try:
+        qty = int(qty_raw) if qty_raw is not None else 0
+    except (TypeError, ValueError):
+        qty = 0
+    is_sell = str(pos_dict.get('side') or '').upper() in ('SELL', 'SHORT')
+    sign = -1 if is_sell else 1
+
+    gross_raw = pos_dict.get('unrealized_pnl')
+    if gross_raw is None:
+        gross = round(sign * (current - entry) * qty, 2) if current is not None and entry and qty else 0.0
+        pos_dict['unrealized_pnl'] = gross
+    else:
+        try:
+            gross = float(gross_raw)
+        except (TypeError, ValueError):
+            gross = 0.0
+
+    pct_raw = pos_dict.get('unrealized_pnl_pct')
+    if pct_raw is None:
+        pct = round(sign * ((current - entry) / entry) * 100, 4) if current is not None and entry else 0.0
+        pos_dict['unrealized_pnl_pct'] = pct
+    else:
+        try:
+            pct = float(pct_raw)
+        except (TypeError, ValueError):
+            pct = 0.0
+
+    costs_est_entry = _entry_costs_est(entry, qty, pos_dict.get('side')) if entry and qty else 0.0
+    resolved_lot_size = pos_dict.get('lot_size')
+    if resolved_lot_size is None:
+        resolved_lot_size = lot_size
+    pos_dict.update({
+        'pnl': gross,
+        'pnl_pct': pct,
+        'pnl_gross': gross,
+        'costs_est_entry': round(costs_est_entry, 2),
+        'pnl_net_unrealized': round(gross - costs_est_entry, 2),
+        'lot_size': resolved_lot_size,
+        'qty_units': qty_raw,
+    })
+    return pos_dict
+
+
+def enrich_scan_item_metrics(item: dict) -> dict:
+    """Fill near_pct / to_52w_high_pct / day_change_pct only when missing/None."""
+    if not isinstance(item, dict):
+        return item
+    price = _positive_float(item.get('price'))
+    if price is None:
+        price = _positive_float(item.get('current_price'))
+    side_text = str(item.get('side') or '').upper()
+    strategy_type = str(item.get('strategy_type') or '').upper()
+    is_short = side_text in ('SHORT', 'SELL') or (not side_text and 'SHORT' in strategy_type)
+    or_high = _positive_float(item.get('or_high'))
+    or_low = _positive_float(item.get('or_low'))
+    high_52w = (
+        _positive_float(item.get('high_52w'))
+        or _positive_float(item.get('52w_high'))
+        or _positive_float(item.get('high_52'))
+    )
+    low_52w = (
+        _positive_float(item.get('low_52w'))
+        or _positive_float(item.get('52w_low'))
+        or _positive_float(item.get('low_52'))
+    )
+    prev_close = (
+        _positive_float(item.get('prev_close'))
+        or _positive_float(item.get('previous_close'))
+    )
+
+    if item.get('near_pct') is None:
+        near_pct = None
+        if price is not None:
+            if not is_short and or_high:
+                near_pct = (or_high - price) / or_high * 100
+            elif is_short and or_low:
+                near_pct = (price - or_low) / or_low * 100
+            elif not is_short and high_52w:
+                near_pct = gap_pct_to_52w_high(high_52w, price)
+            elif is_short and low_52w:
+                near_pct = pct_from_52w_low(low_52w, price)
+        item['near_pct'] = near_pct
+    if item.get('to_52w_high_pct') is None:
+        item['to_52w_high_pct'] = (
+            signed_gap_pct_to_52w_high(high_52w, price)
+            if high_52w and price is not None else None
+        )
+    if item.get('day_change_pct') is None:
+        item['day_change_pct'] = (
+            (price - prev_close) / prev_close * 100
+            if price is not None and prev_close else None
+        )
+    return item
+
+
 def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
     bot = db.query(BotConfig).filter(BotConfig.id == bot_id, BotConfig.user_id == user_id).first()
     if not bot:
@@ -72,10 +201,21 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
             side = -1 if (p.side or 'BUY') == 'SELL' else 1
             computed_pnl = round(side * (p.current_price - p.entry_price) * p.quantity, 2)
             computed_pct = round(side * ((p.current_price - p.entry_price) / p.entry_price) * 100, 4) if p.entry_price else 0.0
-            if not pos_dict.get('unrealized_pnl'):
+            # Only fill when missing/None: a stored 0.0 is a legit zero, not absent.
+            if pos_dict.get('unrealized_pnl') is None:
                 pos_dict['unrealized_pnl'] = computed_pnl
-            if not pos_dict.get('unrealized_pnl_pct'):
+            if pos_dict.get('unrealized_pnl_pct') is None:
                 pos_dict['unrealized_pnl_pct'] = computed_pct
+
+        _lot_size = getattr(p, 'lot_size', None)
+        if _lot_size is None and getattr(p, 'metadata_json', None):
+            try:
+                _meta = json.loads(p.metadata_json)
+                if isinstance(_meta, dict):
+                    _lot_size = _meta.get('lot_size')
+            except Exception:
+                _lot_size = None
+        enrich_position_pnl_fields(pos_dict, lot_size=_lot_size)
 
         positions_list.append(pos_dict)
 
@@ -154,6 +294,79 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
     total_pnl = total_value - initial_capital
     total_pnl_pct = (total_pnl / initial_capital * 100) if initial_capital > 0 else 0
 
+    # Canonical daily definition: realized today (IST session, DB trades net)
+    # + unrealized net. day_start base = initial + realized before today.
+    # total_pnl/total_pnl_pct above remain vs initial_capital (all-time).
+    _now_ist = datetime.now(IST)
+    _today_start = _now_ist.replace(hour=0, minute=0, second=0, microsecond=0)
+    _today_end = _today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
+    _realized_today_net = None
+    _realized_before_today_net = None
+    _today_trade_count = None
+    try:
+        from sqlalchemy import func as _sa_func
+        _today_rows = db.query(Trade.net_pnl).filter(
+            Trade.bot_id == bot_id,
+            Trade.is_test == False,
+            Trade.exit_time >= _today_start,
+            Trade.exit_time <= _today_end,
+        ).all()
+        _today_trade_count = len(_today_rows)
+        _realized_today_net = sum(
+            float(r.net_pnl) if getattr(r, 'net_pnl', None) is not None else 0.0
+            for r in _today_rows
+        )
+        _before_val = db.query(
+            _sa_func.coalesce(_sa_func.sum(Trade.net_pnl), 0.0)
+        ).filter(
+            Trade.bot_id == bot_id,
+            Trade.is_test == False,
+            Trade.exit_time < _today_start,
+        ).scalar()
+        _realized_before_today_net = float(_before_val or 0)
+    except Exception:
+        _realized_today_net = None
+        _realized_before_today_net = None
+    _unrealized_pnl_net = sum(
+        float(p.get('pnl_net_unrealized')) if p.get('pnl_net_unrealized') is not None else 0.0
+        for p in positions_list
+    )
+    if _realized_today_net is None:
+        _runtime_daily = float(bot_runtime.daily_pnl or 0) if bot_runtime else 0.0
+        if (
+            bot_runtime is not None
+            and str(getattr(bot_runtime, 'day_start', '') or '')[:10] == _today_start.date().isoformat()
+        ):
+            # persist_state stores the canonical total (realized today +
+            # unrealized net), so decompose it like the fresh-runtime fallback
+            # below instead of adding unrealized_net a second time.
+            _realized_today_net = _runtime_daily - _unrealized_pnl_net
+        else:
+            # Legacy treat-as-realized fits pre-canonical-format rows only; new-format
+            # rows persisted yesterday by current code, read on query failure before
+            # today's first persist, may double-count yesterday's unrealized slice.
+            # Accepted: no format marker distinguishes them (decomposing corrupts
+            # pre-bundle rows); query-failure-only, self-heals at next persist.
+            _realized_today_net = _runtime_daily
+        _realized_before_today_net = float(realized_pnl or 0) - _realized_today_net
+    elif _today_trade_count == 0 and bot_runtime is not None:
+        # No persisted trades today, but the runner closes positions in
+        # memory first and persists Trade rows in a separate best-effort
+        # transaction, so a fresh runtime row can carry today's loss with
+        # zero Trade rows. persist_state stores portfolio_status daily_pnl
+        # (realized today + unrealized net) with day_start=today — trust it
+        # only when day_start is today (IST); a stale row keeps DB-canonical.
+        if str(getattr(bot_runtime, 'day_start', '') or '')[:10] == _today_start.date().isoformat():
+            _runtime_daily = float(bot_runtime.daily_pnl or 0)
+            _realized_today_net = _runtime_daily - _unrealized_pnl_net
+            _realized_before_today_net = float(realized_pnl or 0) - _realized_today_net
+    _daily_pnl_canonical = _realized_today_net + _unrealized_pnl_net
+    _day_start_total_value = initial_capital + _realized_before_today_net
+    _daily_pnl_pct = (
+        _daily_pnl_canonical / _day_start_total_value * 100
+        if _day_start_total_value else 0
+    )
+
     scan_items = []
     if bot_runtime and getattr(bot_runtime, 'scan_items', None):
         try:
@@ -194,6 +407,9 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
                     scan_items = [it for it in redis_items if _is_fresh_scan_item(it, now_ist)]
         except Exception:
             pass
+
+    for _scan_item in scan_items:
+        enrich_scan_item_metrics(_scan_item)
 
     for item in scan_items:
         sid = item.get('strategy_id')
@@ -240,12 +456,19 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
             'total_pnl_pct': total_pnl_pct,
             'total_positions': len(positions_list),
             'total_trades': sum(s.get('trades_executed', 0) for s in strategies.values()),
-            'daily_pnl': bot_runtime.daily_pnl if bot_runtime else 0,
+            'realized_pnl_today_net': round(_realized_today_net, 2),
+            'realized_pnl_today': round(_realized_today_net, 2),
+            'unrealized_pnl_net': round(_unrealized_pnl_net, 2),
+            'daily_pnl': round(_daily_pnl_canonical, 2),
+            'day_start_total_value': round(_day_start_total_value, 2),
+            'daily_pnl_pct': _daily_pnl_pct,
             'daily_trades': bot_runtime.daily_trades if bot_runtime else 0,
             'max_daily_loss_pct': max_daily_loss_pct,
             'daily_loss_limit_exceeded': (
-                abs(bot_runtime.daily_pnl) >= initial_capital * max_daily_loss_pct
-            ) if bot_runtime and bot_runtime.daily_pnl < 0 else False,
+                _daily_pnl_canonical < 0
+                and initial_capital > 0
+                and abs(_daily_pnl_canonical) >= initial_capital * max_daily_loss_pct
+            ),
             'strategies_count': len(strategies),
         },
         'strategies': strategies,

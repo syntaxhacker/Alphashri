@@ -244,33 +244,37 @@ def compute_52w_result_metrics(trades: list, include_costs: bool = True, strateg
     """
     if not trades:
         return {}
-    gross_pnl = sum(t['gross_pnl'] for t in trades)
-    total_costs = sum(t['trading_costs'] for t in trades) if include_costs else 0
-    net_pnl = gross_pnl - total_costs
+    from .stats import compute_stats
 
-    wins = sum(1 for t in trades if t['net_pnl'] > 0)
-    losses = sum(1 for t in trades if t['net_pnl'] < 0)
-    total_trades = wins + losses
-    win_rate = (wins / total_trades * 100) if total_trades > 0 else 0
-
-    gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
-    gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-    profit_factor = gross_profits / gross_losses if gross_losses > 0 else (float('inf') if gross_profits > 0 else 0)
+    s = compute_stats(trades, include_costs=include_costs)
+    pf = round(s['profit_factor'], 2) if s['profit_factor'] is not None else None
 
     res = {
-        'trades': total_trades,
-        'wins': wins,
-        'losses': losses,
-        'win_rate': round(win_rate, 1 if strategy_kind == 'chaser' else 2),
-        'gross_pnl': round(gross_pnl, 2),
-        'total_costs': round(total_costs, 2),
-        'net_pnl': round(net_pnl, 2),
-        'pf': round(profit_factor, 2),
+        'trades': s['trades'],
+        'wins': s['wins'],
+        'losses': s['losses'],
+        'breakeven': s['breakeven'],
+        'win_rate': round(s['win_rate'], 1 if strategy_kind == 'chaser' else 2),
+        'gross_pnl': s['gross_pnl'],
+        'total_costs': s['total_costs'],
+        'net_pnl': s['net_pnl'],
+        'pf': pf,
+        'profit_factor': pf,
+        'expectancy': s['expectancy'],
+        'avg_win': s['avg_win'],
+        'avg_loss': s['avg_loss'],
+        'gross_profit': s['gross_profit'],
+        'gross_loss': s['gross_loss'],
+        'max_drawdown': s['max_drawdown'],
+        'maxdd': s['max_drawdown']['abs_inr'],
+        'max_drawdown_pct': s['max_drawdown']['pct'],
+        'sharpe_ratio': s['sharpe_ratio'],
+        'net_pnl_pct': s['net_pnl_pct'],
     }
 
     # exit buckets (both strategies emit some; include what we can detect)
     for reason, key in [('TP', 'tp_exits'), ('SL', 'sl_exits'), ('TRAILING_STOP', 'trailing_exits'), ('MAX_HOLDING', 'max_hold_exits'), ('NEW_52W_HIGH', 'new_52w_exits')]:
-        cnt = sum(1 for t in trades if t.get('exit_reason') == reason)
+        cnt = s['exits'].get(reason, 0)
         if cnt or key in ('tp_exits', 'sl_exits', 'trailing_exits', 'max_hold_exits'):  # always emit common ones
             res[key] = cnt
 

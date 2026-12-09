@@ -98,6 +98,8 @@ components:
       properties:
         days:
           default: 90
+          maximum: 365.0
+          minimum: 1.0
           title: Days
           type: integer
         include_costs:
@@ -905,6 +907,107 @@ components:
       - interval
       title: ContractChartResponse
       type: object
+    CorrelationMeta:
+      properties:
+        data_points:
+          default: 0
+          title: Data Points
+          type: integer
+        end_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: End Date
+        start_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Start Date
+        timeframe:
+          default: daily
+          title: Timeframe
+          type: string
+      title: CorrelationMeta
+      type: object
+    CorrelationRequest:
+      properties:
+        period:
+          default: 30
+          title: Period
+          type: number
+        period_unit:
+          default: days
+          title: Period Unit
+          type: string
+        symbols:
+          items:
+            type: string
+          title: Symbols
+          type: array
+        timeframe:
+          default: daily
+          title: Timeframe
+          type: string
+      title: CorrelationRequest
+      type: object
+    CorrelationResponse:
+      properties:
+        cached:
+          default: false
+          title: Cached
+          type: boolean
+        dropped_symbols:
+          items:
+            type: string
+          title: Dropped Symbols
+          type: array
+        matrix:
+          items:
+            items:
+              anyOf:
+              - type: number
+              - type: 'null'
+            type: array
+          title: Matrix
+          type: array
+        meta:
+          $ref: '#/components/schemas/CorrelationMeta'
+        method:
+          const: log-returns
+          default: log-returns
+          title: Method
+          type: string
+        normalized:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/NormalizedPoint'
+            type: array
+          title: Normalized
+          type: object
+        pair_counts:
+          items:
+            items:
+              anyOf:
+              - type: integer
+              - type: 'null'
+            type: array
+          title: Pair Counts
+          type: array
+        symbols:
+          items:
+            type: string
+          title: Symbols
+          type: array
+        warning:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Warning
+      required:
+      - symbols
+      - matrix
+      title: CorrelationResponse
+      type: object
     DeleteResponse:
       properties:
         deleted:
@@ -1407,7 +1510,26 @@ components:
           default: false
           title: Force
           type: boolean
+        tf:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tf
       title: NiftySnapshotRequest
+      type: object
+    NormalizedPoint:
+      properties:
+        timestamp:
+          title: Timestamp
+          type: string
+        value:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Value
+      required:
+      - timestamp
+      title: NormalizedPoint
       type: object
     OptionLegInput:
       additionalProperties: true
@@ -1753,13 +1875,23 @@ components:
           title: Legcandles
           type: object
         maxLoss:
-          default: 0.0
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Maxloss
-          type: number
+        maxLossUnbounded:
+          default: false
+          title: Maxlossunbounded
+          type: boolean
         maxProfit:
-          default: 0.0
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Maxprofit
-          type: number
+        maxProfitUnbounded:
+          default: false
+          title: Maxprofitunbounded
+          type: boolean
         payoff:
           additionalProperties: true
           title: Payoff
@@ -2266,11 +2398,15 @@ components:
           title: Direction
           type: string
         move_pct:
+          anyOf:
+          - type: number
+          - type: string
+          - type: 'null'
           title: Move Pct
-          type: number
         price:
           anyOf:
           - type: number
+          - type: string
           - type: 'null'
           title: Price
         screen_label:
@@ -2280,11 +2416,11 @@ components:
           title: Screener Id
           type: string
         symbol:
+          anyOf:
+          - type: string
+          - type: 'null'
           title: Symbol
-          type: string
       required:
-      - symbol
-      - move_pct
       - direction
       - screener_id
       - screen_label
@@ -2947,6 +3083,16 @@ components:
       type: object
     SectorHistoryPersistence:
       properties:
+        band_transitions:
+          items:
+            $ref: '#/components/schemas/SectorHistoryPersistenceBandTransition'
+          title: Band Transitions
+          type: array
+        bands:
+          items:
+            $ref: '#/components/schemas/SectorHistoryPersistenceBand'
+          title: Bands
+          type: array
         by_sector:
           items:
             $ref: '#/components/schemas/SectorHistoryPersistenceItem'
@@ -2969,6 +3115,44 @@ components:
       - by_sector
       - transition_matrix
       title: SectorHistoryPersistence
+      type: object
+    SectorHistoryPersistenceBand:
+      properties:
+        id:
+          title: Id
+          type: string
+        label:
+          title: Label
+          type: string
+        max_rank:
+          title: Max Rank
+          type: integer
+        min_rank:
+          title: Min Rank
+          type: integer
+      required:
+      - id
+      - label
+      - min_rank
+      - max_rank
+      title: SectorHistoryPersistenceBand
+      type: object
+    SectorHistoryPersistenceBandTransition:
+      properties:
+        count:
+          title: Count
+          type: integer
+        source_band:
+          title: Source Band
+          type: string
+        target_band:
+          title: Target Band
+          type: string
+      required:
+      - source_band
+      - target_band
+      - count
+      title: SectorHistoryPersistenceBandTransition
       type: object
     SectorHistoryPersistenceItem:
       properties:
@@ -3113,8 +3297,11 @@ components:
           title: Avg Return
         hit_rate:
           anyOf:
-          - type: number
+          - maximum: 100.0
+            minimum: 0.0
+            type: number
           - type: 'null'
+          description: Share of sampled months with positive return, percent 0-100; null when n=0
           title: Hit Rate
         month:
           title: Month
@@ -3129,12 +3316,18 @@ components:
       - name
       - month
       - avg_return
-      - hit_rate
       - n
       title: SectorHistorySeasonalityItem
       type: object
     SectorHistorySeries:
       properties:
+        compounded_index:
+          items:
+            anyOf:
+            - type: number
+            - type: 'null'
+          title: Compounded Index
+          type: array
         is_benchmark:
           title: Is Benchmark
           type: boolean
@@ -3173,6 +3366,11 @@ components:
         avg_change:
           title: Avg Change
           type: number
+        avg_change_delta:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Avg Change Delta
         avg_rsi:
           title: Avg Rsi
           type: number
@@ -3185,6 +3383,10 @@ components:
         stock_count:
           title: Stock Count
           type: integer
+        surging:
+          default: false
+          title: Surging
+          type: boolean
         top_movers:
           title: Top Movers
           type: string
@@ -7833,15 +8035,14 @@ paths:
         content:
           application/json:
             schema:
-              additionalProperties: true
-              title: Body
-              type: object
+              $ref: '#/components/schemas/CorrelationRequest'
         required: true
       responses:
         '200':
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/CorrelationResponse'
           description: Successful Response
         '422':
           content:
@@ -8348,6 +8549,19 @@ paths:
         ``limit`` rows of the universe is still found.
 
 
+        Snapshot filters (all optional) are applied after shaping, so percentile
+
+        ranks stay pre-gate; a bounded gate fails closed on a missing value and a
+
+        percentile gate is skipped only when its ``pct_avail_*`` is false. The
+
+        envelope carries pre-filter facets (``total_before_filter``, ``sectors``,
+
+        ``cap_tier_counts``) and pre-gate ``aggregates``. With any snapshot filter
+
+        active, ``total`` is the filtered count before ``limit``.
+
+
         ``format`` is the wire layout, not a different dataset: both layouts encode
 
         the same rows (``columns`` hoists the field names once and transposes the
@@ -8400,6 +8614,442 @@ paths:
           description: Bypass the in-process/disk cache and re-fetch from TradingView.
           title: Force
           type: boolean
+      - description: Case-insensitive substring over symbol + name + sector.
+        in: query
+        name: q
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Case-insensitive substring over symbol + name + sector.
+          title: Q
+      - description: Minimum close price.
+        in: query
+        name: price_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum close price.
+          title: Price Min
+      - description: Maximum close price.
+        in: query
+        name: price_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum close price.
+          title: Price Max
+      - description: Minimum day change %.
+        in: query
+        name: change_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum day change %.
+          title: Change Min
+      - description: Maximum day change %.
+        in: query
+        name: change_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum day change %.
+          title: Change Max
+      - description: 'Minimum market cap in the universe-native unit: INR crore (India) / USD billions (US).'
+        in: query
+        name: mcap_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Minimum market cap in the universe-native unit: INR crore (India) / USD billions (US).'
+          title: Mcap Min
+      - description: 'Maximum market cap in the universe-native unit: INR crore (India) / USD billions (US).'
+        in: query
+        name: mcap_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Maximum market cap in the universe-native unit: INR crore (India) / USD billions (US).'
+          title: Mcap Max
+      - description: Minimum RSI.
+        in: query
+        name: rsi_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum RSI.
+          title: Rsi Min
+      - description: Maximum RSI.
+        in: query
+        name: rsi_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum RSI.
+          title: Rsi Max
+      - description: Minimum relative volume.
+        in: query
+        name: relvol_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum relative volume.
+          title: Relvol Min
+      - description: Maximum relative volume.
+        in: query
+        name: relvol_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum relative volume.
+          title: Relvol Max
+      - description: Minimum overnight gap %.
+        in: query
+        name: gap_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum overnight gap %.
+          title: Gap Min
+      - description: Maximum overnight gap %.
+        in: query
+        name: gap_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum overnight gap %.
+          title: Gap Max
+      - description: Minimum (day high-day low)/ATR.
+        in: query
+        name: range_vs_atr_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum (day high-day low)/ATR.
+          title: Range Vs Atr Min
+      - description: Minimum signed % to 52W high.
+        in: query
+        name: to_52w_high_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum signed % to 52W high.
+          title: To 52W High Min
+      - description: Maximum signed % to 52W high.
+        in: query
+        name: to_52w_high_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum signed % to 52W high.
+          title: To 52W High Max
+      - description: Minimum signed % from 52W low.
+        in: query
+        name: from_52w_low_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum signed % from 52W low.
+          title: From 52W Low Min
+      - description: Maximum signed % from 52W low.
+        in: query
+        name: from_52w_low_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum signed % from 52W low.
+          title: From 52W Low Max
+      - description: Minimum volume.
+        in: query
+        name: volume_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum volume.
+          title: Volume Min
+      - description: Minimum traded value.
+        in: query
+        name: value_traded_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum traded value.
+          title: Value Traded Min
+      - description: Maximum P/E ratio.
+        in: query
+        name: pe_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum P/E ratio.
+          title: Pe Max
+      - description: Maximum P/S ratio.
+        in: query
+        name: ps_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum P/S ratio.
+          title: Ps Max
+      - description: Maximum P/B ratio.
+        in: query
+        name: pb_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum P/B ratio.
+          title: Pb Max
+      - description: Minimum ROE %.
+        in: query
+        name: roe_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum ROE %.
+          title: Roe Min
+      - description: Minimum dividend yield.
+        in: query
+        name: div_yield_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum dividend yield.
+          title: Div Yield Min
+      - description: Minimum FCF yield in the shipped fcf_yield ratio unit (fcf/mcap).
+        in: query
+        name: fcf_yield_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum FCF yield in the shipped fcf_yield ratio unit (fcf/mcap).
+          title: Fcf Yield Min
+      - description: Maximum debt-to-equity.
+        in: query
+        name: debt_to_equity_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Maximum debt-to-equity.
+          title: Debt To Equity Max
+      - description: Minimum revenue YoY growth %.
+        in: query
+        name: rev_yoy_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum revenue YoY growth %.
+          title: Rev Yoy Min
+      - description: Minimum EPS YoY growth %.
+        in: query
+        name: eps_yoy_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Minimum EPS YoY growth %.
+          title: Eps Yoy Min
+      - description: 'Sector percentile gate: pct_pe <= value (0..1); skipped when pct_avail_pe is false.'
+        in: query
+        name: pe_pct_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_pe <= value (0..1); skipped when pct_avail_pe is false.'
+          title: Pe Pct Max
+      - description: 'Sector percentile gate: pct_ps <= value (0..1); skipped when pct_avail_ps is false.'
+        in: query
+        name: ps_pct_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_ps <= value (0..1); skipped when pct_avail_ps is false.'
+          title: Ps Pct Max
+      - description: 'Sector percentile gate: pct_pb <= value (0..1); skipped when pct_avail_pb is false.'
+        in: query
+        name: pb_pct_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_pb <= value (0..1); skipped when pct_avail_pb is false.'
+          title: Pb Pct Max
+      - description: 'Sector percentile gate: pct_roe >= value (0..1); skipped when pct_avail_roe is false.'
+        in: query
+        name: roe_pct_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_roe >= value (0..1); skipped when pct_avail_roe is false.'
+          title: Roe Pct Min
+      - description: 'Sector percentile gate: pct_de <= value (0..1); skipped when pct_avail_de is false.'
+        in: query
+        name: de_pct_max
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_de <= value (0..1); skipped when pct_avail_de is false.'
+          title: De Pct Max
+      - description: 'Sector percentile gate: pct_fcf_yield >= value (0..1); skipped when pct_avail_fcf_yield is false.'
+        in: query
+        name: fcf_yield_pct_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_fcf_yield >= value (0..1); skipped when pct_avail_fcf_yield is false.'
+          title: Fcf Yield Pct Min
+      - description: 'Sector percentile gate: pct_rev_yoy >= value (0..1); skipped when pct_avail_rev_yoy is false.'
+        in: query
+        name: rev_yoy_pct_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_rev_yoy >= value (0..1); skipped when pct_avail_rev_yoy is false.'
+          title: Rev Yoy Pct Min
+      - description: 'Sector percentile gate: pct_eps_yoy >= value (0..1); skipped when pct_avail_eps_yoy is false.'
+        in: query
+        name: eps_yoy_pct_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_eps_yoy >= value (0..1); skipped when pct_avail_eps_yoy is false.'
+          title: Eps Yoy Pct Min
+      - description: 'Sector percentile gate: pct_off_52w_high >= value (0..1); skipped when pct_avail_off_52w_high is false.'
+        in: query
+        name: off_52w_high_pct_min
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 'Sector percentile gate: pct_off_52w_high >= value (0..1); skipped when pct_avail_off_52w_high is false.'
+          title: Off 52W High Pct Min
+      - description: Only rows with close > SMA20 (strict).
+        in: query
+        name: above_sma20
+        required: false
+        schema:
+          default: false
+          description: Only rows with close > SMA20 (strict).
+          title: Above Sma20
+          type: boolean
+      - description: Only rows with close > SMA50 (strict).
+        in: query
+        name: above_sma50
+        required: false
+        schema:
+          default: false
+          description: Only rows with close > SMA50 (strict).
+          title: Above Sma50
+          type: boolean
+      - description: Only rows with close > SMA200 (strict).
+        in: query
+        name: above_sma200
+        required: false
+        schema:
+          default: false
+          description: Only rows with close > SMA200 (strict).
+          title: Above Sma200
+          type: boolean
+      - description: Only F&O-segment rows.
+        in: query
+        name: fno_only
+        required: false
+        schema:
+          default: false
+          description: Only F&O-segment rows.
+          title: Fno Only
+          type: boolean
+      - description: Comma-separated exact sector names; empty = all sectors.
+        in: query
+        name: sectors
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Comma-separated exact sector names; empty = all sectors.
+          title: Sectors
+      - description: Comma-separated cap tiers (case-insensitive); empty = all tiers.
+        in: query
+        name: cap_tiers
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Comma-separated cap tiers (case-insensitive); empty = all tiers.
+          title: Cap Tiers
       - description: 'Response layout: json (default, the object envelope with rows) or columns (columns-v1: fields + equal-length columns + meta). Both layouts are encoded once per cached snapshot and served from an in-process encoded-body cache.'
         in: query
         name: format
@@ -9775,6 +10425,17 @@ paths:
           - type: 'null'
           description: Max cost per lot (₹)
           title: Max Cost
+      - description: Min cost per lot (₹)
+        in: query
+        name: min_cost
+        required: false
+        schema:
+          anyOf:
+          - minimum: 0
+            type: number
+          - type: 'null'
+          description: Min cost per lot (₹)
+          title: Min Cost
       - description: Min probability of profit (%)
         in: query
         name: min_pop
@@ -9785,6 +10446,18 @@ paths:
           - type: 'null'
           description: Min probability of profit (%)
           title: Min Pop
+      - description: Max probability of profit (%)
+        in: query
+        name: max_pop
+        required: false
+        schema:
+          anyOf:
+          - maximum: 100
+            minimum: 0
+            type: number
+          - type: 'null'
+          description: Max probability of profit (%)
+          title: Max Pop
       - description: Min option volume
         in: query
         name: min_volume
@@ -10574,7 +11247,16 @@ paths:
       - Paper Trading
   /api/paper/portfolio:
     get:
-      description: Get current paper trading portfolio status.
+      description: 'Get current paper trading portfolio status.
+
+
+        Canonical daily fields: realized_pnl_today_net (IST session, DB trades
+
+        net) + unrealized_pnl_net = daily_pnl; daily_pnl_pct is vs
+
+        day_start_total_value (initial + realized before today). total_pnl /
+
+        total_pnl_pct remain vs initial_capital.'
       operationId: get_portfolio_api_paper_portfolio_get
       responses:
         '200':
@@ -11371,7 +12053,14 @@ paths:
       - reports
   /api/reports/nifty:
     get:
-      description: Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+      description: 'Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+
+
+        ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
+
+        (the file itself is never rewritten on a wider grid); absent/``1m``
+
+        serves it byte-identical. Unsupported ``tf`` is a 400.'
       operationId: get_nifty_report_api_reports_nifty_get
       parameters:
       - description: 'Snapshot date YYYY-MM-DD (default: today)'
@@ -11384,6 +12073,16 @@ paths:
           - type: 'null'
           description: 'Snapshot date YYYY-MM-DD (default: today)'
           title: Date
+      - description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs'
+        in: query
+        name: tf
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs'
+          title: Tf
       responses:
         '200':
           content:
@@ -11785,7 +12484,16 @@ paths:
       - reports-nifty-intel
   /api/reports/nifty/live:
     get:
-      description: On-demand Nifty report from the live Upstox option chain (5s TTL).
+      description: 'On-demand Nifty report from the live Upstox option chain (5s TTL).
+
+
+        ``tf=5m|15m`` serves ``intraday``/``candles`` resampled session-binned
+
+        from 09:15 IST with ``emas`` realigned to that grid and a ``timeframe``
+
+        echo; absent/``1m`` is byte-identical to before. Unsupported ``tf``
+
+        is a 400 before any upstream call. Verdict scalars stay 1m-based.'
       operationId: get_nifty_live_api_reports_nifty_live_get
       parameters:
       - description: 'Expiry YYYY-MM-DD (default: nearest)'
@@ -11798,6 +12506,16 @@ paths:
           - type: 'null'
           description: 'Expiry YYYY-MM-DD (default: nearest)'
           title: Expiry
+      - description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs'
+        in: query
+        name: tf
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs'
+          title: Tf
       responses:
         '200':
           content:
@@ -11941,7 +12659,14 @@ paths:
 
         and the past day''s record and replay log are left alone. A past day''s
 
-        replay log is never appended to with a ``now`` stamp.'
+        replay log is never appended to with a ``now`` stamp.
+
+
+        ``body.tf`` (1m/5m/15m) projects only the RESPONSE onto that chart grid
+
+        (``timeframe`` echo when wider); the persisted snapshot and replay line
+
+        stay canonical 1m. Unsupported ``tf`` is a 400 before any compute/write.'
       operationId: create_nifty_snapshot_api_reports_nifty_snapshot_post
       requestBody:
         content:
@@ -12463,11 +13188,24 @@ paths:
         per session and cached; the India VIX input is market-wide and labelled.
 
 
-        Errors: 400 bad expiry · 404 unknown underlying / no listing · 429 Upstox
+        ``tf=5m|15m`` serves ``intraday`` resampled session-binned from 09:15
 
-        api budget exhausted (serves the last good frame when one exists) · 502
+        IST with ``emas`` realigned to that grid and a ``timeframe`` echo;
 
-        upstream failure or empty chain. Never an unhandled 500.'
+        absent/``1m`` is unchanged. Verdict scalars (``strength.ema9`` /
+
+        ``ema20``) stay 1m-based. Unsupported ``tf`` is a 400 before any
+
+        upstream call.
+
+
+        Errors: 400 bad expiry / unsupported ``tf`` · 404 unknown underlying /
+
+        no listing · 429 Upstox api budget exhausted (serves the last good
+
+        frame when one exists) · 502 upstream failure or empty chain. Never an
+
+        unhandled 500.'
       operationId: get_live_option_report_api_reports_options__underlying__live_get
       parameters:
       - in: path
@@ -12495,6 +13233,16 @@ paths:
           description: Include 1-minute intraday bars (slower on a cold fetch; cached 120s)
           title: Candles
           type: boolean
+      - description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs'
+        in: query
+        name: tf
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs'
+          title: Tf
       responses:
         '200':
           content:
@@ -12634,7 +13382,11 @@ paths:
 
         A legacy stored report (no ``vix/control/regime/strength``) is enriched
 
-        on read via ``options_report._attach_analytics``.'
+        on read via ``options_report._attach_analytics``. ``tf=5m|15m``
+
+        resamples the stored canonical-1m report on read (file untouched) with
+
+        ``emas`` realigned and a ``timeframe`` echo; unsupported ``tf`` is a 400.'
       operationId: get_options_snapshot_api_reports_options__underlying__snapshot_get
       parameters:
       - in: path
@@ -12653,6 +13405,16 @@ paths:
           - type: 'null'
           description: 'Snapshot date YYYY-MM-DD (default: today IST)'
           title: Date
+      - description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs'
+        in: query
+        name: tf
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs'
+          title: Tf
       responses:
         '200':
           content:

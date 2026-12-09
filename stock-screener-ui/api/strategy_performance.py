@@ -46,9 +46,13 @@ def get_strategy_performance(
         p["net_pnl"] += net
         p["total_pnl"] += (t.pnl or 0)
         p["costs"] += (t.costs or 0)
-        if net >= 0:
+        # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
+        # loss = net_pnl < 0, breakeven (== 0) is neither — old >= 0
+        # counted breakeven as a win. win_rate denominator below stays
+        # trades (total, existing choice); only membership changes.
+        if net > 0:
             p["wins"] += 1
-        else:
+        elif net < 0:
             p["losses"] += 1
 
     result = []

@@ -1,7 +1,7 @@
 """Generic live option-chain report for ANY F&O underlying.
 
 Endpoint:
-  - ``GET /api/reports/options/{underlying}/live?expiry=YYYY-MM-DD&candles=0``
+  - ``GET /api/reports/options/{underlying}/live?expiry=YYYY-MM-DD&candles=0&tf=1m|5m|15m``
     — a live report built from the Upstox option chain for ``SENSEX``,
     ``RELIANCE`` or any other F&O underlying (index or stock). ``candles`` is
     opt-in: the 1-minute bar fetch dominates a cold report (~20 s for
@@ -631,26 +631,21 @@ def build_timeline(report: dict, symbol: str) -> list[dict]:
     return out
 
 
-def build_emas(intraday: Optional[list[dict]]) -> list[dict]:
-    """EMA9/EMA20 series aligned to the bar index, or ``[]`` without bars."""
+def build_emas(intraday: Optional[list[dict]], tf: str = "1m") -> list[dict]:
+    """EMA9/EMA20 aligned to the (resampled) bars for ``tf``, or ``[]``.
+
+    Same emission as the NIFTY report (``nifty_verdicts.ema_series`` over
+    the closes, valid-close SMA seeding): default ``tf="1m"`` is
+    unchanged; ``5m``/``15m`` first resample session-binned so the series
+    aligns with the served ``intraday`` grid (see
+    ``nifty_verdicts.build_emas_block``).
+    """
     if not intraday:
         return []
-    from api.reports_api.nifty_verdicts import ema_series
+    from api.reports_api.nifty_verdicts import build_emas_block
 
-    closes: list = []
-    for candle in intraday:
-        value = (candle or {}).get("close")
-        if value is None:
-            closes.append(None)
-            continue
-        try:
-            closes.append(float(value))
-        except (TypeError, ValueError):
-            closes.append(None)
-    return [
-        {"period": 9, "data": ema_series(closes, 9)},
-        {"period": 20, "data": ema_series(closes, 20)},
-    ]
+    _display, emas = build_emas_block(intraday, tf)
+    return emas
 
 
 def _cache_get(symbol: str, expiry: str, allow_stale: bool = False) -> Optional[dict]:
@@ -1066,7 +1061,8 @@ def _assemble(core: dict, intraday: list[dict]) -> dict:
     return report
 
 
-async def _attach_analytics(symbol: str, report: dict, intraday: list[dict]) -> dict:
+async def _attach_analytics(symbol: str, report: dict, intraday: list[dict],
+                            tf: str = "1m") -> dict:
     """Attach the session blocks computed from THIS symbol's own data.
 
     Every block is independently guarded: a missing daily fetch, tape or VIX
@@ -1140,8 +1136,18 @@ async def _attach_analytics(symbol: str, report: dict, intraday: list[dict]) -> 
     except Exception:
         report["market"] = None
 
+    # Served candles + EMAs move together onto the requested grid. The
+    # verdicts above were computed from the 1m ``intraday`` (strength
+    # scalars stay 1m-based); only the chart-facing fields resample here,
+    # after every 1m consumer has run. ``tf="1m"`` leaves both untouched.
     try:
-        report["emas"] = build_emas(intraday)
+        from api.reports_api.nifty_verdicts import build_emas_block
+
+        display, emas = build_emas_block(intraday, tf)
+        report["intraday"] = display
+        report["emas"] = emas
+        if tf != "1m":
+            report["timeframe"] = tf
     except Exception:
         report["emas"] = []
 
@@ -1160,6 +1166,10 @@ async def get_live_option_report(
     candles: bool = Query(
         default=False,
         description="Include 1-minute intraday bars (slower on a cold fetch; cached 120s)",
+    ),
+    tf: Optional[str] = Query(
+        default=None,
+        description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled intraday + EMAs",
     ),
 ):
     """Live option-chain report for any F&O underlying (SENSEX, RELIANCE, ...).
@@ -1181,10 +1191,22 @@ async def get_live_option_report(
     ``options_tape/{SYMBOL}`` rows. Daily candles are fetched once per symbol
     per session and cached; the India VIX input is market-wide and labelled.
 
-    Errors: 400 bad expiry · 404 unknown underlying / no listing · 429 Upstox
-    api budget exhausted (serves the last good frame when one exists) · 502
-    upstream failure or empty chain. Never an unhandled 500.
+    ``tf=5m|15m`` serves ``intraday`` resampled session-binned from 09:15
+    IST with ``emas`` realigned to that grid and a ``timeframe`` echo;
+    absent/``1m`` is unchanged. Verdict scalars (``strength.ema9`` /
+    ``ema20``) stay 1m-based. Unsupported ``tf`` is a 400 before any
+    upstream call.
+
+    Errors: 400 bad expiry / unsupported ``tf`` · 404 unknown underlying /
+    no listing · 429 Upstox api budget exhausted (serves the last good
+    frame when one exists) · 502 upstream failure or empty chain. Never an
+    unhandled 500.
     """
+    # Validate the grid first: a bad ``tf`` must 400 before any lock/cache/
+    # upstream work (and before the symbol check can mask it with a 404 path).
+    from api.reports_api.nifty_verdicts import resolve_report_tf
+
+    canonical_tf = resolve_report_tf(tf)
     symbol = str(underlying or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=400, detail="underlying is required")
@@ -1225,7 +1247,7 @@ async def get_live_option_report(
     # `candles=1` call returns the candle-derived verdicts, which it merges
     # into the report — so the correct blocks arrive without stalling the chain.
     report = _assemble(core, intraday)
-    report = await _attach_analytics(symbol, report, intraday)
+    report = await _attach_analytics(symbol, report, intraday, tf=canonical_tf)
     if stale_served:
         report["stale"] = True
     return report

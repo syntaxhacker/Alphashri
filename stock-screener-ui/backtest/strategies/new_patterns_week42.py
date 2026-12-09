@@ -33,6 +33,7 @@ import pandas as pd
 
 from .base import BaseStrategy, StrategyParam
 from ..costs import calculate_trading_costs
+from ..stats import compute_stats
 
 SIG_START = date(2026, 10, 5)
 SIG_END = date(2026, 10, 9)
@@ -156,7 +157,7 @@ class _DailyBreakoutBase(BaseStrategy):
                 skipped.append({"symbol": sym, "error": "no data / short history"})
                 continue
             try:
-                res = self._run_symbol(sym, df)
+                res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
             except Exception as exc:  # never let one symbol kill the run
                 skipped.append({"symbol": sym, "error": str(exc)[:200]})
                 continue
@@ -170,26 +171,14 @@ class _DailyBreakoutBase(BaseStrategy):
                 # stash full trade list on the result for the JSON dump
                 res["result"]["_trade_list"] = res["trades"]
 
-        total_gross = sum(r["gross_pnl"] for r in results)
-        total_costs = sum(r["total_costs"] for r in results)
-        total_net = sum(r["net_pnl"] for r in results)
-        total_trades = sum(r["trades"] for r in results)
-        total_wins = sum(r["wins"] for r in results)
-        win_rate = (total_wins / total_trades * 100) if total_trades else 0.0
-        gp = sum(r["gross_profit"] for r in results)
-        gl = sum(r["gross_loss"] for r in results)
-        if gl > 0:
-            pf = gp / gl
-        else:
-            pf = float("inf") if gp > 0 else 0.0
-        expectancy = (total_net / total_trades) if total_trades else 0.0
-        # maxDD over exit-ordered cumulative net equity (₹)
-        eq, peak, maxdd = 0.0, 0.0, 0.0
-        for r in sorted(results, key=lambda x: x.get("_last_exit", "")):
-            for t in r["_trade_list"]:
-                eq += t["net_pnl"]
-                peak = max(peak, eq)
-                maxdd = max(maxdd, peak - eq)
+        pooled_trades: list = []
+        for _data in chart_data.values():
+            pooled_trades.extend((_data or {}).get("trades") or [])
+        pooled = compute_stats(
+            pooled_trades,
+            include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True,
+        )
+        _pf = round(pooled["profit_factor"], 2) if pooled["profit_factor"] is not None else None
         for r in results:
             r.pop("_trade_list", None)
             r.pop("_last_exit", None)
@@ -199,14 +188,28 @@ class _DailyBreakoutBase(BaseStrategy):
             "strategy": self.strategy_id,
             "results": results,
             "totals": {
-                "gross_pnl": round(total_gross, 2),
-                "total_costs": round(total_costs, 2),
-                "net_pnl": round(total_net, 2),
-                "trades": total_trades,
-                "win_rate": round(win_rate, 1),
-                "pf": round(pf, 2) if pf != float("inf") else "inf",
-                "expectancy": round(expectancy, 2),
-                "maxdd": round(maxdd, 2),
+                "gross_pnl": pooled["gross_pnl"],
+                "total_costs": pooled["total_costs"],
+                "net_pnl": pooled["net_pnl"],
+                "trades": pooled["trades"],
+                "win_rate": round(pooled["win_rate"], 1),
+                "pf": _pf,
+                "profit_factor": _pf,
+                "expectancy": pooled["expectancy"],
+                "avg_win": pooled["avg_win"],
+                "avg_loss": pooled["avg_loss"],
+                "wins": pooled["wins"],
+                "losses": pooled["losses"],
+                "breakeven": pooled["breakeven"],
+                "gross_profit": pooled["gross_profit"],
+                "gross_loss": pooled["gross_loss"],
+                "max_drawdown": pooled["max_drawdown"],
+                "maxdd": pooled["max_drawdown"]["abs_inr"],
+                "max_drawdown_pct": pooled["max_drawdown"]["pct"],
+                "sharpe_ratio": pooled["sharpe_ratio"],
+                "exits": pooled["exits"],
+                "net_pnl_pct": pooled["net_pnl_pct"],
+                "stats": pooled,
                 "n_signals": n_signals,
                 "n_unfilled_friday": n_unfilled,
                 "stocks_tested": len(results) + len(skipped),
@@ -221,7 +224,7 @@ class _DailyBreakoutBase(BaseStrategy):
         }
 
     # -- per-symbol --------------------------------------------------------
-    def _run_symbol(self, sym: str, df: pd.DataFrame) -> dict:
+    def _run_symbol(self, sym: str, df: pd.DataFrame, include_costs: bool = True) -> dict:
         df = _add_indicators(df)
         mask = self.signal_mask(df)
         sess = df["_sess"]
@@ -247,6 +250,8 @@ class _DailyBreakoutBase(BaseStrategy):
                 "risk_R": round(holding["R"], 2),
                 "stop": round(holding["sl"], 2),
                 "target": round(holding["tgt"], 2),
+                "sl_price": round(holding["sl"], 2),
+                "tp_price": round(holding["tgt"], 2),
                 "gross_pnl": round(gross, 2),
                 "trading_costs": round(costs, 2),
                 "net_pnl": round(gross - costs, 2),
@@ -330,23 +335,31 @@ class _DailyBreakoutBase(BaseStrategy):
         n_unfilled = len([j for j in sig_idx
                           if j not in entered_for and sess.iloc[j] >= WEEK_END])
         # any Friday-pending signals never entered
-        wins = sum(1 for t in trades if t["net_pnl"] > 0)
-        losses = sum(1 for t in trades if t["net_pnl"] < 0)
-        gp = sum(t["net_pnl"] for t in trades if t["net_pnl"] > 0)
-        gl = abs(sum(t["net_pnl"] for t in trades if t["net_pnl"] < 0))
-        pf = (gp / gl) if gl > 0 else (float("inf") if gp > 0 else 0.0)
+        s = compute_stats(trades, include_costs=include_costs)
+        _pf = round(s["profit_factor"], 2) if s["profit_factor"] is not None else None
         result = None
         if trades:
             result = {
                 "symbol": sym,
-                "trades": len(trades),
-                "wins": wins, "losses": losses,
-                "win_rate": round(wins / len(trades) * 100, 1),
-                "gross_pnl": round(sum(t["gross_pnl"] for t in trades), 2),
-                "total_costs": round(sum(t["trading_costs"] for t in trades), 2),
-                "net_pnl": round(sum(t["net_pnl"] for t in trades), 2),
-                "pf": round(pf, 2) if pf != float("inf") else "inf",
-                "gross_profit": round(gp, 2), "gross_loss": round(gl, 2),
+                "trades": s["trades"],
+                "wins": s["wins"], "losses": s["losses"],
+                "breakeven": s["breakeven"],
+                "win_rate": round(s["win_rate"], 1),
+                "gross_pnl": s["gross_pnl"],
+                "total_costs": s["total_costs"],
+                "net_pnl": s["net_pnl"],
+                "pf": _pf,
+                "profit_factor": _pf,
+                "expectancy": s["expectancy"],
+                "avg_win": s["avg_win"],
+                "avg_loss": s["avg_loss"],
+                "gross_profit": s["gross_profit"], "gross_loss": s["gross_loss"],
+                "max_drawdown": s["max_drawdown"],
+                "maxdd": s["max_drawdown"]["abs_inr"],
+                "max_drawdown_pct": s["max_drawdown"]["pct"],
+                "sharpe_ratio": s["sharpe_ratio"],
+                "net_pnl_pct": s["net_pnl_pct"],
+                "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }
         candles = {
@@ -466,7 +479,7 @@ class GapAndGoStrategy(_DailyBreakoutBase):
         return {"gap_pct": round(gap, 2), "prior20_high": round(prior20, 2)}
 
     # gap-and-go enters at the signal bar's own open: override per-symbol run
-    def _run_symbol(self, sym: str, df: pd.DataFrame) -> dict:
+    def _run_symbol(self, sym: str, df: pd.DataFrame, include_costs: bool = True) -> dict:
         df = _add_indicators(df)
         mask = self.signal_mask(df)
         sess = df["_sess"]
@@ -537,21 +550,30 @@ class GapAndGoStrategy(_DailyBreakoutBase):
                     break
             if not exited:
                 busy_until = len(df) - 1
-        wins = sum(1 for t in trades if t["net_pnl"] > 0)
-        gp = sum(t["net_pnl"] for t in trades if t["net_pnl"] > 0)
-        gl = abs(sum(t["net_pnl"] for t in trades if t["net_pnl"] < 0))
-        pf = (gp / gl) if gl > 0 else (float("inf") if gp > 0 else 0.0)
+        s = compute_stats(trades, include_costs=include_costs)
+        _pf = round(s["profit_factor"], 2) if s["profit_factor"] is not None else None
         result = None
         if trades:
             result = {
-                "symbol": sym, "trades": len(trades), "wins": wins,
-                "losses": sum(1 for t in trades if t["net_pnl"] < 0),
-                "win_rate": round(wins / len(trades) * 100, 1),
-                "gross_pnl": round(sum(t["gross_pnl"] for t in trades), 2),
-                "total_costs": round(sum(t["trading_costs"] for t in trades), 2),
-                "net_pnl": round(sum(t["net_pnl"] for t in trades), 2),
-                "pf": round(pf, 2) if pf != float("inf") else "inf",
-                "gross_profit": round(gp, 2), "gross_loss": round(gl, 2),
+                "symbol": sym, "trades": s["trades"], "wins": s["wins"],
+                "losses": s["losses"],
+                "breakeven": s["breakeven"],
+                "win_rate": round(s["win_rate"], 1),
+                "gross_pnl": s["gross_pnl"],
+                "total_costs": s["total_costs"],
+                "net_pnl": s["net_pnl"],
+                "pf": _pf,
+                "profit_factor": _pf,
+                "expectancy": s["expectancy"],
+                "avg_win": s["avg_win"],
+                "avg_loss": s["avg_loss"],
+                "gross_profit": s["gross_profit"], "gross_loss": s["gross_loss"],
+                "max_drawdown": s["max_drawdown"],
+                "maxdd": s["max_drawdown"]["abs_inr"],
+                "max_drawdown_pct": s["max_drawdown"]["pct"],
+                "sharpe_ratio": s["sharpe_ratio"],
+                "net_pnl_pct": s["net_pnl_pct"],
+                "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }
         candles = {"index": [str(x)[:19] for x in df.index[-30:]],
@@ -568,7 +590,8 @@ class GapAndGoStrategy(_DailyBreakoutBase):
                        "exit_date": edate, "entry_price": round(entry, 2),
                        "exit_price": round(exitp, 2), "quantity": qty,
                        "risk_R": round(R, 2), "stop": round(sl, 2),
-                       "target": round(tgt, 2), "gross_pnl": round(gross, 2),
+                       "target": round(tgt, 2), "sl_price": round(sl, 2),
+                       "tp_price": round(tgt, 2), "gross_pnl": round(gross, 2),
                        "trading_costs": round(costs, 2),
                        "net_pnl": round(gross - costs, 2),
                        "exit_reason": reason, "hold_days": hold,
