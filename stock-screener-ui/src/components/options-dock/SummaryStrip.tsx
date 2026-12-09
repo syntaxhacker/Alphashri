@@ -113,28 +113,50 @@ export function SummaryStrip(props: {
     }
     return maxPain(props.rows.map((row) => ({ strike: row.strike, ceOi: row.ce.oi, peOi: row.pe.oi })));
   });
-  const ratio = createMemo(() => pcr(props.rows.map((row) => ({ ceOi: row.ce.oi, peOi: row.pe.oi }))));
+  // Backend PCR wins; the local ratio only fills legacy frames (no levels
+  // block). A backend null (CE OI 0) must render a dash, never a recomputed
+  // value or 0.00.
+  const ratio = createMemo(() => {
+    if (props.pcr != null) return props.pcr;
+    if (levels()) return null;
+    return pcr(props.rows.map((row) => ({ ceOi: row.ce.oi, peOi: row.pe.oi })));
+  });
   const totalOi = createMemo(() =>
     props.rows.reduce((sum, row) => sum + row.ce.oi + row.pe.oi, 0),
   );
+  const validAtmIv = (): number | null =>
+    props.atmIv != null && Number.isFinite(props.atmIv) && props.atmIv > 0 && props.atmIv <= 100
+      ? props.atmIv
+      : null;
   const sigma = createMemo(() => {
     // Backend range is authoritative for the loaded chain; the local
-    // logModel value only fills legacy frames that carried no summary.
+    // logModel value only fills legacy frames (no levels block) that carried
+    // no summary — never a backend frame whose range is legitimately null.
     if (props.expectedMove != null && Number.isFinite(props.expectedMove) && props.expectedMove > 0) {
       return props.expectedMove;
     }
-    return props.atmIv != null && props.atmIv > 0
-      ? expectedMove(props.spot, props.atmIv / 100, props.dteYears)
+    if (levels()) return 0;
+    const atmIv = validAtmIv();
+    return atmIv != null
+      ? expectedMove(props.spot, atmIv / 100, props.dteYears)
       : 0;
   });
-  const atmIvText = () => (props.atmIv != null && props.atmIv > 0 ? `${props.atmIv.toFixed(1)}%` : "—");
+  const atmIvText = () => (validAtmIv() != null ? `${validAtmIv()!.toFixed(1)}%` : "—");
+  // Legacy-only derivation, mirroring backend `api/options_conventions.py`
+  // THIN_MIN_TOTAL_OI (50_000) / THIN_MIN_ROWS (5) / THIN_MAX_SINGLE_SHARE
+  // (0.4) — literals restated because the frontend cannot import Python.
+  // A present levels block's `thin` is authoritative; this never overrides it.
   const thin = createMemo(() => {
+    if (props.rows.length < 5) return true;
     const total = totalOi();
     if (total < 50_000) return true;
     const largest = props.rows.reduce((max, row) => Math.max(max, row.ce.oi, row.pe.oi), 0);
     return total > 0 && largest / total > 0.4;
   });
-  const isThin = createMemo(() => thin() || levels()?.thin === true);
+  const isThin = createMemo(() => {
+    const lv = levels();
+    return lv ? lv.thin === true : thin();
+  });
 
   const levelLine = createMemo(() => {
     const parts: { label: string; strikeText: string; title: string; color: string }[] = [];
@@ -163,7 +185,7 @@ export function SummaryStrip(props: {
   const stats = createMemo(() => [
     {
       label: "PCR",
-      value: formatRatio(props.pcr ?? ratio()),
+      value: formatRatio(ratio()),
       testId: "options-stat-pcr",
       title: "Put OI ÷ call OI. A level, not a signal — its meaning flips with regime.",
     },
@@ -184,7 +206,7 @@ export function SummaryStrip(props: {
     },
     {
       label: "ATM IV",
-      value: props.atmIv != null && props.atmIv > 0 ? `${props.atmIv.toFixed(1)}` : "—",
+      value: validAtmIv() != null ? `${validAtmIv()!.toFixed(1)}` : "—",
       testId: "options-stat-atm-iv",
       title: "Implied vol at the strike nearest spot, in vol points.",
     },

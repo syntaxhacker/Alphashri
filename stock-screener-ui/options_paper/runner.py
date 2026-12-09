@@ -211,7 +211,7 @@ def cmd_sim(args) -> int:
     out = sim.write_screen(screen, outdir=None if not args.outdir else Path(args.outdir))
     t = screen["totals"]
     rows = [[STRATEGY_LABELS.get(s["strategy"], s["strategy"]), s["n_trades"],
-             f"{s['win_rate']*100:.0f}%", f"₹{s['net_pnl']:,.0f}", f"₹{s['costs']:,.0f}"]
+             f"{s['win_rate']:.0f}%", f"₹{s['net_pnl']:,.0f}", f"₹{s['costs']:,.0f}"]
             for s in screen["by_strategy"]]
     _table("per strategy", ["strategy", "trades", "win%", "net", "costs"],
            rows or [["(no trades)"]])

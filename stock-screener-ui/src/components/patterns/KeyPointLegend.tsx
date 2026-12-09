@@ -1,11 +1,32 @@
 import { createMemo, For, Show } from "solid-js";
 import { Box, Text, typeSize } from "@/ui";
-import type { PatternHitDTO } from "@/types/chartPatterns";
-import { buildPatternKeyPoints, keyPointMeanings } from "./patternKeyPoints";
+import type { PatternHitDTO, PatternKeyPoint } from "@/types/chartPatterns";
+
+function meaningOf(patternId: string, label: string): string {
+  if (label === "LS") return "Left shoulder";
+  if (label === "RS") return "Right shoulder";
+  if (label === "H") return patternId === "cup_handle" ? "Handle" : "Head";
+  if (label === "C") return "Cup low";
+  if (label === "R1" || label === "R2") return "Rim";
+  if (/^N\d+$/.test(label)) return "Neckline";
+  if (/^B\d+$/.test(label)) return "Bottom";
+  if (/^T\d+$/.test(label)) return "Top";
+  if (/^H\d+$/.test(label)) return "Swing high";
+  if (/^L\d+$/.test(label)) return "Swing low";
+  return "Key point";
+}
+
+function keyPointMeanings(
+  patternId: string,
+  points: PatternKeyPoint[],
+): Array<{ label: string; meaning: string }> {
+  const labels = Array.from(new Set(points.map((p) => p.label).filter(Boolean)));
+  return labels.map((label) => ({ label, meaning: meaningOf(patternId, label) }));
+}
 
 export function KeyPointLegend(props: { hit: PatternHitDTO }) {
   const meanings = createMemo(() =>
-    keyPointMeanings(props.hit.pattern_id, buildPatternKeyPoints(props.hit)),
+    keyPointMeanings(props.hit.pattern_id, props.hit.key_points ?? []),
   );
   return (
     <Show when={meanings().length > 0}>

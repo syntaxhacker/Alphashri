@@ -90,6 +90,91 @@ describe("FnoRowDetail", () => {
     expect(captured.props.legs[0].key).toBe("fno-TCS-PE-4200");
   });
 
+  it("prefers wire side=call over a PE contract string (side is authoritative)", async () => {
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail row={{ ...rowB, side: "call", contract: "4200 PE" }} />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(4200));
+    expect(captured.props.legs[0].type).toBe("CE");
+    expect(captured.props.legs[0].key).toBe("fno-TCS-CE-4200");
+  });
+
+  it("prefers wire side=put over a CE call string", async () => {
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail row={{ ...rowA, side: "put" }} />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(3000));
+    expect(captured.props.legs[0].type).toBe("PE");
+    expect(captured.props.legs[0].key).toBe("fno-RELIANCE-PE-3000");
+  });
+
+  it("accepts CE/PE-encoded side values from the wire", async () => {
+    // Parallel lane may emit `side: "PE"` rather than `"put"`; both encodings
+    // must book the same leg. Cast until the row type pins the encoding.
+    const row = { ...rowA, side: "PE" } as unknown as FnoScreenerRow;
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail row={row} />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(3000));
+    expect(captured.props.legs[0].type).toBe("PE");
+  });
+
+  it("scales the payoff leg by the row's lot_size when present", async () => {
+    const row = { ...rowA, lot_size: 250 };
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail row={row} />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(3000));
+    expect(captured.props.legs[0].lotSize).toBe(250);
+  });
+
+  it("uses backend days_to_expiry for the selected expiry over the UTC calc", async () => {
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail
+          row={rowA}
+          expiry="2026-12-20"
+          expiries={[
+            { date: "2026-12-13", days_to_expiry: 4 },
+            { date: "2026-12-20", days_to_expiry: 5 },
+          ]}
+        />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(3000));
+    // 5 backend days, not the ~11 calendar days the UTC calc would derive.
+    expect(captured.props.dteYears).toBeCloseTo(5 / 365, 10);
+  });
+
+  it("falls back to the UTC calc when expiries lack the selected date", async () => {
+    render(() => (
+      <UIProvider>
+        <FnoRowDetail
+          row={rowA}
+          expiry="2026-12-20"
+          expiries={[{ date: "2026-12-13", days_to_expiry: 4 }]}
+        />
+      </UIProvider>
+    ));
+
+    await waitFor(() => expect(captured.props.legs[0].strike).toBe(3000));
+    expect(captured.props.dteYears).toBeGreaterThan(0);
+    expect(captured.props.dteYears).not.toBeCloseTo(4 / 365, 10);
+  });
+
   it("converts vol-point IV to a decimal and derives DTE from the expiry", async () => {
     render(() => (
       <UIProvider>

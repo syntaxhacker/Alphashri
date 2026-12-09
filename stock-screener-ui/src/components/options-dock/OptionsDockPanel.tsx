@@ -628,6 +628,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
             iv={chain()!.atmIv}
             dteYears={dteYears()}
             showHeader={false}
+            expectedMove={chain()!.expectedMove?.range ?? null}
           />
         </Show>
       </DockSection>

@@ -22,8 +22,7 @@
  *     -c playwright.evidence.config.ts
  */
 import { expect, test, type Page } from "@playwright/test";
-import { loginAsTestUser, setupApiMocks, setupUserConfigMocks } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
+import { loginAsTestUser, setupApiMocks, setupMarketSnapshotMocks, setupUserConfigMocks } from "../mocks/apiResponses";
 import { blockCaptureNoise, waitForSettled } from "./helpers/evidenceFast";
 
 const SHOT_DIR = "docs/screenshots/range52-lab";
@@ -64,8 +63,8 @@ const SNAPSHOT_ROWS = [
   { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
 ];
 
-function snapshotBody(): string {
-  const rows = SNAPSHOT_ROWS.map((s) => ({
+function snapshotRows() {
+  return SNAPSHOT_ROWS.map((s) => ({
     symbol: s.symbol,
     name: s.name,
     sector: s.sector,
@@ -85,7 +84,6 @@ function snapshotBody(): string {
     fno: false,
     etf: s.symbol.includes("ETF"),
   }));
-  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
 }
 
 interface BulkTouch {
@@ -156,9 +154,17 @@ async function setupRange52Page(
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: snapshotBody() }),
-  );
+  // asOf partitions the touch-date windows under test; aggregates:null
+  // drops the shared fixture's domains/breadth (the FE mapper maps null and
+  // absent alike); recomputeFacets derives sectors/cap_tier_counts/total
+  // from these rows, as the prior local body did.
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(),
+    asOf: "2026-12-04T09:15:00+05:30",
+    updateMode: "intraday",
+    aggregates: null,
+    recomputeFacets: true,
+  });
   const bulkBody = JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows: bulk });
   if (mode === "loading") {
     await page.route(week52BulkPath, async (route) => {

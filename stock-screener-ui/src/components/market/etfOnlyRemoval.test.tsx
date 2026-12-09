@@ -5,8 +5,8 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
 import { MarketFilterRail } from "./MarketFilterRail";
 import {
+  buildSnapshotFilterParams,
   defaultMarketFilters,
-  filterMarketRows,
   type MarketFilterState,
 } from "./marketFilters";
 import {
@@ -14,59 +14,7 @@ import {
   parseMarketConfig,
   serializeMarketConfig,
 } from "./useMarketConfig";
-import type { MarketRow } from "../../types/marketScreener";
-
 afterEach(cleanup);
-
-function row(symbol: string, etf: boolean, capTier = "mid"): MarketRow {
-  return {
-    symbol,
-    name: `${symbol} Ltd`,
-    sector: null,
-    exchange: "NSE",
-    close: 100,
-    change: 1,
-    relativeVolume: 1,
-    marketCapCr: 1000,
-    capTier,
-    rsi: 50,
-    adx: 20,
-    sma20: 95,
-    sma50: 90,
-    sma200: 80,
-    perfW: 1,
-    perf1m: 2,
-    high52w: 120,
-    low52w: 60,
-    pos52w: 50,
-    peRatio: null,
-    pbRatio: null,
-    dividendYield: null,
-    roe: null,
-    psRatio: null,
-    fcfYield: null,
-    revenue: null,
-    netIncome: null,
-    debtToEquity: null,
-    currentRatio: null,
-    grossMargin: null,
-    operatingMargin: null,
-    revYoy: null,
-    epsYoy: null,
-    volume: null,
-    avgVolume: null,
-    gap: null,
-    atr: null,
-    high: null,
-    low: null,
-    valueTraded: null,
-    to52wHighPct: null,
-    from52wLowPct: null,
-    rangeVsAtr: null,
-    fno: false,
-    etf,
-  };
-}
 
 /** One visible rail control per narrowing key. `search` is a momentary lookup
  *  in the panel toolbar and `sort` is a view control, so neither lives here. */
@@ -114,7 +62,7 @@ const RAIL_CONTROL_FOR: Record<string, string> = {
 };
 
 describe("etfOnly removal — no hidden ETF filter", () => {
-  test("(a) a saved payload with etfOnly:true parses without the key and does not narrow the grid", () => {
+  test("(a) a saved payload with etfOnly:true parses without the key and sends no narrowing params", () => {
     const wire = { ...serializeMarketConfig(defaultMarketConfig()), etfOnly: true };
     const parsed = parseMarketConfig(wire);
     expect(parsed).not.toBeNull();
@@ -122,13 +70,10 @@ describe("etfOnly removal — no hidden ETF filter", () => {
     // The retired wire key must be dropped on read, not carried into state.
     expect("etfOnly" in parsed!.filters).toBe(false);
 
-    // And it must not silently narrow: a plain equity survives the restored
-    // filters even though the saved blob asked for ETF-only.
-    const rows = [row("RELIANCE", false), row("NIFTYBEES", true, "etf")];
-    expect(filterMarketRows(rows, parsed!.filters).map((r) => r.symbol).sort()).toEqual([
-      "NIFTYBEES",
-      "RELIANCE",
-    ]);
+    // And it must not silently narrow: the restored filters translate to no
+    // backend filter params at all, so the server returns every row (plain
+    // equities included) even though the saved blob asked for ETF-only.
+    expect(buildSnapshotFilterParams(parsed!.filters)).toEqual({});
   });
 
   test("(b) every row-narrowing filter key has a visible rail control", () => {
@@ -161,14 +106,15 @@ describe("etfOnly removal — no hidden ETF filter", () => {
     expect(screen.queryByTestId("market-filter-etf")).toBeNull();
   });
 
-  test("(c) the etf cap tier still narrows the grid to ETF rows", () => {
-    const etf = row("NIFTYBEES", true, "etf");
-    const equity = row("RELIANCE", false);
-    const filtered = filterMarketRows([etf, equity], {
-      ...defaultMarketFilters(),
-      capTiers: new Set(["etf"]),
-    });
-    expect(filtered.map((r) => r.symbol)).toEqual(["NIFTYBEES"]);
+  test("(c) the etf cap tier still narrows the grid — via the backend cap_tiers param", () => {
+    // Filtering is server-side now: selecting the ETF tier sends cap_tiers=etf
+    // and the backend returns only ETF rows.
+    expect(
+      buildSnapshotFilterParams({
+        ...defaultMarketFilters(),
+        capTiers: new Set(["etf"]),
+      }),
+    ).toEqual({ cap_tiers: "etf" });
   });
 
   test("(d) every numeric filter survives a serialize -> parse round trip", () => {

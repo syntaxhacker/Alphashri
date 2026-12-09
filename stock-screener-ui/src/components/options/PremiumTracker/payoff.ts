@@ -12,7 +12,12 @@ export interface PayoffLeg {
   entry: number;
 }
 
-/** The simulator's leg shape mapped onto the canonical options-dock leg. */
+/**
+ * The simulator's leg shape mapped onto the canonical options-dock leg.
+ * `qty` here is already units of the underlying (SetupCard qty 65 = one lot's
+ * units; `markSetup` multiplies a per-point premium diff by it) and PayoffLeg
+ * carries no lots/lotSize split, so lots=qty × lotSize=1 preserves units exactly.
+ */
 function toOptionLegs(legs: readonly PayoffLeg[]): OptionLeg[] {
   return legs.map((leg): OptionLeg => ({
     side: leg.action === "BUY" ? "buy" : "sell",
@@ -74,39 +79,24 @@ export function curveSpots(spot: number, pctRange = 8, n = 61): number[] {
   return out;
 }
 
-/**
- * dPnL/dS as spot → 0, from the PE legs only. optionsMath only tests the far
- * right (CE) tail, so a net-long put's left tail would otherwise read as a
- * finite max profit here; consumers treat a still-rising tail as unbounded.
- */
-function leftTailSlope(legs: readonly PayoffLeg[]): number {
-  let slope = 0;
-  for (const leg of legs) {
-    if (leg.optionType === "PE") {
-      slope += (leg.action === "BUY" ? 1 : -1) * leg.qty;
-    }
-  }
-  return -slope;
-}
-
 /** Analytic expiry breakevens. lo/hi are kept for signature compatibility only. */
 export function breakevens(legs: PayoffLeg[], _lo: number, _hi: number): number[] {
   if (legs.length === 0) return [];
   return analyse(legs).breakevens;
 }
 
-/** Max profit at expiry, or null when either tail is unbounded. */
+/**
+ * Max profit at expiry, or null only when the right tail (S → ∞) is unbounded.
+ * The left tail is finite at spot 0 in canonical semantics (a long put's max
+ * profit is its payoff at 0), so no adapter-side tail patch is applied.
+ */
 export function maxProfitAtExpiry(legs: PayoffLeg[]): number | null {
   if (legs.length === 0) return 0;
-  const result = analyse(legs);
-  if (result.maxProfit === null || leftTailSlope(legs) < 0) return null;
-  return result.maxProfit;
+  return analyse(legs).maxProfit;
 }
 
-/** Max loss at expiry (as a <= 0 number), or null when either tail is unbounded. */
+/** Max loss at expiry (as a <= 0 number), or null only when the right tail is unbounded. */
 export function maxLossAtExpiry(legs: PayoffLeg[]): number | null {
   if (legs.length === 0) return 0;
-  const result = analyse(legs);
-  if (result.maxLoss === null || leftTailSlope(legs) > 0) return null;
-  return result.maxLoss;
+  return analyse(legs).maxLoss;
 }

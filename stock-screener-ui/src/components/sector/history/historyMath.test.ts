@@ -1,10 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { SectorHistorySeasonality, SectorHistorySeries } from "../../../types/sectorHistory";
 import {
-  buildIndexSeries,
-  compoundReturns,
   drawdownSeries,
-  monthlyTransitionCount,
   rankAt,
   relativeStrengthSeries,
   seasonalityByMonth,
@@ -18,12 +15,8 @@ function expectFiniteOrNull(values: (number | null)[]): void {
   }
 }
 
-function makeSeries(
-  name: string,
-  ranks: (number | null)[],
-  benchmark = false,
-): SectorHistorySeries {
-  return { name, is_benchmark: benchmark, monthly_returns: [], ranks };
+function makeSeries(name: string, ranks: (number | null)[]): SectorHistorySeries {
+  return { name, is_benchmark: false, monthly_returns: [], ranks };
 }
 
 function makeCell(
@@ -31,78 +24,13 @@ function makeCell(
   month: number,
   n: number,
   avg: number | null = 1,
-  hitRate: number | null = 0.5,
+  hitRate: number | null = 50,
 ): SectorHistorySeasonality {
   return { name, month, avg_return: avg, hit_rate: hitRate, n };
 }
 
-describe("compoundReturns", () => {
-  test("compounds zero, one and negative returns from the default base", () => {
-    expect(compoundReturns([0])).toEqual([100]);
-    expect(compoundReturns([10])[0]).toBeCloseTo(110, 10);
-    expect(compoundReturns([-10])[0]).toBeCloseTo(90, 10);
-  });
-
-  test("compounds sequentially and honours a custom start", () => {
-    const result = compoundReturns([10, -10], 50);
-
-    expect(result[0]).toBeCloseTo(55, 10);
-    expect(result[1]).toBeCloseTo(49.5, 10);
-  });
-
-  test("preserves null gaps and continues from the prior factor", () => {
-    const result = compoundReturns([10, null, -10]);
-
-    expect(result[0]).toBeCloseTo(110, 10);
-    expect(result[1]).toBeNull();
-    expect(result[2]).toBeCloseTo(99, 10);
-
-    const leading = compoundReturns([null, 10]);
-    expect(leading[0]).toBeNull();
-    expect(leading[1]).toBeCloseTo(110, 10);
-  });
-
-  test("clamps returns at -100 and never emits non-finite values", () => {
-    const clamped = compoundReturns([-250, 10]);
-    expect(clamped[0]).toBe(0);
-    expect(clamped[1]).toBe(0);
-    expect(compoundReturns([-100])[0]).toBe(0);
-
-    const gaps = compoundReturns([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]);
-    expect(gaps).toEqual([null, null, null]);
-
-    const overflow = compoundReturns([Number.MAX_VALUE, Number.MAX_VALUE]);
-    expect(overflow[1]).toBeNull();
-    expectFiniteOrNull([...clamped, ...gaps, ...overflow]);
-  });
-});
-
-describe("buildIndexSeries", () => {
-  test("aligns the compounded series to the month axis", () => {
-    const result = buildIndexSeries(["2025-01", "2025-02"], [10, -10, 5]);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]).toBeCloseTo(110, 10);
-    expect(result[1]).toBeCloseTo(99, 10);
-
-    const padded = buildIndexSeries(["2025-01", "2025-02", "2025-03"], [10]);
-    expect(padded).toHaveLength(3);
-    expect(padded[0]).toBeCloseTo(110, 10);
-    expect(padded[1]).toBeNull();
-    expect(padded[2]).toBeNull();
-  });
-
-  test("keeps the 100 base through leading gaps", () => {
-    const result = buildIndexSeries(["2025-01", "2025-02", "2025-03"], [null, 10, -10]);
-
-    expect(result[0]).toBeNull();
-    expect(result[1]).toBeCloseTo(110, 10);
-    expect(result[2]).toBeCloseTo(99, 10);
-  });
-});
-
 describe("drawdownSeries", () => {
-  test("computes drawdown from the running peak", () => {
+  test("computes drawdown from the running peak of the index series", () => {
     const result = drawdownSeries([100, 110, 99]);
 
     expect(result[0]).toBe(0);
@@ -117,6 +45,7 @@ describe("drawdownSeries", () => {
     expect(result[1]).toBeNull();
     expect(result[2]).toBe(0);
     expect(result[3]).toBeCloseTo(-0.2, 10);
+    expect(drawdownSeries([0])).toEqual([-1]);
     expectFiniteOrNull(result);
   });
 
@@ -131,19 +60,16 @@ describe("drawdownSeries", () => {
 
 describe("relativeStrengthSeries", () => {
   test("normalizes the first common month to 100", () => {
-    const result = relativeStrengthSeries(["2025-01", "2025-02", "2025-03"], [1, 1, 1], [0, 0, 0]);
+    // Ratios 1.10 / 1.21 / 0.99 against a base ratio of 1.10.
+    const result = relativeStrengthSeries([110, 121, 99], [100, 100, 100]);
 
     expect(result[0]).toBeCloseTo(100, 10);
-    expect(result[1]).toBeCloseTo(101, 10);
-    expect(result[2]).toBeCloseTo(102.01, 10);
+    expect(result[1]).toBeCloseTo(110, 10);
+    expect(result[2]).toBeCloseTo(90, 10);
   });
 
   test("keeps leading gaps and starts at the first common month", () => {
-    const result = relativeStrengthSeries(
-      ["2025-01", "2025-02", "2025-03"],
-      [null, 10, 0],
-      [5, 0, 0],
-    );
+    const result = relativeStrengthSeries([null, 110, 110], [105, 100, 100]);
 
     expect(result[0]).toBeNull();
     expect(result[1]).toBeCloseTo(100, 10);
@@ -151,11 +77,7 @@ describe("relativeStrengthSeries", () => {
   });
 
   test("preserves gaps after the base while keeping the normalization", () => {
-    const result = relativeStrengthSeries(
-      ["2025-01", "2025-02", "2025-03"],
-      [10, null, 10],
-      [0, 0, 0],
-    );
+    const result = relativeStrengthSeries([110, null, 121], [100, 100, 100]);
 
     expect(result[0]).toBeCloseTo(100, 10);
     expect(result[1]).toBeNull();
@@ -163,31 +85,55 @@ describe("relativeStrengthSeries", () => {
   });
 
   test("keeps identical legs flat at 100", () => {
-    const result = relativeStrengthSeries(
-      ["2025-01", "2025-02", "2025-03"],
-      [10, -10, 5],
-      [10, -10, 5],
-    );
+    const result = relativeStrengthSeries([110, 99, 104.5], [110, 99, 104.5]);
 
     expect(result).toEqual([100, 100, 100]);
   });
 
+  test("returns null where either leg is non-finite or the benchmark is non-positive", () => {
+    const nanLeg = relativeStrengthSeries([110, Number.NaN, 121], [100, 100, 100]);
+    expect(nanLeg[0]).toBeCloseTo(100, 10);
+    expect(nanLeg[1]).toBeNull();
+    expect(nanLeg[2]).toBeCloseTo(110, 10);
+
+    const zeroBench = relativeStrengthSeries([110, 121, 121], [100, 0, 100]);
+    expect(zeroBench[0]).toBeCloseTo(100, 10);
+    expect(zeroBench[1]).toBeNull();
+    expect(zeroBench[2]).toBeCloseTo(110, 10);
+  });
+
   test("returns null throughout without a positive common ratio", () => {
-    const missing = relativeStrengthSeries(["2025-01", "2025-02"], [10, 10], [null, null]);
+    const missing = relativeStrengthSeries([110, 121], [null, null]);
     expect(missing).toEqual([null, null]);
 
-    const wipedOut = relativeStrengthSeries(["2025-01", "2025-02"], [10, 10], [-100, 0]);
+    const wipedOut = relativeStrengthSeries([110, 121], [0, 0]);
     expect(wipedOut).toEqual([null, null]);
-    expectFiniteOrNull([...missing, ...wipedOut]);
+
+    // A zero first common ratio is non-positive, so no normalization base exists.
+    const zeroSector = relativeStrengthSeries([0, 110], [100, 100]);
+    expect(zeroSector).toEqual([null, null]);
+    expectFiniteOrNull([...missing, ...wipedOut, ...zeroSector]);
+  });
+
+  test("spans the longer leg, with nulls where a leg is absent", () => {
+    const sectorLonger = relativeStrengthSeries([110, 121, 133.1], [100, 100]);
+    expect(sectorLonger).toHaveLength(3);
+    expect(sectorLonger[0]).toBeCloseTo(100, 10);
+    expect(sectorLonger[1]).toBeCloseTo(110, 10);
+    expect(sectorLonger[2]).toBeNull();
+
+    // First month is exactly 100 by construction (ratio / itself * 100).
+    expect(relativeStrengthSeries([110], [100, 100])).toEqual([100, null]);
+    expect(relativeStrengthSeries([], [])).toEqual([]);
   });
 });
 
 describe("seasonalityByMonth", () => {
   const cells: SectorHistorySeasonality[] = [
-    makeCell("NIFTY IT", 1, 5, 1.5, 0.6),
+    makeCell("NIFTY IT", 1, 5, 1.5, 60),
     makeCell("NIFTY IT", 2, 4, -0.5, 1),
-    makeCell("NIFTY IT", 12, 5, 2, 0.5),
-    makeCell("PSU BANK", 3, 9, 9, 0.9),
+    makeCell("NIFTY IT", 12, 5, 2, 50),
+    makeCell("PSU BANK", 3, 9, 9, 90),
   ];
 
   test("returns twelve labelled rows for the selected sector", () => {
@@ -200,7 +146,7 @@ describe("seasonalityByMonth", () => {
 
     expect(rows[1]).toMatchObject({ month: 1, label: "Feb", n: 4 });
     expect(rows[1].avg).toBeCloseTo(-0.5, 10);
-    expect(rows[1].hitRate).toBeCloseTo(100, 10);
+    expect(rows[1].hitRate).toBe(1);
 
     expect(rows[2]).toMatchObject({ month: 2, label: "Mar", avg: null, hitRate: null, n: 0 });
     expect(rows[11]).toMatchObject({ month: 11, label: "Dec", n: 5 });
@@ -208,9 +154,26 @@ describe("seasonalityByMonth", () => {
     expect(rows[11].hitRate).toBeCloseTo(50, 10);
   });
 
+  test("treats hit_rate as percent only: 1 means 1%, not 100%", () => {
+    const rows = seasonalityByMonth(
+      [
+        makeCell("NIFTY IT", 1, 5, 1, 1),
+        makeCell("NIFTY IT", 2, 5, 1, 0.5),
+        makeCell("NIFTY IT", 3, 5, 1, 0),
+        makeCell("NIFTY IT", 4, 5, 1, 100),
+      ],
+      "NIFTY IT",
+    );
+
+    expect(rows[0].hitRate).toBe(1);
+    expect(rows[1].hitRate).toBe(0.5);
+    expect(rows[2].hitRate).toBe(0);
+    expect(rows[3].hitRate).toBe(100);
+  });
+
   test("accepts zero-based months", () => {
     const rows = seasonalityByMonth(
-      [makeCell("NIFTY IT", 0, 4, 1.2, 0.5), makeCell("NIFTY IT", 11, 2, -0.8, 1)],
+      [makeCell("NIFTY IT", 0, 4, 1.2, 50), makeCell("NIFTY IT", 11, 2, -0.8, 100)],
       "NIFTY IT",
     );
 
@@ -224,7 +187,7 @@ describe("seasonalityByMonth", () => {
     const rows = seasonalityByMonth(
       [
         makeCell("NIFTY IT", 1, 4.6, Number.NaN, 150),
-        makeCell("NIFTY IT", 2, -3, 0, -0.2),
+        makeCell("NIFTY IT", 2, -3, 0, -5),
         makeCell("NIFTY IT", 3, Number.NaN, 2, Number.NaN),
       ],
       "NIFTY IT",
@@ -276,43 +239,6 @@ describe("seasonalitySampleLabel", () => {
     expect(seasonalitySampleLabel([makeCell("PSU BANK", 1, 5)], "NIFTY IT", "n unavailable")).toBe(
       "n unavailable",
     );
-  });
-});
-
-describe("monthlyTransitionCount", () => {
-  test("counts every observed adjacent rank pair", () => {
-    const series = [
-      makeSeries("A", [1, 2, 3, 4]),
-      makeSeries("B", [4, 3, 2, 1]),
-      makeSeries("C", [2, 2, 2, 2]),
-    ];
-
-    expect(monthlyTransitionCount(series)).toBe(9);
-  });
-
-  test("skips pairs with a missing or non-finite rank", () => {
-    const series = [
-      makeSeries("A", [1, null, 2, 1]),
-      makeSeries("B", [8, null, 8, null]),
-      makeSeries("C", [1, Number.NaN, 2, Number.POSITIVE_INFINITY]),
-    ];
-
-    expect(monthlyTransitionCount(series)).toBe(1);
-  });
-
-  test("excludes benchmarks", () => {
-    const series = [
-      makeSeries("NIFTY 50", [1, 2, 3, 4], true),
-      makeSeries("NIFTY IT", [1, 2, 3, 4]),
-    ];
-
-    expect(monthlyTransitionCount(series)).toBe(3);
-  });
-
-  test("is zero for empty or single-observation series", () => {
-    expect(monthlyTransitionCount([])).toBe(0);
-    expect(monthlyTransitionCount([makeSeries("A", [])])).toBe(0);
-    expect(monthlyTransitionCount([makeSeries("A", [1])])).toBe(0);
   });
 });
 

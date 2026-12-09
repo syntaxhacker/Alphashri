@@ -25,6 +25,8 @@ from market_levels.registry import (
     register,
 )
 
+pytestmark = pytest.mark.unit
+
 AS_OF = "2026-01-01"
 OPTION_SPOT = 22962.6
 _OPTION_ROWS = [
@@ -65,6 +67,8 @@ def _level(
     touches: int | None = None,
     side: str | None = None,
     ident: str | None = None,
+    evidence: dict | None = None,
+    distance_pct: float | None = None,
 ) -> Level:
     if price is None and bottom is None and start_price is None:
         price = 100.0
@@ -105,6 +109,8 @@ def _level(
         end_price=end_price,
         start_as_of=start_as_of,
         end_as_of=end_as_of,
+        evidence=dict(evidence or {}),
+        distance_pct=distance_pct,
     )
 
 
@@ -308,6 +314,123 @@ def test_build_level_book_nonpositive_spot_keeps_option_sides_unlabeled(spot):
 def test_max_per_side_requires_a_non_negative_int(bad):
     with pytest.raises(ValueError, match="non-negative integer"):
         fuse_levels([_level(price=100.0)], max_per_side=bad)
+
+
+def test_distance_pct_is_signed_from_spot_for_horizontal_levels():
+    fused = {
+        level.price: level.distance_pct
+        for level in fuse_levels(
+            [_level(price=90.0, ident="lo"), _level(price=110.0, ident="hi"),
+             _level(price=100.0, ident="at")],
+            spot=100.0,
+        )
+    }
+    assert fused == {90.0: -10.0, 110.0: 10.0, 100.0: 0.0}
+
+
+def test_distance_pct_uses_bounds_midpoint_for_zones_and_segments():
+    zone_below = _level(bottom=80.0, top=90.0, ident="zb")
+    zone_inside = _level(bottom=95.0, top=105.0, ident="zi")
+    zone_above = _level(bottom=110.0, top=120.0, ident="za")
+    segment = _level(
+        start_price=105.0, end_price=115.0, ident="seg",
+        start_as_of="2026-01-01", end_as_of="2026-01-10",
+    )
+    fused = {
+        level.id: level.distance_pct
+        for level in fuse_levels(
+            [zone_below, zone_inside, zone_above, segment], spot=100.0
+        )
+    }
+    assert fused == {"zb": -15.0, "zi": 0.0, "za": 15.0, "seg": 10.0}
+
+
+def test_distance_pct_sign_follows_the_resolved_side():
+    below = _level(price=110.0, side="below", ident="preset-below")
+    above = _level(price=90.0, side="above", ident="preset-above")
+    fused = {level.id: level.distance_pct for level in
+             fuse_levels([below, above], spot=100.0)}
+    assert fused == {"preset-below": -10.0, "preset-above": 10.0}
+
+
+@pytest.mark.parametrize("spot", [None, 0.0, -1.0, float("nan"), float("inf"), "x"])
+def test_distance_pct_is_none_without_a_finite_positive_spot(spot):
+    level = _level(price=90.0, distance_pct=5.0)
+    assert fuse_levels([level], spot=spot)[0].distance_pct is None
+
+
+def test_distance_pct_does_not_change_the_deterministic_rank():
+    levels = [
+        _level(source=TRENDLINE, price=150.0, strength=1.0, ident="zz"),
+        _level(source=PRICE_ACTION, price=99.0, strength=0.1, ident="aaa"),
+        _level(source=GEX, price=110.0, strength=0.9, ident="ww"),
+    ]
+    with_spot = fuse_levels(levels, spot=100.0)
+    without_spot = fuse_levels(levels)
+    assert [level.id for level in with_spot] == [
+        level.id for level in without_spot
+    ]
+    assert all(level.distance_pct is not None for level in with_spot)
+
+
+def test_level_model_validates_distance_pct():
+    assert _level(price=90.0, distance_pct=3).distance_pct == 3.0
+    with pytest.raises(ValueError, match="distance_pct"):
+        _level(price=90.0, distance_pct=float("nan"))
+
+
+def test_service_stamps_distance_pct_on_fused_levels():
+    def detect(ctx):
+        return (_level(price=90.0, ident="low"), _level(price=115.0, ident="high"))
+
+    register(DetectorSpec("dist_lane", "1", SUPPORT, 0, ("spot",), {}), detect)
+    book = service.build_level_book(
+        "NIFTY", "1D", AS_OF, spot=100.0, use_adapters=False
+    )
+    assert {level.id: level.distance_pct for level in book.levels} == {
+        "low": -10.0,
+        "high": 15.0,
+    }
+
+
+def test_display_zones_ignore_stronger_horizontal_levels():
+    """A stronger horizontal level must not suppress the display zone.
+
+    The frontend rectifies only ``geometry="zone"`` entries from
+    ``display_zones``; if a horizontal week52/session/pivot level won the
+    support slot it would be dropped as a rect and the price_action zone
+    that should display would never be picked.
+    """
+    from market_levels.models import LevelBook
+    from market_levels.projection import project_book, select_display_zones
+
+    horizontal = _level(price=90.0, strength=0.99, ident="horiz-support")
+    zone = _level(bottom=80.0, top=85.0, strength=0.10, ident="zone-support")
+    resistance_zone = _level(
+        kind=RESISTANCE, bottom=110.0, top=115.0, strength=0.20, ident="zone-resist"
+    )
+    fused = fuse_levels([horizontal, zone, resistance_zone], spot=100.0)
+    book = LevelBook(
+        symbol="NIFTY", timeframe="1D", as_of=AS_OF, spot=100.0, levels=fused
+    )
+    payload = project_book(book, candle_count=10)
+    assert [z["id"] for z in payload["display_zones"]] == [
+        "zone-support", "zone-resist",
+    ]
+    assert all(z["geometry"] == "zone" for z in payload["display_zones"])
+    # Horizontal level is untouched in the full list.
+    assert "horiz-support" in {level["id"] for level in payload["levels"]}
+
+    # Dict-level selection applies the same geometry gate (snapshot path).
+    raw = [
+        {"id": "h", "kind": "support", "geometry": "horizontal",
+         "strength": 1.0, "distance_pct": -1.0},
+        {"id": "z", "kind": "support", "geometry": "zone",
+         "strength": 0.1, "distance_pct": -50.0},
+        {"id": "no-geom", "kind": "resistance", "strength": 1.0,
+         "distance_pct": 1.0},
+    ]
+    assert [z["id"] for z in select_display_zones(raw)] == ["z"]
 
 
 def test_fusion_copies_evidence_when_it_fills_a_side():

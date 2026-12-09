@@ -97,7 +97,7 @@ class TestDelegation:
             ("chart_patterns.store", "rounded_gap_pct_to_52w_high"),
             ("trading.week52_chaser_signals", "signed_gap_pct_to_52w_high"),
             ("trading.blind_52w_signals", "gap_pct_to_52w_high_unrounded"),
-            ("trading.runner_signals", "gap_pct_from_price_to_52w_high"),
+            ("trading.runner_signals", "gap_pct_to_52w_high"),
             ("api.screener_api.screener_scan", "gap_pct_from_price_to_52w_high"),
             ("api.debug_api", "gap_pct_from_price_to_52w_high"),
         ],

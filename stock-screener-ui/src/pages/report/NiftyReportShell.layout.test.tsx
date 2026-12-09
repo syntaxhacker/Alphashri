@@ -17,12 +17,14 @@ const [desk, setDesk] = createSignal(false);
 const [view, setView] = createSignal<"monitor" | "desk">("monitor");
 const [updatedAtMs, setUpdatedAtMs] = createSignal<number | null>(null);
 const [loadError, setLoadError] = createSignal<string | null>(null);
+const [streamError, setStreamError] = createSignal<string | null>(null);
 
 // The windowed desk mounts the real report panel adapters, so the mock must
 // answer every accessor they read — not just the ones the monitor shell uses.
 const mockStore = {
   data: {
     error: () => loadError(),
+    streamError,
     refresh: async () => {},
     report,
     loading: () => false,
@@ -196,6 +198,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   setReport(null);
   setLoadError(null);
+  setStreamError(null);
   setFocus(false);
   setDesk(false);
   setView("monitor");
@@ -673,6 +676,24 @@ describe("NiftyReportShell error and loading states", () => {
     } finally {
       consoleSpy.mockRestore();
     }
+  });
+
+  test("a stream error shows its message in the stream banner, clear of the load banner", () => {
+    mount();
+
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
+    setStreamError("websocket closed by server (1008: policy violation)");
+    const banner = screen.getByTestId("report-stream-error");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent("websocket closed by server (1008: policy violation)");
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+
+    // Empty string passes through the memo but is falsy for the Show gate.
+    setStreamError("");
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
+
+    setStreamError(null);
+    expect(screen.queryByTestId("report-stream-error")).toBeNull();
   });
 
   test("without a load error the empty state still owns the no-payload reason", () => {

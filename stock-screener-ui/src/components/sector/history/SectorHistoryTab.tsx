@@ -44,11 +44,13 @@ export function SectorHistoryTab(props: { market: SectorHistoryMarket }) {
   const [years, setYears] = createSignal(readHistoryYears());
   const [view, setView] = createSignal<HistoryView>(readHistoryView());
 
-  const { data, loading, error, transitionN, refresh } = useSectorHistory(
+  const { data, loading, error, transitionN, bands, bandTransitions, refresh } = useSectorHistory(
     () => props.market,
     years,
   );
 
+  // Unchanged pass-through: `compounded_index` (when the payload carries it)
+  // reaches the overview/risk and lab consumers as-is, never recomputed here.
   const series = createMemo(() => (Array.isArray(data()?.series) ? data()!.series : []));
   const months = createMemo(() => (Array.isArray(data()?.months) ? data()!.months : []));
   const universe = createMemo(() => (Array.isArray(data()?.universe) ? data()!.universe : []));
@@ -158,6 +160,8 @@ export function SectorHistoryTab(props: { market: SectorHistoryMarket }) {
                 series={series()}
                 universe={universe()}
                 seasonality={seasonality()}
+                bands={bands()}
+                bandTransitions={bandTransitions()}
                 transitionN={transitionN()}
               />
             </Show>

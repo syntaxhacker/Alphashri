@@ -23,6 +23,14 @@ export interface Week52BulkRow {
   high_last_touch?: string | null;
   low_last_touch?: string | null;
   updated_at?: string | null;
+  /** Per-row session date (`YYYY-MM-DD`) this row was synced on; null when absent/invalid. Rows may differ when sessions were mixed. */
+  as_of?: string | null;
+  /** Percent below the 52w high: `(high-close)/high*100`. Positive below the high, negative above it; null for a degenerate/non-finite range. */
+  distance_to_high_pct?: number | null;
+  /** Percent above the 52w low: `(close-low)/low*100`. Positive above the low, negative below it; null for a degenerate/non-finite range. */
+  distance_from_low_pct?: number | null;
+  /** Close position in the range, percent: `(close-low)/(high-low)*100`, unclamped (below 0 under the low, above 100 over the high); null for a degenerate/non-finite range. */
+  pos_pct?: number | null;
 }
 
 /** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */

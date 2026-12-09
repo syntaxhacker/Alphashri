@@ -254,6 +254,19 @@ describe("PayoffWorkbench KPI strip", () => {
     expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).not.toContain("∞");
   });
 
+  test("a long put renders a finite max profit at spot 0 — left tail is never ∞", async () => {
+    renderWorkbench({
+      legs: [{ action: "BUY", opt: "PE", strike: 24000, qty: 75, entryPremium: 120 }],
+    });
+    await screen.findByTestId("replay-matrix-kpis");
+    await waitFor(() =>
+      expect(screen.getByTestId("replay-matrix-kpi-max-profit").textContent).toContain("17,91,000"),
+    );
+    expect(screen.getByTestId("replay-matrix-kpi-max-profit").textContent).not.toContain("∞");
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).toContain("9,000");
+    expect(screen.getByTestId("replay-matrix-kpi-max-loss").textContent).not.toContain("∞");
+  });
+
   test("an unbounded sold straddle renders −∞ max loss and en-IN grouped amounts", async () => {
     renderWorkbench({
       legs: [

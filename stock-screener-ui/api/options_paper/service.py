@@ -289,7 +289,21 @@ def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     payload["positionId"] = position_id
     summary = dict(payload.get("summary") or {})
     summary["costs"] = summary.get("costsTotal", _r2(result.costs_total))
+    summary.setdefault(
+        "entryCosts", summary.get("costsTotal", _r2(result.costs_total)))
+    summary.setdefault(
+        "costsVersion",
+        getattr(result, "costs_version", None) or COSTS_VERSION)
     payload["summary"] = summary
+    # Nullable payoff bounds: ``None`` means unbounded on that side. The
+    # unbounded flags are derived from the nulls unless a producer already
+    # supplied them explicitly.
+    payload.setdefault("maxProfit", None)
+    payload.setdefault("maxLoss", None)
+    if "maxProfitUnbounded" not in payload:
+        payload["maxProfitUnbounded"] = payload.get("maxProfit") is None
+    if "maxLossUnbounded" not in payload:
+        payload["maxLossUnbounded"] = payload.get("maxLoss") is None
     payload.setdefault("frames", [])
     # Coverage truth fields are additive: fill only keys a producer did not
     # supply, never overwrite a producer's measured value (including None).
@@ -504,6 +518,38 @@ def _metrics(filled):
     }
 
 
+def _live_preview_legs(filled) -> list[dict]:
+    """Leg dicts for a live dry-run preview, shaped like engine replay legs.
+
+    Carries the same ``key``/``entryCosts``/``entryCostBreakdown``/
+    ``costsVersion`` fields the replay engine emits, so a consumer can treat
+    preview and replay legs uniformly. Keys are derived from the raw strikes
+    (mirroring ``_frame_keys`` uniquification) before rounding for the wire.
+    """
+    legs = []
+    for leg in filled:
+        cost = option_entry_cost(
+            leg.entry_premium, leg.qty, is_short=(leg.action == "SELL"))
+        breakdown = cost.get("breakdown") or {}
+        legs.append({
+            "action": leg.action, "opt": leg.opt, "strike": leg.strike,
+            "lots": leg.lots, "qty": leg.qty,
+            "entryPremium": _r2(leg.entry_premium),
+            "entryCosts": _r2(cost["costs"]),
+            "entryCostBreakdown": {
+                field: _r2(breakdown.get(field, 0.0) or 0.0)
+                for field in ("brokerage", "txn", "sebi", "ipft", "gst",
+                              "stamp", "stt", "total")
+            },
+            "costsVersion": str(cost.get("costs_version") or COSTS_VERSION),
+        })
+    keyed = [{"key": key, **leg}
+             for leg, key in zip(legs, _replay_leg_keys(legs, {}))]
+    for leg in keyed:
+        leg["strike"] = _r2(leg["strike"])
+    return keyed
+
+
 async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
     """Place (or preview) a live or backdated multi-leg paper order."""
     specs, underlying, _expiry_date, expiry = parse_order(order)
@@ -572,14 +618,7 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             underlying=underlying,
             expiry=expiry,
             entry_time=entry_ts,
-            legs=[
-                {
-                    "action": leg.action, "opt": leg.opt,
-                    "strike": _r2(leg.strike), "lots": leg.lots, "qty": leg.qty,
-                    "entryPremium": _r2(leg.entry_premium),
-                }
-                for leg in filled
-            ],
+            legs=_live_preview_legs(filled),
             frames=[],
             path=[],
             net_debit=metrics["net_debit"],
@@ -1141,37 +1180,81 @@ def close_position(db, position, premiums: dict[str, float] | None) -> dict:
 # ---------------------------------------------------------------------------
 # Replay readers and sessions
 # ---------------------------------------------------------------------------
+def _replay_leg_keys(legs, marks: dict) -> list[str]:
+    """Uniquified frame key per replay leg dict, in leg order.
+
+    Engine legs carry ``key`` (uniquified by ``_frame_keys``); those win when
+    they match a frame mark. Hand-built legs without one fall back to the
+    same base-plus-suffix scheme so a colliding same-contract pair resolves
+    to the suffixed mark key instead of sharing the base key.
+    """
+    bases = []
+    for leg in legs:
+        try:
+            strike = float(leg.get("strike", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            strike = 0.0
+        bases.append(f"{strike:g}-{str(leg.get('opt') or '').upper()}")
+    counts: dict[str, int] = {}
+    for base in bases:
+        counts[base] = counts.get(base, 0) + 1
+    keys: list[str] = []
+    for index, (leg, base) in enumerate(zip(legs, bases)):
+        key = str(leg.get("key") or "")
+        if key and key in marks and key not in keys:
+            keys.append(key)
+        elif counts[base] == 1:
+            keys.append(base)
+        else:
+            action = str(leg.get("action") or "LEG").upper()
+            keys.append(f"{base}-{action}-{index}")
+    return keys
+
+
 def _closed_at_view(result: ReplayResult, end: datetime) -> dict:
     """Summary for "close at the replay end" — additive to the open mark.
 
     ``summary.total`` stays the open-position mark-to-market (entry costs
     only). This view books the exit side too, using the same
     ``option_round_trip_cost`` a real close uses, so a caller reading
-    "closed at 15:00" sees the charges it would actually pay.
+    "closed at 15:00" sees the charges it would actually pay. Exit costs are
+    summary-bound only — never per-frame. Per-leg exit figures are keyed by
+    the leg's frame key (looked up in ``marks`` by key, never zipped by
+    position, which mispriced legs whenever dict order differed).
     """
     frames = result.frames or []
     if not frames:
         return {}
     last = frames[-1]
-    marks = list((last.get("marks") or {}).values())
+    marks = last.get("marks") or {}
+    legs = result.legs or []
     exit_costs = 0.0
     net_if_closed = 0.0
-    for leg, mark in zip(result.legs or [], marks):
+    exit_costs_by_leg: dict[str, float] = {}
+    net_if_closed_by_leg: dict[str, float] = {}
+    for leg, key in zip(legs, _replay_leg_keys(legs, marks)):
         qty = int(leg.get("qty") or 0)
-        if qty <= 0:
+        if qty <= 0 or key not in marks:
             continue
         entry_px = _finite(leg.get("entryPremium"))
-        exit_px = _finite(mark)
+        exit_px = _finite(marks[key])
         is_short = str(leg.get("action") or "").upper() == "SELL"
         round_trip = option_round_trip_cost(
             entry_px, exit_px, qty, is_short=is_short
         )
         entry_cost = option_entry_cost(entry_px, qty, is_short=is_short)
-        exit_costs += _finite(round_trip["costs"]) - _finite(entry_cost["costs"])
-        net_if_closed += _finite(round_trip["net_pnl"])
+        leg_exit_costs = (
+            _finite(round_trip["costs"]) - _finite(entry_cost["costs"]))
+        leg_net = _finite(round_trip["net_pnl"])
+        exit_costs += leg_exit_costs
+        net_if_closed += leg_net
+        exit_costs_by_leg[key] = _r2(leg_exit_costs)
+        net_if_closed_by_leg[key] = _r2(leg_net)
     return {
         "exitCosts": _r2(exit_costs),
         "netIfClosed": _r2(net_if_closed),
+        "exitCostsByLeg": exit_costs_by_leg,
+        "netIfClosedByLeg": net_if_closed_by_leg,
         "closedAt": end.isoformat(),
         "markAt": last.get("t"),
         "markPriced": bool(last.get("priced")),

@@ -287,6 +287,91 @@ def test_fusion_fills_sides_and_preserves_provenance(book):
                if level.source in (GEX, OI))
 
 
+def _expected_distance_pct(level, spot: float) -> float:
+    """Independent oracle: bounds midpoint, sign forced by the resolved side."""
+    if level.price is not None:
+        low = high = float(level.price)
+    elif level.bottom is not None and level.top is not None:
+        low, high = float(level.bottom), float(level.top)
+    else:
+        low, high = sorted((float(level.start_price), float(level.end_price)))
+    raw = ((low + high) / 2.0 - spot) / spot * 100.0
+    if level.side == "below":
+        return -abs(raw)
+    if level.side == "above":
+        return abs(raw)
+    return raw
+
+
+def test_fused_levels_carry_signed_distance_pct(book):
+    assert book.levels
+    for level in book.levels:
+        assert level.distance_pct == pytest.approx(
+            _expected_distance_pct(level, SPOT)
+        )
+        if level.side == "below":
+            assert level.distance_pct <= 0.0
+        elif level.side == "above":
+            assert level.distance_pct >= 0.0
+
+
+def test_projection_promotes_role_label_and_display_zones(book):
+    from market_levels.projection import project_book
+
+    payload = project_book(book, candle_count=400)
+    assert payload["levels"]
+    for level in payload["levels"]:
+        assert "role" in level and "label" in level and "distance_pct" in level
+        assert isinstance(level["label"], str) and level["label"]
+        assert level["role"] is not None or level["evidence"] is not None
+    # Pivot role is promoted from evidence.pivot_key; evidence stays intact.
+    pivots = [lv for lv in payload["levels"] if lv["source"] == PIVOT]
+    assert pivots
+    # pp comes from projection._ROLE_LABELS; r*/s* via _humanize's [rs]\d+ branch.
+    expected_pivot_labels = {
+        "pp": "PP", "r1": "R1", "r2": "R2", "r3": "R3",
+        "s1": "S1", "s2": "S2", "s3": "S3",
+    }
+    assert {lv["role"] for lv in pivots} == set(expected_pivot_labels)
+    for level in pivots:
+        assert level["role"] == level["evidence"]["pivot_key"]
+        assert level["label"] == level["role"].upper()
+        assert level["label"] == expected_pivot_labels[level["role"]]
+    # Full list unchanged; display_zones is the strongest per sided kind
+    # among zone-geometry levels only — horizontal pivot/week52 levels are
+    # drawn from `levels` directly and must not suppress a display zone.
+    assert len(payload["levels"]) == len(book.levels)
+    expected: list[dict] = []
+    for kind in ("support", "resistance"):
+        candidates = [
+            lv for lv in payload["levels"]
+            if lv["kind"] == kind and lv["geometry"] == "zone"
+        ]
+        if candidates:
+            expected.append(
+                min(
+                    candidates,
+                    key=lambda lv: (
+                        -(lv["strength"] if lv["strength"] is not None else float("-inf")),
+                        abs(lv["distance_pct"])
+                        if lv["distance_pct"] is not None
+                        else float("inf"),
+                        lv["id"],
+                    ),
+                )
+            )
+    if not expected:
+        sr = [
+            lv for lv in payload["levels"]
+            if lv["kind"] == "sr" and lv["geometry"] == "zone"
+        ]
+        expected = sr[:1]
+    assert payload["display_zones"] == expected
+    assert {zone["id"] for zone in payload["display_zones"]} <= {
+        level["id"] for level in payload["levels"]
+    }
+
+
 # --- per-source parity against the untouched upstream functions -----------
 
 

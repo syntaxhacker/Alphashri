@@ -10,7 +10,28 @@ interface OptionAlertsProps {
   spotPrice: number | null;
 }
 
+const finiteOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+// Backend oi_change is preferred when present (null = unknown, never a
+// fabricated delta); oi-prevOi arithmetic is the legacy-payload fallback.
+function resolveOiChange(contract: any): { change: number | null; changePct: number | null } {
+  const md = contract?.market_data;
+  const rawChange = contract?.oi_change !== undefined ? contract.oi_change : md?.oi_change;
+  const rawPct = contract?.oi_change_pct !== undefined ? contract.oi_change_pct : md?.oi_change_pct;
+  if (rawChange !== undefined || rawPct !== undefined) {
+    return { change: finiteOrNull(rawChange), changePct: finiteOrNull(rawPct) };
+  }
+  const oi = md?.oi ?? 0;
+  const prevOi = md?.prev_oi ?? 0;
+  const change = oi - prevOi;
+  return { change, changePct: prevOi > 0 ? (change / prevOi) * 100 : null };
+}
+
 export function OptionAlerts(props: OptionAlertsProps) {
+  // Thresholds stay frontend presentation for now: no server-side alert
+  // objects exist for the option chain (B14 did not cover them), and the
+  // backend fields consumed here are the contract — do not invent one.
   const alerts = createMemo(() => {
     const list: any[] = [];
     const spotPrice = props.spotPrice;
@@ -22,15 +43,12 @@ export function OptionAlerts(props: OptionAlertsProps) {
         const type = idx === 0 ? "CE" : "PE";
         const m = opt.market_data;
 
-        const oi = m?.oi ?? 0;
-        const prevOi = m?.prev_oi ?? 0;
-        const change = oi - prevOi;
-        const changePct = prevOi > 0 ? (change / prevOi) * 100 : 0;
+        const { change, changePct } = resolveOiChange(opt);
         const volume = m?.volume ?? 0;
         const ltp = m?.ltp ?? 0;
 
         // 1. Detection: Huge OI Addition (The Wall)
-        if (changePct > 40 && change > 50000) {
+        if (changePct != null && change != null && changePct > 40 && change > 50000) {
           list.push({
             type: "WALL",
             title: `New ${type} Wall at ${strike}`,
@@ -41,9 +59,12 @@ export function OptionAlerts(props: OptionAlertsProps) {
           });
         }
 
-        // 2. Detection: Potential Short Squeeze (Panicking Sellers)
-        const priceUp = ltp > (m?.bid_price || ltp);
-        if (priceUp && change < -20000 && type === "CE" && strike > spotPrice) {
+        // 2. Detection: Potential Short Squeeze (Panicking Sellers).
+        // Price-up is measured against the previous close only: ltp>bid is
+        // just the bid-ask spread (almost always true), never a rise.
+        const closePrice = finiteOrNull(m?.close_price);
+        const priceUp = closePrice != null && closePrice > 0 ? ltp > closePrice : false;
+        if (priceUp && change != null && changePct != null && change < -20000 && type === "CE" && strike > spotPrice) {
           list.push({
             type: "SQUEEZE",
             title: `Call Squeeze Alert: ${strike}`,
@@ -55,7 +76,7 @@ export function OptionAlerts(props: OptionAlertsProps) {
         }
 
         // 3. Detection: Aggressive Buying (Volume/OI Spike)
-        if (volume > 100000 && changePct > 20) {
+        if (volume > 100000 && changePct != null && changePct > 20) {
           list.push({
             type: "VOL_SPIKE",
             title: `Aggressive ${type} Entry`,

@@ -62,6 +62,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
   return (
     <TextInput
       data-testid="patterns-results-search"
+      aria-label="Search results…"
       placeholder="Search results…"
       size="xs"
       w={narrow() ? undefined : 190}

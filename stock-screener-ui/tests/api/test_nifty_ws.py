@@ -18,6 +18,8 @@ from api.reports_api import nifty_stream
 from api.reports_api import nifty_ws as nifty_ws_module
 from api.reports_api.nifty_ws import router as nifty_ws_router
 
+pytestmark = pytest.mark.unit
+
 
 def _make_client() -> TestClient:
     app = FastAPI()
@@ -590,3 +592,95 @@ async def test_spot_tick_keeps_breadth_history_warm(
         except asyncio.CancelledError:
             pass
     assert refreshes
+
+
+def _tf_bars(n=60):
+    out = []
+    for i in range(n):
+        hh, mm = divmod(555 + i, 60)
+        c = float(100 + i)
+        out.append({
+            "time": f"2026-10-16T{hh:02d}:{mm:02d}:00+05:30",
+            "open": c, "high": c + 2, "low": c - 2, "close": c, "volume": 10,
+        })
+    return out
+
+
+def _manual_ema_tail(closes, period):
+    k = 2.0 / (period + 1.0)
+    e = sum(closes[:period]) / period
+    for v in closes[period:]:
+        e = v * k + e * (1.0 - k)
+    return e
+
+
+def _tf_report():
+    bars = _tf_bars()
+    return {
+        "mode": "live", "spot": 22700.0,
+        "fetched_at": "2026-10-16T10:00:00+05:30",
+        "intraday": bars, "candles": list(bars), "emas": [],
+        "strength": {"ema9": 42.0, "ema20": 41.0},
+    }
+
+
+@pytest.mark.parametrize("path", ["/ws/nifty/report", "/ws/nifty/report?tf=1m"])
+def test_report_tf_default_and_1m_are_identical(path):
+    client = _make_client()
+    report = _tf_report()
+    with patch(
+        "api.reports_api.nifty._compute_live",
+        new=AsyncMock(return_value=report),
+    ):
+        with client.websocket_connect(path) as ws:
+            frame = ws.receive_json()
+    assert frame == {"type": "report", "data": report}
+    assert "timeframe" not in frame["data"]
+    assert len(frame["data"]["intraday"]) == 60
+
+
+@pytest.mark.parametrize(
+    "tf, bins, first_close",
+    [("5m", 12, 104.0), ("15m", 4, 114.0)],
+)
+def test_report_tf_wide_resamples_and_aligns_emas(tf, bins, first_close):
+    client = _make_client()
+    report = _tf_report()
+    with patch(
+        "api.reports_api.nifty._compute_live",
+        new=AsyncMock(return_value=report),
+    ):
+        with client.websocket_connect(f"/ws/nifty/report?tf={tf}") as ws:
+            frame = ws.receive_json()
+    data = frame["data"]
+    assert frame["type"] == "report"
+    assert data["timeframe"] == tf
+    assert len(data["intraday"]) == bins
+    assert len(data["candles"]) == bins
+    assert data["intraday"][0]["time"] == "2026-10-16T09:15:00+05:30"
+    assert data["intraday"][0]["close"] == first_close
+    assert [e["period"] for e in data["emas"]] == [9, 20]
+    for e in data["emas"]:
+        assert len(e["data"]) == bins
+    bin_closes = [b["close"] for b in data["intraday"]]
+    if bins >= 9:
+        assert data["emas"][0]["data"][-1] == pytest.approx(
+            _manual_ema_tail(bin_closes, 9)
+        )
+    # Verdict scalars stay canonical-1m and the cached source is unmutated.
+    assert data["strength"] == {"ema9": 42.0, "ema20": 41.0}
+    assert len(report["intraday"]) == 60 and "timeframe" not in report
+
+
+def test_report_tf_invalid_rejected_with_error_frame_then_close_1008():
+    client = _make_client()
+    compute = AsyncMock(return_value=_tf_report())
+    with patch("api.reports_api.nifty._compute_live", new=compute):
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect("/ws/nifty/report?tf=3m") as ws:
+                frame = ws.receive_json()
+                assert frame["type"] == "error"
+                assert "unsupported timeframe" in frame["message"]
+                ws.receive_json()
+    assert exc_info.value.code == 1008
+    compute.assert_not_called()

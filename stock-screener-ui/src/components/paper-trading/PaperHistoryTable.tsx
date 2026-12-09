@@ -42,6 +42,7 @@ import {
 } from "../../utils/tradeHistoryUtils";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { createNarrowMemo } from "./stableSelectors";
+import { sessionDateKey } from "../../utils/chart/time";
 type PaperTradingSnapshot = ReturnType<typeof getPaperTradingState>;
 
 function useQuickFilter(state: () => PaperTradingSnapshot) {
@@ -167,6 +168,9 @@ function HistoryFilters(props: {
   );
 }
 
+// Presentation over the loaded/filtered rows only — totals describe the
+// rows shown, not the full day (a filtered subset must not read as a day total).
+// Wins are net > 0, losses net < 0; a zero-net trade is neither.
 function DaySummary(props: {
   date: string;
   trades: PaperTrade[];
@@ -321,7 +325,8 @@ function TradeDetail(props: { trade: PaperTrade }) {
 }
 
 function tradeDate(trade: PaperTrade): string {
-  return (trade.exit_time || "").split("T")[0];
+  // IST calendar date of exit — a bare UTC slice mis-groups late-evening UTC exits.
+  return sessionDateKey(trade.exit_time) ?? "";
 }
 
 // The historical first-load order is newest-day-first. When no sort was ever
@@ -627,12 +632,14 @@ export function PaperHistoryTable() {
   ) => {
     setSelectedSymbol(symbol);
     if (tradeId) setSelectedTradeId(tradeId, strategyType, strategyId);
-    const entryDate = entryTime ? entryTime.split("T")[0] : undefined;
+    // IST session dates, matching the day-group key: a UTC slice would fetch
+    // the chart for the wrong session on late-evening UTC exits.
+    const entryDate = sessionDateKey(entryTime) ?? undefined;
     const fromDate = entryDate
       ? dayjs(entryDate).subtract(7, "day").format("YYYY-MM-DD")
       : undefined;
     const currentState = getPaperTradingState();
-    const date = exitTime ? exitTime.split("T")[0] : dayjs().format("YYYY-MM-DD");
+    const date = sessionDateKey(exitTime) ?? dayjs().format("YYYY-MM-DD");
     await fetchPaperChart(symbol, date, currentState.chartTimeframe, strategyId, fromDate);
   };
 

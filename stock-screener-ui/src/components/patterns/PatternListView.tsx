@@ -14,7 +14,6 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { triggerDistancePct } from "./triggerDistance";
 import { directionGlyph, directionTone } from "./symbolMatrix";
 import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
@@ -330,13 +329,13 @@ export function PatternListView(props: PatternListViewProps) {
     {
       id: "to_trigger",
       header: "To trigger",
-      accessorFn: (hit) => (isBaseHit(hit) ? triggerDistancePct(hit) : null),
+      // Backend-computed `pct_to_trigger`, rendered verbatim (null = no trigger).
+      accessorFn: (hit) => hit.pct_to_trigger ?? null,
       size: 100,
       meta: { align: "right" },
       cell: (ctx) => {
-        const distance = isBaseHit(ctx.row.original)
-          ? triggerDistancePct(ctx.row.original)
-          : null;
+        const raw = ctx.row.original.pct_to_trigger;
+        const distance = raw != null && Number.isFinite(raw) ? raw : null;
         return (
           <NumCell
             value={distance}

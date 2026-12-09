@@ -14,7 +14,10 @@ function withAlpha(hex: string, alpha: number): string {
   const b = parseInt(h.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
-import type { PaperBotSnapshot } from "../../types/paperTrading";
+import type { PaperBotSnapshot, PaperScanItem } from "../../types/paperTrading";
+
+// `near_pct` is not on PaperScanItem yet (F14a owns the types refill).
+type ScanItemWithNear = PaperScanItem & { near_pct?: number };
 
 afterEach(() => {
   cleanup();
@@ -81,22 +84,26 @@ function createMockSnapshot(
         price: 2520,
         or_high: 2525,
         or_low: 2500,
+        // Backend near_pct is canonical; 2.34 differs from the 0.20% OR-range recompute.
+        near_pct: 2.34,
         reason: "ORB breakout above 2525",
         strategy_name: "ORB Strategy",
         strategy_id: 1,
         timestamp: new Date(Date.now() - 30_000).toISOString(),
-      },
+      } as ScanItemWithNear,
       {
         symbol: "TCS",
         status: "watching",
         side: "LONG",
         price: 3850,
         high_52w: 3900,
+        // Backend near_pct is canonical; 4.56 differs from the 1.28% 52W recompute.
+        near_pct: 4.56,
         reason: "Near 52W high support",
         strategy_name: "SR Breakout",
         strategy_id: 2,
         timestamp: new Date(Date.now() - 180_000).toISOString(),
-      },
+      } as ScanItemWithNear,
       {
         symbol: "INFY",
         status: "rejected",
@@ -668,23 +675,24 @@ describe("WatchlistScan2", () => {
       expect(cells[2]).toHaveTextContent("-");
     });
 
-    test("near column shows percentage for items with ORB or 52W levels", () => {
+    test("near column renders backend near_pct verbatim, not a recompute", () => {
       const snap = createMockSnapshot();
       r(() => <WatchlistScan2 snapshot={snap} selectedSymbol={null} />);
-      const tcsRow = row("TCS");
-      expect(within(tcsRow).getByText(/1\.\d+%/)).toBeInTheDocument();
+      // OR-range recompute for RELIANCE would be 0.20%; 52W recompute for TCS 1.28%.
+      expect(within(row("RELIANCE")).getByText("2.34%")).toBeInTheDocument();
+      expect(within(row("TCS")).getByText("4.56%")).toBeInTheDocument();
     });
 
-    test("near column shows dash when no levels available", () => {
+    test("near column shows em dash when backend near_pct absent", () => {
       const snap = createMockSnapshot();
       r(() => <WatchlistScan2 snapshot={snap} selectedSymbol={null} />);
-      expect(within(row("INFY")).getByText("-")).toBeInTheDocument();
+      expect(within(row("INFY")).getByText("—")).toBeInTheDocument();
     });
 
     test("watching status near column has yellow color", () => {
       const snap = createMockSnapshot();
       r(() => <WatchlistScan2 snapshot={snap} selectedSymbol={null} />);
-      const nearCell = within(row("TCS")).getByText(/1\.\d+%/);
+      const nearCell = within(row("TCS")).getByText("4.56%");
       expect(nearCell).toBeInTheDocument();
     });
 
@@ -809,7 +817,7 @@ describe("WatchlistScan2", () => {
       expect(cells[1]).toHaveTextContent("-");
     });
 
-    test("item with non-numeric near values shows dash", () => {
+    test("item without backend near_pct shows em dash in near column", () => {
       r(
         <WatchlistScan2
           snapshot={createMockSnapshot({
@@ -831,7 +839,7 @@ describe("WatchlistScan2", () => {
         />,
       );
       const cells = within(row("BADNEAR")).getAllByRole("cell");
-      expect(cells[3]).toHaveTextContent("-");
+      expect(cells[3]).toHaveTextContent("—");
     });
 
     test("item with empty strategy_name shows dash badge", () => {
@@ -949,6 +957,10 @@ describe("WatchlistScan2", () => {
       expect(reliance).toHaveTextContent("Strategy");
       expect(reliance).toHaveTextContent("ORB Strategy");
       expect(reliance).toHaveTextContent("ORB breakout above 2525");
+      // Narrow cards render the backend near_pct verbatim; absent near_pct is an em dash.
+      expect(screen.getByTestId("watchlist-narrow-near-RELIANCE")).toHaveTextContent("2.34%");
+      expect(screen.getByTestId("watchlist-narrow-near-TCS")).toHaveTextContent("4.56%");
+      expect(screen.getByTestId("watchlist-narrow-near-INFY")).toHaveTextContent("—");
     });
 
     test("cards emit no synthetic scroll cues", () => {

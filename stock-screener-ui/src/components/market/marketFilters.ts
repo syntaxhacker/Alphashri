@@ -1,4 +1,5 @@
-import type { MarketPctKey, MarketRow, MarketUniverse } from "../../types/marketScreener";
+import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
+import { MARKET_SYMBOL_CAP } from "../../config/apiLimits";
 import {
   CAP_TIER_KEYS,
   capTierLabel as descriptorCapTierLabel,
@@ -80,7 +81,13 @@ export interface MarketFilterState {
   from52wLowMax: number | null;
   volumeMin: number | null;
   valueTradedMin: number | null;
-  /** Value/fundamental bounds. Ratios and percentages are unit-neutral. */
+  /**
+   * Value/fundamental bounds. Ratios and percentages are unit-neutral —
+   * except `fcfYieldMin`, which is percent in state (5 = 5%, as labelled)
+   * but ratio on the snapshot wire (fcf/mcap, 0.05); the builder converts.
+   * The separate `fcf_yield_pct_min` percentile gate is 0..1 and is not
+   * this field.
+   */
   peMax: number | null;
   psMax: number | null;
   pbMax: number | null;
@@ -94,8 +101,9 @@ export interface MarketFilterState {
    * Sector-relative gates, 0..1, "fraction of the row's own sector it beats":
    * 0 = best, 1 = worst. Preferred over the absolute bounds above for the
    * presets because a flat threshold means different things per sector and
-   * rejects large caps on rounding. Ranks ship per-row from the snapshot
-   * (`pct`/`pctAvail`); the filter only compares bounds.
+   * rejects large caps on rounding. Sent to the backend as
+   * `pe_pct_max`/`roe_pct_min`/`de_pct_max` (see buildSnapshotFilterParams);
+   * ranks still ship per-row (`pct`/`pctAvail`) for display.
    */
   pePctMax: number | null;
   roePctMin: number | null;
@@ -159,73 +167,6 @@ export function defaultMarketFilters(
 
 const has = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
-function inRange(
-  value: number | null | undefined,
-  min: number | null | undefined,
-  max: number | null | undefined,
-): boolean {
-  const lo = has(min) ? min : null;
-  const hi = has(max) ? max : null;
-  if (lo === null && hi === null) return true;
-  // A NaN row sits outside a bound no matter which way it is compared, so a
-  // `value == null` check alone let stale cached prints survive every gate.
-  if (!has(value)) return false;
-  if (lo !== null && value < lo) return false;
-  if (hi !== null && value > hi) return false;
-  return true;
-}
-
-/* ── Sector-relative percentile gates ────────────────────────────────────────
- *
- * Absolute thresholds do not travel: a flat "ROE ≥ 15" rejects SBIN (ROE 14.58)
- * while admitting a small cap at ROE 4200% off a one-off gain, and the same
- * number means different things in Utilities and Technology. Percentile
- * gates inside each row's own sector bucket are the portable form
- * (api/value_scan, AGENTS.md "absolute thresholds do not travel between
- * markets").
- *
- * Ranks are computed ONCE on the backend over the pre-gate frame (canonical
- * value_scan peer_medians/_percentiles, alias-merged sector buckets) and
- * shipped per row as `pct`/`pctAvail`. This module only compares the user's
- * bounds, so the Market rail and the Deep Value tab rank a row identically.
- */
-
-/**
- * One shipped percentile gate, with the backend's two distinct absences:
- * `pctAvail[key] === false` (metric unavailable for the bucket, coverage
- * below MIN_METRIC_COVERAGE) SKIPS the gate; a missing/non-finite rank in
- * every other case (row has no value, or a legacy payload with no ranks at
- * all) fails closed — unknown != pass (value_scan filters semantics).
- */
-function pctGatePasses(
-  row: MarketRow,
-  key: MarketPctKey,
-  bound: number,
-  direction: "min" | "max",
-): boolean {
-  if (row.pctAvail?.[key] === false) return true;
-  const v = row.pct?.[key];
-  if (v === undefined || !Number.isFinite(v)) return false;
-  return direction === "max" ? v <= bound : v >= bound;
-}
-
-function isAboveSma(close: number | null, sma: number | null): boolean {
-  return close !== null && sma !== null && close > sma;
-}
-
-// Rows are treated as immutable; in-place mutation of a cached row would serve a
-// stale haystack. When the snapshot refreshes, new row objects arrive and the
-// WeakMap entry is rebuilt automatically.
-const searchIndexCache = new WeakMap<MarketRow, string>();
-
-function searchableText(row: MarketRow): string {
-  const cached = searchIndexCache.get(row);
-  if (cached !== undefined) return cached;
-  const haystack = `${row.symbol} ${row.name} ${row.sector ?? ""}`.toLowerCase();
-  searchIndexCache.set(row, haystack);
-  return haystack;
-}
-
 const SORT_COMPARATORS: Record<MarketSortKey, (a: MarketRow, b: MarketRow) => number> = {
   day_desc: (a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity),
   day_asc: (a, b) => (a.change ?? Infinity) - (b.change ?? Infinity),
@@ -254,62 +195,105 @@ export function sortMarketRows(rows: MarketRow[], sort: MarketSortKey): MarketRo
 }
 
 /**
- * Filter-only pass. No sort — callers that only need a row subset or a count
- * must not pay for the sort.
+ * Maps {@link MarketFilterState} to `GET /api/market/snapshot` filter Query
+ * params — the backend owns filtering (including pct gates and NaN
+ * fail-closed semantics); this module only translates state to wire names.
+ * Param names follow the B8 contract: `<field>_min` / `<field>_max` over the
+ * snapshot row fields, `pe_pct_max` / `roe_pct_min` / `de_pct_max` for the
+ * sector-percentile gates, `q` for search. Committed search tokens (the
+ * panel's `options.symbols`) win over `q`: they emit the exact-match
+ * `symbols=` param (trimmed, uppercased, deduped, capped at the backend's
+ * 20) and `q` is omitted, so the two never AND against each other.
+ *
+ * `fcfYieldMin` is the one converted bound: percent in state, ratio on the
+ * wire, because the snapshot ships `fcf_yield` as fcf/mcap (0.05 = 5%).
+ *
+ * US-floor decision (pinned — do not "convert"): the mover presets carry
+ * `mcapMinCr = 500` (₹ crore, the India dashboard floor) and the backend
+ * `mcap_min` is universe-native, so sending 500 for the US universe would
+ * mean $500B and empty the board. No Cr→$B conversion is invented here:
+ * `mcap_min`/`mcap_max` are omitted entirely for USD universes, mover
+ * presets act as pure sorts there, and the preset label layer must not
+ * claim a $500B floor (see `moverFloorLabel`).
  */
-export function filterOnlyMarketRows(
-  rows: MarketRow[],
-  filters: MarketFilterState,
-): MarketRow[] {
-  const search = filters.search.trim().toLowerCase();
+export function buildSnapshotFilterParams(
+  state: MarketFilterState,
+  universe: MarketUniverse = "all_equity",
+  options?: { symbols?: readonly string[] },
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  const setNum = (key: string, value: number | null | undefined): void => {
+    if (value != null && Number.isFinite(value)) params[key] = String(value);
+  };
 
-  return rows.filter((row) => {
-    // Percentile gates compare against the backend-shipped ranks only; the
-    // rail exposes pe/roe/de bounds (presetFields), so only those apply.
-    if (has(filters.pePctMax) && !pctGatePasses(row, "pe", filters.pePctMax, "max")) return false;
-    if (has(filters.roePctMin) && !pctGatePasses(row, "roe", filters.roePctMin, "min")) return false;
-    if (has(filters.dePctMax) && !pctGatePasses(row, "de", filters.dePctMax, "max")) return false;
-    if (search) {
-      if (!searchableText(row).includes(search)) return false;
-    }
-    if (filters.capTiers.size > 0) {
-      const tier = (row.capTier ?? "").toLowerCase();
-      if (!filters.capTiers.has(tier)) return false;
-    }
-    if (!inRange(row.close, filters.priceMin, filters.priceMax)) return false;
-    if (!inRange(row.change, filters.dayChangeMin, filters.dayChangeMax)) return false;
-    if (!inRange(marketCapOf(row), filters.mcapMinCr, filters.mcapMaxCr)) return false;
-    if (!inRange(row.rsi, filters.rsiMin, filters.rsiMax)) return false;
-    if (!inRange(row.relativeVolume, filters.relVolMin, filters.relVolMax)) return false;
-    if (!inRange(row.gap, filters.gapMin, filters.gapMax)) return false;
-    if (!inRange(row.rangeVsAtr, filters.rangeVsAtrMin, null)) return false;
-    if (!inRange(row.to52wHighPct, filters.to52wHighMin, filters.to52wHighMax)) return false;
-    if (!inRange(row.from52wLowPct, filters.from52wLowMin, filters.from52wLowMax)) return false;
-    if (!inRange(row.volume, filters.volumeMin, null)) return false;
-    if (!inRange(row.valueTraded, filters.valueTradedMin, null)) return false;
-    if (!inRange(row.peRatio, null, filters.peMax)) return false;
-    if (!inRange(row.psRatio, null, filters.psMax)) return false;
-    if (!inRange(row.pbRatio, null, filters.pbMax)) return false;
-    if (!inRange(row.roe, filters.roeMin, null)) return false;
-    if (!inRange(row.dividendYield, filters.divYieldMin, null)) return false;
-    if (!inRange(row.fcfYield, filters.fcfYieldMin, null)) return false;
-    if (!inRange(row.debtToEquity, null, filters.debtToEquityMax)) return false;
-    if (!inRange(row.revYoy, filters.revYoyMin, null)) return false;
-    if (!inRange(row.epsYoy, filters.epsYoyMin, null)) return false;
-    if (filters.aboveSma20 && !isAboveSma(row.close, row.sma20)) return false;
-    if (filters.aboveSma50 && !isAboveSma(row.close, row.sma50)) return false;
-    if (filters.aboveSma200 && !isAboveSma(row.close, row.sma200)) return false;
-    if (filters.fnoOnly && !row.fno) return false;
-    if (filters.sectors.length > 0 && !filters.sectors.includes(row.sector ?? "")) return false;
-    return true;
-  });
-}
-
-export function filterMarketRows(
-  rows: MarketRow[],
-  filters: MarketFilterState,
-): MarketRow[] {
-  return sortMarketRows(filterOnlyMarketRows(rows, filters), filters.sort);
+  const tokens: string[] = [];
+  const seenTokens = new Set<string>();
+  for (const raw of options?.symbols ?? []) {
+    const token = raw.trim().toUpperCase();
+    if (!token || seenTokens.has(token)) continue;
+    seenTokens.add(token);
+    tokens.push(token);
+    if (tokens.length >= MARKET_SYMBOL_CAP) break;
+  }
+  if (tokens.length > 0) {
+    params.symbols = tokens.join(",");
+  } else {
+    const q = state.search?.trim();
+    if (q) params.q = q;
+  }
+  if (state.capTiers.size > 0) {
+    params.cap_tiers = [...state.capTiers].filter(Boolean).sort().join(",");
+  }
+  setNum("price_min", state.priceMin);
+  setNum("price_max", state.priceMax);
+  setNum("change_min", state.dayChangeMin);
+  setNum("change_max", state.dayChangeMax);
+  // Universe-native: India only (see the US-floor decision above).
+  if (marketUniverseDescriptor(universe).currency !== "USD") {
+    setNum("mcap_min", state.mcapMinCr);
+    setNum("mcap_max", state.mcapMaxCr);
+  }
+  setNum("rsi_min", state.rsiMin);
+  setNum("rsi_max", state.rsiMax);
+  setNum("relvol_min", state.relVolMin);
+  setNum("relvol_max", state.relVolMax);
+  setNum("gap_min", state.gapMin);
+  setNum("gap_max", state.gapMax);
+  setNum("range_vs_atr_min", state.rangeVsAtrMin);
+  setNum("to_52w_high_min", state.to52wHighMin);
+  setNum("to_52w_high_max", state.to52wHighMax);
+  setNum("from_52w_low_min", state.from52wLowMin);
+  setNum("from_52w_low_max", state.from52wLowMax);
+  setNum("volume_min", state.volumeMin);
+  setNum("value_traded_min", state.valueTradedMin);
+  setNum("pe_max", state.peMax);
+  setNum("ps_max", state.psMax);
+  setNum("pb_max", state.pbMax);
+  setNum("roe_min", state.roeMin);
+  setNum("div_yield_min", state.divYieldMin);
+  // State is percent (5 = 5%); snapshot ships fcf/mcap ratio, so convert.
+  // Not `fcf_yield_pct_min`: that percentile gate is 0..1, a different field.
+  // Round via toFixed before stringification: raw 0.07/100 stringifies as
+  // "0.0007000000000000001" (1ulp high), which would exclude a row sitting
+  // exactly on the backend's inclusive bound.
+  const fcfYieldMin = state.fcfYieldMin;
+  setNum(
+    "fcf_yield_min",
+    has(fcfYieldMin) ? Number((fcfYieldMin / 100).toFixed(10)) : null,
+  );
+  setNum("debt_to_equity_max", state.debtToEquityMax);
+  setNum("rev_yoy_min", state.revYoyMin);
+  setNum("eps_yoy_min", state.epsYoyMin);
+  setNum("pe_pct_max", state.pePctMax);
+  setNum("roe_pct_min", state.roePctMin);
+  setNum("de_pct_max", state.dePctMax);
+  if (state.aboveSma20) params.above_sma20 = "true";
+  if (state.aboveSma50) params.above_sma50 = "true";
+  if (state.aboveSma200) params.above_sma200 = "true";
+  if (state.fnoOnly) params.fno_only = "true";
+  const sectors = state.sectors.filter((s) => s.trim() !== "");
+  if (sectors.length > 0) params.sectors = sectors.join(",");
+  return params;
 }
 
 /** Distinct, alphabetically sorted sectors present in the snapshot. Works for
@@ -556,9 +540,14 @@ export const MOVER_MIN_MCAP_CR = 500;
 /**
  * The shared mover floor in the active universe's unit. Ten cards repeated it
  * as a chip (and printed "Cr" on a US session); the gallery states it once.
+ * USD universes have no floor (US-floor decision on
+ * {@link buildSnapshotFilterParams}): returning "$500B" there would restate
+ * ₹500 Cr in dollars, so the label is empty and the gallery must not invent
+ * one.
  */
 export function moverFloorLabel(universe: MarketUniverse = "all_equity"): string {
   const descriptor = marketUniverseDescriptor(universe);
+  if (descriptor.currency === "USD") return "";
   return `${descriptor.currencySymbol}${MOVER_MIN_MCAP_CR}${descriptor.capUnit}`;
 }
 

@@ -221,7 +221,7 @@ const quotedRows = () => [
   memberRow("CCC", 0.5, 200, 1.4),
 ];
 
-/** Snapshot row carrying 52W fields, for the fallback aggregation tests. */
+/** Snapshot row carrying 52W fields and a sector, for the no-fallback empty-state test. */
 function rangeRow(
   symbol: string,
   sector: string,
@@ -1300,52 +1300,21 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(document.activeElement).toBe(member);
   });
 
-  test("fallback groups compute 52W breadth from snapshot rows (backend bounds, invalid excluded)", async () => {
+  test("empty backend groups show the empty state — snapshot rows are never aggregated client-side", async () => {
     state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
-    const rows = [
-      // Alpha: 3 valid of 7 — boundary high (95 = 0.95·100), boundary low
-      // (55 = 1.10·50), one mid; the rest are invalid and leave the denominator.
+    // Rows carry sectors and 52W fields; a client fallback would happily
+    // fabricate Alpha/Beta rows from them. The board must stay empty.
+    renderBoard(vi.fn(), [
       rangeRow("A1", "Alpha", 95, 100, 50, 3),
       rangeRow("A2", "Alpha", 55, 100, 50, 2),
-      rangeRow("A3", "Alpha", 75, 100, 50, 1),
-      rangeRow("A4", "Alpha", null, 100, 50, 0),
-      rangeRow("A5", "Alpha", 100, null, 50, 0),
-      rangeRow("A6", "Alpha", 0, 100, 50, 0),
-      rangeRow("A7", "Alpha", 80, 50, 50, 0),
-      // Beta: 4 valid, positions 10/20/30/100 -> even-count median 25.
       rangeRow("B1", "Beta", 60, 150, 50, 1),
-      rangeRow("B2", "Beta", 70, 150, 50, 1),
-      rangeRow("B3", "Beta", 80, 150, 50, 1),
-      rangeRow("B4", "Beta", 150, 150, 50, 1),
-      // Gamma: no valid rows -> all three stats null.
-      rangeRow("G1", "Gamma", null, null, null, 1),
-      rangeRow("G2", "Gamma", 10, 10, 10, 1),
-    ];
-    renderBoard(vi.fn(), rows);
-    await screen.findByTestId("theme-board");
-
-    // Fallback rows are slug-less, ordered Beta/Gamma (both +1.00%) then Alpha.
-    expect(screen.getByTestId("theme-board-name-no-slug-0")).toHaveTextContent("Beta");
-    expect(screen.getByTestId("theme-board-name-no-slug-1")).toHaveTextContent("Gamma");
-    expect(screen.getByTestId("theme-board-name-no-slug-2")).toHaveTextContent("Alpha");
-
-    const alpha = screen.getByTestId("theme-board-breadth-no-slug-2");
-    expect(alpha).toHaveTextContent("H 33% · L 33%");
-    expect(alpha).toHaveAttribute("title", "median 50% of 52W range");
-    expect(screen.getByTestId("theme-board-row-no-slug-2").getAttribute("title")).toContain(
-      "33% near 52W high · 33% near 52W low",
-    );
-
-    const beta = screen.getByTestId("theme-board-breadth-no-slug-0");
-    expect(beta).toHaveTextContent("H 25% · L 0%");
-    expect(beta).toHaveAttribute("title", "median 25% of 52W range");
-
-    const gamma = screen.getByTestId("theme-board-breadth-no-slug-1");
-    expect(gamma).toHaveTextContent("52W n/a");
-    expect(gamma).not.toHaveTextContent("H —");
-    expect(screen.getByTestId("theme-board-row-no-slug-1").getAttribute("title")).toContain(
-      "52W n/a",
-    );
+      rangeRow("B2", "Beta", 150, 150, 50, 1),
+    ]);
+    expect(await screen.findByTestId("theme-board-empty")).toHaveTextContent("No themes");
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.queryByText("Beta")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
   });
 
   test("a single null breadth side keeps its dash on the board, tooltip and detail", async () => {
@@ -1448,29 +1417,21 @@ describe("ThemeBoard — accessibility contract", () => {
     expect(avatar?.closest('[aria-hidden="true"]')).not.toBeNull();
   });
 
-  test("a poll keeps each theme's row node when the ranking reorders", async () => {
-    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
-    const [rows, setRows] = createSignal<MarketRow[]>([
-      rangeRow("A1", "Alpha", 100, 110, 90, 2),
-      rangeRow("B1", "Beta", 100, 110, 90, 1),
-    ]);
+  test("a poll keeps each theme's row node across fresh snapshot objects", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>(quotedRows());
     renderWithProviders(() => (
       <ThemeBoard rows={rows()} overallRows={rows()} onSymbolClick={vi.fn()} />
     ));
     await screen.findByTestId("theme-board");
-    const rowFor = (name: string) =>
-      screen.getByText(name).closest('[data-testid^="theme-board-row-"]') as HTMLElement;
-    const alpha = rowFor("Alpha");
+    const row = screen.getByTestId("theme-board-row-theme-1");
 
-    // A fresh snapshot: new objects, and Alpha drops below Beta in the ranking.
-    setRows([
-      rangeRow("A1", "Alpha", 100, 110, 90, -1),
-      rangeRow("B1", "Beta", 100, 110, 90, 5),
-    ]);
+    // A fresh snapshot is what the poll delivers: new objects, same symbols.
+    // Backend groups are not refetched, and the row DOM node must survive.
+    setRows(quotedRows());
     await flush();
 
-    expect(rowFor("Alpha")).toBe(alpha);
-    expect(alpha).toHaveAccessibleName(/-1\.00%/);
+    expect(screen.getByTestId("theme-board-row-theme-1")).toBe(row);
+    expect(row).toHaveAccessibleName(/AI Infrastructure/);
   });
 
   test("closing the detail returns focus to its row, and Escape closes it", async () => {

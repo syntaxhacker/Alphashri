@@ -1,7 +1,7 @@
 {
   "feature": "report-alert-log",
   "route": "/report/index",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "a40450dd3870a469ceb146cf4cfe87faa6d4ece2",
   "viewports": [
     1600,
     390
@@ -32,5 +32,6 @@
       "mock": false
     }
   ],
-  "source": "real-api"
+  "source": "real-api",
+  "head_advanced_for": "head advanced via audit:evidence --fix at freeze; src/api changes since 0c739205 cannot alter these captured default-1m states (report route consumes only reportNifty.ts from the changed set; arming/tape/replay/burst fetchers unchanged; tf plumbing inert at 1m); all other changed src/api modules are outside /report/index. Pixels unchanged — originals are real-api captures at 0c739205; honest recapture blocked 2026-12-09 (no recorded sessions/arming on disk)."
 }

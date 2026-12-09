@@ -73,11 +73,11 @@ function ByBotTab(props: { summary: StrategyRunnerSummary | null; trades: Strate
     }
     return Array.from(grouped.entries()).map(([uuid, btrades]) => {
       const winners = btrades.filter((t) => t.pnl > 0).length;
-      const losers = btrades.filter((t) => t.pnl <= 0).length;
+      const losers = btrades.filter((t) => t.pnl < 0).length;
       const netPnl = btrades.reduce((s, t) => s + t.net_pnl, 0);
       const pf = losers > 0
         ? btrades.filter((t) => t.pnl > 0).reduce((s, t) => s + t.pnl, 0) /
-          Math.abs(btrades.filter((t) => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0))
+          Math.abs(btrades.filter((t) => t.pnl < 0).reduce((s, t) => s + t.pnl, 0))
         : btrades.filter((t) => t.pnl > 0).length > 0 ? Infinity : 0;
       return {
         uuid,
@@ -160,12 +160,12 @@ function BySymbolTab(props: TabsProps) {
     }
     return Array.from(grouped.entries()).map(([symbol, strades]) => {
       const winners = strades.filter((t) => t.pnl > 0).length;
-      const losers = strades.filter((t) => t.pnl <= 0).length;
+      const losers = strades.filter((t) => t.pnl < 0).length;
       const netPnl = strades.reduce((s, t) => s + t.net_pnl, 0);
       const uniqueBots = new Set(strades.map((t) => t.bot_uuid));
       const pf = losers > 0
         ? strades.filter((t) => t.pnl > 0).reduce((s, t) => s + t.pnl, 0) /
-          Math.abs(strades.filter((t) => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0))
+          Math.abs(strades.filter((t) => t.pnl < 0).reduce((s, t) => s + t.pnl, 0))
         : strades.filter((t) => t.pnl > 0).length > 0 ? Infinity : 0;
       const botPnlMap = new Map<string, number>();
       for (const t of strades) {

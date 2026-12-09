@@ -675,7 +675,7 @@ describe("fetchAnalytics", () => {
   });
 
   it("calls setAnalyticsData on success", async () => {
-    const data = { total_pnl: 5000, win_rate: 0.6 };
+    const data = { total_pnl: 5000, win_rate: 60 };
     mockedFetch.mockResolvedValue(data);
 
     const { setAnalyticsData } = await import("../state/paperTrading");
@@ -686,7 +686,7 @@ describe("fetchAnalytics", () => {
   });
 
   it("returns data on success", async () => {
-    const data = { total_pnl: 5000, win_rate: 0.6 };
+    const data = { total_pnl: 5000, win_rate: 60 };
     mockedFetch.mockResolvedValue(data);
 
     const result = await fetchAnalytics();

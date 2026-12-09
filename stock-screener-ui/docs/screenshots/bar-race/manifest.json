@@ -1,16 +1,16 @@
 {
   "feature": "bar-race",
   "route": "/screener?view=vis&vis=race",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "bar-race-relvol-1600.png": "40a2b5d11d4e57e98af7185552de52fd6d05416aa16ee3b457cf04dcbae0e584",
-    "bar-race-change-1600.png": "6b2f4258dd44f49fc7de08f687427f5aadc9212176bc3d866943f6f97128f1d3",
-    "bar-race-turnover-1600.png": "c5faa3f38337e176f4a0cc6c7c6654b9619e074c3de05eaf520c02d7ee566627",
-    "bar-race-paused-1600.png": "785520cb4d0a072c24f6ea7642ed1f395fad67da309b9d73d0d8f306e6294391",
+    "bar-race-relvol-1600.png": "32a1ee6dd16dda58351b51c8414e6039fb1789ddc6c35f0d921292e8c9f6fb30",
+    "bar-race-change-1600.png": "cc96e7bb16c36da6eb4901d717a94d549cf92fda2dcc32a826911b29a4fe4d14",
+    "bar-race-turnover-1600.png": "d686ebe523719de407a2522b32b2e7377d7aeab1fccf946efce0b80b611129ef",
+    "bar-race-paused-1600.png": "08bedb2dabc5c50ad11d8fc32d9937bf0feaec09f51ec2aa765f7ee094e0814f",
     "bar-race-relvol-390.png": "157b88f087a93febcb7536d8759b377dd96183aee8f2616c2c7996ac1dd7e088"
   },
   "states": [
@@ -19,21 +19,21 @@
       "files": {
         "1600": "bar-race-relvol-1600.png"
       },
-      "covers": "Bar race at 1600x1000 ranked by relative volume (MCCHRLS-B 351.5x leads; values spot-checked vs API snapshot)."
+      "covers": "Bar race at 1600x1000 ranked by relative volume (LAXMIDENTL 162.1x leads, QUADFUTURE 154.9x, NIITLTD 147.4x; values spot-checked vs API snapshot)."
     },
     {
       "id": "change-1600",
       "files": {
         "1600": "bar-race-change-1600.png"
       },
-      "covers": "Bar race at 1600x1000 ranked by |day change| with signed labels and signed colour (RBMINFRA -19.99% red at rank 4)."
+      "covers": "Bar race at 1600x1000 ranked by |day change| with signed labels and signed colour (top-4 at +20.00%: ORCHASP, NIITMTS, EMAMIREAL, KEYFINSERV; sole red NARMADA -13.98%)."
     },
     {
       "id": "turnover-1600",
       "files": {
         "1600": "bar-race-turnover-1600.png"
       },
-      "covers": "Bar race at 1600x1000 ranked by turnover (PARAS Rs 3344Cr leads; currency-compact labels spot-checked vs API)."
+      "covers": "Bar race at 1600x1000 ranked by turnover (ETERNAL ₹3054.6Cr leads, RELIANCE ₹2983.8Cr second; currency-compact labels spot-checked vs API)."
     },
     {
       "id": "paused-1600",

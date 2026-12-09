@@ -34,7 +34,9 @@ import {
   estimatedTileHeightPx,
   suppressTinyFlatLabels,
   toTreemapRow,
+  type MarketColorDomains,
   type MarketSizeMetric,
+  type MarketSnapshotAggregates,
   type MarketTreemapRow,
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
@@ -75,6 +77,12 @@ export interface MarketMapViewProps {
    * plan §8.3). Absent on direct renders, which keep the inline footer.
    */
   onLegend?: (node: JSX.Element | null) => void;
+  /**
+   * Backend pre-gate aggregates (`snapshot.aggregates`). The colour domain
+   * comes from `color_domains[metric]` when present; absent aggregates fall
+   * back to the visible min/max (disclosed in `marketTreemap.ts`).
+   */
+  aggregates?: MarketSnapshotAggregates | null;
 }
 
 export const MARKET_VIEW_OPTIONS = [
@@ -164,6 +172,12 @@ export interface VisRenderProps {
   showSizeControl?: boolean;
   /** Panel status-bar legend slot (see `MarketMapViewProps.onLegend`). */
   onLegend?: (node: JSX.Element | null) => void;
+  /**
+   * Backend pre-gate aggregates, threaded to every renderer by the registry
+   * spread: treemap reads `color_domains`, flow reads `sector_flow`. The
+   * values are universe-level — they intentionally do not move with filters.
+   */
+  aggregates?: MarketSnapshotAggregates | null;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
@@ -274,6 +288,8 @@ function MarketTreemapCanvas(props: {
   /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
   chartWidth?: number;
   chartHeight?: number;
+  /** Backend colour domains; absent means the disclosed visible min/max fallback. */
+  colorDomains?: MarketColorDomains;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -326,7 +342,9 @@ function MarketTreemapCanvas(props: {
   };
 
   const input = () => props.stocks as HeatmapStock[];
-  const colorDomain = createMemo(() => marketColorDomain(input(), props.colorMetric));
+  const colorDomain = createMemo(() =>
+    marketColorDomain(input(), props.colorMetric, props.colorDomains),
+  );
   const colorValues = createMemo(() => {
     const bySymbol = new Map<string, number | null>();
     for (const stock of props.stocks) {
@@ -402,6 +420,8 @@ function MarketTreemapCanvas(props: {
         metric: MarketSizeMetric;
         ready: boolean;
         gate: string;
+        domainMin: number;
+        domainMax: number;
         value: ReturnType<typeof buildStockTreemapOption>;
       }
     | undefined;
@@ -410,13 +430,16 @@ function MarketTreemapCanvas(props: {
     const readyNow = logosReady();
     const infoNow = logoInfo();
     const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
+    const domainNow = colorDomain();
     if (
       optionCache &&
       optionCache.built === builtNow &&
       optionCache.colorMetric === props.colorMetric &&
       optionCache.metric === props.metric &&
       optionCache.ready === readyNow &&
-      optionCache.gate === gateNow
+      optionCache.gate === gateNow &&
+      optionCache.domainMin === domainNow.min &&
+      optionCache.domainMax === domainNow.max
     ) {
       return optionCache.value;
     }
@@ -519,6 +542,13 @@ function MarketTreemapCanvas(props: {
       top: TREEMAP_TOP_INSET_PX,
       // Updates snap instead of animating: per-frame treemap relayout during
       // a metric-switch animation was a chain of 50–150ms longtasks.
+      // animationDurationUpdate:0 alone is not a snap — TreemapView still
+      // reverts every tile to its old shape (0-area for entered nodes) and
+      // animates with a zero-duration track: Animator keyframe percents are
+      // time/maxTime = 0/0 NaN, which poisons shapes to NaN (logo-only blank
+      // frames after a metric switch). animation:false takes the
+      // renderFinally path, like the logo series below.
+      animation: false,
       animationDurationUpdate: 0,
       levels: mainLevels,
       data: mainData,
@@ -556,6 +586,8 @@ function MarketTreemapCanvas(props: {
       metric: props.metric,
       ready: readyNow,
       gate: gateNow,
+      domainMin: min,
+      domainMax: max,
       // Series levels widen past the builder's declared return type here.
       value: nextOption as unknown as ReturnType<typeof buildStockTreemapOption>,
     };
@@ -922,6 +954,7 @@ export function MarketMapView(props: MarketMapViewProps) {
         metrics={metrics()}
         onSymbolClick={props.onSymbolClick}
         onLegend={props.onLegend}
+        colorDomains={props.aggregates?.color_domains}
         chartWidth={chartWidth()}
         chartHeight={chartHeight()}
         onSizeChange={(width, height) => {

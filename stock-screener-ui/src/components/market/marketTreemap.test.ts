@@ -40,7 +40,6 @@ import {
   marketTileTextColor,
   marketTreemapMetrics,
   usableSizeMetrics,
-  robustColorBounds,
   toTreemapRow,
 } from "./marketTreemap";
 import { currencyFor } from "@/config/currency";
@@ -982,36 +981,35 @@ describe("colour follows the selected metric", () => {
 });
 
 /**
- * One bad print (+12026% is almost certainly a corporate action) used to set
- * the raw extent, so a normal ±5% tile got t=sqrt(5/12026)≈0.02 — every tile
- * the same colour. The domain is now a robust median/MAD window clamped inside
- * the raw min/max: clamping happens only when a genuine outlier is present.
+ * The domain is the backend's universe-level aggregate (`color_domains`), not
+ * a client recompute over the visible rows. Fixtures below deliberately use
+ * aggregate bounds the rows would never produce, so consuming them is the
+ * only way these tests pass. Absent aggregates use the disclosed fallback:
+ * the visible rows' own min/max, with no clamping.
  */
-describe("robust colour domain — one bad print cannot flatten the ramp", () => {
+describe("colour domain — backend aggregates with visible-range fallback", () => {
   const SAMPLE = [-43, -5, 0, 5, 12026];
   const CLEAN = [-8, -5, -2, 0, 2, 5, 8];
   const asStocks = (values: number[], metric = "perf_1m"): HeatmapStock[] =>
     values.map((v, i) => ({ symbol: `S${i}`, [metric]: v } as unknown as HeatmapStock));
+  const AGGREGATE = { perf_1m: { min: -10, max: 10 } };
 
-  test("(a) a 5% move reads red/neutral/green, not the flattened raw ±12026 domain", () => {
-    const domain = marketColorDomain(asStocks(SAMPLE), "perf_1m");
+  test("(a) the aggregate domain wins even though the rows compute something else", () => {
+    const domain = marketColorDomain(asStocks(SAMPLE), "perf_1m", AGGREGATE);
+    expect(domain.min).toBe(-10);
+    expect(domain.max).toBe(10);
+    expect(domain.clampedLow).toBe(true); // visible raw min is -43
+    expect(domain.clampedHigh).toBe(true); // visible raw max is 12026
     const up = marketTileColor("perf_1m", 5, domain.min, domain.max);
     const down = marketTileColor("perf_1m", -5, domain.min, domain.max);
-    const mid = marketLerpRgb(50);
     const redBias = (color: string) => parseColor(color).r - parseColor(color).g;
     expect(redBias(up), `up ${up} must read green`).toBeLessThan(0);
     expect(redBias(down), `down ${down} must read red`).toBeGreaterThan(0);
-    expect(Math.abs(redBias(mid)), `mid ${mid} must be neutral`).toBeLessThan(10);
     expect(redBias(down) - redBias(up)).toBeGreaterThan(40);
-    // The raw domain crushes ±5% into nearly the same red sliver; the robust
-    // window is what lets the two directions separate at all.
-    const crushedUp = marketTileColor("perf_1m", 5, -43, 12026);
-    const crushedDown = marketTileColor("perf_1m", -5, -43, 12026);
-    expect(Math.abs(redBias(crushedUp) - redBias(crushedDown))).toBeLessThan(10);
   });
 
   test("(b) the absurd print saturates at the green end and the data is untouched", () => {
-    const domain = marketColorDomain(asStocks(SAMPLE), "perf_1m");
+    const domain = marketColorDomain(asStocks(SAMPLE), "perf_1m", AGGREGATE);
     expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(marketLerpRgb(100));
     expect(domain.clampedHigh).toBe(true);
     expect(domain.max).toBeLessThan(100); // the legend cannot print +12026.5%
@@ -1019,56 +1017,59 @@ describe("robust colour domain — one bad print cannot flatten the ramp", () =>
     expect(row.perf_1m).toBe(12026); // colour saturates, the numeric datum is not rewritten
   });
 
-  test("(c) with no outliers the domain is the raw min/max and old fills are byte-identical", () => {
-    const domain = marketColorDomain(asStocks(CLEAN), "perf_1m");
-    expect(domain.min).toBe(-8);
-    expect(domain.max).toBe(8);
-    expect(domain.clampedLow).toBe(false);
-    expect(domain.clampedHigh).toBe(false);
+  test("tuple and low/high bound shapes parse as aggregate domains", () => {
+    const tuple = marketColorDomain(asStocks(CLEAN), "perf_1m", { perf_1m: [-3, 3] });
+    expect(tuple).toMatchObject({ min: -3, max: 3, clampedLow: true, clampedHigh: true });
+    const lowHigh = marketColorDomain(asStocks(CLEAN), "perf_1m", {
+      perf_1m: { low: -4, high: 6 },
+    });
+    expect(lowHigh).toMatchObject({ min: -4, max: 6 });
+  });
+
+  test("(c) absent aggregates fall back to the visible min/max with no clamping", () => {
+    const clean = marketColorDomain(asStocks(CLEAN), "perf_1m");
+    expect(clean).toEqual({ min: -8, max: 8, clampedLow: false, clampedHigh: false });
     for (const value of CLEAN) {
-      expect(marketTileColor("perf_1m", value, domain.min, domain.max)).toBe(
+      expect(marketTileColor("perf_1m", value, clean.min, clean.max)).toBe(
         marketSignedMetricColor(value, -8, 8),
       );
     }
+    // The disclosed cost of the fallback: an outlier flattens the ramp until
+    // fresh aggregates arrive — no client statistic papers over it.
+    const sample = marketColorDomain(asStocks(SAMPLE), "perf_1m");
+    expect(sample).toEqual({ min: -43, max: 12026, clampedLow: false, clampedHigh: false });
   });
 
-  test("robust bounds are symmetric about zero for a signed metric", () => {
-    const bounds = robustColorBounds(SAMPLE, true);
-    expect(bounds.low).toBeCloseTo(-bounds.high, 8);
-    expect(bounds.high).toBeGreaterThan(5); // a ±5 move stays inside the ramp
-    expect(bounds.high).toBeLessThan(43); // the -43 loss is beyond it
-  });
-
-  test("a distribution with >50% identical values falls back to a finite spread", () => {
-    const bounds = robustColorBounds([1, 1, 1, 1, 1, 100], false);
-    expect(Number.isFinite(bounds.low)).toBe(true);
-    expect(Number.isFinite(bounds.high)).toBe(true);
-    expect(bounds.high).toBeGreaterThan(bounds.low);
-    const domain = marketColorDomain(asStocks([1, 1, 1, 1, 1, 100]), "perf_1m");
-    expect(Number.isFinite(domain.min)).toBe(true);
-    expect(Number.isFinite(domain.max)).toBe(true);
-    expect(domain.clampedHigh).toBe(true);
+  test("an invalid or missing-metric aggregate bound falls back to the visible range", () => {
+    const nan = marketColorDomain(asStocks(CLEAN), "perf_1m", {
+      perf_1m: { min: Number.NaN, max: 10 },
+    });
+    expect(nan).toMatchObject({ min: -8, max: 8, clampedLow: false, clampedHigh: false });
+    const missing = marketColorDomain(asStocks(CLEAN), "perf_1m", { rsi: { min: 0, max: 100 } });
+    expect(missing).toMatchObject({ min: -8, max: 8 });
   });
 
   test("an empty or non-finite universe yields a safe domain", () => {
-    const bounds = robustColorBounds([], true);
-    expect(bounds.high).toBeGreaterThan(bounds.low); // unbounded = do not clamp
     const domain = marketColorDomain([], "perf_1m");
-    expect(domain.min).toBe(0);
-    expect(domain.max).toBe(1);
-    expect(domain.clampedLow).toBe(false);
-    expect(domain.clampedHigh).toBe(false);
+    expect(domain).toEqual({ min: 0, max: 1, clampedLow: false, clampedHigh: false });
     const bad = marketColorDomain(asStocks([Number.NaN, Number.POSITIVE_INFINITY]), "perf_1m");
     expect(bad.max).toBeGreaterThanOrEqual(bad.min);
+    // A present aggregate bound is used even with no visible rows to clamp.
+    const aggOnly = marketColorDomain([], "perf_1m", AGGREGATE);
+    expect(aggOnly).toEqual({ min: -10, max: 10, clampedLow: false, clampedHigh: false });
   });
 
-  test("all-identical finite values widen to a non-degenerate domain", () => {
+  test("all-identical values and a degenerate aggregate bound widen to a non-degenerate domain", () => {
     const signed = marketColorDomain(asStocks([3, 3, 3]), "perf_1m");
     expect(signed.max).toBeGreaterThan(signed.min);
     const zero = marketColorDomain(asStocks([0, 0]), "perf_1m");
     expect(zero.max).toBeGreaterThan(zero.min);
     const unsigned = marketColorDomain(asStocks([500, 500], "mcap"), "mcap");
     expect(unsigned.max).toBeGreaterThan(unsigned.min);
+    const degenerate = marketColorDomain(asStocks(CLEAN), "perf_1m", {
+      perf_1m: { min: 4, max: 4 },
+    });
+    expect(degenerate.max).toBeGreaterThan(degenerate.min);
   });
 });
 
@@ -1167,10 +1168,11 @@ describe("red-green market ramp — token-derived spec", () => {
     expect(marketTileColor("rsi", 10, 10, 100)).toBe(marketTileColor("change_pct", -43, -43, 43));
   });
 
-  test("(d) a +12026 outlier saturates at the green end without flattening the rest", () => {
+  test("(d) a +12026 outlier saturates at the green end under the aggregate domain", () => {
     const values = [-43, -5, 0, 5, 12026];
     const stocks = values.map((v, i) => ({ symbol: `S${i}`, perf_1m: v } as unknown as HeatmapStock));
-    const domain = marketColorDomain(stocks, "perf_1m");
+    // Deliberately narrower than anything the rows compute: proves consumption.
+    const domain = marketColorDomain(stocks, "perf_1m", { perf_1m: { min: -10, max: 10 } });
     expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(specRgb("#2fa36b"));
     expect(domain.clampedHigh).toBe(true);
     expect(domain.max).toBeLessThan(100);
@@ -1536,10 +1538,6 @@ describe("degenerate treemap rows and formatters", () => {
     // so ECharts value mapping never divides by a zero span.
     expect(domain).toEqual({ min: 1.1875, max: 1.3125, clampedLow: false, clampedHigh: false });
     expect(marketTileColor("rsi", 58.2, 58.2, 58.2)).toBe(marketLerpRgb(50));
-    expect(robustColorBounds(null as unknown as number[], false)).toEqual({
-      low: Number.NEGATIVE_INFINITY,
-      high: Number.POSITIVE_INFINITY,
-    });
     const options = marketMetricOptions();
     expect(usableSizeMetrics([null as unknown as HeatmapStock], options)).toEqual(options);
   });

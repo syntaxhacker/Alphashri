@@ -19,6 +19,16 @@ export interface PaperPosition {
   take_profit: number;
   pnl: number;
   pnl_pct: number;
+  /** Backend net unrealized PnL alias (gross minus estimated entry costs); distinct from the gross `pnl` alias. */
+  pnl_net_unrealized?: number;
+  /** Backend gross unrealized PnL alias, before estimated entry costs. */
+  pnl_gross?: number;
+  /** Estimated entry costs deducted from gross to reach net unrealized PnL. */
+  costs_est_entry?: number;
+  /** Backend-emitted F&O lot size; null when not applicable/unknown. */
+  lot_size?: number | null;
+  /** Backend-emitted quantity in units (mirrors `quantity`); null when unknown. */
+  qty_units?: number | null;
   margin_used: number;
   id?: string;
   order_id: string;
@@ -71,14 +81,22 @@ export interface PortfolioStatus {
   margin_used: number;
   position_value: number;
   unrealized_pnl: number;
+  /** Backend net unrealized PnL (gross minus estimated entry costs), verbatim. */
+  unrealized_pnl_net: number;
   realized_pnl: number;
+  /** Backend net realized PnL for today (IST session), verbatim. */
+  realized_pnl_today_net: number;
   total_value: number;
   total_pnl: number;
   total_pnl_pct: number;
   positions: number;
   trades: number;
+  /** Canonical backend daily PnL name; used verbatim, never derived client-side. */
   daily_pnl: number;
+  /** Backend daily PnL pct vs day-start total value, verbatim. */
   daily_pnl_pct: number;
+  /** Backend total value at day start; denominator of `daily_pnl_pct`. */
+  day_start_total_value: number;
   daily_trades: number;
   open_positions: number;
   max_daily_loss_pct?: number;
@@ -112,7 +130,7 @@ export interface Week52Levels {
   high_52w: number;
   low_52w: number;
   distance_to_high_pct: number;
-  distance_to_low_pct: number;
+  distance_from_low_pct: number;
   near_high: boolean;
 }
 
@@ -169,6 +187,12 @@ export interface PaperScanItem {
   or_low?: number;
   or_range_pct?: number;
   high_52w?: number;
+  /** Canonical backend trigger-direction % (`enrich_scan_item_metrics`); null when trigger inputs absent. */
+  near_pct?: number | null;
+  /** Signed (price − 52W high)/52W high ×100; null when price or 52W high absent. */
+  to_52w_high_pct?: number | null;
+  /** (price − prev_close)/prev_close ×100; null when prev close absent. */
+  day_change_pct?: number | null;
   reason?: string;
   strategy_name?: string;
   strategy_id?: number;
@@ -454,6 +478,10 @@ export interface PaperDashboardStrategyRanking {
   strategy_name: string;
   total_net_pnl: number;
   total_trades: number;
+  /** Backend-emitted win count; breakeven membership follows the backend analytics definition at emission time. */
+  winners?: number;
+  /** Backend-emitted loss count; breakeven membership follows the backend analytics definition at emission time. */
+  losers?: number;
   win_rate: number;
   profit_factor: number | null;
   avg_hold_minutes: number;

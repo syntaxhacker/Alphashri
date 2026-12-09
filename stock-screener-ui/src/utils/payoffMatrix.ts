@@ -23,6 +23,7 @@
  */
 
 import {
+  netPremiumOf,
   payoffAt,
   payoffCurve,
   probabilityOfProfit,
@@ -76,11 +77,11 @@ export interface PayoffMatrixCell {
 }
 
 export interface PayoffMatrixKpis {
-  /** Signed entry cost: +debit (buy), −credit (sell). */
+  /** Signed entry cost: +debit (buy), −credit (sell). Always `-netPremiumOf(legs)`. */
   netDebit: number;
-  /** null when the right tail is unbounded. */
+  /** Null only when right-tail (S → ∞) profit is unbounded. */
   maxProfit: number | null;
-  /** null when the left tail is unbounded. */
+  /** Null only when right-tail loss is unbounded; the left tail is floored at spot 0, so a short put's loss stays finite. */
   maxLoss: number | null;
   breakevens: number[];
   /** POP at the nearest expiry; null when IV is unavailable. */
@@ -343,7 +344,6 @@ export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
   const expiries = sanitizeExpiries(input?.expiries);
   const sourceLegs = Array.isArray(input?.legs) ? input.legs : [];
   const pureLegs: OptionLeg[] = [];
-  let netDebit = 0;
 
   for (let i = 0; i < sourceLegs.length; i++) {
     const raw = sourceLegs[i];
@@ -356,10 +356,13 @@ export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
     const premium = finite(raw.premium, 0);
     // lots × lotSize = qty, so payoffAt / payoffCurve scale every leg correctly.
     pureLegs.push({ side, type, strike: raw.strike, premium, lots: 1, lotSize: qty });
-    netDebit += (side === "buy" ? 1 : -1) * premium * qty;
   }
 
   if (pureLegs.length === 0) return emptyMatrix(expiries);
+
+  // Canonical debit: negate the one credit-positive premium sum in optionsMath
+  // rather than re-summing side × premium × qty here and risking drift.
+  const netDebit = -netPremiumOf(pureLegs);
 
   const spot = finite(input.spot, 0);
   const asOf = parseIsoDate(input.asOf) != null

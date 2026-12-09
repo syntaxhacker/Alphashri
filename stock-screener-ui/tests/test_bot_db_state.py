@@ -394,7 +394,9 @@ class TestGetBotState:
         assert pf["unrealized_pnl"] == 500.0
         assert pf["realized_pnl"] == 5000.0
         assert pf["total_value"] == 600000.0 + (3900.0 * 5)
-        assert pf["daily_pnl"] == 2000.0
+        # Canonical daily = realized_today_net (DB trades today; none here, so
+        # stored daily_pnl=2000 is not used) + unrealized net (500 gross - 7.98 entry-cost est).
+        assert pf["daily_pnl"] == 492.02
         assert pf["daily_trades"] == 3
         assert pf["total_positions"] == 1
 

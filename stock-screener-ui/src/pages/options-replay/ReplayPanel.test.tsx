@@ -272,8 +272,30 @@ const replay: OptionReplayResult = {
   expiry: "2026-11-23",
   source: "replay",
   legs: [
-    { action: "BUY", opt: "CE", strike: 82.5, lots: 1, qty: 5425, entryPremium: 4.8 },
-    { action: "SELL", opt: "CE", strike: 85, lots: 1, qty: 5425, entryPremium: 0.5 },
+    {
+      key: "82.5-CE",
+      action: "BUY",
+      opt: "CE",
+      strike: 82.5,
+      lots: 1,
+      qty: 5425,
+      entryPremium: 4.8,
+      entryCosts: 50.25,
+      entryCostBreakdown: { brokerage: 20, gst: 30.25 },
+      costsVersion: "2026-09",
+    },
+    {
+      key: "85-CE",
+      action: "SELL",
+      opt: "CE",
+      strike: 85,
+      lots: 1,
+      qty: 5425,
+      entryPremium: 0.5,
+      entryCosts: 38,
+      entryCostBreakdown: { brokerage: 20, exchange: 18 },
+      costsVersion: "2026-09",
+    },
   ],
   frames: [
     {
@@ -285,6 +307,14 @@ const replay: OptionReplayResult = {
       netPnl: -125,
       netDebit: 2400,
       equity: -125,
+      // chargesBooked 77.5 ≠ frame gross−net (125); per-leg nets below are
+      // likewise not derivable from frame aggregates or mark moves.
+      chargesBooked: 77.5,
+      maxDrawdown: 317,
+      legs: {
+        "82.5-CE": { grossPnl: 10, entryCostsBooked: 33.25, netPnl: -123.5 },
+        "85-CE": { grossPnl: -20, entryCostsBooked: 44.25, netPnl: -64.25 },
+      },
     },
     {
       t: "2026-11-17T09:49:00+05:30",
@@ -295,9 +325,23 @@ const replay: OptionReplayResult = {
       netPnl: -25,
       netDebit: 2400,
       equity: -25,
+      chargesBooked: 77.5,
+      maxDrawdown: 317,
+      legs: {
+        "82.5-CE": { grossPnl: 180, entryCostsBooked: 33.25, netPnl: 146.75 },
+        "85-CE": { grossPnl: -55, entryCostsBooked: 44.25, netPnl: -99.25 },
+      },
     },
   ],
-  summary: { realized: 0, unrealized: -25, total: -25, maxDrawdown: 125, costs: 125 },
+  summary: {
+    realized: 0,
+    unrealized: -25,
+    total: -25,
+    maxDrawdown: 125,
+    costs: 125,
+    entryCosts: 88.25,
+    costsVersion: "2026-09",
+  },
   coverage: { frames: 2, first: "2026-11-17T09:48:00+05:30", last: "2026-11-17T09:49:00+05:30", gaps: 0 },
   payoff: { spots: [80, 85, 90], expiry: [-2400, 100, 2600] },
   breakevens: [84.9],
@@ -1071,7 +1115,7 @@ describe("ReplayPanel", () => {
       expect(row?.textContent).toMatch(/BUY|SELL/);
     }
     // The value wraps inside its min-w-0 cell — in the narrow rail the
-    // `(before charges)` suffix drops to a second line, never clips.
+    // gross/charges/net suffix drops to a second line, never clips.
     const values = Array.from(legs.querySelectorAll("[title]")).filter((el) =>
       (el.getAttribute("title") ?? "").includes("→"),
     ) as HTMLElement[];
@@ -1082,9 +1126,17 @@ describe("ReplayPanel", () => {
       expect(value.className).toContain("break-words");
       expect(value.className).not.toContain("truncate");
       expect(value.className).not.toContain("whitespace-nowrap");
-      expect(value.textContent).toContain("(before charges)");
+      expect(value.textContent).not.toContain("(before charges)");
       expect(value.textContent).toMatch(/^₹[\d.]+ → ₹[\d.]+ premium · /);
     }
+    // Frame-1 backend per-leg values (not mark moves): BUY net −123.5 with
+    // ₹33.25 booked; SELL net −64.25 with ₹44.25 booked.
+    const legText = values.map((value) => value.textContent ?? "").join(" ");
+    expect(legText).toContain("gross +₹10");
+    expect(legText).toContain("entry charges ₹33.25");
+    expect(legText).toContain("net -₹123.5");
+    expect(legText).toContain("entry charges ₹44.25");
+    expect(legText).toContain("net -₹64.25");
   });
 
   test("payoff and path panels carry no panel parity motion", async () => {
@@ -2685,8 +2737,10 @@ describe("ReplayPanel exit-time controls", () => {
       expiry: "2030-01-01",
       summary: {
         ...replay.summary,
-        netIfClosed: 812.5,
-        exitCosts: 37.5,
+        // No aggregates: the by-leg backend fields carry the exit line
+        // (500 + 312.5 = 812.5 net; 20 + 17.5 = 37.5 exit costs).
+        exitCostsByLeg: { "82.5-CE": 20, "85-CE": 17.5 },
+        netIfClosedByLeg: { "82.5-CE": 500, "85-CE": 312.5 },
         closedAt: "2026-11-17T15:00:00+05:30",
         markAt: "2026-11-17T14:59:00+05:30",
       },
@@ -2944,6 +2998,14 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     netPnl,
     netDebit: 53.25,
     equity: netPnl,
+    // 77.5 ≠ gross−net (90) once filled; per-leg nets below are likewise
+    // not gross−charges for their own leg.
+    chargesBooked: netPnl === 0 ? 0 : 77.5,
+    maxDrawdown: netPnl === 0 ? 0 : 90,
+    legs: {
+      "25700-PE": { grossPnl: 25, entryCostsBooked: 61.5, netPnl: -99.25 },
+      "25700-CE": { grossPnl: -10, entryCostsBooked: 16, netPnl: 12.75 },
+    },
   });
   const auditReplay: OptionReplayResult = {
     ...replay,
@@ -2953,15 +3015,43 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     entryTime: "2026-12-08T09:15:00+05:30",
     fillTime: "2026-12-08T13:16:00+05:30",
     legs: [
-      { action: "SELL", opt: "PE", strike: 25700, lots: 1, qty: 50, entryPremium: 113.75 },
-      { action: "SELL", opt: "CE", strike: 25700, lots: 1, qty: 50, entryPremium: 167 },
+      {
+        key: "25700-PE",
+        action: "SELL",
+        opt: "PE",
+        strike: 25700,
+        lots: 1,
+        qty: 50,
+        entryPremium: 113.75,
+        entryCosts: 61.5,
+        costsVersion: "2026-09",
+      },
+      {
+        key: "25700-CE",
+        action: "SELL",
+        opt: "CE",
+        strike: 25700,
+        lots: 1,
+        qty: 50,
+        entryPremium: 167,
+        entryCosts: 16,
+        costsVersion: "2026-09",
+      },
     ],
     frames: [
       auditFrame("2026-12-08T12:15:00+05:30", { "25700-PE": false, "25700-CE": false }, 0),
       auditFrame("2026-12-08T13:16:00+05:30", { "25700-PE": true, "25700-CE": true }, -90),
       auditFrame("2026-12-08T17:22:00+05:30", { "25700-PE": true, "25700-CE": true }, -90),
     ],
-    summary: { realized: 0, unrealized: -90, total: -90, maxDrawdown: 90, costs: 90 },
+    summary: {
+      realized: 0,
+      unrealized: -90,
+      total: -90,
+      maxDrawdown: 90,
+      costs: 90,
+      entryCosts: 88.25,
+      costsVersion: "2026-09",
+    },
     coverage: {
       frames: 3,
       first: "2026-12-08T12:15:00+05:30",
@@ -3017,7 +3107,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     );
     expect(screen.getByTestId("replay-source-badge")).toHaveTextContent("Recorded prices");
     expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent(
-      "Gross ₹0.00 − charges ₹90.00 = -₹90.00",
+      "Gross ₹0.00 · entry charges booked ₹77.50 · net -₹90.00",
     );
     expect(screen.getByTestId("replay-pnl-reconcile")).toHaveAttribute(
       "title",
@@ -3027,7 +3117,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(screen.getByTestId("replay-total")).toHaveTextContent("Total profit/loss");
     expect(screen.getByTestId("replay-realized")).toHaveTextContent("Realised (still open)");
     expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent(
-      "If closed at 17:22 · premium move ₹0.00 − entry charges ₹90.00; exit charges not included · after session",
+      "If closed at 17:22 · premium move ₹0.00 − entry charges ₹77.50; exit charges not included · after session",
     );
     // Snapshot recordings warn on the coverage line, and the 17:22 bound is
     // outside the session so the summary warns too. Both wrap, never truncate.
@@ -3044,7 +3134,7 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     // Footnote wraps inside the payoff card instead of truncating at its edge.
     const footnote = screen.getByTestId("replay-footnote");
     expect(footnote).toHaveTextContent(
-      "Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (₹90.00 of ₹90.00).",
+      "Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (₹77.50 of ₹88.25).",
     );
     expect(footnote.className).not.toContain("truncate");
     expect(footnote.className).toContain("whitespace-normal");
@@ -3084,7 +3174,66 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(within(pePanel).getByTestId("replay-leg-flat-25700-PE").className).not.toContain("min-h-44");
     expect(within(pePanel).queryByTestId("replay-leg-flat")).toBeNull();
     const legs = screen.getByTestId("replay-legs");
-    expect(legs.textContent).toContain("(before charges)");
+    expect(legs.textContent).not.toContain("(before charges)");
+    // Backend per-leg strings: PE net −99.25 / charges ₹61.50 are not
+    // derivable from its gross (25) or the flat marks.
+    expect(legs.textContent).toContain("net -₹99.25");
+    expect(legs.textContent).toContain("entry charges ₹61.50");
+    expect(legs.textContent).toContain("net +₹12.75");
+  });
+
+  test("legacy payload without backend per-leg fields shows gross-only rows, no derived charges", async () => {
+    const legacyFrame = (
+      t: string,
+      spot: number,
+      marks: Record<string, number>,
+      grossPnl: number,
+      netPnl: number,
+    ): OptionReplayResult["frames"][number] => ({
+      t,
+      spot,
+      marks,
+      priced: true,
+      grossPnl,
+      netPnl,
+      netDebit: 2400,
+      equity: netPnl,
+    });
+    preview.mockResolvedValueOnce({
+      ...replay,
+      legs: replay.legs.map((leg) => ({
+        action: leg.action,
+        opt: leg.opt,
+        strike: leg.strike,
+        lots: leg.lots,
+        qty: leg.qty,
+        entryPremium: leg.entryPremium,
+      })),
+      frames: [
+        legacyFrame("2026-11-17T09:48:00+05:30", 82.5, { "82.5-CE": 4.8, "85-CE": 0 }, 0, -125),
+        legacyFrame("2026-11-17T09:49:00+05:30", 83, { "82.5-CE": 5.1, "85-CE": 0.1 }, 100, -25),
+      ],
+      summary: { realized: 0, unrealized: -25, total: -25, maxDrawdown: 125, costs: 125 },
+    });
+    setPendingOrder(request);
+    render(() => <ReplayPanel />);
+    await screen.findByTestId("replay-legs");
+    moveSlider("replay-scrubber", "End");
+
+    const legs = screen.getByTestId("replay-legs");
+    expect(legs.textContent).not.toContain("(before charges)");
+    expect(legs.textContent).toMatch(/₹4\.80 → ₹5\.10 premium/);
+    expect(legs.textContent).not.toContain("entry charges");
+    expect(legs.textContent).not.toContain("net +₹");
+    // Reconcile is gross-only and the footnote claims no booked charges.
+    expect(screen.getByTestId("replay-pnl-reconcile")).toHaveTextContent("Gross ₹100.00");
+    expect(screen.getByTestId("replay-pnl-reconcile").textContent).not.toContain("charges");
+    expect(screen.getByTestId("replay-footnote")).toHaveTextContent(
+      "Expiry payoff is intrinsic. Intraday P&L uses recorded premiums.",
+    );
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent(
+      "If closed at 09:49 · premium move ₹100.00; exit charges not included",
+    );
   });
 
   test("the commit caption books the recorded per-leg fills and entry charges", async () => {

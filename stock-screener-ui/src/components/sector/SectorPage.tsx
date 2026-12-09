@@ -718,6 +718,9 @@ function processSectorResponse(
 ) {
   const sectors = response.sectors ?? [];
   const newAlerts = detectSectorAlerts(sectors, prevSectorData);
+  // Prev-map is only consulted for items without backend delta fields;
+  // backend-stamped items decide from `surging` alone, so updating it for
+  // every item is harmless and keeps the fallback path warm.
   sectors.forEach((item: SectorItem) => {
     prevSectorData[item.sector] = item.avg_change;
   });

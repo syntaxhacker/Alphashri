@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser, setupOptionDockMocks } from "../mocks/apiResponses";
+import { setupApiMocks, setupMarketSnapshotMocks, loginAsTestUser, setupOptionDockMocks } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /** Dock → options-paper bridge. Every backend surface is spec-local. */
@@ -160,19 +160,7 @@ interface PaperMocks {
 }
 
 async function mockMarketAndPatterns(page: Page) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: "all_equity",
-        total: MOCK_ROWS.length,
-        update_mode: "streaming",
-        rows: MOCK_ROWS,
-      }),
-    });
-  });
+  await setupMarketSnapshotMocks(page, { rows: MOCK_ROWS, recomputeFacets: true });
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
     await route.fulfill({
       status: 200,

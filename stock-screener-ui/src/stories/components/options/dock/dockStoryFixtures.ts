@@ -1,5 +1,7 @@
 import type { ChainRow, DockExpiry, OptionChainLevels, OptionDockChain, UnderlyingInfo } from "@/api/optionsDock";
+import type { AnalyticsLegInput, AnalyticsProbability, OptionsAnalytics } from "@/api/optionsAnalytics";
 import { fullFixture } from "@/components/options-dashboard/fixtures";
+import { __analyticsCache, analyticsCacheKey, setOptionsAnalyticsState } from "@/state/optionsAnalytics";
 import { __dashboardCache } from "@/state/optionsDashboard";
 import {
   __resetOptionsDock,
@@ -8,9 +10,10 @@ import {
   type DockLeg,
 } from "@/state/optionsDock";
 import {
+  analyticsFixture,
   dockChainRows,
   dockLegs,
-  primeAnalytics,
+  primeAnalytics as primeWorkspaceAnalytics,
   WS_EXPIRY,
   WS_LOT,
   WS_NEXT_EXPIRY,
@@ -18,7 +21,13 @@ import {
   WS_SYMBOL,
 } from "../workspace/workspaceStoryFixtures";
 
-export { primeAnalytics };
+/** Forward to the workspace priming seam, including its legs-aware cache key when legs are passed. */
+export function primeAnalytics(
+  legs?: readonly AnalyticsLegInput[] | null,
+  expiriesCount?: number,
+): void {
+  primeWorkspaceAnalytics(legs, expiriesCount);
+}
 
 /** Frozen NIFTY specimen: spot 24,150 as of 2026-11-20 09:15 IST (workspace fixture). */
 export const DOCK_SYMBOL = WS_SYMBOL;
@@ -32,6 +41,77 @@ export const DOCK_DTE_YEARS = 6 / 365;
  * 2026-11-26 front contract the sub-panels are frozen against.
  */
 export const DOCK_EXPIRY = WS_NEXT_EXPIRY;
+
+/** Backend canonical ATM IV (vol points) for the frozen chain/analytics specimens. */
+export const DOCK_ATM_IV = 15;
+/**
+ * Frozen backend ±1σ for the front expiry (6d), in points. The chain's
+ * `summary.expected_move.range` and the front expiry's
+ * `probability.sigma` are this same number, deliberately different from
+ * the local flat-vol σ at spot/IV/T (~464) so backend-wins precedence is
+ * legible in the payoff/analytics stories.
+ */
+export const DOCK_BACKEND_SIGMA = 320;
+/** Frozen backend ±1σ for the back expiry (34d, ATM IV 15.8), same definition. */
+export const DOCK_BACKEND_SIGMA_NEXT = 800;
+
+/** Backend expected-move range for the front chain specimen (spot ±1σ). */
+export const DOCK_EXPECTED_MOVE = {
+  lower: DOCK_SPOT - DOCK_BACKEND_SIGMA,
+  upper: DOCK_SPOT + DOCK_BACKEND_SIGMA,
+  range: DOCK_BACKEND_SIGMA,
+} as const;
+
+/**
+ * Backend-populated dock analytics payload: the workspace specimen with a
+ * per-expiry `probability` block on every expiry. The front block mirrors
+ * the top-level probability (sigma = the chain expected-move range); the
+ * back block carries its own pops/expected P&L at its wider sigma. This is
+ * the legs-aware shape ProbPanel reads via its `expiry` prop.
+ */
+export function dockAnalyticsFixture(): OptionsAnalytics {
+  const base = analyticsFixture();
+  const front: AnalyticsProbability = { ...base.probability, sigma: DOCK_BACKEND_SIGMA };
+  const back: AnalyticsProbability = {
+    model: front.model,
+    flatPop: 0.52,
+    skewPop: 0.49,
+    expectedPnl: 180,
+    sigma: DOCK_BACKEND_SIGMA_NEXT,
+    density: [],
+    quantiles: { p05: null, p25: null, p50: null, p75: null, p95: null },
+    cone: [],
+  };
+  return {
+    ...base,
+    probability: front,
+    expiries: base.expiries.map((expiry) =>
+      expiry.date === WS_EXPIRY
+        ? { ...expiry, probability: { ...front } }
+        : expiry.date === WS_NEXT_EXPIRY
+          ? { ...expiry, probability: back }
+          : expiry,
+    ),
+  };
+}
+
+/**
+ * Leg-free (legacy) variant of `dockAnalyticsFixture`: every probability
+ * block — per-expiry and the top-level mirror — carries null pops/P&L/sigma,
+ * so panels fall back to the local flat-vol snapshot. Reserved for the one
+ * explicitly labelled legacy-fallback story; all other dock stories use the
+ * backend-populated payload above.
+ */
+export function dockAnalyticsFixtureLegacy(): OptionsAnalytics {
+  const base = dockAnalyticsFixture();
+  const nulled = (block: AnalyticsProbability | null | undefined): AnalyticsProbability | null | undefined =>
+    block ? { ...block, flatPop: null, skewPop: null, expectedPnl: null, sigma: null } : block;
+  return {
+    ...base,
+    probability: nulled(base.probability) as AnalyticsProbability,
+    expiries: base.expiries.map((expiry) => ({ ...expiry, probability: nulled(expiry.probability) })),
+  };
+}
 
 export const DOCK_EXPIRIES: DockExpiry[] = [
   { date: WS_EXPIRY, weekly: true, dteDays: 6, lotSize: WS_LOT, tickSize: 0.05 },
@@ -55,6 +135,11 @@ export function dockLegsForExpiry(expiry: string = DOCK_EXPIRY): DockLeg[] {
     key: `${expiry}|${leg.type}|${leg.strike}`,
   }));
 }
+
+/** Basket the dock Analytics stories load with (`dockLegsForExpiry(WS_EXPIRY)`). */
+export const DOCK_ANALYTICS_LEGS: DockLeg[] = dockLegsForExpiry(WS_EXPIRY);
+/** Basket PanelWithLegs / LoadedWithLegs load with (`dockLegsForExpiry()` at DOCK_EXPIRY). */
+export const DOCK_STORY_LEGS: DockLeg[] = dockLegsForExpiry();
 
 /** Strike levels around the 24,150 spot, matching the dock chain test fixture shape. */
 export function dockLevels(overrides: Partial<OptionChainLevels> = {}): OptionChainLevels {
@@ -85,7 +170,11 @@ export function dockChainFixture(rows: ChainRow[] = dockRowsForExpiry()): Option
     expiry: DOCK_EXPIRY,
     spot: DOCK_SPOT,
     pcr: 1.14,
-    atmIv: 15,
+    // Canonical backend summary fields: `summary.atm_iv` (vol points) and
+    // `summary.expected_move` (range feeding SummaryStrip/PayoffPanel
+    // `expectedMove`), the same backend sigma the analytics blocks carry.
+    atmIv: DOCK_ATM_IV,
+    expectedMove: { ...DOCK_EXPECTED_MOVE },
     spotChangePct: 0.42,
     asOf: DOCK_AS_OF,
     rows,
@@ -158,9 +247,23 @@ export function seedDockWithPreset(presetId: string, rows?: ChainRow[]): void {
 /**
  * Prime both single-flight caches so `loadAnalytics`/`loadDashboard` are
  * cache hits on mount (zero requests), the same seam the workspace stories use.
+ * Optional legs/expiries prime one extra legs-aware key; the two story
+ * baskets above are always primed so existing no-arg callsites hit.
  */
-export function primeDockCaches(): void {
-  primeAnalytics();
+export function primeDockCaches(
+  legs?: readonly AnalyticsLegInput[] | null,
+  expiriesCount?: number,
+): void {
+  // Prime the backend-populated dock payload (per-expiry probability),
+  // not the bare workspace specimen whose expiries carry no probability.
+  const data = dockAnalyticsFixture();
+  __analyticsCache.set(DOCK_SYMBOL, data);
+  __analyticsCache.set(analyticsCacheKey(DOCK_SYMBOL, DOCK_ANALYTICS_LEGS, expiriesCount), data);
+  __analyticsCache.set(analyticsCacheKey(DOCK_SYMBOL, DOCK_STORY_LEGS, expiriesCount), data);
+  if (legs) {
+    __analyticsCache.set(analyticsCacheKey(DOCK_SYMBOL, legs, expiriesCount), data);
+  }
+  setOptionsAnalyticsState({ symbol: DOCK_SYMBOL, status: "ready", error: null, data, refreshing: false });
   __dashboardCache.set("NIFTY", { ...fullFixture(), symbol: "NIFTY" });
   __dashboardCache.set("AAPL", { ...fullFixture(), symbol: "AAPL" });
 }

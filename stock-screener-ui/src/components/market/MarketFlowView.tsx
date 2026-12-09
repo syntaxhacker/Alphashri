@@ -13,17 +13,17 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { CURRENCIES, type CurrencyCode } from "@/config/currency";
-import type { MarketRow } from "@/types/marketScreener";
+import type { SectorFlowAggregateRow } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
 
 export const UNCLASSIFIED_SECTOR = "Unclassified";
-const EMPTY: MarketRow[] = [];
 
 export interface SectorFlowGroup {
   sector: string;
-  members: number;
+  /** Aggregate member count when the backend ships one; never recomputed. */
+  members: number | null;
   turnover: number;
   signedTurnover: number;
   change: number | null;
@@ -32,60 +32,33 @@ export interface SectorFlowGroup {
   missingTurnover: number;
 }
 
-export function medianFinite(values: readonly (number | null | undefined)[]): number | null {
-  const sorted = values.filter(finite).sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
+const numOr = (value: number | null | undefined, fallback: number | null): number | null =>
+  finite(value) ? value : fallback;
 
-export function aggregateSectorFlow(rows: readonly MarketRow[] | null | undefined): SectorFlowGroup[] {
-  const groups = new Map<string, MarketRow[]>();
-  for (const row of rows ?? EMPTY) {
-    if (!row || !finite(row.change)) continue;
-    const raw = typeof row.sector === "string" ? row.sector.trim() : "";
-    const sector = raw || UNCLASSIFIED_SECTOR;
-    const members = groups.get(sector);
-    if (members) members.push(row);
-    else groups.set(sector, [row]);
-  }
-
+/**
+ * Presentation mapping of the backend's universe-level `sector_flow`
+ * aggregates (pre-gate: a filtered view still shows the whole-market flow).
+ * No row is ever re-aggregated on the client; absent aggregates yield no
+ * groups, which the view renders as its empty state.
+ */
+export function sectorFlowFromAggregates(
+  rows: readonly SectorFlowAggregateRow[] | null | undefined,
+): SectorFlowGroup[] {
   const result: SectorFlowGroup[] = [];
-  for (const [sector, members] of groups) {
-    let turnover = 0;
-    let signedTurnover = 0;
-    let missingTurnover = 0;
-    let advances = 0;
-    let declines = 0;
-
-    for (const row of members) {
-      const change = row.change as number;
-      let traded = finite(row.valueTraded) ? row.valueTraded : null;
-      if (traded === null && finite(row.volume) && finite(row.close)) {
-        traded = row.volume * row.close;
-      }
-      if (traded !== null && finite(traded)) {
-        turnover += traded;
-        signedTurnover += traded * Math.sign(change);
-      } else {
-        missingTurnover += 1;
-      }
-      if (change > 0) advances += 1;
-      else if (change < 0) declines += 1;
-    }
-
+  for (const row of rows ?? []) {
+    if (!row || typeof row !== "object") continue;
+    const rawSector = typeof row.sector === "string" ? row.sector.trim() : "";
     result.push({
-      sector,
-      members: members.length,
-      turnover,
-      signedTurnover,
-      change: medianFinite(members.map((row) => row.change)),
-      advances,
-      declines,
-      missingTurnover,
+      sector: rawSector || UNCLASSIFIED_SECTOR,
+      members: numOr(row.members ?? row.stock_count, null),
+      turnover: numOr(row.turnover, 0) ?? 0,
+      signedTurnover: numOr(row.signed_turnover, 0) ?? 0,
+      change: numOr(row.median_change, null),
+      advances: numOr(row.advances, 0) ?? 0,
+      declines: numOr(row.declines, 0) ?? 0,
+      missingTurnover: numOr(row.missing ?? row.missing_turnover, 0) ?? 0,
     });
   }
-
   return result.sort((a, b) => b.turnover - a.turnover || a.sector.localeCompare(b.sector));
 }
 
@@ -113,8 +86,9 @@ export function flowSentence(group: SectorFlowGroup, currency: CurrencyCode): st
   return (
     `${group.sector} · turnover ${formatAmount(group.turnover, currency)} · ` +
     `signed turnover (proxy) ${formatAmount(group.signedTurnover, currency, true)} (${word}) · ` +
-    `median change ${formatSignedPct(group.change)} · ${group.members} members · ` +
-    `${group.advances} advances / ${group.declines} declines` +
+    `median change ${formatSignedPct(group.change)}` +
+    (group.members !== null ? ` · ${group.members} members` : "") +
+    ` · ${group.advances} advances / ${group.declines} declines` +
     (group.missingTurnover > 0 ? ` · ${group.missingTurnover} missing turnover` : "")
   );
 }
@@ -147,13 +121,16 @@ const CSS = `
 
 export function MarketFlowView(props: VisRenderProps) {
   const currency = (): CurrencyCode => props.currency ?? "INR";
-  const groups = createMemo(() => aggregateSectorFlow(props.rows ?? EMPTY));
+  // Universe-level aggregates only — the filtered rows are never re-aggregated.
+  const groups = createMemo(() => sectorFlowFromAggregates(props.aggregates?.sector_flow));
 
   const totalSigned = createMemo(() => groups().reduce((s, g) => s + g.signedTurnover, 0));
   const inflowCount = createMemo(() => groups().filter((g) => g.signedTurnover > 0).length);
   const outflowCount = createMemo(() => groups().filter((g) => g.signedTurnover < 0).length);
   const sectorCoverage = createMemo(() => groups().length);
-  const stockCount = createMemo(() => groups().reduce((s, g) => s + g.members, 0));
+  const stockCount = createMemo(() =>
+    groups().reduce<number | null>((s, g) => (g.members === null || s === null ? null : s + g.members), 0),
+  );
 
   const maxAbsSigned = createMemo(() =>
     Math.max(1, ...groups().map((g) => Math.abs(g.signedTurnover))),
@@ -187,7 +164,7 @@ export function MarketFlowView(props: VisRenderProps) {
         </Text>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap shrink-0 font-mono tabular-nums" data-testid="market-flow-count">
-          {groups().length} sectors · {stockCount()} stocks
+          {groups().length} sectors{stockCount() !== null ? ` · ${stockCount()} stocks` : ""}
         </Text>
       </ToolbarRow>
 
@@ -249,7 +226,7 @@ export function MarketFlowView(props: VisRenderProps) {
                       <Box className="mf-bar-mid" />
                     </Box>
                     <Text span className="mf-bar-meta" data-testid={`market-flow-bar-meta-${index()}`}>
-                      {formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members}
+                      {formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}{group.members !== null ? ` · ${group.members}` : ""}
                     </Text>
                   </Box>
                 );
@@ -264,7 +241,7 @@ export function MarketFlowView(props: VisRenderProps) {
                 {(group, index) => (
                   <Box className="mf-list-item" data-testid={`market-flow-top-inflow-${index()}`}>
                     <span>{group.sector}</span>
-                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members} stocks</span>
+                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}{group.members !== null ? ` · ${group.members} stocks` : ""}</span>
                   </Box>
                 )}
               </For>
@@ -275,7 +252,7 @@ export function MarketFlowView(props: VisRenderProps) {
                 {(group, index) => (
                   <Box className="mf-list-item" data-testid={`market-flow-top-outflow-${index()}`}>
                     <span>{group.sector}</span>
-                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)} · {group.members} stocks</span>
+                    <span>{formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}{group.members !== null ? ` · ${group.members} stocks` : ""}</span>
                   </Box>
                 )}
               </For>

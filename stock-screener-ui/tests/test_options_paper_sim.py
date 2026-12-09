@@ -18,6 +18,8 @@ from options_paper import panel, sim
 from options_paper.strategies import NiftyIVDelta, Position, Trade
 from options_paper.tape import Tick
 
+pytestmark = pytest.mark.unit
+
 HAVE_PANEL = bool(panel.contract_index())
 
 
@@ -214,6 +216,7 @@ def test_build_screen_empty_is_safe():
                 "greeks_series", "attribution", "trades", "charts", "days", "caveats"):
         assert key in screen
     assert screen["totals"]["n_trades"] == 0
+    assert screen["totals"]["win_rate"] == 0.0
     assert screen["payoff"]["expiries"] == []
     # must serialise without error
     import json
@@ -356,6 +359,9 @@ def test_by_strategy_net_points_matches_trades(_synthetic_panel):
     s = screen["by_strategy"][0]
     assert "net_points" in s
     assert s["net_points"] == pytest.approx(tr.points + tr2.points, abs=0.01)
+    # win_rate is percent (0-100): 1 win / 1 loss -> 50.0, not 0.5
+    assert s["win_rate"] == pytest.approx(50.0)
+    assert screen["totals"]["win_rate"] == pytest.approx(50.0)
 
 
 def test_structure_pnl_shapes():

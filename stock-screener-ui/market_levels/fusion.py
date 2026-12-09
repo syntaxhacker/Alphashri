@@ -97,6 +97,43 @@ def _distance(level: Level, spot: Optional[float]) -> float:
     return abs((low + high) / 2.0 - spot_f)
 
 
+def _distance_pct(
+    level: Level, spot_f: Optional[float], side: Optional[str]
+) -> Optional[float]:
+    """Signed ``(representative - spot) / spot * 100`` for one level.
+
+    The representative is the bounds midpoint ``_distance`` already ranks by
+    (the price itself for a horizontal level). The sign is side-aware: a level
+    resolved ``below`` spot is never positive and one resolved ``above`` is
+    never negative, even when a detector preset an inconsistent side; an
+    ``inside`` level keeps the midpoint's own sign.
+    """
+    if spot_f is None:
+        return None
+    bounds = _bounds(level)
+    if bounds is None:
+        return None
+    low, high = bounds
+    raw = ((low + high) / 2.0 - spot_f) / spot_f * 100.0
+    if side == "below":
+        return -abs(raw)
+    if side == "above":
+        return abs(raw)
+    return raw
+
+
+def _resolve(level: Level, spot: Optional[float]) -> Level:
+    side = level.side
+    if spot is not None and side is None:
+        side = _side_for(level, spot)
+    distance_pct = _distance_pct(level, _finite_spot(spot), side)
+    if side == level.side and distance_pct == level.distance_pct:
+        return level
+    return replace(
+        level, side=side, distance_pct=distance_pct, evidence=dict(level.evidence)
+    )
+
+
 def _sort_key(level: Level, spot: Optional[float]) -> tuple:
     strength = -level.strength if level.strength is not None else float("inf")
     return (
@@ -138,12 +175,7 @@ def fuse_levels(
         ):
             unique[key] = level
 
-    resolved = [
-        replace(level, side=_side_for(level, spot), evidence=dict(level.evidence))
-        if spot is not None and level.side is None
-        else level
-        for level in unique.values()
-    ]
+    resolved = [_resolve(level, spot) for level in unique.values()]
     resolved.sort(key=lambda level: _sort_key(level, spot))
 
     if max_per_side is None:

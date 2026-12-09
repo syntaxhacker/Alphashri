@@ -434,3 +434,99 @@ describe("useMarketSnapshotSolid — wire format opt-in", () => {
     expect(api.fetchMarketSnapshot.mock.calls[0][0]).not.toHaveProperty("format");
   });
 });
+
+describe("useMarketSnapshotSolid — filters accessor", () => {
+  function mountWithOptions(options: Parameters<typeof useMarketSnapshotSolid>[1]) {
+    let result!: UseMarketSnapshotResult;
+    render(() => {
+      result = useMarketSnapshotSolid(() => "all_equity", options);
+      return <div data-testid="hook-host" />;
+    });
+    return result;
+  }
+
+  test("empty filters omit the param and do not refetch; a change refetches with them", async () => {
+    const [filters, setFilters] = createSignal<Record<string, string>>({});
+    const result = mountWithOptions({ filters });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(api.fetchMarketSnapshot.mock.calls[0][0]).not.toHaveProperty("filters");
+
+    // A new empty record is the identical URL — reusing the frame, not refetching.
+    setFilters({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+
+    setFilters({ q: "rel", above_sma200: "true" });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+    expect(api.fetchMarketSnapshot.mock.calls[1][0]).toMatchObject({
+      filters: { q: "rel", above_sma200: "true" },
+    });
+
+    // Same entries in a new record (any key order) are still the identical URL.
+    setFilters({ above_sma200: "true", q: "rel" });
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+
+    // Clearing the filters refetches once, back on the unfiltered frame.
+    setFilters({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(3);
+    expect(api.fetchMarketSnapshot.mock.calls[2][0]).not.toHaveProperty("filters");
+
+    result.refresh();
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(4);
+    expect(api.fetchMarketSnapshot.mock.calls[3][0]).not.toHaveProperty("filters");
+  });
+
+  test("active filters reach a manual refresh fetch, not only the change fetch", async () => {
+    const [filters, setFilters] = createSignal<Record<string, string>>({ price_min: "100" });
+    const result = mountWithOptions({ filters });
+    await flush();
+    expect(api.fetchMarketSnapshot.mock.calls[0][0]).toMatchObject({
+      filters: { price_min: "100" },
+    });
+
+    setFilters({ price_min: "200" });
+    await flush();
+    expect(api.fetchMarketSnapshot.mock.calls[1][0]).toMatchObject({
+      filters: { price_min: "200" },
+    });
+
+    result.refresh();
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(3);
+    expect(api.fetchMarketSnapshot.mock.calls[2][0]).toMatchObject({
+      filters: { price_min: "200" },
+    });
+  });
+
+  test("no filters accessor (hub caller) sends no filters param", async () => {
+    mountWithOptions({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(api.fetchMarketSnapshot.mock.calls[0][0]).not.toHaveProperty("filters");
+  });
+
+  test("filtered fetch does not write the universe paint cache; unfiltered does", async () => {
+    const [filters, setFilters] = createSignal<Record<string, string>>({ price_min: "100" });
+    mountWithOptions({ filters });
+    await flush();
+    expect(api.fetchMarketSnapshot.mock.calls[0][0]).toMatchObject({
+      filters: { price_min: "100" },
+    });
+    // The paint cache is keyed by universe alone: a filtered frame written
+    // there would be painted by unfiltered hub consumers on their next mount.
+    expect(api.writeCachedMarketSnapshot).not.toHaveBeenCalled();
+
+    setFilters({});
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
+    expect(api.fetchMarketSnapshot.mock.calls[1][0]).not.toHaveProperty("filters");
+    expect(api.writeCachedMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(api.writeCachedMarketSnapshot.mock.calls[0][0]).toBe("all_equity");
+    expect(api.writeCachedMarketSnapshot.mock.calls[0][1]).toEqual(snapshot());
+  });
+});

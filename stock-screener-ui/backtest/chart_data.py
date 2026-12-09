@@ -257,6 +257,8 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 '52w_high': trade.get('52w_high') or trade.get('52w_high_entry'),
                 'trailing_active': trade.get('trailing_active'),
                 'side': trade.get('side'),
+                'sl_price': trade.get('sl_price'),
+                'tp_price': trade.get('tp_price'),
             }
         })
 
@@ -305,6 +307,8 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 '52w_high': trade.get('52w_high') or trade.get('52w_high_entry'),
                 'trailing_active': trade.get('trailing_active'),
                 'side': trade.get('side'),
+                'sl_price': trade.get('sl_price'),
+                'tp_price': trade.get('tp_price'),
             }
         })
 
@@ -441,7 +445,8 @@ def build_chart_data_for_symbol(
     trades: List[Dict],
     or_minutes: int = 45,
     include_52w_line: bool = False,
-    visuals=None
+    visuals=None,
+    timeframe=None
 ) -> Dict:
     candles = format_candle_data(candles_df)
     orb_zones = format_orb_zones(candles, or_minutes)
@@ -460,8 +465,18 @@ def build_chart_data_for_symbol(
         start_date = None
         end_date = None
 
+    if timeframe is None and len(candles) >= 2:
+        try:
+            _t0 = datetime.fromisoformat(candles[0]['time'])
+            _t1 = datetime.fromisoformat(candles[1]['time'])
+            _delta_min = (_t1 - _t0).total_seconds() / 60
+            timeframe = int(_delta_min) if float(_delta_min).is_integer() and _delta_min > 0 else (_delta_min if _delta_min > 0 else None)
+        except Exception:
+            timeframe = None
+
     return {
         'symbol': symbol,
+        'timeframe': timeframe,
         'candles': candles,
         'orb_zones': orb_zones,
         'pivot_levels': pivot_levels,

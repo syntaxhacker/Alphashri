@@ -474,7 +474,7 @@ export const CHART_SCENARIOS = {
     ],
     current_position: null,
     orb_levels: null,
-    week52_levels: { high_52w: 220, low_52w: 140, distance_to_high_pct: 18.2, distance_to_low_pct: 28.6, near_high: false },
+    week52_levels: { high_52w: 220, low_52w: 140, distance_to_high_pct: 18.2, distance_from_low_pct: 28.6, near_high: false },
     pivot_levels: null,
   }),
 };

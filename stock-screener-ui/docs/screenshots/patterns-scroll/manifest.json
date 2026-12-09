@@ -1,14 +1,14 @@
 {
   "feature": "patterns-scroll",
   "route": "/patterns",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "patterns-scroll-1600-bottom.png": "23c1400ff2117398950e0b38854e97d970e360912bca8cc2c21e7e7ccd1257e0",
-    "patterns-scroll-1600-top.png": "39620c9f1f355b3c98df8ec9c2ea07723af5e6def062a52089dc70fe94f0bf6d",
+    "patterns-scroll-1600-bottom.png": "bcd7b7fe538577b0065302138663dc966a2d17cc7982a32f07b977f7dce16762",
+    "patterns-scroll-1600-top.png": "53107ca30ab8508981f62eac1de45ccfae7fe424636e28d257603247243d331f",
     "patterns-scroll-390-bottom.png": "6f8ef93332785a773229908b140ed2c082bbe5f9d86b088a4c638357a100fe49",
     "patterns-scroll-390-top.png": "a2ac3698538789d336b0824f0b94c0ff1099162f64bbdb802fceb88d102090e5"
   },

@@ -35,25 +35,6 @@ function setupShort(setup: FnoScreenerRow["setup"]): string {
   }
 }
 
-function setupLabel(setup: FnoScreenerRow["setup"]): string {
-  switch (setup) {
-    case "BREAKOUT":
-      return "BREAKOUT — at/above 20-day high with volume ≥1.1× average";
-    case "NEAR HIGH":
-      return "NEAR HIGH — within 2% of the 20-day high";
-    case "EXTENDED":
-      return "EXTENDED — 5D >12% or >15% above the 20-DMA";
-    case "BASE":
-      return "BASE — within ±3% of the 20-DMA, volume <1.1×";
-    case "WEAK":
-      return "WEAK — 1D and 5D both negative";
-    case "WATCH":
-      return "WATCH — mixed momentum";
-    default:
-      return setup;
-  }
-}
-
 const DASH = "–";
 
 /** Zero is the neutral reading for a momentum column, not a gain. */
@@ -126,23 +107,15 @@ export function buildFnoColumns(
     },
     {
       id: "setup",
-      // Rank best-to-worst (BREAKOUT → WEAK) so sorting is meaningful, not alphabetical.
-      accessorFn: (r) =>
-        ({
-          BREAKOUT: 0,
-          "NEAR HIGH": 1,
-          WATCH: 2,
-          BASE: 3,
-          EXTENDED: 4,
-          WEAK: 5,
-        })[r.setup],
+      // Backend ranks best-to-worst; a missing rank sorts last (6) deterministically.
+      accessorFn: (r) => r.setup_rank ?? 6,
       header: "SETUP",
       size: 120,
       meta: { align: "center" },
       cell: ({ row }) => {
         const r = row.original;
         return (
-          <Tooltip label={setupLabel(r.setup)}>
+          <Tooltip label={r.setup_label ?? r.setup}>
             <BadgeCell
               label={setupShort(r.setup)}
               color={setupTone(r.setup)}

@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser, setupUserConfigMocks } from "../mocks/apiResponses";
+import {
+  setupApiMocks,
+  loginAsTestUser,
+  setupUserConfigMocks,
+  mockMarketSnapshotResponse,
+  setupMarketSnapshotMocks,
+} from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 import { collectConsoleErrors } from "./helpers/flowsB";
 
@@ -25,53 +31,36 @@ import { collectConsoleErrors } from "./helpers/flowsB";
  */
 const SNAPSHOT_PATH = "/?tab=market";
 
-const MOCK_ROWS = [
-  { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", exchange: "NSE", close: 1412.5, change: 1.2, relative_volume: 1.8, market_cap_cr: 1900000, cap_tier: "large", rsi: 62, adx: 28, pos_52w: 0.82, fno: true, etf: false },
-  { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", exchange: "NSE", close: 3288.0, change: -0.4, relative_volume: 1.1, market_cap_cr: 1200000, cap_tier: "large", rsi: 45, adx: 22, pos_52w: 0.61, fno: true, etf: false },
-  { symbol: "HDFCBANK", name: "HDFC Bank", sector: "Banks", exchange: "NSE", close: 1712.3, change: 0.6, relative_volume: 0.9, market_cap_cr: 1300000, cap_tier: "large", rsi: 55, adx: 25, pos_52w: 0.74, fno: false, etf: false },
-  { symbol: "PERSISTENT", name: "Persistent Systems", sector: "IT", exchange: "NSE", close: 5120.0, change: 2.1, relative_volume: 2.4, market_cap_cr: 78000, cap_tier: "mid", rsi: 71, adx: 31, pos_52w: 0.88, fno: true, etf: false },
-  { symbol: "COFORGE", name: "Coforge", sector: "IT", exchange: "NSE", close: 6890.5, change: -1.3, relative_volume: 1.5, market_cap_cr: 41000, cap_tier: "mid", rsi: 38, adx: 19, pos_52w: 0.42, fno: false, etf: false },
-  { symbol: "KPITTECH", name: "KPIT Technologies", sector: "IT", exchange: "NSE", close: 1834.75, change: 0.9, relative_volume: 1.3, market_cap_cr: 32000, cap_tier: "small", rsi: 52, adx: 24, pos_52w: 0.66, fno: false, etf: false },
-  { symbol: "NIFTYBEES", name: "Nippon India ETF Nifty BeES", sector: "ETF", exchange: "NSE", close: 264.1, change: 0.5, relative_volume: 0.7, market_cap_cr: null, cap_tier: "etf", rsi: 48, adx: 18, pos_52w: 0.57, fno: false, etf: true },
-  { symbol: "MICROCO", name: "Micro Co", sector: "Services", exchange: "NSE", close: 87.6, change: -2.2, relative_volume: 3.1, market_cap_cr: 900, cap_tier: "micro", rsi: 22, adx: 33, pos_52w: 0.18, fno: false, etf: false },
-  { symbol: "LIQUIDBEES", name: "Nippon India ETF Liquid BeES", sector: "ETF", exchange: "NSE", close: 1130.2, change: 0.01, relative_volume: 0.3, market_cap_cr: null, cap_tier: "etf", rsi: 50, adx: 12, pos_52w: 0.51, fno: false, etf: true },
-];
+// Canonical 9-row universe lives in the shared mock (F45): same symbols/core
+// values this spec was built around, plus sma/above_sma/perf/52w row fields and
+// the envelope facets/aggregates. Served via setupMarketSnapshotMocks below.
+const MOCK_ROWS = mockMarketSnapshotResponse.rows;
+
+type SnapshotMockRow = { sector: string; cap_tier: string; [key: string]: unknown };
 
 const ALL_SYMBOLS = MOCK_ROWS.map((row) => row.symbol);
 
-function snapshotEnvelope(rows: typeof MOCK_ROWS = MOCK_ROWS) {
-  return {
-    as_of: new Date().toISOString(),
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "streaming",
-    rows,
-  };
-}
-
 /**
- * Register the snapshot mock. `state.status` is read per request so a test can
- * flip 502 → 200 before clicking retry. Call before page.goto().
+ * Register the snapshot mock via the shared helper. `state.status` is read
+ * per request (getter below) so a test can flip 502 → 200 before clicking
+ * retry. Call before page.goto().
  */
 async function mockMarketSnapshot(
   page: Page,
   state: { status: number } = { status: 200 },
-  rows: typeof MOCK_ROWS = MOCK_ROWS,
+  rows: ReadonlyArray<SnapshotMockRow> = MOCK_ROWS,
 ) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    if (state.status !== 200) {
-      await route.fulfill({
-        status: state.status,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "market_snapshot_unavailable" }),
-      });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(snapshotEnvelope(rows)),
-    });
+  // Canonical path passes no row override (fixture rows/facets/aggregates).
+  // Custom-row windows (100-row sort) pass `rows` + `recomputeFacets`: the
+  // helper serves those rows with derived total/facets and the shared
+  // aggregates, as the former local envelope did. At a non-200 `status` the
+  // helper still serves the snapshot body, but `fetchMarketSnapshot` throws
+  // on `!response.ok` before parsing it, so the error/retry UI is unchanged.
+  await setupMarketSnapshotMocks(page, {
+    get status() {
+      return state.status;
+    },
+    ...(rows !== MOCK_ROWS ? { rows, recomputeFacets: true } : {}),
   });
 }
 
@@ -120,7 +109,7 @@ async function mockPatternLookup(page: Page, seeded: Record<string, string[]> = 
 async function openMarketTab(
   page: Page,
   state?: { status: number },
-  lookup?: { seed?: Record<string, string[]>; rows?: typeof MOCK_ROWS },
+  lookup?: { seed?: Record<string, string[]>; rows?: ReadonlyArray<SnapshotMockRow> },
 ) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
@@ -380,6 +369,7 @@ test.describe("Market Screener tab", () => {
       symbol: `SYM${String(i).padStart(3, "0")}`,
       name: `Synthetic ${i}`,
       sector: i % 2 === 0 ? "Energy" : "IT",
+      exchange: "NSE",
       close: 100 + i,
       change: i % 5,
       relative_volume: 1,
@@ -387,6 +377,14 @@ test.describe("Market Screener tab", () => {
       cap_tier: "large",
       rsi: 50,
       adx: 20,
+      // close (100+i) is strictly above every sma below: all above_sma* true.
+      sma20: 90 + i,
+      sma50: 80 + i,
+      sma200: 70 + i,
+      above_sma20: true,
+      above_sma50: true,
+      above_sma200: true,
+      sma_count: 3,
       pos_52w: 0.5,
       fno: false,
       etf: false,
@@ -445,29 +443,24 @@ test.describe("Market Screener tab", () => {
  * exchange, with no rupee cap field.
  */
 const US_MOCK_ROWS = [
-  { symbol: "AAPL", name: "Apple Inc", sector: "Technology", exchange: "NASDAQ", close: 189.5, change: 0.8, relative_volume: 1.4, marketCapUsdB: 2950, cap_tier: "large", rsi: 61, adx: 26, pos_52w: 0.87, fno: false, etf: false, currency: "USD" },
-  { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology", exchange: "NASDAQ", close: 415.2, change: -0.3, relative_volume: 1.0, marketCapUsdB: 3080, cap_tier: "large", rsi: 57, adx: 24, pos_52w: 0.79, fno: false, etf: false, currency: "USD" },
-  { symbol: "JPM", name: "JPMorgan Chase", sector: "Financials", exchange: "NYSE", close: 212.7, change: 1.1, relative_volume: 1.2, marketCapUsdB: 610, cap_tier: "large", rsi: 64, adx: 29, pos_52w: 0.9, fno: false, etf: false, currency: "USD" },
-  { symbol: "SPY", name: "SPDR S&P 500 ETF", sector: "ETF", exchange: "AMEX", close: 558.4, change: 0.4, relative_volume: 1.6, marketCapUsdB: 580, cap_tier: "large", rsi: 59, adx: 21, pos_52w: 0.93, fno: false, etf: true, currency: "USD" },
+  // above_sma* are strict close > sma* (189.5 > 185/180/175, etc.), sma_count = true count.
+  { symbol: "AAPL", name: "Apple Inc", sector: "Technology", exchange: "NASDAQ", close: 189.5, change: 0.8, relative_volume: 1.4, marketCapUsdB: 2950, cap_tier: "large", rsi: 61, adx: 26, sma20: 185, sma50: 180, sma200: 175, above_sma20: true, above_sma50: true, above_sma200: true, sma_count: 3, pos_52w: 0.87, fno: false, etf: false, currency: "USD" },
+  { symbol: "MSFT", name: "Microsoft Corp", sector: "Technology", exchange: "NASDAQ", close: 415.2, change: -0.3, relative_volume: 1.0, marketCapUsdB: 3080, cap_tier: "large", rsi: 57, adx: 24, sma20: 420, sma50: 410, sma200: 400, above_sma20: false, above_sma50: true, above_sma200: true, sma_count: 2, pos_52w: 0.79, fno: false, etf: false, currency: "USD" },
+  { symbol: "JPM", name: "JPMorgan Chase", sector: "Financials", exchange: "NYSE", close: 212.7, change: 1.1, relative_volume: 1.2, marketCapUsdB: 610, cap_tier: "large", rsi: 64, adx: 29, sma20: 210, sma50: 215, sma200: 200, above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2, pos_52w: 0.9, fno: false, etf: false, currency: "USD" },
+  { symbol: "SPY", name: "SPDR S&P 500 ETF", sector: "ETF", exchange: "AMEX", close: 558.4, change: 0.4, relative_volume: 1.6, marketCapUsdB: 580, cap_tier: "large", rsi: 59, adx: 21, sma20: 550, sma50: 560, sma200: 540, above_sma20: true, above_sma50: false, above_sma200: true, sma_count: 2, pos_52w: 0.93, fno: false, etf: true, currency: "USD" },
 ];
 
 async function mockUniverseSnapshots(page: Page, urls: string[]) {
-  await page.route(apiRoute("market/snapshot"), async (route) => {
-    const url = route.request().url();
-    urls.push(url);
-    const universe = new URL(url).searchParams.get("universe");
-    const rows = universe === "us" ? US_MOCK_ROWS : MOCK_ROWS;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        as_of: new Date().toISOString(),
-        universe: universe ?? "all_equity",
-        total: rows.length,
-        update_mode: "streaming",
-        rows,
-      }),
-    });
+  // Shared helper branches per `universe` param: a `us` hit serves the USD
+  // rows and echoes `universe: "us"`; any other/missing universe falls back
+  // to the India `rows`. `recomputeFacets` derives sectors/cap_tier_counts
+  // from the effective rows per request; aggregates stay at fixture values.
+  // `onRequest` preserves the recorded request URLs the US test polls.
+  await setupMarketSnapshotMocks(page, {
+    rows: MOCK_ROWS,
+    universeRows: { us: US_MOCK_ROWS },
+    recomputeFacets: true,
+    onRequest: (url) => urls.push(url.href),
   });
 }
 

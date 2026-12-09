@@ -7,7 +7,7 @@ import {
   payoffCurve,
   type PayoffLeg,
 } from "./payoff";
-import { NT_HLINE, CHART_MUTED, CHART_AVG_ENTRY } from "@/ui/palette";
+import { NT_HLINE, CHART_MUTED, CHART_AVG_ENTRY, CHART_TEXT } from "@/ui/palette";
 import { EChartsHost } from "../../charts/EChartsHost";
 import { chartTooltip } from "@/utils/chart/tooltip";
 
@@ -41,12 +41,26 @@ export function PayoffChart(props: PayoffChartProps) {
     const spots = curveSpots(base, rangePct());
     const curve = payoffCurve(legs, spots);
     const bes = breakevens(legs, spots[0] ?? 0, spots[spots.length - 1] ?? 0);
+    // Coincident BEs (zero-premium straddle apex) would overprint two labels
+    // at one x; dedupe exact-equal prices, first occurrence wins. Merely
+    // close (unequal) BEs are out of scope — no offset logic here.
+    // The BE label sits horizontal just inside the line's top end: the
+    // default start position clips it at the canvas top, and its default
+    // dark fill + white textBorder halo reads as a doubled ghost there.
+    const uniqueBes = [...new Set(bes)];
     const markLineData: Record<string, unknown>[] = [
       { yAxis: 0, lineStyle: { color: CHART_MUTED, type: "dashed" } },
-      ...bes.map((be) => ({
+      ...uniqueBes.map((be) => ({
         xAxis: be,
         lineStyle: { color: CHART_AVG_ENTRY, type: "dotted" },
-        label: { formatter: String(be), fontSize: typeSize("micro") },
+        label: {
+          formatter: String(be),
+          fontSize: typeSize("micro"),
+          color: CHART_TEXT,
+          position: "insideEnd",
+          rotate: 0,
+          textBorderWidth: 0,
+        },
       })),
     ];
     const markPointData =

@@ -54,4 +54,72 @@ describe("paperTrades store", () => {
     expect(tradePnl(trade)).toBeNull();
     expect(tradePnlPct(trade)).toBeNull();
   });
+
+  it("computes long PE pnl with buy economics", () => {
+    const trade = { ...newPaperTrade({
+      date: "2026-09-28", underlying: "BANKNIFTY" as const, side: "PE" as const,
+      strike: 55600, qty: 15, entry: 250, note: "",
+    }), exit: 200 };
+    expect(tradePnl(trade)).toBe(-750);
+    expect(tradePnlPct(trade)).toBe(-20);
+  });
+
+  it("defaults direction to buy and carries an explicit sell through", () => {
+    const long = newPaperTrade({
+      date: "2026-09-28", underlying: "NIFTY", side: "CE", strike: 23150, qty: 65, entry: 100, note: "",
+    });
+    expect(long.direction).toBe("buy");
+    const short = newPaperTrade({
+      date: "2026-09-28", underlying: "NIFTY", side: "CE", strike: 23150, qty: 65, entry: 100, note: "",
+      direction: "sell",
+    });
+    expect(short.direction).toBe("sell");
+  });
+
+  it("flips pnl sign for a sell fill (premium collected decays = profit)", () => {
+    const base = newPaperTrade({
+      date: "2026-09-28", underlying: "NIFTY", side: "CE", strike: 23150, qty: 65, entry: 100, note: "",
+      direction: "sell",
+    });
+    const win = { ...base, exit: 80 };
+    expect(tradePnl(win)).toBe(1300);
+    expect(tradePnlPct(win)).toBe(20);
+    const loss = { ...base, exit: 150 };
+    expect(tradePnl(loss)).toBe(-3250);
+    expect(tradePnlPct(loss)).toBe(-50);
+  });
+
+  it("treats a legacy record with no direction field as a buy", () => {
+    const legacy = {
+      id: "legacy-1", date: "2026-09-28", underlying: "NIFTY", side: "CE",
+      strike: 23150, qty: 65, entry: 100, exit: 150, note: "",
+      conviction: "MEDIUM", plan: "", review: "",
+    } as ReturnType<typeof newPaperTrade>;
+    expect(legacy.direction).toBeUndefined();
+    expect(tradePnl(legacy)).toBe(3250);
+    expect(tradePnlPct(legacy)).toBe(50);
+  });
+
+  it("backfills direction buy when loading a legacy stored record", () => {
+    localStorage.setItem("premium-paper-trades", JSON.stringify([
+      {
+        id: "legacy-1", date: "2026-09-28", underlying: "NIFTY", side: "PE",
+        strike: 23150, qty: 50, entry: 100, exit: null, note: "",
+      },
+    ]));
+    const loaded = loadPaperTrades();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].direction).toBe("buy");
+  });
+
+  it("returns null pct (never Infinity) when entry is zero or negative", () => {
+    const base = newPaperTrade({
+      date: "2026-09-28", underlying: "NIFTY", side: "CE", strike: 23150, qty: 65, entry: 0, note: "",
+    });
+    const zeroEntry = { ...base, exit: 50 };
+    expect(tradePnl(zeroEntry)).toBe(3250);
+    expect(tradePnlPct(zeroEntry)).toBeNull();
+    const negativeEntry = { ...base, entry: -10, exit: 50 };
+    expect(tradePnlPct(negativeEntry)).toBeNull();
+  });
 });

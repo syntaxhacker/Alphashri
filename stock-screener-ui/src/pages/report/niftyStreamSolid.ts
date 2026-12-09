@@ -1,7 +1,8 @@
 /**
  * Solid port of src/hooks/useNiftyReportStream.ts + niftyStreamCore.ts
  * (both still React) — identical semantics, accessor-based API:
- * `report()`, `tape()`, `sensex()`, `connected()` and `useNiftySpotTick()`.
+ * `report()`, `tape()`, `sensex()`, `connected()`, `error()` and
+ * `useNiftySpotTick()`.
  *
  * The tick store is module-level, same as the React original, so parity
  * tests that drive `setLiveTick(...)` see the same frames.
@@ -61,6 +62,8 @@ export interface NiftyStreamHandlers {
   onOpen?: () => void;
   onReconnect?: () => void;
   onDisconnect?: () => void;
+  /** Terminal server rejection (close 1008): no reconnect follows. */
+  onTerminalError?: (message: string) => void;
 }
 
 function useNiftyStreamCore(args: {
@@ -74,7 +77,7 @@ function useNiftyStreamCore(args: {
   createEffect(() => {
     const url = args.url();
     const enabled = args.enabled();
-    const { onFrame, onOpen, onReconnect, onDisconnect } = handlerRef.current;
+    const { onFrame, onOpen, onReconnect, onDisconnect, onTerminalError } = handlerRef.current;
 
     if (!enabled || typeof WebSocket === "undefined") {
       onDisconnect?.();
@@ -118,7 +121,22 @@ function useNiftyStreamCore(args: {
         timer = setTimeout(connect, backoffMs(attempt));
         onReconnect?.();
       };
-      socket.onclose = scheduleReconnect;
+      socket.onclose = (event) => {
+        if (event?.code === 1008) {
+          // Policy violation (bad tf/token): the server rejects every retry
+          // identically, so this close is terminal — cancel any reconnect a
+          // preceding onerror already scheduled instead of looping forever.
+          closed = true;
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+          onTerminalError?.("websocket closed by server (1008: policy violation)");
+          onDisconnect?.();
+          return;
+        }
+        scheduleReconnect();
+      };
       socket.onerror = scheduleReconnect;
     };
 
@@ -147,11 +165,13 @@ function useNiftyStreamCore(args: {
 
 export function reportWsUrl(
   base: string,
-  opts: { expiry?: string; token?: string | null } = {},
+  opts: { expiry?: string; tf?: string; token?: string | null } = {},
 ): string {
   const wsBase = base.replace(/^http/, "ws");
   const params = new URLSearchParams();
   if (opts.expiry) params.set("expiry", opts.expiry);
+  // 1m is the backend default: omit it so the default URL stays byte-identical.
+  if (opts.tf && opts.tf !== "1m") params.set("tf", opts.tf);
   if (opts.token) params.set("token", opts.token);
   const qs = params.toString();
   return `${wsBase}/ws/nifty/report${qs ? `?${qs}` : ""}`;
@@ -189,12 +209,16 @@ function auxTapeSignature(raw: unknown): string | null {
   }
 }
 
-export function useNiftyReportStream(args: { expiry?: string; enabled: boolean }) {
+export function useNiftyReportStream(args: { expiry?: string; tf?: string; enabled: boolean }) {
   const [report, setReport] = createSignal<NiftyReport | null>(null);
   const [tape, setTape] = createSignal<NiftyTape | null>(null);
   const [sensex, setSensex] = createSignal<NiftySensex | null>(null);
   const [connected, setConnected] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
   let lastAuxSignature: string | null = null;
+  // This socket already surfaced its terminal error: a following 1008 close
+  // must not surface a second (generic) message over the frame's own.
+  let errorSurfaced = false;
 
   createEffect(() => {
     if (!args.enabled) {
@@ -203,18 +227,34 @@ export function useNiftyReportStream(args: { expiry?: string; enabled: boolean }
         setReport(null);
         setTape(null);
         setSensex(null);
+        setError(null);
       });
       lastAuxSignature = null;
+      errorSurfaced = false;
     }
   });
 
   useNiftyStreamCore({
-    url: () => reportWsUrl(API_BASE, { expiry: args.expiry, token: getAccessToken() }),
+    url: () =>
+      reportWsUrl(API_BASE, { expiry: args.expiry, tf: args.tf, token: getAccessToken() }),
     enabled: () => args.enabled,
     handlers: {
-      onOpen: () => setConnected(true),
+      onOpen: () => {
+        // A fresh socket gets a fresh single-surface budget — and no stale
+        // error from the previous socket's transient failure.
+        errorSurfaced = false;
+        setError(null);
+        setConnected(true);
+      },
       onReconnect: () => setConnected(false),
       onDisconnect: () => setConnected(false),
+      onTerminalError: (message) => {
+        if (!errorSurfaced) {
+          errorSurfaced = true;
+          setError(message);
+        }
+        setConnected(false);
+      },
       onFrame: (frame) => {
         const f = frame as {
           type?: string;
@@ -224,8 +264,19 @@ export function useNiftyReportStream(args: { expiry?: string; enabled: boolean }
           spot?: unknown;
           ts?: unknown;
           change_pct?: unknown;
+          message?: unknown;
         };
-        if (f.type === "report" && f.data) {
+        if (f.type === "error") {
+          // Backend error frames: terminal rejections (bad tf/token, followed
+          // by close 1008) and transient compute failures (socket survives,
+          // cleared by the next report frame) share this one surface.
+          const message =
+            typeof f.message === "string" && f.message ? f.message : "report stream error";
+          errorSurfaced = true;
+          setError(message);
+        } else if (f.type === "report" && f.data) {
+          errorSurfaced = false;
+          setError(null);
           setReport(normalizeReport(f.data as Record<string, unknown>));
         } else if (f.type === "tick") {
           const spot = typeof f.spot === "number" ? f.spot : NaN;
@@ -254,7 +305,7 @@ export function useNiftyReportStream(args: { expiry?: string; enabled: boolean }
     },
   });
 
-  return { report, tape, sensex, connected };
+  return { report, tape, sensex, connected, error };
 }
 
 export function burstWsUrl(

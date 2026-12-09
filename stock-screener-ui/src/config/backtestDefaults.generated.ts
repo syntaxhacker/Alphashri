@@ -164,3 +164,90 @@ export const BACKEND_STRATEGY_DEFAULTS: Record<string, Record<string, BacktestPa
   "base_52w": {
   },
 };
+
+export const BACKEND_STRATEGY_PARAM_SCHEMA: Record<
+  string,
+  Array<{
+    key: string;
+    label: string;
+    type: string;
+    min: number | null;
+    max: number | null;
+    step: number | null;
+    options: string[] | null;
+    default: BacktestParamValue;
+  }>
+> = {
+  "orb": [
+    { "key": "or_minutes", "label": "OR Period (min)", "type": "number", "min": 15, "max": 120, "step": 5, "options": null, "default": 45 },
+    { "key": "timeframe", "label": "Timeframe", "type": "select", "min": null, "max": null, "step": null, "options": ["1", "5", "15"], "default": "5" },
+    { "key": "sl_pct", "label": "Stop Loss %", "type": "number", "min": 0.1, "max": 5.0, "step": 0.1, "options": null, "default": 1.0 },
+    { "key": "take_profit_pct", "label": "Take Profit %", "type": "number", "min": 0.2, "max": 4.0, "step": 0.1, "options": null, "default": 1.2 },
+    { "key": "trade_size", "label": "Trade Size", "type": "number", "min": 1, "max": 5000, "step": 1, "options": null, "default": 100 },
+    { "key": "cooldown_bars", "label": "Cooldown Bars", "type": "number", "min": 0, "max": 20, "step": 1, "options": null, "default": 3 },
+    { "key": "enable_shorts", "label": "Enable Shorts", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
+    { "key": "breakout_buffer_pct", "label": "Breakout Buffer %", "type": "number", "min": 0.0, "max": 1.0, "step": 0.05, "options": null, "default": 0.3 },
+  ],
+  "sr_breakout": [
+    { "key": "pivot_type", "label": "Pivot Type", "type": "select", "min": null, "max": null, "step": null, "options": ["classic", "fibonacci", "camarilla"], "default": "classic" },
+    { "key": "breakout_buffer_pct", "label": "Breakout Buffer %", "type": "number", "min": 0.0, "max": 0.5, "step": 0.05, "options": null, "default": 0.1 },
+    { "key": "timeframe", "label": "Timeframe", "type": "select", "min": null, "max": null, "step": null, "options": ["1", "5", "15"], "default": "5" },
+    { "key": "stop_loss_pct", "label": "Stop Loss %", "type": "number", "min": 0.1, "max": 2.0, "step": 0.1, "options": null, "default": 0.5 },
+    { "key": "take_profit_pct", "label": "Take Profit %", "type": "number", "min": 0.2, "max": 4.0, "step": 0.1, "options": null, "default": 1.5 },
+    { "key": "trade_size", "label": "Trade Size", "type": "number", "min": 1, "max": 5000, "step": 1, "options": null, "default": 100 },
+    { "key": "cooldown_bars", "label": "Cooldown Bars", "type": "number", "min": 0, "max": 20, "step": 1, "options": null, "default": 3 },
+    { "key": "enable_shorts", "label": "Enable Shorts", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
+  ],
+  "52w_chaser": [
+    { "key": "entry_threshold_pct", "label": "Entry Threshold %", "type": "number", "min": 1.0, "max": 10.0, "step": 0.5, "options": null, "default": 3.0 },
+    { "key": "stop_loss_pct", "label": "Stop Loss %", "type": "number", "min": 1.0, "max": 8.0, "step": 0.5, "options": null, "default": 2.0 },
+    { "key": "take_profit_pct", "label": "Take Profit %", "type": "number", "min": 1.0, "max": 15.0, "step": 0.5, "options": null, "default": 3.0 },
+    { "key": "enable_trailing_stop", "label": "Enable Trailing Stop", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
+    { "key": "trailing_stop_pct", "label": "Trailing Stop %", "type": "number", "min": 1.0, "max": 5.0, "step": 0.5, "options": null, "default": 2.0 },
+    { "key": "trailing_activation_pct", "label": "Trailing Activation %", "type": "number", "min": 0.5, "max": 5.0, "step": 0.5, "options": null, "default": 3.0 },
+    { "key": "max_holding_days", "label": "Max Holding Days", "type": "number", "min": 10, "max": 60, "step": 5, "options": null, "default": 30 },
+    { "key": "cooldown_days", "label": "Cooldown Days", "type": "number", "min": 10, "max": 60, "step": 5, "options": null, "default": 30 },
+    { "key": "trade_size", "label": "Trade Size", "type": "number", "min": 1, "max": 1000, "step": 1, "options": null, "default": 100 },
+    { "key": "enable_filters", "label": "Enable Filters", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
+  ],
+  "52w_target": [
+    { "key": "entry_threshold_pct", "label": "Entry Threshold %", "type": "number", "min": 1.0, "max": 10.0, "step": 0.5, "options": null, "default": 2.0 },
+    { "key": "stop_loss_pct", "label": "Stop Loss %", "type": "number", "min": 1.0, "max": 5.0, "step": 0.5, "options": null, "default": 2.0 },
+    { "key": "trailing_stop_pct", "label": "Trailing Stop %", "type": "number", "min": 0.1, "max": 2.0, "step": 0.1, "options": null, "default": 2.0 },
+    { "key": "max_holding_days", "label": "Max Holding Days", "type": "number", "min": 5, "max": 30, "step": 5, "options": null, "default": 15 },
+    { "key": "cooldown_days", "label": "Cooldown Days", "type": "number", "min": 1, "max": 15, "step": 1, "options": null, "default": 7 },
+    { "key": "trade_size", "label": "Trade Size (Shares)", "type": "number", "min": 10, "max": 1000, "step": 10, "options": null, "default": 100 },
+  ],
+  "ema_cross": [
+    { "key": "ema_fast_period", "label": "Fast EMA Period", "type": "number", "min": 3, "max": 50, "step": 1, "options": null, "default": 9 },
+    { "key": "ema_slow_period", "label": "Slow EMA Period", "type": "number", "min": 10, "max": 200, "step": 1, "options": null, "default": 21 },
+    { "key": "stop_loss_pct", "label": "Stop Loss %", "type": "number", "min": 0.1, "max": 3.0, "step": 0.1, "options": null, "default": 0.5 },
+    { "key": "take_profit_pct", "label": "Take Profit %", "type": "number", "min": 0.3, "max": 5.0, "step": 0.1, "options": null, "default": 1.5 },
+    { "key": "timeframe", "label": "Candle Timeframe (min)", "type": "number", "min": 1, "max": 60, "step": 1, "options": null, "default": 5 },
+    { "key": "trade_size", "label": "Trade Size", "type": "number", "min": 1, "max": 10000, "step": 1, "options": null, "default": 100 },
+    { "key": "enable_shorts", "label": "Enable Short Trades", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": false },
+    { "key": "cooldown_bars", "label": "Cooldown Bars After Exit", "type": "number", "min": 1, "max": 20, "step": 1, "options": null, "default": 3 },
+    { "key": "include_costs", "label": "Include Trading Costs", "type": "boolean", "min": null, "max": null, "step": null, "options": null, "default": true },
+  ],
+  "smc": [
+    { "key": "timeframe", "label": "Timeframe", "type": "select", "min": null, "max": null, "step": null, "options": ["1", "5", "15"], "default": "5" },
+    { "key": "sl_pct", "label": "SL %", "type": "number", "min": 0.1, "max": 5, "step": 0.1, "options": null, "default": 1.2 },
+    { "key": "tp_pct", "label": "TP %", "type": "number", "min": 0.1, "max": 5, "step": 0.1, "options": null, "default": 2.5 },
+    { "key": "risk_reward", "label": "Risk Reward", "type": "number", "min": 1.0, "max": 5, "step": 0.1, "options": null, "default": 1.5 },
+    { "key": "swing_lookback", "label": "Swing Lookback", "type": "number", "min": 5, "max": 30, "step": 1, "options": null, "default": 12 },
+    { "key": "min_rr", "label": "Min RR", "type": "number", "min": 1.0, "max": 5, "step": 0.1, "options": null, "default": 2.0 },
+    { "key": "trade_size", "label": "Trade Size", "type": "number", "min": 1, "max": 5000, "step": 1, "options": null, "default": 100 },
+  ],
+  "accum_breakout": [],
+  "accum_adx_gated": [],
+  "gap_and_go": [],
+  "high52w_vol": [],
+  "failed_breakdown": [],
+  "ema_stack": [],
+  "ema_stack_nogate": [],
+  "adx_breakout": [],
+  "adx_breakout_nogate": [],
+  "rsi_thrust": [],
+  "base_20d": [],
+  "base_52w": [],
+};

@@ -224,11 +224,14 @@ function extraColumn(spec: MarketExtraColumn): ColumnDef<MarketRow> {
         return <DashCell testId={`market-dash-${row.original.symbol}-${spec.id}`} />;
       }
       const descriptor = rowDescriptor(row.original);
+      // Snapshot fcf_yield is a ratio (fcf/mcap: 0.05 = 5%), unlike value-scan
+      // fcf_yield which already ships as percent. Scale only at display so row
+      // state, the sort accessor and the ratio filter wire stay unscaled.
       const text =
         spec.format === "price"
           ? `${descriptor.currencySymbol}${formatPrice(value, descriptor)}`
           : spec.format === "pct"
-            ? fmtPct(value)
+            ? fmtPct(spec.id === "fcfYield" ? value * 100 : value)
             : spec.format === "volume"
               ? formatNumber(value)
               : spec.format === "value"

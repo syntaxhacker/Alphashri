@@ -233,8 +233,11 @@ class TestCacheHitMiss:
 
     def test_cache_hit_returns_cached_data(self, client, auth_headers, sample_1min_df, mock_trading_deps):
         mock_trader, mock_journal = mock_trading_deps
+        mock_api = MagicMock()
+        mock_api.fetch_intraday_data_v3.return_value = sample_1min_df
         cached_df = sample_1min_df.copy()
         with patch("api.paper.endpoints.get_cached_candles", return_value=(cached_df, True)), \
+             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
              patch("api.paper.endpoints.get_paper_trader", return_value=mock_trader), \
              patch("api.paper_trading.get_journal", return_value=mock_journal, create=True):
             response = client.get("/api/paper/chart/ONGC?timeframe=5min", headers=auth_headers)

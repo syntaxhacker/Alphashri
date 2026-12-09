@@ -43,6 +43,18 @@ export function isLiveUniverse(u: MarketUniverse): boolean {
   return u === "us" ? isUsMarketOpen() : isMarketOpenNow();
 }
 
+/** Entry-wise equality: a rebuilt record with the same entries is the same request. */
+function sameSnapshotFilters(
+  prev: Record<string, string> | undefined,
+  next: Record<string, string> | undefined,
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  const prevKeys = Object.keys(prev);
+  if (prevKeys.length !== Object.keys(next).length) return false;
+  return prevKeys.every((key) => prev[key] === next[key]);
+}
+
 function documentHidden(): boolean {
   return (
     typeof document !== "undefined" &&
@@ -60,6 +72,8 @@ export function useMarketSnapshotSolid(
   options: {
     force?: boolean;
     enabled?: () => boolean;
+    /** Backend snapshot filters as a reactive getter, tracked like `universe`. */
+    filters?: () => Record<string, string>;
     deferCacheUntilEnabled?: boolean;
     /** Columnar wire format. Omitted requests the plain JSON rows envelope. */
     wireFormat?: "columns";
@@ -71,6 +85,17 @@ export function useMarketSnapshotSolid(
   const wireFormat = options.wireFormat;
   // Reactive getter, not a snapshot: a view switch must re-run the effect below.
   const enabled = options.enabled ?? (() => true);
+  // Empty means the shared hub's unfiltered frame: normalize it (and any
+  // entry-identical rebuild) to a stable value so the fetch effect below
+  // neither refetches nor busts the identical-URL payload cache key.
+  const activeFilters = createMemo<Record<string, string> | undefined>(
+    () => {
+      const f = options.filters?.();
+      return f && Object.keys(f).length > 0 ? f : undefined;
+    },
+    undefined,
+    { equals: sameSnapshotFilters },
+  );
   const [nonce, setNonce] = createSignal(0);
   const startEnabled = enabled();
   // `deferCacheUntilEnabled` is for callers whose saved config can change the
@@ -180,6 +205,7 @@ export function useMarketSnapshotSolid(
       return;
     }
     const u = universe();
+    const snapshotFilters = activeFilters();
     const n = nonce();
     void n;
     abortController?.abort();
@@ -221,6 +247,7 @@ export function useMarketSnapshotSolid(
       universe: u,
       force: forceEveryFetch || forceNext,
       ...(wireFormat ? { format: wireFormat } : {}),
+      ...(snapshotFilters ? { filters: snapshotFilters } : {}),
     };
     // Consume the one-shot manual force; the next fetch (auto tick or manual
     // unforced refresh) must not inherit it.
@@ -234,7 +261,10 @@ export function useMarketSnapshotSolid(
         setStale(Boolean(res.stale));
         setIsLoading(false);
         setWarming(false);
-        writeCachedMarketSnapshot(u, res);
+        // The paint cache is keyed by universe alone, so only the canonical
+        // unfiltered frame may be written — a filtered frame would be painted
+        // by unfiltered hub consumers on their next mount.
+        if (!snapshotFilters) writeCachedMarketSnapshot(u, res);
       })
       .catch((e: unknown) => {
         if (cancelled) return;

@@ -436,6 +436,44 @@ describe("PaperHistoryTable", () => {
       expect(screen.getByTestId("day-group-2026-05-09")).toBeInTheDocument();
     });
 
+    test("day header counts zero-net trade as neither win nor loss", () => {
+      mockStateStore.trades = [
+        mockTrade({ trade_id: "w1", exit_time: "2026-05-09T10:30:00Z", net_pnl: 10000 }),
+        mockTrade({ trade_id: "l1", exit_time: "2026-05-09T11:30:00Z", net_pnl: -5000, symbol: "TCS" }),
+        mockTrade({ trade_id: "z1", exit_time: "2026-05-09T12:30:00Z", net_pnl: 0, symbol: "INFY" }),
+      ];
+      r();
+      const header = screen.getByTestId("day-group-2026-05-09");
+      expect(header.textContent).toContain("▲1");
+      expect(header.textContent).toContain("▼1");
+      expect(header.textContent).not.toContain("▼2");
+      expect(header.textContent).toContain("+₹5.0K");
+    });
+
+    test("day header totals describe only the filtered rows, not the full day", () => {
+      mockStateStore.filterStrategy = 1;
+      mockStateStore.trades = [
+        mockTrade({ trade_id: "s1", exit_time: "2026-05-09T10:30:00Z", net_pnl: 10000, strategy_id: 1 }),
+        mockTrade({ trade_id: "s2", exit_time: "2026-05-09T11:30:00Z", net_pnl: 5000, strategy_id: 2, symbol: "TCS" }),
+      ];
+      r();
+      const header = screen.getByTestId("day-group-2026-05-09");
+      // Filtered subset (+10000 only), not the unfiltered day sum (+15000).
+      expect(header.textContent).toContain("+₹10.0K");
+      expect(header.textContent).not.toContain("15.0K");
+      expect(header.textContent).toContain("▲1");
+    });
+
+    test("groups by IST calendar date of exit_time, not the UTC date slice", () => {
+      // 19:00Z on 9 May is 00:30 IST on 10 May.
+      mockStateStore.trades = [
+        mockTrade({ trade_id: "ist1", exit_time: "2026-05-09T19:00:00Z" }),
+      ];
+      r();
+      expect(screen.getByTestId("day-group-2026-05-10")).toBeInTheDocument();
+      expect(screen.queryByTestId("day-group-2026-05-09")).not.toBeInTheDocument();
+    });
+
     test("does not call fetchPaperChart for table rendering", () => {
       mockStateStore.trades = [mockTrade()];
       r();
@@ -629,6 +667,26 @@ describe("PaperHistoryTable interactions", () => {
     await vi.waitFor(() => {
       expect(mocks.mockFetchPaperChart).toHaveBeenCalled();
     });
+  });
+
+  test("handleSelectSymbol fetches the IST chart date matching the day-group key", async () => {
+    // 19:00Z on 9 May is 00:30 IST on 10 May — group and chart must agree.
+    mockStateStore.trades = [
+      mockTrade({
+        trade_id: "ist-chart-1",
+        entry_time: "2026-05-09T19:00:00Z",
+        exit_time: "2026-05-09T19:00:00Z",
+      }),
+    ];
+    r();
+    expect(screen.getByTestId("day-group-2026-05-10")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("trade-row-ist-chart-1"));
+    await vi.waitFor(() => {
+      expect(mocks.mockFetchPaperChart).toHaveBeenCalled();
+    });
+    expect(mocks.mockFetchPaperChart.mock.calls[0][1]).toBe("2026-05-10");
+    // Entry-based lookback window also keys off the IST entry date (10 May − 7d).
+    expect(mocks.mockFetchPaperChart.mock.calls[0][4]).toBe("2026-05-03");
   });
 
   test("handleSelectSymbol sets selectedTradeId", async () => {

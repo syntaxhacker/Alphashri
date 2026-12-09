@@ -1,13 +1,13 @@
 {
   "feature": "implied-move",
   "route": "/chart/RELIANCE",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "reliance-1600.png": "d192c584d25f6e4f3855c61fe0c139438e5c089133a40feb7e15d9d1289d5e56",
+    "reliance-1600.png": "56fb41e505d89d14b3e8aa32c0918b94377d287b8cbf3d43eb1a6ddc29a37275",
     "reliance-390.png": "215e805c08cb37c9b7452114337b410f8af1c6d3fddca41500c4d5ae452372bf"
   },
   "states": [

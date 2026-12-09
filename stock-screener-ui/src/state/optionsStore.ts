@@ -4,6 +4,7 @@ import type {
   Underlying,
   Position,
   OptionChainSummary,
+  OptionChainLevels,
 } from "../api/upstoxOptions";
 import {
   getOptionChain,
@@ -32,12 +33,15 @@ interface OptionsStore {
   positions: OptionPosition[];
   loading: boolean;
   error: string | null;
+  /** Positions-only failure slot; the chain tab never renders this. */
+  positionsError: string | null;
   filters: OptionsFilters;
   spotPrice: number | null;
   underlyings: Underlying[];
   expiries: Expiry[];
   lastUpdated?: string;
   summary?: OptionChainSummary;
+  levels?: OptionChainLevels | null;
 }
 
 /** Fields a consumer may subscribe to individually (see {@link subscribeToFields}). */
@@ -58,6 +62,7 @@ const initialState: OptionsStore = {
   positions: [],
   loading: false,
   error: null,
+  positionsError: null,
   filters: defaultFilters,
   spotPrice: null,
   underlyings: [],
@@ -96,6 +101,9 @@ export function setUnderlying(underlying: string): void {
     optionChain: [],
     spotPrice: null,
     expiries: [],
+    // Chain-derived like optionChain, so stale walls must not survive an
+    // underlying change (summary is retained, matching its wider reuse).
+    levels: null,
     error: null,
     loading: true,
   };
@@ -105,6 +113,7 @@ export function setUnderlying(underlying: string): void {
     "optionChain",
     "spotPrice",
     "expiries",
+    "levels",
     "error",
     "loading",
   ]);
@@ -162,9 +171,10 @@ export async function fetchChain(): Promise<void> {
       spotPrice: result.spot && result.spot > 0 ? result.spot : state.spotPrice,
       lastUpdated: result.timestamp,
       summary: result.summary,
+      levels: result.levels ?? null,
       loading: false,
     };
-    notify(["optionChain", "spotPrice", "lastUpdated", "summary", "loading"]);
+    notify(["optionChain", "spotPrice", "lastUpdated", "summary", "levels", "loading"]);
   } catch (error) {
     if (requestId !== chainRequestId) return;
     state = {
@@ -178,25 +188,28 @@ export async function fetchChain(): Promise<void> {
 
 export async function fetchPositions(): Promise<void> {
   setLoading(true);
-  setError(null);
 
   try {
     const result = await getPositions();
     state = {
       ...state,
       positions: result.positions || [],
+      positionsError: null,
       loading: false,
     };
-    notify(["positions", "loading"]);
+    notify(["positions", "positionsError", "loading"]);
   } catch (error) {
     // Keep the last good positions on screen (stale) behind the error flag;
     // clearing them would blank a working panel on a transient failure.
+    // Lands in positionsError, not the shared chain `error`: the portfolio
+    // read needs an OAuth token the analytics-only app does not have, so it
+    // 401s on every mount while chain reads succeed.
     state = {
       ...state,
-      error: error instanceof Error ? error.message : "Failed to fetch positions",
+      positionsError: error instanceof Error ? error.message : "Failed to fetch positions",
       loading: false,
     };
-    notify(["error", "loading"]);
+    notify(["positionsError", "loading"]);
   }
 }
 

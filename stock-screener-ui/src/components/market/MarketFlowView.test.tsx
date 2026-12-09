@@ -4,7 +4,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import type { MarketRow } from "@/types/marketScreener";
-import { aggregateSectorFlow, formatAmount, MarketFlowView } from "./MarketFlowView";
+import type { MarketSnapshotAggregates } from "./marketTreemap";
+import { formatAmount, MarketFlowView, sectorFlowFromAggregates } from "./MarketFlowView";
 
 const blank: MarketRow = {
   symbol: "",
@@ -61,6 +62,8 @@ const row = (symbol: string, overrides: Partial<MarketRow>): MarketRow => ({
   ...overrides,
 });
 
+// Rows that would aggregate completely differently if the client recomputed:
+// Alpha +3000 signed, Beta −1000, plus an Unclassified tail.
 const ROWS: MarketRow[] = [
   row("A1", { sector: "Alpha", change: 1, valueTraded: 1000, close: 100 }),
   row("A2", { sector: "Alpha", change: 99, valueTraded: 1000, close: 100 }),
@@ -70,45 +73,105 @@ const ROWS: MarketRow[] = [
   row("C1", { sector: null, change: -0.5, valueTraded: 100, close: 100 }),
 ];
 
-const renderView = (rows: MarketRow[]) => {
+// Backend universe-level aggregates, deliberately unlike any row computation:
+// Gamma leads turnover with a large outflow the rows never show.
+const AGGREGATES: MarketSnapshotAggregates = {
+  sector_flow: [
+    {
+      sector: "Gamma",
+      turnover: 9000,
+      signed_turnover: -7777,
+      median_change: -4.25,
+      advances: 2,
+      declines: 9,
+      missing: 3,
+      members: 11,
+    },
+    {
+      sector: "Alpha",
+      turnover: 4000,
+      signed_turnover: 1234,
+      median_change: 0.75,
+      advances: 5,
+      declines: 1,
+      missing: 0,
+    },
+    {
+      sector: "Beta",
+      turnover: 1000,
+      signed_turnover: -100,
+      median_change: -0.5,
+      advances: 0,
+      declines: 2,
+      missing: 1,
+      members: 2,
+    },
+  ],
+};
+
+const renderView = (rows: MarketRow[], aggregates: MarketSnapshotAggregates | null = AGGREGATES) => {
   renderWithProviders(() => (
-    <MarketFlowView rows={rows} currency="INR" />
+    <MarketFlowView rows={rows} currency="INR" aggregates={aggregates} />
   ));
 };
 
 afterEach(cleanup);
 
-describe("MarketFlowView — aggregation", () => {
-  test("aggregates sectors and sorts by turnover", () => {
-    const groups = aggregateSectorFlow(ROWS);
-    expect(groups.map((g) => g.sector)).toEqual(["Alpha", "Beta", "Unclassified"]);
-    expect(groups[0]).toMatchObject({ sector: "Alpha", members: 3, turnover: 3000, signedTurnover: 3000 });
-    expect(groups[1]).toMatchObject({ sector: "Beta", members: 2, turnover: 1000, signedTurnover: -1000 });
+describe("MarketFlowView — aggregate consumption", () => {
+  test("maps sector_flow rows and sorts by turnover (presentation only)", () => {
+    const groups = sectorFlowFromAggregates(AGGREGATES.sector_flow);
+    expect(groups.map((g) => g.sector)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(groups[0]).toMatchObject({
+      sector: "Gamma",
+      members: 11,
+      turnover: 9000,
+      signedTurnover: -7777,
+      change: -4.25,
+      advances: 2,
+      declines: 9,
+      missingTurnover: 3,
+    });
+    // No member count shipped -> null, never a recomputed count.
+    expect(groups[1]!.members).toBeNull();
   });
 
-  test("empty input yields no groups", () => {
-    expect(aggregateSectorFlow([])).toHaveLength(0);
-    expect(aggregateSectorFlow(null)).toHaveLength(0);
+  test("absent aggregates yield no groups — rows are never re-aggregated", () => {
+    expect(sectorFlowFromAggregates(null)).toHaveLength(0);
+    expect(sectorFlowFromAggregates(undefined)).toHaveLength(0);
+    expect(sectorFlowFromAggregates([])).toHaveLength(0);
   });
 });
 
 describe("MarketFlowView — render", () => {
-  test("renders summary, bars and top lists", () => {
+  test("renders the aggregate summary, bars and top lists", () => {
     renderView(ROWS);
     expect(screen.getByTestId("market-flow-summary")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(formatAmount(1900, "INR", true));
+    // −7777 + 1234 − 100 from the aggregates; the rows would give +1900.
+    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
+      formatAmount(-6643, "INR", true),
+    );
     expect(screen.getByTestId("market-flow-inflow-count")).toHaveTextContent("1");
     expect(screen.getByTestId("market-flow-outflow-count")).toHaveTextContent("2");
     expect(screen.getByTestId("market-flow-sector-coverage")).toHaveTextContent("3");
     expect(screen.getByTestId("market-flow-bars")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-bar-0")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-top-inflows")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-top-outflows")).toBeInTheDocument();
+    // Bars sort by signed turnover desc: Alpha (+1234) leads, Gamma (−7777) trails.
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
+    expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Gamma");
+    expect(screen.getByTestId("market-flow-top-inflows")).toHaveTextContent("Alpha");
+    expect(screen.getByTestId("market-flow-top-outflows")).toHaveTextContent("Gamma");
   });
 
-  test("empty state", () => {
-    renderView([]);
-    expect(screen.getByTestId("market-flow-empty")).toHaveTextContent("No sector data in the current filter.");
+  test("empty state when aggregates are absent, even with rows present", () => {
+    renderView(ROWS, null);
+    expect(screen.getByTestId("market-flow-empty")).toHaveTextContent(
+      "No sector data in the current filter.",
+    );
+    expect(screen.queryByTestId("market-flow-bars")).not.toBeInTheDocument();
+  });
+
+  test("empty state with no rows and no aggregates", () => {
+    renderView([], null);
+    expect(screen.getByTestId("market-flow-empty")).toBeInTheDocument();
   });
 
   test("keyboard/aria fallback on bar rows", () => {
@@ -127,13 +190,16 @@ describe("MarketFlowView — render", () => {
     expect(css).not.toMatch(/gap:\s*6px/);
   });
 
-  test("hover tooltip contains required fields", () => {
+  test("hover tooltip contains required fields from the aggregate row", () => {
     renderView(ROWS);
-    const bar = screen.getByTestId("market-flow-bar-1");
+    // Gamma is the trailing bar (largest outflow) under signed-descending order.
+    const bar = screen.getByTestId("market-flow-bar-2");
     const title = bar.getAttribute("title") ?? "";
+    expect(title).toContain("Gamma");
     expect(title).toContain("signed turnover");
     expect(title).toContain("median change");
     expect(title).toContain("advances");
     expect(title).toContain("missing turnover");
+    expect(title).toContain("3 missing turnover");
   });
 });

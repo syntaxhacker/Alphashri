@@ -348,6 +348,178 @@ def ema_series(values: list, period: int) -> list[Optional[float]]:
     return ema_sma_seed(values, period, full=True)
 
 
+#: Report timeframes the backend resamples for (``?tf=`` on the nifty and
+#: generic options reports). The panel used to resample 1m candles and
+#: recompute EMA9/20 client-side on the displayed grid while ignoring the
+#: backend ``emas`` block (pinned to 1m); the backend now owns both, so the
+#: served candles and overlays always share one grid.
+REPORT_TF_MINUTES = {"1m": 1, "5m": 5, "15m": 15}
+#: NSE session open, minutes-of-day. Resample bins anchor here — bucket
+#: index = ``(minutes - SESSION_OPEN_MINUTES) // tf`` — not at midnight, so
+#: the first bin is the session-open bin (partial when the feed starts
+#: late) instead of a stub of a midnight bin. For 5m/15m this coincides
+#: with the old frontend midnight grid (555 is divisible by both), which is
+#: what the panel's client-side resample produced.
+SESSION_OPEN_MINUTES = 9 * 60 + 15
+
+
+def resolve_report_tf(tf: Any = None) -> str:
+    """Canonical report timeframe for ``?tf=`` (absent -> ``"1m"``).
+
+    Raises ``HTTPException(400)`` on anything outside 1m/5m/15m — endpoints
+    validate before any upstream/cache work so a bad grid fails fast.
+
+    Non-string values are unwrapped via their ``default`` attribute: tests
+    (and any direct callers) invoke handlers outside FastAPI, where a
+    ``Query(None)``/``Query("5m")`` Param object reaches this resolver
+    unresolved instead of its default — ``None`` default means ``"1m"``.
+    A bare non-string without a usable ``default`` is a 400, not ``"1m"``.
+    """
+    from fastapi import HTTPException
+
+    def _unsupported(value: Any) -> HTTPException:
+        # repr() itself can raise on an exotic object; formatting the
+        # 400 must never leak that as a raw exception.
+        try:
+            rendered = repr(value)
+        except Exception:
+            rendered = "<unformattable>"
+        return HTTPException(
+            status_code=400,
+            detail=f"unsupported timeframe {rendered}: want 1m, 5m or 15m",
+        )
+
+    if tf is None:
+        return "1m"
+    try:
+        if not isinstance(tf, str):
+            try:
+                default = tf.default
+            except Exception:
+                raise _unsupported(tf) from None
+            if default is None:
+                return "1m"
+            tf = default
+            if not isinstance(tf, str):
+                tf = str(tf)
+        key = tf.strip().lower()
+    except HTTPException:
+        raise
+    except Exception:
+        raise _unsupported(tf) from None
+    if key in REPORT_TF_MINUTES:
+        return key
+    raise _unsupported(tf)
+
+
+def _finite_num(value: Any) -> Optional[float]:
+    """Finite ``float`` or ``None`` (``_f`` keeps inf/nan; candles must not)."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _candle_dt(candle: Any) -> Optional[datetime]:
+    """Parsed candle ``time`` (``Z`` tolerated), or ``None``."""
+    raw = (candle or {}).get("time") if isinstance(candle, dict) else None
+    if raw is None:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def resample_candles(candles: Optional[list[dict]], minutes: int) -> list[dict]:
+    """Fold 1m OHLCV candles into session-anchored ``minutes`` bins.
+
+    ``minutes <= 1`` passes the input through unchanged (same dicts), so
+    the default 1m report stays byte-identical. Larger grids fold
+    first-open / max-high / min-low / last-close / summed-volume per bin
+    (the fold the frontend used to do), label each bin at its
+    session-open-anchored start, and drop bins with no finite close —
+    mirroring ``chart_patterns.candles._resample``'s dropna-close rule
+    without its DataFrame/tz machinery (dict candles are already
+    IST-stamped; a naive timestamp is read as wall-clock, never
+    converted). Candles whose time cannot be parsed have no bucket and
+    are skipped; bins never span calendar days. Never raises — a failure
+    returns the 1m input so the report degrades instead of breaking.
+    """
+    src = [c for c in (candles or []) if isinstance(c, dict)]
+    if minutes <= 1 or not src:
+        return list(src)
+    bins: dict[tuple[str, int], dict] = {}
+    order: list[tuple[str, int]] = []
+    try:
+        for candle in src:
+            dt = _candle_dt(candle)
+            if dt is None:
+                continue
+            idx = (dt.hour * 60 + dt.minute - SESSION_OPEN_MINUTES) // minutes
+            key = (dt.date().isoformat(), idx)
+            acc = bins.get(key)
+            if acc is None:
+                start = (dt.replace(hour=0, minute=0, second=0, microsecond=0)
+                         + timedelta(minutes=SESSION_OPEN_MINUTES + idx * minutes))
+                acc = bins[key] = {"time": start.isoformat(), "open": None,
+                                   "high": None, "low": None, "close": None,
+                                   "volume": 0}
+                order.append(key)
+            o = _finite_num(candle.get("open"))
+            h = _finite_num(candle.get("high"))
+            lo = _finite_num(candle.get("low"))
+            c = _finite_num(candle.get("close"))
+            if acc["open"] is None and o is not None:
+                acc["open"] = o
+            if h is not None:
+                acc["high"] = h if acc["high"] is None else max(acc["high"], h)
+            if lo is not None:
+                acc["low"] = lo if acc["low"] is None else min(acc["low"], lo)
+            if c is not None:
+                acc["close"] = c
+            acc["volume"] += _i(candle.get("volume"))
+    except Exception:
+        return list(src)
+    out: list[dict] = []
+    for key in order:
+        acc = bins[key]
+        if acc["close"] is None:
+            continue
+        if acc["open"] is None:
+            acc["open"] = acc["close"]
+        if acc["high"] is None:
+            acc["high"] = acc["close"]
+        if acc["low"] is None:
+            acc["low"] = acc["close"]
+        out.append(acc)
+    return out
+
+
+def build_emas_block(candles: Optional[list[dict]],
+                     tf: Optional[str] = "1m") -> tuple[list[dict], list[dict]]:
+    """``(display_candles, emas)`` for ``tf``, aligned index-wise.
+
+    ``tf="1m"`` (default) is the pre-existing behaviour: candles pass
+    through untouched and EMA9/20 come from :func:`ema_series` over their
+    closes (valid-close SMA seeding via ``ema_sma_seed``, missing closes
+    stay as aligned ``None`` gaps). Wider grids resample first and run
+    the same seeding over the resampled closes, so ``emas[i]["data"]``
+    always lines up with ``display_candles[i]``. The ``strength.ema9`` /
+    ``strength.ema20`` scalars are NOT part of this block: they stay
+    1m-based in :func:`compute_strength` (the verdict gate) whatever grid
+    the chart is served on.
+    """
+    canonical = resolve_report_tf(tf)
+    display = resample_candles(candles, REPORT_TF_MINUTES[canonical])
+    if not display:
+        return display, []
+    closes = [_finite_num((c or {}).get("close")) for c in display]
+    return display, [{"period": 9, "data": ema_series(closes, 9)},
+                     {"period": 20, "data": ema_series(closes, 20)}]
+
+
 def rsi_wilder(closes: list[float], period: int = 14) -> Optional[float]:
     """Wilder's RSI over ``closes``; ``None`` until ``period + 1`` bars exist.
 

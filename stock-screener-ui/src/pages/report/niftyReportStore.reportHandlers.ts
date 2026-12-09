@@ -44,6 +44,7 @@ export function createReportHandlers(s: StoreState) {
     mode,
     expiry,
     date,
+    chartTf,
     setReport,
     setSensex,
     setSensexLoading,
@@ -162,6 +163,9 @@ export function createReportHandlers(s: StoreState) {
     const activeMode = mode();
     const activeExpiry = expiry();
     const activeDate = date();
+    // Backend-owned chart grid: wider selections arrive already resampled
+    // with EMA-aligned `emas` (see `?tf=` on the report endpoints).
+    const activeTf = chartTf();
     try {
       if (activeSymbol !== "NIFTY") {
         const tapeDate = activeMode === "eod" ? activeDate || undefined : undefined;
@@ -181,8 +185,9 @@ export function createReportHandlers(s: StoreState) {
                 activeSymbol,
                 activeExpiry === "nearest" ? undefined : activeExpiry,
                 controller.signal,
+                activeTf,
               )
-            : fetchOptionsSnapshot(activeSymbol, activeDate, controller.signal),
+            : fetchOptionsSnapshot(activeSymbol, activeDate, controller.signal, activeTf),
           fetchOptionsTape(activeSymbol, tapeDate, controller.signal),
           fetchOptionsBursts(activeSymbol, tapeDate, controller.signal),
           genericReplay,
@@ -218,7 +223,7 @@ export function createReportHandlers(s: StoreState) {
           });
         });
         if (activeMode === "live" && (!nextReport.intraday || nextReport.intraday.length === 0)) {
-          void fetchOptionsLiveCandles(activeSymbol, undefined, controller.signal)
+          void fetchOptionsLiveCandles(activeSymbol, undefined, controller.signal, activeTf)
             .then((withCandles) => {
               if (currentRequestId !== mut.requestId) return;
               const intraday = withCandles.intraday;
@@ -259,8 +264,9 @@ export function createReportHandlers(s: StoreState) {
           ? fetchLiveNifty(
               activeExpiry === "nearest" ? undefined : activeExpiry,
               controller.signal,
+              activeTf,
             )
-          : fetchNiftyByDate(activeDate, controller.signal),
+          : fetchNiftyByDate(activeDate, controller.signal, activeTf),
         fetchNiftyTape(
           activeMode === "eod" ? activeDate || undefined : undefined,
           controller.signal,
@@ -388,6 +394,7 @@ export function createReportHandlers(s: StoreState) {
       const data = await snapshotNifty(
         undefined,
         activeExpiry === "nearest" ? undefined : activeExpiry,
+        chartTf(),
       );
       setReport(data);
     } catch (snapshotError) {

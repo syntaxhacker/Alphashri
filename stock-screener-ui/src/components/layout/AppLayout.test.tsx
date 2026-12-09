@@ -7,7 +7,6 @@ import { MemoryRouter, createMemoryHistory } from "@solidjs/router";
 import { UIProvider } from "@/ui";
 import type { JSX } from "solid-js";
 import { fetchSurges } from "../../api/notifications";
-import * as palette from "@/ui/palette";
 
 // A MemoryRouter with plain children mounts no route — children render nothing,
 // so these tests mount through the router's `root` prop instead.

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { setupApiMocks, loginAsTestUser } from "../mocks/apiResponses";
+import { setupApiMocks, setupMarketSnapshotMocks, loginAsTestUser } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 
 /**
@@ -94,35 +94,26 @@ test.describe("Pattern chart close freshness (KAYNES)", () => {
 
     // Market table row for KAYNES — clicking it opens the app-wide symbol
     // dock, which is the only dock wired with `onRefresh`.
-    await page.route(apiRoute("market/snapshot"), async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          as_of: new Date().toISOString(),
-          universe: "nifty500",
-          total: 1,
-          update_mode: "streaming",
-          rows: [
-            {
-              symbol: "KAYNES",
-              name: "Kaynes Technology",
-              sector: "Electronics",
-              exchange: "NSE",
-              close: 3430,
-              change: -1.55,
-              relative_volume: 1.2,
-              market_cap_cr: 25000,
-              cap_tier: "mid",
-              rsi: 50,
-              adx: 20,
-              pos_52w: 0.5,
-              fno: false,
-              etf: false,
-            },
-          ],
-        }),
-      });
+    await setupMarketSnapshotMocks(page, {
+      rows: [
+        {
+          symbol: "KAYNES",
+          name: "Kaynes Technology",
+          sector: "Electronics",
+          exchange: "NSE",
+          close: 3430,
+          change: -1.55,
+          relative_volume: 1.2,
+          market_cap_cr: 25000,
+          cap_tier: "mid",
+          rsi: 50,
+          adx: 20,
+          pos_52w: 0.5,
+          fno: false,
+          etf: false,
+        },
+      ],
+      recomputeFacets: true,
     });
 
     // The broad handler absorbs unrelated chart-patterns lookups; the chart

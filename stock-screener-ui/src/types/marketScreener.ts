@@ -144,7 +144,18 @@ export interface MarketRow extends Partial<MarketExtraFields> {
      true/absent fails an active gate closed. */
   pct?: Partial<Record<MarketPctKey, number>>;
   pctAvail?: Partial<Record<MarketPctKey, boolean>>;
+  /* Backend-computed SMA position flags (wire `above_sma20`/`above_sma50`/
+     `above_sma200` + `sma_count`): true/false when the backend could compare
+     close vs the average, null when it could not (or on legacy payloads). */
+  aboveSma20?: boolean | null;
+  aboveSma50?: boolean | null;
+  aboveSma200?: boolean | null;
+  /** How many of SMA20/50/200 the close is above (0–3); null when unknown. */
+  smaCount?: number | null;
 }
+
+/** Backend aggregates block passthrough — F11 lanes own its interpretation. */
+export type MarketAggregates = Record<string, unknown>;
 
 export interface MarketSnapshot {
   asOf: string | null;
@@ -157,4 +168,13 @@ export interface MarketSnapshot {
   stale?: boolean;
   ageSec?: number | null;
   cached?: boolean;
+  /* Server-side filter facets (wire `total_before_filter`, `sectors`,
+     `cap_tier_counts`): counts describe the universe before the request's
+     filters ran, so the rail can label counts without the full frame.
+     Absent facets stay undefined on legacy payloads. */
+  totalBeforeFilter?: number | null;
+  sectors?: string[];
+  capTierCounts?: Record<string, number>;
+  /** Opaque backend aggregates passthrough (validated as a plain record). */
+  aggregates?: MarketAggregates | null;
 }

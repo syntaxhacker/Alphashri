@@ -99,8 +99,11 @@ def compute_metrics(trades: list) -> dict:
             "profit_factor": 0.0, "win_rate": 0.0,
             "tp_exits": 0, "sl_exits": 0, "eod_exits": 0,
         }
+    # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
+    # loss = net_pnl < 0, breakeven (== 0) is neither. The old <= 0
+    # counted breakeven as a loss (PF sums were unaffected: 0 adds 0).
     wins = [t for t in trades if t["net_pnl"] > 0]
-    losses = [t for t in trades if t["net_pnl"] <= 0]
+    losses = [t for t in trades if t["net_pnl"] < 0]
     gross_profit = sum(t["net_pnl"] for t in wins)
     gross_loss = abs(sum(t["net_pnl"] for t in losses))
     net_pnl = sum(t["net_pnl"] for t in trades)

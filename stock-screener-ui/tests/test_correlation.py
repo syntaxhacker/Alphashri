@@ -160,16 +160,47 @@ class TestComputeCorrelation:
         assert len(symbols) == 3
         assert meta["data_points"] == 30
 
-    def test_null_values_in_returns_produce_valid_matrix(self):
+    def test_constant_series_produces_null_cells_not_zero(self):
+        # Constant close -> zero-variance log-returns -> correlation undefined.
         idx = pd.date_range("2026-04-01", periods=10, freq="1D")
-        df1 = pd.DataFrame({"close": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]}, index=idx)
+        df1 = pd.DataFrame({"close": [100.0] * 10}, index=idx)
         df2 = pd.DataFrame({"close": np.arange(100.0, 110.0)}, index=idx)
 
         matrix, symbols, normalized, meta = _compute_correlation({"A": df1, "B": df2})
 
         assert matrix is not None
         assert len(matrix) == 2
-        assert all(all(isinstance(v, (int, float)) for v in row) for row in matrix)
+        # Constant series: whole row/column (incl. diagonal) is null, not 0.0.
+        assert matrix[0] == [None, None]
+        assert matrix[1][0] is None
+        assert matrix[1][1] == 1.0
+        assert meta["timeframe"] == "daily"
+
+    def test_nonpositive_close_produces_null_row_and_column(self):
+        idx = pd.date_range("2026-04-01", periods=10, freq="1D")
+        df1 = pd.DataFrame({"close": np.arange(100.0, 110.0)}, index=idx)
+        df2 = pd.DataFrame(
+            {"close": [100.0, 101.0, 0.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0]},
+            index=idx,
+        )
+
+        matrix, symbols, normalized, meta = _compute_correlation({"A": df1, "B": df2})
+
+        assert matrix is not None
+        assert matrix[0][0] == 1.0
+        assert matrix[0][1] is None
+        assert matrix[1][0] is None
+        assert matrix[1][1] is None
+
+    def test_pair_counts_are_per_pair_intersection_lengths(self):
+        idx_a = pd.date_range("2026-04-01", periods=20, freq="1D")
+        idx_b = pd.date_range("2026-04-11", periods=20, freq="1D")
+        df_a = pd.DataFrame({"close": np.arange(100.0, 120.0)}, index=idx_a)
+        df_b = pd.DataFrame({"close": np.arange(200.0, 220.0)}, index=idx_b)
+
+        # Overlap Apr 11..20 = 10 observations; diagonals are each series' own length.
+        assert mod._pair_counts({"A": df_a, "B": df_b}, ["A", "B"]) == [[20, 10], [10, 20]]
+        assert mod._pair_counts({"A": df_a}, ["A"]) == [[20]]
 
 
 
@@ -316,13 +347,99 @@ class TestCorrelationEndpoint:
         assert "symbols" in body
         assert "normalized" in body
         assert "cached" in body
+        assert body["symbols"] == ["RELIANCE", "TCS"]
+        assert body["dropped_symbols"] == []
+        assert body["pair_counts"] == [[30, 30], [30, 30]]
+        assert body["method"] == "log-returns"
+        assert body["cached"] is False
+        assert body["warning"] is None
+        assert body["meta"]["timeframe"] == "daily"
+        assert body["meta"]["data_points"] == 30
+
+    def test_endpoint_constant_series_returns_null_cells(self, client, monkeypatch, isolated_cache):
+        idx = pd.date_range("2026-04-01", periods=30, freq="1D")
+        df = pd.DataFrame({
+            "open": [100.0] * 30,
+            "high": [100.0] * 30,
+            "low": [100.0] * 30,
+            "close": [100.0] * 30,
+            "volume": [1000] * 30,
+        }, index=idx)
+
+        with patch(
+            "market_data.market_data.fetch_candles_for_timeframe", return_value=df
+        ):
+            response = client.post("/api/correlation/", json={
+                "symbols": ["RELIANCE", "TCS"],
+                "timeframe": "daily",
+                "period": 30,
+                "period_unit": "days",
+            })
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["symbols"] == ["RELIANCE", "TCS"]
+        assert body["dropped_symbols"] == []
+        assert body["pair_counts"] == [[30, 30], [30, 30]]
+        assert len(body["matrix"]) == 2
+        assert all(len(row) == 2 for row in body["matrix"])
+        # JSON null on the wire parses to None — undefined, not 0.0.
+        for row in body["matrix"]:
+            for cell in row:
+                assert cell is None
+
+    def test_more_than_twenty_symbols_returns_400(self, client):
+        symbols = [f"SYM{i}" for i in range(21)]
+        response = client.post("/api/correlation/", json={"symbols": symbols})
+        assert response.status_code == 400
+
+    def test_exactly_twenty_symbols_is_not_capped(self, client, isolated_cache):
+        with patch(
+            "market_data.market_data.fetch_candles_for_timeframe", return_value=None
+        ):
+            response = client.post(
+                "/api/correlation/",
+                json={"symbols": [f"SYM{i}" for i in range(20)]},
+            )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["symbols"] == []
+        assert len(body["dropped_symbols"]) == 20
+
+    def test_dropped_symbol_is_reported(self, client, monkeypatch, isolated_cache):
+        idx = pd.date_range("2026-04-01", periods=30, freq="1D")
+        df = pd.DataFrame({"close": np.arange(100.0, 130.0)}, index=idx)
+
+        def fake_fetch(symbol, timeframe, **kwargs):
+            return df if symbol == "RELIANCE" else None
+
+        with patch("market_data.market_data.fetch_candles_for_timeframe", fake_fetch):
+            response = client.post("/api/correlation/", json={
+                "symbols": ["RELIANCE", "TCS"],
+                "timeframe": "daily",
+                "period": 30,
+                "period_unit": "days",
+            })
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["symbols"] == ["RELIANCE"]
+        assert body["dropped_symbols"] == ["TCS"]
+        assert body["matrix"] == [[1.0]]
+        assert body["pair_counts"] == [[30]]
+        assert body["method"] == "log-returns"
+        assert list(body["normalized"].keys()) == ["RELIANCE"]
 
     def test_cache_hit_returns_cached_true(self, client, monkeypatch, isolated_cache):
         cached_data = {
             "matrix": [[1.0, 0.8], [0.8, 1.0]],
             "symbols": ["RELIANCE", "TCS"],
+            "dropped_symbols": [],
+            "pair_counts": [[30, 30], [30, 30]],
             "normalized": {},
-            "meta": {"start_date": "2026-04-01", "end_date": "2026-04-30", "data_points": 30},
+            "method": "log-returns",
+            "warning": None,
+            "meta": {"start_date": "2026-04-01", "end_date": "2026-04-30", "data_points": 30, "timeframe": "daily"},
             "cached": False,
         }
         mod._write_cache("RELIANCE_TCS_daily_30_days", cached_data)
@@ -338,6 +455,42 @@ class TestCorrelationEndpoint:
         body = response.json()
         assert body["cached"] is True
         assert body["matrix"] == [[1.0, 0.8], [0.8, 1.0]]
+        assert body["pair_counts"] == [[30, 30], [30, 30]]
+        assert body["method"] == "log-returns"
+        assert body["meta"]["timeframe"] == "daily"
+
+    def test_cache_hit_reorders_matrix_to_requested_order(self, client, isolated_cache):
+        # Stored under sorted key in RELIANCE/TCS/INFY order; request a
+        # different order of the same set — rows/cols must follow the request.
+        point = [{"timestamp": "2026-04-01", "value": 0.0}]
+        cached_data = {
+            "matrix": [[1.0, 0.1, 0.2], [0.1, 1.0, 0.3], [0.2, 0.3, 1.0]],
+            "symbols": ["RELIANCE", "TCS", "INFY"],
+            "dropped_symbols": [],
+            "pair_counts": [[30, 29, 28], [29, 30, 27], [28, 27, 30]],
+            "normalized": {"RELIANCE": point, "TCS": point, "INFY": point},
+            "method": "log-returns",
+            "warning": None,
+            "meta": {"start_date": "2026-04-01", "end_date": "2026-04-30", "data_points": 30, "timeframe": "daily"},
+            "cached": False,
+        }
+        mod._write_cache("INFY_RELIANCE_TCS_daily_30_days", cached_data)
+
+        response = client.post("/api/correlation/", json={
+            "symbols": ["INFY", "RELIANCE", "TCS"],
+            "timeframe": "daily",
+            "period": 30,
+            "period_unit": "days",
+        })
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["cached"] is True
+        assert body["symbols"] == ["INFY", "RELIANCE", "TCS"]
+        assert body["dropped_symbols"] == []
+        assert body["matrix"] == [[1.0, 0.2, 0.3], [0.2, 1.0, 0.1], [0.3, 0.1, 1.0]]
+        assert body["pair_counts"] == [[30, 28, 27], [28, 30, 29], [27, 29, 30]]
+        assert list(body["normalized"].keys()) == ["INFY", "RELIANCE", "TCS"]
 
     def test_insufficient_data_returns_warning(self, client, monkeypatch, isolated_cache):
         with patch(
@@ -354,6 +507,13 @@ class TestCorrelationEndpoint:
         body = response.json()
         assert "warning" in body
         assert body["matrix"] == []
+        assert body["symbols"] == []
+        assert body["dropped_symbols"] == ["RELIANCE", "TCS"]
+        assert body["pair_counts"] == []
+        assert body["method"] == "log-returns"
+        assert body["meta"] == {
+            "start_date": None, "end_date": None, "data_points": 0, "timeframe": "daily",
+        }
 
     def test_gateway_resolves_the_client(self, client, monkeypatch, isolated_cache):
         seen = {}

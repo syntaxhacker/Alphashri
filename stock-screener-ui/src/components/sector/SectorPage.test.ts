@@ -79,6 +79,57 @@ describe("detectSectorAlerts", () => {
     const alerts = detectSectorAlerts(sectors, prevData);
     expect(alerts[0].timestamp).toBeTruthy();
   });
+
+  // Backend-stamped items: decision is `surging` verbatim, never recomputed.
+  test("backend surging=true wins at the rounded 0.3 boundary (raw prev diff 0.296)", () => {
+    // Raw consecutive-poll delta is 0.296 (< 0.3, no local alert); the
+    // backend rounds it to 0.3 and stamps surging=true, which must win.
+    const sectors = [makeSector({ sector: "IT", avg_change: 2.0, avg_change_delta: 0.3, surging: true })];
+    const alerts = detectSectorAlerts(sectors, { IT: 1.704 });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].direction).toBe("SURGING");
+    expect(alerts[0].delta).toBeCloseTo(0.3);
+  });
+
+  test("backend surging=false overrides a would-alert local delta", () => {
+    const sectors = [makeSector({ sector: "IT", avg_change: 2.0, avg_change_delta: 0.1, surging: false })];
+    const alerts = detectSectorAlerts(sectors, { IT: 1.5 });
+    expect(alerts).toHaveLength(0);
+  });
+
+  test("backend negative delta alerts as DROPPING from the stamped sign", () => {
+    const sectors = [makeSector({ sector: "Banking", avg_change: 0.5, avg_change_delta: -0.4, surging: true })];
+    const alerts = detectSectorAlerts(sectors, { Banking: 0.9 });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].direction).toBe("DROPPING");
+    expect(alerts[0].delta).toBeCloseTo(-0.4);
+  });
+
+  test("first-sight backend delta null never alerts", () => {
+    const sectors = [makeSector({ sector: "IT", avg_change: 5.0, avg_change_delta: null, surging: false })];
+    expect(detectSectorAlerts(sectors, {})).toHaveLength(0);
+    // Even a stale prev-map entry that would locally alert is overridden.
+    expect(detectSectorAlerts(sectors, { IT: 1.0 })).toHaveLength(0);
+  });
+
+  test("absent backend fields fall back to the prev-map", () => {
+    const sectors = [makeSector({ sector: "IT", avg_change: 2.0 })];
+    const alerts = detectSectorAlerts(sectors, { IT: 1.5 });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].delta).toBeCloseTo(0.5);
+  });
+
+  test("mixed payloads decide per item", () => {
+    const sectors = [
+      makeSector({ sector: "IT", avg_change: 2.0, avg_change_delta: 0.1, surging: false }),
+      makeSector({ sector: "Banking", avg_change: 1.0 }),
+      makeSector({ sector: "Pharma", avg_change: 0.5, avg_change_delta: -0.35, surging: true }),
+    ];
+    const prevData = { IT: 1.0, Banking: 0.2, Pharma: 0.85 };
+    const alerts = detectSectorAlerts(sectors, prevData);
+    expect(alerts.map((a) => a.sector)).toEqual(["Banking", "Pharma"]);
+    expect(alerts[1].direction).toBe("DROPPING");
+  });
 });
 
 describe("detectIntervalMovers", () => {

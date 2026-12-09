@@ -41,10 +41,11 @@ import { returnHeat } from "../../rotation/returnVisuals";
 import {
   RankTransitionSankey,
   TRANSITION_ARIA_DESCRIPTION,
-  TRANSITION_BAND_FILLS,
   TRANSITION_CHART_HEIGHT,
   buildTransitionSankey,
   formatTransitionTooltip,
+  type BandTransitionCount,
+  type RankBandDefinition,
 } from "./RankTransitionSankey";
 import {
   MOVERS_HEADER_HEIGHT,
@@ -74,48 +75,21 @@ vi.mock("../../../common/EChart", () => ({
   },
 }));
 
-const MONTHS = [
-  "2025-01",
-  "2025-02",
-  "2025-03",
-  "2025-04",
-  "2025-05",
-  "2025-06",
-  "2025-07",
-  "2025-08",
-  "2025-09",
-  "2025-10",
-  "2025-11",
-  "2025-12",
+const SANKEY_BANDS: RankBandDefinition[] = [
+  { id: "top", label: "Top 3", min_rank: 1, max_rank: 3 },
+  { id: "mid", label: "Mid 4–6", min_rank: 4, max_rank: 6 },
+  { id: "bottom", label: "Bottom 7–10", min_rank: 7, max_rank: 10 },
 ];
 
-const ROTATING_RANKS: Record<string, (number | null)[]> = {
-  ALPHA: [1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3],
-  BETA: [2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1],
-  GAMMA: [3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2],
-};
-
-const SANKEY_SERIES: SectorHistorySeries[] = [
-  {
-    name: "NIFTY 50",
-    is_benchmark: true,
-    monthly_returns: MONTHS.map(() => 0.5),
-    ranks: MONTHS.map(() => null),
-  },
-  ...Object.entries(ROTATING_RANKS).map(([name, ranks]) => ({
-    name,
-    is_benchmark: false,
-    monthly_returns: MONTHS.map(() => 1),
-    ranks,
-  })),
+// Backend-contract flows; counts sum to SANKEY_TRANSITION_N.
+const SANKEY_TRANSITIONS: BandTransitionCount[] = [
+  { source_band: "top", target_band: "top", count: 20 },
+  { source_band: "top", target_band: "mid", count: 7 },
+  { source_band: "mid", target_band: "top", count: 5 },
+  { source_band: "mid", target_band: "mid", count: 9 },
+  { source_band: "bottom", target_band: "bottom", count: 4 },
 ];
-
-const TEN_SERIES: SectorHistorySeries[] = Array.from({ length: 10 }, (_, index) => ({
-  name: `SECTOR ${index + 1}`,
-  is_benchmark: false,
-  monthly_returns: MONTHS.map(() => 1),
-  ranks: MONTHS.map((_, month) => ((index + month) % 10) + 1),
-}));
+const SANKEY_TRANSITION_N = 45;
 
 const MOVER_MONTHS = ["2025-11", "2025-12"];
 const MOVER_SERIES: SectorHistorySeries[] = [
@@ -296,64 +270,76 @@ describe("RankTransitionSankey", () => {
     chartCapture.styles.length = 0;
   });
 
-  test("counts month-to-month band moves on a known 3-sector fixture", () => {
+  test("maps backend bands and band transitions into sankey links, sum == transition_n", () => {
     const option = buildTransitionSankey({
-      months: MONTHS,
-      series: SANKEY_SERIES,
+      bands: SANKEY_BANDS,
+      bandTransitions: SANKEY_TRANSITIONS,
+      transitionN: SANKEY_TRANSITION_N,
     });
     const series = option.series as Array<Record<string, any>>;
 
     expect(series).toHaveLength(1);
     expect(series[0].type).toBe("sankey");
     expect(series[0].links).toBe(option.links);
-    expect(option.transitions).toBe(3 * (MONTHS.length - 1));
-    expect(option.links).toHaveLength(1);
-    expect(option.links[0]).toMatchObject({ value: 33 });
+    expect(option.nodes).toHaveLength(6);
+    expect(option.links).toHaveLength(SANKEY_TRANSITIONS.length);
+    expect(option.links[0]).toMatchObject({
+      value: 20,
+      sourceBand: "top",
+      targetBand: "top",
+    });
     expect(option.links[0].source).toContain("Top 3");
     expect(option.links[0].target).toContain("Top 3");
-    expect(option.links.reduce((sum, link) => sum + link.value, 0)).toBe(option.transitions);
-    expect(option.bandLinkCount).toBeLessThanOrEqual(9);
+    expect(option.links[1]).toMatchObject({
+      value: 7,
+      sourceBand: "top",
+      targetBand: "mid",
+    });
+    expect(option.links.reduce((sum, link) => sum + link.value, 0)).toBe(SANKEY_TRANSITION_N);
+    expect(option.transitions).toBe(SANKEY_TRANSITION_N);
+    expect(option.bandLinkCount).toBe(option.links.length);
     expect(option.hasData).toBe(true);
-  });
 
-  test("never exceeds nine band links and keeps totals equal to transitions", () => {
-    const option = buildTransitionSankey({
-      months: MONTHS,
-      series: TEN_SERIES,
-    });
-    expect(option.nodes).toHaveLength(6);
-    expect(option.links.length).toBeLessThanOrEqual(9);
-    expect(option.links.reduce((sum, link) => sum + link.value, 0)).toBe(option.transitions);
-    expect(option.transitions).toBe(TEN_SERIES.length * (MONTHS.length - 1));
-    expect(new Set(option.links.map((link) => `${link.source}->${link.target}`)).size).toBe(
-      option.links.length,
-    );
-
-    expect(new Set(option.nodes.map((node) => node.displayName))).toEqual(
-      new Set(["Top 3", "Mid 4–6", "Bottom 7–10"]),
-    );
     expect(option.bands.map((band) => band.label)).toEqual(["Top 3", "Mid 4–6", "Bottom 7–10"]);
-    expect(TRANSITION_BAND_FILLS).toEqual({
-      top: CHART_TOP3,
-      mid: CHART_RANK_STOPS[2],
-      bottom: CHART_RANK_STOPS[3],
-    });
+    expect(option.bands.map((band) => [band.minRank, band.maxRank])).toEqual([
+      [1, 3],
+      [4, 6],
+      [7, 10],
+    ]);
     expect(option.nodes.find((node) => node.band === "top")?.itemStyle.color).toBe(CHART_TOP3);
+    expect(option.nodes.find((node) => node.band === "mid")?.itemStyle.color).toBe(
+      CHART_RANK_STOPS[2],
+    );
+    expect(option.nodes.find((node) => node.band === "bottom")?.itemStyle.color).toBe(
+      CHART_RANK_STOPS[3],
+    );
   });
 
-  test("skips null ranks so transitions only count observed pairs", () => {
+  test("transitions falls back to the sum of backend counts when transitionN is absent", () => {
+    const option = buildTransitionSankey({
+      bands: SANKEY_BANDS,
+      bandTransitions: SANKEY_TRANSITIONS,
+    });
+    expect(option.transitions).toBe(SANKEY_TRANSITION_N);
+  });
+
+  test("uses transitionN as-is instead of recounting backend links", () => {
+    const option = buildTransitionSankey({
+      bands: SANKEY_BANDS,
+      bandTransitions: SANKEY_TRANSITIONS,
+      transitionN: 999,
+    });
+    expect(option.links.reduce((sum, link) => sum + link.value, 0)).toBe(SANKEY_TRANSITION_N);
+    expect(option.transitions).toBe(999);
+  });
+
+  test("ignores rank series entirely: series without backend bands yields no flows", () => {
     const series: SectorHistorySeries[] = [
       {
         name: "A",
         is_benchmark: false,
         monthly_returns: [],
-        ranks: [1, null, 2, 1],
-      },
-      {
-        name: "B",
-        is_benchmark: false,
-        monthly_returns: [],
-        ranks: [8, null, 8, null],
+        ranks: [1, 2, 3, 1],
       },
     ];
     const option = buildTransitionSankey({
@@ -361,18 +347,43 @@ describe("RankTransitionSankey", () => {
       series,
       topN: 10,
     });
-    // A contributes one pair (2 -> 1); B contributes none.
-    expect(option.transitions).toBe(1);
-    expect(option.links).toHaveLength(1);
-    expect(option.links[0]).toMatchObject({
-      sourceBand: "top",
-      targetBand: "top",
-      value: 1,
+    expect(option.hasData).toBe(false);
+    expect(option.transitions).toBe(0);
+    expect(option.bands).toEqual([]);
+    expect(option.links).toEqual([]);
+  });
+
+  test("drops zero, negative and unknown-band backend transitions, preserving backend order", () => {
+    const option = buildTransitionSankey({
+      bands: SANKEY_BANDS,
+      bandTransitions: [
+        { source_band: "top", target_band: "mid", count: 0 },
+        { source_band: "mid", target_band: "top", count: 3 },
+        { source_band: "missing", target_band: "top", count: 5 },
+        { source_band: "top", target_band: "bottom", count: -2 },
+        { source_band: "bottom", target_band: "bottom", count: 2 },
+      ],
     });
+    expect(option.links).toHaveLength(2);
+    expect(option.links[0]).toMatchObject({
+      sourceBand: "mid",
+      targetBand: "top",
+      value: 3,
+    });
+    expect(option.links[1]).toMatchObject({
+      sourceBand: "bottom",
+      targetBand: "bottom",
+      value: 2,
+    });
+    expect(option.transitions).toBe(5);
   });
 
   test("paints the shared dark tooltip and base option scaffolding", () => {
-    const option = buildTransitionSankey({ months: MONTHS, series: SANKEY_SERIES });
+    const option = buildTransitionSankey({
+      bands: SANKEY_BANDS,
+      bandTransitions: SANKEY_TRANSITIONS,
+      transitionN: SANKEY_TRANSITION_N,
+    });
     expect(option.animation).toBe(false);
     expect(option.backgroundColor).toBe("transparent");
     expect(option.aria).toMatchObject({
@@ -425,7 +436,14 @@ describe("RankTransitionSankey", () => {
   });
 
   test("labels aggregate flows with the selected lookback", () => {
-    render(() => <RankTransitionSankey months={MONTHS} series={SANKEY_SERIES} years={5} />);
+    render(() => (
+      <RankTransitionSankey
+        bands={SANKEY_BANDS}
+        bandTransitions={SANKEY_TRANSITIONS}
+        transitionN={SANKEY_TRANSITION_N}
+        years={5}
+      />
+    ));
     expect(screen.getByText("Rank transitions · 5Y band flows")).toBeInTheDocument();
     expect(screen.getByText("counts of monthly band moves")).toBeInTheDocument();
     const columns = screen.getByTestId("history-rank-transition-columns");
@@ -440,7 +458,12 @@ describe("RankTransitionSankey", () => {
 
   test("showHeader={false} hides the internal title but keeps the note, key and chart", () => {
     render(() => (
-      <RankTransitionSankey months={MONTHS} series={SANKEY_SERIES} showHeader={false} />
+      <RankTransitionSankey
+        bands={SANKEY_BANDS}
+        bandTransitions={SANKEY_TRANSITIONS}
+        transitionN={SANKEY_TRANSITION_N}
+        showHeader={false}
+      />
     ));
     expect(screen.queryByTestId("history-rank-transition-title")).not.toBeInTheDocument();
     expect(
@@ -455,16 +478,31 @@ describe("RankTransitionSankey", () => {
     expect(chartCapture.options).toHaveLength(1);
   });
 
-  test("names all three bands directly when the universe spans 1–10", () => {
-    render(() => <RankTransitionSankey months={MONTHS} series={TEN_SERIES} />);
+  test("names all three backend bands directly in the key", () => {
+    render(() => (
+      <RankTransitionSankey bands={SANKEY_BANDS} bandTransitions={SANKEY_TRANSITIONS} />
+    ));
     const key = screen.getByTestId("history-rank-transition-key");
     expect(key).toHaveTextContent("Top 3");
     expect(key).toHaveTextContent("Mid 4–6");
     expect(key).toHaveTextContent("Bottom 7–10");
   });
 
-  test("renders an empty state without an EChart", () => {
-    render(() => <RankTransitionSankey months={[]} series={[]} />);
+  test("renders an empty state without an EChart when backend bands are absent", () => {
+    // A rank series alone must not be recomputed into flows.
+    render(() => (
+      <RankTransitionSankey
+        months={["2025-01", "2025-02"]}
+        series={[
+          {
+            name: "A",
+            is_benchmark: false,
+            monthly_returns: [1, 1],
+            ranks: [1, 2],
+          },
+        ]}
+      />
+    ));
     expect(screen.getByTestId("history-rank-transition-empty")).toBeInTheDocument();
     expect(chartCapture.options).toHaveLength(0);
   });

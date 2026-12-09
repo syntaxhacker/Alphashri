@@ -32,6 +32,29 @@ def check_server_running():
         return False
 
 
+@pytest.fixture(scope="session")
+def auth_headers():
+    """Bearer headers from the published QA test login (AGENTS.md)."""
+    if not check_server_running():
+        return {}
+    # Env-only so no credential literal in tree (GitGuardian).
+    password = os.environ.get("QA_TEST_PASSWORD")
+    if not password:
+        return {}
+    try:
+        response = requests.post(
+            f"{BASE_URL}/api/auth/login",
+            json={"email": "qa@test.com", "password": password},
+            timeout=5,
+        )
+    except requests.RequestException:
+        return {}
+    if response.status_code != 200:
+        return {}
+    token = response.json().get("access_token", "")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 @pytest.mark.contract
 class TestHealthEndpoint:
     """Contract tests for health endpoint."""
@@ -184,12 +207,12 @@ class TestAuthMeContract:
 class TestScreenersContract:
     """Contract tests for screener endpoints."""
     
-    def test_screeners_list_structure(self):
+    def test_screeners_list_structure(self, auth_headers):
         """Screeners list should return correct structure."""
         if not check_server_running():
             pytest.skip("API server not running")
         
-        response = requests.get(f"{BASE_URL}/api/screeners", timeout=5)
+        response = requests.get(f"{BASE_URL}/api/screeners", headers=auth_headers, timeout=5)
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list) or "screeners" in data
@@ -225,13 +248,14 @@ class TestBacktestContract:
         data = response.json()
         assert "costs" in data or "breakdown" in data or isinstance(data, dict)
     
-    def test_backtest_run_requires_symbols(self):
+    def test_backtest_run_requires_symbols(self, auth_headers):
         """Backtest run should require symbols."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.post(
             f"{BASE_URL}/api/backtest/run",
+            headers=auth_headers,
             json={"strategy": "orb"},
             timeout=5
         )
@@ -256,24 +280,25 @@ class TestSymbolsContract:
 
 @pytest.mark.contract
 class TestBotsContract:
-    """Contract tests for bots endpoints - public access allowed."""
+    """Contract tests for bots endpoints - bearer auth required."""
     
-    def test_bots_list_returns_data(self):
-        """Bots list should return data (public or requires DB)."""
+    def test_bots_list_returns_data(self, auth_headers):
+        """Bots list should return data (requires auth)."""
         if not check_server_running():
             pytest.skip("API server not running")
         
-        response = requests.get(f"{BASE_URL}/api/bots", timeout=5)
+        response = requests.get(f"{BASE_URL}/api/bots", headers=auth_headers, timeout=5)
         # Returns 200 with empty list or 500 if DB unavailable
         assert response.status_code in [200, 500]
     
-    def test_bots_available_strategies_returns_data(self):
+    def test_bots_available_strategies_returns_data(self, auth_headers):
         """Available strategies should return data or error."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.get(
             f"{BASE_URL}/api/bots/available-strategies",
+            headers=auth_headers,
             timeout=5
         )
         assert response.status_code in [200, 500]
@@ -281,26 +306,28 @@ class TestBotsContract:
 
 @pytest.mark.contract
 class TestStrategiesContract:
-    """Contract tests for strategies endpoints - public access allowed."""
+    """Contract tests for strategies endpoints - bearer auth required."""
     
-    def test_strategies_list_returns_data(self):
+    def test_strategies_list_returns_data(self, auth_headers):
         """Strategies list should return data or error."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.get(
             f"{BASE_URL}/api/strategies",
+            headers=auth_headers,
             timeout=5
         )
         assert response.status_code in [200, 500]
     
-    def test_strategies_templates_returns_data(self):
+    def test_strategies_templates_returns_data(self, auth_headers):
         """Templates endpoint should return data or error."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.get(
             f"{BASE_URL}/api/strategies/templates",
+            headers=auth_headers,
             timeout=5
         )
         assert response.status_code in [200, 500]
@@ -310,25 +337,27 @@ class TestStrategiesContract:
 class TestPaperTradingContract:
     """Contract tests for paper trading endpoints."""
     
-    def test_portfolio_returns_data(self):
+    def test_portfolio_returns_data(self, auth_headers):
         """Portfolio should return data or error."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.get(
             f"{BASE_URL}/api/paper/portfolio",
+            headers=auth_headers,
             timeout=5
         )
         # Returns 200 with portfolio or 500 if unavailable
         assert response.status_code in [200, 500]
     
-    def test_positions_returns_data(self):
+    def test_positions_returns_data(self, auth_headers):
         """Positions should return data or error."""
         if not check_server_running():
             pytest.skip("API server not running")
         
         response = requests.get(
             f"{BASE_URL}/api/paper/positions",
+            headers=auth_headers,
             timeout=5
         )
         # Returns 200 with positions or 500 if unavailable

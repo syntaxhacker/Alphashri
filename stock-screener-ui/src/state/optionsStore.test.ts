@@ -13,10 +13,11 @@ import {
   getAvailableUnderlyingSymbols,
   getUnderlyingInfo,
   fetchPositions,
+  fetchChain,
   initOptionsState,
   __resetOptionsStore,
 } from "./optionsStore";
-import { getExpiries, getPositions, getSpotPrice, getUnderlyings } from "../api/upstoxOptions";
+import { getExpiries, getOptionChain, getPositions, getSpotPrice, getUnderlyings } from "../api/upstoxOptions";
 import type { OptionContract, Expiry, Position, Underlying } from "../api/upstoxOptions";
 
 vi.mock("../api/upstoxOptions", () => ({
@@ -85,6 +86,8 @@ function resetStoreState() {
   const state = getOptionsState();
   (state as any).optionChain = [];
   (state as any).spotPrice = null;
+  (state as any).summary = undefined;
+  (state as any).levels = null;
   (state as any).expiries = [];
   (state as any).underlyings = [];
   (state as any).filters = {
@@ -521,10 +524,11 @@ describe("fetchPositions", () => {
     const state = getOptionsState() as any;
     state.positions = [];
     state.error = null;
+    state.positionsError = null;
     state.loading = false;
   });
 
-  it("keeps prior positions as stale data and sets error when the refresh fails", async () => {
+  it("keeps prior positions as stale data and sets positionsError when the refresh fails", async () => {
     const kept = createMockPosition();
     const state = getOptionsState() as any;
     state.positions = [kept];
@@ -536,18 +540,39 @@ describe("fetchPositions", () => {
     await fetchPositions();
 
     expect(getOptionsState().positions).toEqual([kept]);
-    expect(getOptionsState().error).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().positionsError).toContain("UPSTOX_ANALYTICS_TOKEN");
+    expect(getOptionsState().error).toBeNull();
     expect(getOptionsState().loading).toBe(false);
   });
 
-  it("replaces positions and clears error on success", async () => {
+  it("keeps a positions auth failure out of the chain error (analytics reads still work)", async () => {
+    const kept = createMockPosition();
+    const state = getOptionsState() as any;
+    state.positions = [kept];
+    state.error = null;
+    state.positionsError = null;
+    vi.mocked(getPositions).mockRejectedValueOnce(new Error("Reconnect Upstox in Settings"));
+
+    await fetchPositions();
+
+    expect(getOptionsState().positions).toEqual([kept]);
+    expect(getOptionsState().error).toBeNull();
+    expect((getOptionsState() as any).positionsError).toBe("Reconnect Upstox in Settings");
+    expect(getOptionsState().loading).toBe(false);
+  });
+
+  it("replaces positions and clears positionsError on success", async () => {
     const fresh = createMockPosition({ trading_symbol: "NIFTY25100CE", strike_price: 25100 });
+    const state = getOptionsState() as any;
+    state.error = "CHAIN-SENTINEL";
+    state.positionsError = "Reconnect Upstox in Settings";
     vi.mocked(getPositions).mockResolvedValueOnce({ status: "ok", positions: [fresh] });
 
     await fetchPositions();
 
     expect(getOptionsState().positions).toEqual([fresh]);
-    expect(getOptionsState().error).toBeNull();
+    expect(getOptionsState().positionsError).toBeNull();
+    expect(getOptionsState().error).toBe("CHAIN-SENTINEL");
   });
 });
 
@@ -590,5 +615,87 @@ describe("initOptionsState failure", () => {
     expect(getOptionsState().underlyings.map((u) => u.symbol)).toEqual(["NIFTY"]);
     expect(getOptionsState().selectedUnderlying).toBe("NIFTY");
     expect(getOptionsState().error).toBeNull();
+  });
+});
+
+describe("fetchChain levels retention", () => {
+  const levels = {
+    spot: 24050,
+    call_walls: [{ strike: 24600, side: "CE", strength: 9, oi: 123 }],
+    put_walls: [{ strike: 24400, side: "PE", strength: 8, oi: 456 }],
+    call_wall: { strike: 24600 },
+    put_wall: { strike: 24400 },
+    max_pain: { strike: 24500 },
+  };
+  const summary = { pcr: 1.1, max_pain: 24500, expected_move: null, total_ce_oi: 100, total_pe_oi: 110, dte: 7 };
+
+  function selectChain() {
+    const state = getOptionsState() as any;
+    state.selectedUnderlying = "NIFTY";
+    state.selectedExpiry = "2025-02-27";
+  }
+
+  function chainResponse(extra: Record<string, unknown> = {}) {
+    const ce = createMockContract({ instrument_type: "CE" });
+    const pe = createMockContract({ instrument_type: "PE", trading_symbol: "NIFTY24000PE" });
+    return {
+      status: "ok",
+      underlying: "NIFTY",
+      expiry: "2025-02-27",
+      spot: 24050,
+      timestamp: "2025-02-27T10:00:00Z",
+      chain: [{ strike: 24000, ce, pe }],
+      summary,
+      ...extra,
+    } as any;
+  }
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    __resetOptionsStore();
+  });
+
+  it("retains response levels alongside summary on a successful fetch", async () => {
+    selectChain();
+    vi.mocked(getOptionChain).mockResolvedValueOnce(chainResponse({ levels }));
+
+    await fetchChain();
+
+    expect(getOptionsState().summary).toEqual(summary);
+    expect(getOptionsState().levels).toEqual(levels);
+    expect(getOptionsState().error).toBeNull();
+  });
+
+  it("clears stale levels to null when a later payload carries no levels", async () => {
+    selectChain();
+    (getOptionsState() as any).levels = levels;
+    vi.mocked(getOptionChain).mockResolvedValueOnce(chainResponse());
+
+    await fetchChain();
+
+    expect(getOptionsState().levels).toBeNull();
+  });
+
+  it("clears levels on underlying change", () => {
+    (getOptionsState() as any).levels = levels;
+    vi.mocked(getExpiries).mockResolvedValue([] as any);
+    vi.mocked(getSpotPrice).mockResolvedValue({ spot: 0 } as any);
+
+    setUnderlying("BANKNIFTY");
+
+    expect(getOptionsState().levels).toBeNull();
+    expect(getOptionsState().selectedUnderlying).toBe("BANKNIFTY");
+  });
+
+  it("retains last levels behind the error when a fetch fails (summary lifecycle)", async () => {
+    selectChain();
+    (getOptionsState() as any).levels = levels;
+    vi.mocked(getOptionChain).mockRejectedValueOnce(new Error("broker offline"));
+
+    await fetchChain();
+
+    expect(getOptionsState().levels).toEqual(levels);
+    expect(getOptionsState().error).toBe("broker offline");
+    expect(getOptionsState().loading).toBe(false);
   });
 });

@@ -420,6 +420,7 @@ def run_single_stock_backtest(args):
         stats = summarize_trades(trades, include_costs)
 
         # shared gives the exit counts + base metrics (we force chaser rounding/fields for exact output)
+        # Canonical PF is None (not inf) when there are profits but no losses; keep None rather than round(None).
         metrics = compute_52w_result_metrics(trades, include_costs=include_costs, strategy_kind='chaser')
         result = {
             'symbol': symbol,
@@ -430,7 +431,7 @@ def run_single_stock_backtest(args):
             'gross_pnl': round(stats['gross_pnl'], 2),
             'total_costs': round(stats['total_costs'], 2),
             'net_pnl': round(stats['net_pnl'], 2),
-            'pf': round(stats['profit_factor'], 2),
+            'pf': round(stats['profit_factor'], 2) if stats['profit_factor'] is not None else None,
             'tp_exits': metrics.get('tp_exits', 0),
             'sl_exits': metrics.get('sl_exits', 0),
             'trailing_exits': metrics.get('trailing_exits', 0),

@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import { StrategyCard } from "./StrategyCard";
+import { calcStrategySummary } from "./PositionsHelpers";
 import { mockPosition } from "./testFixtures";
 import type { PaperPosition } from "../../types/paperTrading";
 
@@ -14,6 +15,12 @@ afterEach(() => {
 
 vi.mock("./PositionsHelpers", () => ({
   PositionsTableBody: vi.fn(() => <div data-testid="positions-body" />),
+  // Shared summary contract: prefer backend net unrealized PnL over gross `pnl`.
+  calcStrategySummary: vi.fn((positions: PaperPosition[]) => ({
+    totalPnl: positions.reduce((sum, p) => sum + (p.pnl_net_unrealized ?? p.pnl ?? 0), 0),
+    marginUsed: 0,
+    count: positions.length,
+  })),
 }));
 
 vi.mock("../common/compact", () => ({
@@ -72,6 +79,17 @@ describe("StrategyCard", () => {
         <StrategyCard {...defaultProps} positions={positions} />,
       );
       expect(screen.getByText((c) => c.includes("+") && c.includes("₹"))).toBeInTheDocument();
+    });
+
+    test("uses shared calcStrategySummary (net unrealized preferred over gross pnl)", () => {
+      // Gross would total +₹10.0K; the shared summary must surface the net +₹1.6K.
+      const positions = createPositions(2, { pnl: 5000, pnl_net_unrealized: 800 });
+      render(() => 
+        <StrategyCard {...defaultProps} positions={positions} />,
+      );
+      expect(calcStrategySummary).toHaveBeenCalledWith(positions);
+      expect(screen.getByText(/\+₹1\.6K/)).toBeInTheDocument();
+      expect(screen.queryByText(/\+₹10\.0K/)).toBeNull();
     });
 
     test("shows total P&L negative", () => {

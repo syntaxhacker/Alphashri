@@ -23,9 +23,17 @@ function fmtGreek(value: number | null, digits: number): string {
   return value.toFixed(digits);
 }
 
-function fmtIv(value: number | null): string {
-  if (value == null || !Number.isFinite(value) || value <= 0) return DASH;
-  return value.toFixed(1);
+/** Only a backend-valid IV (0, 100] displays; flagged/absurd prints are missing, never zero-filled. */
+function validIvOrNull(leg: Pick<ChainLeg, "iv" | "ivValid">): number | null {
+  const iv = leg.iv;
+  if (leg.ivValid === false) return null;
+  if (iv == null || !Number.isFinite(iv) || iv <= 0 || iv > 100) return null;
+  return iv;
+}
+
+function fmtIv(leg: Pick<ChainLeg, "iv" | "ivValid">): string {
+  const iv = validIvOrNull(leg);
+  return iv == null ? DASH : iv.toFixed(1);
 }
 
 const CELL = "block w-full font-mono tabular-nums text-ui-micro leading-[14px]";
@@ -355,8 +363,8 @@ export function chainColumns(handlers: ChainColumnHandlers): TableColumnDef<Chai
       header: "IV",
       size: 38,
       meta: { align: "right" },
-      accessorFn: (row) => row.ce.iv,
-      cell: ({ row }) => <NumericCell value={fmtIv(row.original.ce.iv)} />,
+      accessorFn: (row) => validIvOrNull(row.ce),
+      cell: ({ row }) => <NumericCell value={fmtIv(row.original.ce)} />,
     },
     {
       id: "ce_delta",
@@ -440,8 +448,8 @@ export function chainColumns(handlers: ChainColumnHandlers): TableColumnDef<Chai
       header: "IV",
       size: 38,
       meta: { align: "right" },
-      accessorFn: (row) => row.pe.iv,
-      cell: ({ row }) => <NumericCell value={fmtIv(row.original.pe.iv)} />,
+      accessorFn: (row) => validIvOrNull(row.pe),
+      cell: ({ row }) => <NumericCell value={fmtIv(row.original.pe)} />,
     },
     {
       id: "pe_oi",
