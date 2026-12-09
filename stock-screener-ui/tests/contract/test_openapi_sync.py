@@ -40,7 +40,6 @@ REQUIRED_PATH_PREFIXES = (
     "/api/paper/portfolio",
     "/api/bots",
     "/api/value/scan",
-    "/api/events/calendar",
     "/api/screeners",
 )
 REQUIRED_TAGS = (
@@ -55,7 +54,6 @@ REQUIRED_TAGS = (
     "reports",
     "options",
     "value",
-    "events",
 )
 
 

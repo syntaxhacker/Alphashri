@@ -14,7 +14,7 @@ One screen for the full NSE universe (~3,229 stocks). No routing between pages:
 - **Table** (`marketColumns.tsx`): `TanStackTable` with `rowWindowSize={80}`, `fillContainer`, sortable columns, fin-app alignment (text left, numbers right, badges/actions centre), row click opens the detail dock.
 - **Detail dock**: per-stock quote, tier, tags, 52w position; canvas reserved for a future map/sparkline mode — never inside the table.
 
-Non-goals: fundamentals scoring (Deep Value tab), corporate-event lenses (Event Radar tab), pattern detection (chart-patterns). Those remain separate tabs.
+Non-goals: fundamentals scoring (Deep Value tab), pattern detection (chart-patterns). Those remain separate tabs.
 
 ## 2. Backend — `GET /api/market/snapshot`
 
@@ -108,6 +108,6 @@ Local dev: leave blank — cookies are read from the local Chrome profile (dev o
 
 - Fundamentals coverage ~85% across the universe; FCF only ~3.6% (3.6% of names carry `free_cash_flow_ttm`). No net-cash, EV, or price/EBITDA filters — TV scanner does not expose those fields.
 - No analyst targets, no EV multiples, no price-target column.
-- Pattern detection and event lenses (Event Radar) are separate tabs — not part of this screen.
+- Pattern detection is a separate tab — not part of this screen.
 - Canvas grid not implemented; added only if a map/sparkline mode is added later.
 - Without `TRADINGVIEW_COOKIES` in production, data is `delayed_streaming_900`; badge shows "Delayed".
