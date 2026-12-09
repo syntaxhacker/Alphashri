@@ -20,6 +20,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import oos_yf, strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import second_instrument as SI  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 RECORD_KEYS = {
     "id", "topic", "variant", "gate_result", "numbers", "artifact", "note"
@@ -75,6 +77,7 @@ def _metrics(n: int = 31, mean: float = 0.2) -> dict:
     }
 
 
+@pytest.mark.slow
 def test_symbols_window_and_frozen_gate_are_verbatim():
     assert SI.SYMBOLS == ("ES=F", "YM=F", "RTY=F")
     assert SI.MIN_N == 30 and SI.ALPHA == 0.05

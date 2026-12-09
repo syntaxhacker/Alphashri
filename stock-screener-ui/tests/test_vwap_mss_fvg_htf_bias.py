@@ -18,6 +18,8 @@ if ROOT not in sys.path:
 
 from scripts.research.vwap_mss_fvg.variants import htf_bias as H  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _trade(R, exit="time", bars=0):
     return {"R": R, "exit": exit, "bars": bars}

@@ -20,6 +20,8 @@ if ROOT not in sys.path:
 from scripts.research.vwap_mss_fvg import oos_yf, strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import mnq_ny_session as MN  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 RECORD_KEYS = {
     "id", "topic", "variant", "gate_result", "numbers", "artifact", "note"
@@ -90,6 +92,7 @@ def _trades(n: int = 31) -> list[dict]:
 # contract / constants
 # --------------------------------------------------------------------------
 
+@pytest.mark.slow
 def test_constants_windows_and_gate_text_are_verbatim():
     assert MN.SYMBOL_MNQ == "MNQ=F" and MN.SYMBOL_NQ == "NQ=F"
     assert MN.TARGET_START == oos_yf.TARGET_START
@@ -402,6 +405,7 @@ def test_replace_w15_row_is_locked_in_place_and_idempotent(tmp_path):
     assert ledger.read_text() == text  # idempotent
 
 
+@pytest.mark.slow
 def test_run_all_fetches_once_per_symbol_and_writes_exact_schema(monkeypatch, tmp_path):
     def forbidden(*_args, **_kwargs):
         raise AssertionError("network fetch attempted")

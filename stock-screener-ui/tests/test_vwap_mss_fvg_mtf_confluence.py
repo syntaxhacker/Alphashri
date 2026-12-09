@@ -21,6 +21,8 @@ from scripts.research.vwap_mss_fvg import strategy as S  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import fill_frequency as F  # noqa: E402
 from scripts.research.vwap_mss_fvg.variants import mtf_confluence as M  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 _DAY = S.Day(
     date="d", t=np.arange(600, 630), o=np.full(30, 100.8),
