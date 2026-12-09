@@ -1,26 +1,26 @@
 {
   "feature": "sector-history",
   "route": "/sector?tab=history",
-  "head": "0c73920579701089c9a607c7f5d2c6d80cc86ed7",
+  "head": "785d1d5b851a18b7979d870219c852f92282d22d",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "sector-history-india-3y-overview-1600.png": "962d564ff2799eb2a5c2a190955a5ae493a0ad2d506c3c099b7c908f4b6d5ef7",
-    "sector-history-india-5y-overview-1600.png": "7f9d6d53a5d158f64b9112f516c2eff37885ff3099c5c7d9d7e4caa44961fddb",
-    "sector-history-india-10y-overview-1600.png": "ab3aeadfb2c59322ca5f747de757f8c2400217b16eec70639e48ba4db12d691d",
-    "sector-history-america-5y-overview-1600.png": "ab66a08ccdf2300b0d103437fb16f7e18046e2ed34583b00ff1a4d3622717ba8",
-    "sector-history-america-10y-overview-1600.png": "1cd6f13079dd1863299c09e3b41ba168f31ed7972d371eac0e11d26f564853d8",
-    "sector-history-india-5y-risk-1600.png": "602461c34651e9dd62e095e56a09e7ee4c9588d53d1ba9d1a697dc6f8cd6128e",
-    "sector-history-india-5y-lab-1600.png": "bbe00d2c849a1a69fb9d8d1e5d9fe5d15c1725617fa171031f03db2fd2eb9ed5",
-    "sector-history-india-5y-lab-mid-1600.png": "050333b70598b33dad2be735c36457572ff1297109ec801872c427657dc38eca",
-    "sector-history-india-5y-lab-bottom-1600.png": "3948bc48473dd8f0ad197184bc3a76f93e0178e9e683f64401fa56b69ede8854",
-    "sector-history-america-10y-lab-1600.png": "e50d00f87e57c34418af8c7007897c7fd11a28a3bc7f44420220de0646bd4850",
-    "sector-history-america-10y-lab-mid-1600.png": "ac589fed99cdefc6e248525607cdf1371fa60a48d725efd721e2f2e0e5c47da8",
-    "sector-history-loading-1600.png": "c13489bed5b73004e0856e31ed88db7137de08391a1ba192eeab11cc41568ca4",
-    "sector-history-error-1600.png": "e76305ac830589a4dcd1c3b679efed6a975fbbb1331c7a36baafd47ef55280c7",
-    "sector-history-empty-1600.png": "aae722c9c61e04ed80c02120a09df40fc1b6b3b9186a59585903274519d27f48",
+    "sector-history-india-3y-overview-1600.png": "e1d022456c74913198466b77453eb15824c24a297f5a8d70ddd1644c8157f891",
+    "sector-history-india-5y-overview-1600.png": "a4264f1e1521f18eb6c89f4a0f90b815df453042c0f45a6b81efb72257541403",
+    "sector-history-india-10y-overview-1600.png": "ec0566d1a2494d2f622144344fba12307a955002764b75900a6913de651b203e",
+    "sector-history-america-5y-overview-1600.png": "cabffe78633c69300b81ac2df982c7d383f5791a8166d4310058a7bd379f3f2e",
+    "sector-history-america-10y-overview-1600.png": "02e2d60a2c34f5c094bcfcf430ccaf1a54c2380fff023556ead8f977bc94c4d9",
+    "sector-history-india-5y-risk-1600.png": "e6514dfa9bbb53b47bb6e95382564d3e047b9cc06c2b27ed67be1a2e620444f4",
+    "sector-history-india-5y-lab-1600.png": "df84d02bcd471c6d1a1856d24e2b1cb992dd6abe4145bddbb317714888f48afc",
+    "sector-history-india-5y-lab-mid-1600.png": "cdff1fc40dfa05aa87e8a0351fc27d755623501430b3666c8dd4c5239c287e08",
+    "sector-history-india-5y-lab-bottom-1600.png": "eb2585f093b3acf73e10651310e8e62e0790cca1f69a0e871f3ade9d8a6fb53e",
+    "sector-history-america-10y-lab-1600.png": "9d17717bedc2ea4e6d8f154a36d39003ecea772701d4d060f9794b78677f076c",
+    "sector-history-america-10y-lab-mid-1600.png": "325acfbf6f507798a34de64e0ea92c7bbaa45432f32f576dfae20da779d2af22",
+    "sector-history-loading-1600.png": "c563201f2f26000773d3e750c237f745b87d8d78cf3546501ae7cbd925bba2db",
+    "sector-history-error-1600.png": "f67a285af9db0b1f5cdbe229a454682fadefee89fc4ea72fc7c755b39d67c98c",
+    "sector-history-empty-1600.png": "ea86d04e5208e0ecae42e0b648cd828dbde7dce9ad0f1b80980cc967051f8eb0",
     "sector-history-india-3y-overview-390.png": "fabc0b33ab84d9a9edf21f4b01a84d8e1213b1f6945c4dfc7d0929f7c96d5c22",
     "sector-history-india-5y-overview-390.png": "4d800a29dbfbfd554a029d034e45854c22390bccc4bcf4c99373092566ff0902",
     "sector-history-india-10y-overview-390.png": "bb58619002bb4ea3a4c13316398fc2584ee1d7a23aa1a8e1a25efa0625df7382",
@@ -47,7 +47,7 @@
         "390": "sector-history-india-3y-overview-390.png",
         "1600": "sector-history-india-3y-overview-1600.png"
       },
-      "covers": "India 3Y overview: rank heatmap pinned to Oct 2026, seasonality, persistence, rotation timeline and risk table."
+      "covers": "India 3Y overview: rank heatmap pinned to Nov 2026 (as of 2026-11-30 CACHED; 2023-12 → 2026-11), seasonality, persistence, rotation timeline and risk table."
     },
     {
       "id": "overview-india-5y",
@@ -63,7 +63,7 @@
         "390": "sector-history-india-10y-overview-390.png",
         "1600": "sector-history-india-10y-overview-1600.png"
       },
-      "covers": "India 10Y overview with the rank scroller pinned to Oct 2026 and the Older hint at the end."
+      "covers": "India 10Y overview with the rank scroller pinned to Nov 2026 (as of 2026-11-30 CACHED; 2016-12 → 2026-11, shown 2021 → 2026) and the Older hint at the end."
     },
     {
       "id": "overview-america-5y",
@@ -79,7 +79,7 @@
         "390": "sector-history-america-10y-overview-390.png",
         "1600": "sector-history-america-10y-overview-1600.png"
       },
-      "covers": "US 10Y overview at 1600 and 390 with the rank scroller pinned to Oct 2026 and seasonality fitting twelve months."
+      "covers": "US 10Y overview at 1600 and 390 with the rank scroller pinned to Nov 2026 (as of 2026-11-30 CACHED; 2016-12 → 2026-11, shown 2021 → 2026) and seasonality fitting twelve months."
     },
     {
       "id": "risk-india-5y",
@@ -169,7 +169,8 @@
         "390": "sector-history-loading-390.png",
         "1600": "sector-history-loading-1600.png"
       },
-      "covers": "Loading state while the first sector-history request is pending."
+      "covers": "Loading state while the first sector-history request is pending.",
+      "mock": true
     },
     {
       "id": "error",
@@ -177,7 +178,8 @@
         "390": "sector-history-error-390.png",
         "1600": "sector-history-error-1600.png"
       },
-      "covers": "Error state with human copy first and the raw unavailable code collapsed under Details."
+      "covers": "Error state with human copy first and the raw unavailable code collapsed under Details.",
+      "mock": true
     },
     {
       "id": "empty",
@@ -185,7 +187,8 @@
         "390": "sector-history-empty-390.png",
         "1600": "sector-history-empty-1600.png"
       },
-      "covers": "Empty state when the market/lookback returns no core history."
+      "covers": "Empty state when the market/lookback returns no core history.",
+      "mock": true
     }
   ],
   "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
