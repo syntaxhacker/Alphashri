@@ -28,11 +28,12 @@ function signedPts(value: number): string {
 
 /**
  * Live movement strip below the decision band: the spot sparkline over the
- * last 15 minutes of chain10s points, plus the futures basis level
- * (front-month close − spot). Layout only — no verdict text; direction reads
- * from the signed numbers, colour only reinforces the sign of each change.
- * The 15m CE−PE net-OI window lives in the decision strip's flow windows, so
- * it is not restated here.
+ * last 15 minutes of chain10s points. Layout only — no verdict text;
+ * direction reads from the signed numbers, colour only reinforces the sign
+ * of each change. The 15m CE−PE net-OI window lives in the decision strip's
+ * flow windows, so it is not restated here; the basis is shown once, as the
+ * IV panel's server parity F−S, so no second (client-derived) basis can
+ * disagree with it on screen.
  */
 export function MovingNowStrip() {
   const store = useNiftyReport();
@@ -68,43 +69,6 @@ export function MovingNowStrip() {
       last: values[values.length - 1],
       delta: values[values.length - 1] - values[0],
     };
-  });
-
-  /** Futures basis level: last front-month close minus spot. The futures
-   *  block carries no basis field of its own, so this is the level difference
-   *  only — no change is implied. */
-  const basis = createMemo<number | null>(() => {
-    const report = store.data?.report?.();
-    const series = report?.futures?.series ?? [];
-    let futClose: number | null = null;
-    for (let i = series.length - 1; i >= 0; i--) {
-      const close = series[i]?.close;
-      if (typeof close === "number" && Number.isFinite(close) && close > 0) {
-        futClose = close;
-        break;
-      }
-    }
-    if (futClose === null) return null;
-    let spot: number | null = null;
-    const reportSpot = report?.spot;
-    if (
-      typeof reportSpot === "number" &&
-      Number.isFinite(reportSpot) &&
-      reportSpot > 0
-    ) {
-      spot = reportSpot;
-    } else {
-      const points = store.data?.oiPoints?.() ?? [];
-      for (let i = points.length - 1; i >= 0; i--) {
-        const s = points[i]?.spot;
-        if (typeof s === "number" && Number.isFinite(s) && s > 0) {
-          spot = s;
-          break;
-        }
-      }
-    }
-    if (spot === null) return null;
-    return futClose - spot;
   });
 
   const hairline = `1px solid ${palette.alpha(palette.BORDER, 0.6)}`;
@@ -179,45 +143,6 @@ export function MovingNowStrip() {
                   {signedPts(spark().delta)}
                 </Text>
               </Box>
-            )}
-          </Show>
-        </Box>
-
-        <Box
-          data-testid="moving-now-basis"
-          className="flex flex-col gap-1 flex-1 min-w-0 px-2 py-1"
-          style={{ "border-left": hairline }}
-        >
-          <Text
-            size="xs"
-            fw={700}
-            c="dimmed"
-            span
-            className="tracking-[0.08em] whitespace-nowrap"
-          >
-            BASIS
-          </Text>
-          <Show
-            when={basis()}
-            fallback={
-              <Text size="xs" c="dimmed" span className="whitespace-nowrap">
-                —
-              </Text>
-            }
-          >
-            {(value) => (
-              <Text
-                data-testid="moving-now-basis-value"
-                size="sm"
-                fw={700}
-                span
-                className="whitespace-nowrap tabular-nums"
-                style={{
-                  color: value() >= 0 ? palette.POSITIVE : palette.NEGATIVE,
-                }}
-              >
-                {signedPts(value())}
-              </Text>
             )}
           </Show>
         </Box>
