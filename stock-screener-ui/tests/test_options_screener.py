@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 from api import options_screener as mod
 
+pytestmark = pytest.mark.unit
+
 
 
 def _ms(year: int, month: int, day: int) -> int:

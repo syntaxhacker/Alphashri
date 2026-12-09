@@ -13,6 +13,8 @@ import pytest
 
 import trading.symbol_aliases as sa
 
+pytestmark = pytest.mark.unit
+
 # Fixture-only copy of the curated map; the loader is exercised on this file
 # rather than on the developer's data/symbol_aliases.json.
 ALIASES = {
