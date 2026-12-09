@@ -260,6 +260,11 @@ async function setupReportAuxMocks(page: Page) {
         atm: 22400,
         net_gex: null,
         flip: 22350,
+        // The walls card reads pin_distance_pct.toFixed() unguarded; without
+        // these fields the workspace section fails on empty-report frames
+        // (matrix aux + design-evidence evidenceWalls both carry them).
+        pin_distance_pts: 150,
+        pin_distance_pct: 0.67,
         state: "QUIET",
         expiry_day: false,
         alert_eligible: false,
@@ -303,10 +308,16 @@ const EMPTY_PATTERN_STREAM = [
   "event: done\ndata: {}\n\n",
 ].join("");
 
-/** `/api/screener?...` exactly — apiRoute("screener") would also eat /screener/dashboard. */
-const SCREENER_EXACT = /localhost:8765\/api\/screener\?/;
-/** `/api/sector?...` exactly — avoids /sector/correlation, /sector/groups and history. */
-const SECTOR_EXACT = /localhost:8765\/api\/sector\?/;
+/** Exact-path matcher (sector.spec.ts `routePath` precedent): port-agnostic,
+ *  so it intercepts the evidence baseURL (127.0.0.1:5173 via the Vite proxy)
+ *  as well as a direct :8765 origin. The previous `localhost:8765` regexes
+ *  never matched evidence traffic, so the loaded evidence mocks won every
+ *  screener/sector state and all three frames came out byte-identical. */
+const apiPath = (pathname: string) => (url: URL) => url.pathname === pathname;
+/** `/api/screener` exactly — apiRoute("screener") would also eat /screener/dashboard. */
+const SCREENER_EXACT = apiPath("/api/screener");
+/** `/api/sector` exactly — avoids /sector/correlation, /sector/groups and history. */
+const SECTOR_EXACT = apiPath("/api/sector");
 
 const HOME_SNAPSHOT = {
   as_of: new Date().toISOString(),
@@ -410,14 +421,17 @@ const SCREENS: readonly ScreenSpec[] = [
     },
     states: {
       loading: async (page) => {
-        await page.route(SCREENER_EXACT, (route) => delayThenFulfill(route, EMPTY_SCREENER));
+        // 15000ms (not the shared 5000ms): the Screener tab mounts behind a
+        // lazy chunk, and a short delay can expire before the skeleton ever
+        // paints under load, collapsing the frame into the loaded table.
+        await page.route(SCREENER_EXACT, (route) => delayThenFulfill(route, EMPTY_SCREENER, 15000));
         return {
           wait: { testId: "screener-loading", label: "screener-loading skeleton" },
           notes: [
-            "Primary feed GET /api/screener?... delayed 5000ms; captured while ScreenerContent shows 'Loading screener'.",
+            "Primary feed GET /api/screener?... delayed 15000ms; captured while ScreenerContent shows 'Loading screener'.",
             "Navigated from /screener to its Screener tab (/screener/screener) using tab-screener.",
           ],
-          delayMs: LOADING_DELAY_MS,
+          delayMs: 15000,
         };
       },
       error: async (page) => {
@@ -546,6 +560,15 @@ const SCREENS: readonly ScreenSpec[] = [
         route.fulfill(json(evidenceReport())),
       );
       await setupReportAuxMocks(page);
+      // Hold the report sockets open and silent (nifty-tape.spec.ts
+      // precedent): with a real backend up, the fake-token socket is closed
+      // 1008 and the stream-error banner pollutes every state frame; the
+      // REST fixtures drive the state under test.
+      await page.routeWebSocket(/\/ws\/nifty\//, (ws) => {
+        ws.onMessage(() => {
+          /* the client sends no frames these evidence captures consume */
+        });
+      });
     },
     states: {
       loading: async (page) => {
@@ -565,7 +588,9 @@ const SCREENS: readonly ScreenSpec[] = [
           fulfill500(route, "Nifty report feed down"),
         );
         return {
-          wait: { text: "Nifty report feed down", label: "page-level ErrorAlert with Retry" },
+          // Fixed-copy contract (design-evidence report-error): the banner
+          // never renders the raw detail, so wait on its testid, not the text.
+          wait: { testId: "nifty-report-error", label: "page-level ErrorAlert with Retry" },
           notes: [
             "Primary feed GET /api/reports/nifty/live fulfilled with HTTP 500 and detail 'Nifty report feed down'.",
           ],
@@ -597,20 +622,23 @@ const SCREENS: readonly ScreenSpec[] = [
     states: {
       loading: async (page) => {
         await page.route(SECTOR_EXACT, (route) =>
-          delayThenFulfill(route, { ...EMPTY_SECTOR, sectors: [] }),
+          delayThenFulfill(route, { ...EMPTY_SECTOR, sectors: [] }, 15000),
         );
         return {
           wait: { text: "Fetching sector performance", label: "sector LoadingPanel" },
           notes: [
-            "Primary feed GET /api/sector?market=india delayed 5000ms; captured while 'Fetching sector performance' is visible.",
+            "Primary feed GET /api/sector?market=india delayed 15000ms; captured while 'Fetching sector performance' is visible.",
           ],
-          delayMs: LOADING_DELAY_MS,
+          delayMs: 15000,
         };
       },
       error: async (page) => {
         await page.route(SECTOR_EXACT, (route) => fulfill500(route, "sector feed exploded"));
         return {
-          wait: { text: "sector feed exploded", label: "sector ErrorPanel with Retry" },
+          // The ErrorPanel renders fixed copy ("Sector data is unavailable
+          // right now"), not the raw detail; wait on its testid
+          // (design-evidence sector-error precedent).
+          wait: { testId: "sector-overview-error", label: "sector ErrorPanel with Retry" },
           notes: [
             "Primary feed GET /api/sector?market=india fulfilled with HTTP 500 and detail 'sector feed exploded'.",
           ],
@@ -768,8 +796,11 @@ for (const viewport of VIEWPORTS) {
 
         // Poll briefly, then screenshot in the same tick the indicator is seen:
         // a state can be replaced by its resolved state before a later frame.
+        // 60 attempts (6s): lazy route chunks can take longer than the old
+        // 1.2s window to mount under load, which recorded honest-but-useless
+        // loaded frames for states whose indicator had not painted yet.
         let screenshotTaken = false;
-        for (let attempt = 0; attempt < 12; attempt++) {
+        for (let attempt = 0; attempt < 60; attempt++) {
           const check = await waitForState(page, result.wait);
           if (check.confirmed) {
             record.stateConfirmed = true;
