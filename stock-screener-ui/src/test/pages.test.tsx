@@ -209,19 +209,24 @@ function describeValue(value: unknown, seen: Set<unknown> = new Set(), depth = 0
   if (seen.has(value) || depth > 5) return safeString(value);
   seen.add(value);
   const record = value as Record<string, unknown>;
-  const name = typeof record.name === "string" ? record.name : "";
-  const message = typeof record.message === "string" ? record.message : "";
-  if (!name && !message) return safeString(value);
-  const parts = [name && message ? `${name}: ${message}` : name || message];
-  for (const key of ["code", "kind", "status"] as const) {
-    const field = record[key];
-    if (typeof field === "string" || typeof field === "number") parts.push(`${key}=${field}`);
+  // Property reads can throw themselves (revoked Proxy / throwing getter) before safeString runs.
+  try {
+    const name = typeof record.name === "string" ? record.name : "";
+    const message = typeof record.message === "string" ? record.message : "";
+    if (!name && !message) return safeString(value);
+    const parts = [name && message ? `${name}: ${message}` : name || message];
+    for (const key of ["code", "kind", "status"] as const) {
+      const field = record[key];
+      if (typeof field === "string" || typeof field === "number") parts.push(`${key}=${field}`);
+    }
+    if (Array.isArray(record.errors)) {
+      parts.push(record.errors.map((err) => describeValue(err, seen, depth + 1)).join(" "));
+    }
+    if ("cause" in record) parts.push(describeValue(record.cause, seen, depth + 1));
+    return parts.filter(Boolean).join(" ");
+  } catch {
+    return safeString(value);
   }
-  if (Array.isArray(record.errors)) {
-    parts.push(record.errors.map((err) => describeValue(err, seen, depth + 1)).join(" "));
-  }
-  if ("cause" in record) parts.push(describeValue(record.cause, seen, depth + 1));
-  return parts.filter(Boolean).join(" ");
 }
 
 let consoleErrors: string[] = [];
