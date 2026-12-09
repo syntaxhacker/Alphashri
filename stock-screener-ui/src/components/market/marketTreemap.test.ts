@@ -1061,6 +1061,15 @@ describe("robust colour domain — one bad print cannot flatten the ramp", () =>
     const bad = marketColorDomain(asStocks([Number.NaN, Number.POSITIVE_INFINITY]), "perf_1m");
     expect(bad.max).toBeGreaterThanOrEqual(bad.min);
   });
+
+  test("all-identical finite values widen to a non-degenerate domain", () => {
+    const signed = marketColorDomain(asStocks([3, 3, 3]), "perf_1m");
+    expect(signed.max).toBeGreaterThan(signed.min);
+    const zero = marketColorDomain(asStocks([0, 0]), "perf_1m");
+    expect(zero.max).toBeGreaterThan(zero.min);
+    const unsigned = marketColorDomain(asStocks([500, 500], "mcap"), "mcap");
+    expect(unsigned.max).toBeGreaterThan(unsigned.min);
+  });
 });
 
 /**
@@ -1523,7 +1532,9 @@ describe("degenerate treemap rows and formatters", () => {
       [null as unknown as HeatmapStock, toTreemapRow(base) as unknown as HeatmapStock],
       "change_pct",
     );
-    expect(domain).toEqual({ min: 1.25, max: 1.25, clampedLow: false, clampedHigh: false });
+    // Degenerate single-value domain is widened symmetrically (pad 5% of 1.25)
+    // so ECharts value mapping never divides by a zero span.
+    expect(domain).toEqual({ min: 1.1875, max: 1.3125, clampedLow: false, clampedHigh: false });
     expect(marketTileColor("rsi", 58.2, 58.2, 58.2)).toBe(marketLerpRgb(50));
     expect(robustColorBounds(null as unknown as number[], false)).toEqual({
       low: Number.NEGATIVE_INFINITY,
