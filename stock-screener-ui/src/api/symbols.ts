@@ -1,7 +1,6 @@
 import { fetchWithAuth } from "../state/auth";
 
-import { API_BASE } from "@/api/config";
-const SYMBOLS_BASE = `${API_BASE}/api/symbols`;
+import { API_ENDPOINTS } from "@/api/config";
 
 export interface SymbolResult {
   symbol: string; // Trading symbol (e.g., "TATASTEEL")
@@ -35,7 +34,7 @@ export async function searchSymbols(
 
   try {
     const fnoParam = fnoOnly ? "&fno=true" : "";
-    const url = `${SYMBOLS_BASE}/search?q=${encodeURIComponent(query.trim())}&limit=${limit}${fnoParam}`;
+    const url = `${API_ENDPOINTS.SYMBOLS}/search?q=${encodeURIComponent(query.trim())}&limit=${limit}${fnoParam}`;
     const response = await fetchWithAuth(url);
 
     if (!response.ok) {

@@ -137,10 +137,9 @@ describe("ScreenerHeader", () => {
     expect(defaultProps.onAutoRefreshChange).toHaveBeenCalled();
   });
 
-  // The header shares one 28px band with the tab strip. happy-dom has no
-  // layout, so the declared box is what can be asserted — a `sm` control
-  // (30/32px) overflows that band and re-introduces the mixed-height row.
-  it("keeps every toolbar control on one height tier", () => {
+  // One control height per row: the shared `sm` token (30px). A shorter number
+  // field than its select siblings is what clipped the steppers.
+  it("keeps every toolbar control on the sm height tier and gives the number field room", () => {
     render(() => (
       <UIProvider>
         <ScreenerHeader {...defaultProps} />
@@ -161,8 +160,10 @@ describe("ScreenerHeader", () => {
     ];
     for (const height of heights) {
       expect(height, "every control in the band must declare a height").not.toBeNull();
-      expect(height!).toBeLessThanOrEqual(28);
+      expect(height!).toBe(30);
     }
+    // 64px left the 4-digit value and the stepper column fighting for the box.
+    expect(screen.getByTestId("auto-refresh-input").style.width).toBe("80px");
   });
 
 });

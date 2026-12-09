@@ -12,10 +12,12 @@ import { Range52View, dotOffsetPct, formatPct, pnlScaleColor } from "./Range52Vi
 const bulkMock = vi.hoisted(() => ({
   response: null as Week52BulkResponse | null,
   error: null as Error | null,
+  promise: null as Promise<Week52BulkResponse> | null,
 }));
 
 vi.mock("@/api/levels", () => ({
   fetchWeek52Bulk: vi.fn(async () => {
+    if (bulkMock.promise) return bulkMock.promise;
     if (bulkMock.error) throw bulkMock.error;
     return bulkMock.response ?? { as_of: null, source_hash: null, rows: {} };
   }),
@@ -179,6 +181,12 @@ function clickSegment(testId: string, value: string) {
   fireEvent.click(button);
 }
 
+function setListMetrics(el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop = 0) {
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+  Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: scrollTop });
+}
+
 function setScrollMetrics(el: HTMLElement, scrollWidth: number, clientWidth: number, scrollLeft = 0) {
   Object.defineProperty(el, "scrollWidth", { configurable: true, value: scrollWidth });
   Object.defineProperty(el, "clientWidth", { configurable: true, value: clientWidth });
@@ -196,7 +204,7 @@ async function renderWithTouch(onSymbolClick = vi.fn()) {
   bulkMock.response = TOUCH_BULK;
   const callback = await renderView(ROWS, onSymbolClick);
   await waitFor(() =>
-    expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"),
+    expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"),
   );
   return callback;
 }
@@ -204,6 +212,7 @@ async function renderWithTouch(onSymbolClick = vi.fn()) {
 beforeEach(() => {
   bulkMock.response = null;
   bulkMock.error = null;
+  bulkMock.promise = null;
   captured.option = null;
   captured.clickHandler = null;
 });
@@ -227,10 +236,10 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-dot-AAA")).toHaveStyle({ left: "50.000%" });
     expect(screen.getByTestId("range52-dot-CCC")).toHaveAttribute("data-dot-pct", "110.000");
     expect(screen.getByTestId("range52-dot-CCC")).toHaveStyle({ left: "100.000%" });
-    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("High touched 25 Nov");
+    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("High last touched 25 Nov");
     expect(screen.getByTestId("range52-distance-AAA")).toHaveTextContent("25.0% below high");
     expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent(
-      "High touched · 25 Nov · 1 stock",
+      "High last touched · 25 Nov · 1 stock",
     );
     expect(screen.getByTestId("range52-group-header-undated")).toHaveTextContent("No dated touch · 1 stock");
   });
@@ -259,8 +268,15 @@ describe("Range52View range lab", () => {
     const touchCount = screen.getByTestId("range52-touch-count");
     expect(touchCount.className).toContain("hidden");
     expect(touchCount.className).toContain("sm:block");
-    // flex-1 basis-0 lets the segmented rail shrink and scroll on one line at 390px.
-    expect(screen.getByTestId("range52-touch-selector").closest(".basis-0")).not.toBeNull();
+    // 390px: the rail takes its OWN full-width line (basis-full) with overflow
+    // clipped to that box, so it can scroll internally instead of squeezing
+    // beside — and covering — the "as of …" note. sm+ restores the inline rail.
+    const railBox = screen.getByTestId("range52-touch-selector").closest(".basis-full");
+    expect(railBox).not.toBeNull();
+    expect(railBox?.className).toContain("overflow-hidden");
+    expect(railBox?.className).toContain("sm:basis-0");
+    expect(railBox?.className).toContain("sm:overflow-visible");
+    expect(railBox?.querySelector('[data-testid="range52-asof-note"]')).toBeNull();
   });
 
   test("the High/Low side switch re-sorts by distance and re-measures known touch", async () => {
@@ -340,12 +356,13 @@ describe("Range52View range lab", () => {
       expect(screen.getByTestId("range52-distance-AAA")).toHaveTextContent("10.0% below high"),
     );
     expect(screen.getByTestId("range52-dot-AAA")).toHaveAttribute("data-dot-pct", "82.500");
-    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("High touched 23 Nov");
+    expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("High last touched 23 Nov");
     expect(screen.getByTestId("range52-distance-ZZZ")).toHaveTextContent("10.0% below high");
     expect(screen.getByTestId("range52-recency-ZZZ")).toHaveTextContent("No dated high touch");
   });
 
-  test("a failed bulk fetch leaves the range list intact with touch n/a", async () => {
+  test("a failed bulk fetch leaves the range list intact with touch n/a, a distinct retryable notice and no em dash", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     bulkMock.error = new Error("network down");
     await renderView([ROWS[0]!, ROWS[1]!]);
 
@@ -357,9 +374,85 @@ describe("Range52View range lab", () => {
     expect(screen.queryByTestId("range52-empty")).not.toBeInTheDocument();
     const warning = screen.getByTestId("range52-freshness-warning");
     expect(warning).toBeInTheDocument();
-    expect(within(warning).getByRole("alert")).toHaveTextContent(
-      "LevelBook touch dates unavailable",
-    );
+    const alert = within(warning).getByRole("alert");
+    expect(alert).toHaveTextContent("LevelBook touch dates unavailable");
+    expect(alert).toHaveTextContent("could not be loaded");
+    expect(alert.textContent).not.toContain("—");
+    expect(warning.textContent).not.toContain("—");
+    // Retry refetches; a now-healthy bulk clears the error notice.
+    bulkMock.error = null;
+    bulkMock.response = TOUCH_BULK;
+    fireEvent.click(screen.getByTestId("range52-retry"));
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
+    expect(screen.queryByTestId("range52-freshness-warning")).not.toBeInTheDocument();
+    errSpy.mockRestore();
+  });
+
+  test("an untouched snapshot gets a distinct notice (no retry, no em dash) so error and empty differ", async () => {
+    bulkMock.response = {
+      as_of: "2026-12-04",
+      source_hash: "no-dates",
+      rows: { AAA: { high: 200, low: 100, close: 150, days_ago: null, low_days_ago: null } },
+    };
+    await renderView([ROWS[0]!]);
+    await waitFor(() => expect(screen.getByTestId("range52-freshness-warning")).toBeInTheDocument());
+    const warning = screen.getByTestId("range52-freshness-warning");
+    expect(warning).toHaveTextContent("No dated touch data in this snapshot");
+    expect(warning.textContent).not.toContain("could not be loaded");
+    expect(warning.textContent).not.toContain("—");
+    expect(screen.queryByTestId("range52-retry")).not.toBeInTheDocument();
+  });
+
+  test("while the bulk fetch is pending the list area says it is loading (not 'no dated touch')", async () => {
+    let resolveBulk!: (value: Week52BulkResponse) => void;
+    bulkMock.promise = new Promise<Week52BulkResponse>((resolve) => {
+      resolveBulk = resolve;
+    });
+    await renderView(ROWS);
+    const loadingLine = screen.getByTestId("range52-loading");
+    expect(loadingLine).toHaveTextContent("Loading touch dates");
+    expect(loadingLine.className).not.toContain("hidden");
+    expect(screen.getByTestId("range52-list")).toContainElement(loadingLine);
+    resolveBulk(TOUCH_BULK);
+    bulkMock.promise = null;
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
+    expect(screen.queryByTestId("range52-loading")).not.toBeInTheDocument();
+  });
+
+  test("list shows a scroll cue in a reserved strip below the scrollport when it overflows (never overlaying a card)", async () => {
+    await renderWithTouch();
+    const list = screen.getByTestId("range52-list");
+    // Cue is overflow-conditioned at every width now (was narrow-only and
+    // default-on): stub an overflowing scrollport, then it appears.
+    setListMetrics(list, 1000, 200, 0);
+    fireEvent.scroll(list);
+    const cue = await screen.findByTestId("range52-scroll-cue");
+    expect(cue).toHaveTextContent("Scroll for more");
+    expect(cue.className).not.toContain("sm:hidden");
+    // In-flow strip after the list: the scrollport shrinks by the cue height
+    // instead of the cue painting over the last visible card's meta line.
+    expect(cue.className).not.toContain("absolute");
+    expect(cue.className).toContain("flex-shrink-0");
+    expect(list.parentElement).toBe(cue.parentElement);
+    expect(list.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.contains(cue)).toBe(false);
+  });
+
+  test("scroll cue is overflow-conditioned at every width: absent when the list fits, present on overflow, clears at bottom", async () => {
+    await renderWithTouch();
+    const list = screen.getByTestId("range52-list");
+    // No overflow (happy-dom 0/0 metrics): no cue even with >3 rows — a
+    // fitting list (e.g. single-group timeline frames) never shows one.
+    expect(screen.queryByTestId("range52-scroll-cue")).not.toBeInTheDocument();
+    setListMetrics(list, 1000, 200, 0);
+    fireEvent.scroll(list);
+    await waitFor(() => expect(screen.getByTestId("range52-scroll-cue")).toBeInTheDocument());
+    // Same affordance at desktop widths: not narrow-only (no sm:hidden).
+    expect(screen.getByTestId("range52-scroll-cue").className).not.toContain("sm:hidden");
+    // Scrolled to the end (796 + 200 >= 1000 - 4): cue clears.
+    setListMetrics(list, 1000, 200, 796);
+    fireEvent.scroll(list);
+    await waitFor(() => expect(screen.queryByTestId("range52-scroll-cue")).not.toBeInTheDocument());
   });
 
   test("range→quadrant switches to the ECharts scatter with side colour and click identity", async () => {
@@ -411,6 +504,24 @@ describe("Range52View range lab", () => {
     await waitFor(() => expect(screen.getByTestId("range52-empty")).toHaveTextContent(
       "No 52-week data in the current filter.",
     ));
+  });
+
+  test("desktop list shrinks to content instead of letterboxing small subsets empty", async () => {
+    await renderView(ROWS);
+    const list = screen.getByTestId("range52-list");
+    // Mobile keeps the flex-1 scrollport; >=900px the list sizes to its rows
+    // (capped, still scrolling) so the footer follows short subsets. The
+    // chain is shrinkable (grow-0/shrink/basis-auto) rather than flex-none
+    // so a tall grouped list shrinks into the panel instead of clipping
+    // past the footer; fitting content still sizes to its rows.
+    expect(list.className).toContain("flex-1");
+    expect(list.className).not.toContain("min-[900px]:flex-none");
+    expect(list.className).toContain("min-[900px]:shrink");
+    expect(list.className).toContain("min-[900px]:basis-auto");
+    expect(list.className).toContain("min-[900px]:max-h-[58vh]");
+    const region = screen.getByTestId("range52-list-region");
+    expect(region.className).not.toContain("min-[900px]:flex-none");
+    expect(region.className).toContain("min-[900px]:shrink");
   });
 
   test("the toolbar wraps and the timeline rail scrolls instead of clipping", async () => {
@@ -520,10 +631,40 @@ describe("Range52View range lab", () => {
     clickSegment("range52-touch-selector", "recent7");
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
     expect(rowKeys()).toEqual(["AAA"]);
-    expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent("High touched · 25 Nov · 1 stock");
+    expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent("High last touched · 25 Nov · 1 stock");
   });
 
-  test("a touch exactly on as-of is labelled 'at close'; one day before shares the window but not the label", async () => {
+  test("mixed bulk sessions chip the range and at-close grouping still keys off the conservative as_of", async () => {
+    bulkMock.response = {
+      // Backend now publishes the OLDEST row session as the global as_of.
+      as_of: "2026-12-02",
+      as_of_min: "2026-12-02",
+      as_of_max: "2026-12-04",
+      as_of_mixed: true,
+      source_hash: "oldest-cohort",
+      rows: {
+        AAA: {
+          high: 200, low: 100, close: 150, days_ago: 0, low_days_ago: 5,
+          high_touches: 1, low_touches: 1,
+          high_last_touch: "2026-12-02", low_last_touch: "2026-11-27",
+        },
+      },
+    };
+    await renderView([ROWS[0]!]);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec · mixed to 4 Dec"),
+    );
+    expect(screen.getByTestId("range52-asof-note")).toHaveTextContent("as of 2 Dec");
+    // Touch on 2 Dec is atClose only against the conservative 2 Dec stamp;
+    // against the 4 Dec newest session it would be 2 days old (recent7).
+    const selector = screen.getByTestId("range52-touch-selector");
+    expect(selector.querySelector('button[data-value="atClose"]')).toHaveTextContent("At close · 1–2 Dec (1)");
+    clickSegment("range52-touch-selector", "atClose");
+    await waitFor(() => expect(rowKeys()).toEqual(["AAA"]));
+  });
+
+  test("a touch exactly on as-of reads 'last touched' (never 'at close'); one day before shares the window only", async () => {
     bulkMock.response = {
       as_of: "2026-12-02",
       source_hash: "exact-asof",
@@ -545,14 +686,14 @@ describe("Range52View range lab", () => {
       row("EVE", { close: 150, high52w: 200, low52w: 100 }),
     ]);
     await waitFor(() =>
-      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"),
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"),
     );
 
     expect(screen.getByTestId("range52-group-header-2026-12-02")).toHaveTextContent(
-      "High touched at close · 2 Dec",
+      "High last touched · 2 Dec",
     );
     const eveHeader = screen.getByTestId("range52-group-header-2026-12-01");
-    expect(eveHeader).toHaveTextContent("High touched · 1 Dec");
+    expect(eveHeader).toHaveTextContent("High last touched · 1 Dec");
     expect(eveHeader.textContent).not.toContain("at close");
 
     // Both dates are inside the 0–1 calendar-day at-close WINDOW; only the
@@ -570,6 +711,15 @@ describe("Range52View range lab", () => {
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
     // AAA fails (high touched 5d ago); BBB (20d/12d) and CCC (400d/50d) pass.
     expect(rowKeys()).toEqual(["BBB", "CCC"]);
+    // Each row states BOTH touch dates so the >10d-on-both-sides criterion
+    // decodes in-frame, whichever side is selected.
+    expect(screen.getByTestId("range52-recency-BBB")).toHaveTextContent("H 15 Oct · L 18 Nov");
+    expect(screen.getByTestId("range52-recency-CCC")).toHaveTextContent("H 29 Oct · L 13 Oct");
+    expect(screen.getByTestId("range52-header")).toHaveTextContent("Last touches H · L");
+
+    clickSegment("range52-side-selector", "low");
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 2 of 2"));
+    expect(screen.getByTestId("range52-recency-BBB")).toHaveTextContent("H 15 Oct · L 18 Nov");
   });
 
   test("undated touches are noted", async () => {
@@ -597,7 +747,7 @@ describe("Range52View range lab", () => {
     // make DDD a 30d+ high touch
     (TOUCH_BULK.rows as any).DDD = { high: 120, low: 80, close: 118, days_ago: 35, low_days_ago: 10, high_touches: 1, low_touches: 1, high_last_touch: "2026-10-28", low_last_touch: "2026-11-20" };
     await renderView([...ROWS, extra]);
-    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"));
+    await waitFor(() => expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"));
     clickSegment("range52-side-selector", "high");
     clickSegment("range52-touch-selector", "older30");
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 3 of 3"));
@@ -666,9 +816,9 @@ describe("Range52View range lab", () => {
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
     expect(rowKeys()).toEqual(["360ONE"]);
     // days_ago=0 beside a 1 Dec exact touch (as-of 4 Dec) must not read as touched at close/today.
-    expect(screen.getByTestId("range52-recency-360ONE")).toHaveTextContent("High touched 1 Dec");
+    expect(screen.getByTestId("range52-recency-360ONE")).toHaveTextContent("High last touched 1 Dec");
     const header = screen.getByTestId("range52-group-header-2026-12-01");
-    expect(header).toHaveTextContent("High touched · 1 Dec · 1 stock");
+    expect(header).toHaveTextContent("High last touched · 1 Dec · 1 stock");
     expect(header.textContent).not.toContain("at close");
     expect(header.textContent).not.toContain("Today");
   });
@@ -735,17 +885,58 @@ describe("Range52View accessibility", () => {
   });
 
   test("the quadrant canvas is an image with a text alternative carrying its axes and counts", async () => {
-    await renderWithTouch();
+    const onSymbolClick = await renderWithTouch();
     fireEvent.click(screen.getByTestId("range52-map-toggle"));
     await waitFor(() => expect(screen.getByTestId("range52-canvas")).toBeInTheDocument());
 
     const canvas = screen.getByTestId("range52-canvas");
-    // The chart fills the panel height (flex-1) instead of a fixed 260/320px
-    // box letterboxed inside a taller panel; ECharts follows via ResizeObserver.
+    // Mobile: the chart flexes to its panel (flex-1); at desktop widths the
+    // wrapper caps its height so a small subset no longer letterboxes the
+    // panel 40-55% empty — the section shrinks to content there.
     expect(canvas.className).not.toContain("h-[260px]");
     expect(canvas.className).not.toContain("h-[320px]");
     expect(canvas.className).toContain("flex-1");
     expect(canvas.className).toContain("min-h-0");
+    expect(canvas.parentElement?.className).toContain("min-[900px]:h-[min(460px,54vh)]");
+    // Narrow: the canvas floor is low enough (140px) that the flex-none
+    // legend below it keeps its full natural height in-frame — the key is
+    // not clipped to its first lines by the chart row.
+    expect(canvas.parentElement?.className).toContain("min-h-[140px]");
+    const legend = screen.getByTestId("range52-quadrant-legend");
+    expect(legend.className).toContain("flex-none");
+    expect(legend.className).toContain("overflow-visible");
+    expect(legend.className).not.toContain("max-h-28");
+    expect(legend.className).toContain("min-[900px]:overflow-y-auto");
+    expect(legend.className).toContain("min-[900px]:max-h-[min(460px,54vh)]");
+    // The point key sits at the TOP of the legend (before the descriptive
+    // area note, itself hidden below 900px) as a compact wrapping column
+    // set with no nested scroll box, so numbers stay visible in-frame.
+    const pointKey = screen.getByTestId("range52-quadrant-point-key");
+    expect(pointKey.className).toContain("flex-wrap");
+    expect(pointKey.className).not.toContain("overflow-y-auto");
+    expect(pointKey.className).not.toContain("max-h-28");
+    const areaNote = screen.getByTestId("range52-quadrant-area-note");
+    expect(areaNote.className).toContain("hidden");
+    expect(areaNote.className).toContain("min-[900px]:block");
+    expect(
+      pointKey.compareDocumentPosition(areaNote) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByTestId("range52-quadrant-chart-row").className).toContain("min-[900px]:flex-none");
+    // No caption/legend overlap at narrow: the bottom caption strip carries
+    // no height below 900px (its axis ranges fold into the count line) and
+    // the chart row clips instead of painting over the strip below it.
+    const caption = screen.getByTestId("range52-quadrant-caption").closest("div")!;
+    expect(caption.className).toContain("hidden");
+    expect(caption.className).toContain("min-[900px]:block");
+    expect(screen.getByTestId("range52-quadrant-chart-row").className).toContain("overflow-hidden");
+    expect(screen.getByTestId("range52-quadrant-count")).toHaveTextContent("x 0–20%");
+    expect(screen.getByTestId("range52-quadrant-count")).toHaveTextContent("y 0–30d");
+    // Point key: non-hover identity for the plotted point (number ↔ symbol),
+    // clickable like the chart points.
+    const key = screen.getByTestId("range52-quadrant-point-key");
+    expect(key).toHaveTextContent("1 BBB");
+    fireEvent.click(screen.getByTestId("range52-point-key-1"));
+    expect(onSymbolClick).toHaveBeenCalledWith("BBB");
     expect(canvas).toHaveAttribute("role", "img");
     expect(canvas).toHaveAccessibleName(/distance to high \(0 to 20 percent\)/i);
     expect(canvas).toHaveAccessibleName(/1 of 4 stocks plotted/i);
@@ -759,7 +950,7 @@ describe("Range52View accessibility", () => {
     const [rows, setRows] = createSignal<MarketRow[]>(ROWS);
     renderWithProviders(() => <Range52View rows={rows()} />);
     await waitFor(() =>
-      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 02 Dec"),
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"),
     );
 
     const row = screen.getByTestId("range52-row-AAA");
@@ -779,7 +970,7 @@ describe("Range52View accessibility", () => {
     const header = screen.getByTestId("range52-group-header-2026-11-25");
     const group = header.closest('[role="group"]');
     expect(group).not.toBeNull();
-    expect(group).toHaveAccessibleName(/High touched · 25 Nov/);
+    expect(group).toHaveAccessibleName(/High last touched · 25 Nov/);
   });
 
   test("the result count is the single polite status region", async () => {

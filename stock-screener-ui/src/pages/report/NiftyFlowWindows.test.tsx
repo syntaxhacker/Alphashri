@@ -41,10 +41,13 @@ describe("NiftyFlowWindows session units", () => {
     );
   });
 
-  test("hides the ₹cr amount for a generic underlying but keeps the verdict", () => {
+  test("hides the ₹cr amount and the verdict label for a generic underlying", () => {
     r(() => <NiftyFlowWindows report={report()} showSessionValue={false} />);
     const session = screen.getByTestId("flow-session");
-    expect(session).toHaveTextContent("CALL BUYING");
+    // The verdict label lives only in the verdict strip; here a dash stands
+    // in for the unit-mismatched amount instead of restating the label.
+    expect(session).toHaveTextContent("—");
+    expect(session).not.toHaveTextContent("CALL BUYING");
     expect(session).not.toHaveTextContent("₹");
   });
 
@@ -71,10 +74,11 @@ describe("NiftyFlowWindows withheld-attribution tooltip", () => {
       },
     });
 
-  test("a net-build SESSION cell keeps its label and exposes the reason on hover", () => {
+  test("a net-build SESSION cell keeps the numeric value and exposes the reason on hover", () => {
     r(() => <NiftyFlowWindows report={netBuild()} />);
     const session = screen.getByTestId("flow-session");
-    expect(session).toHaveTextContent("OI BUILD · WRITER UNCONFIRMED");
+    expect(session).toHaveTextContent("+₹12cr");
+    expect(session).not.toHaveTextContent("OI BUILD");
     expect(session).toHaveAttribute(
       "title",
       expect.stringContaining("No flow evidence in this frame"),
@@ -107,8 +111,8 @@ describe("NiftyFlowWindows", () => {
   test("renders SESSION / 15m / 5m and badges the 5m flip", () => {
     r(() => <NiftyFlowWindows report={report()} />);
     expect(screen.getByTestId("nifty-flow-windows")).toBeInTheDocument();
-    expect(screen.getByTestId("flow-session")).toHaveTextContent("CALL BUYING");
     expect(screen.getByTestId("flow-session")).toHaveTextContent("+₹2,657cr");
+    expect(screen.getByTestId("flow-session")).not.toHaveTextContent("CALL BUYING");
     expect(screen.getByTestId("flow-15m")).toHaveTextContent("CALL BID");
     expect(screen.getByTestId("flow-5m")).toHaveTextContent("PUT BID");
     expect(screen.getByTestId("flow-flip")).toHaveTextContent("FLOW FLIP since 11:20");

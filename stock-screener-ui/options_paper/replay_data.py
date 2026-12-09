@@ -18,11 +18,14 @@ import json
 import math
 import os
 import re
+import threading
+from bisect import bisect_left, bisect_right
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import islice
 from pathlib import Path
-from typing import Callable, Optional, Protocol, Sequence
+from typing import Callable, NamedTuple, Optional, Protocol, Sequence
 
 import config
 
@@ -44,6 +47,24 @@ MAX_WINDOW = timedelta(days=62)
 MAX_ROWS = 5000
 _FILE_LOOKBACK_DAYS = 5
 _SNAPSHOT_LOOKBACK = timedelta(days=5)
+
+#: Parsed chain-file rows shared across every ``FileChainProvider`` instance,
+#: keyed by (resolved path, mtime_ns, size). One replay build reads the same
+#: day file many times (per-leg series + candles, per-frame spot lookups via
+#: composite ``chain_at``); without this, each call re-parses the whole JSONL
+#: (~0.4s per real recorded day) and that dominated ``build_replay``. The key
+#: invalidates on any rewrite/append (the recorder growing today's file
+#: changes size), entries are LRU-bounded, and parsed rows are treated as
+#: read-only by every caller (``_read`` hands out a shallow list copy).
+_FILE_ROWS_CACHE_MAX = 8
+_FILE_ROWS_CACHE: "OrderedDict[tuple[str, int, int], list[dict]]" = OrderedDict()
+_FILE_ROWS_CACHE_LOCK = threading.Lock()
+
+
+def _clear_file_rows_cache() -> None:
+    """Drop every cached parsed chain file (test isolation hook)."""
+    with _FILE_ROWS_CACHE_LOCK:
+        _FILE_ROWS_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -262,13 +283,38 @@ def _bars_from_series(observations: Sequence[tuple],
 # ---------------------------------------------------------------------------
 # 1. DB snapshots
 # ---------------------------------------------------------------------------
+class _SnapRow(NamedTuple):
+    """One snapshot row parsed while its session was still open."""
+
+    ts: datetime
+    strike: Optional[float]
+    side: str
+    ltp: Optional[float]
+    spot: Optional[float]
+
+
 class SnapshotChainProvider:
-    """Reads ``OptionChainSnapshot`` rows; injectable session factory."""
+    """Reads ``OptionChainSnapshot`` rows; injectable session factory.
+
+    Rows are loaded once per (underlying, expiry, calendar day) into plain
+    tuples and cached on this instance. A replay build asks for the same
+    day's rows per leg (series + candles) and per frame (spot ``chain_at``);
+    without the cache each ask was a fresh SQL query materialising up to
+    ``MAX_ROWS`` ORM objects and rescanning them in Python. The cache is
+    deliberately instance-scoped: ``make_provider`` builds a fresh provider
+    per request, so the instance lifetime is the freshness boundary — a
+    long-lived provider would serve the day slices it first loaded.
+    """
 
     source = "snapshot"
+    _CACHE_MAX_DAYS = 64
 
     def __init__(self, session_factory=None):
         self._session_factory = session_factory
+        self._day_cache: "OrderedDict[tuple[str, str, date], tuple[_SnapRow, ...]]" = (
+            OrderedDict()
+        )
+        self._day_cache_lock = threading.Lock()
 
     def _session(self):
         factory = self._session_factory
@@ -276,52 +322,138 @@ class SnapshotChainProvider:
             from db.database import SessionLocal as factory  # lazy: no import at load
         return factory()
 
-    def _rows(self, underlying=None, expiry=None, lo=None, hi=None):
+    def _ordered_query(self, session, underlying=None, expiry=None,
+                       lo=None, hi=None):
+        # Narrow in SQL *before* LIMIT: an oldest-first global cap silently
+        # hides the requested window in an append-only snapshots table.
+        # Python below stays the source of truth so a lightweight fake
+        # session can still be injected in tests.
+        model = _snapshot_model()
+        query = session.query(model)
+        if underlying is not None:
+            query = query.filter(model.underlying == underlying)
+        if expiry is not None:
+            query = query.filter(model.expiry == expiry)
+        if lo is not None:
+            query = query.filter(model.ts >= lo)
+        if hi is not None:
+            query = query.filter(model.ts <= hi)
+        return query.order_by(model.ts.desc())
+
+    def _rows(self, underlying=None, expiry=None, lo=None, hi=None,
+              limit=MAX_ROWS):
         session = self._session()
         try:
-            # Narrow in SQL *before* LIMIT: an oldest-first global cap silently
-            # hides the requested window in an append-only snapshots table.
-            # Python below stays the source of truth so a lightweight fake
-            # session can still be injected in tests.
-            model = _snapshot_model()
-            query = session.query(model)
-            if underlying is not None:
-                query = query.filter(model.underlying == underlying)
-            if expiry is not None:
-                query = query.filter(model.expiry == expiry)
-            if lo is not None:
-                query = query.filter(model.ts >= lo)
-            if hi is not None:
-                query = query.filter(model.ts <= hi)
-            return list(query.order_by(model.ts.desc()).limit(MAX_ROWS).all())
+            query = self._ordered_query(session, underlying, expiry, lo, hi)
+            if limit is not None:
+                query = query.limit(limit)
+            return list(query.all())
         finally:
             close = getattr(session, "close", None)
             if close:
                 close()
 
+    def _day_rows(self, underlying, expiry, day: date) -> tuple[_SnapRow, ...]:
+        """All rows for one contract on one IST calendar day, ts-ascending."""
+        key = (str(underlying).upper(), str(expiry), day)
+        with self._day_cache_lock:
+            cached = self._day_cache.get(key)
+            if cached is not None:
+                self._day_cache.move_to_end(key)
+                return cached
+        day_start = datetime(day.year, day.month, day.day, tzinfo=IST)
+        session = self._session()
+        parsed: list[_SnapRow] = []
+        try:
+            # No LIMIT here: a capped slice could keep only the evening rows
+            # and then miss a morning ``chain_at`` on the same day. Range
+            # assembly re-applies the original ``MAX_ROWS`` cap instead.
+            # Rows are parsed before close: a closed session expires ORM
+            # attributes, and plain tuples outlive it.
+            query = self._ordered_query(
+                session, underlying, expiry, day_start,
+                day_start + timedelta(days=1) - timedelta(microseconds=1))
+            for r in query.all():
+                ts = _snapshot_ts(r)
+                if ts.date() != day:
+                    continue
+                if str(getattr(r, "underlying", "")).upper() != key[0]:
+                    continue
+                if str(getattr(r, "expiry", "")) != key[1]:
+                    continue
+                parsed.append(_SnapRow(
+                    ts=ts,
+                    strike=_finite(getattr(r, "strike", None)),
+                    side=str(getattr(r, "side", "")).upper(),
+                    ltp=_finite(getattr(r, "ltp", None)),
+                    spot=_finite(getattr(r, "spot", None)),
+                ))
+        finally:
+            close = getattr(session, "close", None)
+            if close:
+                close()
+        parsed.sort(key=lambda row: row.ts)
+        result = tuple(parsed)
+        with self._day_cache_lock:
+            self._day_cache[key] = result
+            self._day_cache.move_to_end(key)
+            while len(self._day_cache) > self._CACHE_MAX_DAYS:
+                self._day_cache.popitem(last=False)
+        return result
+
+    def _parsed_rows(self, underlying, expiry, lo, hi) -> tuple[_SnapRow, ...]:
+        """Rows in ``[lo, hi]`` (ts-ascending), capped as ``_rows`` was.
+
+        The original SQL returned the newest ``MAX_ROWS`` rows of the window
+        (``ORDER BY ts DESC LIMIT``); keeping the newest slice here preserves
+        series/candle behaviour for windows larger than the cap while the
+        underlying day slices stay whole for subset queries.
+        """
+        lo, hi = _ist(lo), _ist(hi)
+        if hi < lo:
+            return ()
+        out: list[_SnapRow] = []
+        day = lo.date()
+        while day <= hi.date():
+            rows = self._day_rows(underlying, expiry, day)
+            start = bisect_left(rows, lo, key=lambda r: r.ts)
+            stop = bisect_right(rows, hi, key=lambda r: r.ts)
+            out.extend(rows[start:stop])
+            day += timedelta(days=1)
+        if len(out) > MAX_ROWS:
+            out = out[-MAX_ROWS:]
+        return tuple(out)
+
     def chain_at(self, underlying: str, expiry: str,
                  ts: datetime) -> Optional[ChainQuote]:
         target = _ist(ts)
         underlying = safe_underlying(underlying)
-        rows = [r for r in self._rows(
-                    underlying=underlying, expiry=expiry,
-                    lo=target - _SNAPSHOT_LOOKBACK, hi=target)
-                if str(getattr(r, "underlying", "")).upper() == str(underlying).upper()
-                and str(getattr(r, "expiry", "")) == str(expiry)
-                and _snapshot_ts(r) <= target
-                and _snapshot_ts(r) >= target - _SNAPSHOT_LOOKBACK]
-        if not rows:
+        earliest = target - _SNAPSHOT_LOOKBACK
+        # Newest row at or before ``target`` overall: walk days backwards
+        # from the target day and stop at the first day with a hit, so the
+        # common same-day case never touches the lookback days at all.
+        rows: tuple[_SnapRow, ...] = ()
+        latest: Optional[datetime] = None
+        day = target.date()
+        while day >= earliest.date():
+            day_rows = self._day_rows(underlying, expiry, day)
+            start = bisect_left(day_rows, earliest, key=lambda r: r.ts)
+            stop = bisect_right(day_rows, target, key=lambda r: r.ts)
+            if stop > start:
+                latest = day_rows[stop - 1].ts
+                first = bisect_left(day_rows, latest, key=lambda r: r.ts)
+                rows = day_rows[first:stop]
+                break
+            day -= timedelta(days=1)
+        if latest is None or not rows:
             return None
-        latest = max(_snapshot_ts(r) for r in rows)
-        rows = [r for r in rows if _snapshot_ts(r) == latest]
-        ladder = [float(r.strike) for r in rows if _finite(r.strike) is not None]
+        ladder = [r.strike for r in rows if r.strike is not None]
         premiums = {}
         for r in rows:
-            px = _finite(r.ltp)
-            if px is not None and px > 0:
-                premiums[(float(r.strike), str(r.side).upper())] = px
-        spot = next((_finite(r.spot) for r in rows if _finite(r.spot)), 0.0)
-        gaps = sum(1 for r in rows if _finite(r.ltp) is None or _finite(r.ltp) <= 0)
+            if r.ltp is not None and r.ltp > 0:
+                premiums[(float(r.strike), r.side)] = r.ltp
+        spot = next((r.spot for r in rows if r.spot), 0.0)
+        gaps = sum(1 for r in rows if r.ltp is None or r.ltp <= 0)
         return _quote(latest, spot, expiry, ladder, premiums, self.source, gaps)
 
     def premium_series(self, underlying: str, expiry: str, strike: float,
@@ -329,19 +461,17 @@ class SnapshotChainProvider:
                        to_ts: datetime) -> list[tuple[datetime, float, bool]]:
         lo, hi = _clamp_window(from_ts, to_ts)
         underlying = safe_underlying(underlying)
+        side = str(opt).upper()
         observations = []
-        for r in self._rows(underlying=underlying, expiry=expiry, lo=lo, hi=hi):
-            if str(getattr(r, "underlying", "")).upper() != str(underlying).upper():
+        # Descending like the old ORDER BY ts DESC feed: ``_carry_series``
+        # lets the last observation of a minute win, so order is observable
+        # for duplicate-minute rows.
+        for r in reversed(self._parsed_rows(underlying, expiry, lo, hi)):
+            if r.strike is None or abs(r.strike - float(strike)) > 1e-6:
                 continue
-            if str(getattr(r, "expiry", "")) != str(expiry):
+            if r.side != side:
                 continue
-            if _finite(r.strike) is None or abs(float(r.strike) - float(strike)) > 1e-6:
-                continue
-            if str(getattr(r, "side", "")).upper() != str(opt).upper():
-                continue
-            ts = _snapshot_ts(r)
-            if lo <= ts <= hi:
-                observations.append((ts, _finite(r.ltp)))
+            observations.append((r.ts, r.ltp))
         return _carry_series(observations)
 
     def premium_candles(self, underlying: str, expiry: str, strike: float,
@@ -350,23 +480,17 @@ class SnapshotChainProvider:
         """5-minute OHLC from the snapshot prints actually stored for the leg."""
         lo, hi = _clamp_window(from_ts, to_ts)
         underlying = safe_underlying(underlying)
+        side = str(opt).upper()
         bars = []
-        for r in self._rows(underlying=underlying, expiry=expiry, lo=lo, hi=hi):
-            if str(getattr(r, "underlying", "")).upper() != str(underlying).upper():
+        for r in self._parsed_rows(underlying, expiry, lo, hi):
+            if r.strike is None or abs(r.strike - float(strike)) > 1e-6:
                 continue
-            if str(getattr(r, "expiry", "")) != str(expiry):
+            if r.side != side:
                 continue
-            if _finite(r.strike) is None or abs(float(r.strike) - float(strike)) > 1e-6:
+            if r.ltp is None or r.ltp <= 0:
                 continue
-            if str(getattr(r, "side", "")).upper() != str(opt).upper():
-                continue
-            ts = _snapshot_ts(r)
-            if not lo <= ts <= hi:
-                continue
-            px = _finite(r.ltp)
-            if px is None or px <= 0:
-                continue
-            bars.append((ts, float(px), float(px), float(px), float(px)))
+            bars.append((r.ts, float(r.ltp), float(r.ltp),
+                         float(r.ltp), float(r.ltp)))
         return _bucket_bars(bars, interval_min)
 
 
@@ -421,6 +545,25 @@ class FileChainProvider:
         )
         if path is None:
             return []
+        try:
+            stat = path.stat()
+        except OSError:
+            return []
+        key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+        with _FILE_ROWS_CACHE_LOCK:
+            cached = _FILE_ROWS_CACHE.get(key)
+            if cached is not None:
+                _FILE_ROWS_CACHE.move_to_end(key)
+                return list(cached)
+        rows = self._parse_rows(path)
+        with _FILE_ROWS_CACHE_LOCK:
+            _FILE_ROWS_CACHE[key] = rows
+            _FILE_ROWS_CACHE.move_to_end(key)
+            while len(_FILE_ROWS_CACHE) > _FILE_ROWS_CACHE_MAX:
+                _FILE_ROWS_CACHE.popitem(last=False)
+        return list(rows)
+
+    def _parse_rows(self, path: Path) -> list[dict]:
         out = []
         with path.open("r", encoding="utf-8") as fh:
             for line in islice(fh, MAX_ROWS):
@@ -448,16 +591,48 @@ class FileChainProvider:
                     return True
         return False
 
+    def session_summary(
+        self, underlying: str, day: date
+    ) -> tuple[int, bool, dict[str, list[datetime]], set[str]]:
+        """All per-session picker stats from a single ``_read`` of the file.
+
+        Returns ``(frames, replayable, usable_by_expiry, expiries)`` — the
+        exact outputs of ``session_stats``, ``session_usable_by_expiry`` and
+        ``session_expiries`` combined. ``replay_sessions`` needs all four per
+        (underlying, day); reading the day's whole chain JSONL three times
+        (once per legacy method) made that endpoint take >110s on the real
+        tape. ``frames`` is distinct timestamps pooled across expiries,
+        ``replayable`` needs a signal bar, the next bar as fill and a priced
+        mark after it (two timestamps are never enough), ``usable_by_expiry``
+        holds sorted priced timestamps per expiry (a timestamp counts only
+        when that expiry's frame carries a priced CE/PE leg), and
+        ``expiries`` is every non-empty expiry recorded that day, priced or
+        not — nothing inferred from today's chain.
+        """
+        by_ts: dict[datetime, bool] = {}
+        by_expiry: dict[str, set[datetime]] = {}
+        expiries: set[str] = set()
+        for row in self._read(underlying, day):
+            priced = self._frame_priced(row)
+            by_ts[row["t"]] = by_ts.get(row["t"], False) or priced
+            if priced:
+                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
+            if row["expiry"]:
+                expiries.add(row["expiry"])
+        usable = {
+            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
+        }
+        return len(by_ts), _replayable_marks(by_ts), usable, expiries
+
     def session_stats(self, underlying: str, day: date) -> tuple[int, bool]:
         """Distinct frame count and whether the engine can replay the session.
 
         The engine needs a signal bar, the next bar as the fill and a priced
         mark after that fill; two timestamps are never enough.
         """
-        by_ts: dict[datetime, bool] = {}
-        for row in self._read(underlying, day):
-            by_ts[row["t"]] = by_ts.get(row["t"], False) or self._frame_priced(row)
-        return len(by_ts), _replayable_marks(by_ts)
+        frames, replayable, _usable, _expiries = self.session_summary(
+            underlying, day)
+        return frames, replayable
 
     def session_usable_by_expiry(
         self, underlying: str, day: date
@@ -467,13 +642,9 @@ class FileChainProvider:
         A timestamp counts for an expiry only when that expiry's frame at the
         timestamp carries at least one priced (CE or PE, any strike) leg.
         """
-        by_expiry: dict[str, set[datetime]] = {}
-        for row in self._read(underlying, day):
-            if self._frame_priced(row):
-                by_expiry.setdefault(row["expiry"], set()).add(row["t"])
-        return {
-            expiry: sorted(stamps) for expiry, stamps in by_expiry.items()
-        }
+        _frames, _replayable, usable, _expiries = self.session_summary(
+            underlying, day)
+        return usable
 
     def session_expiries(self, underlying: str, day: date) -> set[str]:
         """Contract expiries actually recorded in ``day``'s file rows.
@@ -481,10 +652,9 @@ class FileChainProvider:
         The recorded rows carry the expiry, so a file-only session can expose
         it instead of an empty string; nothing is inferred from today's chain.
         """
-        return {
-            row["expiry"] for row in self._read(underlying, day)
-            if row["expiry"]
-        }
+        _frames, _replayable, _usable, expiries = self.session_summary(
+            underlying, day)
+        return expiries
 
     def _recent_rows(self, underlying: str, target: datetime) -> list[dict]:
         day = _ist(target).date()

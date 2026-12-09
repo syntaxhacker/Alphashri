@@ -1,5 +1,6 @@
 import { Show, createContext, createEffect, createMemo, createSignal, createUniqueId, onCleanup, splitProps, useContext } from "solid-js";
 import { cn } from "../cn";
+import * as palette from "../palette";
 import { containBackground } from "./backgroundContainment";
 import type {
   UIPopoverProps,
@@ -51,18 +52,14 @@ function interactiveChildElement(node: unknown): HTMLElement | undefined {
   return tabIndex !== null && tabIndex !== "-1" ? node : undefined;
 }
 
-const SHADOW_MAP: Record<string, string> = {
-  sm: "shadow-sm",
-  md: "shadow-md",
-  lg: "shadow-lg",
-  xl: "shadow-xl",
-};
-
 function paddingSize(v: number | string): string {
   if (typeof v === "number") return `${v * 8}px`;
   const m: Record<string, string> = { xs: "4px", sm: "8px", md: "16px", lg: "24px", xl: "32px" };
   return m[v] ?? String(v);
 }
+
+/** Half-diagonal of the CSS triangle, in px. */
+const ARROW = 5;
 
 const VIEWPORT_GUTTER = 8;
 
@@ -292,7 +289,7 @@ export function PopoverTarget(props: UIPopoverTargetProps) {
 
 export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | string }) {
   const [known, rest] = splitProps(props, ["children", "className", "style", "p", "id"]);
-  const { anchorEl, open, onClose, position, offset, width, shadow, closeOnClickOutside, trapFocus, dropdownId, setDropdownId } =
+  const { anchorEl, open, onClose, position, offset, width, withArrow, closeOnClickOutside, trapFocus, dropdownId, setDropdownId } =
     usePopoverContext();
   // Publish the panel id so the target's `aria-controls` names the live element,
   // including when the caller supplies an explicit id.
@@ -300,6 +297,19 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
   createEffect(() => setDropdownId(resolvedId()));
   const [placeEl, setPlaceEl] = createSignal<HTMLDivElement | undefined>(undefined);
   const [place, setPlace] = createSignal<Record<string, string | undefined>>({});
+  // Enter fade: mounted at opacity 0, settled on the next frame. MOTION_* drives
+  // the timing and `motion-reduce` removes the transition.
+  const [entered, setEntered] = createSignal(false);
+
+  createEffect(() => {
+    if (!open()) {
+      setEntered(false);
+      return;
+    }
+    if (!placeEl()) return;
+    const frame = requestAnimationFrame(() => setEntered(true));
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
 
   const placeDropdown = () => {
     const anchor = anchorEl();
@@ -379,10 +389,21 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
     });
   });
 
+  const restoreTarget = (fallback: HTMLElement | null): HTMLElement | null => {
+    const anchor = anchorEl();
+    if (!anchor) return fallback;
+    if (anchor.matches(FOCUSABLE_SELECTOR)) return anchor;
+    return getFocusable(anchor)[0] ?? fallback;
+  };
+
   createEffect(() => {
     if (!open()) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose?.();
+      if (e.key !== "Escape") return;
+      onClose?.();
+      // Closing unmounts the panel; hand focus back once the DOM has settled.
+      queueMicrotask(() => restoreTarget(previouslyFocused)?.focus?.());
     };
     document.addEventListener("keydown", onKey);
     onCleanup(() => document.removeEventListener("keydown", onKey));
@@ -409,12 +430,7 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
     const previouslyFocused = document.activeElement as HTMLElement | null;
     // The target is usually a <span> wrapper: hand focus back to its trigger
     // rather than to the wrapper (which is not itself tabbable).
-    const restoreTarget = (): HTMLElement | null => {
-      const anchor = anchorEl();
-      if (!anchor) return previouslyFocused;
-      if (anchor.matches(FOCUSABLE_SELECTOR)) return anchor;
-      return getFocusable(anchor)[0] ?? previouslyFocused;
-    };
+    const restore = () => restoreTarget(previouslyFocused)?.focus?.();
 
     // Contain the page behind the dialog exactly as Modal does. Release before
     // handing focus back: the trigger may have been inert while the trap ran.
@@ -450,12 +466,52 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
     onCleanup(() => {
       document.removeEventListener("keydown", onKey, true);
       releaseBackground();
-      restoreTarget()?.focus?.();
+      restore();
     });
   });
 
   const padStyle = known.p != null ? { padding: paddingSize(known.p) } : undefined;
-  const shadowClass = SHADOW_MAP[shadow() ?? ""] ?? "";
+
+  /** Triangle on the edge facing the trigger; mirrors `position`. */
+  const arrowStyle = (): Record<string, string | undefined> => {
+    const p = position() ?? "bottom";
+    const side = p.split("-")[0];
+    const style: Record<string, string | undefined> = {
+      position: "absolute",
+      width: "0",
+      height: "0",
+      "border-width": `${ARROW}px`,
+      "border-style": "solid",
+      "border-color": "transparent",
+    };
+    if (side === "top") {
+      style.bottom = `-${ARROW * 2}px`;
+      style["border-top-color"] = palette.TOOLTIP_BORDER;
+    } else if (side === "left") {
+      style.right = `-${ARROW * 2}px`;
+      style["border-left-color"] = palette.TOOLTIP_BORDER;
+    } else if (side === "right") {
+      style.left = `-${ARROW * 2}px`;
+      style["border-right-color"] = palette.TOOLTIP_BORDER;
+    } else {
+      style.top = `-${ARROW * 2}px`;
+      style["border-bottom-color"] = palette.TOOLTIP_BORDER;
+    }
+    if (side === "top" || side === "bottom") {
+      if (p.endsWith("start")) style.left = "12px";
+      else if (p.endsWith("end")) style.right = "12px";
+      else {
+        style.left = "50%";
+        style["margin-left"] = `-${ARROW}px`;
+      }
+    } else if (p.endsWith("start")) style.top = "12px";
+    else if (p.endsWith("end")) style.bottom = "12px";
+    else {
+      style.top = "50%";
+      style["margin-top"] = `-${ARROW}px`;
+    }
+    return style;
+  };
 
   // No `role="dialog"`/`aria-modal` here: UIPopoverDropdownProps has no
   // `title`/`aria-label` prop, so a dialog role would be unnamed. Keep the
@@ -465,12 +521,26 @@ export function PopoverDropdown(props: UIPopoverDropdownProps & { p?: number | s
       <div
         id={resolvedId()}
         ref={(el) => setPlaceEl(el)}
-        className={cn("z-50 bg-fin-surface border border-fin-border rounded-sm overflow-auto", shadowClass, known.className)}
-        style={{ ...place(), ...padStyle, ...(known.style as Record<string, string | undefined>) }}
+        className={cn(
+          // The panel itself must not clip: the arrow sits half outside its
+          // edge. Scrolling lives on the inner body instead.
+          "z-50 bg-fin-surface border border-fin-border rounded-md overflow-visible",
+          "transition-opacity duration-[var(--motion-duration-base)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none",
+          known.className,
+        )}
+        style={{
+          ...place(),
+          ...padStyle,
+          // A popover owns the popover elevation step.
+          "box-shadow": palette.ELEVATION_POPOVER,
+          opacity: entered() ? 1 : 0,
+          ...(known.style as Record<string, string | undefined>),
+        }}
         tabIndex={trapFocus() ? -1 : undefined}
         {...(rest as Record<string, unknown>)}
       >
-        {known.children}
+        {withArrow() && <span data-popover-arrow="true" aria-hidden="true" style={arrowStyle()} />}
+        <div class="overflow-auto">{known.children}</div>
       </div>
     </Show>
   );

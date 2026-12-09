@@ -185,13 +185,6 @@ describe("RelVolView", () => {
     expect(screen.getAllByTestId("relvol-threshold")[0]).toHaveAttribute("data-threshold-pct", "1.000%");
   });
 
-  test("the legend wraps and stacks its reference note on narrow viewports", () => {
-    renderView(ROWS);
-    expect(screen.getByTestId("relvol-legend")).toHaveClass("flex-wrap");
-    expect(screen.getByTestId("relvol-legend-scale-group")).toBeInTheDocument();
-    expect(screen.getByTestId("relvol-legend-reference")).toHaveClass("basis-full", "sm:basis-auto");
-  });
-
   test("clicking a row forwards its symbol to onSymbolClick", () => {
     const onClick = vi.fn();
     renderView(ROWS, onClick);

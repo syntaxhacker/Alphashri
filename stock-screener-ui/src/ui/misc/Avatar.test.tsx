@@ -95,4 +95,24 @@ describe("Avatar", () => {
     const custom = screen.getByTestId("custom");
     expect(custom).toHaveClass("rounded-[8px]", "custom");
   });
+
+  test("a fallback avatar is one named image, not a reading of its initials", () => {
+    render(() => <Avatar alt="Ada Lovelace" data-testid="named" />);
+    const el = screen.getByTestId("named");
+    expect(el).toHaveAttribute("role", "img");
+    expect(el).toHaveAttribute("aria-label", "Ada Lovelace");
+    expect(el.querySelector("span")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("an image avatar keeps the native img alt instead of a duplicate role", () => {
+    render(() => <Avatar src="/avatar.png" alt="Ada Lovelace" data-testid="img" />);
+    const el = screen.getByTestId("img");
+    expect(el.getAttribute("role")).toBeNull();
+    expect(el.querySelector("img")).toHaveAttribute("alt", "Ada Lovelace");
+  });
+
+  test("numeric radii paint inline so a production purge cannot drop them", () => {
+    render(() => <Avatar radius={8} data-testid="radius" />);
+    expect(screen.getByTestId("radius").style.borderRadius).toBe("8px");
+  });
 });

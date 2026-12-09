@@ -12,6 +12,12 @@ vi.mock("@/api/optionsPaper", () => ({
   fetchOptionPaperPositions: vi.fn(),
   addOptionPaperLeg: vi.fn(),
 }));
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@solidjs/router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useNavigate: () => routerMocks.navigate };
+});
+
 const fetchMock = vi.mocked(fetchOptionPaperPositions);
 
 function position(id: number, overrides: Partial<OptionPaperPosition> = {}): OptionPaperPosition {
@@ -63,6 +69,22 @@ function position(id: number, overrides: Partial<OptionPaperPosition> = {}): Opt
   };
 }
 
+/** Naive IST wall-clock string, exactly as the API emits markTs (no offset). */
+function istWallClock(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}`;
+}
+
 function renderPanel() {
   return render(() => (
     <UIProvider>
@@ -108,7 +130,7 @@ describe("OptionPositionsPanel", () => {
     );
   });
 
-  it("lists positions with book badges and selects a row on click", async () => {
+  it("lists positions with book badges and navigates on row click and keyboard activation", async () => {
     fetchMock.mockResolvedValueOnce([position(1), position(2)]);
     renderPanel();
 
@@ -117,8 +139,23 @@ describe("OptionPositionsPanel", () => {
     expect(screen.getByTestId("option-positions-row-2")).toHaveTextContent("REPLAY");
     expect(screen.getByTestId("option-positions-table")).toBeInTheDocument();
 
+    // TanStackTable makes an onRowClick row focusable, clickable and pointer-cursored.
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(first).toHaveAttribute("data-clickable", "true");
+    expect((first as HTMLElement).style.cursor).toBe("pointer");
+
     fireEvent.click(first);
     expect(getOptionsPaperState().selectedPositionId).toBe(1);
+    expect(first).toHaveClass("row-selected");
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options/replay/1");
+
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/1");
+
+    fireEvent.keyDown(screen.getByTestId("option-positions-row-2"), { key: " " });
+    expect(getOptionsPaperState().selectedPositionId).toBe(2);
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/2");
   });
 
   it("renders a fetch failure inline", async () => {
@@ -134,7 +171,61 @@ describe("OptionPositionsPanel", () => {
     fetchMock.mockReturnValueOnce(new Promise(() => undefined));
     renderPanel();
 
-    expect(await screen.findByTestId("option-positions-loading")).toBeInTheDocument();
+    expect(await screen.findByTestId("option-positions-loading")).toHaveTextContent(
+      "Loading option positions…",
+    );
+    expect(screen.queryByTestId("option-positions-empty")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state only after a completed fetch returns zero rows", async () => {
+    fetchMock.mockResolvedValueOnce([]);
+    renderPanel();
+
+    expect(await screen.findByTestId("option-positions-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("option-positions-loading")).not.toBeInTheDocument();
+  });
+
+  it("labels a stale naive IST mark under the P&L header and stays silent for a fresh mark", async () => {
+    const stale = istWallClock(new Date(Date.now() - 5 * 60_000));
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: stale })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    const caption = screen.getByTestId("option-positions-pnl-as-of");
+    // Naive wire time is IST wall-clock: caption keeps its exact digits in any
+    // runner TZ (no double shift through a UTC parse + IST format).
+    expect(caption).toHaveTextContent(`as of ${stale.slice(11, 16)}`);
+    // Caption stacks on its own block line below the block P&L label, and
+    // wraps inside its cell (no nowrap overflow into the next header).
+    expect(caption.className).toContain("block");
+    expect(caption.className).toContain("break-words");
+    expect(caption.className).not.toContain("whitespace-nowrap");
+    const label = screen.getByTestId("option-positions-pnl-header-label");
+    expect(label).toHaveTextContent("P&L");
+    expect(label.className).toContain("block");
+    expect(label.nextElementSibling).toBe(caption);
+
+    // Cross-day mark: date-qualified so a bare clock never reads as today.
+    cleanup();
+    resetOptionsPaper();
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: "2026-11-16T22:27:00" })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    const crossCaption = screen.getByTestId("option-positions-pnl-as-of");
+    expect(crossCaption).toHaveTextContent("as of 16 Nov 22:27");
+    expect(crossCaption.className).toContain("block");
+    expect(crossCaption.className).toContain("break-words");
+    expect(crossCaption.className).not.toContain("whitespace-nowrap");
+    expect(screen.getByTestId("option-positions-pnl-header-label").nextElementSibling).toBe(
+      crossCaption,
+    );
+
+    cleanup();
+    resetOptionsPaper();
+    fetchMock.mockResolvedValueOnce([position(1, { markTs: istWallClock(new Date()) })]);
+    renderPanel();
+    await screen.findByTestId("option-positions-row-1");
+    expect(screen.queryByTestId("option-positions-pnl-as-of")).not.toBeInTheDocument();
+    expect(screen.getByTestId("option-positions-pnl-header-label").nextElementSibling).toBeNull();
   });
 
   it("signposts horizontal scrolling at narrow widths and labels the table", async () => {
@@ -151,7 +242,7 @@ describe("OptionPositionsPanel", () => {
     );
   });
 
-  it("renders a titled header and a roomy bare table with an 11px scroll chip", async () => {
+  it("renders a titled header and a standard-density bare table with an 11px scroll chip", async () => {
     stubCompact();
     fetchMock.mockResolvedValueOnce([position(1)]);
     renderPanel();
@@ -164,7 +255,14 @@ describe("OptionPositionsPanel", () => {
     expect(title.style.fontSize).toBe("");
 
     const wrap = screen.getByTestId("option-positions-table-wrap");
-    expect(wrap.className).toContain("[&_td]:px-3!");
+    expect(wrap.className).not.toContain("[&_td]");
+    expect(wrap.className).not.toContain("[&_th]");
+
+    // Compact viewport keeps structure (left), status (center) and P&L (right).
+    const cells = Array.from(
+      screen.getByTestId("option-positions-row-1").querySelectorAll<HTMLElement>("td"),
+    );
+    expect(cells.map((cell) => cell.style.textAlign)).toEqual(["left", "center", "right"]);
     expect(
       screen.getByTestId("option-positions-table").closest(".paper-tanstack-container"),
     ).toBeNull();

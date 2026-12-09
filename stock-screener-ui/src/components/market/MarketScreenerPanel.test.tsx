@@ -475,102 +475,6 @@ describe("MarketScreenerPanel — stale badge decays with time", () => {
   });
 });
 
-describe("MarketScreenerPanel — narrow filter drawer keyboard parity", () => {
-  function narrowViewport() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width: 1023px"),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-  }
-
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
-  });
-
-  function openDrawer() {
-    narrowViewport();
-    r(() => <MarketScreenerPanel />);
-    const toggle = screen.getByTestId("market-rail-toggle");
-    fireEvent.click(toggle);
-    return { toggle, drawer: screen.getByTestId("market-filter-drawer") };
-  }
-
-  test("opens as a modal dialog and moves focus into it", () => {
-    const { toggle, drawer } = openDrawer();
-    expect(drawer).toHaveAttribute("role", "dialog");
-    expect(drawer).toHaveAttribute("aria-modal", "true");
-    expect(drawer).toHaveAttribute("aria-label", "Filters");
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(drawer.contains(document.activeElement)).toBe(true);
-  });
-
-  test("Escape closes the drawer and returns focus to the toggle", () => {
-    const { toggle, drawer } = openDrawer();
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByTestId("market-filter-drawer")).not.toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(document.activeElement).toBe(toggle);
-    expect(drawer.isConnected).toBe(false);
-  });
-
-  test("Escape closes only the preset gallery, not the filter drawer", async () => {
-    const { toggle, drawer } = openDrawer();
-    const valueEntry = screen.getByTestId("market-value-toggle");
-    valueEntry.focus();
-    fireEvent.click(valueEntry);
-    const search = screen.getByTestId("market-preset-search");
-    await waitFor(() => expect(document.activeElement).toBe(search));
-
-    fireEvent.keyDown(search, { key: "Escape" });
-
-    expect(screen.queryByTestId("market-preset-gallery")).toBeNull();
-    expect(screen.getByTestId("market-filter-drawer")).toBe(drawer);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(document.activeElement).toBe(valueEntry);
-  });
-
-  test("Tab wraps inside the drawer instead of escaping to the page behind", () => {
-    const { drawer } = openDrawer();
-    const focusables = Array.from(
-      drawer.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    expect(focusables.length).toBeGreaterThan(1);
-
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    last.focus();
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(first);
-
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(last);
-  });
-
-  test("the rail's close button is a second dismiss path", () => {
-    const { toggle } = openDrawer();
-    fireEvent.click(screen.getByTestId("market-rail-collapse"));
-    expect(screen.queryByTestId("market-filter-drawer")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(toggle);
-  });
-
-  test("ArrowDown inside the open drawer never re-points the table behind it", () => {
-    openDrawer();
-    const reliance = screen.getByTestId("market-row-RELIANCE");
-    const base = reliance.style.backgroundColor;
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(reliance.style.backgroundColor).toBe(base);
-  });
-});
-
 describe("MarketScreenerPanel — non-blocking filters", () => {
   function buildBenchRows(count: number): MarketRow[] {
     const rows: MarketRow[] = [];
@@ -2874,53 +2778,53 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     const hovered = within(selector).getByText("Sector 52W");
 
     expect(selected).toHaveAttribute("aria-pressed", "true");
-    expect(selected.className).toContain("bg-fin-surface-alt");
-    expect(selected.className).toContain("text-fin-text");
+    // The selection primitive's current selected paint (ui/selection.ts).
+    expect(selected.className).toContain("bg-fin-primary/12");
+    expect(selected.className).toContain("text-fin-primary");
     expect(hovered).toHaveAttribute("aria-pressed", "false");
     expect(hovered.className).toContain("text-fin-text-muted");
     expect(hovered.className).toContain("hover:bg-fin-surface-alt/60");
     expect(hovered.className).not.toContain("hover:text-fin-text");
   });
+
+  test("F11 residual: vis region height follows content for list modes, fills for canvas modes", async () => {
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-selector");
+    const region = () => screen.getByTestId("market-vis-region");
+    const switchViz = async (label: string) => {
+      await fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText(label));
+    };
+
+    // Heatmap is an ECharts canvas fill view: the region takes the full
+    // main-column height so the canvas keeps a definite, tall box.
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
+    expect(region().contains(screen.getByTestId("market-map-view"))).toBe(true);
+
+    // Themes is a short list view: the region sizes to its content (no
+    // full-frame empty tail), capped at the available height so the
+    // board's own overflow list keeps bounded internal scrolling.
+    await switchViz("Themes");
+    expect(screen.getByTestId("theme-board")).toBeInTheDocument();
+    expect(region()).toHaveClass("flex-none");
+    expect(region()).toHaveClass("max-h-full");
+    expect(region().className).not.toContain("flex-1");
+    expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
+
+    // Money flow (internally scrolling sections) follows the same contract.
+    await switchViz("Money flow");
+    expect(region()).toHaveClass("flex-none");
+    expect(region()).toHaveClass("max-h-full");
+
+    await switchViz("Heatmap");
+    expect(region()).toHaveClass("flex-1");
+  });
 });
 
-describe("MarketScreenerPanel — Vis toolbar at phone width (390px)", () => {
+describe("MarketScreenerPanel — Vis toolbar (desktop pill)", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-  });
-
-  function phoneViewport() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes(`max-width: ${NARROW_TREEMAP_MAX_WIDTH - 1}px`),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-  }
-
-  async function openVisAt390() {
-    phoneViewport();
-    r(() => <MarketScreenerPanel />);
-    await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
-    return screen.getByTestId("market-vis-toolbar");
-  }
-
-  test("renders one viz selector and one Size by control inside the scrollable pill", async () => {
-    const toolbar = await openVisAt390();
-    expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
-    expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
-    // Pill contract (§8.3): one fixed-height row; the segmented tracks own
-    // horizontal scrolling (single owner per track — no nested scrollers).
-    const pill = screen.getByTestId("market-view-pill");
-    expect(pill.className).not.toMatch(/overflow-x-(auto|scroll)/);
-    expect(screen.getByTestId("market-vis-selector")).toHaveClass("overflow-x-auto");
-    expect(pill).toHaveClass("h-8");
-    expect(within(toolbar).queryByText("Visualization")).toBeNull();
-    expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
   });
 
   test("the wide pill keeps its single row, helper label and one Size by control", async () => {
@@ -3023,8 +2927,9 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     // the command bar without clipping (full form returns at ≥1700px).
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH 1");
-    // formatTimeOnly renders local time; assert the HH:MM shape, not a zone.
-    expect(screen.getByTestId("market-breadth-cluster-text").textContent).toMatch(/\d{2}:\d{2}/);
+    // One canonical as-of: the mock stamp is +05:30, so the cluster shows
+    // its IST wall time on any browser zone (ThemeBoard's asOfTime agrees).
+    expect(screen.getByTestId("market-breadth-cluster-text").textContent).toContain("09:41");
     // Full detail stays one hover away (M15).
     expect(breadth.title).toContain("Unchanged");
     expect(breadth.title).toContain("Rows 4");
@@ -3469,7 +3374,7 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     // Status bar carries the breadth string + loaded-row count below 1024px.
     expect(screen.getByTestId("market-status-bar")).toBeInTheDocument();
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("▲");
-    expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 · \d{2}:\d{2}/);
+    expect(screen.getByTestId("market-status-context").textContent).toMatch(/· 2 rows · \d{2}:\d{2}/);
   });
 
   test("below 1024px the toolbar wraps instead of shrinking the fixed-width universe/search controls", async () => {

@@ -217,6 +217,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
               size="sm"
               disabled={props.isRunning || props.selectedSymbols.length === 0}
               style={{ padding: 0, width: "28px" }}
+              aria-label="Open run options menu"
               data-testid="run-menu-btn"
               className="flex items-center justify-center"
             >

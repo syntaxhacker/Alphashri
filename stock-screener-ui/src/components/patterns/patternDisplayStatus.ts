@@ -19,6 +19,7 @@
 
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { triggerLevels } from "./triggerDistance";
+import { isBaseHit } from "./patternFormat";
 
 export type DisplayTone = "success" | "warning" | "error" | "info" | "neutral";
 
@@ -57,7 +58,7 @@ function rawStatusFallback(rawStatus: string): DisplayStatus {
 
 export function patternDisplayStatus(args: {
   rawStatus: string; // hit.status
-  isBase: boolean; // hit.base_days > 0 || hit.pattern_id === "consolidation"
+  isBase: boolean; // isBaseHit(hit)
   lastClose?: number | null; // current close shown on the card
   upper?: number | null; // box top / breakout trigger
   lower?: number | null; // box bottom
@@ -108,7 +109,7 @@ export function patternDisplayStatus(args: {
 }
 
 export function displayStatusForHit(hit: PatternHitDTO): DisplayStatus {
-  const isBase = hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
+  const isBase = isBaseHit(hit);
   const { upper, lower } = isBase ? triggerLevels(hit) : { upper: null, lower: null };
   return patternDisplayStatus({
     rawStatus: hit.status,

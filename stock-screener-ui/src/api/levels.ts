@@ -27,7 +27,14 @@ export interface Week52BulkRow {
 
 /** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */
 export interface Week52BulkResponse {
+  /** Conservative global stamp: the oldest row session (equals `as_of_min` when present). */
   as_of: string | null;
+  /** Oldest row session. Optional so legacy/mocked payloads without it stay valid. */
+  as_of_min?: string | null;
+  /** Newest row session; differs from `as_of` only when rows carry mixed sessions. */
+  as_of_max?: string | null;
+  /** True when rows carry more than one session date. */
+  as_of_mixed?: boolean;
   source_hash: string | null;
   rows: Record<string, Week52BulkRow>;
 }

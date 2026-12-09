@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@solidjs/testing-library";
 import { sxTheme } from "../sxTheme";
 import { TYPE_SCALE, typeSize, type TypeRole } from "../typography";
 import { alpha } from "../palette";
@@ -89,5 +89,16 @@ describe("ThemeIcon", () => {
     const light = renderIcon({ variant: "light", color: "primary" });
     expect(light.style.backgroundColor).toBe(alpha(sxTheme.palette.primary.main, 0.12));
     expect(light.style.color).toBe(sxTheme.palette.primary.main);
+  });
+
+  test("exposes the painted variant, defaulting to light", () => {
+    render(() => (
+      <>
+        <ThemeIcon data-testid="v-default">i</ThemeIcon>
+        <ThemeIcon variant="outline" data-testid="v-outline">i</ThemeIcon>
+      </>
+    ));
+    expect(screen.getByTestId("v-default")).toHaveAttribute("data-variant", "light");
+    expect(screen.getByTestId("v-outline")).toHaveAttribute("data-variant", "outline");
   });
 });

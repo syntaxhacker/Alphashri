@@ -120,10 +120,17 @@ async def add_leg(
 
 @router.get("/replay/sessions", response_model=ReplaySessionListOut, summary="List replayable option chain sessions")
 def replay_sessions(
+    underlying: str | None = Query(
+        None,
+        description="Optional symbol; restricts the compute to that underlying instead of the full picker list.",
+    ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    return {"sessions": service.replay_sessions(db)}
+    try:
+        return {"sessions": service.replay_sessions(db, underlying)}
+    except service.OrderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @router.get("/replay/{position_id}", response_model=OptionReplayResultOut, summary="Recompute replay frames for a position")

@@ -6,6 +6,8 @@ import pytest
 
 from api.reports_api import breadth
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _reset_cache():
@@ -175,6 +177,158 @@ def test_history_keeps_every_day(monkeypatch, _isolated_files):
     ]
     assert len(breadth.read_history("2026-11-17")) == 1
     assert len(breadth.read_history("2026-11-18")) == 1
+
+
+def _frame(changes):
+    import pandas as pd
+
+    return pd.DataFrame(
+        {"name": [f"S{i}" for i in range(len(changes))], "change": changes}
+    )
+
+
+def test_cold_rotation_cache_warms_frame_and_returns_fresh_state(
+    monkeypatch,
+):
+    """Regression: the recorder recorded strip-only rows all session whenever
+    nobody had opened the rotation page, because ``cached_breadth`` never
+    fetches and nothing else built the overview. A cold cache must warm the
+    shared frame once and return a fresh A/D state."""
+    from api import rotation
+
+    calls = []
+
+    def fake_get_frame(market):
+        calls.append(market)
+        return _frame([1.0, 2.0, -1.0, -2.0, 0.0])
+
+    monkeypatch.setattr(rotation, "cached_breadth", lambda market: None)
+    monkeypatch.setattr(rotation, "_get_frame", fake_get_frame)
+    monkeypatch.setattr(breadth, "_now_ist", _fixed_now("2026-12-09T10:00:00+05:30"))
+
+    state = breadth._rotation_state()
+
+    assert calls == ["india"]
+    assert (state["advances"], state["declines"], state["total"]) == (2, 2, 4)
+    assert state["advances_pct"] == 50.0
+    assert state["stale"] is False
+    assert state["as_of"] == "2026-12-09T10:00:00+05:30"
+
+
+def test_stale_rotation_cache_is_refreshed_not_replayed(monkeypatch):
+    """An expired overview entry must not be replayed as today's reading all
+    afternoon (the frozen ``as_of`` rows in the history files)."""
+    from api import rotation
+
+    stale = {
+        "advances_pct": 19.0,
+        "advances": 100,
+        "declines": 400,
+        "total": 500,
+        "as_of": "2026-12-08T15:00:00+05:30",
+        "stale": True,
+    }
+    monkeypatch.setattr(rotation, "cached_breadth", lambda market: stale)
+    monkeypatch.setattr(rotation, "_get_frame", lambda market: _frame([1.0, 1.0, 1.0, -1.0]))
+    monkeypatch.setattr(breadth, "_now_ist", _fixed_now("2026-12-09T10:00:00+05:30"))
+
+    state = breadth._rotation_state()
+
+    assert state["advances_pct"] == 75.0
+    assert (state["advances"], state["declines"], state["total"]) == (3, 1, 4)
+    assert state["stale"] is False
+    assert state["as_of"] == "2026-12-09T10:00:00+05:30"
+
+
+def test_fresh_rotation_cache_does_not_fetch_frame(monkeypatch):
+    """A fresh cached reading stays fetch-free: warming only fills cold/stale."""
+    from api import rotation
+
+    fresh = _rotation()
+    monkeypatch.setattr(rotation, "cached_breadth", lambda market: fresh)
+    monkeypatch.setattr(
+        rotation, "_get_frame", lambda market: pytest.fail("must not fetch")
+    )
+
+    assert breadth._rotation_state() == fresh
+
+
+def test_rotation_warm_failure_falls_back_to_stale_state(
+    monkeypatch, caplog
+):
+    """TV down during the warm must surface as a warning and keep the stale
+    reading flagged stale -- never raise into ``refresh`` or mark it fresh."""
+    import logging
+
+    from api import rotation
+
+    stale = {
+        "advances_pct": 19.0,
+        "advances": 100,
+        "declines": 400,
+        "total": 500,
+        "as_of": "2026-12-08T15:00:00+05:30",
+        "stale": True,
+    }
+
+    def boom(market):
+        raise RuntimeError("TV scan down")
+
+    monkeypatch.setattr(rotation, "cached_breadth", lambda market: stale)
+    monkeypatch.setattr(rotation, "_get_frame", boom)
+
+    with caplog.at_level(logging.WARNING, logger="api.reports_api.breadth"):
+        state = breadth._rotation_state()
+
+    assert state == stale
+    assert "warm failed" in caplog.text
+
+
+def test_strip_only_block_is_not_labelled_fresh():
+    """No A/D reading exists, so the block must not borrow the strip's
+    ``fetched_at`` as ``as_of`` with ``stale: False`` (absence dressed as fresh)."""
+    block = breadth._compose_block(
+        {
+            "available": True,
+            "rows": [],
+            "up": 3,
+            "count": 5,
+            "fetched_at": "2026-12-09T10:00:00+0530",
+        },
+        None,
+    )
+
+    assert block["advances_pct"] is None
+    assert block["stale"] is True
+    assert block["as_of"] is None
+
+
+def test_refresh_records_fresh_advances_when_rotation_cache_cold(
+    monkeypatch, _isolated_files
+):
+    """End to end: a cold rotation cache now yields a fresh history row and a
+    ``last.json`` instead of a strip-only line with ``advances_pct: null``."""
+    import json
+
+    from api import rotation
+
+    monkeypatch.setattr(
+        "scripts.upstox_common.get",
+        lambda *a, **k: {"data": {"NSE_INDEX|Nifty 50": _quote(22_600, 22_687)}},
+    )
+    monkeypatch.setattr(rotation, "cached_breadth", lambda market: None)
+    monkeypatch.setattr(rotation, "_get_frame", lambda market: _frame([1.0, -1.0]))
+    monkeypatch.setattr(breadth, "_now_ist", _fixed_now("2026-12-09T10:05:30+05:30"))
+
+    breadth.refresh(force=True)
+
+    path = _isolated_files / "history" / "2026-12-09.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line]
+    assert len(rows) == 1
+    assert rows[0]["advances_pct"] == 50.0
+    assert rows[0]["stale"] is False
+    last = json.loads((_isolated_files / "last.json").read_text())
+    assert last["block"]["advances_pct"] == 50.0
 
 
 def test_stale_rotation_does_not_overwrite_last_json(monkeypatch, _isolated_files):

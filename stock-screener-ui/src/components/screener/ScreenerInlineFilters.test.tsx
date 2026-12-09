@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { fetchData } from "../../api";
 
 let mockProfileMetaById: Record<string, any> = {};
 let notify: (() => void) | null = null;
@@ -99,6 +100,41 @@ describe("ScreenerInlineFilters", () => {
     expect(band).toHaveClass("overflow-hidden");
     expect(band).not.toHaveClass("flex-wrap");
     expect(screen.queryByTestId(SCREENER_INLINE_FILTERS_EMPTY_TESTID)).not.toBeInTheDocument();
+  });
+
+  test("Apply refetches with the SELECTED provider/mode, not hardcoded defaults", () => {
+    mockProfileMetaById = withFilter;
+    render(() => (
+      <ScreenerInlineFilters activeScreener="trending" provider="indmoney" mode="historical" embedded />
+    ));
+
+    fireEvent.click(screen.getByTestId("apply-filters-btn"));
+
+    expect(fetchData).toHaveBeenCalledWith("indmoney", "historical", "trending", "manual");
+  });
+
+  test("Apply falls back to the registry defaults when no selection is passed", () => {
+    mockProfileMetaById = withFilter;
+    render(() => <ScreenerInlineFilters activeScreener="trending" embedded />);
+
+    fireEvent.click(screen.getByTestId("apply-filters-btn"));
+
+    expect(fetchData).toHaveBeenCalledWith("upstox", "intraday", "trending", "manual");
+  });
+
+  test("hideStatus drops the visible chip without surfacing the placeholder", () => {
+    mockProfileMetaById = noFilters;
+    render(() => (
+      <ScreenerInlineFilters activeScreener="trending" status="Loading..." hideStatus embedded />
+    ));
+
+    expect(screen.queryByTestId("screener-status")).not.toBeInTheDocument();
+    // Status still counts as content, so the band stays empty (height
+    // reserved) instead of flashing the "No filters" placeholder.
+    expect(screen.queryByTestId(SCREENER_INLINE_FILTERS_EMPTY_TESTID)).not.toBeInTheDocument();
+    expect(screen.getByTestId("screener-inline-filters")).toHaveClass(
+      SCREENER_INLINE_FILTERS_HEIGHT_CLASS,
+    );
   });
 
   test("keeps the band node, its height and the table node across empty → first filter → empty", () => {

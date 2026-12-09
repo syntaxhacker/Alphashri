@@ -336,6 +336,56 @@ describe("HOME window desk", () => {
     expect(saved.layouts[1].windows.map((w) => w.type)).toEqual(["sector.movers", "sector.detail"]);
   });
 
+  it("(kbd) layout tabs use roving tabindex with wrapping arrows and automatic activation", async () => {
+    const { transport } = makeTransport(
+      config(
+        [
+          { name: "Main", windows: [win({ id: "chart", type: "sector.table" })] },
+          { name: "Blank", windows: [win({ id: "walls", type: "sector.movers", title: "WALLS" })] },
+          { name: "Macro", windows: [win({ id: "detail", type: "sector.detail" })] },
+        ],
+        "Main",
+      ),
+    );
+    mountHome(transport);
+    goDesk();
+    await screen.findByTestId("sector-table-panel");
+
+    // Re-query after every step: switching a layout clones the config
+    // (HomePage setConfig), which remounts the tab buttons.
+    const tab = (slug: string) => screen.getByTestId(`home-layout-tab-${slug}`);
+    // Roving tabindex (shared Tabs pattern): Tab reaches the selected tab only.
+    expect(tab("main")).toHaveAttribute("tabindex", "0");
+    expect(tab("blank")).toHaveAttribute("tabindex", "-1");
+    expect(tab("macro")).toHaveAttribute("tabindex", "-1");
+
+    tab("main").focus();
+    fireEvent.keyDown(tab("main"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tab("blank"));
+    expect(tab("blank")).toHaveAttribute("aria-selected", "true");
+    expect(tab("blank")).toHaveAttribute("tabindex", "0");
+    expect(tab("main")).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByTestId("sector-movers-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(tab("blank"), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
+
+    // Wraps at both ends, like the shared Tabs list.
+    fireEvent.keyDown(tab("main"), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tab("macro"));
+    expect(tab("macro")).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(tab("macro"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(tab("main"), { key: "End" });
+    expect(document.activeElement).toBe(tab("macro"));
+    fireEvent.keyDown(tab("macro"), { key: "Home" });
+    expect(document.activeElement).toBe(tab("main"));
+    expect(tab("main")).toHaveAttribute("aria-selected", "true");
+  });
+
   it("(degrade) saved unknown panel types are dropped and rects are clamped", async () => {
     const { transport } = makeTransport(
       config(
@@ -567,6 +617,20 @@ describe("HOME window desk", () => {
 });
 
 describe("HOME monitor", () => {
+  it("(targets) home chrome controls are at least 24px tall", async () => {
+    const { transport } = makeTransport();
+    mountHome(transport);
+
+    expect(screen.getByTestId("home-view-monitor").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-view-desk").className).toContain("min-h-6");
+
+    goDesk();
+    expect(await screen.findByTestId("home-layout-tabs")).toBeInTheDocument();
+    expect(screen.getByTestId("home-layout-tab-main").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-preset-menu-trigger").className).toContain("min-h-6");
+    expect(screen.getByTestId("home-new-screen").className).toContain("min-h-6");
+  });
+
   it("(default) Monitor is the first surface: pulse bar, session plan, no window manager", async () => {
     const { transport } = makeTransport();
     mountHome(transport);

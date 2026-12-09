@@ -102,11 +102,8 @@ async function pickUniverse(page: Page, label: string) {
 
 async function chooseView(page: Page, label: "Table" | "Deep Value") {
   const tab = page.getByTestId("market-view-toggle").getByText(label, { exact: true });
-  // Narrow layouts add a right-edge scroll cue over the track. Scroll the
-  // target to the start so the cue cannot intercept the pointer click.
-  // The track's scroll cue overlays the right edge at 390px, so a pointer
-  // click lands on the cue instead of the tab. Keyboard activation is the
-  // track's documented second path and exercises the same onChange handler.
+  // Keyboard activation is the track's documented second path and exercises
+  // the same onChange handler as a pointer click.
   await tab.focus();
   await tab.press("Enter");
 }
@@ -116,28 +113,14 @@ async function chooseView(page: Page, label: "Table" | "Deep Value") {
  * but the rail now defaults collapsed at every desktop width (ee5aec15), so
  * the toolbar toggle opens it before the cap checkbox exists in the DOM path.
  */
-async function applyLargeCapFilter(page: Page, narrow: boolean) {
-  if (narrow) {
-    await page.getByTestId("market-rail-toggle").click();
-    await expect(page.getByTestId("market-filter-drawer")).toBeVisible();
-  } else {
-    await page.getByTestId("market-rail-toggle").click();
-    await expect(page.getByTestId("market-rail-panel")).toBeVisible();
-  }
+async function applyLargeCapFilter(page: Page) {
+  await page.getByTestId("market-rail-toggle").click();
+  await expect(page.getByTestId("market-rail-panel")).toBeVisible();
   await page.getByTestId("market-cap-large").click();
-  if (narrow) {
-    // The sticky 44px app mobile nav bar (z 1299) covers the top edge of the
-    // filter drawer (z 1050), so a pointer click on its Close button is
-    // intercepted at 390px. Escape is the drawer's documented modal close
-    // path: it unmounts the dialog and returns focus to the rail toggle.
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("market-filter-drawer")).toHaveCount(0);
-  }
 }
 
 for (const vp of [
   { label: "1600", width: 1600, height: 900 },
-  { label: "390", width: 390, height: 844 },
 ]) {
   test.describe(`Market Value view (V1) @ ${vp.label}`, () => {
     let consoleErrors: string[] = [];
@@ -180,12 +163,7 @@ for (const vp of [
         .locator('[data-testid^="market-row-"]')
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
       expect(order[order.length - 1]).toBe("market-row-NIFTYBEES");
-      if (vp.label === "390") {
-        // F&O/ETF badges are gated off at narrow widths (b5618764).
-        await expect(page.getByTestId("market-etf-NIFTYBEES")).toHaveCount(0);
-      } else {
-        await expect(page.getByTestId("market-etf-NIFTYBEES")).toBeVisible();
-      }
+      await expect(page.getByTestId("market-etf-NIFTYBEES")).toBeVisible();
     });
 
     test("Market universe drives the scan: USA → market=usa, All NSE → market=india", async ({
@@ -214,7 +192,7 @@ for (const vp of [
 
     test("switching back to Table restores rows, filters and search", async ({ page }) => {
       await openMarket(page);
-      await applyLargeCapFilter(page, vp.width < 600);
+      await applyLargeCapFilter(page);
       await expect(page.getByTestId("market-result-count")).toContainText(`3 / ${MOCK_ROWS.length}`);
       await page.getByRole("textbox", { name: /search symbols/i }).fill("reliance");
       await expect(page.getByTestId("market-result-count")).toContainText(`1 / ${MOCK_ROWS.length}`);

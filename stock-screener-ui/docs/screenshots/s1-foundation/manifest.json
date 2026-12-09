@@ -1,0 +1,20 @@
+{
+  "feature": "s1-foundation",
+  "route": "/options?view=positions",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [1600, 390],
+  "sha256": {
+    "s1-foundation-sidebar-1600.png": "9bfd9f1ba99aae029a3f902fdb0e77d2d17db90f12a60e2b2415ff7d47ec7844",
+    "s1-foundation-sidebar-390.png": "8ba4b72f4af28bfa3f2b058e900631dad7d057c66af8001c7fb7e419f49b2c45"
+  },
+  "states": [
+    {
+      "id": "sidebar",
+      "files": {
+        "1600": "s1-foundation-sidebar-1600.png",
+        "390": "s1-foundation-sidebar-390.png"
+      },
+      "covers": "App sidebar after S1 foundation: 1600 expanded rail (176px) with single-line labels (STRATEGY RUNNER / SECTOR ANALYSIS full width, uniform row heights); 390 mobile drawer open on a solid surface with dimmed scrim, labels clean against the scrimmed page."
+    }
+  ]
+}

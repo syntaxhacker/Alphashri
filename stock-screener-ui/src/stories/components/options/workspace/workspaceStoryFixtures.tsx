@@ -256,6 +256,7 @@ function paperPosition(
     closeReason: isOpen ? null : "target",
     closedAt: isOpen ? null : "2026-11-20T12:30:00+05:30",
     notes: "Frozen story fixture",
+    comment: "",
     legs,
     unrealizedPnl: isOpen ? totalPnl : 0,
     totalPnl,

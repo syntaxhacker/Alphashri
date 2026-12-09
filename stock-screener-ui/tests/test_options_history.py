@@ -22,6 +22,8 @@ import config
 from api.reports_api import options_history as oh
 from api.reports_api import options_report as orpt_mod
 
+pytestmark = pytest.mark.unit
+
 #: The real ``get_daily_context`` — the ``_offline_analytics`` fixture below
 #: stubs it per-test, so tests exercising the genuine daily chain rebind it.
 _REAL_GET_DAILY_CONTEXT = orpt_mod.get_daily_context

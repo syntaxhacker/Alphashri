@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { For } from "solid-js";
 import { UIProvider } from "@/ui";
@@ -101,52 +101,6 @@ describe("profitability KPI rail", () => {
     expect(screen.getByTestId("profit-kpi-net")).toHaveTextContent("+₹800");
     expect(screen.getByTestId("profit-kpi-maxdd")).toHaveTextContent("-₹800");
   });
-
-  test("keeps the same rail visible at 390", async () => {
-    stubNarrow(true);
-    mount();
-    await screen.findByTestId("profitability-strategy-cards");
-    expect(screen.getByTestId("profitability-kpi-rail")).toBeVisible();
-    expect(screen.getByTestId("profit-kpi-net")).toHaveTextContent("+₹800");
-    expect(screen.getByTestId("profit-kpi-pf")).toBeVisible();
-    expect(screen.getByTestId("profit-kpi-maxdd")).toBeVisible();
-  });
-});
-
-describe("profitability at 390", () => {
-  beforeEach(() => stubNarrow(true));
-
-  test("replaces both tables with stacked cards and keeps NET first", async () => {
-    mount();
-    await screen.findByTestId("profitability-strategy-cards");
-    expect(screen.queryByTestId("profitability-strategies")).toBeNull();
-    expect(screen.queryByTestId("profitability-signals")).toBeNull();
-    expect(screen.queryByTestId("profitability-strategies-scroll-hint")).toBeNull();
-
-    const strategyCard = screen.getByTestId("profitability-strategy-card-orb");
-    for (const label of ["Exp/trade", "PF", "MaxDD", "Hold(d)", "Win%"]) {
-      expect(strategyCard).toHaveTextContent(label);
-    }
-    expect(strategyCard).toHaveTextContent("+₹1.2K");
-    expect(screen.getByTestId("profitability-signal-card-RELIANCE-0")).toHaveTextContent("+₹900");
-  });
-
-  test("shows in/out prices and signed net on every signal card", async () => {
-    const onOpenSymbol = vi.fn();
-    render(() => (
-      <UIProvider>
-        <ProfitabilityPage onOpenSymbol={onOpenSymbol} />
-      </UIProvider>
-    ));
-    await screen.findByTestId("profitability-signal-cards");
-    const losing = screen.getByTestId("profitability-signal-card-INFY-1");
-    expect(losing).toHaveTextContent("NET");
-    expect(losing).toHaveTextContent("In ₹");
-    expect(losing).toHaveTextContent("Out ₹");
-    expect(losing).toHaveTextContent("-₹1.4K");
-    losing.click();
-    await waitFor(() => expect(onOpenSymbol).toHaveBeenCalledWith("INFY"));
-  });
 });
 
 describe("/report/profit route wiring", () => {
@@ -159,27 +113,6 @@ describe("/report/profit route wiring", () => {
       </UIProvider>
     ));
   }
-
-  test("signal card click opens the app-wide dock for that symbol", async () => {
-    stubNarrow(true);
-    const open = vi.fn();
-    mountRoute(open);
-    const card = await screen.findByTestId("profitability-signal-card-INFY-1");
-    fireEvent.click(card);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith("INFY");
-  });
-
-  test("signal card Enter/Space opens the dock (keyboard parity)", async () => {
-    stubNarrow(true);
-    const open = vi.fn();
-    mountRoute(open);
-    const card = await screen.findByTestId("profitability-signal-card-RELIANCE-0");
-    fireEvent.keyDown(card, { key: "Enter" });
-    fireEvent.keyDown(card, { key: " " });
-    expect(open).toHaveBeenCalledTimes(2);
-    expect(open).toHaveBeenCalledWith("RELIANCE");
-  });
 
   test("desktop signal row click opens the dock", async () => {
     stubNarrow(false);

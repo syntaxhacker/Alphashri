@@ -17,20 +17,19 @@ import type {
   RotationPeriod,
   RotationRow,
 } from "@/types/rotation";
+import { ROTATION_PERIOD_OPTIONS } from "@/types/rotation";
 import { RotationRrg } from "../../sector/RotationRrg";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 
-/** Values are constrained by the API client's own types, not free-form strings. */
+/** Values are constrained by the API client's own types, not free-form strings.
+ * Order (sector, industry, theme) deliberately differs from the canonical
+ * ROTATION_KIND_OPTIONS (sector, theme, industry) — kept local (audit #10). */
 const KIND_OPTIONS: { value: RotationKind; label: string }[] = [
   { value: "sector", label: "Sectors" },
   { value: "industry", label: "Industries" },
   { value: "theme", label: "Themes" },
 ];
-
-const PERIOD_OPTIONS: { value: RotationPeriod; label: string }[] = (
-  ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"] as RotationPeriod[]
-).map((value) => ({ value, label: value }));
 
 function SectorRotationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const dock = useSymbolDock();
@@ -126,7 +125,7 @@ function SectorRotationPanel(props: { ctx: Accessor<DockPanelContext> }) {
           data-testid="sector-rotation-period"
           value={period()}
           onChange={(value) => setPeriod((value as RotationPeriod) ?? "1M")}
-          data={PERIOD_OPTIONS}
+          data={ROTATION_PERIOD_OPTIONS}
         />
         <Show when={loading() && data() != null}>
           <Loader size="xs" />

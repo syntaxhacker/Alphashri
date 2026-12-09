@@ -17,6 +17,7 @@ import { asApiError, isAbortError, type ApiError } from "../api/apiError";
 import { fetchSectorPerformance } from "../api/sector";
 import type { SectorAlert } from "../components/sector/sectorUtils";
 import type { SectorResponse } from "../types/sector";
+import { PollTimer } from "../utils/timer";
 
 const { subscribe, notify } = createSubscriber();
 export { subscribe };
@@ -79,7 +80,6 @@ function initialState(): SectorState {
 
 let state: SectorState = initialState();
 let resetGeneration = 0;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollKey: string | null = null;
 
 /** Fresh snapshot. Callers that render should read through `subscribe`. */
@@ -154,21 +154,27 @@ export async function loadSectorData(market: SectorMarket = state.market): Promi
  * Own the page's refresh timer. Repeating the same `(tab, market)` is a no-op so
  * a reactive caller cannot stack intervals; `resetSectorState` clears it.
  */
+let pollMarket: SectorMarket = "india";
+// skipIfRunning stays off: overlapping loads were the previous behaviour
+// (loadSectorData self-guards via its generation counter).
+const pollTimer = new PollTimer(
+  () => {
+    void loadSectorData(pollMarket);
+  },
+  { skipIfRunning: false },
+);
+
 export function configurePolling(tab: SectorTab, market: SectorMarket, intervalMs = 60_000): void {
   const key = `${tab}|${market}`;
   if (key === pollKey) return;
   stopPolling();
   pollKey = key;
-  pollTimer = setInterval(() => {
-    void loadSectorData(market);
-  }, intervalMs);
+  pollMarket = market;
+  pollTimer.start(intervalMs);
 }
 
 function stopPolling(): void {
-  if (pollTimer !== null) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
+  pollTimer.stop();
   pollKey = null;
 }
 

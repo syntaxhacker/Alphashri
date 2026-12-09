@@ -2,7 +2,7 @@ import { splitProps } from "solid-js";
 import type { JSX } from "solid-js";
 import { cn } from "../cn";
 import type { UICardProps } from "../types";
-import { containerRadius } from "./Paper";
+import { containerRadius, paperShadowClass } from "./Paper";
 import { sp, toSz } from "./spacing";
 
 const CARD_KNOWN = [
@@ -15,13 +15,14 @@ const CARD_KNOWN = [
 
 export function Card(props: UICardProps & Record<string, unknown>) {
   const [known, rest] = splitProps(props, CARD_KNOWN);
-  void known.shadow;
 
   const testId = known["data-testid"] ?? (known.testId as string | undefined);
   const pad = known.padding ?? known.p;
+  const shadowClass = paperShadowClass(known.shadow);
 
   const styleObj: Record<string, string | number | undefined> = {};
   if (known.radius != null) styleObj["border-radius"] = containerRadius(known.radius);
+  if (known.shadow != null && shadowClass == null) styleObj["box-shadow"] = String(known.shadow);
   if (pad != null) styleObj.padding = sp(pad);
   if (known.padding == null && known.px != null) { styleObj["padding-left"] = sp(known.px); styleObj["padding-right"] = sp(known.px); }
   if (known.padding == null && known.py != null) { styleObj["padding-top"] = sp(known.py); styleObj["padding-bottom"] = sp(known.py); }
@@ -75,7 +76,7 @@ const CARD_TAGS: Record<string, (p: any) => JSX.Element> = {
   return (
     <Tag
       id={known.id}
-      className={cn("bg-fin-surface", known.className)}
+      className={cn("bg-fin-surface", shadowClass, known.className)}
       style={{ ...styleObj, ...(known.style as JSX.CSSProperties) }}
       data-testid={testId}
       onClick={known.onClick}

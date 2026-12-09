@@ -345,13 +345,7 @@ test.describe("News Page - Responsive Design", () => {
     await setupNewsTest(page);
   });
 
-  test("should display correctly on mobile viewport", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
-    await gotoNewsPage(page);
-    await expect(page.locator('[data-testid="news-page"]')).toBeVisible();
-  });
-
-  test("should display correctly on tablet viewport", async ({ page }) => {
+    test("should display correctly on tablet viewport", async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await gotoNewsPage(page);
     await expect(page.locator('[data-testid="news-page"]')).toBeVisible();

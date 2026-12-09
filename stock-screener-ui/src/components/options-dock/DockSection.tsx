@@ -22,6 +22,12 @@ export function DockSection(props: {
   title: string;
   /** Replaces the title/meta row (the analytics strip owns its own labels). */
   header?: JSX.Element;
+  /**
+   * Drops the header band entirely. The analytics band passes this instead of
+   * an empty `header`: the band is height-fixed, so reserving a blank 40px
+   * header pushed its footer out of the band.
+   */
+  hideHeader?: boolean;
   /** Right-hand meta: a badge, a count, an amount. Never a second title. */
   meta?: JSX.Element;
   testId?: string;
@@ -59,6 +65,7 @@ export function DockSection(props: {
         props.className ? ` ${props.className}` : ""
       }`}
     >
+      {!props.hideHeader ? (
       <Box
         data-testid={props.headerTestId}
         className={`flex shrink-0 items-center justify-between gap-3 ${
@@ -108,6 +115,7 @@ export function DockSection(props: {
           {props.header}
         </Show>
       </Box>
+      ) : null}
 
       <Box
         className={`flex min-w-0 flex-col ${props.compact ? "gap-2" : "gap-3"}${

@@ -107,12 +107,10 @@ export const recentReturn5dCol: ColumnDef = {
   label: "Return 5D",
   type: "number",
   sortable: true,
+  // Sign + tone carry direction; emoji dots are colour-only meaning whose
+  // glyph widths ragged the right-aligned column in the evidence captures.
   format: (value: number) => (
-    <NumCell
-      value={value}
-      tone={tonePositive(value)}
-      format={(v) => `${v > 5 ? "🚀" : v > 0 ? "🟢" : "🔴"} ${signedPercent(v, 1)}`}
-    />
+    <NumCell value={value} tone={tonePositive(value)} format={(v) => signedPercent(v, 1)} />
   ),
 };
 

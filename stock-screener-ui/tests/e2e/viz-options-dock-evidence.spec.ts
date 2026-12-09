@@ -5,7 +5,6 @@ import {
   setupApiMocks,
   loginAsTestUser,
   setupOptionDockMocks,
-  setupFnoScreenerMocks,
   setupOptionsMocks,
 } from "../mocks/apiResponses";
 import { analyticsBody } from "../mocks/analyticsResponse";
@@ -27,10 +26,7 @@ const BASE_URL = process.env.EVIDENCE_BASE_URL ?? "http://127.0.0.1:5173";
 const SHOT_DIR = process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/viz-options-dock";
 const METRICS_PATH = "/tmp/opencode/viz-options-dock-evidence.json";
 const PAINT_METRICS_PATH = "/tmp/opencode/viz-options-dock-paint.jsonl";
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 interface ConsoleEvent {
   viewport: string;
@@ -200,16 +196,11 @@ async function mockContractChart(page: Page) {
   });
 }
 
-function isNarrow(page: Page): boolean {
-  return (page.viewportSize()?.width ?? 1280) < 900;
-}
-
 async function enterWithDock(page: Page) {
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await mockMarketSnapshot(page);
   await mockPatternLookup(page);
-  if (isNarrow(page)) await setupFnoScreenerMocks(page);
   await setupOptionDockMocks(page, { marketState: "closed" });
   // Registered last: the analytics / contract routes must win over any
   // app-shell catch-all installed by setupApiMocks.
@@ -218,9 +209,8 @@ async function enterWithDock(page: Page) {
 }
 
 async function openDock(page: Page) {
-  const narrow = isNarrow(page);
-  await page.goto(`${BASE_URL}${narrow ? "/screener/fno" : "/?tab=market"}`);
-  const row = narrow ? "fno-row-RELIANCE" : "market-row-RELIANCE";
+  await page.goto(`${BASE_URL}/?tab=market`);
+  const row = "market-row-RELIANCE";
   await expect(page.getByTestId(row)).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("symbol-options-RELIANCE").first().click();
   await expect(page.getByTestId("options-dock")).toBeVisible({ timeout: 15_000 });

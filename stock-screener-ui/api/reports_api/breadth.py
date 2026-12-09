@@ -13,9 +13,12 @@ plus ``t`` — and keeps ``last.json`` in its existing ``{at, block}`` shape for
 the cold-start reader in :mod:`api.reports_api.nifty`.
 
 History is written from the refresh itself, so there is still exactly **one**
-five-index quote call per 60s cache window: no second fetch loop, and no
-rotation frame fetch (the advance/decline counts are read from the rotation
-overview cache, which never fetches).
+five-index quote call per 60s cache window. The advance/decline counts are
+read from the rotation overview cache while it is fresh; when it is cold or
+expired (the overview is otherwise only built by a rotation-page visit) the
+refresh warms it through rotation's own shared frame gateway -- one TV scan
+per 60s window, singleflight-deduped with the sector/heatmap consumers --
+instead of recording strip-only rows all session.
 
 Never raises: a missing token or a failed call returns ``available: false`` and
 the strip renders nothing.
@@ -24,6 +27,7 @@ the strip renders nothing.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from datetime import datetime
@@ -35,6 +39,8 @@ from fastapi import APIRouter
 import config
 from api.reports_api._time import now_ist as _now_ist
 from api.reports_api.report_io import read_jsonl
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -122,21 +128,52 @@ def _fetch() -> dict[str, Any]:
 
 
 def _rotation_state() -> Optional[dict[str, Any]]:
-    """Advance/decline state from the rotation overview cache (never fetches)."""
-    try:
-        from api.rotation import cached_breadth
+    """Advance/decline state for india, fetching only when the cache cannot serve.
 
-        state = cached_breadth("india")
+    ``rotation.cached_breadth`` never fetches, and the overview it reads is only
+    built by a rotation-page visit -- so a desk that never opens that page got
+    strip-only history rows all session, or one frozen reading replayed as
+    ``stale`` for hours after a single visit. A cold/expired cache therefore
+    warms through rotation's shared frame gateway (``_get_frame``: the same
+    60s-TTL, singleflight TV scan the overview uses) and the counts are taken
+    from that one frame, so pct and counts cannot disagree. A warm failure
+    keeps the stale/cached state (flagged stale) and logs -- the strip still
+    records, but never as a fresh A/D reading.
+    """
+    try:
+        from api import rotation
+
+        state = rotation.cached_breadth("india")
     except Exception:
         return None
-    return state if isinstance(state, dict) else None
+    cached = state if isinstance(state, dict) else None
+    if cached is not None and cached.get("advances_pct") is not None and not cached.get("stale"):
+        return cached
+    try:
+        frame = rotation._get_frame("india")
+        advances, declines = rotation._breadth_counts(frame)
+    except Exception as exc:
+        logger.warning("breadth: rotation frame warm failed, keeping cached A/D state: %s", exc)
+        return cached
+    total = advances + declines
+    if not total:
+        logger.warning("breadth: rotation frame has no traded names, keeping cached A/D state")
+        return cached
+    return {
+        "advances_pct": round(advances / total * 100, 1),
+        "advances": advances,
+        "declines": declines,
+        "total": total,
+        "as_of": _now_ist().isoformat(),
+        "stale": False,
+    }
 
 
 def _compose_block(strip: dict[str, Any], state: Optional[dict[str, Any]]) -> dict[str, Any]:
     """The full breadth block: rotation advance/decline + the index strip.
 
-    Mirrors ``nifty._breadth_block`` (same fields, same stale rule) so a history
-    line is the object the report serves, not a private variant. Every field is
+    Mirrors ``nifty._breadth_block`` fields so a history line is the object the
+    report serves, not a private variant. Every field is
     optional: a cold rotation cache still yields a useful strip-only
     observation instead of dropping the refresh.
     """
@@ -152,10 +189,11 @@ def _compose_block(strip: dict[str, Any], state: Optional[dict[str, Any]]) -> di
         "rows": strip.get("rows") or [],
         "available": bool(strip.get("available")),
         "fetched_at": strip.get("fetched_at"),
-        # When the advance/decline figure was computed; the strip carries its
-        # own ``fetched_at`` so each source stays auditable.
-        "as_of": state.get("as_of") if advances_pct is not None else strip.get("fetched_at"),
-        "stale": bool(state.get("stale")) if advances_pct is not None else False,
+        # When the advance/decline figure was computed; no A/D reading means no
+        # ``as_of`` -- borrowing the strip's ``fetched_at`` (and ``stale: False``)
+        # dressed absence up as a fresh reading.
+        "as_of": state.get("as_of") if advances_pct is not None else None,
+        "stale": bool(state.get("stale")) if advances_pct is not None else True,
     }
 
 
