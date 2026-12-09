@@ -2,14 +2,14 @@
 
 ## Capture Details
 - **Symbol**: RELIANCE (F&O stock)
-- **Market state**: Live (NSE open)
-- **IM readout**: `IM ±5.0% · ±₹67.3 · 29 DEC`
-- **OI readout**: `OI · S 1350 · R 1400 · MP 1350`
+- **Market state**: Closed (STALE snapshot, LEVELS · 09 DEC)
+- **IM readout**: `IM ±4.3% · ±₹56.8 · 29 DEC · STALE`
+- **OI readout**: `OI · S 1350 · R 1350 · MP 1350`
 
 ## Files
 | File | Dimensions | SHA256 |
 |------|------------|--------|
-| reliance-1600.png | 1600 × 1000 | `d192c584d25f6e4f3855c61fe0c139438e5c089133a40feb7e15d9d1289d5e56` |
+| reliance-1600.png | 1600 × 1000 | `4c2c24aac03b519392717f4b686af03928c11a4abf08e7a98ae43b7ac4ee24d5` |
 | reliance-390.png | 390 × 844 | `215e805c08cb37c9b7452114337b410f8af1c6d3fddca41500c4d5ae452372bf` |
 
 ## Verification Checklist
