@@ -5,7 +5,6 @@ import type { JSX } from "solid-js";
 import { Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { AnimatedValue } from "@/components/common/AnimatedValue";
-import { NiftyCoilGauge } from "./NiftyCoilGauge";
 import { REPORT_FONT } from "./reportTokens";
 import type {
   NiftyControlBlock,
@@ -245,10 +244,6 @@ export function regimeDetail(
           1,
         )}%)`,
       );
-    }
-    const basisPts = edge.forward?.basis_pts;
-    if (typeof basisPts === "number" && Number.isFinite(basisPts)) {
-      parts.push(`F−S ${signedVerdictNum(basisPts, 1)} pts`);
     }
   }
   // Status flags ride after the numbers and before `warm-up`, so a payload
@@ -516,7 +511,6 @@ export function NiftyVerdictStrip(props: NiftyVerdictStripProps) {
           secondary={regimeSecondary()}
         />
       </Show>
-      <NiftyCoilGauge regime={regime()} compact />
       <VerdictCell
         testId="nifty-verdict-vix"
         accent={vixAccent(vix()?.change_pct)}

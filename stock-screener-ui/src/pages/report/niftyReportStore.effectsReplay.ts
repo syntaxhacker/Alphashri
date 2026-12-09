@@ -7,9 +7,7 @@ import {
   fetchOptionsChain10s,
 } from "@/api/reportNifty";
 import type { Chain10sSummaryPoint } from "@/api/reportNifty";
-import { TZ_IST } from "@/config/constants";
 import type { OiBurst } from "./niftyOiBursts";
-import { alertsMuted, flashAlertTitle, playAlertSound } from "./alertSound";
 import {
   detectFlipChange,
   indexAgo,
@@ -19,7 +17,7 @@ import {
   type OiPoint,
 } from "./niftyFlowRead";
 import { appendPreMove } from "./niftyPreMoveHistory";
-import { PREMOVE_ARMED, seedPreMoveHistory } from "./niftyPreMove";
+import { seedPreMoveHistory } from "./niftyPreMove";
 import { resolveWallBoard } from "./niftyWallsFormat";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
 import {
@@ -34,9 +32,6 @@ import {
   LIVE_CHAIN10S_LIMIT,
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_ALERT_TTL_MS,
-  PREMOVE_FLIP_WINDOW_MS,
-  PREMOVE_WALL_CONTEXT_MIN_SCORE,
-  PREMOVE_WALL_HOLD_MS,
   REPLAY_PLAY_MS,
   WALL_HISTORY_MAX,
   WALL_HISTORY_WINDOW_MS,
@@ -50,13 +45,11 @@ interface SpellState {
   armedCount: number;
   belowGap: number;
   fired: boolean;
-  /** Loud escalation already sent for this spell (immediate or late). */
-  escalated: boolean;
   lastFireAt: number;
 }
 
 function newSpellState(): SpellState {
-  return { armedCount: 0, belowGap: 0, fired: false, escalated: false, lastFireAt: 0 };
+  return { armedCount: 0, belowGap: 0, fired: false, lastFireAt: 0 };
 }
 
 const SPELL_DIP_TOL_POLLS = 3;
@@ -73,7 +66,6 @@ function pollSpell(state: SpellState, armed: boolean, now: number): boolean {
         state.armedCount = 0;
         state.belowGap = 0;
         state.fired = false;
-        state.escalated = false;
       }
     }
     return false;
@@ -83,7 +75,6 @@ function pollSpell(state: SpellState, armed: boolean, now: number): boolean {
   if (state.fired || state.armedCount < 2) return false;
   if (now - state.lastFireAt < PREMOVE_ALERT_COOLDOWN_MS) return false;
   state.fired = true;
-  state.escalated = false;
   state.lastFireAt = now;
   return true;
 }
@@ -333,127 +324,23 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     );
   });
 
-  // Last trail-appended fire per side: the flip-flop margin keys off the
-  // opposite side's fire, whether or not that fire escalated loudly.
-  const lastFiredBySide: Record<"up" | "down", { at: number; score: number } | null> = {
-    up: null,
-    down: null,
-  };
-  const flipMarginOk = (side: "up" | "down", score: number, now: number): boolean => {
-    const opposite = lastFiredBySide[side === "up" ? "down" : "up"];
-    if (!opposite || now - opposite.at >= PREMOVE_FLIP_WINDOW_MS) return true;
-    return score >= PREMOVE_ARMED + 1 && score > opposite.score;
-  };
-
-  // Lunch-window margin (arming-outcomes backtest): the 12:00 and 13:00 IST
-  // buckets hit 47.4%/47.0% at 15m (<48%) while 09:00 is ~51%, so inside
-  // [12,14) IST escalation additionally requires score >= PREMOVE_ARMED + 1.
-  // The trail row still appends either way. IST hour via Intl parts, the
-  // sessionLookbackMin idiom in ReportAlertPanel.
-  const lunchMarginOk = (score: number): boolean => {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: TZ_IST,
-      hour: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date());
-    const hour = Number(parts.find((part) => part.type === "hour")?.value);
-    if (!Number.isFinite(hour) || hour < 12 || hour >= 14) return true;
-    return score >= PREMOVE_ARMED + 1;
-  };
-
-  // Wall-context margin: a counter-trend arm (spot held beyond the far wall
-  // both now and PREMOVE_WALL_HOLD_MS ago) needs a stronger score to blare.
-  // Missing walls/points/spots fail open so an unarmed board never silences.
-  const wallContextOk = (side: "up" | "down", score: number, points: OiPoint[]): boolean => {
-    if (!points.length) return true;
-    const current = untrack(() => report());
-    if (!current) return true;
-    const board = resolveWallBoard(current.wallsNear, current.walls);
-    const callWall = board?.calls?.[0]?.strike;
-    const putWall = board?.puts?.[0]?.strike;
-    const last = points.length - 1;
-    const j = indexAgo(points, last, PREMOVE_WALL_HOLD_MS / 1000);
-    const nowSpot = points[last]?.spot;
-    const agoSpot = points[j]?.spot;
-    if (
-      nowSpot == null ||
-      agoSpot == null ||
-      !Number.isFinite(nowSpot) ||
-      !Number.isFinite(agoSpot)
-    ) {
-      return true;
-    }
-    let trend: "up" | "down" | null = null;
-    if (
-      callWall != null &&
-      Number.isFinite(callWall) &&
-      nowSpot > callWall &&
-      agoSpot > callWall
-    ) {
-      trend = "up";
-    } else if (
-      putWall != null &&
-      Number.isFinite(putWall) &&
-      nowSpot < putWall &&
-      agoSpot < putWall
-    ) {
-      trend = "down";
-    }
-    if (!trend || trend === side) return true;
-    return score >= PREMOVE_WALL_CONTEXT_MIN_SCORE;
-  };
-
   const upSpell = newSpellState();
   createEffect(() => {
     const score = preMove();
     if (mode() !== "live") return;
     const now = Date.now();
-    // The trail row is the quiet fuel log and always appends on fire; the
-    // loud escalation additionally needs price confirmation plus the
-    // flip-flop margin, so unconfirmed fuel cannot blare on its own.
-    // untrack: the ignition read must not subscribe this poll-counting
-    // effect to every chain10s update.
+    // Quiet trail only: arming appends its fuel-log row on fire and never
+    // escalates loudly (outcome studies found no directional edge in the
+    // confirmation gates). untrack: the ignition read must not subscribe
+    // this poll-counting effect to every chain10s update.
     if (pollSpell(upSpell, score.state === "armed", now)) {
       const points = untrack(() => oiPoints());
       const ignition = ignitionNow(points, "up");
-      const canEscalate =
-        ignition &&
-        flipMarginOk("up", score.score, now) &&
-        wallContextOk("up", score.score, points) &&
-        lunchMarginOk(score.score);
-      lastFiredBySide.up = { at: now, score: score.score };
       const spot = lastFiniteSpot(points);
       setArmingTrail((previous) => [
         { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, ignition, ...(spot !== undefined ? { spot } : {}) },
         ...previous,
       ].slice(0, ARMING_TRAIL_MAX));
-      if (canEscalate) {
-        upSpell.escalated = true;
-        setPreMoveAlert(score);
-        if (!alertsMuted()) {
-          playAlertSound("alert");
-          flashAlertTitle(
-            `SETUP ARMING ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
-          );
-        }
-      }
-      return;
-    }
-    // Late confirmation: this spell fired unconfirmed but is still armed;
-    // escalate once when ignition (and the margin) arrive, never twice.
-    if (!upSpell.fired || upSpell.escalated || score.state !== "armed") return;
-    const points = untrack(() => oiPoints());
-    if (!ignitionNow(points, "up")) return;
-    if (!flipMarginOk("up", score.score, now)) return;
-    if (!wallContextOk("up", score.score, points)) return;
-    if (!lunchMarginOk(score.score)) return;
-    upSpell.escalated = true;
-    setPreMoveAlert(score);
-    if (!alertsMuted()) {
-      playAlertSound("alert");
-      flashAlertTitle(
-        `SETUP ARMING ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
-      );
     }
   });
 
@@ -467,42 +354,11 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     if (pollSpell(downSpell, score.state === "armed", now)) {
       const points = untrack(() => oiPoints());
       const ignition = ignitionNow(points, "down");
-      const canEscalate =
-        ignition &&
-        flipMarginOk("down", score.score, now) &&
-        wallContextOk("down", score.score, points) &&
-        lunchMarginOk(score.score);
-      lastFiredBySide.down = { at: now, score: score.score };
       const spot = lastFiniteSpot(points);
       setArmingTrail((previous) => [
         { id: `report-arm-${now}-${++mut.armingSeq}`, t: now, score: score.score, max: score.max, reasons: score.reasons, side: "down" as const, ignition, ...(spot !== undefined ? { spot } : {}) },
         ...previous,
       ].slice(0, ARMING_TRAIL_MAX));
-      if (canEscalate) {
-        downSpell.escalated = true;
-        setPreMoveAlert(score);
-        if (!alertsMuted()) {
-          playAlertSound("alert");
-          flashAlertTitle(
-            `SETUP ARMING DOWN ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
-          );
-        }
-      }
-      return;
-    }
-    if (!downSpell.fired || downSpell.escalated || score.state !== "armed") return;
-    const points = untrack(() => oiPoints());
-    if (!ignitionNow(points, "down")) return;
-    if (!flipMarginOk("down", score.score, now)) return;
-    if (!wallContextOk("down", score.score, points)) return;
-    if (!lunchMarginOk(score.score)) return;
-    downSpell.escalated = true;
-    setPreMoveAlert(score);
-    if (!alertsMuted()) {
-      playAlertSound("alert");
-      flashAlertTitle(
-        `SETUP ARMING DOWN ${score.score}/${score.max} — ${score.reasons.slice(0, 3).join(" · ")}`,
-      );
     }
   });
 
