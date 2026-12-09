@@ -21,7 +21,7 @@ The main agent exists to scope, dispatch, review and integrate. It does not writ
 **The main agent MAY only:**
 1. read / search / inspect the tree and diff — no writes
 2. scope work and write subagent briefs (template: `SUBAGENT_RULES.md` §10)
-3. dispatch subagents and track their file ownership
+3. dispatch **a minimum of 35 subagents in parallel** and track their file ownership
 4. review diffs against the brief and the repo rules
 5. run verification commands — `bun run build`, `bun run lint`, `bun run typecheck`, targeted `npx vitest run <file>`, targeted `.venv/bin/python -m pytest <file> -q`, OpenAPI export + drift check, screenshot review
 6. integrate by **sending fixes back to the owning subagent**, never by editing the file itself
@@ -735,7 +735,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **at least 3 subagents in parallel** (up to 6) until the user changes the limit; refill the pool as lanes report and never let two owners touch one file.
+- Run **a minimum of 35 subagents in parallel per task**; keep at least 35 lanes active, refill the pool as lanes report, and never let two owners touch one file — fill extra lanes with read-only research/audit/verification slices instead of overlapping ownership.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -799,7 +799,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run at least 3 subagents per task** (current user limit; up to 6 allowed, and keep the pool full until the task is done). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -822,8 +822,9 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
 3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
-   user limit is **at least 3 active subagents (up to 6)**; keep the pool full and refill as each one
-   reports. Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
+   user limit is **a minimum of 35 active subagents in parallel**; keep at least 35 lanes active,
+   the pool full, and refill as each one reports (read-only research/audit/verification slices count
+   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.

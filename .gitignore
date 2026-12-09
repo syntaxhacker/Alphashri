@@ -52,7 +52,7 @@ experiments/data/
 stock-screener-ui/experiments/data/
 
 
- visualizations/html/
+visualizations/html/
 backtest_results/
 models/
 !stock-screener-ui/db/models/
@@ -76,10 +76,11 @@ data_cache/
 TradingView-Screener/
 losing_trades_reports/
 
- ai_agents/
- venv/
- .playwright-mcp/
- .hypothesis/
+ai_agents/
+venv/
+.playwright-mcp/
+.hypothesis/
+.vite/
 # Oracle Cloud Terraform
 terraform/terraform.tfvars
 .terraform/

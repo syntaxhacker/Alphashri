@@ -87,8 +87,10 @@ List what already exists so nobody re-runs finished work; freeze the "already
 tried" index; state the objective + the hard gate; publish the topic list.
 
 ### 2.2 Waves
-Dispatch **up to 5 background agents** at a time (one concept each), each with the
-**contract in §3**. Keep the pipeline ~⅔ full: when a wave drains, seed the next
+Dispatch **a minimum of 35 background agents in parallel** at a time (one concept
+each), each with the **contract in §3** (fill extra lanes with read-only
+research/audit/verification slices if fewer than 35 disjoint write slices exist;
+never overlap ownership). Keep the pool full: when a wave drains, seed the next
 from the findings. While agents run, *you* fold results in and update the ledger
 (never idle).
 
@@ -184,7 +186,7 @@ Be brutally honest. Disclose the variant count. Negative results are valuable.
 | **W3** | combinations | confluence grid (causal), portfolio of survivors |
 | **W4** | **verification** | adversarial re-implement of the lead; **true holdout**; **fill-honesty audit of EVERY sleeve** |
 
-Start up to 5 agents/wave (concurrency is owned by `SUBAGENT_RULES.md §9`; more just queues).
+Start a **minimum of 35 agents/wave in parallel** (concurrency is owned by `SUBAGENT_RULES.md §9`; fill extra lanes with read-only research/audit/verification slices — never overlap ownership).
 
 ---
 
