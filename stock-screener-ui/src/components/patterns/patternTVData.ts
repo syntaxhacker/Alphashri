@@ -178,14 +178,11 @@ function zoneRank(zone: TVRect): number {
  * score) aligned zone of each kind wins; a zone with no reported strength
  * ranks last instead of masquerading as the strongest. An `sr` zone marks
  * price inside a band rather than a side, so it stands in only when no sided
- * zone survived alignment. Stretching the right edge to the last drawn bar
- * lets an old touch still reach the current price area; the first touch stays
- * the band's start.
+ * zone survived alignment. Zones keep the backend end (last touch): the
+ * contract is never extended right of the last candle, and renderers draw
+ * to `zone.end` as-is.
  */
-export function selectDisplaySRZones(
-  zones: readonly TVRect[],
-  lastEpoch: number,
-): TVRect[] {
+export function selectDisplaySRZones(zones: readonly TVRect[]): TVRect[] {
   let support: TVRect | undefined;
   let resistance: TVRect | undefined;
   let sr: TVRect | undefined;
@@ -204,7 +201,7 @@ export function selectDisplaySRZones(
 
   const shown = [support, resistance].filter((zone): zone is TVRect => zone != null);
   if (shown.length === 0 && sr) shown.push(sr);
-  return shown.map((zone) => ({ ...zone, end: lastEpoch }));
+  return shown;
 }
 
 export function buildPatternTVData({
@@ -488,10 +485,7 @@ export function buildPatternTVData({
           color: zone.color,
           legendName: zone.legendName,
         }));
-  const zones: TVRect[] = selectDisplaySRZones(
-    levelBook ? levelBookZones : fallbackZones,
-    lastEpoch,
-  );
+  const zones: TVRect[] = selectDisplaySRZones(levelBook ? levelBookZones : fallbackZones);
 
   return { candles: tvCandles, volume, levels, lines, indicatorLines, markers, zones };
 }

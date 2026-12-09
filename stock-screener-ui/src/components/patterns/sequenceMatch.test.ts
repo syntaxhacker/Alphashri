@@ -26,6 +26,20 @@ describe("matchSequence", () => {
     expect(out).toEqual([]);
   });
 
+  it("matches a last step tied on max end_date even when another tied hit sorts last", () => {
+    // Backend tie pool (sequence.py:57-66): several hits share the max end_date,
+    // so ordered[-1] alone must not decide the current step.
+    const out = matchSequence(
+      [
+        h("consolidation", "2026-01-01", "2026-02-01"),
+        h("rising_wedge", "2026-02-10", "2026-03-01"),
+        h("double_bottom", "2026-02-20", "2026-03-01"),
+      ],
+      ["consolidation", "rising_wedge"],
+    );
+    expect(out.map((x) => x.pattern_id)).toEqual(["consolidation", "rising_wedge"]);
+  });
+
   it("rejects overlapping steps", () => {
     const out = matchSequence(
       [h("consolidation", "2026-01-01", "2026-02-15"), h("rising_wedge", "2026-02-10", "2026-03-01")],
