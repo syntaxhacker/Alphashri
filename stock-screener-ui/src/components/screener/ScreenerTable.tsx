@@ -77,6 +77,12 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     if (scrollWrapperEl) observer.observe(scrollWrapperEl);
+    // The measured scrollport can resize without the wrapper changing (its
+    // own vertical scrollbar gutter appears once rows overflow), so watch
+    // it too — otherwise the column allocation stays sized to the stale
+    // pre-gutter width and the trailing column spills past the panel.
+    const scrollportEl = scrollWrapperEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
+    if (scrollportEl) observer.observe(scrollportEl);
     onCleanup(() => observer.disconnect());
   });
 

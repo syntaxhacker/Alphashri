@@ -73,6 +73,10 @@ export function AppLayout(props: AppLayoutProps) {
         display: "flex",
         height: "100vh",
         overflow: "hidden",
+        // Paint containment stops nested scrollers' overflow from inflating
+        // the document scrollHeight (viewport containment contract): every
+        // route's own scrollport still scrolls inside the shell.
+        contain: "paint",
         "background-color": palette.BG,
       }}
       id="app-shell"
