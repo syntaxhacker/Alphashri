@@ -296,8 +296,8 @@ describe("OptionsAnalyticsPage — keyboard parity", () => {
     const vol = screen.getByTestId("analytics-pillar-tab-volatility");
     expect(vol).toHaveTextContent("VOLATILITY");
     expect(vol).toHaveAttribute("role", "tab");
-    expect(vol).toHaveClass("focus-visible:ring-1");
-    expect(vol).toHaveClass("focus-visible:ring-fin-text");
+    expect(vol).toHaveClass("focus-visible:ring-2");
+    expect(vol).toHaveClass("focus-visible:ring-[var(--color-fin-state-focus)]");
   });
 
   it("is a flex column so the active pillar and its charts fill the body", async () => {

@@ -165,17 +165,40 @@ test.describe("Sector History", () => {
     await mockHistory(page, fulfillFixture);
     await page.goto("/sector?tab=history");
     await expect(page.getByTestId("sector-history-risk-table")).toBeVisible();
-
-    // Mirror the evidence capture: scroll the risk panel to the bottom, then
-    // prove the lowest row ends inside the viewport with room to spare.
-    await page
-      .getByTestId("sector-history-risk-panel")
-      .evaluate((node) => node.scrollIntoView({ block: "end", inline: "nearest" }));
     const lastRow = page.getByTestId(/^sector-history-risk-row-/).last();
     await expect(lastRow).toBeVisible();
-    const box = await lastRow.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.y + box!.height).toBeLessThan(990);
+
+    // Develop layout: single-page SectorPage sizes history to its content
+    // (SectorPage.tsx SectionShell overflow-visible), so the page scroller —
+    // not the overview box — is the scrollport. Its content ends with the
+    // overview's pb-6 (24px) below the disclaimer, then gap-2 (8px) and the
+    // risk panel body's p-2 (8px). Scrolling the panel into view once races
+    // the panels above it settling, so drive the page scroller to its bottom
+    // on every poll and require the last row fully inside that viewport: at
+    // least the 24+8+8 padding stack above the scroller's bottom edge, its
+    // own 8px panel padding intact below it, and not past the 1000px edge.
+    const scroller = page.getByTestId("sector-tab-content");
+    const rowTestId = await lastRow.getAttribute("data-testid");
+    expect(rowTestId).not.toBeNull();
+    await expect
+      .poll(() =>
+        scroller.evaluate((node, testId) => {
+          node.scrollTop = node.scrollHeight;
+          const row = node.querySelector(`[data-testid="${testId}"]`);
+          const panel = node.querySelector('[data-testid="sector-history-risk-panel"]');
+          if (!row || !panel) return false;
+          const rowRect = row.getBoundingClientRect();
+          const panelRect = panel.getBoundingClientRect();
+          const boxRect = node.getBoundingClientRect();
+          return (
+            rowRect.top >= boxRect.top &&
+            boxRect.bottom - rowRect.bottom >= 40 &&
+            panelRect.bottom - rowRect.bottom >= 7.5 &&
+            rowRect.bottom <= window.innerHeight
+          );
+        }, rowTestId),
+      )
+      .toBe(true);
   });
 
   test("refetches with market and years params and updates rendered data", async ({ page }) => {
