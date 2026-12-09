@@ -776,6 +776,18 @@ Use this when several lanes feed one PR. It compresses passes, never gates.
    batch or automate the check, reuse the last valid result, run it selectively, or move it to
    CI. Measure where the wall time actually goes; prefer incremental deterministic checks over
    repeated full passes. Never remove or weaken a gate for speed; rule 8 is not tradeable.
+10. **Process-lag decisions (verified 2026-12-09).** If the process itself is the bottleneck —
+    ready groups queued behind serial PR → CI → fix → merge cycles, or the same gate remedy
+    (tier marks, evidence-audit manifest refresh, OpenAPI regen) repeating per PR — do not just
+    endure it: name the bottleneck, choose the fastest gate-preserving optimisation, and apply
+    it. Verified levers: pre-apply repetitive gate fixes before the first CI watch (tier marks
+    on touched suites; `audit:evidence --fix` in a clean worktree on the PR branch; regenerate
+    OpenAPI once for the combined tree); overlap CI by creating ready PR branches without
+    waiting for each previous merge when files are disjoint; and, with explicit user approval,
+    bundle ready groups into one PR (body must say bundle; superseded PRs close only after the
+    bundle merges as their merged equivalent). Record the measured saving (cycles/time avoided)
+    in the PR body or report. Never skip or weaken a gate (rule 8); if no gate-preserving
+    speedup exists, say so with the measured bottleneck instead of silently lagging.
 
 Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md). Gate roles, rubric and verdict: [`UI_RULES.md` §7](./UI_RULES.md#7-visual-review-gate-independent-verifier--approver).
 
