@@ -17,6 +17,7 @@ import {
   typeSize,
 } from "@/ui";
 import { CompactPanel } from "../common/compact";
+import SymbolAutocomplete from "../common/SymbolAutocomplete";
 import { RangeInput } from "../common/RangeInput";
 import { TanStackTable } from "../common/TanStackTable";
 import { PayoffChartCore, type PayoffSnapshot } from "@/components/options-dock/PayoffChartCore";
@@ -67,11 +68,14 @@ function screenerParams(
   expiry: string,
   maxCost: number | undefined,
   minPop: number | undefined,
+  symbol = "",
   refresh = false,
 ): FnoScreenerParams {
+  const trimmed = symbol.trim();
   return {
     side,
     preset,
+    ...(trimmed ? { symbol: trimmed.toUpperCase() } : {}),
     ...(expiry ? { expiry } : {}),
     limit: DEFAULT_LIMIT,
     max_cost: maxCost,
@@ -82,6 +86,7 @@ function screenerParams(
 
 export function FnoScreenerTab() {
   const dock = useSymbolDock();
+  const [symbol, setSymbol] = createSignal<string>("");
   const [side, setSide] = createSignal<FnoScreenerSide>("call");
   const [preset, setPreset] = createSignal<FnoScreenerPreset>(DEFAULT_PRESET.call);
   const [expiry, setExpiry] = createSignal<string>("");
@@ -124,7 +129,7 @@ export function FnoScreenerTab() {
     });
   };
 
-  // Fetch on mount and whenever side / preset / expiry / cost cap / POP floor change.
+  // Fetch on mount and whenever symbol / side / preset / expiry / cost cap / POP floor change.
   // Stale in-flight requests are aborted via the AbortController above.
   createEffect(() => {
     const s = side();
@@ -132,13 +137,14 @@ export function FnoScreenerTab() {
     const e = expiry();
     const mc = costMax();
     const pop = popMin();
-    void fetchData(screenerParams(s, p, e, mc, pop));
+    const sym = symbol();
+    void fetchData(screenerParams(s, p, e, mc, pop, sym));
   });
 
   onCleanup(() => abortController?.abort());
 
   const handleRefresh = () => {
-    void fetchData(screenerParams(side(), preset(), expiry(), costMax(), popMin(), true));
+    void fetchData(screenerParams(side(), preset(), expiry(), costMax(), popMin(), symbol(), true));
   };
 
   // The API filters one end of each pair (`max_cost`, `min_pop`); the opposite
@@ -186,7 +192,13 @@ export function FnoScreenerTab() {
     const d = data();
     const errors = Array.isArray(d?.errors) ? d!.errors : [];
     const warnings = Array.isArray(d?.warnings) ? d!.warnings : [];
-    if (errors.length === 0) return null;
+    if (errors.length === 0) {
+      // Unknown-symbol responses carry the reason in warnings with rows empty
+      // (errors []): surface it via the warning alert instead of the generic
+      // widen-the-range empty copy, whose remedy is wrong for that case.
+      const rowCount = Array.isArray(d?.rows) ? d!.rows.length : 0;
+      return rowCount === 0 && warnings[0] ? warnings[0] : null;
+    }
     // `FnoScreenerResponse.errors` carries `{symbol, stage, error}` objects
     // (see `api/options_screener.py`); an older payload used bare strings.
     // Read it structurally so either shape surfaces a message instead of
@@ -238,6 +250,14 @@ export function FnoScreenerTab() {
               </TabsList>
             </Tabs>
           </Box>
+          <SymbolAutocomplete
+            value={symbol()}
+            onChange={(v) => setSymbol(v.trim().toUpperCase())}
+            label="Symbol"
+            width={190}
+            fnoOnly
+            testid="fno-symbol-search"
+          />
           <Box
             className="flex min-h-0 min-w-0 flex-1 items-center justify-end gap-2 md:gap-16"
           >
