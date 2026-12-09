@@ -76,6 +76,27 @@ describe("KeyPointLegend", () => {
     expect(legend).toHaveTextContent("H Handle");
   });
 
+  // V462: key points used to flow in a flex-wrap, so L1/H1 columns landed
+  // wherever the text widths put them. They are now a true two-column grid
+  // with a fixed-width key column per cell.
+  test("lays key points out in a two-column grid with fixed-width keys", () => {
+    render(() => (
+      <KeyPointLegend
+        hit={hit("rising_wedge", [kp("L1", 90, "low"), kp("H1", 110), kp("L2", 92, "low"), kp("H2", 112)])}
+      />
+    ));
+    const grid = screen.getByTestId("patterns-key-point-grid");
+    expect(grid.className).toContain("grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
+    const items = screen.getAllByTestId("patterns-key-point-item");
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent("L1 Swing low");
+    expect(items[1]).toHaveTextContent("H1 Swing high");
+    const key = screen.getByTestId("patterns-key-point-key-0");
+    expect(key).toHaveTextContent("L1");
+    expect(key.className).toContain("w-8");
+    expect(key.className).toContain("shrink-0");
+  });
+
   test("renders nothing when key_points is absent, even with pivots present", () => {
     render(() => <KeyPointLegend hit={hit("head_shoulders", undefined)} />);
     expect(screen.queryByTestId("patterns-key-point-legend")).not.toBeInTheDocument();

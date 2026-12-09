@@ -128,6 +128,19 @@ describe("FullscreenPatternList", () => {
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
 
+  // V462: the card used p-1 (4px) against a px-3 rail, and the confidence
+  // was plain dimmed text. Card padding is now uniform px-2/py-2 and the
+  // confidence is tabular on its own right-aligned slot.
+  test("pads the pattern card uniformly and right-aligns tabular confidence", () => {
+    render(() => <FullscreenPatternList hits={[NEW]} activeKey={null} onSelect={vi.fn()} />);
+    const row = screen.getByTestId("patterns-fullscreen-list-item-0");
+    expect(row.className).toContain("px-2");
+    expect(row.className).toContain("py-2");
+    const confidence = screen.getByTestId("patterns-fullscreen-list-confidence");
+    expect(confidence).toHaveTextContent("70.0%");
+    expect(confidence.className).toContain("tabular-nums");
+  });
+
   test("renders — (never 0%) when confidence is missing", () => {
     render(() => (
       <FullscreenPatternList
