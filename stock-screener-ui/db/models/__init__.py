@@ -28,9 +28,6 @@ from .chart_patterns import PatternComputeJob, PatternHit, PatternImage, Pattern
 from .option_snapshot import OptionChainSnapshot
 from .options_paper import OptionPaperPosition, OptionPaperLeg
 
-# --- Event Radar ---
-from .event import CorporateEvent, EventAnomaly
-
 __all__ = [
     "Base",
     "IdMixin",
@@ -79,7 +76,4 @@ __all__ = [
     "OptionChainSnapshot",
     "OptionPaperPosition",
     "OptionPaperLeg",
-    # --- Event Radar ---
-    "CorporateEvent",
-    "EventAnomaly",
 ]

@@ -159,10 +159,6 @@ works; the **fallback** is what diverges and changes gate behavior:
   its own module would be missing from `Base.metadata` used by
   `tests/conftest.py:73,272`. Add a guard that walks `db/models/*.py` and fails
   when a `Base` subclass isn't re-exported here. (Not in the audit artifacts.)
-- **`ANOMALY_BASELINE_SESSIONS` doc-only reader**: `api/event_radar/contract.py:88`
-  defines `5`, exported at `:221`; the only reader is `docs/event-radar.md:97`.
-  `api/event_radar/anomaly.py:357-358` derives the baseline from available bars
-  instead. Wire the constant into the fetch/poller or delete it.
 - **`news_poller._poller_executor` assigned-unused**: `api/news/news_poller.py:241`
   creates a `ThreadPoolExecutor(max_workers=3)` that is never referenced or
   shut down. Remove it or use it for the scoring calls.

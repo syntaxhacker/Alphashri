@@ -91,5 +91,4 @@ export const IconCoins = makeIcon(["M9 14c0 1.657 2.686 3 6 3s6 -1.343 6 -3s-2.6
 export const IconChevronUp = makeIcon(["M6 15l6 -6l6 6"]);
 export const IconChartLine = makeIcon(["M4 19l16 0","M4 15l4 -6l4 2l4 -5l4 4"]);
 export const IconChartCandle = makeIcon(["M4 7a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -3","M6 4l0 2","M6 11l0 9","M10 15a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -3","M12 4l0 10","M12 19l0 1","M16 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -4","M18 4l0 1","M18 11l0 9"]);
-export const IconCalendarEvent = makeIcon(["M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12","M16 3l0 4","M8 3l0 4","M4 11l16 0","M8 15h2v2h-2l0 -2"]);
 export const IconArrowsExchange = makeIcon(["M7 10h14l-4 -4","M17 14h-14l4 4"]);

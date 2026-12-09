@@ -72,8 +72,8 @@ const duplicates = [
 const directReExports = duplicates.filter((name) => name !== "IconClock");
 
 describe("screener icons", () => {
-  it("exposes 26 icon components", () => {
-    expect(iconNames).toHaveLength(26);
+  it("exposes 25 icon components", () => {
+    expect(iconNames).toHaveLength(25);
   });
 
   it.each(iconNames)("%s paints an SVG with path data", (name) => {
