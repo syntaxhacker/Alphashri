@@ -505,18 +505,29 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
   // The vis selector fits at desktop width, so no scroll cue paints.
   expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(0);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
-  // The selection carries a 1px inset ring, so it stays identifiable when the
-  // fill tint is flattened out (print, greyscale, low-contrast displays).
-  const ring = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => {
+  // Selected treatment is the shared selection vocabulary (src/ui/selection.ts,
+  // #559): tone wash + ink + a 1px tone edge — not a shadow ring (the pre-#559
+  // `ring-1 ring-inset` treatment was replaced deliberately). Assert the new
+  // treatment precisely: 1px non-transparent edge + distinct wash, inactive
+  // chips transparent-edged.
+  const treatment = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => {
     const active = track.querySelector<HTMLElement>('button[aria-pressed="true"]')!;
     const inactive = track.querySelector<HTMLElement>('button[aria-pressed="false"]')!;
+    const a = getComputedStyle(active);
+    const i = getComputedStyle(inactive);
     return {
-      active: getComputedStyle(active).boxShadow,
-      inactive: getComputedStyle(inactive).boxShadow,
+      activeBorderWidth: a.borderTopWidth,
+      activeBorder: a.borderTopColor,
+      inactiveBorder: i.borderTopColor,
+      activeBg: a.backgroundColor,
+      inactiveBg: i.backgroundColor,
     };
   });
-  expect(ring.active, `${capture.id} @${width}: active chip has no inset ring`).toContain("inset");
-  expect(ring.inactive, `${capture.id} @${width}: inactive chip gained a ring`).not.toContain("inset");
+  expect(treatment.activeBorderWidth, `${capture.id} @${width}: active chip edge width`).toBe("1px");
+  expect(treatment.activeBorder, `${capture.id} @${width}: active chip has no selected edge`).not.toBe("rgba(0, 0, 0, 0)");
+  expect(treatment.activeBorder, `${capture.id} @${width}: active chip edge matches inactive`).not.toBe(treatment.inactiveBorder);
+  expect(treatment.inactiveBorder, `${capture.id} @${width}: inactive chip gained a selected edge`).toBe("rgba(0, 0, 0, 0)");
+  expect(treatment.activeBg, `${capture.id} @${width}: active chip wash matches inactive`).not.toBe(treatment.inactiveBg);
 }
 
 async function settleScroll(page: Page): Promise<void> {

@@ -194,7 +194,7 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
               </Box>
             </Match>
             <Match when={visible().length > 0}>
-              <Box className="flex-none max-h-[70vh] min-h-0 overflow-y-auto flex flex-col px-1 pb-1" data-testid="group-performance-list">
+              <Box className="flex-1 min-h-0 overflow-y-auto flex flex-col px-1 pb-1" data-testid="group-performance-list">
                 <For each={visible()}>
                   {(g) => {
                     const pct = maxAbs() > 0 ? (Math.abs(finiteChange(g.change)) / maxAbs()) * 100 : 0;

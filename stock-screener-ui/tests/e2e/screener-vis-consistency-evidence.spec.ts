@@ -561,9 +561,14 @@ for (const viewport of VIEWPORTS) {
         };
       });
       // VIS_EMPTY_CLASS is flex-none with 24px vertical padding: the message
-      // occupies its own two lines, not the plot's full height.
+      // is a collapsed band, not a full-height plot. The old relative bound
+      // (<25% of view) assumed the view stretches the full frame; list-mode
+      // vis regions now shrink to content under the F11 height contract
+      // (MarketScreenerPanel VIS_FILL_HEIGHT_MODES), so the view is barely
+      // taller than the empty band itself. The absolute <80px bound (24px
+      // padding ×2 + ≤2 text lines) is the collapsed proof that survives.
       expect(geometry.emptyHeight, "empty state must be collapsed").toBeLessThan(80);
-      expect(geometry.emptyHeight).toBeLessThan(geometry.viewHeight * 0.25);
+      expect(geometry.emptyHeight).toBeLessThan(geometry.viewHeight);
       await capture(page, "trend-empty");
       expect(consoleErrors).toEqual([]);
     });

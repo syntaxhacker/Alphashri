@@ -83,6 +83,7 @@ Everything below in this file describes the work; it does not grant the main age
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
 9. One PR per branch. If a branch contains multiple independent features, ask whether to split; a single bundle PR is allowed only when the user explicitly says so, and its body must say that it is a bundle.
+10. **Never close a PR without merging.** Review it, fix conflicts/issues (in the owning lanes), gate it, and merge. Closing a PR is only for explicit user instruction or a duplicate superseded by a merged equivalent (state the superseding PR in the close comment).
 
 **Release (develop → main; convention `v0.1.0`, `v0.2.0`):**
 1. Open a PR `develop` → `main`. PR-to-`main` runs the **full E2E suite (16 shards)** — wait for it, not just smoke.

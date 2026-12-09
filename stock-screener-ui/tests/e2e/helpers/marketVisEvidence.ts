@@ -23,7 +23,7 @@ const METRICS_DIR = `${METRICS_PATH}.d`;
 
 export const MARKET_VIS_PATH = "/screener?view=vis";
 const API_ORIGIN = "http://127.0.0.1:8765";
-const QA_CREDENTIALS = { email: "qa@test.com", password: "qa123" };
+export const QA_CREDENTIALS = { email: "qa@test.com", password: "qa123" };
 
 export const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
