@@ -972,6 +972,26 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
     }
   });
 
+  // Live-only defect: with animation on and animationDurationUpdate:0, ECharts'
+  // treemap update animation reverts tile shapes to their old (0-area for new
+  // nodes) shapes and animates with a zero-duration track — Animator keyframe
+  // percents are time/maxTime = 0/0 NaN, poisoning shapes, leaving logo-only
+  // frames after a metric switch. animation:false takes the renderFinally path
+  // (as the logo series already does), so layout shapes survive the switch.
+  // happy-dom cannot paint, so the contract asserted is that option shape.
+  test("a metric switch keeps every tile shape: main series carries animation:false", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
+    choose("market_cap");
+    await vi.waitFor(() => expect(metricLabel()).toBe("Market Cap"));
+    expect(captured.option.series[0].animation).toBe(false);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+    expect(captured.option.series[1].animation).toBe(false);
+    expect(tiles().length).toBeGreaterThan(0);
+    for (const tile of tiles()) {
+      expect(areaOf(tile), tile.name).toBeGreaterThan(0);
+    }
+  });
+
   test("a poll tick with identical values triggers no setOption at all", async () => {
     const initial = [row("A", 100, 55), row("B", 200, 65)];
     const [rows, setRows] = createSignal(initial);
