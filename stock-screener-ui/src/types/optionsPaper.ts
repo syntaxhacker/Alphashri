@@ -36,6 +36,7 @@ export interface OptionPaperOrderRequest {
   slippageTicks?: number;
   name?: string;
   notes?: string;
+  comment?: string;
   dryRun?: boolean;
 }
 
@@ -82,6 +83,7 @@ export interface OptionPaperPosition {
   closeReason: string | null;
   closedAt: string | null;
   notes: string;
+  comment: string;
   legs: OptionPaperLeg[];
   /** Live mark-to-market P&L, supplied by the list/detail readers. */
   unrealizedPnl: number;
