@@ -4,6 +4,7 @@ import type {
   Underlying,
   Position,
   OptionChainSummary,
+  OptionChainLevels,
 } from "../api/upstoxOptions";
 import {
   getOptionChain,
@@ -38,6 +39,7 @@ interface OptionsStore {
   expiries: Expiry[];
   lastUpdated?: string;
   summary?: OptionChainSummary;
+  levels?: OptionChainLevels | null;
 }
 
 /** Fields a consumer may subscribe to individually (see {@link subscribeToFields}). */
@@ -96,6 +98,9 @@ export function setUnderlying(underlying: string): void {
     optionChain: [],
     spotPrice: null,
     expiries: [],
+    // Chain-derived like optionChain, so stale walls must not survive an
+    // underlying change (summary is retained, matching its wider reuse).
+    levels: null,
     error: null,
     loading: true,
   };
@@ -105,6 +110,7 @@ export function setUnderlying(underlying: string): void {
     "optionChain",
     "spotPrice",
     "expiries",
+    "levels",
     "error",
     "loading",
   ]);
@@ -162,9 +168,10 @@ export async function fetchChain(): Promise<void> {
       spotPrice: result.spot && result.spot > 0 ? result.spot : state.spotPrice,
       lastUpdated: result.timestamp,
       summary: result.summary,
+      levels: result.levels ?? null,
       loading: false,
     };
-    notify(["optionChain", "spotPrice", "lastUpdated", "summary", "loading"]);
+    notify(["optionChain", "spotPrice", "lastUpdated", "summary", "levels", "loading"]);
   } catch (error) {
     if (requestId !== chainRequestId) return;
     state = {

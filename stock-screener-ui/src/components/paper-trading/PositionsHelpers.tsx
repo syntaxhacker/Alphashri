@@ -24,33 +24,11 @@ import {
 import { POSITIVE, NEGATIVE, WARNING, BG, BORDER } from "@/ui/palette";
 import { withAlpha } from "../../utils/color";
 import { getPositionRowId } from "./positionId";
-export function nearBreakoutPct(item: PaperScanItem): number {
-  const price = item.price;
-  const orHigh = item.or_high;
-  const orLow = item.or_low;
-  const high52w = item.high_52w;
-
-  if (
-    price != null &&
-    (orHigh == null || orLow == null || orHigh <= 0 || orLow <= 0) &&
-    high52w != null &&
-    high52w > 0
-  ) {
-    return ((high52w - price) / high52w) * 100;
-  }
-  if (price == null || orHigh == null || orLow == null || orHigh <= 0 || orLow <= 0) return 9999;
-  if (price <= orHigh && price >= orLow) {
-    const toHigh = ((orHigh - price) / orHigh) * 100;
-    const toLow = ((price - orLow) / orLow) * 100;
-    return Math.max(0, Math.min(toHigh, toLow));
-  }
-  if (price > orHigh) return ((price - orHigh) / orHigh) * 100;
-  return ((orLow - price) / orLow) * 100;
-}
-
+// The backend owns the near-trigger distance (`near_pct`, canonical
+// trigger-direction %); the UI only formats it.
 export function formatNear(item: PaperScanItem): string {
-  const v = nearBreakoutPct(item);
-  if (!Number.isFinite(v) || v >= 9999) return "-";
+  const v = item.near_pct;
+  if (v == null || !Number.isFinite(v)) return "—";
   return `${v.toFixed(2)}%`;
 }
 
@@ -74,7 +52,8 @@ export function calcStrategySummary(positions: PaperPosition[]): StrategySummary
   let totalPnl = 0;
   let marginUsed = 0;
   for (const pos of positions) {
-    totalPnl += pos.pnl || 0;
+    // Prefer the backend net figure (gross minus estimated entry costs) when present.
+    totalPnl += pos.pnl_net_unrealized ?? pos.pnl ?? 0;
     marginUsed += pos.margin_used || 0;
   }
   return { totalPnl, marginUsed, count: positions.length };

@@ -766,6 +766,11 @@ export function normalizeReport(raw: Record<string, unknown>): NiftyReport {
       : undefined,
     intraday: normalizeIntraday(raw.intraday),
     emas: normalizeEmas(raw.emas),
+    // Backend `?tf=` grid echo — carried through when present (absent on
+    // the 1m default).
+    ...((typeof raw.timeframe === "string" && raw.timeframe)
+      ? { timeframe: raw.timeframe }
+      : {}),
     pivots: normalizePivots(raw.pivots),
     fetchedAt: (raw.fetchedAt ?? raw.fetched_at) as string | undefined,
     snapshotAt: (raw.snapshotAt ?? raw.snapshot_at) as string | undefined,
@@ -878,10 +883,14 @@ export async function fetchNiftyExpiries(
 export async function fetchLiveNifty(
   expiry?: string,
   signal?: AbortSignal,
+  tf?: string,
 ): Promise<NiftyReport> {
-  const url = expiry
-    ? `${NIFTY_API_BASE}/live?expiry=${encodeURIComponent(expiry)}`
-    : `${NIFTY_API_BASE}/live`;
+  const params = new URLSearchParams();
+  if (expiry) params.set("expiry", expiry);
+  // `tf` picks the backend-served chart grid; 1m/absent stays byte-identical.
+  if (tf && tf !== "1m") params.set("tf", tf);
+  const qs = params.toString();
+  const url = qs ? `${NIFTY_API_BASE}/live?${qs}` : `${NIFTY_API_BASE}/live`;
   const response = await fetchWithAuth(url, { signal });
   return parseNiftyResponse(response);
 }
@@ -915,10 +924,12 @@ function optionsLiveUrl(
   underlying: string,
   expiry: string | undefined,
   candles: boolean,
+  tf?: string,
 ): string {
   const params = new URLSearchParams();
   if (expiry) params.set("expiry", expiry);
   if (candles) params.set("candles", "1");
+  if (tf && tf !== "1m") params.set("tf", tf);
   const qs = params.toString();
   return `${API_BASE}/api/reports/options/${encodeURIComponent(underlying)}/live${qs ? `?${qs}` : ""}`;
 }
@@ -949,8 +960,9 @@ export async function fetchOptionsLive(
   underlying: string,
   expiry?: string,
   signal?: AbortSignal,
+  tf?: string,
 ): Promise<NiftyReport> {
-  const url = optionsLiveUrl(underlying, expiry, false);
+  const url = optionsLiveUrl(underlying, expiry, false, tf);
   // Keep the no-signal call shape identical to before (existing callers and
   // tests assert a single argument).
   const response = signal
@@ -971,8 +983,9 @@ export async function fetchOptionsLiveCandles(
   underlying: string,
   expiry?: string,
   signal?: AbortSignal,
+  tf?: string,
 ): Promise<NiftyReport> {
-  const url = optionsLiveUrl(underlying, expiry, true);
+  const url = optionsLiveUrl(underlying, expiry, true, tf);
   const response = signal
     ? await fetchWithAuth(url, { signal })
     : await fetchWithAuth(url);
@@ -991,9 +1004,12 @@ export async function fetchLiveSensex(signal?: AbortSignal): Promise<NiftySensex
 export async function fetchNiftyByDate(
   date: string,
   signal?: AbortSignal,
+  tf?: string,
 ): Promise<NiftyReport> {
+  const params = new URLSearchParams({ date });
+  if (tf && tf !== "1m") params.set("tf", tf);
   const response = await fetchWithAuth(
-    `${NIFTY_API_BASE}?date=${encodeURIComponent(date)}`,
+    `${NIFTY_API_BASE}?${params.toString()}`,
     { signal },
   );
   return parseNiftyResponse(response);
@@ -1002,14 +1018,32 @@ export async function fetchNiftyByDate(
 export async function snapshotNifty(
   date?: string,
   expiry?: string,
+  tf?: string,
 ): Promise<NiftyReport> {
   const params = new URLSearchParams();
   if (date) params.set("date", date);
   if (expiry) params.set("expiry", expiry);
   const query = params.toString();
+  const url = query ? `${NIFTY_API_BASE}/snapshot?${query}` : `${NIFTY_API_BASE}/snapshot`;
+  // The endpoint binds a single `NiftySnapshotRequest` body param and never
+  // reads query date/expiry, so any of date/expiry/wide-tf must ride in the
+  // JSON body; the persisted snapshot stays canonical 1m and only the
+  // response is projected onto the requested grid.
+  const wideTf = tf && tf !== "1m" ? tf : undefined;
+  const hasBody = Boolean(date || expiry || wideTf);
   const response = await fetchWithAuth(
-    query ? `${NIFTY_API_BASE}/snapshot?${query}` : `${NIFTY_API_BASE}/snapshot`,
-    { method: "POST" },
+    url,
+    hasBody
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(date ? { date } : {}),
+            ...(expiry ? { expiry } : {}),
+            ...(wideTf ? { tf: wideTf } : {}),
+          }),
+        }
+      : { method: "POST" },
   );
   return parseNiftyResponse(response);
 }
@@ -2125,10 +2159,13 @@ export async function fetchOptionsSnapshot(
   symbol: string,
   date: string,
   signal?: AbortSignal,
+  tf?: string,
 ): Promise<NiftyReport | null> {
   try {
+    // `tf` picks the served grid; 1m/absent keeps the URL byte-identical.
+    const tfQuery = tf && tf !== "1m" ? `&tf=${encodeURIComponent(tf)}` : "";
     const response = await fetchWithAuth(
-      `${optionsApiBase(symbol)}/snapshot?date=${encodeURIComponent(date)}`,
+      `${optionsApiBase(symbol)}/snapshot?date=${encodeURIComponent(date)}${tfQuery}`,
       { signal },
     );
     if (!response.ok) {

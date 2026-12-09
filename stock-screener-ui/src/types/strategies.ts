@@ -186,7 +186,7 @@ export interface StrategyPerformance {
   strategy_name: string;
   total_trades: number;
   winners: number;
-  losers: number;
+  losers?: number;
   win_rate: number;
   total_pnl: number;
   net_pnl: number;

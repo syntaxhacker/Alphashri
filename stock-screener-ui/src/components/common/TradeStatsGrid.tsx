@@ -57,7 +57,7 @@ export function computeTradeStats(
     profitFactor: summary?.profit_factor ?? 0,
     netPnl: summary?.net_pnl ?? trades.reduce((s, t) => s + t.net_pnl, 0),
     winners: summary?.winners ?? trades.filter((t) => t.pnl > 0).length,
-    losers: summary?.losers ?? trades.filter((t) => t.pnl <= 0).length,
+    losers: summary?.losers ?? trades.filter((t) => t.pnl < 0).length,
   };
 }
 

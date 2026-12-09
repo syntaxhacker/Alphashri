@@ -65,6 +65,7 @@ export function createStoreState(options: NiftyReportStoreOptions) {
   const [paperPositions, setPaperPositions] = createSignal<PaperPosition[] | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [streamError, setStreamError] = createSignal<string | null>(null);
   const [snapshotting, setSnapshotting] = createSignal(false);
   const [updatedAtMs, setUpdatedAtMs] = createSignal<number | null>(null);
   const [nowMs, setNowMs] = createSignal(Date.now());
@@ -233,6 +234,8 @@ export function createStoreState(options: NiftyReportStoreOptions) {
     setLoading,
     error,
     setError,
+    streamError,
+    setStreamError,
     snapshotting,
     setSnapshotting,
     updatedAtMs,

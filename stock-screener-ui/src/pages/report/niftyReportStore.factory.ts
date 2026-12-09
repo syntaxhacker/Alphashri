@@ -68,6 +68,7 @@ function buildStoreObject(
       pnlPositions: d.pnlPositions,
       loading: s.loading,
       error: s.error,
+      streamError: s.streamError,
       booted: s.booted,
       snapshotting: s.snapshotting,
       freshness: {

@@ -30,6 +30,7 @@ import {
   marketTileTextColor,
   marketTreemapMetrics,
   toTreemapRow,
+  type MarketColorDomains,
   type MarketSizeMetric,
   type MarketTreemapRow,
   type SectorTreemapTile,
@@ -60,6 +61,8 @@ function SectorTreemapCanvas(props: {
   stocks: HeatmapStock[];
   metric: MarketSizeMetric;
   metrics: MetricConfig[];
+  /** Backend colour domains; absent means the disclosed visible min/max fallback. */
+  colorDomains?: MarketColorDomains;
   onSymbolClick?: (symbol: string) => void;
   onSizeChange?: (width: number, height: number) => void;
   testId: string;
@@ -76,7 +79,7 @@ function SectorTreemapCanvas(props: {
   // empty too, not just a literally empty `rows` array.
   const hasTiles = createMemo(() => (props.option.series[0].data ?? []).length > 0);
 
-  const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric));
+  const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric, props.colorDomains));
 
   const coloredOption = createMemo(() => {
     const { min, max } = colorDomain();
@@ -84,8 +87,11 @@ function SectorTreemapCanvas(props: {
       ...sector,
       children: sector.children?.map((child) => {
         if (child.isOther) return child;
-        const raw = Number(child.metricNumeric);
-        const value = Number.isFinite(raw) ? raw : 0;
+        // Missing values stay NaN so the shared ramp paints the midpoint
+        // (marketPositionColor: non-finite -> marketLerpRgb(50)), mirroring
+        // the flat map — never a fabricated zero at the domain's zero position.
+        const numeric = child.metricNumeric;
+        const value = typeof numeric === "number" && Number.isFinite(numeric) ? numeric : Number.NaN;
         return {
           ...child,
           itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketTileColor(props.metric, value, min, max) },
@@ -355,6 +361,7 @@ export function MarketSectorTreemap(props: VisRenderProps) {
     stocks: stocks() as HeatmapStock[],
     metric: metric(),
     metrics: metrics(),
+    colorDomains: props.aggregates?.color_domains,
     onSymbolClick: props.onSymbolClick,
     onSizeChange: (width: number, height: number) => {
       setChartWidth(width);

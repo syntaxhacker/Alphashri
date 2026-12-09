@@ -116,6 +116,13 @@ export interface ReplayCoverage {
   distinctDays?: number | null;
 }
 
+/** Backend-booked per-leg P&L at one frame; absent on legacy payloads. */
+export interface ReplayLegFramePnl {
+  grossPnl?: number | null;
+  entryCostsBooked?: number | null;
+  netPnl?: number | null;
+}
+
 export interface ReplayFrame {
   t: string;
   spot: number;
@@ -127,6 +134,28 @@ export interface ReplayFrame {
   netPnl: number;
   netDebit: number;
   equity: number;
+  /** Entry charges booked by the backend up to this frame; null/absent on legacy payloads. */
+  chargesBooked?: number | null;
+  /** Running drawdown computed by the backend; null/absent on legacy payloads. */
+  maxDrawdown?: number | null;
+  /** Per-leg booked P&L keyed by the leg's backend `key`; absent on legacy payloads. */
+  legs?: Record<string, ReplayLegFramePnl>;
+}
+
+/** One replay leg with its backend-booked entry costs; cost fields absent on legacy payloads. */
+export interface OptionReplayLeg {
+  key?: string | null;
+  action: OptionAction;
+  opt: OptionType;
+  strike: number;
+  lots: number;
+  qty: number;
+  entryPremium: number;
+  entryTime?: string | null;
+  fillTime?: string | null;
+  entryCosts?: number | null;
+  entryCostBreakdown?: Record<string, number>;
+  costsVersion?: string | null;
 }
 
 /** 5-minute real OHLC for one leg; gaps are omitted by the backend. */
@@ -154,16 +183,7 @@ export interface OptionReplayResult {
   /** Per-leg candles keyed like the marks: `${strike}-${CE|PE}`. */
   legCandles?: Record<string, ReplayLegCandle[]>;
   frames: ReplayFrame[];
-  legs: Array<{
-    action: OptionAction;
-    opt: OptionType;
-    strike: number;
-    lots: number;
-    qty: number;
-    entryPremium: number;
-    entryTime?: string | null;
-    fillTime?: string | null;
-  }>;
+  legs: OptionReplayLeg[];
   netDebit: number;
   summary: {
     realized: number;
@@ -171,17 +191,34 @@ export interface OptionReplayResult {
     total: number;
     maxDrawdown: number;
     costs: number;
+    /** Backend-booked entry costs; falls back to legacy `costs` in the normalizer. */
+    entryCosts?: number | null;
+    costsVersion?: string | null;
     /** Close-bound fields: present only when the request supplied `endTs`. */
     closedAt?: string | null;
     markAt?: string | null;
     exitCosts?: number | null;
     netIfClosed?: number | null;
+    /** Per-leg close-bound values keyed by backend leg key; absent on legacy payloads. */
+    exitCostsByLeg?: Record<string, number | null>;
+    netIfClosedByLeg?: Record<string, number | null>;
   };
   coverage: ReplayCoverage;
-  payoff: { spots: number[]; expiry: number[] };
+  payoff: {
+    spots: number[];
+    expiry: number[];
+    /** Null survives normalization (unbounded side); never coerced to 0. */
+    maxProfit?: number | null;
+    maxLoss?: number | null;
+    maxProfitUnbounded?: boolean;
+    maxLossUnbounded?: boolean;
+  };
   breakevens: number[];
-  maxProfit: number;
-  maxLoss: number;
+  /** Null when that payoff side is unbounded; never 0-coerced. */
+  maxProfit: number | null;
+  maxLoss: number | null;
+  maxProfitUnbounded?: boolean;
+  maxLossUnbounded?: boolean;
   skipped: string | null;
   /** Machine code behind `skipped` (e.g. `no_fill_bar`), when the backend sends it. */
   skippedCode?: string | null;

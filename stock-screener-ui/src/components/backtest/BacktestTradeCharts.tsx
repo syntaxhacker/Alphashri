@@ -27,42 +27,11 @@ const toSec = (s: string | undefined): number => {
   return Math.floor(new Date(hasTz ? iso : `${iso}+05:30`).getTime() / 1000);
 };
 
-const pctOf = (v: unknown, fallback: number): number => {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-};
+type BackendSLTPTrade = ReplayTrade & { sl_price?: number | null; tp_price?: number | null };
+type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_price?: number | null };
 
-/** Stop-loss / take-profit prices from the trade + strategy params. */
-function deriveSLTP(
-  trade: ReplayTrade,
-  entry: ChartTrade | undefined,
-  params: Record<string, unknown> | undefined,
-  strategyType: string | undefined,
-): { sl: number | null; tp: number | null } {
-  const isLong = (trade.side || "BUY").toUpperCase() !== "SELL";
-  const slPct = pctOf(params?.sl_pct ?? params?.stop_loss_pct, 1.0);
-  const tpPct = pctOf(params?.take_profit_pct ?? params?.tp_pct, 0);
-  const entryPrice = trade.entry_price;
-
-  let sl: number | null = isLong ? entryPrice * (1 - slPct / 100) : entryPrice * (1 + slPct / 100);
-  const tp: number | null = tpPct > 0
-    ? (isLong ? entryPrice * (1 + tpPct / 100) : entryPrice * (1 - tpPct / 100))
-    : null;
-
-  const st = (strategyType || "").toUpperCase();
-  const h52 = entry?.trade?.["52w_high"];
-  if (st.includes("52W_CHASER") && h52) sl = h52;
-
-  return { sl, tp };
-}
-
-/** Strategy reference lines for a single trade (SL/TP + OR/pivots/52W + entry/exit). */
-function tradeLevels(
-  entry: ChartTrade | undefined,
-  trade: ReplayTrade,
-  params: Record<string, unknown> | undefined,
-  strategyType: string | undefined,
-): MarkLineData[] {
+/** Strategy reference lines for a single trade (backend SL/TP + OR/pivots/52W + entry/exit). */
+function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLineData[] {
   const out: MarkLineData[] = [];
   const seen = new Set<string>();
   const push = (v: number | null | undefined, color: string, label: string) => {
@@ -77,7 +46,8 @@ function tradeLevels(
     });
   };
 
-  const { sl, tp } = deriveSLTP(trade, entry, params, strategyType);
+  const sl = (entry?.trade as BackendSLTPEntry | undefined)?.sl_price ?? (trade as BackendSLTPTrade).sl_price;
+  const tp = (entry?.trade as BackendSLTPEntry | undefined)?.tp_price ?? (trade as BackendSLTPTrade).tp_price;
   push(sl, palette.NEGATIVE, "SL");
   push(tp, palette.POSITIVE, "TP");
 
@@ -192,7 +162,7 @@ function TradeChartRow(props: {
 
   // Level lines are only needed for rows that are actually on screen.
   const levels = createMemo(() =>
-    inView() ? tradeLevels(props.entry, props.trade, props.params, props.strategyType) : EMPTY_LEVELS,
+    inView() ? tradeLevels(props.entry, props.trade) : EMPTY_LEVELS,
   );
 
   const pnlColor = () => props.trade.pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE;
@@ -297,7 +267,7 @@ export function BacktestTradeCharts(props: {
   const symbol = () => props.chartData?.symbol ?? props.selectedSymbol ?? "";
   const rsi = () => props.chartData?.rsi;
   const symbolList = () => (props.symbols && props.symbols.length > 0 ? props.symbols : symbol() ? [symbol()] : []);
-  const netPnl = () => trades().reduce((s, t) => s + (t.pnl ?? 0), 0);
+  const netPnl = () => trades().reduce((s, t) => s + (t.net_pnl ?? 0), 0);
 
   return (
     <div class="flex h-full min-h-0 flex-col overflow-hidden" style={{ "background-color": palette.BG }}>

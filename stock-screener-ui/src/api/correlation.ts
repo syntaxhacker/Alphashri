@@ -12,18 +12,26 @@ export interface CorrelationRequest {
 
 export interface CorrelationDataPoint {
   timestamp: string;
-  value: number;
+  value: number | null;
 }
 
 export interface CorrelationMeta {
-  start_date: string;
-  end_date: string;
+  start_date: string | null;
+  end_date: string | null;
   data_points: number;
+  /** Backend `CorrelationMeta.timeframe: str`; emits the validated request timeframe ("daily" | "intraday"). */
+  timeframe: string;
 }
 
 export interface CorrelationResponse {
-  matrix: number[][];
+  matrix: (number | null)[][];
+  /** Authoritative axis symbols for `matrix`/`normalized`; may omit requested symbols the backend dropped. */
   symbols: string[];
+  dropped_symbols: string[];
+  pair_counts: (number | null)[][];
+  method: "log-returns";
+  cached?: boolean;
+  warning?: string | null;
   normalized: Record<string, CorrelationDataPoint[]>;
   meta: CorrelationMeta;
 }

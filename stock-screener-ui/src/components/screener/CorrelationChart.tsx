@@ -54,14 +54,23 @@ export function buildCorrelationOption(
   });
   const sortedTimestamps = Array.from(allTimestamps).sort();
 
+  // Index each series once per build so alignment is O(S*T), not O(S*T*find).
+  // First point wins on a duplicate timestamp, matching the old `find` lookup.
+  const bySymbol = new Map<string, Map<string, number | null>>();
+  symbols.forEach((sym) => {
+    const index = new Map<string, number | null>();
+    normalized[sym]?.forEach((dp) => {
+      if (!index.has(dp.timestamp)) index.set(dp.timestamp, dp.value);
+    });
+    bySymbol.set(sym, index);
+  });
+
   // Alternate vertical offsets so two endpoints a few pixels apart still name
   // their own line instead of overprinting each other.
   const LABEL_OFFSETS = [10, -10, 0];
   const series = symbols.map((sym, idx) => {
-    const data = sortedTimestamps.map((ts) => {
-      const point = normalized[sym]?.find((dp) => dp.timestamp === ts);
-      return point ? point.value : null;
-    });
+    const symIndex = bySymbol.get(sym);
+    const data = sortedTimestamps.map((ts) => symIndex?.get(ts) ?? null);
     let lastIndex = -1;
     for (let i = data.length - 1; i >= 0; i--) {
       if (data[i] != null) {
@@ -112,7 +121,7 @@ export function buildCorrelationOption(
         params.forEach((p: any) => {
           html += `<div style="display:flex;justify-content:space-between;gap:12px">
             <span style="color:${p.color}">● ${p.seriesName}</span>
-            <span>${p.value !== null ? `${Number(p.value).toFixed(2)}%` : "N/A"}</span>
+            <span>${p.value != null ? `${Number(p.value).toFixed(2)}%` : "N/A"}</span>
           </div>`;
         });
         return html;

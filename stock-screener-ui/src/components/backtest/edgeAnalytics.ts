@@ -1,16 +1,36 @@
 // edgeAnalytics — pure aggregations behind the Edge AI panel. All grouping is
 // timezone-aware (IST) and returns labelled buckets ready to render as bars.
 import type { Trade } from "../../types/backtest";
+import { canonicalSide } from "./tradeFilters";
 
 export interface EdgeBucket {
   key: string;
   label: string;
   count: number;
   wins: number;
+  losses?: number;
+  breakeven?: number;
   netPnl: number;
 }
 
-export const winRate = (b: EdgeBucket): number => (b.count > 0 ? (b.wins / b.count) * 100 : 0);
+/**
+ * Wins / (wins+losses) — breakeven excluded, as in canonical BE stats on aligned inputs.
+ * When `losses` is absent but `breakeven` is known, losses are derived exactly
+ * (count - wins - breakeven). When both are absent the split is unknowable, so
+ * this falls back to wins/count: a conservative lower bound, never treating
+ * unknown trades as decided losses.
+ */
+export const winRate = (b: EdgeBucket): number => {
+  if (b.losses !== undefined) {
+    const decided = b.wins + b.losses;
+    return decided > 0 ? (b.wins / decided) * 100 : 0;
+  }
+  if (b.breakeven !== undefined) {
+    const decided = b.wins + Math.max(0, b.count - b.wins - b.breakeven);
+    return decided > 0 ? (b.wins / decided) * 100 : 0;
+  }
+  return b.count > 0 ? (b.wins / b.count) * 100 : 0;
+};
 
 /** First bucket with the highest net P&L (only if positive). */
 export function bestBucket(buckets: EdgeBucket[]): EdgeBucket | null {
@@ -41,12 +61,14 @@ export function bucketBy(
     if (!k) continue;
     let b = map.get(k.key);
     if (!b) {
-      b = { key: k.key, label: k.label, count: 0, wins: 0, netPnl: 0, order: k.order };
+      b = { key: k.key, label: k.label, count: 0, wins: 0, losses: 0, breakeven: 0, netPnl: 0, order: k.order };
       map.set(k.key, b);
     }
     b.count += 1;
     b.netPnl += t.net_pnl;
     if (t.net_pnl > 0) b.wins += 1;
+    else if (t.net_pnl < 0) b.losses = (b.losses ?? 0) + 1;
+    else b.breakeven = (b.breakeven ?? 0) + 1;
   }
   const list = [...map.values()];
   list.sort(sortByNet ? (a, b) => b.netPnl - a.netPnl : (a, b) => a.order - b.order);
@@ -81,7 +103,7 @@ export function entryWeekday(t: Trade): string | null {
 
 export function sideEdge(trades: Trade[]): EdgeBucket[] {
   return bucketBy(trades, (t) => {
-    const side = (t.side || "LONG").toUpperCase();
+    const side = canonicalSide(t.side);
     return { key: side, label: side === "SHORT" ? "Short" : "Long", order: side === "SHORT" ? 1 : 0 };
   });
 }
@@ -130,3 +152,94 @@ export function exitReasonEdge(trades: Trade[]): EdgeBucket[] {
     true,
   );
 }
+
+const numOr = (v: unknown): number | undefined => {
+  const n = Number(v);
+  return v != null && Number.isFinite(n) ? n : undefined;
+};
+
+function normalizeBackendBucket(raw: unknown, fallbackKey: string): EdgeBucket | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const key = String(r.key ?? r.label ?? r.name ?? fallbackKey);
+  const count = numOr(r.count ?? r.trades ?? r.n) ?? 0;
+  const wins = numOr(r.wins ?? r.win_count ?? r.winners) ?? 0;
+  const breakeven = numOr(r.breakeven ?? r.breakeven_trades ?? r.breakeven_count);
+  // Backend buckets carry canonical {count,wins,losses,breakeven}; when losses
+  // is omitted but breakeven is present, losses follow exactly from the invariant.
+  const losses =
+    numOr(r.losses ?? r.loss_count ?? r.losers) ??
+    (breakeven !== undefined ? Math.max(0, count - wins - breakeven) : undefined);
+  const netPnl = numOr(r.netPnl ?? r.net_pnl ?? r.pnl ?? r.net) ?? 0;
+  return {
+    key,
+    label: String(r.label ?? r.name ?? key),
+    count,
+    wins,
+    ...(losses !== undefined ? { losses } : {}),
+    ...(breakeven !== undefined ? { breakeven } : {}),
+    netPnl,
+  };
+}
+
+/**
+ * Backend `stats.edge` buckets for one dimension, when the payload provides them.
+ * Accepts an array, a `{dimension: [...]}` map (several alias spellings), or a
+ * `{key: bucket}` map. Returns `null` when absent so callers fall back to `bucketBy`;
+ * a present-but-empty dimension returns `[]`, so callers do not fall back.
+ * BE `stats.edge` is canonical when present; the FE `bucketBy` fallbacks above
+ * mirror its semantics on aligned inputs only — strict parity is not claimed
+ * (BE adds `entry_date|date`, date-only weekday, `hold_days`×1440, gross nets
+ * under `include_costs=False`; FE uses stored `net_pnl`).
+ */
+export function backendEdgeBuckets(
+  stats: { edge?: unknown } | null | undefined,
+  aliases: readonly string[],
+): EdgeBucket[] | null {
+  const edge = stats?.edge;
+  if (!edge) return null;
+  // A bare array carries no dimension label — only the hour caller may claim it.
+  if (Array.isArray(edge) && aliases[0] !== EDGE_ALIASES.hour[0]) return null;
+  let source: unknown = edge;
+  let foundPresent = false;
+  if (!Array.isArray(edge) && typeof edge === "object") {
+    const rec = edge as Record<string, unknown>;
+    const hit = aliases.map((a) => rec[a]).find((v) => v !== undefined);
+    if (hit !== undefined) {
+      source = hit;
+      foundPresent = true;
+    }
+    else if (aliases[0] && Object.values(rec).some((v) => Array.isArray(v) || (v && typeof v === "object"))) {
+      // No alias matched — a dimension map we don't recognise; let caller fall back.
+      const anyArray = Object.values(rec).find((v) => Array.isArray(v));
+      if (!anyArray) {
+        const buckets = Object.entries(rec)
+          .map(([k, v]) => normalizeBackendBucket(v, k))
+          .filter((b): b is EdgeBucket => b !== null);
+        return buckets.length ? buckets : null;
+      }
+      return null;
+    }
+  }
+  if (Array.isArray(source)) {
+    const buckets = source
+      .map((v, i) => normalizeBackendBucket(v, String(i)))
+      .filter((b): b is EdgeBucket => b !== null);
+    return buckets.length || foundPresent ? buckets : null;
+  }
+  if (source && typeof source === "object") {
+    const buckets = Object.entries(source as Record<string, unknown>)
+      .map(([k, v]) => normalizeBackendBucket(v, k))
+      .filter((b): b is EdgeBucket => b !== null);
+    return buckets.length || foundPresent ? buckets : null;
+  }
+  return null;
+}
+
+export const EDGE_ALIASES = {
+  side: ["bySide", "by_side", "side", "sides"] as const,
+  hour: ["byHour", "by_hour", "hour", "hours", "time_of_day", "timeOfDay"] as const,
+  weekday: ["byWeekday", "by_weekday", "weekday", "weekdays", "day", "byDay"] as const,
+  hold: ["byHold", "by_hold", "hold", "hold_duration", "holdDuration"] as const,
+  exitReason: ["byExitReason", "by_exit_reason", "exit_reason", "exitReason", "reason", "reasons"] as const,
+} as const;

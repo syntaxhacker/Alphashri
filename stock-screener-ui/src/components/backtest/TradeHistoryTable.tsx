@@ -7,14 +7,10 @@ import { formatDateTimeHuman, formatDuration, getPnLTextColor } from "../../util
 import { TINT_LOSS_ROW } from "../../config/colors";
 import * as palette from "@/ui/palette";
 import { TanStackTable } from "../common/TanStackTable";
-import { DEFAULT_TRADE_FILTERS, filterTrades, tradeReason, type TradeFilters } from "./tradeFilters";
-/** Safe net P&L % — guards against zero entry_price/quantity. */
-export function tradePnlPct(t: Trade): number {
-  if (t.net_pnl_pct) return t.net_pnl_pct;
-  const denom = (t.entry_price ?? 0) * (t.quantity ?? 0);
-  if (!denom) return 0;
-  const pct = (t.net_pnl / denom) * 100;
-  return Number.isFinite(pct) ? pct : 0;
+import { canonicalSide, DEFAULT_TRADE_FILTERS, filterTrades, tradeReason, type TradeFilters } from "./tradeFilters";
+/** Backend `net_pnl_pct` only; `null` when absent (renders "—", sorts last). */
+export function tradePnlPct(t: Trade): number | null {
+  return Number.isFinite(t.net_pnl_pct) ? t.net_pnl_pct : null;
 }
 
 type SortableTradeValue = number | string | null | undefined;
@@ -23,7 +19,7 @@ function tradeSortValue(trade: Trade, column: string): SortableTradeValue {
   switch (column) {
     case "entry_time": return trade.entry_time || "";
     case "exit_time": return trade.exit_time || "";
-    case "side": return (trade as any).side || "LONG";
+    case "side": return canonicalSide(trade.side);
     case "quantity": return trade.quantity;
     case "entry_price": return trade.entry_price;
     case "exit_price": return trade.exit_price;
@@ -115,8 +111,10 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   const summary = createMemo(() => {
     const pnl = filteredTrades().reduce((sum, t) => sum + t.net_pnl, 0);
     const w = filteredTrades().filter((t) => t.net_pnl > 0).length;
-    const wr = filteredTrades().length > 0 ? ((w / filteredTrades().length) * 100).toFixed(1) : "0";
-    return { totalPnl: pnl, wins: w, winRate: wr };
+    const l = filteredTrades().filter((t) => t.net_pnl < 0).length;
+    const decided = w + l;
+    const wr = decided > 0 ? ((w / decided) * 100).toFixed(1) : "0";
+    return { totalPnl: pnl, wins: w, losses: l, decided, winRate: wr };
   });
 
   const has52w = () => safeTrades().some(
@@ -143,7 +141,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
       lines.push([
         numberOf(t), t.entry_time, t.exit_time, (t as any).side ?? "LONG", t.quantity,
         t.entry_price, levelHi, levelLo, t.exit_price, t.net_pnl,
-        Number.isFinite(pct) ? pct.toFixed(2) : "", t.hold_duration_minutes ?? 0, t.exit_reason,
+        pct != null ? pct.toFixed(2) : "", t.hold_duration_minutes ?? 0, t.exit_reason,
       ].map(esc).join(","));
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -190,7 +188,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         enableSorting: false,
         meta: { align: "center" },
         cell: ({ row }) => {
-          const side = (row.original as any).side || "LONG";
+          const side = canonicalSide(row.original.side);
           return <div class="flex items-center justify-center">{side === "LONG" ? (
             <Text size="xs" c="success" ta="center"><IconArrowUp size={12} style={{ "margin-right": "2px" }} />LONG</Text>
           ) : (
@@ -262,6 +260,9 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         meta: { align: "center" },
         cell: ({ row }) => {
           const pnlPct = tradePnlPct(row.original);
+          if (pnlPct == null) {
+            return <div class="flex items-center justify-center"><Text size="xs" c="dimmed" ta="center" className="font-mono tabular-nums">—</Text></div>;
+          }
           return <div class="flex items-center justify-center"><Text size="xs" c={getPnLTextColor(pnlPct)} ta="center" className="font-mono tabular-nums">{pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(2)}%</Text></div>;
         },
       },
@@ -295,6 +296,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   const totalPnl = () => summary().totalPnl;
   const winRate = () => summary().winRate;
   const wins = () => summary().wins;
+  const decided = () => summary().decided;
 
   return (
     <Show when={!!props.trades && props.trades.length > 0}>
@@ -345,7 +347,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             <Text size="xs" c="dimmed">WR</Text>
             <Text size="sm" fw={700} data-testid="trade-summary-wr" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">{winRate()}%</Text>
           </Stack>
-          <Text size="xs" c="dimmed" data-testid="trade-summary-wins" className="font-mono tabular-nums">Wins: {wins()}/{filteredTrades().length}</Text>
+          <Text size="xs" c="dimmed" data-testid="trade-summary-wins" className="font-mono tabular-nums">Wins: {wins()}/{decided()}</Text>
         </Stack>
 
         <Stack

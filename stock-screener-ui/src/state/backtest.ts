@@ -8,13 +8,16 @@ import type {
   BacktestProgress,
   ChartOptions,
   Trade,
-  CostBreakdown,
 } from "../types/backtest";
 import { createSubscriber } from "./createSubscriber";
 import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaults";
 import { createChartActions } from "./backtest/chartActions";
 
 export { getStrategyDefaults, strategyParamKeys };
+
+// Backend/OpenAPI canonical default; the single source for state, URL
+// stripping, history fallback and the config empty-input fallback.
+export const DEFAULT_DAYS = 90;
 
 export interface BacktestState {
   currentView: AppView;
@@ -45,8 +48,6 @@ export interface BacktestState {
   tradeHistory: Trade[] | null;
   tradeHistorySymbol: string | null;
 
-  costBreakdown: CostBreakdown | null;
-
   error: string | null;
 }
 
@@ -63,7 +64,7 @@ const initialBacktestState: BacktestState = {
   selectedSymbols: ["NETWEB", "SBILIFE"],
   // Backend orb get_params defaults (generated, see config/backtestDefaults).
   params: { ...getStrategyDefaults("orb") },
-  days: 180,
+  days: DEFAULT_DAYS,
   includeCosts: true,
 
   results: null,
@@ -90,8 +91,6 @@ const initialBacktestState: BacktestState = {
 
   tradeHistory: null,
   tradeHistorySymbol: null,
-
-  costBreakdown: null,
 
   error: null,
 };
@@ -285,11 +284,6 @@ export function setError(error: string | null) {
 
 export function setTradeHistory(trades: Trade[] | null, symbol: string | null) {
   state = { ...state, tradeHistory: trades, tradeHistorySymbol: symbol };
-  notify();
-}
-
-export function setCostBreakdown(costs: CostBreakdown) {
-  state = { ...state, costBreakdown: costs };
   notify();
 }
 

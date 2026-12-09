@@ -35,10 +35,10 @@ import {
 import {
   runBacktest,
   fetchStrategies,
-  fetchCosts,
   fetchVariations,
   fetchChartData,
 } from "../../api/backtest";
+import type { BacktestStats } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
 function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
@@ -115,7 +115,6 @@ function useBacktestEffects(state: () => ReturnType<typeof getBacktestState>) {
   createEffect(() => {
     fetchStrategies();
     fetchVariations();
-    fetchCosts();
     loadHolidays(2026);
   });
 
@@ -140,8 +139,32 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
     sortResults(state().results, resultsSort.column(), resultsSort.direction()),
   );
 
-  const handleRunBacktest = () => runBacktest(false);
-  const handleRunAndSave = () => runBacktest(true);
+  // setResults (F12-owned state) stores only results/totals, so the top-level
+  // response `stats` would be dropped; keep this run's copy page-local.
+  const [runStats, setRunStats] = createSignal<BacktestStats | null>(null);
+  const runConfigKey = (s: ReturnType<typeof getBacktestState>) =>
+    JSON.stringify([s.selectedStrategy, s.selectedVariation, s.selectedSymbols, s.params, s.days, s.includeCosts]);
+  let activeRunKey = runConfigKey(state());
+  createEffect(() => {
+    const key = runConfigKey(state());
+    if (key !== activeRunKey) {
+      activeRunKey = key;
+      setRunStats(null);
+    }
+  });
+
+  const runWithStats = async (save: boolean) => {
+    const keyAtRun = runConfigKey(getBacktestState());
+    setRunStats(null);
+    const response = await runBacktest(save);
+    // Ignore a response that lands after the run config changed mid-flight.
+    if (response && runConfigKey(getBacktestState()) === keyAtRun) {
+      setRunStats(response.stats ?? null);
+    }
+  };
+
+  const handleRunBacktest = () => runWithStats(false);
+  const handleRunAndSave = () => runWithStats(true);
 
   const handleViewChartAndTrades = (symbol: string) => {
     setSelectedChartSymbol(symbol);
@@ -186,7 +209,7 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
   };
 
   return {
-    saveToHistory, setSaveToHistory, resultsSort, tradeSort, sortedResults,
+    saveToHistory, setSaveToHistory, resultsSort, tradeSort, sortedResults, runStats,
     handleRunBacktest, handleRunAndSave, handleViewChartAndTrades, handleZoomToTrade,
     selectedTf, handleTfChange,
   };
@@ -230,6 +253,16 @@ export function BacktestPage() {
   const activeChartData = createMemo(() => {
     const sym = state().selectedChartSymbol ?? symbols()[0];
     return sym ? state().chartData.get(sym) : undefined;
+  });
+
+  // Per-symbol stats describe the displayed trades; fall back to this run's
+  // top-level response stats (page-local, cleared on run-config change).
+  const edgeStats = createMemo(() => {
+    const symbol = state().tradeHistorySymbol;
+    const perSymbol = symbol
+      ? state().results?.find((r) => r.symbol === symbol)?.stats
+      : undefined;
+    return perSymbol ?? actions.runStats();
   });
 
   return (
@@ -450,6 +483,7 @@ export function BacktestPage() {
               symbol={state().tradeHistorySymbol ?? undefined}
               trades={state().tradeHistory ?? []}
               filters={tradeFilters()}
+              stats={edgeStats()}
             />
           </CollapsiblePanel>
         </BacktestRightRail>

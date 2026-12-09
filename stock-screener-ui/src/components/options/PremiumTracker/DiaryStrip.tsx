@@ -56,7 +56,19 @@ export function DiaryStrip(props: DiaryStripProps) {
   const columns: TableColumnDef<PaperTrade>[] = [
     { id: "date", header: "Date", accessorKey: "date", meta: { align: "left" } },
     { id: "underlying", header: "Und", accessorKey: "underlying", meta: { align: "center" } },
-    { id: "side", header: "Side", accessorKey: "side", meta: { align: "center" } },
+    {
+      id: "side",
+      header: "Side",
+      accessorKey: "side",
+      meta: { align: "center" },
+      cell: (ctx) => (
+        <Text size="sm">
+          {ctx.row.original.direction === "sell"
+            ? `${ctx.row.original.side} sell`
+            : ctx.row.original.side}
+        </Text>
+      ),
+    },
     { id: "strike", header: "Strike", accessorKey: "strike", meta: { align: "right" } },
     { id: "qty", header: "Qty", accessorKey: "qty", meta: { align: "right" } },
     { id: "entry", header: "Entry", accessorKey: "entry", meta: { align: "right" } },
@@ -116,7 +128,7 @@ export function DiaryStrip(props: DiaryStripProps) {
         return (
           <Text size="sm" c={getPnLTextColor(pnl)} fw={600}>
             {formatSignedPnl(pnl)}
-            {pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : ""}
+            {pct !== null ? ` (${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%)` : " (—)"}
           </Text>
         );
       },
@@ -184,7 +196,7 @@ export function DiaryStrip(props: DiaryStripProps) {
         <Text size="xs" c="dimmed" data-testid="diary-summary">
           {closedCount() === 0
             ? "No closed trades yet"
-            : `${summary().wins}/${closedCount()} wins · ${formatSignedPnl(summary().total)}`}
+            : `${summary().wins}/${closedCount()} wins · ${formatSignedPnl(summary().total)} · gross, before charges`}
         </Text>
       </ToolbarRow>
       <Box w="100%">
