@@ -100,9 +100,11 @@ async function kpiStripHealthy(page: Page): Promise<void> {
  * view that moves during the day). Selecting PAYOFF then shows the dock-style
  * PayoffWorkbench with a single payoff chart canvas and one KPI strip.
  */
-async function workbenchDefaultVisible(page: Page): Promise<void> {
+async function workbenchDefaultVisible(page: Page, defaultTab: "path" | "payoff" = "path"): Promise<void> {
+  // Preview/launcher mounts default to PATH; a committed positionId route
+  // defaults to the expiry PAYOFF (ReplayPanel viewTab initialiser).
   await expect
-    .soft(page.getByTestId("replay-view-tab-path"), "PATH tab selected by default")
+    .soft(page.getByTestId(`replay-view-tab-${defaultTab}`), `${defaultTab.toUpperCase()} tab selected by default`)
     .toHaveAttribute("aria-selected", "true");
   const tab = page.getByTestId("replay-view-tab-payoff");
   await expect.soft(tab, "PAYOFF tab visible").toBeVisible();
@@ -455,13 +457,15 @@ function replayResultRaw(overrides: Raw = {}): Raw {
 }
 
 /**
- * Position #4's replay: the 2026-12-04 session. Only the correctly bounded
- * request (15:00 that day) carries the verified close summary; any other bound
- * answers with the stale 2026-12-05 10:03 numbers the audit found.
+ * Position #4's replay: the 2026-12-04 session. A bound on that session day
+ * carries the verified close summary (the panel's first fetch uses the
+ * past-day 23:59 superset bound and settles its display bound to the last
+ * frame without refetching); a bound on any other day answers with the
+ * stale 2026-12-05 10:03 numbers the audit found.
  */
 function exitBoundReplayRaw(url: URL): Raw {
   const endTs = url.searchParams.get("endTs") ?? "";
-  const fresh = endTs.startsWith("2026-12-04T15:00");
+  const fresh = endTs.startsWith("2026-12-04");
   const frames = [
     frame("2026-12-04T09:15:00+05:30", 1417.4, 0, 12.5, 8.0),
     frame("2026-12-04T15:00:00+05:30", 1423.1, 340, 14.1, 11.0),
@@ -577,13 +581,20 @@ async function openReplayRoute(
   await setupApiMocks(page);
   await loginAsTestUser(page);
   // loadReplay gates the first frames fetch on the paper book
-  // (ensurePositionsLoaded in ReplayPanel) — mock it instant-empty instead
-  // of letting that fetch ride the real backend's latency.
+  // (ensurePositionsLoaded in ReplayPanel) — mock it instant with the rows
+  // these routes replay (ids 9 and 4, entry days matching their frames), so
+  // the first bound is computed from the held position's entry day
+  // instead of riding the real backend's latency or the now-clock fallback.
   await page.route(apiRoute("options-paper/positions"), async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ positions: [] }),
+      body: JSON.stringify({
+        positions: [
+          paperPosition({ id: 9, entry_ts: "2026-11-17T09:15:00+05:30" }),
+          paperPosition({ id: 4, entry_ts: "2026-12-04T09:15:00+05:30", expiry: "2026-12-11" }),
+        ],
+      }),
     });
   });
   if (mock) await mock(page);
@@ -728,7 +739,7 @@ for (const viewport of VIEWPORTS) {
       await visible(page, "replay-playback");
       await visible(page, "replay-controls");
       await replayHeader(page, "RELIANCE", "2026-11-26");
-      await workbenchDefaultVisible(page);
+      await workbenchDefaultVisible(page, "payoff");
       await intrinsicOnlyBadge(page, true); // bare replay route has no dock chain IV
       await capture(page, "replay-workbench-committed", viewport);
       await denseTableVisible(page, false);
@@ -766,8 +777,9 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId("replay-commit-badge")).toContainText("Saved to paper book — expired");
       await replayHeader(page, "RELIANCE", "2026-11-26");
-      // PATH defaults (f843edf7); the payoff tab is one click away.
-      await expect(page.getByTestId("replay-view-tab-path")).toHaveAttribute("aria-selected", "true");
+      // Committed route defaults to PAYOFF (ReplayPanel viewTab initialiser);
+      // PATH is one click away.
+      await expect(page.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
       await page.getByTestId("replay-view-tab-payoff").click();
       await expect(page.getByTestId("replay-view-tab-payoff")).toHaveAttribute("aria-selected", "true");
       await denseTableVisible(page, false);
