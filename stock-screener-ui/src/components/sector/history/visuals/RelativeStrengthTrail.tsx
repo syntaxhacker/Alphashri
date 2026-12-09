@@ -3,7 +3,7 @@ import { typeSize } from "@/ui/typography";
 import { EChart } from "../../../common/EChart";
 import { CHART_CURRENT, CHART_LINE, CHART_MUTED, CHART_NEUTRAL } from "./chartPalette";
 import { baseOption, niceAxis, tooltipStyle, valueAxis } from "./core/chartBase";
-import { finite, signedPct } from "./shared";
+import { escapeHtml, finite, signedPct } from "./shared";
 import {
   buildRelativeStrengthModel,
   type RelativeStrengthInput,
@@ -55,14 +55,6 @@ interface TrailTooltipParam {
 function round(value: number, digits = 2): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function toChartPoint(point: RsTrailPoint): TrailChartPoint {

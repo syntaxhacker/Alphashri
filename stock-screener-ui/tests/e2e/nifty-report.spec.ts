@@ -81,7 +81,7 @@ test.describe("Index Report - EOD mode", () => {
   test("missing-date EOD shows error state", async ({ page }) => {
     // Override the EOD endpoint with a 404 non-trading-day AFTER the base mocks
     // (later handlers take priority in Playwright). Mirror the real backend
-    // envelope so detailMessage() surfaces a distinguishable error message.
+    // envelope; the fixed-copy banner never renders this detail (console only).
     await page.route(apiRoute("reports/nifty"), async (route) => {
       const url = route.request().url();
       const path = new URL(url).pathname;
@@ -126,13 +126,17 @@ test.describe("Index Report - EOD mode", () => {
     // aborted by the mode-change context reset).
     await page.locator('[data-testid="nifty-refresh-button"]').dispatchEvent("click");
 
-    // The top-level data-fetch error is an ErrorAlert (role="alert") inside the
-    // report panel; there is no nifty-error testid any more.
-    await expect(
-      page
-        .locator('[data-testid="nifty-report-panel"] [role="alert"]')
-        .filter({ hasText: "was not a trading day" }),
-    ).toBeVisible({ timeout: 10000 });
+    // Fixed-copy contract (#559): every load failure — including a
+    // non-trading-day EOD date — shows the one human banner; the raw
+    // backend detail stays in the console, never in rendered copy.
+    const banner = page.getByTestId("nifty-report-error");
+    await expect(banner).toHaveCount(1);
+    await expect(banner).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("nifty-report-error-message")).toHaveText(
+      "The report could not be loaded. Try again.",
+    );
+    await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
+    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
   });
 });
 

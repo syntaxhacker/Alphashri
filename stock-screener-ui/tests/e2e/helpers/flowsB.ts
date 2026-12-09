@@ -10,7 +10,7 @@ import { gotoNewsPage } from "./newsHelpers";
 import { TEST_BOT_UUID } from "./botHelpers";
 
 /**
- * Standard console-noise filter shared by the Deep Value / Event Radar / Correlation specs.
+ * Standard console-noise filter shared by the Deep Value / Correlation specs.
  * Extra patterns are matched as substrings (e.g. "Failed to fetch news").
  */
 export function collectConsoleErrors(page: Page, extraIgnorePatterns: string[] = []): string[] {
@@ -42,7 +42,7 @@ export function collectConsoleErrors(page: Page, extraIgnorePatterns: string[] =
   return errors;
 }
 
-/** Deep Value / Event Radar app shell: mocks + login (no backend, fully mocked panel). */
+/** Deep Value app shell: mocks + login (no backend, fully mocked panel). */
 export async function enterValueScanApp(page: Page) {
   await setupApiMocks(page);
   await setupValueScanMocks(page);

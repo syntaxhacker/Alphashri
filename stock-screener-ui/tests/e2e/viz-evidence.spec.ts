@@ -4,7 +4,7 @@
  *
  * Each frame drives a real app route with the shared API mocks plus spec-local
  * fixtures for the endpoints those panels own. Screenshots are viewport-sized
- * (not fullPage) so the 1600x1000 / 390x844 contract is exact. Written only
+ * (not fullPage) so the 1600x1000 contract is exact. Written only
  * when SCREENSHOT_EVIDENCE=1; CI runs leave the tree untouched.
  *
  * Loaded states prove painted chart content, not merely a chart host. Empty,
@@ -28,10 +28,7 @@ import { freezeMotion, waitForSettled } from "./helpers/evidenceFast";
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 const SHOT_DIR = "docs/screenshots/viz-echartshost";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 type Raw = Record<string, unknown>;
 

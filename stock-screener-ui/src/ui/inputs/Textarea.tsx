@@ -2,6 +2,7 @@ import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
 import { typeSize } from "../typography";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox } from "./fieldScale";
 import type { UITextareaProps } from "../types";
 
 /**
@@ -15,7 +16,7 @@ function lineHeightOf(size?: UITextareaProps["size"]): number {
 }
 
 function fontOf(size?: UITextareaProps["size"]): string {
-  return size === "xs" ? `${typeSize("micro")}px` : `${typeSize("body")}px`;
+  return `${typeSize(fieldBox(size).fontRole)}px`;
 }
 
 function resizeStyle(resize?: UITextareaProps["resize"], autosize?: boolean): string {
@@ -47,6 +48,8 @@ export function Textarea(props: UITextareaProps) {
     "id",
     "w",
     "h",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -57,6 +60,7 @@ export function Textarea(props: UITextareaProps) {
   });
   const resolvedId = field.controlId;
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const explicitWidth = createMemo(() =>
     known.w != null ? (typeof known.w === "number" ? `${known.w}px` : known.w) : undefined,
   );
@@ -80,7 +84,13 @@ export function Textarea(props: UITextareaProps) {
    */
   const inputStyle = createMemo<Record<string, string>>(() => {
     const lineHeight = lineHeightOf(known.size);
-    const border = isError() ? "var(--color-fin-negative)" : focused() ? "var(--color-fin-text)" : "var(--color-fin-border)";
+    const border = isError()
+      ? "var(--color-fin-negative)"
+      : focused()
+        ? "var(--color-fin-text)"
+        : hovered() && !known.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border-control)";
     const rows = effectiveMinRows();
     const natural = `${rows * lineHeight + 18}px`;
     const height = explicitHeight() ?? natural;
@@ -128,11 +138,20 @@ export function Textarea(props: UITextareaProps) {
       <textarea
         id={resolvedId}
         aria-invalid={isError()}
+        aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
         aria-describedby={field.describedBy()}
         {...(isControlled() ? { value: String(known.value ?? "") } : {})}
         onInput={(e) => known.onChange?.(e.currentTarget.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        onMouseEnter={(e) => {
+          setHovered(true);
+          known.onMouseEnter?.(e);
+        }}
+        onMouseLeave={(e) => {
+          setHovered(false);
+          known.onMouseLeave?.(e);
+        }}
         placeholder={known.placeholder}
         required={known.required}
         disabled={known.disabled}
@@ -149,7 +168,7 @@ export function Textarea(props: UITextareaProps) {
         {isControlled() ? undefined : known.defaultValue}
       </textarea>
       {helperText() && (
-        <span id={field.messageId} className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
+        <span id={field.messageId} aria-live="polite" className={cn("text-xs", isError() ? "text-fin-negative" : "text-fin-text-muted")}>
           {helperText()}
         </span>
       )}

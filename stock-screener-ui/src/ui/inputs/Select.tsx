@@ -1,7 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
+import { FOCUS_RING_INSET, selectedPaint } from "../selection";
 import { createFieldA11y } from "./fieldError";
+import { fieldBox, fieldHeight } from "./fieldScale";
+import { TYPE_CLASS } from "../typography";
 import type { UISelectProps } from "../types";
 
 /** Gap between the field and the listbox, and the minimum viewport edge inset. */
@@ -155,25 +158,33 @@ function Chevron(props: { rotated?: boolean }) {
   );
 }
 
-/** Height map shared with the rest of the kit: xs 24 / sm 30 / md 34. */
-function fieldHeight(size?: UISelectProps["size"]): string {
-  if (size === "xs") return "24px";
-  if (size === "sm") return "30px";
-  return "34px";
-}
-
+/** Height map shared with the rest of the kit: xs 24 / sm 30 / md 34 / lg 38. */
 function fieldPadding(size?: UISelectProps["size"]): string {
-  if (size === "xs") return "pl-2 pr-7 text-ui-micro";
-  if (size === "sm") return "pl-2 pr-7 text-xs";
-  return "pl-3 pr-7 text-sm";
+  const box = fieldBox(size);
+  const left = box.padX === 8 ? "pl-2" : box.padX === 12 ? "pl-3" : "pl-2.5";
+  return cn(left, "pr-7", TYPE_CLASS[box.fontRole]);
 }
 
 /** The box is deliberately not a TextInput box: 6px radius, fixed height, chevron gutter. */
-function fieldStyle(opts: { size?: UISelectProps["size"]; tone: "idle" | "active" | "error"; height?: string }): Record<string, string> {
+function fieldStyle(opts: {
+  size?: UISelectProps["size"];
+  tone: "idle" | "active" | "error";
+  height?: string;
+  hovered?: boolean;
+  disabled?: boolean;
+}): Record<string, string> {
+  const border =
+    opts.tone === "error"
+      ? "var(--color-fin-negative)"
+      : opts.tone === "active"
+        ? "var(--color-fin-primary)"
+        : opts.hovered && !opts.disabled
+          ? "var(--color-fin-border-strong)"
+          : "var(--color-fin-border-control)";
   return {
     "height": opts.height ?? fieldHeight(opts.size),
     "border-radius": "6px",
-    "border-color": opts.tone === "error" ? "var(--color-fin-negative)" : opts.tone === "active" ? "var(--color-fin-primary)" : "var(--color-fin-border)",
+    "border-color": border,
     "box-shadow": opts.tone === "active" ? "0 0 0 1px var(--color-fin-primary)" : "none",
   };
 }
@@ -213,6 +224,8 @@ export function Select(props: UISelectProps) {
     "h",
     "data-testid",
     "aria-label",
+    "onMouseEnter",
+    "onMouseLeave",
   ]);
 
   const field = createFieldA11y({
@@ -254,6 +267,7 @@ export function Select(props: UISelectProps) {
   const helperTextClass = createMemo(() => helperTextClasses(isError()));
 
   const [focused, setFocused] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
 
   const [selectEl, setSelectEl] = createSignal<HTMLSelectElement>();
   let appliedDefault: string | undefined;
@@ -313,18 +327,27 @@ export function Select(props: UISelectProps) {
           onInput={handleChange}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          onMouseEnter={(e) => {
+            setHovered(true);
+            known.onMouseEnter?.(e);
+          }}
+          onMouseLeave={(e) => {
+            setHovered(false);
+            known.onMouseLeave?.(e);
+          }}
           disabled={known.disabled}
           required={known.required}
           aria-label={known["aria-label"]}
           aria-invalid={isError()}
+          aria-errormessage={isError() && field.hasMessage() ? field.messageId : undefined}
           aria-describedby={field.describedBy()}
           className={cn(
             "appearance-none flex w-full min-w-0 border bg-fin-surface leading-none outline-none py-0",
             fieldPadding(known.size),
-            known.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+            known.disabled ? "opacity-[0.45] cursor-not-allowed" : "cursor-pointer",
           )}
           style={{
-            ...fieldStyle({ size: known.size, tone: tone() }),
+            ...fieldStyle({ size: known.size, tone: tone(), hovered: hovered(), disabled: known.disabled }),
             "color": hasValue() ? "var(--color-fin-text)" : "var(--color-fin-text-muted)",
           }}
         >
@@ -347,7 +370,13 @@ export function Select(props: UISelectProps) {
         <Chevron rotated={focused()} />
       </div>
       {showClear() && (
-        <button type="button" aria-label="clear" onClick={handleClear} onMouseDown={(e) => e.stopPropagation()} className="shrink-0 p-1 text-fin-text-muted hover:bg-fin-surface-alt rounded-fin">
+        <button
+          type="button"
+          aria-label="clear"
+          onClick={handleClear}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text", FOCUS_RING_INSET)}
+        >
           &times;
         </button>
       )}
@@ -360,7 +389,7 @@ export function Select(props: UISelectProps) {
       {known.label && (
         <label id={labelId()} htmlFor={inputId} className={cn(labelClass(), "inline-flex items-center gap-1 whitespace-nowrap")}>
           {known.label}
-          {known.required && <span className="text-fin-negative">*</span>}
+          {known.required && <span aria-hidden="true" className="text-fin-negative">*</span>}
         </label>
       )}
       <Show
@@ -381,12 +410,13 @@ export function Select(props: UISelectProps) {
           labelId={labelId()}
           isError={isError()}
           describedBy={field.describedBy()}
+          errorId={isError() && field.hasMessage() ? field.messageId : undefined}
           aria-label={known["aria-label"]}
           leftSection={known.leftSection}
           rightSection={known.rightSection}
         />
       </Show>
-      {helperText() && <p id={field.messageId} className={helperTextClass()}>{helperText()}</p>}
+      {helperText() && <p id={field.messageId} aria-live="polite" className={helperTextClass()}>{helperText()}</p>}
     </div>
   );
 }
@@ -405,6 +435,7 @@ function SearchableSelect(props: {
   labelId: string | undefined;
   isError: boolean;
   describedBy?: string;
+  errorId?: string;
   leftSection?: JSX.Element;
   rightSection?: JSX.Element;
   "aria-label"?: string;
@@ -412,6 +443,7 @@ function SearchableSelect(props: {
   const [query, setQuery] = createSignal("");
   const [typing, setTyping] = createSignal(false);
   const [open, setOpen] = createSignal(false);
+  const [hovered, setHovered] = createSignal(false);
   const [highlighted, setHighlighted] = createSignal(-1);
   const listboxId = `${props.inputId}-listbox`;
   let listboxEl: HTMLUListElement | undefined;
@@ -534,8 +566,14 @@ function SearchableSelect(props: {
       setTyping(false);
       return;
     }
+    if (e.key === "Tab") {
+      // Tabbing away is not a selection: close without committing.
+      setOpen(false);
+      setTyping(false);
+      return;
+    }
     if (!open()) {
-      if (e.key === "ArrowDown") setOpen(true);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") setOpen(true);
       return;
     }
     if (e.key === "ArrowDown") {
@@ -546,6 +584,16 @@ function SearchableSelect(props: {
     if (e.key === "ArrowUp") {
       e.preventDefault();
       setHighlighted((p) => Math.max(p - 1, 0));
+      return;
+    }
+    if (e.key === "Home") {
+      e.preventDefault();
+      setHighlighted(0);
+      return;
+    }
+    if (e.key === "End") {
+      e.preventDefault();
+      setHighlighted(Math.max(filtered().length - 1, 0));
       return;
     }
     if (e.key === "Enter") {
@@ -581,6 +629,7 @@ function SearchableSelect(props: {
     const i = row.flatIndex;
     return (
       <li
+        id={`${listboxId}-option-${i}`}
         role="option"
         aria-selected={opt.value === props.value}
         aria-disabled={opt.disabled || props.disabled || undefined}
@@ -588,10 +637,13 @@ function SearchableSelect(props: {
           e.preventDefault();
           if (!opt.disabled && !props.disabled) handleSelect(opt.value);
         }}
+        onMouseEnter={() => setHighlighted(i)}
         className={cn(
           "px-3 py-2 text-xs cursor-pointer select-none",
-          opt.value === props.value ? "bg-fin-primary text-white" : "",
-          highlighted() === i ? "bg-fin-surface-alt" : "",
+          // Selection is the shared wash + ink, never text on the solid accent
+          // fill: white on amber is below the text-contrast floor.
+          opt.value === props.value && !opt.disabled ? `${selectedPaint()} font-medium` : "",
+          highlighted() === i && opt.value !== props.value ? "bg-fin-surface-alt" : "",
           opt.disabled ? "text-fin-text-muted opacity-50" : "",
         )}
       >
@@ -637,7 +689,10 @@ function SearchableSelect(props: {
               aria-expanded={open()}
               aria-haspopup="listbox"
               aria-controls={listboxId}
+              aria-autocomplete="list"
+              aria-activedescendant={open() && highlighted() >= 0 ? `${listboxId}-option-${highlighted()}` : undefined}
               aria-invalid={props.isError}
+              aria-errormessage={props.errorId}
               aria-describedby={props.describedBy}
               value={displayValue()}
               onInput={(e) => {
@@ -646,25 +701,38 @@ function SearchableSelect(props: {
                 setOpen(true);
               }}
               onFocus={() => setOpen(true)}
-              onBlur={() => {
+              onBlur={(e) => {
+                // Focus moving into the portalled listbox (or the field's own
+                // controls) is not leaving: closing here unmounts the row
+                // before its click can commit.
+                const next = e.relatedTarget as Node | null;
+                if (props.rootRef()?.contains(next) || listboxEl?.contains(next)) return;
                 setTyping(false);
                 setOpen(false);
               }}
               onKeyDown={handleKeyDown}
+              onMouseEnter={() => setHovered(true)}
+              onMouseLeave={() => setHovered(false)}
               disabled={props.disabled}
               placeholder={props.placeholder}
               className={cn(
                 "flex w-full min-w-0 border bg-fin-surface leading-none outline-none py-0",
                 fieldPadding(props.size),
-                props.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
+                props.disabled ? "opacity-[0.45] cursor-not-allowed" : "cursor-pointer",
                 "text-fin-text placeholder:text-fin-text-muted",
               )}
-              style={fieldStyle({ size: props.size, tone: tone() })}
+              style={fieldStyle({ size: props.size, tone: tone(), hovered: hovered(), disabled: props.disabled })}
             />
             <Chevron rotated={open()} />
           </div>
           {props.clearable && displayValue() && !props.disabled && (
-            <button type="button" aria-label="clear" onClick={handleClear} onMouseDown={(e) => e.stopPropagation()} className="shrink-0 p-1 text-fin-text-muted hover:bg-fin-surface-alt rounded-fin">
+            <button
+              type="button"
+              aria-label="clear"
+              onClick={handleClear}
+              onMouseDown={(e) => e.stopPropagation()}
+              className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-fin-text-muted enabled:hover:bg-fin-surface-alt enabled:hover:text-fin-text", FOCUS_RING_INSET)}
+            >
               &times;
             </button>
           )}

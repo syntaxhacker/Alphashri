@@ -64,17 +64,23 @@ export function RingProgress(props: UIRingProgressProps) {
   const cx = size / 2;
   const r = Math.max(1, cx - thickness / 2);
   const circumference = 2 * Math.PI * r;
-  const trackColor = palette.TEXT_MUTED; // grey[200]
+  // The rail is the shared hairline, matching Progress: a muted-text track
+  // competed with the arcs it is supposed to sit behind.
+  const trackColor = palette.BORDER;
   const strokeCap = known.roundCaps ? "round" : "butt";
   // Section values accumulate into the same 0–100 scale as `value`, so a single
   // determinate reading can describe either shape to assistive technology.
-  const progressValue = Math.max(0, Math.min(100, effSections.reduce((sum, section) => sum + section.value, 0)));
+  const progressValue = Math.max(
+    0,
+    Math.min(100, effSections.reduce((sum, section) => sum + Math.max(0, section.value), 0)),
+  );
+  const valueText = typeof known.label === "string" ? known.label : undefined;
 
   let acc = 0;
   const arcs: { col: string; startLen: number; arcLen: number }[] = [];
   for (const section of effSections) {
     const start = acc;
-    const end = Math.min(100, acc + section.value);
+    const end = Math.min(100, acc + Math.max(0, section.value));
     const startLen = (start / 100) * circumference;
     const arcLen = Math.max(1, ((end - start) / 100) * circumference);
     arcs.push({ col: resolveColor(section.color as string), startLen, arcLen });
@@ -90,6 +96,7 @@ export function RingProgress(props: UIRingProgressProps) {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={progressValue}
+      aria-valuetext={valueText}
       className={cn("relative inline-flex items-center justify-center shrink-0", known.className)}
       style={{ width: `${size}px`, height: `${size}px`, ...(known.style as Record<string, string | undefined>) }}
     >

@@ -70,19 +70,21 @@ import { formatSignedPnl } from "@/utils/ui-helpers";
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
 /**
- * PAYOFF keeps its original slot. A chart tab also carries the smile chrome
- * (18px caption + 16px wings + 24px footer = 58px), so at 206px its 96px plot
- * did not fit and the footer was clipped. The taller band is bounded so a tall
- * monitor does not hand the dock's whole column to one chart.
+ * PAYOFF keeps its original slot: strip 57px + POP row ~19px + 96px plot +
+ * 28px footer fits 206px once the section reserves no blank header band.
+ * A chart tab also carries its panel chrome (caption + wings/hint + 28px
+ * footer), so its band is taller and bounded so a tall monitor does not hand
+ * the dock's whole column to one chart. The 360px floor is strip + chrome +
+ * a 160px-minimum plot; below it the footer was clipped at the band bottom.
  */
 export const PAYOFF_BAND_HEIGHT = "206px";
-export const CHART_BAND_HEIGHT = "clamp(320px, 42vh, 400px)";
+export const CHART_BAND_HEIGHT = "clamp(360px, 42vh, 440px)";
 /**
  * The maximized dock flexes the band, but at 390px the other sections left it
  * ~150px and the plot collapsed to 35px. A floor keeps the plot usable; the
  * dialog scrolls so the metric band below it is never clipped.
  */
-export const CHART_BAND_MIN_HEIGHT = "320px";
+export const CHART_BAND_MIN_HEIGHT = "360px";
 
 /** The band height for a tab; maximized docks ignore it and fill instead. */
 export function bandHeight(tab: AnalyticsTab): string {
@@ -575,7 +577,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
         title="PAYOFF"
         testId="options-analytics-band"
         headerTestId="dock-section-analytics"
-        header={<></>}
+        hideHeader
         fill
         padded={false}
       >

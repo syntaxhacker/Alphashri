@@ -153,10 +153,18 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
     The Redis bulk key keeps only the range values, while ``as_of`` and
     ``source_hash`` live on the LevelBook rows, so the metadata is read from
     the same rows as the ranges instead of a cache shortcut.
+
+    Rows from different syncs can carry different sessions. ``as_of`` is
+    therefore the OLDEST row session (the conservative freshness claim, equal
+    to ``as_of_min``), ``as_of_max`` names the newest session, and
+    ``as_of_mixed`` flags any disagreement — publishing ``max`` as the one
+    global stamp would silently attribute the oldest rows to the newest date.
+    ``source_hash`` pairs with the published ``as_of`` (oldest cohort).
     """
     from trading.week52.ranges import sanitize_entry
 
     entries: dict[str, dict[str, Any]] = {}
+    earliest_as_of: Optional[str] = None
     latest_as_of: Optional[str] = None
     for row in rows:
         entry = sanitize_entry(
@@ -189,18 +197,28 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
             continue
         entries[symbol] = entry
         row_as_of = str(row.as_of or "")[:10]
-        if row_as_of and (latest_as_of is None or row_as_of > latest_as_of):
-            latest_as_of = row_as_of
+        if row_as_of:
+            if earliest_as_of is None or row_as_of < earliest_as_of:
+                earliest_as_of = row_as_of
+            if latest_as_of is None or row_as_of > latest_as_of:
+                latest_as_of = row_as_of
 
     source_hash: Optional[str] = None
     for row in rows:
         if not row.source_hash:
             continue
-        if latest_as_of is None or str(row.as_of or "")[:10] == latest_as_of:
+        if earliest_as_of is None or str(row.as_of or "")[:10] == earliest_as_of:
             source_hash = row.source_hash
             break
 
-    return {"as_of": latest_as_of, "source_hash": source_hash, "rows": entries}
+    return {
+        "as_of": earliest_as_of,
+        "as_of_min": earliest_as_of,
+        "as_of_max": latest_as_of,
+        "as_of_mixed": earliest_as_of is not None and earliest_as_of != latest_as_of,
+        "source_hash": source_hash,
+        "rows": entries,
+    }
 
 
 def load_week52_bulk() -> dict[str, Any]:

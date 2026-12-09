@@ -8,7 +8,7 @@ import { fetchActivityFeed } from "../../api/paperTrading";
 import { formatTimeOnly } from "../../utils/ui-helpers";
 import type { ActivityEvent } from "../../types/paperTrading";
 import { CompactPanel } from "../common/compact";
-import { TanStackTable, type TableColumnDef } from "./TanStackTable";
+import { TanStackTable, type TableColumnDef } from "../common/TanStackTable";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import * as palette from "@/ui/palette";
 
@@ -207,6 +207,8 @@ export function ActivityFeed() {
         }>
           <div class="paper-activity-table-wrap flex flex-col min-h-0 overflow-hidden bg-fin-surface" id="paper-activity-table-wrap">
             <TanStackTable<ActivityEvent>
+              metricsPreset="paper"
+              remountChangedRows
               className="paper-activity-table"
               data={state().activityEvents}
               columns={columns()}

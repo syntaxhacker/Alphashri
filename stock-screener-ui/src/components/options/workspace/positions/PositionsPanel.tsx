@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onMount, Show } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import { Box, Button, ToolbarRow, useMediaQuery } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { AddLegDialog } from "@/components/options-paper/AddLegDialog";
@@ -15,7 +16,7 @@ import {
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { OPTIONS_ACCENT, OPTIONS_BORDER, OPTIONS_MUTED, OPTIONS_TEXT } from "@/ui/palette";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
-import { createPositionsColumns } from "./PositionsPanel.columns";
+import { createPositionsColumns, staleMarkCaption } from "./PositionsPanel.columns";
 import { WorkspacePanel } from "../common/WorkspacePanel";
 import { WorkspaceState } from "../common/WorkspaceState";
 
@@ -41,16 +42,23 @@ function errorText(error: unknown): string {
  * filters open/closed in one place, and leaves leg editing to the existing dialog.
  */
 export function PositionsPanel(props: PositionsPanelProps) {
+  const navigate = useNavigate();
   const state = useStoreSnapshot(subscribe, getOptionsPaperState);
   const [filter, setFilter] = createSignal<BookFilter>("open");
   const [addLegOpen, setAddLegOpen] = createSignal(false);
   const [closing, setClosing] = createSignal<number | null>(null);
   const [localError, setLocalError] = createSignal<string | null>(null);
+  // True from first paint until this mount's fetch settles: the shared store's
+  // `loading` starts false, so without this the panel flashes its empty state
+  // before onMount flips loading on. Injected books never fetch, never pend.
+  const [bookPending, setBookPending] = createSignal(!props.positions);
+  const isPending = () => bookPending() || (!props.positions && state().loading);
 
   const all = createMemo<OptionPaperPosition[]>(() => [...(props.positions ?? state().positions)]);
   const visible = createMemo(() =>
     all().filter((row) => (filter() === "open" ? row.status === "open" : row.status !== "open")),
   );
+  const markCaption = createMemo(() => staleMarkCaption(visible()));
   const openCount = createMemo(() => all().filter((row) => row.status === "open").length);
   const closedCount = createMemo(() => all().filter((row) => row.status !== "open").length);
   const selected = createMemo(
@@ -63,7 +71,10 @@ export function PositionsPanel(props: PositionsPanelProps) {
     void fetchOptionPaperPositions("all")
       .then(setPositions)
       .catch((failure: unknown) => setError(errorText(failure)))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setBookPending(false);
+      });
   });
 
   const close = async (position: OptionPaperPosition) => {
@@ -91,6 +102,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
       },
       close: (position) => void close(position),
       closing,
+      pnlHeaderNote: markCaption,
       compact: isCompact(),
     }),
   );
@@ -154,18 +166,21 @@ export function PositionsPanel(props: PositionsPanelProps) {
           {(text) => <WorkspaceState kind="error" message={text()} data-testid="positions-error" />}
         </Show>
 
-        <Show
-          when={visible().length > 0}
-          fallback={
-            <WorkspaceState
-              kind="empty"
-              message={filter() === "open" ? "No open positions." : "No closed positions."}
-              actionLabel={props.onBuild ? "Build a strategy" : undefined}
-              onAction={props.onBuild}
-              data-testid="positions-empty"
-            />
-          }
-        >
+        <Show when={isPending() && visible().length === 0}>
+          <WorkspaceState kind="loading" message="Loading positions…" data-testid="positions-loading" />
+        </Show>
+
+        <Show when={!isPending() && visible().length === 0}>
+          <WorkspaceState
+            kind="empty"
+            message={filter() === "open" ? "No open positions." : "No closed positions."}
+            actionLabel={props.onBuild ? "Build a strategy" : undefined}
+            onAction={props.onBuild}
+            data-testid="positions-empty"
+          />
+        </Show>
+
+        <Show when={visible().length > 0}>
           <Box
             role="region"
             aria-label="Paper positions — scroll sideways for all columns"
@@ -173,7 +188,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
             data-testid="positions-scroll"
             className="min-h-0 min-w-0 w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
           >
-            <Box className={`${isCompact() ? "min-w-0" : "min-w-[520px]"} [&_td]:px-3! [&_td]:py-2! [&_th]:px-3! [&_th]:text-ui-micro! [&_th]:whitespace-normal! [&_th]:leading-tight`}>
+            <Box className={isCompact() ? "min-w-0" : "min-w-[520px]"}>
               <TanStackTable
                 data={visible()}
                 columns={columns()}
@@ -185,7 +200,10 @@ export function PositionsPanel(props: PositionsPanelProps) {
                 getRowClassName={(row) =>
                   selected()?.id === row.id ? "row-selected" : undefined
                 }
-                onRowClick={(row) => setSelectedPosition(row.id)}
+                onRowClick={(row) => {
+                  setSelectedPosition(row.id);
+                  navigate(`/options/replay/${row.id}`);
+                }}
               />
             </Box>
           </Box>

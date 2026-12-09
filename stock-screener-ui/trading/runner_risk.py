@@ -11,6 +11,7 @@ import config
 from cache.redis_client import cache_get, cache_set
 
 from trading.strategy_runner import INTRADAY_STRATEGY_TYPES
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
 from trading.week52_utils import calculate_52w_high, bars_since_52w_high_touch, check_intraday_52w_touch
 
 from trading.timezone import IST
@@ -115,7 +116,7 @@ class RunnerRiskMixin:
 
             from datetime import timedelta as td
             to_date = self._get_to_date().strftime('%Y-%m-%d')
-            from_date = (self._get_to_date() - td(days=400)).strftime('%Y-%m-%d')
+            from_date = (self._get_to_date() - td(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
 
             df = fetcher.upstox_api.fetch_historical_data_v3(
                 symbol=symbol,

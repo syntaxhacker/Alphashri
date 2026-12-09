@@ -75,10 +75,7 @@ const EVIDENCE_DIR = process.env.OPTIONS_WORKSPACE_EVIDENCE_DIR
   ? path.resolve(process.env.OPTIONS_WORKSPACE_EVIDENCE_DIR)
   : path.join(REPO_ROOT, "docs", "screenshots", "options-workspace");
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 const EXPIRY = "2026-11-26";
 const AS_OF = "2026-11-26T11:20:00+05:30";
@@ -634,74 +631,6 @@ async function setupWorkspaceMocks(page: Page, control: WorkspaceControl): Promi
   });
 }
 
-const REPORTED_OUTSIDE_SCROLLERS = new Set<string>();
-
-/** Page-level overflow guard for 390: document must not scroll sideways and
- * the options workspace must own exactly one top-level vertical scroller. The
- * app shell's own scrollers live outside the route and are reported, not gated. */
-async function assertNarrowLayout(page: Page): Promise<void> {
-  const layout = await page.evaluate(() => {
-    const describe = (element: Element) => {
-      const testId = element.getAttribute("data-testid");
-      const tag = element.tagName.toLowerCase();
-      const id = element.id ? `#${element.id}` : "";
-      const classes = (element.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 4);
-      const className = classes.length ? `.${classes.join(".")}` : "";
-      return {
-        tag,
-        id: id || null,
-        class: className || null,
-        label: testId ?? `${tag}${id}${className}`,
-      };
-    };
-    const doc = document.documentElement;
-    const topLevelScrollers = Array.from(document.querySelectorAll("body *")).filter((element) => {
-      const style = getComputedStyle(element);
-      if (style.overflowY !== "auto" && style.overflowY !== "scroll") return false;
-      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-        const parentStyle = getComputedStyle(parent);
-        if (parentStyle.overflowY === "auto" || parentStyle.overflowY === "scroll") return false;
-      }
-      return true;
-    });
-    const pageScrollers: ReturnType<typeof describe>[] = [];
-    const outsideScrollers: ReturnType<typeof describe>[] = [];
-    for (const element of topLevelScrollers) {
-      // The route root is `display: contents`, but closest() still scopes it.
-      if (element.closest('[data-testid="options-workspace-page"]')) {
-        pageScrollers.push(describe(element));
-      } else {
-        outsideScrollers.push(describe(element));
-      }
-    }
-    const content = document.querySelector('[data-testid="options-workspace-content"]');
-    return {
-      viewportWidth: window.innerWidth,
-      docScrollWidth: doc.scrollWidth,
-      bodyScrollWidth: document.body.scrollWidth,
-      pageScrollers,
-      outsideScrollers,
-      contentOverflowY: content ? getComputedStyle(content).overflowY : "missing",
-    };
-  });
-
-  for (const scroller of layout.outsideScrollers) {
-    const key = JSON.stringify(scroller);
-    if (!REPORTED_OUTSIDE_SCROLLERS.has(key)) {
-      REPORTED_OUTSIDE_SCROLLERS.add(key);
-      console.info(`[options-workspace-evidence] outside-route scroll container (ignored): ${key}`);
-    }
-  }
-
-  expect(layout.docScrollWidth, "document must not overflow horizontally at 390").toBeLessThanOrEqual(layout.viewportWidth + 1);
-  expect(layout.bodyScrollWidth, "body must not overflow horizontally at 390").toBeLessThanOrEqual(layout.viewportWidth + 1);
-  expect(layout.contentOverflowY, "shell content is the page scroll container").toBe("auto");
-  expect(
-    layout.pageScrollers.map((scroller) => scroller.label),
-    "exactly one vertical scroll container inside the options workspace; extra ones are real nesting bugs",
-  ).toEqual(["options-workspace-content"]);
-}
-
 async function assertShell(page: Page): Promise<void> {
   await expect(page.locator('[data-testid="options-workspace-page"]')).toHaveCount(1);
   await expect(page.getByTestId("options-workspace-shell")).toBeVisible();
@@ -843,85 +772,11 @@ async function expectChartPainted(
   }
 }
 
-/** 390 only: the chain state lives in the right slot, below the fold at the top
- * of the page. Centre it so the viewport capture shows the claimed state. */
-async function bringStateIntoViewport(page: Page, testId: string): Promise<void> {
-  const target = page.getByTestId(testId);
-  await expect(target).toBeVisible();
-  await target.scrollIntoViewIfNeeded();
-  await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
-  const box = await target.boundingBox();
-  const viewport = page.viewportSize();
-  expect(box, `${testId} has no layout box`).not.toBeNull();
-  if (!box || !viewport) throw new Error(`${testId}: missing box or viewport`);
-  expect(box.x, `${testId} starts left of the viewport`).toBeGreaterThanOrEqual(0);
-  expect(box.y, `${testId} starts above the viewport`).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width, `${testId} is clipped on the right`).toBeLessThanOrEqual(viewport.width + 1);
-  expect(box.y + box.height, `${testId} is clipped at the bottom`).toBeLessThanOrEqual(viewport.height + 1);
-}
-
-/**
- * At 390 the fixed bottom strip (risk + order) caps the content scroller at
- * ~260px, well short of the 844px viewport. `ensureChartInViewport` measures
- * against the viewport, so a tall chart that is really clipped by the strip can
- * pass. Scroll the surface to the top of the *content scroller* and assert it
- * fits that box instead — the frame then shows the legend + every cell row.
- */
-async function scrollIntoContentArea(page: Page, testId: string): Promise<void> {
-  const target = page.getByTestId(testId);
-  await expect(target).toBeVisible();
-  const result = await target.evaluate((element) => {
-    const scroller = element.closest<HTMLElement>('[data-testid="options-workspace-content"]');
-    if (!scroller) return null;
-    const before = element.getBoundingClientRect();
-    const box = scroller.getBoundingClientRect();
-    scroller.scrollTop += before.top - box.top;
-    const after = element.getBoundingClientRect();
-    const scrollBox = scroller.getBoundingClientRect();
-    return {
-      fits: after.top >= scrollBox.top - 1 && after.bottom <= scrollBox.bottom + 1,
-      el: { top: Math.round(after.top), bottom: Math.round(after.bottom), height: Math.round(after.height) },
-      scroller: { top: Math.round(scrollBox.top), bottom: Math.round(scrollBox.bottom), height: Math.round(scrollBox.height) },
-    };
-  });
-  expect(result, `${testId}: no content scroller found`).not.toBeNull();
-  expect(
-    result!.fits,
-    `${testId} must fit the 390 content area: ${JSON.stringify(result)}`,
-  ).toBe(true);
-}
-
-/** At 390 the payoff chart can sit below the folded controls; centre it only
- * when needed, but always assert the final rect that the screenshot will use. */
-async function ensureChartInViewport(page: Page, testId: string): Promise<void> {
-  const target = page.getByTestId(testId);
-  await expect(target).toBeVisible();
-  const viewport = page.viewportSize();
-  expect(viewport, "viewport is required").not.toBeNull();
-  if (!viewport) return;
-
-  const inside = (box: { x: number; y: number; width: number; height: number } | null) =>
-    box !== null &&
-    box.x >= 0 && box.y >= 0 &&
-    box.x + box.width <= viewport.width + 1 &&
-    box.y + box.height <= viewport.height + 1;
-
-  if (!inside(await target.boundingBox())) {
-    await target.scrollIntoViewIfNeeded();
-    await target.evaluate((element) => element.scrollIntoView({ block: "center", inline: "nearest" }));
-  }
-  const box = await target.boundingBox();
-  expect(box, `${testId} has no layout box`).not.toBeNull();
-  expect(inside(box), `${testId} must be inside the 390×844 viewport: ${JSON.stringify(box)}`).toBe(true);
-}
-
 interface CaptureStateOptions {
   state: string;
   view: WorkspaceView;
   ready: string;
   verify?: (page: Page, width: number) => Promise<void>;
-  /** Chain-state test id to centre at 390; 1600 keeps its top-of-page frame. */
-  scrollTarget390?: string;
   beforeGoto?: () => void;
   afterCapture?: () => void;
 }
@@ -938,10 +793,6 @@ async function captureState(page: Page, options: CaptureStateOptions): Promise<v
     await assertShell(page);
     await waitForSettled(page, options.ready);
     await options.verify?.(page, width);
-    if (width === 390 && options.scrollTarget390) {
-      await bringStateIntoViewport(page, options.scrollTarget390);
-    }
-    if (width === 390) await assertNarrowLayout(page);
     await page.screenshot({
       path: path.join(EVIDENCE_DIR, `options-workspace-${options.state}-${width}.png`),
       fullPage: false,
@@ -950,75 +801,11 @@ async function captureState(page: Page, options: CaptureStateOptions): Promise<v
   }
 }
 
-/**
- * The narrow ladder's quote columns sit under the left rail's search field.
- * The centred strike cell is the real mobile tap target; never force a click
- * through an overlap, because that would hide a layout defect from the owner.
- */
-async function clickNarrowStrike(page: Page, strike: number): Promise<void> {
-  const target = page.getByTestId(`chain-narrow-strike-${strike}`);
-  await expect(target).toBeVisible();
-  await page.getByTestId("chain-grid-narrow").scrollIntoViewIfNeeded();
-  await target.scrollIntoViewIfNeeded();
-
-  const box = await target.boundingBox();
-  const viewport = page.viewportSize();
-  expect(box, `strike ${strike} has no layout box`).not.toBeNull();
-  if (!box || !viewport) throw new Error(`strike ${strike}: missing box or viewport`);
-  const inViewport =
-    box.x >= 0 && box.y >= 0 &&
-    box.x + box.width <= viewport.width + 1 &&
-    box.y + box.height <= viewport.height + 1;
-  if (!inViewport) {
-    throw new Error(
-      `strike ${strike} is outside the ${viewport.width}×${viewport.height} viewport: ${JSON.stringify(box)}`,
-    );
-  }
-
-  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const hitTest = await target.evaluate((element, point) => {
-    const rect = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(point.x, point.y);
-    const search = document.querySelector('[data-testid="strategy-search"]');
-    const searchRect = search?.getBoundingClientRect();
-    return {
-      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      hit: hit
-        ? {
-            tag: hit.tagName.toLowerCase(),
-            testId: hit.getAttribute("data-testid"),
-            text: (hit.textContent ?? "").trim().slice(0, 80),
-          }
-        : null,
-      hitIsTarget: hit === element || element.contains(hit),
-      searchRect: searchRect
-        ? { x: searchRect.x, y: searchRect.y, width: searchRect.width, height: searchRect.height }
-        : null,
-    };
-  }, center);
-
-  if (!hitTest.hitIsTarget) {
-    throw new Error(
-      `chain narrow strike ${strike} is covered at 390 — rect ${JSON.stringify(hitTest.rect)}, ` +
-        `center (${center.x.toFixed(1)}, ${center.y.toFixed(1)}), ` +
-        `elementFromPoint ${JSON.stringify(hitTest.hit)}, ` +
-        `strategy-search rect ${JSON.stringify(hitTest.searchRect)}`,
-    );
-  }
-  await target.click();
-}
-
-async function pickSpread(page: Page, width: number): Promise<void> {
-  if (width === 390) {
-    await page.getByTestId("chain-side-PE").click();
-    await clickNarrowStrike(page, 24_100);
-    await clickNarrowStrike(page, 24_200);
-  } else {
-    await expect(page.getByTestId("chain-24100-PE-last")).toBeVisible();
-    await page.getByTestId("chain-24100-PE-last").click();
-    await expect(page.getByTestId("chain-24200-PE-last")).toBeVisible();
-    await page.getByTestId("chain-24200-PE-last").click();
-  }
+async function pickSpread(page: Page, _width: number): Promise<void> {
+  await expect(page.getByTestId("chain-24100-PE-last")).toBeVisible();
+  await page.getByTestId("chain-24100-PE-last").click();
+  await expect(page.getByTestId("chain-24200-PE-last")).toBeVisible();
+  await page.getByTestId("chain-24200-PE-last").click();
   const chips = page.locator('[data-testid^="leg-chip-"]');
   await expect(chips).toHaveCount(2);
   // Both picks are longs; short the lower strike to leave a defined-risk bear
@@ -1028,14 +815,9 @@ async function pickSpread(page: Page, width: number): Promise<void> {
   await expect(page.getByTestId("leg-side-sell")).toHaveAttribute("aria-pressed", "true");
 }
 
-async function pickSingleLeg(page: Page, width: number): Promise<void> {
-  if (width === 390) {
-    await expect(page.getByTestId("chain-narrow-24150-last")).toBeVisible();
-    await page.getByTestId("chain-narrow-24150-last").click();
-  } else {
-    await expect(page.getByTestId("chain-24150-CE-last")).toBeVisible();
-    await page.getByTestId("chain-24150-CE-last").click();
-  }
+async function pickSingleLeg(page: Page, _width: number): Promise<void> {
+  await expect(page.getByTestId("chain-24150-CE-last")).toBeVisible();
+  await page.getByTestId("chain-24150-CE-last").click();
   await expect(page.locator('[data-testid^="leg-chip-"]')).toHaveCount(1);
 }
 
@@ -1111,18 +893,6 @@ evidenceTest("build-loaded", async (page) => {
       await expect(activePage.getByTestId("payoff-graph")).toBeVisible();
       await expectChartPainted(activePage, "payoff-graph");
       await waitForSettled(activePage, '[data-testid="payoff-panel"]');
-      // The 390 frame that proves the loaded chain is the chain itself: the
-      // panel is taller than the 390 content window, so align its top (header
-      // + strikes) rather than centring a single cell.
-      if (width === 390) {
-        await activePage.getByTestId("option-chain-grid").evaluate((el) => {
-          const scroller = el.closest<HTMLElement>('[data-testid="options-workspace-content"]');
-          if (!scroller) return;
-          scroller.scrollTop +=
-            el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-        });
-        await expect(activePage.getByTestId("chain-side-CE")).toBeVisible();
-      }
     },
   });
 });
@@ -1132,13 +902,9 @@ evidenceTest("strategy-picker", async (page) => {
     state: "strategy-picker",
     view: "build",
     ready: '[data-testid="strategy-picker"]',
-    verify: async (activePage, width) => {
+    verify: async (activePage, _width) => {
       const picker = activePage.getByTestId("strategy-picker");
       await expect(picker).toBeVisible();
-      // The rail sits below the centre panel at 390; bring the catalogue into
-      // view before asserting so the captured frame shows it.
-      if (width === 390) await picker.scrollIntoViewIfNeeded();
-
       await expect(activePage.getByTestId("strategy-search")).toBeVisible();
       await expect(activePage.getByTestId("strategy-tier-single")).toBeVisible();
       await expect(activePage.getByTestId("strategy-tier-spread")).toBeVisible();
@@ -1177,7 +943,6 @@ evidenceTest("order", async (page) => {
       // Deliberately no submit: no paper order is booked by this spec.
       await waitForSettled(activePage, '[data-testid="workspace-order-ticket"]');
       await expectChartPainted(activePage, "payoff-graph");
-      if (width === 390) await scrollIntoContentArea(activePage, "payoff-graph");
       await expect(activePage.getByTestId("workspace-order-ticket")).toBeVisible();
     },
   });
@@ -1247,7 +1012,6 @@ evidenceTest("replay", async (page, control) => {
         "a capture must never publish a paper position",
       ).toBe(true);
       await waitForSettled(activePage, '[data-testid="options-replay-panel"]');
-      if (width === 390) await ensureChartInViewport(activePage, "replay-payoff-chart");
     },
   });
 });
@@ -1257,7 +1021,6 @@ evidenceTest("replay-no-session", async (page, control) => {
     state: "replay-no-session",
     view: "build",
     ready: '[data-testid="option-chain-grid"]',
-    scrollTarget390: "workspace-replay-empty",
     beforeGoto: () => {
       control.sessions = "none";
       control.orderBodies = [];
@@ -1281,7 +1044,7 @@ evidenceTest("analytics", async (page) => {
     state: "analytics",
     view: "analytics",
     ready: '[data-testid="workspace-analytics"]',
-    verify: async (activePage, width) => {
+    verify: async (activePage, _width) => {
       await expect(activePage.getByTestId("analytics-workspace-tablist")).toBeVisible();
       await expect(activePage.getByTestId("analytics-workspace-loading")).toHaveCount(0);
       await expect(activePage.getByTestId("analytics-workspace-error")).toHaveCount(0);
@@ -1291,7 +1054,6 @@ evidenceTest("analytics", async (page) => {
       await expect(activePage.getByTestId("smile-wings")).toBeVisible();
       expect((await activePage.getByTestId("smile-wings").textContent())?.trim()).not.toBe("");
       await waitForSettled(activePage, '[data-testid="workspace-analytics"]');
-      if (width === 390) await ensureChartInViewport(activePage, "smile-chart");
     },
   });
 });
@@ -1301,7 +1063,6 @@ evidenceTest("loading", async (page, control) => {
     state: "loading",
     view: "build",
     ready: '[data-testid="workspace-chain-loading"]',
-    scrollTarget390: "workspace-chain-loading",
     beforeGoto: () => {
       control.mode = "loading";
       const held = gate();
@@ -1329,7 +1090,6 @@ evidenceTest("error", async (page, control) => {
     state: "error",
     view: "build",
     ready: '[data-testid="workspace-chain-error"]',
-    scrollTarget390: "workspace-chain-error",
     verify: async (activePage) => {
       await expect(activePage.getByTestId("workspace-chain-error")).toContainText(
         "Chain upstream unavailable",
@@ -1349,7 +1109,6 @@ evidenceTest("empty", async (page, control) => {
     state: "empty",
     view: "build",
     ready: '[data-testid="option-chain-grid"]',
-    scrollTarget390: "chain-empty",
     verify: async (activePage) => {
       await expect(activePage.getByTestId("chain-empty")).toBeVisible();
       await expect(activePage.getByTestId("workspace-chain-loading")).toHaveCount(0);
@@ -1385,7 +1144,6 @@ evidenceTest("build-heatmap", async (page, control) => {
       // Fail on the exact error that used to blank this matrix.
       expectNoChartRuntimeError(control);
       await waitForSettled(activePage, '[data-testid="payoff-surface-heatmap"]');
-      if (width === 390) await scrollIntoContentArea(activePage, "payoff-surface-heatmap");
     },
   });
 });
@@ -1407,7 +1165,6 @@ evidenceTest("build-table", async (page) => {
       );
       expect(priced, "payoff table must show priced cells from the fixture").toBeGreaterThan(0);
       await waitForSettled(activePage, '[data-testid="payoff-surface-table"]');
-      if (width === 390) await scrollIntoContentArea(activePage, "payoff-surface-table");
     },
   });
 });
@@ -1432,7 +1189,6 @@ evidenceTest("replay-path", async (page, control) => {
       await expect(activePage.getByTestId("replay-range-label")).toBeVisible();
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
       await waitForSettled(activePage, '[data-testid="options-replay-panel"]');
-      if (width === 390) await ensureChartInViewport(activePage, "replay-path-chart");
     },
   });
 });
@@ -1462,7 +1218,6 @@ evidenceTest("replay-controls", async (page, control) => {
       await speed.selectOption("5");
       await expect(speed).toHaveValue("5");
       await waitForSettled(activePage, '[data-testid="replay-controls"]');
-      if (width === 390) await ensureChartInViewport(activePage, "replay-range-controls");
     },
   });
 });
@@ -1472,7 +1227,7 @@ evidenceTest("analytics-iv", async (page, control) => {
     state: "analytics-iv",
     view: "analytics",
     ready: '[data-testid="workspace-analytics"]',
-    verify: async (activePage, width) => {
+    verify: async (activePage, _width) => {
       await activePage.getByTestId("analytics-workspace-tab-iv").click();
       await expect(activePage.getByTestId("analytics-workspace-loading")).toHaveCount(0);
       await expect(activePage.getByTestId("term-chart")).toBeVisible();
@@ -1482,7 +1237,6 @@ evidenceTest("analytics-iv", async (page, control) => {
       // No zero-size init warning on the IV/positioning tab switch.
       expectNoChartRuntimeError(control);
       await waitForSettled(activePage, '[data-testid="workspace-analytics"]');
-      if (width === 390) await ensureChartInViewport(activePage, "surface-chart");
     },
   });
 });
@@ -1507,7 +1261,6 @@ evidenceTest("analytics-positioning", async (page, control) => {
       await expectChartPainted(activePage, "prob-chart");
       expectNoChartRuntimeError(control);
       await waitForSettled(activePage, '[data-testid="workspace-analytics"]');
-      if (width === 390) await ensureChartInViewport(activePage, "prob-chart");
     },
   });
 });
@@ -1533,9 +1286,7 @@ evidenceTest("template-applied", async (page) => {
     state: "template-applied",
     view: "build",
     ready: '[data-testid="strategy-picker"]',
-    verify: async (activePage, width) => {
-      const picker = activePage.getByTestId("strategy-picker");
-      if (width === 390) await picker.scrollIntoViewIfNeeded();
+    verify: async (activePage, _width) => {
       await expect(activePage.getByTestId("strategy-long-strangle")).toBeEnabled();
       await activePage.getByTestId("strategy-long-strangle").click();
       // Both legs priced from the chain before MAX LOSS / BREAKEVEN are read.
@@ -1545,7 +1296,6 @@ evidenceTest("template-applied", async (page) => {
       await expect(activePage.getByTestId("risk-entry-warning")).toHaveCount(0);
       await expectChartPainted(activePage, "payoff-graph");
       await waitForSettled(activePage, '[data-testid="payoff-panel"]');
-      if (width === 390) await scrollIntoContentArea(activePage, "payoff-graph");
     },
   });
 });

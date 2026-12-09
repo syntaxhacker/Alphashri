@@ -24,16 +24,28 @@ function footer() {
 }
 
 describe("AnalyticsFooter", () => {
-  test("wraps four metrics into two phone columns but stays one 24px row from sm up", () => {
+  test("wraps four metrics into two phone columns but stays one row from sm up", () => {
     const root = footer();
     expect(root.className).toContain("flex-wrap");
     expect(root.className.split(" ")).not.toContain("h-[24px]");
-    expect(root.className).toContain("sm:h-[24px]");
+    // Two 12px lines (label 1.1 + value 1.2) need 28px; a fixed 24px band
+    // clipped the value line at the panel bottom.
+    expect(root.className).not.toContain("sm:h-[24px]");
+    expect(root.className).toContain("sm:min-h-[28px]");
     expect(root.children).toHaveLength(4);
     for (const child of Array.from(root.children)) {
       expect(child.className).toContain("w-1/2");
       expect(child.className).toContain("sm:flex-1");
     }
+  });
+
+  test("phone row two carries a top divider so stacked stats do not run on", () => {
+    const root = footer();
+    const cells = Array.from(root.children);
+    expect(cells[0]!.className).not.toContain("border-t");
+    expect(cells[2]!.className).toContain("border-t");
+    expect(cells[2]!.className).toContain("sm:border-t-0");
+    expect(cells[3]!.className).toContain("border-t");
   });
 
   test("does not mask clipped labels with overflow-hidden", () => {

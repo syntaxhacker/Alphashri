@@ -11,9 +11,9 @@
  * missing IV quote still leaves a real intrinsic P&L that belongs on the ramp.
  */
 
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
-import { compositeOver, pickTextColor } from "@/utils/contrast";
+import { compositeOver, parseColor, pickTextColor } from "@/utils/contrast";
 import { aggregateGreeks, type OptionLeg } from "@/utils/optionsMath";
 import { hasTimeValue } from "@/utils/payoffMatrix";
 
@@ -320,11 +320,44 @@ export function payoffTooltipHtml(
   return lines.join("");
 }
 
-/** Fill used for the per-cell label ink decision; visualMap owns the paint. */
-function labelInk(pnl: unknown): string {
-  const tone = isNum(pnl) && pnl < 0 ? palette.NEGATIVE : palette.POSITIVE;
-  const fill = compositeOver(tone, palette.BG, 0.9);
-  return pickTextColor(fill);
+/**
+ * Fill used for the per-cell label ink decision; visualMap owns the paint.
+ * The ink must follow the mapped fill, not the sign alone: a near-zero cell
+ * sits on the 0.16 neutral tint (dark ink ≈1.7:1), while the saturated
+ * extremes need the dark anchor (light ink ≈3.1:1). Interpolate the same
+ * five stops the visualMap paints, at the cell's domain position.
+ */
+const INK_STOPS: ReadonlyArray<{ at: number; tone: string; alpha: number }> = [
+  { at: 0, tone: palette.NEGATIVE, alpha: 0.92 },
+  { at: 0.25, tone: palette.NEGATIVE, alpha: 0.38 },
+  { at: 0.5, tone: palette.NEUTRAL, alpha: 0.16 },
+  { at: 0.75, tone: palette.POSITIVE, alpha: 0.38 },
+  { at: 1, tone: palette.POSITIVE, alpha: 0.92 },
+];
+
+function labelInk(pnl: unknown, domain: PnlDomain): string {
+  const span = domain.max - domain.min;
+  const at =
+    isNum(pnl) && Number.isFinite(span) && span > 0
+      ? Math.min(1, Math.max(0, (pnl - domain.min) / span))
+      : 0.5;
+  let lo = INK_STOPS[0];
+  let hi = INK_STOPS[INK_STOPS.length - 1];
+  for (let i = 0; i < INK_STOPS.length - 1; i++) {
+    if (at >= INK_STOPS[i].at && at <= INK_STOPS[i + 1].at) {
+      lo = INK_STOPS[i];
+      hi = INK_STOPS[i + 1];
+      break;
+    }
+  }
+  const t = hi.at === lo.at ? 0 : (at - lo.at) / (hi.at - lo.at);
+  const rgbLo = parseColor(lo.tone);
+  const rgbHi = parseColor(hi.tone);
+  const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
+  const tone = `#${[mix(rgbLo.r, rgbHi.r), mix(rgbLo.g, rgbHi.g), mix(rgbLo.b, rgbHi.b)]
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")}`;
+  return pickTextColor(compositeOver(tone, palette.BG, lo.alpha + (hi.alpha - lo.alpha) * t));
 }
 
 export interface PayoffCellDatum {
@@ -579,7 +612,7 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
         data: priced.map((datum) => ({
           ...datum,
           label: {
-            color: labelInk(datum.pnl),
+            color: labelInk(datum.pnl, domain),
             offset: !input.narrow && guideGroups.has(datum.y) ? [0, -5] : [0, 0],
           },
         })),

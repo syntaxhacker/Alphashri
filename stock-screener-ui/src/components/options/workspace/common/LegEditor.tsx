@@ -111,7 +111,11 @@ export function LegEditor(props: LegEditorProps) {
     if (leg) props.store.updateLeg(leg.id, update);
   }
 
+  /** A leg needs a real strike; with no chain strikes and no spot the ATM guess is 0. */
+  const canAdd = () => defaultStrike() > 0;
+
   function addLeg() {
+    if (!canAdd()) return;
     props.store.addLeg({
       symbol: props.symbol,
       expiry: props.expiry,
@@ -164,7 +168,15 @@ export function LegEditor(props: LegEditorProps) {
           {props.legs.length}
         </Text>
         <Box className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
-          <Button size="xs" variant="subtle" data-testid="leg-add" onClick={() => addLeg()}>
+          <Button
+            size="xs"
+            variant="subtle"
+            data-testid="leg-add"
+            disabled={!canAdd()}
+            title={canAdd() ? undefined : "Load a chain or spot first"}
+            aria-label="Add leg"
+            onClick={() => addLeg()}
+          >
             Add
           </Button>
           <Button

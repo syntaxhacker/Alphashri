@@ -43,6 +43,14 @@ def _frozen_clock(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _clear_replay_sessions_cache():
+    """Each test gets a cold ``replay_sessions`` cache (fresh DB per test)."""
+    service._clear_sessions_cache()
+    yield
+    service._clear_sessions_cache()
+
+
 @pytest.fixture
 def chain(db):
     """Four minutes of IRFC snapshot quotes for a 2-leg bull call spread."""
@@ -450,6 +458,56 @@ def test_replay_end_ts_summary_books_exit_costs(auth_client, chain):
     assert summary["markAt"] == f"{SESSION}T09:50:00+05:30"
 
 
+def test_replay_end_ts_beyond_last_frame_clamps_to_last_frame(auth_client, chain):
+    position = _place(auth_client, _replay_order())["position"]
+    # The chain fixture ends at 09:50; 15:50 is hours past the last frame,
+    # like the frontend's now-clock bound after the close.
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": last}
+    )
+    assert at_last.status_code == 200, at_last.text
+    beyond = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": beyond_end}
+    )
+    assert beyond.status_code == 200, beyond.text
+
+    at_last = at_last.json()
+    beyond = beyond.json()
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["coverage"] == at_last["coverage"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
+
+    # Within the recorded range the requested bound is unchanged.
+    within_end = f"{SESSION}T09:49:00+05:30"
+    within = auth_client.get(
+        f"/api/options-paper/replay/{position['id']}", params={"endTs": within_end}
+    )
+    assert within.status_code == 200, within.text
+    within = within.json()
+    assert within["endTs"] == within_end
+    assert within["summary"]["closedAt"] == within_end
+    assert len(within["frames"]) == 3
+
+
+def test_preview_end_ts_beyond_last_frame_clamps_closed_view(auth_client, chain):
+    last = f"{SESSION}T09:50:00+05:30"
+    beyond_end = f"{SESSION}T15:50:00+05:30"
+
+    at_last = _place(auth_client, _replay_order(dryRun=True, endTs=last))["replay"]
+    beyond = _place(
+        auth_client, _replay_order(dryRun=True, endTs=beyond_end))["replay"]
+
+    assert beyond["frames"] == at_last["frames"]
+    assert beyond["summary"] == at_last["summary"]
+    assert beyond["summary"]["closedAt"] == last
+    assert beyond["endTs"] == last
+
+
 def test_order_request_parses_end_ts_camel_and_snake():
     from api.options_paper.schemas import OptionPaperOrderRequest
 
@@ -610,6 +668,55 @@ def test_replay_sessions_omits_non_replayable_session(auth_client, db):
     assert not any(
         s["underlying"] == UNDERLYING and s["date"] == SESSION for s in sessions
     )
+
+
+def test_replay_sessions_underlying_filter_matches_full_list(
+        auth_client, chain, db, tmp_path, monkeypatch):
+    # Isolate from the real recorded-tape tree: DB-snapshot sessions only
+    # (the unpatched full-list compute parses every real day file, ~20s).
+    from options_paper.replay_data import FileChainProvider
+
+    monkeypatch.setattr(
+        service, "FileChainProvider",
+        lambda *a, **k: FileChainProvider(root=tmp_path),
+    )
+    monkeypatch.setattr(service, "available_sessions", lambda *a, **k: [SESSION])
+    # A second replayable underlying so the filter has something to exclude.
+    for offset in range(4):
+        ts = datetime.fromisoformat(f"{SESSION}T09:{47 + offset}:00")
+        db.add(OptionChainSnapshot(
+            ts=ts, underlying="RELIANCE", expiry=EXPIRY, strike=1300.0,
+            side="CE", ltp=12.0, iv=18.0, oi=900, volume=40, spot=1300.0,
+            session_date=SESSION, quotes_live=False, iv_source="upstox",
+        ))
+    db.commit()
+
+    full = auth_client.get("/api/options-paper/replay/sessions").json()["sessions"]
+    assert {s["underlying"] for s in full} >= {UNDERLYING, "RELIANCE"}
+
+    filtered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": UNDERLYING}
+    )
+    assert filtered.status_code == 200, filtered.text
+    filtered = filtered.json()["sessions"]
+    # Server-side filter == full list filtered client-side, exactly.
+    assert filtered == [s for s in full if s["underlying"] == UNDERLYING]
+    assert filtered and all(s["underlying"] == UNDERLYING for s in filtered)
+
+    # Case-insensitive symbol, and a valid-but-unknown symbol is an empty
+    # list (not an error); a path-traversal attempt is a 400.
+    lowered = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "irfc"}
+    ).json()["sessions"]
+    assert lowered == filtered
+    unknown = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "ZZTOP"}
+    )
+    assert unknown.status_code == 200 and unknown.json()["sessions"] == []
+    hostile = auth_client.get(
+        "/api/options-paper/replay/sessions", params={"underlying": "../IRFC"}
+    )
+    assert hostile.status_code == 400, hostile.text
 
 
 def test_chain_at_returns_tuple_legs(auth_client, chain):

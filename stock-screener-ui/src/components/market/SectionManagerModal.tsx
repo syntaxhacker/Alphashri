@@ -402,6 +402,7 @@ export function SectionManagerModal(props: SectionManagerModalProps): JSX.Elemen
           <Button
             size="xs"
             variant="subtle"
+            aria-label="Move section up"
             title="Move up"
             data-testid="section-move-up"
             onClick={() => move(-1)}
@@ -411,6 +412,7 @@ export function SectionManagerModal(props: SectionManagerModalProps): JSX.Elemen
           <Button
             size="xs"
             variant="subtle"
+            aria-label="Move section down"
             title="Move down"
             data-testid="section-move-down"
             onClick={() => move(1)}
@@ -585,6 +587,7 @@ export function SectionManagerModal(props: SectionManagerModalProps): JSX.Elemen
                     <Button
                       size="xs"
                       variant="subtle"
+                      aria-label="Remove condition"
                       title="Remove condition"
                       data-testid={`condition-remove-${index()}`}
                       onClick={() => removeCondition(index())}

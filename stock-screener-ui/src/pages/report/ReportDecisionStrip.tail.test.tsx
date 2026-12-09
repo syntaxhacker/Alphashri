@@ -184,7 +184,8 @@ describe("WINDOWS + MOVERS share one status row", () => {
     mount(flowReport);
 
     await waitFor(() => expect(screen.getByText("TCS")).toBeInTheDocument());
-    expect(screen.getByTestId("nifty-flow-windows")).toHaveTextContent("CALL BUYING");
+    expect(screen.getByTestId("flow-session")).toHaveTextContent("+₹2,657cr");
+    expect(screen.getByTestId("nifty-flow-windows")).not.toHaveTextContent("CALL BUYING");
     expect(windowsSection().style.display).not.toBe("none");
     expect(screen.queryByTestId("movers-retry")).toBeNull();
   });

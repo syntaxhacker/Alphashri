@@ -126,7 +126,7 @@ PROFILE_META = {
         'section_labels': {'primary': '🎯 APPROACHING 52W HIGH', 'secondary': '✅ TOUCHED 52W HIGH'},
         'section_descriptions': {
             'primary': 'Stocks nearing 52-week high using Upstox-computed ranges (no TradingView)',
-            'secondary': 'At or within 1% of Upstox 52-week high (gap < 1%); Days Ago = sessions since last within 2% of the high',
+            'secondary': 'At or within 1% of Upstox 52-week high (gap < 1%); Days Ago = calendar days since last within 2% of the high',
         },
         'filters': [
             {'key': 'max_52w_gap', 'label': '52W Gap ≤', 'type': 'number', 'min': -5, 'max': 20, 'step': 0.1, 'default': 5},

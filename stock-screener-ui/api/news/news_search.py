@@ -2,6 +2,8 @@ import asyncio
 import sys
 from datetime import datetime
 
+from config import IST
+
 from fastapi import APIRouter, HTTPException, Path, Query
 
 router = APIRouter(tags=["news"])
@@ -67,7 +69,7 @@ async def get_news(
             'items': news,
             'source': source or 'all',
             'total': len(news),
-            'fetchedAt': datetime.now().isoformat()
+            'fetchedAt': datetime.now(IST).isoformat()
         }
 
         if not source or source == 'all':

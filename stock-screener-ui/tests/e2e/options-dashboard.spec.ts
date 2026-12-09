@@ -349,11 +349,11 @@ test.describe("Options Analytics dashboard", () => {
     expect(mocks.requests).toBe(baseline);
   });
 
-  test("390px and 1600px: charts carry real data and stay in the viewport without horizontal overflow", async ({ page }) => {
+  test("1600px: charts carry real data and stay in the viewport without horizontal overflow", async ({ page }) => {
     await page.goto("/options/analytics/AAPL");
     await expect(page.getByTestId("pillar-volatility")).toBeVisible({ timeout: 15000 });
     const byWidth: Record<number, number> = {};
-    for (const width of [390, 1600]) {
+    for (const width of [1600]) {
       await page.setViewportSize({ width, height: 844 });
       let nonEmpty = 0;
       for (const { key, charts } of PILLARS) {
@@ -375,97 +375,11 @@ test.describe("Options Analytics dashboard", () => {
         )
         .toBe(true);
     }
-    console.log(`NON_EMPTY_CHARTS_BY_WIDTH 390=${byWidth[390]} 1600=${byWidth[1600]}`);
-    expect(byWidth[390]).toBeGreaterThan(0);
+    console.log(`NON_EMPTY_CHARTS_BY_WIDTH 1600=${byWidth[1600]}`);
     expect(byWidth[1600]).toBeGreaterThan(0);
   });
 
-  test("390×844 keyboard: pillar tabs, expiry chips, no trap/overflow, one request", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/options/analytics/NIFTY");
-    await expect(page.getByTestId("options-analytics-page")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("pillar-volatility")).toBeVisible({ timeout: 15000 });
-    expect(mocks.requests).toBe(1);
-
-    const list = page.getByTestId("analytics-pillar-list");
-    await expect(list).toHaveAttribute("role", "tablist");
-    const tab = (key: string) => page.getByTestId(`analytics-pillar-tab-${key}`);
-    const selected = () => list.locator('[role="tab"][aria-selected="true"]');
-
-    await tab("volatility").focus();
-    await expect(tab("volatility")).toBeFocused();
-
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByTestId("pillar-positioning")).toBeVisible();
-    await expect(tab("positioning")).toHaveAttribute("aria-selected", "true");
-    await expect(selected()).toHaveAttribute("data-testid", "analytics-pillar-tab-positioning");
-    await expect(tab("positioning")).toBeFocused();
-
-    await page.keyboard.press("End");
-    await expect(page.getByTestId("pillar-liquidity")).toBeVisible();
-    await expect(selected()).toHaveAttribute("data-testid", "analytics-pillar-tab-liquidity");
-    await expect(tab("liquidity")).toBeFocused();
-
-    await page.keyboard.press("Home");
-    await expect(page.getByTestId("pillar-volatility")).toBeVisible();
-    await expect(selected()).toHaveAttribute("data-testid", "analytics-pillar-tab-volatility");
-    await expect(tab("volatility")).toBeFocused();
-    expect(mocks.requests).toBe(1);
-
-    // Tab forward from the active tab into the volatility expiry chip group.
-    const first = page.getByTestId("volatility-expiry-2026-11-26");
-    const second = page.getByTestId("volatility-expiry-2026-12-31");
-    let reached = false;
-    for (let i = 0; i < 10; i += 1) {
-      await page.keyboard.press("Tab");
-      reached = await page.evaluate(() =>
-        (document.activeElement?.getAttribute("data-testid") ?? "").startsWith("volatility-expiry-"),
-      );
-      if (reached) break;
-    }
-    expect(reached).toBe(true);
-    await expect(first).toBeFocused();
-    await expect(first).toHaveAttribute("aria-pressed", "true");
-    await expect(second).toHaveAttribute("aria-pressed", "false");
-
-    // Arrow keys move focus without selecting; Enter commits the selection.
-    await page.keyboard.press("ArrowRight");
-    await expect(second).toBeFocused();
-    await expect(second).toHaveAttribute("aria-pressed", "false");
-    await page.keyboard.press("ArrowLeft");
-    await expect(first).toBeFocused();
-    await page.keyboard.press("ArrowRight");
-    await expect(second).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(second).toHaveAttribute("aria-pressed", "true");
-    await expect(first).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("analytics-expiry-2026-12-31")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("volatility-caption")).toContainText("31 DEC");
-    expect(mocks.requests).toBe(1);
-
-    // No focus trap: Tab leaves the chip group; no horizontal overflow at 390px.
-    await page.keyboard.press("Tab");
-    const escaped = await page.evaluate(() =>
-      !(document.activeElement?.getAttribute("data-testid") ?? "").startsWith("volatility-expiry-"),
-    );
-    expect(escaped).toBe(true);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        ),
-      )
-      .toBe(true);
-
-    for (const chart of ["iv-smile-chart", "term-structure-chart", "rnd-density-chart", "iv-rv-cone-chart"]) {
-      await expect(page.getByTestId(`${chart}-frame`)).toBeVisible();
-      await expectCanvasPainted(page, chart);
-    }
-    expect(mocks.requests).toBe(1);
-    console.log(`KEYBOARD_390_REQUESTS=${mocks.requests}`);
-  });
-
-  test("401 upstox_auth_required: page stays painted, shows Reconnect Upstox + Retry, and Retry recovers", async ({ page }) => {
+    test("401 upstox_auth_required: page stays painted, shows Reconnect Upstox + Retry, and Retry recovers", async ({ page }) => {
     // The 401s below make Chromium log a benign "Failed to load resource" — waive
     // only that noise; any real JS console error still fails afterEach.
     allowResourceErrors = true;

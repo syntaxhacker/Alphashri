@@ -297,3 +297,47 @@ describe("Badge — component token tier", () => {
     }
   });
 });
+
+describe("Badge — tone and icon alignment", () => {
+  test("exposes the resolved semantic tone and variant", () => {
+    render(() => (
+      <>
+        <Badge color="success" data-testid="bt-ok">ok</Badge>
+        <Badge color="neutral" data-testid="bt-neutral">n</Badge>
+        <Badge variant="dot" data-testid="bt-dot">d</Badge>
+        <Badge data-testid="bt-default">x</Badge>
+      </>
+    ));
+    expect(screen.getByTestId("bt-ok")).toHaveAttribute("data-tone", "positive");
+    expect(screen.getByTestId("bt-neutral")).toHaveAttribute("data-tone", "muted");
+    expect(screen.getByTestId("bt-dot")).toHaveAttribute("data-variant", "dot");
+    expect(screen.getByTestId("bt-default")).toHaveAttribute("data-tone", "primary");
+    expect(screen.getByTestId("bt-default")).toHaveAttribute("data-variant", "light");
+  });
+
+  test("scales the icon gap with the badge height instead of one fixed gap", () => {
+    render(() => (
+      <>
+        <Badge size="xs" data-testid="gap-xs">x</Badge>
+        <Badge data-testid="gap-sm">s</Badge>
+        <Badge size="xl" data-testid="gap-xl">l</Badge>
+      </>
+    ));
+    expect(screen.getByTestId("gap-xs").style.gap).toBe("2px");
+    expect(screen.getByTestId("gap-sm").style.gap).toBe("4px");
+    expect(screen.getByTestId("gap-xl").style.gap).toBe("6px");
+  });
+
+  test("keeps icon slots on the text centre line", () => {
+    render(() => (
+      <Badge leftSection={<span>↑</span>} rightSection={<span>!</span>} data-testid="slots">
+        +2.4%
+      </Badge>
+    ));
+    const slots = Array.from(screen.getByTestId("slots").children) as HTMLElement[];
+    for (const slot of [slots[0], slots[slots.length - 1]]) {
+      expect(slot.className).toContain("items-center");
+      expect(slot.className).toContain("leading-none");
+    }
+  });
+});

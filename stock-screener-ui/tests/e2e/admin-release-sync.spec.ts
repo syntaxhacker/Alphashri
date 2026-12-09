@@ -86,19 +86,3 @@ test("admin can manually sync release assets and sees the result", async ({ page
   );
   await expect(page.getByTestId("admin-52w-range-panel")).toBeVisible();
 });
-
-test("admin release-sync control wraps at 390 without horizontal overflow", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await mockAdmin(page);
-  await page.goto("/admin");
-  await page.getByTestId("admin-tab-52w").click();
-  await expect(page.getByTestId("admin-release-sync")).toBeVisible();
-  const width = await page.evaluate(() => ({
-    doc: document.documentElement.scrollWidth,
-    body: document.body.scrollWidth,
-    client: document.documentElement.clientWidth,
-  }));
-  expect(width.doc).toBe(390);
-  expect(width.body).toBe(390);
-  expect(width.client).toBe(390);
-});

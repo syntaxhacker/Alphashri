@@ -1,8 +1,14 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { ScrollArea } from "./ScrollArea";
+
+function setScrollMetrics(el: HTMLElement, box: { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }) {
+  for (const [key, value] of Object.entries(box)) {
+    Object.defineProperty(el, key, { configurable: true, value });
+  }
+}
 
 describe("ScrollArea", () => {
   it("renders children with overflow-auto and default sizing", () => {
@@ -30,5 +36,31 @@ describe("ScrollArea", () => {
     expect(screen.getByTestId("sa")).toHaveStyle("overflow: auto");
     expect(screen.getByTestId("sa").getAttribute("style") || "").not.toContain("height");
     expect(screen.getByTestId("item")).toBeInTheDocument();
+  });
+
+  it("contains overscroll and keeps a stable scrollbar gutter", () => {
+    render(() => <ScrollArea data-testid="sa" />);
+    expect(screen.getByTestId("sa")).toHaveClass("overscroll-contain");
+    expect(screen.getByTestId("sa").className).toContain("[scrollbar-gutter:stable]");
+  });
+
+  it("reports which axis actually overflows from the live box", () => {
+    render(() => <ScrollArea data-testid="sa" />);
+    const sa = screen.getByTestId("sa");
+    expect(sa).not.toHaveAttribute("data-overflow-x");
+    expect(sa).not.toHaveAttribute("data-overflow-y");
+
+    setScrollMetrics(sa, { scrollWidth: 900, clientWidth: 400, scrollHeight: 200, clientHeight: 200 });
+    fireEvent.scroll(sa);
+
+    expect(sa).toHaveAttribute("data-overflow-x", "true");
+    expect(sa).not.toHaveAttribute("data-overflow-y");
+  });
+
+  it("forwards a caller ref while keeping its own measurement hook", () => {
+    let forwarded: HTMLElement | undefined;
+    render(() => <ScrollArea data-testid="sa" ref={(el: HTMLElement) => (forwarded = el)} />);
+
+    expect(forwarded).toBe(screen.getByTestId("sa"));
   });
 });

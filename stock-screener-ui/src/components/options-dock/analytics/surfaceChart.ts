@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 /**
  * Pure helpers for the strike × expiry IV surface. Kept DOM- and Solid-free so
  * the lattice (quoted vs. missing) can be asserted directly in tests and reused

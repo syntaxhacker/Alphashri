@@ -122,6 +122,7 @@ export function TemplateTreeView(props: TemplateTreeViewProps) {
                 variant="subtle"
                 color="primary"
                 onClick={() => props.onEditStrategy(config)}
+                aria-label={`Edit ${config.name} strategy`}
                 data-testid={`edit-strategy-btn-${id}`}
               >
                 <IconEdit size={14} />
@@ -133,6 +134,7 @@ export function TemplateTreeView(props: TemplateTreeViewProps) {
                 variant="subtle"
                 color="error"
                 onClick={() => props.onDeleteStrategy(id)}
+                aria-label={`Delete ${config.name} strategy`}
                 data-testid={`delete-strategy-btn-${id}`}
               >
                 <IconTrash size={14} />
@@ -148,6 +150,7 @@ export function TemplateTreeView(props: TemplateTreeViewProps) {
               variant="subtle"
               color="secondary"
               onClick={() => props.onEditTemplate(config)}
+              aria-label={`Edit ${config.name} template params`}
               data-testid={`edit-template-btn-${id}`}
             >
               <IconEdit size={14} />
@@ -167,6 +170,7 @@ export function TemplateTreeView(props: TemplateTreeViewProps) {
                   props.onSyncVariations(id);
                 }
               }}
+              aria-label={`Push ${config.name} params to all variations`}
               data-testid={`sync-variations-btn-${id}`}
             >
               <IconRefresh size={14} />
@@ -178,6 +182,7 @@ export function TemplateTreeView(props: TemplateTreeViewProps) {
               variant="subtle"
               color="info"
               onClick={() => props.onCreateFromTemplate(config)}
+              aria-label={`Create variation from ${config.name}`}
               data-testid={`create-variation-btn-${id}`}
             >
               <IconPlus size={14} />
