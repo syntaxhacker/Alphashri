@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe("MovingNowStrip", () => {
-  test("renders spot delta, net OI and basis level over the last 15m", () => {
+  test("renders spot delta and basis level over the last 15m, with no NET OI cell", () => {
     setOiPoints(risingPoints());
     setReport(futuresReport());
     mount();
@@ -98,20 +98,19 @@ describe("MovingNowStrip", () => {
     expect(spotLine.getAttribute("stroke")).toBe(palette.POSITIVE);
     expect(spotLine.getAttribute("points")).not.toBe("");
 
-    // Latest net = PE − CE = +2.75M; the window change is positive.
-    expect(screen.getByTestId("moving-now-flow")).toHaveTextContent("NET OI 15m");
-    expect(screen.getByTestId("moving-now-flow-value")).toHaveTextContent("+2.8M");
-    const flowLine = screen
-      .getByTestId("moving-now-flow")
-      .querySelector("polyline") as unknown as SVGPolylineElement;
-    expect(flowLine.getAttribute("stroke")).toBe(palette.POSITIVE);
+    // The 15m CE−PE net-OI window is shown once, by the decision strip's
+    // flow windows — the strip must not restate it.
+    expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-flow-spark")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-flow-value")).not.toBeInTheDocument();
+    expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
 
     // Basis = last futures close 25,020.5 − spot 25,012 = +8.5.
     expect(screen.getByTestId("moving-now-basis")).toHaveTextContent("BASIS");
     expect(screen.getByTestId("moving-now-basis-value")).toHaveTextContent("+8.5");
   });
 
-  test("a falling spot and a falling net stroke NEGATIVE with signed deltas", () => {
+  test("a falling spot strokes NEGATIVE with a signed delta", () => {
     const points: OiPoint[] = [];
     for (let i = 0; i <= 5; i++) {
       const ce = 20_000_000 + i * 1_000_000;
@@ -131,12 +130,8 @@ describe("MovingNowStrip", () => {
       .getByTestId("moving-now-spot")
       .querySelector("polyline") as unknown as SVGPolylineElement;
     expect(spotLine.getAttribute("stroke")).toBe(palette.NEGATIVE);
-    // Latest net: pe 17.5M − ce 25M = −7.5M, window change negative.
-    expect(screen.getByTestId("moving-now-flow-value")).toHaveTextContent("−7.5M");
-    const flowLine = screen
-      .getByTestId("moving-now-flow")
-      .querySelector("polyline") as unknown as SVGPolylineElement;
-    expect(flowLine.getAttribute("stroke")).toBe(palette.NEGATIVE);
+    expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
     // No futures block → honest dash, no invented level.
     expect(screen.getByTestId("moving-now-basis")).toHaveTextContent("—");
   });
@@ -147,10 +142,12 @@ describe("MovingNowStrip", () => {
     mount();
 
     expect(screen.getByTestId("moving-now-strip")).toBeInTheDocument();
-    for (const id of ["moving-now-spot", "moving-now-flow", "moving-now-basis"]) {
+    for (const id of ["moving-now-spot", "moving-now-basis"]) {
       expect(screen.getByTestId(id)).toHaveTextContent("—");
       expect(screen.getByTestId(id).querySelector("polyline")).toBeNull();
     }
+    expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NaN");
   });
 
@@ -161,7 +158,7 @@ describe("MovingNowStrip", () => {
 
     expect(screen.getByTestId("moving-now-spot")).toHaveTextContent("—");
     expect(screen.getByTestId("moving-now-spot").querySelector("polyline")).toBeNull();
-    expect(screen.getByTestId("moving-now-flow")).toHaveTextContent("—");
+    expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
     // Basis does not depend on the sparkline window.
     expect(screen.getByTestId("moving-now-basis-value")).toHaveTextContent("+8.5");
   });
