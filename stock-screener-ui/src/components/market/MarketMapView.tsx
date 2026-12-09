@@ -270,6 +270,23 @@ export function tileLogoSizePx(input: {
   return size;
 }
 
+// Linear-interpolation percentile over an ascending array (matches the
+// backend `_percentile_sorted` convention the relvol probe used).
+function percentileOfSorted(sorted: number[], p: number): number {
+  if (!sorted.length) return 0;
+  const rank = p * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
+}
+
+function relVolSizeNoteText(values: number[]): string {
+  if (!values.length) return "size ∝ √RelVol";
+  const sorted = [...values].sort((a, b) => a - b);
+  return `size ∝ √RelVol · median ${percentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${percentileOfSorted(sorted, 0.99).toFixed(1)}×`;
+}
+
 /**
  * Owns the ECharts lifecycle. The shared builder owns area and tile order from
  * the size metric; this canvas repaints each fill from the colour metric's own
@@ -354,6 +371,25 @@ function MarketTreemapCanvas(props: {
   });
   const colorConfig = createMemo(() => resolveStockMetric(props.metrics, props.colorMetric));
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  const isRelVolSize = createMemo(() => props.metric === "relative_volume");
+  const sizeNoteText = createMemo(() =>
+    isRelVolSize()
+      ? relVolSizeNoteText(
+          props.stocks
+            .map((s) => getRawMetricValue(s, "relative_volume"))
+            .filter((v): v is number => v !== null && Number.isFinite(v)),
+        )
+      : `size: ${sizeConfig().label}`,
+  );
+  const canvasAriaLabel = createMemo(() => {
+    const base = `Stock heatmap sized by ${isRelVolSize() ? "√Rel Volume" : sizeConfig().label}, coloured by ${colorConfig().label}`;
+    if (!isRelVolSize()) return base;
+    if (colorDomain().clampedHigh)
+      return `${base} (saturates ≥${safeFmt(colorConfig(), colorDomain().max)})`;
+    if (colorDomain().clampedLow)
+      return `${base} (saturates ≤${safeFmt(colorConfig(), colorDomain().min)})`;
+    return base;
+  });
   createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
 
   // Logo ranking (top 24 by area + URLs) depends only on the built data —
@@ -665,7 +701,7 @@ function MarketTreemapCanvas(props: {
     props.stocks.length > 0 ? (
       <Box
         className="flex flex-wrap items-center gap-2 px-2 min-h-6 flex-shrink-0"
-        title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
+        title={`${sizeNoteText()} · ${MARKET_COLOR_SCALE_NOTE}${
           colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
         }`}
         data-testid="market-map-legend"
@@ -674,7 +710,7 @@ function MarketTreemapCanvas(props: {
           {colorConfig().label}
         </Text>
         <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
-          size: {sizeConfig().label}
+          {sizeNoteText()}
         </Text>
         <Text
           size="xs"
@@ -784,7 +820,7 @@ function MarketTreemapCanvas(props: {
         <div
           ref={(el) => (chartEl = el)}
           role="img"
-          aria-label={`Stock heatmap sized by ${sizeConfig().label}, coloured by ${colorConfig().label}`}
+          aria-label={canvasAriaLabel()}
           data-testid="market-map-canvas"
           style={{ height: "100%", width: "100%" }}
         />

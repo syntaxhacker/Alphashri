@@ -195,7 +195,7 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
 
   test.each([
     ["change_pct", ["B", "A"], [4, 2]],
-    ["relative_volume", ["A", "B"], [3, 1.5]],
+    ["relative_volume", ["A", "B"], [Math.sqrt(3), Math.sqrt(1.5)]],
     ["pos_52w", ["B", "A"], [70, 40]],
     ["rsi", ["B", "A"], [45, 15]],
     ["market_cap", ["B", "A"], [200 * 1e7, 100 * 1e7]],
@@ -471,6 +471,50 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     const range = screen.getByTestId("market-map-color-range");
     expect(range).toHaveTextContent("-12.9%");
     expect(range).toHaveTextContent("+29.3%");
+  });
+
+  test("V455: relvol size legend is quantitative sqrt with median/p99 from current rows", async () => {
+    // 101 rows, relvol 0..100: median (rank 50) = 50.0, p99 (rank 99) = 99.0.
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      ...row(`R${i}`, 100 + i, 55),
+      relativeVolume: i,
+    }));
+    await renderMap(() => <MarketMapView rows={rows} sizeBy="relative_volume" />);
+    expect(screen.getByTestId("market-map-size-note")).toHaveTextContent(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    expect(screen.getByTestId("market-map-legend").getAttribute("title")).toContain(
+      "size ∝ √RelVol · median 50.0× · p99 99.0×",
+    );
+    // Null relvol rows are excluded from the percentile population.
+    expect(screen.getByTestId("market-map-size-note").textContent).not.toContain("NaN");
+  });
+
+  test("V455: relvol canvas aria names sqrt sizing and colour saturation; other metrics keep plain aria", async () => {
+    const rows = [
+      { ...row("A", 100, 55), relativeVolume: 0.7 },
+      { ...row("B", 200, 60), relativeVolume: 100 },
+    ];
+    await renderMap(() => (
+      <MarketMapView
+        rows={rows}
+        sizeBy="relative_volume"
+        aggregates={{ color_domains: { relative_volume: { min: 0, max: 2.8 } } }}
+      />
+    ));
+    const canvas = screen.getByTestId("market-map-canvas");
+    expect(canvas).toHaveAccessibleName(/√Rel Volume/);
+    expect(canvas).toHaveAccessibleName(/coloured by Rel Volume/);
+    expect(canvas).toHaveAccessibleName(/saturates ≥2\.8x/);
+    expect(screen.getByTestId("market-map-size-note").textContent).toContain("√RelVol");
+  });
+
+  test("V455: non-relvol size legend stays plain 'size: <label>' with no sqrt", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 60)]} />);
+    expect(screen.getByTestId("market-map-size-note")).toHaveTextContent("size: Day Change");
+    expect(screen.getByTestId("market-map-size-note").textContent).not.toContain("√");
+    expect(screen.getByTestId("market-map-canvas")).toHaveAccessibleName(/sized by Day Change/);
+    expect(screen.getByTestId("market-map-canvas").getAttribute("aria-label")).not.toContain("√");
   });
 });
 
