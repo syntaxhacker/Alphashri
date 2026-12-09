@@ -7,12 +7,19 @@ import { closeOptionPaperPosition, fetchOptionPaperPositions } from "@/api/optio
 import { getOptionsPaperState, resetOptionsPaper } from "@/state/optionsPaper";
 import type { OptionPaperPosition } from "@/types/optionsPaper";
 import { PositionsPanel } from "./PositionsPanel";
+import { staleMarkCaption } from "./PositionsPanel.columns";
 
 vi.mock("@/api/optionsPaper", () => ({
   fetchOptionPaperPositions: vi.fn(),
   closeOptionPaperPosition: vi.fn(),
   addOptionPaperLeg: vi.fn(),
 }));
+
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@solidjs/router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useNavigate: () => routerMocks.navigate };
+});
 
 const fetchMock = vi.mocked(fetchOptionPaperPositions);
 const closeMock = vi.mocked(closeOptionPaperPosition);
@@ -66,6 +73,22 @@ function position(id: number, status: "open" | "closed" = "open"): OptionPaperPo
   };
 }
 
+/** Naive IST wall-clock string, exactly as the API emits markTs (no offset). */
+function istWallClock(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}`;
+}
+
 beforeEach(() => {
   resetOptionsPaper();
   vi.clearAllMocks();
@@ -83,6 +106,77 @@ describe("PositionsPanel", () => {
     await waitFor(() => expect(screen.getByTestId("positions-empty")).toHaveTextContent("No open positions."));
     expect(screen.queryByTestId("positions-table")).not.toBeInTheDocument();
     expect(screen.getByTestId("positions-empty").textContent?.length ?? 0).toBeLessThan(40);
+  });
+
+  it("shows loading, not the empty state, while the first fetch is pending", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    renderWithProviders(() => <PositionsPanel />);
+
+    expect(await screen.findByTestId("positions-loading")).toHaveTextContent("Loading positions…");
+    expect(screen.queryByTestId("positions-empty")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state only after a completed fetch returns zero rows", async () => {
+    fetchMock.mockResolvedValueOnce([]);
+    renderWithProviders(() => <PositionsPanel />);
+
+    expect(await screen.findByTestId("positions-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("positions-loading")).not.toBeInTheDocument();
+  });
+
+  it("labels a stale naive IST mark under the P&L header and stays silent for a fresh mark", () => {
+    const staleDate = new Date(Date.now() - 5 * 60_000);
+    const stale = istWallClock(staleDate);
+    const { unmount } = renderWithProviders(() => (
+      <PositionsPanel positions={[{ ...position(7), markTs: stale }]} />
+    ));
+    const caption = screen.getByTestId("positions-pnl-as-of");
+    // Naive wire time is IST wall-clock: the caption keeps its exact digits in
+    // any runner TZ (no double shift through a UTC parse + IST format).
+    expect(caption).toHaveTextContent(`as of ${stale.slice(11, 16)}`);
+    // Caption stacks on its own block line below the block P&L label, and
+    // wraps inside its cell (no nowrap overflow into the next header).
+    expect(caption.className).toContain("block");
+    expect(caption.className).toContain("break-words");
+    expect(caption.className).not.toContain("whitespace-nowrap");
+    const label = screen.getByTestId("positions-pnl-header-label");
+    expect(label).toHaveTextContent("P&L");
+    expect(label.className).toContain("block");
+    expect(label.nextElementSibling).toBe(caption);
+    unmount();
+
+    // Cross-day mark: date-qualified so a bare clock never reads as today.
+    const crossDay = renderWithProviders(() => (
+      <PositionsPanel positions={[{ ...position(7), markTs: "2026-11-16T22:27:00" }]} />
+    ));
+    const crossCaption = screen.getByTestId("positions-pnl-as-of");
+    expect(crossCaption).toHaveTextContent("as of 16 Nov 22:27");
+    expect(crossCaption.className).toContain("block");
+    expect(crossCaption.className).toContain("break-words");
+    expect(crossCaption.className).not.toContain("whitespace-nowrap");
+    expect(screen.getByTestId("positions-pnl-header-label").nextElementSibling).toBe(crossCaption);
+    crossDay.unmount();
+
+    renderWithProviders(() => (
+      <PositionsPanel positions={[{ ...position(7), markTs: istWallClock(new Date()) }]} />
+    ));
+    expect(screen.queryByTestId("positions-pnl-as-of")).not.toBeInTheDocument();
+    // Without a stale mark the label keeps its block line and no caption follows.
+    expect(screen.getByTestId("positions-pnl-header-label").nextElementSibling).toBeNull();
+  });
+
+  it("parses markTs offsets consistently: naive is IST wall-clock, +05:30 and Z convert", () => {
+    const now = Date.parse("2026-12-08T18:00:00+05:30");
+    const row = (markTs: string | null) => ({ ...position(7), markTs });
+    expect(staleMarkCaption([row("2026-12-08T15:45:00")], now)).toBe("as of 15:45");
+    expect(staleMarkCaption([row("2026-12-08T15:45:00+05:30")], now)).toBe("as of 15:45");
+    expect(staleMarkCaption([row("2026-12-08T10:15:00Z")], now)).toBe("as of 15:45");
+    // Different IST day vs `now`: date-qualified, in every offset form.
+    expect(staleMarkCaption([row("2026-11-16T22:27:00")], now)).toBe("as of 16 Nov 22:27");
+    expect(staleMarkCaption([row("2026-11-16T22:27:00+05:30")], now)).toBe("as of 16 Nov 22:27");
+    expect(staleMarkCaption([row("2026-11-16T16:57:00Z")], now)).toBe("as of 16 Nov 22:27");
+    expect(staleMarkCaption([row("2026-12-08T17:59:30+05:30")], now)).toBeNull();
+    expect(staleMarkCaption([row(null)], now)).toBeNull();
   });
 
   it("renders one error line when the book cannot load", async () => {
@@ -107,6 +201,55 @@ describe("PositionsPanel", () => {
     expect(screen.getByTestId("positions-row-9")).toBeInTheDocument();
     expect(screen.queryByTestId("positions-row-7")).not.toBeInTheDocument();
     expect(screen.queryByTestId("positions-close-9")).not.toBeInTheDocument();
+  });
+
+  it("navigates to the single-position replay on row click and keyboard activation", () => {
+    renderWithProviders(() => (
+      <PositionsPanel positions={[position(7), position(9)]} />
+    ));
+
+    const row = screen.getByTestId("positions-row-7") as HTMLElement;
+    // TanStackTable makes an onRowClick row focusable, clickable and pointer-cursored.
+    expect(row).toHaveAttribute("tabindex", "0");
+    expect(row).toHaveAttribute("data-clickable", "true");
+    expect(row.style.cursor).toBe("pointer");
+
+    fireEvent.click(row);
+    expect(getOptionsPaperState().selectedPositionId).toBe(7);
+    expect(row).toHaveClass("row-selected");
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/options/replay/7");
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/7");
+
+    fireEvent.keyDown(screen.getByTestId("positions-row-9"), { key: " " });
+    expect(getOptionsPaperState().selectedPositionId).toBe(9);
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith("/options/replay/9");
+  });
+
+  it("uses the shared TanStackTable density and keeps column alignment", () => {
+    const { container } = renderWithProviders(() => (
+      <PositionsPanel positions={[position(7)]} />
+    ));
+
+    for (const node of Array.from(container.querySelectorAll("*"))) {
+      const cls = node.getAttribute("class") ?? "";
+      expect(cls, `<${node.tagName} class="${cls}">`).not.toContain("[&_td]");
+      expect(cls, `<${node.tagName} class="${cls}">`).not.toContain("[&_th]");
+    }
+
+    const cells = Array.from(
+      screen.getByTestId("positions-row-7").querySelectorAll<HTMLElement>("td"),
+    );
+    expect(cells.map((cell) => cell.style.textAlign)).toEqual([
+      "left",
+      "center",
+      "left",
+      "right",
+      "right",
+      "center",
+    ]);
   });
 
   it("closes a position through the shared adapter and selects a row for add-leg", async () => {

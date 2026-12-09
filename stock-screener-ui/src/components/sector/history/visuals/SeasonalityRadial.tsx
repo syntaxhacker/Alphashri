@@ -4,7 +4,7 @@ import { seasonalityByMonth, seasonalitySampleLabel } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_NEGATIVE, CHART_NEUTRAL, CHART_POSITIVE } from "./chartPalette";
 import { baseOption, categoryAxis, tooltipStyle, valueAxis } from "./core/chartBase";
-import { MONTH_NAMES, signedPct } from "./shared";
+import { MONTH_NAMES, escapeHtml, signedPct } from "./shared";
 
 const CHART_HEIGHT = 300;
 
@@ -35,14 +35,6 @@ export interface SeasonalityRadialModel {
 
 interface SeasonalityTooltipParam {
   dataIndex?: number;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function round(value: number, digits = 2): number {

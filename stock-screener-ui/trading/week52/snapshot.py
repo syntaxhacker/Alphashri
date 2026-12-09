@@ -7,6 +7,10 @@ drifting apart.
 from datetime import datetime, timedelta
 from typing import Optional
 
+import config
+
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
+from trading.week52.math import calendar_days_between
 from trading.week52_utils import calculate_52w_high
 
 
@@ -24,11 +28,11 @@ def build_52w_daily_snapshot(
     ``df_length``); the API deliberately omits them from its envelope.
     """
     if date_str:
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
+        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
         to_date = date_str
     else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
+        to_date = datetime.now(config.IST).strftime("%Y-%m-%d")
+        from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
 
     df = api.fetch_historical_data_v3(
         symbol=symbol,
@@ -47,16 +51,26 @@ def build_52w_daily_snapshot(
 
     high_52w = calculate_52w_high(highs, period=252, exclude_current=True) or 0.0
 
+    # Two units, never one field: ``days_since_52w_high`` is calendar days (the
+    # LevelBook/UI contract), ``bars_since_52w_high`` is trading sessions (the
+    # unit every 52W strategy gate was calibrated in).
     days_since_52w_high = 0
+    bars_since_52w_high = 0
     if high_52w > 0 and len(highs) >= 2:
         past_highs = highs[:-1]
         window = past_highs[-252:] if len(past_highs) >= 252 else past_highs
         if len(window) >= 2:
             reversed_window = list(reversed(window))
             try:
-                days_since_52w_high = reversed_window.index(high_52w)
+                offset = reversed_window.index(high_52w)
             except ValueError:
                 pass
+            else:
+                bars_since_52w_high = offset
+                touch_idx = len(df) - 2 - offset
+                days_since_52w_high = calendar_days_between(
+                    df.index[touch_idx], df.index[len(df) - 1]
+                ) or 0
 
     avg_volume_20d = 0.0
     if len(volumes) >= 20:
@@ -82,6 +96,7 @@ def build_52w_daily_snapshot(
         "current_price": current_price,
         "high_52w": high_52w,
         "days_since_52w_high": days_since_52w_high,
+        "bars_since_52w_high": bars_since_52w_high,
         "daily_highs": highs,
         "daily_closes": closes,
         "daily_lows": lows,

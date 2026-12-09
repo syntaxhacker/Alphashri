@@ -28,7 +28,7 @@ Owner surface: Screener → Market tab (`/screener`).
 | A stored-payload-is-garbage-must-not-render precedent: the market snapshot cache validates every field and **deletes** a bad entry instead of throwing | `src/api/marketScreener.ts:39-75` |
 | Test harness: `auth_client` (user `test@example.com`) and `client` (no user) | `tests/api/conftest.py:100-120` |
 | E2E harness: `setupApiMocks` + `loginAsTestUser`, market panel fully mocked | `tests/e2e/market-screener.spec.ts:1-20` |
-| Alembic has exactly one head: `ev1a2b3c4d5e` (verified by computing revisions minus `down_revision`s across `db/migrations/versions/`) | `db/migrations/versions/2026_10_29_1200-ev1a2b3c4d5e_add_corporate_events.py` |
+| Alembic has exactly one head: `evdrop1a2b3c4d5e` (verified by computing revisions minus `down_revision`s across `db/migrations/versions/`; drops the Event Radar tables `corporate_events` / `event_anomalies`, `down_revision = 'cmt1a2b3c4d5e'`) | `db/migrations/versions/2026_12_09_1200-evdrop1a2b3c4d5e_drop_event_radar_tables.py` (the earlier `ev1a2b3c4d5e` / `sqlidx1a2b3c4d5e` migrations remain in history) |
 
 **Closest existing pattern to reuse:** the *shape* of `ReplaySavedConfig` (one row, one JSON blob, unique per user), promoted from "named preset" to "one default per scope". We do **not** invent a settings table: `Screener` is a preset list (many rows, user-named, soft-deleted) and is the wrong semantic for "the state I had last time".
 
@@ -108,7 +108,7 @@ Postgres note: `sa.JSON()` maps to `json`. `JSONB` would be marginally better fo
 
 - File: `db/migrations/versions/2026_11_15_1200-uc1a2b3c4d5e_add_user_saved_configs.py`
 - `revision = 'uc1a2b3c4d5e'`
-- `down_revision = 'ev1a2b3c4d5e'` (verified sole head)
+- `down_revision = 'ev1a2b3c4d5e'` (verified sole head at the time this migration was planned; the current sole head is now `evdrop1a2b3c4d5e`)
 - `upgrade()`: `op.create_table(...)` exactly as above + the index; `downgrade()`: `op.drop_table('user_saved_configs')`.
 - Register the model in `db/models/__init__.py` (`from .user_saved_config import UserSavedConfig`, add to `__all__`) and in `db/migrations/env.py`'s model import list, or autogenerate drift appears later.
 - Guard: `python scripts/validate_migrations.py` and `tests/contract/test_openapi_sync.py` must be green in the same commit. `db/database.py` runs `alembic upgrade head` at startup, so a broken chain takes the API down.

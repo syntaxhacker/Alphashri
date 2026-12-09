@@ -15,6 +15,7 @@ import type { HeatMetric } from "./niftyReportStore";
 import { NiftyOiChain, getNiftyOiColumns } from "./reportCells";
 import { buildOiHeatmap, readHeatmap } from "./niftyOiHeatmap";
 import { LiveTapeDisclosure } from "./reportBits";
+import { TopMovingStrikes } from "./TopMovingStrikes";
 import { REPORT_FONT, REPORT_GUTTER } from "./reportTokens";
 
 // The chart, greeks, skew and heatmap are the heavy panels of the workspace.
@@ -62,9 +63,15 @@ const DESK_RAIL_REPLAY_WALLS_HEIGHT_PX = 112;
 // On a wide desk the chain hugs its five rows (`align-self: flex-start` on the
 // panel itself), so a growing chain slot would strand the same dead band under
 // it. Pin that slot to its content and let the heatmap own the flex remainder.
+// The hug slot is also capped at 248px: the panel's own inline max-height is
+// 360px, which with tabs (32) + top-moving strikes (111) + the heatmap floor
+// (142) overflows the 549px side column at 1600×1000 and pushed the heatmap
+// canvas below the column. The `!important` child cap beats the panel's
+// inline max-height, so the panel itself is 248px tall and its internal
+// wrap scroll (with the bottom scroll cue) does the work — no clipped cue.
 const CHAIN_SLOT_BASE = "min-h-0 min-w-0 flex [&>*]:flex-1 [&>*]:min-w-0 [&>*]:min-h-0";
 const CHAIN_SLOT_FILL = `flex-auto ${CHAIN_SLOT_BASE}`;
-const CHAIN_SLOT_HUG = `shrink-0 ${CHAIN_SLOT_BASE}`;
+const CHAIN_SLOT_HUG = `shrink-0 max-h-[248px] overflow-hidden [&>*]:max-h-[248px]! ${CHAIN_SLOT_BASE}`;
 
 const ANALYTICS_CELL_CLASS = "min-w-0 min-h-0 flex flex-col [&>*]:flex-1 [&>*]:min-h-0";
 
@@ -117,30 +124,21 @@ const HEATMAP_EXPAND_CLASS =
 const MOBILE_GRID_DEFAULT = "max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,96px)]";
 const MOBILE_GRID_HEATMAP = "max-[600px]:grid-rows-[minmax(0,1fr)_auto]";
 // The chain rail needs two full strike rows on a phone, not just its header.
-// 156px = 32px tabs + ~40px panel header + 28px table header + 2×26px rows,
-// with a few pixels of the next row showing as the vertical scroll cue. The old
-// 80px reserve showed only the sticky table header — an empty strip. The chart
-// still owns the first grid track; heatmap keeps its content-sized row.
-const MOBILE_GRID_CHAIN = "max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,156px)]!";
+// 199px = 32px tabs + ~40px panel header + ~43px stacked CE/PE signal readout
+// + 28px table header + 2×26px rows, with a few pixels of the next row showing
+// as the vertical scroll cue. The old 80px reserve showed only the sticky
+// table header — an empty strip. The chart still owns the first grid track;
+// heatmap keeps its content-sized row.
+const MOBILE_GRID_CHAIN = "max-[600px]:grid-rows-[minmax(0,1fr)_minmax(0,199px)]!";
 
-// The phone dock bar has more tabs than the viewport. Keep it horizontally
-// scrollable and fade the clipped label under a chevron instead of cutting the
-// word in half; the cue sits over the bar but never takes a pointer event.
+// The phone dock bar has more tabs than the viewport. The dock itself owns a
+// single non-wrapping scroll row (pinned DESK BAY label, scrolling tabs, cue);
+// this wrapper only carries the shell's phone order slot.
 const DOCK_OVERFLOW_WRAP_CLASS = [
   // The shell pins the dock region at order-3; this wrapper is now the flex
   // child, so it must carry that slot or the dock paints above the hero.
   "relative mt-auto w-full shrink-0 max-[600px]:order-3",
-  "max-[600px]:[&_[data-testid='desk-dock']]:flex-nowrap!",
-  "max-[600px]:[&_[data-testid='desk-dock']]:overflow-x-auto!",
 ].join(" ");
-const DOCK_OVERFLOW_CUE_CLASS =
-  "pointer-events-none absolute right-0 bottom-0 z-30 hidden h-[36px] w-[28px] items-center justify-center max-[600px]:flex";
-const DOCK_OVERFLOW_CUE_STYLE: JSX.CSSProperties = {
-  background: `linear-gradient(to left, ${palette.TERM_HEADER} 45%, transparent)`,
-  color: palette.TEXT_MUTED,
-  "font-size": `${REPORT_FONT.micro}px`,
-  "font-weight": 800,
-};
 
 const MOBILE_HEAT_METRIC_STYLE: JSX.CSSProperties = {
   height: "24px",
@@ -561,11 +559,23 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
             </Box>
           </Show>
 
+          {/* Below-chain slot on the wide-desk CHAIN side, capped so the
+              flex-auto heatmap slot underneath renders its canvas fully
+              in-frame: chain ≤248px + ≤128px top-movers + ≥142px heatmap
+              (30px toggle row + legend/readout + canvas). Removing the
+              heatmap slot broke the desk-split contract; the HEATMAP tab
+              and the mobile summary are untouched. */}
+          <Show when={showChain() && deskSplit()}>
+            <Box data-side-slot="top-moving" className="shrink-0 min-h-0 min-w-0 max-h-[128px] overflow-hidden">
+              <TopMovingStrikes />
+            </Box>
+          </Show>
+
           <Show when={showSideHeatmap()}>
             <Box
               data-testid="nifty-chart-side-heatmap"
               data-side-slot="heatmap"
-              className="relative flex-auto min-h-0 min-w-0 flex flex-col"
+              className={`relative flex-auto ${isMobile() ? "min-h-0" : "min-h-[142px]"} min-w-0 flex flex-col`}
             >
               <Show
                 when={!isMobile()}
@@ -680,14 +690,6 @@ export function ReportWorkspace(props: { secondaryTabs?: DeskDockTab[] }) {
             active={store.ui.deskDockTab()}
             onActiveChange={(key) => store.ui.setDeskDockTab(key)}
           />
-          <Box
-            data-testid="desk-dock-overflow-cue"
-            aria-hidden="true"
-            className={DOCK_OVERFLOW_CUE_CLASS}
-            style={DOCK_OVERFLOW_CUE_STYLE}
-          >
-            ›
-          </Box>
         </Box>
       </Show>
 

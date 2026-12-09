@@ -25,7 +25,10 @@ from rich.console import Console
 from .requests import StrategyConfigUpdate
 from .paper_api import router, _get_user_id, _get_symbol_trades_from_db
 from .chart_cache import get_cached_candles, save_cached_candles
+from chart_patterns._ist_date import ist_session_dates
+from chart_patterns.candles import frame_last_date
 from trading.timeframe_utils import parse_timeframe_minutes, calculate_or_candle_count
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
 from trading.week52.keys import PAPER_52W_CACHE_DIR, PAPER_52W_FILE_TTL_MINUTES
 
 console = Console()
@@ -62,7 +65,7 @@ def get_signals():
         return {
             "count": len(signals),
             "signals": signals,
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(config.IST).isoformat(),
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -145,7 +148,7 @@ def health_check():
         "portfolio_value": trader.get_portfolio_status()['total_value'],
         "open_positions": len(trader.positions),
         "total_trades": len(trader.trades),
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": datetime.now(config.IST).isoformat(),
     }
 
 
@@ -167,11 +170,12 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
             if df is not None and not df.empty:
                 df.index = pd.to_datetime(df.index)
                 if len(df.index) > 0:
-                    last_ts = df.index[-1]
-                    # This is the ACTUAL last trading day in the data
-                    actual_date = last_ts.strftime('%Y-%m-%d')
-                    console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
-                    return actual_date
+                    # This is the ACTUAL last trading day in the data (IST
+                    # session date, not the raw UTC stamp's calendar date)
+                    actual_date = frame_last_date(df)
+                    if actual_date is not None:
+                        console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
+                        return actual_date
         except Exception:
             continue
     # Fallback: try fetching from today
@@ -179,7 +183,7 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
         df = upstox_api.fetch_historical_data_v3(symbol=symbol, unit='minutes', interval=1, to_date=from_date)
         if df is not None and not df.empty:
             df.index = pd.to_datetime(df.index)
-            return df.index[-1].strftime('%Y-%m-%d')
+            return frame_last_date(df) or from_date
     except Exception:
         pass
     return from_date
@@ -498,22 +502,27 @@ def get_paper_chart(
         if df is None or df.empty:
             return {"error": f"No data for {symbol} on {date}", "symbol": symbol, "date": date}
 
-        # Filter to last single trading day if intraday_only=True
+        # Filter to last single trading day if intraday_only=True. Grouping
+        # is by IST session date (canonical frame_last_date), not raw index
+        # calendar date; a None session (non-datetime index) skips the filter
+        # instead of raising AttributeError on .date().
         if intraday_only and len(df.index) > 1:
             df.index = pd.to_datetime(df.index)
-            last_date = df.index[-1].date()
-            df = df[df.index.date == last_date]
+            session = frame_last_date(df)
+            if session is not None:
+                df = df[[d == session for d in ist_session_dates(df.index)]]
 
-        # Extract actual date from returned data (may differ from requested on weekends)
+        # Extract actual date from returned data (may differ from requested on weekends).
+        # IST session dates, not raw stamp dates: daily bars stamped 18:30Z
+        # belong to the NEXT IST session.
         actual_date = date
         if len(df.index) > 0:
-            first_ts = pd.to_datetime(df.index[0])
-            last_ts = pd.to_datetime(df.index[-1])
-            actual_date = last_ts.strftime('%Y-%m-%d')
+            sessions = ist_session_dates(df.index)
+            actual_date = sessions[-1]
             # Verify all data is from same day
-            if first_ts.strftime('%Y-%m-%d') != actual_date:
+            if sessions[0] != actual_date:
                 # Multi-day data (e.g., 12h candles spanning multiple days)
-                actual_date = f"{first_ts.strftime('%Y-%m-%d')} to {last_ts.strftime('%Y-%m-%d')}"
+                actual_date = f"{sessions[0]} to {sessions[-1]}"
 
         candles = []
         for row in df.itertuples():
@@ -583,7 +592,7 @@ def get_paper_chart(
         pivot_levels = None
         try:
             to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
-            from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
+            from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
             df_52w = upstox_api.fetch_historical_data_v3(
                 symbol=symbol.upper(),
                 unit='days',
@@ -961,13 +970,16 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
 
     try:
         to_date = datetime.now(config.IST).strftime('%Y-%m-%d')
-        from_date = (datetime.now(config.IST) - timedelta(days=400)).strftime('%Y-%m-%d')
+        from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
         df = feed_frame(
             symbol,
             "1D",
             from_date=from_date,
             to_date=to_date,
             daily_only=True,
+            # The 52W high/low is cached under today's date and used as the
+            # current level; never derive it from a completed session behind.
+            max_lag_sessions=0,
         )
         if df is not None and not df.empty:
             highs = df['high'].tolist()

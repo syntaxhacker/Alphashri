@@ -361,3 +361,42 @@ describe("scorePreMove — call short-covering (2026-10-28 signature)", () => {
     expect(s.components.some((c) => c.key === "call-cover")).toBe(false);
   });
 });
+
+// Arming-outcomes backtest (559 events): a plain GEX rise/fall underperforms
+// its absence (15m hit 49.4% vs 55.1% for rising; falling on down events
+// 42.3%, −1.51 mean), so only a fresh flip inside the last 6 rows scores.
+describe("scorePreMove — GEX fresh flip only", () => {
+  test("a rising GEX that never flipped negative earns no point", () => {
+    const s = scorePreMove(
+      input({
+        rows: [5, 15, 25, 35, 45, 55].map((net_gex, i) => ({ t: `13:1${i}`, net_gex })),
+      }),
+    );
+    expect(s.components.some((c) => c.key === "gex")).toBe(false);
+    expect(s.reasons).not.toContain("GEX rising");
+  });
+
+  test("a fresh negative→positive flip still awards the point", () => {
+    const s = scorePreMove(input()); // rows flip at 13:16 (−10 → +5)
+    const gex = s.components.find((c) => c.key === "gex");
+    expect(gex?.label).toBe("GEX flipped positive");
+    expect(gex?.points).toBe(1);
+  });
+
+  test("a falling GEX that never flipped positive earns no point (down)", () => {
+    const s = scorePreMoveDown(
+      downInput({
+        rows: [-5, -15, -25, -35, -45, -55].map((net_gex, i) => ({ t: `13:1${i}`, net_gex })),
+      }),
+    );
+    expect(s.components.some((c) => c.key === "gex")).toBe(false);
+    expect(s.reasons).not.toContain("GEX falling");
+  });
+
+  test("a fresh positive→negative flip still awards the point (down)", () => {
+    const s = scorePreMoveDown(downInput()); // rows flip at 13:16 (+10 → −5)
+    const gex = s.components.find((c) => c.key === "gex");
+    expect(gex?.label).toBe("GEX flipped negative");
+    expect(gex?.points).toBe(1);
+  });
+});

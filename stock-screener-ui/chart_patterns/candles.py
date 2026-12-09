@@ -816,6 +816,7 @@ def _feed_frame(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     api_client=None,
+    include_partial_today: bool = False,
 ) -> Optional[pd.DataFrame]:
     """Provider-neutral fetch through the single market_feed gateway.
 
@@ -830,6 +831,7 @@ def _feed_frame(
         from_date=from_date,
         to_date=to_date,
         api_client=api_client,
+        include_partial_today=include_partial_today,
     )
 
 
@@ -976,6 +978,18 @@ def fetch_for_timeframe(
                             )
                             if tail is not None and not tail.empty:
                                 out = _merge_frames(stale, tail)
+                            # A tail that does not reach the last completed
+                            # session leaves the merged frame just as stale as
+                            # the cache it came from (the V3 daily endpoint can
+                            # omit the final bar for a narrow window). Treat it
+                            # as no top-up so the full window below runs.
+                            if out is not None:
+                                merged_last = frame_last_date(out)
+                                if (
+                                    not merged_last
+                                    or merged_last < _last_completed_session().isoformat()
+                                ):
+                                    out = None
                 if out is None:
                     if source_tf:
                         src_spec = _resolve_timeframe(source_tf)
@@ -985,12 +999,19 @@ def fetch_for_timeframe(
                         src_minutes = minutes
                         fetch_tf_id = tf_id
 
+                    # Today's in-progress bar is appended by
+                    # ``_with_partial_today`` below, never requested from the
+                    # feed: the 1D live edge then only fetches its 10-day tape
+                    # when the completed-session backfill is actually needed
+                    # (the fast path in ``_daily_live_edge``), instead of on
+                    # every current-frame chart.
                     out = _feed_frame(
                         symbol,
                         fetch_tf_id,
                         from_date=eff_from,
                         to_date=to_date,
                         api_client=api_client,
+                        include_partial_today=False,
                     )
 
                     if out is not None and not out.empty and source_tf and minutes and minutes != src_minutes:
@@ -1051,7 +1072,7 @@ def _cached_synthetic_today(api, symbol: str) -> Optional[pd.DataFrame]:
         from trading.timezone import IST
         day = datetime.now(IST).strftime("%Y-%m-%d")
     except Exception:
-        day = datetime.now().strftime("%Y-%m-%d")
+        day = datetime.now(_app_config.IST).strftime("%Y-%m-%d")
     key = (str(symbol).upper(), day)
     hit = _PARTIAL_CACHE.get(key)
     if hit is not None and time.time() - hit[0] < _PARTIAL_TTL_SECONDS:
@@ -1115,6 +1136,14 @@ def _with_partial_today(
         return df
     if not _today_is_session():
         return df
+    if partial_bar is None:
+        session = current_session_date()
+        last = frame_last_date(df)
+        if session is not None and last and last >= session.isoformat():
+            # The frame already carries today's bar (official, backfilled from
+            # the tape, or appended earlier): one more intraday call could only
+            # duplicate it.
+            return df
     try:
         from market_data.market_data import _concat_merge, _has_session_bar
     except Exception:

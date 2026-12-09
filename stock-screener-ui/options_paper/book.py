@@ -24,7 +24,8 @@ JOURNAL_DIR = REPO_ROOT / "options_paper" / "journal"
 
 # --- the dedicated account ------------------------------------------------
 EMAIL = "options-paper@alphashri.local"
-PASSWORD = "optpaper123"
+# Paper-only account; the password comes from the environment.
+PASSWORD = os.getenv("OPTIONS_PAPER_PASSWORD", "")
 DISPLAY_NAME = "Options Paper (NIFTY + Stocks)"
 INITIAL_CAPITAL = 2_500_000.0
 
@@ -83,6 +84,11 @@ def ensure_account(capital: float = INITIAL_CAPITAL, dry_run: bool = False) -> d
     try:
         user = db.query(User).filter(User.email == EMAIL).first()
         if user is None:
+            if not PASSWORD:
+                raise RuntimeError(
+                    "OPTIONS_PAPER_PASSWORD is not set; export it to create "
+                    "the options paper account"
+                )
             user = User(
                 email=EMAIL, hashed_password=hash_password(PASSWORD),
                 display_name=DISPLAY_NAME, is_active=True, is_admin=False,

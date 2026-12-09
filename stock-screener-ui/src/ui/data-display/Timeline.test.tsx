@@ -69,12 +69,29 @@ describe("Timeline", () => {
     ));
 
     expect(screen.getByTestId("timeline").className).toContain("items-end");
+    // The last item ends the rail: a dangling line under it would read as more content.
+    expect(screen.getByTestId("timeline").className).toContain("[&>li:last-child_.ui-timeline-line]:hidden");
     const item = screen.getByTestId("item");
     expect(item.className).toContain("flex-row-reverse");
     expect(item.className).toContain("text-right");
-    expect(bullet(item).className).toContain("w-[14px]");
-    expect(bullet(item).className).toContain("h-[14px]");
-    expect(line(item).className).toContain("w-[3px]");
+    expect(bullet(item).style.width).toBe("14px");
+    expect(bullet(item).style.height).toBe("14px");
+    expect(line(item).style.width).toBe("0px");
+    expect(line(item).style.borderLeftWidth).toBe("3px");
     expect(line(item).className).toContain("border-l-dashed");
+  });
+
+  test("tone classes are literal (Tailwind can see them) and active items are marked", () => {
+    render(() => (
+      <Timeline color="success">
+        <Timeline.Item title="Live" active data-testid="active">now</Timeline.Item>
+        <Timeline.Item title="Solid" color="error" lineVariant="solid" data-testid="solid">past</Timeline.Item>
+      </Timeline>
+    ));
+
+    expect(bullet(screen.getByTestId("active")).className).toContain("bg-fin-positive");
+    expect(screen.getByTestId("active")).toHaveAttribute("data-active", "true");
+    expect(bullet(screen.getByTestId("solid")).className).toContain("bg-fin-negative");
+    expect(line(screen.getByTestId("solid")).style.width).toBe("2px");
   });
 });

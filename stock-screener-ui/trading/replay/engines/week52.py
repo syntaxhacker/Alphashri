@@ -11,7 +11,7 @@ from __future__ import annotations
 from market_data.market_data import fetch_candles
 from trading.replay.contract import ParamSpec, ReplayContext, StrategyResult
 from trading.replay.datasources import load_daily_bars
-from trading.week52_utils import calculate_52w_high, days_since_52w_high_touch
+from trading.week52_utils import calculate_52w_high, bars_since_52w_high_touch
 
 
 def _mean(values: list[float]) -> float:
@@ -170,14 +170,14 @@ class Week52ChaserReplay:
     @staticmethod
     def _build_market_data(bars, closes, volumes, i, prior_highs, high_52w) -> dict:
         """Market-data dict mirroring ``scripts/debug_52w.py`` for the chaser."""
-        days_since = days_since_52w_high_touch(prior_highs, high_52w)
+        bars_since = bars_since_52w_high_touch(prior_highs, high_52w)
         return {
             "current_price": closes[i],
             "high_52w": high_52w,
             "daily_highs": list(prior_highs),
             "volume": volumes[i],
             "avg_volume_20d": _mean(volumes[max(0, i - 19):i + 1]),
-            "days_since_52w_high": 99 if days_since is None else days_since,
+            "bars_since_52w_high": 99 if bars_since is None else bars_since,
             "ma50": _mean(closes[max(0, i - 49):i + 1]),
             "ma200": _mean(closes[max(0, i - 199):i + 1]),
         }

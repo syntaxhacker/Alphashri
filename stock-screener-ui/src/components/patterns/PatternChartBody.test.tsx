@@ -46,6 +46,31 @@ vi.mock("./PatternTradingViewChart", () => ({
   ),
 }));
 
+vi.mock("@/hooks/useImpliedMove", () => ({
+  useImpliedMove: (_symbol: unknown, opts?: { enabled?: () => boolean }) => ({
+    data: () =>
+      opts?.enabled && !opts.enabled()
+        ? null
+        : ({
+      symbol: "RELIANCE",
+      expiry: "2026-12-29",
+      dte: 10,
+      spot: 1417.4,
+      atmStrike: 1420,
+      ceLtp: 15.4,
+      peLtp: 14.3,
+      straddle: 29.7,
+      pct: 5.0,
+      pts: 67.3,
+      upper: 1484.7,
+      lower: 1350.1,
+      asOf: null,
+      stale: false,
+      oiLevels: { support: 1350, resistance: 1400, maxPain: 1350, flip: null },
+    }),
+  }),
+}));
+
 // Stub the sibling history list so the body can assert that onSelectHit is
 // forwarded with the selected hit payload and that the history slice changes.
 vi.mock("./FullscreenPatternList", () => {
@@ -206,6 +231,20 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
   });
 
+  test("offers retry under the empty chart only when the request failed", () => {
+    const onRetry = vi.fn();
+    const routine = render(() => <PatternChartBody hit={null} candles={[]} onRetry={onRetry} />);
+    expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
+    routine.unmount();
+
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} chartError="fetch_timeout" onRetry={onRetry} />
+    ));
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("fetch_timeout");
+    fireEvent.click(screen.getByTestId("chart-empty-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   test("no hit and no emptyState: chart fills the width, no dead side column", () => {
     render(() => <PatternChartBody hit={null} candles={[]} />);
     const column = screen.getByTestId("patterns-chart-column");
@@ -254,6 +293,14 @@ describe("PatternChartBody", () => {
     const column = screen.getByTestId("patterns-chart-column");
     expect(column.className).toContain("lg:flex-[0_0_80%]");
     expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument();
+  });
+
+  test("dock confidence goes through formatScore: one decimal, no raw float", () => {
+    render(() => (
+      <PatternChartBody hit={{ ...HIT, confidence: 78.4367 }} candles={CANDLES} />
+    ));
+    expect(screen.getByTestId("patterns-fullscreen-panel")).toHaveTextContent("78.4%");
+    expect(screen.getByTestId("patterns-fullscreen-panel")).not.toHaveTextContent("78.4367");
   });
 
   test("emptyState keeps the side column instead of collapsing the chart", () => {
@@ -438,6 +485,25 @@ describe("PatternChartBody", () => {
     expect(
       resolveCloseSeries({ hit, candles, timeframe: "1W" }).changePct,
     ).toBeCloseTo(-10, 6);
+  });
+
+  test("quote row wraps instead of overlapping price with confidence, and IM/OI readouts wrap in-panel", () => {
+    const hit: PatternHitDTO = { ...HIT, symbol: "RELIANCE", confidence: 62.5 };
+    render(() => <PatternChartBody hit={hit} candles={CANDLES} />);
+
+    const quoteRow = screen.getByTestId("patterns-panel-quote-row");
+    expect(quoteRow.className).toContain("flex-wrap");
+    const confidence = screen.getByTestId("patterns-confidence");
+    expect(confidence.className).not.toContain("w-28");
+    expect(confidence.className).toContain("shrink-0");
+    expect(confidence.textContent).toContain("Confidence");
+
+    const im = screen.getByTestId("patterns-implied-move");
+    expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
+    expect(im.className).toContain("min-w-0");
+    const oi = screen.getByTestId("patterns-oi-levels");
+    expect(oi).toHaveTextContent("OI · S 1350 · R 1400 · MP 1350");
+    expect(oi.className).toContain("min-w-0");
   });
 
   test("a stored hit with no close_bar_date loses to the chart even when end_date is newer", () => {
@@ -1206,60 +1272,6 @@ describe("PatternChartBody", () => {
     expect(row).toHaveTextContent("PDL");
     expect(row).not.toHaveTextContent("Crosses");
     expect(row).not.toHaveTextContent("VWAP");
-  });
-
-  test("compact 390px prioritizes SMA20/BB/S/R and keeps Crosses label visible", () => {
-    const width = vi
-      .spyOn(HTMLElement.prototype, "clientWidth", "get")
-      .mockReturnValue(390);
-    for (const id of [
-      "sma20",
-      "sma50",
-      "sma200",
-      "vwap",
-      "bb",
-      "crosses",
-      "srZones",
-    ] as const) {
-      setChartIndicator(id, true);
-    }
-    try {
-      render(() => (
-        <PatternChartBody
-          hit={HIT}
-          candles={LONG_CANDLES}
-          timeframe="1D"
-          indicators={longIndicators()}
-          srZones={LONG_ZONES}
-        />
-      ));
-      const row = screen.getByTestId("chart-active-indicators");
-      // VWAP disabled on 1D; PDH/PDL default-enabled. Total 8 active (7 non-Crosses).
-      expect(row).toHaveAttribute("data-active-count", "8");
-      const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
-        chip.getAttribute("data-indicator"),
-      );
-      // Compact shows SMA20, BB, S/R (3 prioritized by COMPACT_CHIP_ORDER) + overflow +4 (7 non-Crosses - 3)
-      expect(ids).toEqual(["sma20", "bb", "srZones", "overflow"]);
-      expect(row).toHaveTextContent("SMA20");
-      expect(row).toHaveTextContent("BB");
-      expect(row).toHaveTextContent("S/R");
-      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+4");
-      expect(row).not.toHaveTextContent("Crosses");
-      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
-      expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
-        "aria-label",
-        "Indicators (8 active)",
-      );
-
-      const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
-      expect(crossesLegend).toHaveTextContent("Crosses");
-      const legendBlock = screen.getByTestId("patterns-chart-legend-block");
-      expect(legendBlock.className).toContain("w-full");
-      expect(legendBlock.className).toContain("min-w-0");
-    } finally {
-      width.mockRestore();
-    }
   });
 
   test("all-off hides the active-indicator chip row", () => {

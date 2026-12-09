@@ -15,6 +15,9 @@ from market_levels import (
 )
 from market_levels.detectors import session, vwap, week52
 from market_levels.touches import touch_stats
+import pytest
+
+pytestmark = pytest.mark.unit
 
 SYMBOL = "RELIANCE"
 AS_OF = "2026-12-02"
@@ -80,6 +83,78 @@ def test_week52_projects_high_and_low_with_touch_history():
     assert {level.price for level in levels} == {high, low}
     assert all(level.touches and level.touches >= 1 for level in levels)
     assert all(level.evidence["role"] in {"52w_high", "52w_low"} for level in levels)
+
+
+def test_week52_days_ago_is_calendar_days_not_bars():
+    # Business-day bars: the touch 5 bars back is 10 calendar days back because
+    # a weekend sits in between. Both sides must report calendar days.
+    from datetime import date
+
+    index = pd.bdate_range(end="2026-12-04", periods=40)
+    high = np.full(len(index), 100.0)
+    low = np.full(len(index), 90.0)
+    close = np.full(len(index), 95.0)
+    high[-6] = 120.0
+    low[-8] = 80.0
+    frame = pd.DataFrame(
+        {"open": close, "high": high, "low": low, "close": close}, index=index
+    )
+    as_of = "2026-12-07"  # Monday after the last bar (Fri 4 Dec)
+
+    levels = week52.detect(
+        _ctx(
+            candles=frame,
+            as_of=as_of,
+            week52={"high": 120.0, "low": 80.0, "close": 95.0},
+        )
+    )
+    by_role = {level.evidence["role"]: level.evidence for level in levels}
+
+    assert by_role["52w_high"]["bars_since_touch"] == 5
+    assert by_role["52w_low"]["bars_since_touch"] == 7
+    assert by_role["52w_high"]["days_ago"] == (date(2026, 12, 7) - index[-6].date()).days == 10
+    assert by_role["52w_low"]["days_ago"] == (date(2026, 12, 7) - index[-8].date()).days == 12
+    assert by_role["52w_high"]["days_ago"] != by_role["52w_high"]["bars_since_touch"]
+
+
+def test_week52_published_high_age_is_kept_for_the_98pct_band():
+    # data.days_ago is the documented 98%-band calendar age; a recent exact
+    # touch must not overwrite it with the narrower exact-touch age.
+    frame = _frame()
+    high = float(frame["high"].max())
+    low = float(frame["low"].min())
+    levels = week52.detect(
+        _ctx(week52={"high": high, "low": low, "close": 100.0, "days_ago": 42})
+    )
+    high_evidence = next(
+        level.evidence for level in levels if level.evidence["role"] == "52w_high"
+    )
+
+    assert high_evidence["days_ago"] == 42
+    assert high_evidence["last_touch_as_of"] is not None
+
+
+def test_week52_days_ago_falls_back_to_the_published_calendar_value():
+    # No exact touch (level outside the candle range): keep the published
+    # calendar value instead of inventing a bar count.
+    frame = _frame()
+    high = float(frame["high"].max()) + 50.0
+    low = float(frame["low"].min()) - 50.0
+    levels = week52.detect(
+        _ctx(
+            week52={
+                "high": high,
+                "low": low,
+                "close": 100.0,
+                "days_ago": 42,
+                "low_days_ago": 17,
+            }
+        )
+    )
+    by_role = {level.evidence["role"]: level.evidence for level in levels}
+
+    assert by_role["52w_high"]["days_ago"] == 42
+    assert by_role["52w_low"]["days_ago"] == 17
 
 
 def test_session_projects_pdh_pdl_pdc():

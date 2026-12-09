@@ -1,30 +1,34 @@
 {
   "feature": "range52-lab",
   "route": "/screener?view=vis&vis=range52",
-  "head": "bd017163b95caad8c624f98b6846fe6f00d605ee",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "range52-both-ends-1600x1000.png": "38c93dabb55776f0b81c712e127073a834fb79903618809c0700bcb681400d70",
-    "range52-both-ends-390x844.png": "27d84da26c465800e3e0ccf5a67c5da8ca37264a3f49f42502b4bd637c1b19c4",
-    "range52-quadrant-high-1600x1000.png": "b910f2aa2ce05c4bcaf602b9e88e89545fe35a239d015a6032423551d1bd3045",
-    "range52-quadrant-high-390x844.png": "b540acfb2ebcfdbe7a043c469525e43d060d946d63502f9076a28ca36ba27b32",
-    "range52-range-high-1600x1000.png": "4a8dc9551a4f95f72bc20f87d5350ea1ef37427e10e061b70d1f614d8b9d9118",
-    "range52-range-high-390x844.png": "e7e79d125acd6ee480fac0576f629c0ba3a5fb0c04158470a3896b60aa43714a",
-    "range52-range-low-1600x1000.png": "cec2e37e3dbb376ae0718c727729bb5d8ff0cf761d06687262c9a321330bbcde",
-    "range52-range-low-390x844.png": "5c080d357ca095f8d2ee45e6dfb3d8fbe5dce18f44f90f5071aba4a370c64ffd",
-    "range52-timeline-today-1600x1000.png": "354808196e0bd70b37f3df4aee9517dada3010adcc200c7168064728301625f2",
-    "range52-timeline-today-390x844.png": "e9c0b552ddeb6f1339e3e108c1cd9bd7cc82c9b291bb142433d87e25803a01d8",
-    "range52-timeline-yesterday-1600x1000.png": "534b7c756764043e88b8a15a3bdf57514ba880038ede788615a7c43856300b90",
-    "range52-timeline-yesterday-390x844.png": "a1a72094830b22030a6400fafffb0168866e9119fb8743fb912c63b0c137ffae",
-    "range52-timeline-low-1600x1000.png": "e3cb9691bec6ed1eab9a4b53057d00cbad5015b0e76e871338f3b518a6063df7",
-    "range52-timeline-low-390x844.png": "b139e6f015d2c3e3ac872040397b2862d9cf0059bbf060c117b7160e6def413c",
-    "range52-timeline-untouched-1600x1000.png": "805d48c6885e716eb020553c81f3e393bfab788a223943ea5a98fa22c60aaed6",
-    "range52-timeline-untouched-390x844.png": "57781f425576c0a83e00fa6a22d06d16427c8da9bd72d330b54d53261b253fb9",
-    "range52-timeline-30dplus-1600x1000.png": "ea66b4b8298dcaacdec0c20bc223243be257fd6f2df4a1781cb559f66674ccdd",
-    "range52-timeline-30dplus-390x844.png": "4ee49609c83fce9ebc72611fb4ca731910826ff2d0a21305e00bbc0b20e69c73"
+    "range52-both-ends-1600x1000.png": "5c807e0b04bf607bde104574075934d092feae4f9a7a1e04022f5ebcd70e331f",
+    "range52-both-ends-390x844.png": "bd68a7278c05b777a9bef177b76a09e26ef8414164482f37eda4958f997a30a4",
+    "range52-quadrant-high-1600x1000.png": "7391ab56218ac31dbcceb36192a0906f7dfea4530b74fbc8d58345f719389010",
+    "range52-quadrant-high-390x844.png": "a4b7fec1aebeea8dece3d1e8478a3be718aeeaf1980a86126fe2d69f2ef69e06",
+    "range52-range-high-1600x1000.png": "86b2e1dfd341b5e134ea463e336838e70f8d124e1542fc749b8f1e7d3be386a6",
+    "range52-range-high-390x844.png": "63c47504d2b1e728e6e182c5688f081ff5919962c5fa4a7f84b299d075d15074",
+    "range52-range-low-1600x1000.png": "1633ce097f291ff3cb741b8dea9f26f4853dabe1a490951241ffcd2ddd80907c",
+    "range52-range-low-390x844.png": "9635625c8c286934ec18631e84b0c41f380111173ed7e13f4aa8cefdff05cdd2",
+    "range52-timeline-today-1600x1000.png": "666cbe7e710253a908d18b28854444d5994a04f9b8206f2e75396df463ded0e4",
+    "range52-timeline-today-390x844.png": "799b767bf78b057685e9c6f049e4dfcfa12e64a7fe65a6d40ec2ea631cee9e59",
+    "range52-timeline-yesterday-1600x1000.png": "90c6bc18665fbe752329fe0c172b482cdb0b4fccc0a0e414b3a11edd94591464",
+    "range52-timeline-yesterday-390x844.png": "130e1eab35c2b5a70206f1137fdd7de330856bd8d9b46ec006a16e52f5bedcd3",
+    "range52-timeline-low-1600x1000.png": "2aa91e62c94c86e9435fdaaf4e8fdcd67493e7c678812aeee63a36014d7a07e0",
+    "range52-timeline-low-390x844.png": "59a7cce5b01bf848e08ec2a4e7d95264092d8427c617fd3b487e2e5a0137fcd7",
+    "range52-timeline-untouched-1600x1000.png": "5e9895972a72215dbeba7f8690aa53c8b1aae92f659ffd5ea556eb2cecee440a",
+    "range52-timeline-untouched-390x844.png": "6f8b34589a5953285812eda7073bf7577b12ce8ef214a71ff4a916c35312089a",
+    "range52-timeline-30dplus-1600x1000.png": "0807019bb42d779035ef844827c0f103a7440ff5c4c85d43f4f2287b1fef1bcf",
+    "range52-timeline-30dplus-390x844.png": "be41a36486d0bace91ad3cf99bf6b11259ec4417c46accfbf576529c4634ed56",
+    "range52-loading-1600x1000.png": "80d836e84a3d9e9fdb9928e457fddd7dee5662fcfbbae19cbad136c05e3cea41",
+    "range52-loading-390x844.png": "4655c4df3c3641800356dab575a8b937454702fb314b1ad67a62bd2132c9fe74",
+    "range52-error-1600x1000.png": "67d317ee25d0ea05c6c69f7d613c2bbb5fe36a9399db75585bb64b28cd9ea807",
+    "range52-error-390x844.png": "c849eff8d0dd397e9cc717fe5e4f8ead8e8fe5cf6c0a28432935faf80a3fe8f7"
   },
   "states": [
     {
@@ -98,6 +102,24 @@
         "1600": "range52-timeline-30dplus-1600x1000.png",
         "390": "range52-timeline-30dplus-390x844.png"
       }
+    },
+    {
+      "id": "range52-loading",
+      "covers": "Range Lab loading state at both widths: Levels loading chip and Loading touch data note while the week52 bulk request is held, range-only list shown beneath",
+      "files": {
+        "1600": "range52-loading-1600x1000.png",
+        "390": "range52-loading-390x844.png"
+      },
+      "mock": true
+    },
+    {
+      "id": "range52-error",
+      "covers": "Range Lab error state at both widths: LevelBook touch dates unavailable warning with range-only list and Levels n/a chip",
+      "files": {
+        "1600": "range52-error-1600x1000.png",
+        "390": "range52-error-390x844.png"
+      },
+      "mock": true
     }
   ]
 }

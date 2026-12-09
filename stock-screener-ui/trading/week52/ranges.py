@@ -13,7 +13,11 @@ from .keys import BULK
 
 
 def sanitize_entry(info) -> dict | None:
-    """Return {high, low, close[, days_ago][, updated_at]} or None when unusable."""
+    """Return {high, low, close[, days_ago][, updated_at]} or None when unusable.
+
+    ``days_ago`` is calendar days since the last touch (one unit end-to-end),
+    never trading bars.
+    """
     if not isinstance(info, dict):
         return None
     out = {}

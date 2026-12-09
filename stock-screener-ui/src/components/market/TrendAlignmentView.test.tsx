@@ -309,26 +309,6 @@ describe("TrendAlignmentView", () => {
     }
   });
 
-  test("a 390px row exposes the symbol, N/3 alignment and 1D change together", () => {
-    renderView(ROWS);
-    const rowEl = findRow("AAA");
-    const symbol = within(rowEl).getByTestId("trend-symbol");
-    const count = within(rowEl).getByTestId("trend-count");
-    const change = within(rowEl).getByTestId("trend-change");
-
-    expect(symbol).toHaveTextContent("AAA");
-    expect(count).toHaveTextContent("3/3");
-    expect(change).toHaveTextContent("+2.00%");
-    for (const cell of [symbol, count, change]) {
-      expect(cell).not.toHaveClass("hidden");
-      expect(cell).not.toHaveClass("invisible");
-      expect(cell.className).not.toMatch(/(^|\s)w-\[/);
-    }
-    // The row itself stays inside the panel's 358px content box.
-    expect(rowEl).toHaveClass("w-full");
-    expect(rowEl).toHaveClass("min-w-0");
-  });
-
   test("Load more raises the cap by 150 and disappears at the 600 ceiling", () => {
     const many = Array.from({ length: 700 }, (_, index) =>
       row(`S${String(index).padStart(3, "0")}`, {

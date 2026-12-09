@@ -354,6 +354,19 @@ describe("market.heatmap window panel", () => {
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("2 of 2");
   });
 
+  it("(ctx-b4) immediate tiles are height-capped rows, never full-panel slabs", async () => {
+    ctl.setRows([row("RELIANCE", 1), row("TCS", -0.5), row("INFY", 0.2)]);
+    renderPanel();
+
+    const wrap = await screen.findByTestId("market-heatmap-immediate-tiles");
+    expect(wrap.className).toContain("content-start");
+    expect(wrap.className).not.toContain("content-stretch");
+    for (const symbol of ["RELIANCE", "TCS", "INFY"]) {
+      const tile = screen.getByTestId(`market-heatmap-tile-${symbol}`);
+      expect(tile.className, `${symbol} tile cap`).toContain("max-h-24");
+    }
+  });
+
   it("(ctx-c) the encoding subtitle names the single shared metric and follows a size change", async () => {
     ctl.setRows([row("RELIANCE", 1)]);
     renderPanel();
@@ -387,12 +400,16 @@ describe("market.heatmap window panel", () => {
     expect(ctl.refresh).toHaveBeenCalledWith(true);
   });
 
-  it("(a) a 500 renders the error state, not the empty state", () => {
+  it("(a) a 500 renders the error state, not the empty state", async () => {
     ctl.setError(new Error("Market snapshot failed (HTTP 500)"));
     renderPanel();
 
-    expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("market-heatmap-error")).toBeInTheDocument());
     expect(screen.queryByTestId("market-heatmap-empty")).not.toBeInTheDocument();
+    const retry = screen.getByTestId("market-heatmap-error-retry");
+    expect(retry.tagName).toBe("BUTTON");
+    expect(retry).toHaveTextContent("Retry");
+    expect(retry.className).toContain("bg-[var(--ui-button-negative-wash)]");
   });
 
   it("(b) a stale snapshot is marked stale with its age instead of looking fresh", () => {

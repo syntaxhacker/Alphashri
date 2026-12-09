@@ -38,7 +38,21 @@ export function formatSignedPct1(value: number | null | undefined): string {
 export function hitLastPrice(
   hit: Pick<PatternHitDTO, "last_close" | "end_price">,
 ): number | null {
-  return hit.last_close ?? hit.end_price;
+  return hit.last_close ?? hit.end_price ?? null;
+}
+
+/** True for consolidation boxes: range_pct/range_pos only describe a base. */
+export function isBaseHit(
+  hit: Pick<PatternHitDTO, "pattern_id" | "base_days"> | null | undefined,
+): boolean {
+  return hit?.pattern_id === "consolidation" || (hit?.base_days ?? 0) > 0;
+}
+
+/** No chart data to draw: missing/empty candles (a missing hit is not "no data"). */
+export function hitMissingCandles(
+  hit: Pick<PatternHitDTO, "candles"> | null | undefined,
+): boolean {
+  return hit != null && (hit.candles ?? []).length === 0;
 }
 
 /**
@@ -90,21 +104,18 @@ function relativeAgeLabel(bars: number, timeframe: string | null | undefined): s
 function ageAnchor(hit: PatternAgeInput): { anchor: string | null; formatted: string | null } {
   const raw = String(hit.end_date ?? "").trim();
   if (!raw) return { anchor: null, formatted: null };
-  const formattedRaw = formatChartTimestamp(raw);
-  if (!formattedRaw || formattedRaw === raw) return { anchor: null, formatted: null };
-  // `en-GB` abbreviates September as "Sept"; this module is the single place
-  // that normalises pattern timestamps to the three-letter month the UI uses.
-  const formatted = formattedRaw.replace(/\bSept\b/g, "Sep");
+  const formatted = formatChartTimestamp(raw);
+  if (!formatted || formatted === raw) return { anchor: null, formatted: null };
   const tf = String(hit.timeframe ?? "").trim().toUpperCase();
   const wantsTime = tf !== "1D" && tf !== "1W" && /[T ]\d{1,2}:\d{2}/.test(raw);
   if (wantsTime) {
     const time = formatted.match(/\d{1,2}:\d{2}/)?.[0];
     if (time) return { anchor: time, formatted };
   }
-  // `en-GB` abbreviates September as "Sept"; the compact anchor uses the
-  // three-letter form the rest of the patterns UI uses ("26 Sep").
+  // Compact anchor drops the year ("26 Sep"); the month token is already the
+  // three-letter form `formatChartTimestamp` normalises.
   const compact = formatted
-    .replace(/^(\d{1,2})\s+([A-Za-z]+)(?:\s+\d{4})?$/, (_m, day: string, month: string) => `${day} ${month.slice(0, 3)}`);
+    .replace(/^(\d{1,2})\s+([A-Za-z]+)(?:\s+\d{4})?$/, (_m, day: string, month: string) => `${day} ${month}`);
   return { anchor: compact, formatted };
 }
 

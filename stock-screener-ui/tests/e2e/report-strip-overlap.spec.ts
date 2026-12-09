@@ -63,21 +63,17 @@ test("@smoke the decision strip never overlaps its own cells", async ({ page }) 
   await assertNoOverlap(page);
 });
 
-for (const width of [1280, 1600, 390]) {
+for (const width of [1280, 1600]) {
   test(`@smoke no overlap at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.setViewportSize({ width, height: 900 });
     await openReport(page);
-    // Phone hides the secondary KPI cells by design; one cell still carries the strip.
-    await assertNoOverlap(page, width === 390 ? 1 : 2);
+    await assertNoOverlap(page);
   });
 }
 
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 
-for (const [name, width, height] of [
-  ["1600", 1600, 900],
-  ["390", 390, 844],
-] as const) {
+for (const [name, width, height] of [["1600", 1600, 900]] as const) {
   test(`captures the strip at ${name}`, async ({ page }) => {
     test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
     await page.setViewportSize({ width, height });

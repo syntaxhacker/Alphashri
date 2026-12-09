@@ -18,33 +18,7 @@ import { apiRoute } from "../mocks/routeHelper";
 const KEYBOARD = process.env.REPORT_KEYBOARD === "1";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
 ] as const;
-
-const CHART_CONTROL_IDS = new Set([
-  "nifty-chart-controls-mobile",
-  "nifty-chart-controls-desktop",
-  "nifty-chart-source",
-  "nifty-tf-toggle",
-  "nifty-chart-controls-more",
-  "nifty-chart-controls-more-desktop",
-]);
-const DOCK_IDS = new Set(["desk-dock", "desk-dock-region"]);
-
-type FocusStep = { tag: string; testIds: string[]; label: string };
-
-function hasId(step: FocusStep, ids: Set<string>): boolean {
-  return step.testIds.some((id) => ids.has(id));
-}
-
-function describeSteps(steps: FocusStep[]): string {
-  return steps
-    .map(
-      (step, index) =>
-        `${index + 1}: ${step.testIds.join(" > ") || step.tag} [${step.label}]`,
-    )
-    .join("\n");
-}
 
 /** The shared report fixture has no futures/ITM block, so add the two live
  *  panels locally: they are now DESK BAY tabs, not a band above the chart. */
@@ -165,51 +139,6 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test("390px: forward focus from the decision hero reaches chart controls before DESK BAY", async ({ page }) => {
-  test.skip(!KEYBOARD, "set REPORT_KEYBOARD=1 to run report keyboard checks");
-
-  await openReport(page, 390, 844, true);
-  const order = await page.evaluate(() => {
-    const find = (id: string) => document.querySelector(`[data-testid="${id}"]`);
-    const chartRow = find("nifty-main-row");
-    const dock = find("desk-dock-region");
-    if (!(chartRow instanceof HTMLElement) || !(dock instanceof HTMLElement)) {
-      return null;
-    }
-    const follows = (a: HTMLElement, b: HTMLElement) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return {
-      dockAfterChartDom: follows(chartRow, dock),
-      dockBelowChart: dock.getBoundingClientRect().top > chartRow.getBoundingClientRect().top,
-    };
-  });
-  expect(order, "chart row and DESK BAY must both render").not.toBeNull();
-  expect(order?.dockAfterChartDom).toBe(true);
-  expect(order?.dockBelowChart).toBe(true);
-  await expect(page.getByTestId("desk-dock-futures")).toBeVisible();
-  await expect(page.getByTestId("desk-dock-itm")).toBeVisible();
-
-  await page.getByTestId("nifty-plan-reasons-button").focus();
-  const steps: FocusStep[] = [];
-  for (let i = 0; i < 48; i++) {
-    await page.keyboard.press("Tab");
-    const step = await readFocus(page);
-    if (!step) break;
-    steps.push(step);
-    if (steps.some((entry) => hasId(entry, CHART_CONTROL_IDS)) &&
-        steps.some((entry) => hasId(entry, DOCK_IDS))) {
-      break;
-    }
-  }
-
-  const chartIndex = steps.findIndex((step) => hasId(step, CHART_CONTROL_IDS));
-  const dockIndex = steps.findIndex((step) => hasId(step, DOCK_IDS));
-  const trace = `forward Tab from the decision hero:\n${describeSteps(steps)}`;
-  expect(chartIndex, `chart controls not reached by Tab — ${trace}`).toBeGreaterThanOrEqual(0);
-  expect(dockIndex, `DESK BAY not reached by Tab — ${trace}`).toBeGreaterThanOrEqual(0);
-  expect(chartIndex, `DESK BAY focused before chart controls — ${trace}`).toBeLessThan(dockIndex);
-});
-
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}px: ALL STATS disclosure opens/closes from the keyboard`, async ({ page }) => {
     test.skip(!KEYBOARD, "set REPORT_KEYBOARD=1 to run report keyboard checks");
@@ -270,36 +199,6 @@ for (const viewport of VIEWPORTS) {
     await expect(draw).toHaveAttribute("aria-pressed", "true");
   });
 }
-
-test("390px: option-chain region is focusable and Arrow keys are handled", async ({ page }) => {
-  test.skip(!KEYBOARD, "set REPORT_KEYBOARD=1 to run report keyboard checks");
-
-  await openReport(page, 390, 844);
-  const chain = page.getByTestId("nifty-oi-wrap");
-  await expect(chain).toBeVisible();
-  await expect(chain).toHaveAttribute("role", "region");
-  await expect(chain).toHaveAttribute("aria-label", "Option chain");
-  await expect(chain).toHaveAttribute("data-chain-scroll", "1");
-  await expect(chain).toHaveAttribute("tabindex", "0");
-
-  const before = await chain.evaluate((element) => ({
-    scrollLeft: element.scrollLeft,
-    scrollable: element.scrollWidth - element.clientWidth,
-  }));
-  // The phone chain hides the SIG columns and fits whole; the region must
-  // remain focusable and accept arrows even when there is no horizontal travel.
-  expect(before.scrollable).toBe(0);
-
-  await chain.focus();
-  await expect(chain).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  const afterRight = await chain.evaluate((element) => element.scrollLeft);
-  expect(afterRight).toBeGreaterThanOrEqual(before.scrollLeft);
-
-  await page.keyboard.press("ArrowLeft");
-  const afterLeft = await chain.evaluate((element) => element.scrollLeft);
-  expect(afterLeft).toBeLessThanOrEqual(afterRight);
-});
 
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}px: F enters in-shell chart focus, Esc restores`, async ({ page }) => {

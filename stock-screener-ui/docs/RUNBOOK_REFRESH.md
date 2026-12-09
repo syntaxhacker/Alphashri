@@ -39,19 +39,71 @@ Schedules (UTC → IST):
 
 | Job | Cron | IST | Purpose |
 |---|---|---|---|
-| LevelBooks | `0 11 * * 1-5` | 16:30 | Primary; EOD candles usually ready after the 16:15 cutoff |
-| LevelBooks catch-up | `30 13 * * 1-5` | 19:00 | Covers a delayed primary |
-| LevelBooks final catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
+| LevelBooks | `7 11 * * 1-5` | 16:37 | Primary; EOD candles usually ready after the 16:15 cutoff |
+| LevelBooks catch-up | `37 13 * * 1-5` | 19:07 | Covers a delayed primary |
+| LevelBooks final catch-up | `47 15 * * 1-5` | 21:17 | Covers a delayed/dropped run |
+| LevelBooks watchdog | `47 0`, `47 2`, `17 10-16 * * 1-5` | 06:17, 08:17, 15:47-21:47 hourly | Dispatches LevelBooks when the scheduler dropped it (see §1A) |
 | Agri morning | `30 2 * * *` | 08:00 | Collect yesterday's published data |
 | Agri evening | `30 14 * * *` | 20:00 | Catch late publication |
 
 LevelBooks compute compares the payload `as_of` with the requested session
 before upload. If today's daily candle is not final yet, the attempt skips
-without publishing and the later catch-ups retry.
+without publishing and the later catch-ups retry. The expected session is
+derived from the trading calendar's last completed session, not the wall-clock
+date, so a post-midnight or holiday catch-up is not skipped.
 
 GitHub caveats: schedules run only on `main`, are UTC, can be delayed under
 load, and public-repo schedules disable after 60 days without repository
 activity. Keep assets under ~10 MB/day compressed.
+
+---
+
+## 1A. Schedule watchdog (scheduler-independent trigger)
+
+GitHub's scheduler can silently drop every slot for a workflow. On 2026-12-04
+`refresh-levels.yml` stopped receiving scheduled runs while the workflow stayed
+enabled, nothing was queued or stuck on concurrency, and other scheduled
+workflows in the repo still fired (hours late). Waiting on the scheduler is
+therefore not a recovery plan.
+
+`.github/workflows/refresh-levels-watchdog.yml` is the redundant trigger:
+
+- Runs on weekdays at 06:17 and 08:17 IST (`47 0` / `47 2` UTC), hourly
+  15:47-21:47 IST (`17 10-16` UTC), and via `workflow_dispatch`.
+- Outside the morning (06:00-09:15 IST) and evening (16:30 IST onward) windows
+  it exits immediately.
+- In a window it lists today's `refresh-levels.yml` runs through the REST API
+  (`curl` + `jq`, no `gh` dependency). It exits if a run is queued/in progress,
+  or if the most recent run for the window already succeeded. Otherwise it
+  dispatches `refresh-levels.yml` on `main` and logs the decision.
+- The morning window uses a 00:00 IST cutoff; the evening window uses 16:30
+  IST. A holiday dispatch is harmless: `refresh-levels.yml` computes and skips
+  publishing when there is no session.
+
+Timing rationale: Upstox serves the **current** trading day from the Intraday
+Candle API; the Historical daily candle only appears after their EOD ingest,
+which can land overnight (our 2026-12-07 fetch for Dec-7 data succeeded around
+03:00 IST on Dec 8). Evening runs at 16:37/19:07/21:17 IST can therefore
+legitimately find no new daily bar and exit successfully without publishing.
+Treating that success as final would leave the day missing, so the watchdog
+retries the previous session on the next weekday morning with a fresh cutoff,
+while the evening slots keep covering a dropped run during the day.
+
+Disable it with the repository variable `REFRESH_LEVELS_WATCHDOG_ENABLED`
+(unset = enabled). Any of `0`, `false`, `no`, `off` disables it:
+
+```bash
+gh variable set REFRESH_LEVELS_WATCHDOG_ENABLED --body 0   # disable
+gh variable delete REFRESH_LEVELS_WATCHDOG_ENABLED         # re-enable
+```
+
+Check it:
+
+```bash
+gh run list --workflow=refresh-levels-watchdog.yml --limit 5
+gh run view <run-id> --log | grep 'Watchdog decision'
+gh run list --workflow=refresh-levels.yml --limit 5
+```
 
 ---
 

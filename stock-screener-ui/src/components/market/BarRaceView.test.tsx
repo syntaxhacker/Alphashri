@@ -290,12 +290,6 @@ describe("buildBarRaceOption", () => {
     expect(option).toMatchObject({ animation: false, animationDurationUpdate: 0 });
   });
 
-  test("narrow layout hides x-axis ticks (bar labels carry values)", () => {
-    const frame = selectRaceFrame(fixture(), "relvol", 20);
-    const option: any = buildBarRaceOption(frame, { animate: true, reducedMotion: false, narrow: true });
-    expect(option.xAxis.axisLabel.show).toBe(false);
-  });
-
   test("reduced motion snaps: zero durations and no label counting", () => {
     const frame = selectRaceFrame(fixture(), "relvol", 20);
     const option: any = buildBarRaceOption(frame, { animate: true, reducedMotion: true });

@@ -166,18 +166,19 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
     });
   }
 
-  // 4) Dealer gamma: positive and rising, or a fresh negative→positive flip.
+  // 4) Dealer gamma: only a fresh negative→positive flip counts. The
+  // arming-outcomes backtest (559 events) found a plain rise worse than
+  // its absence at 15m (49.4% hit with vs 55.1% without), so the
+  // "GEX rising" path is dropped; the flip variant still awards the point.
   const rows = (input.rows ?? []).filter((r) => r && typeof r.net_gex === "number");
   if (rows.length >= 3) {
     const gexLast = Number(rows[rows.length - 1].net_gex);
     const gexPrev = Number(rows[Math.max(0, rows.length - 6)].net_gex);
     const flipped = gexLast > 0 && rows.slice(-6).some((r) => Number(r.net_gex) < 0);
-    // "Positive all day" is not a signal (the EDA showed +1 on for hours);
-    // only a fresh flip or a real 5-min rise counts.
-    if (flipped || gexLast - gexPrev >= 10) {
+    if (flipped) {
       components.push({
         key: "gex",
-        label: flipped ? "GEX flipped positive" : "GEX rising",
+        label: "GEX flipped positive",
         points: 1,
         detail: `net GEX ${gexLast.toFixed(1)} (was ${gexPrev.toFixed(1)})`,
       });
@@ -221,8 +222,9 @@ export function scorePreMove(input: PreMoveInput): PreMoveScore {
 }
 
 /** Downside mirror of `scorePreMove` (fuel only, no penalty component):
- *  put-buying streak, calls sold/unwound, put-premium bid, negative GEX flip
- *  or fall, shared volume expansion. Same 0-11 shape and thresholds. */
+ *  put-buying streak, calls sold/unwound, put-premium bid, fresh negative
+ *  GEX flip (a plain fall is dropped per the arming-outcomes backtest),
+ *  shared volume expansion. Same 0-11 shape and thresholds. */
 export function scorePreMoveDown(input: PreMoveInput): PreMoveScore {
   const points = (input.points ?? []).filter((p) => p && typeof p.t === "string");
   const components: PreMoveComponent[] = [];
@@ -290,15 +292,17 @@ export function scorePreMoveDown(input: PreMoveInput): PreMoveScore {
     });
   }
 
+  // Fresh pos→neg flip only: the backtest found a plain GEX fall on down
+  // events a negative predictor (42.3% 15m hit, −1.51 mean).
   const rows = (input.rows ?? []).filter((r) => r && typeof r.net_gex === "number");
   if (rows.length >= 3) {
     const gexLast = Number(rows[rows.length - 1].net_gex);
     const gexPrev = Number(rows[Math.max(0, rows.length - 6)].net_gex);
     const flipped = gexLast < 0 && rows.slice(-6).some((r) => Number(r.net_gex) > 0);
-    if (flipped || gexPrev - gexLast >= 10) {
+    if (flipped) {
       components.push({
         key: "gex",
-        label: flipped ? "GEX flipped negative" : "GEX falling",
+        label: "GEX flipped negative",
         points: 1,
         detail: `net GEX ${gexLast.toFixed(1)} (was ${gexPrev.toFixed(1)})`,
       });

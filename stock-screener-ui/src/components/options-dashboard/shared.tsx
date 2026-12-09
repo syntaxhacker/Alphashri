@@ -5,7 +5,8 @@
  */
 
 import { createMemo, For, Show } from "solid-js";
-import { Box, Text, useMediaQuery, typeSize } from "@/ui";
+import { Box, Text, useMediaQuery } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import { EXPIRY_CHIP_FOCUS } from "@/config/focusTokens";
 import * as palette from "@/ui/palette";
 import { AnalyticsChartCore } from "@/components/options-dock/analytics/AnalyticsChartCore";

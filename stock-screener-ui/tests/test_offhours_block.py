@@ -33,10 +33,28 @@ SAT = "2026-10-03"
 SUN = "2026-10-04"
 
 
+pytestmark = pytest.mark.unit
+
+class _FrozenPacerDateTime(datetime):
+    """``datetime.now()`` pinned to a closed-market instant (Mon 16:00 IST).
+
+    ``fyers_pacer`` reads the wall clock in ``is_market_open``/``_today_ist``;
+    without this pin, cases that exercise the real clock (``acquire()``,
+    ``offhours_blocked()`` with no argument) only block when the suite
+    happens to run outside 09:15-15:30 IST.
+    """
+
+    @classmethod
+    def now(cls, tz=None):
+        frozen = datetime(2026, 9, 28, 16, 0, tzinfo=IST)
+        return frozen.astimezone(tz) if tz is not None else frozen
+
+
 @pytest.fixture(autouse=True)
 def _offhours_on(monkeypatch):
     """Arm the off-hours gate for every test in this module."""
     monkeypatch.setenv("FYERS_OFFHOURS_BLOCK", "1")
+    monkeypatch.setattr(fyers_pacer, "datetime", _FrozenPacerDateTime)
     fyers_pacer.reset_state()
     yield
     fyers_pacer.reset_state()

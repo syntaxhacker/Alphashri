@@ -5,7 +5,12 @@ import type { NiftyReplayMeta } from "@/api/reportNifty";
 import type { NiftyReport } from "@/types/niftyReport";
 import { REPLAY_STUB_REPORT } from "./niftyReplay";
 import { scorePreMove, scorePreMoveDown } from "./niftyPreMove";
-import { PREMOVE_ALERT_COOLDOWN_MS, BLAST_TRAIL_MAX } from "./niftyReportStore.types";
+import {
+  CHAIN10S_POLL_MS,
+  PREMOVE_ALERT_COOLDOWN_MS,
+  PREMOVE_FLIP_WINDOW_MS,
+  BLAST_TRAIL_MAX,
+} from "./niftyReportStore.types";
 
 const { showErrorMock } = vi.hoisted(() => ({ showErrorMock: vi.fn() }));
 vi.mock("@/ui/notifications", () => ({ showError: showErrorMock }));
@@ -104,6 +109,10 @@ vi.mock("@/api/reportNifty", () => ({
 
 import * as api from "@/api/reportNifty";
 import {
+  armingTrailStorageKey,
+  blastTrailStorageKey,
+} from "./niftyReportStore.effectsReplay";
+import {
   createNiftyReportStore,
   GENERIC_POLL_MS,
   startNiftyReportEffects,
@@ -140,6 +149,7 @@ function build(): { store: NiftyReportStore; dispose: () => void } {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.clearAllMocks();
   showErrorMock.mockClear();
   vi.mocked(api.fetchLiveSensex).mockResolvedValue(
@@ -231,6 +241,31 @@ describe("createNiftyReportStore", () => {
     expect(store.replay.frameT()).toBeNull();
     expect(store.replay.coverage()).toBeNull();
     expect(store.replay.holes()).toBe(0);
+
+    dispose();
+  });
+
+  test("alerts sessionKey dates live mode by the IST wall clock and leaves EOD keyed by the selected date", () => {
+    const { store, dispose } = build();
+    const istDate = (ms: number) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(ms));
+    const todayIst = istDate(Date.now());
+
+    expect(store.alerts.sessionKey()).toBe(`NIFTY:live:${todayIst}:nearest`);
+
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      const tomorrowMs = Date.parse(`${todayIst}T12:00:00+05:30`) + 86_400_000;
+      nowSpy.mockReturnValue(tomorrowMs);
+      store.data.freshness.touchNow();
+      expect(store.alerts.sessionKey()).toBe(`NIFTY:live:${istDate(tomorrowMs)}:nearest`);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    store.selection.setDate("2026-11-20");
+    store.selection.setMode("eod");
+    expect(store.alerts.sessionKey()).toBe("NIFTY:eod:2026-11-20");
 
     dispose();
   });
@@ -824,5 +859,547 @@ describe("createNiftyReportStore", () => {
     expect(replay.snapshots.every((frame) => frame.report === REPLAY_STUB_REPORT)).toBe(true);
 
     dispose();
+  });
+
+  // Pre-move escalation gate: trail always appends on spell fire; the loud
+  // escalation (preMoveAlert banner) needs ignition, plus the flip margin.
+  const gateRows = (spots: number[]) =>
+    spots.map((spot, i) => ({
+      t: i === 0 ? "2026-11-20T09:15:00+05:30" : "2026-11-20T09:18:00+05:30",
+      ce_oi: 1,
+      pe_oi: 1,
+      spot,
+      ce_prem: 100,
+      pe_prem: 100,
+    }));
+  const gateScore = (score: number, reasons: string[]) => ({
+    score,
+    max: 11,
+    state: "armed" as const,
+    components: [],
+    reasons,
+  });
+  const gateQuiet = {
+    score: 0,
+    max: 11,
+    state: "quiet" as const,
+    components: [],
+    reasons: [] as string[],
+  };
+  const setChainSpots = (spots: number[]) => {
+    vi.mocked(api.fetchChain10sSummary).mockResolvedValue(
+      gateRows(spots) as unknown as Awaited<ReturnType<typeof api.fetchChain10sSummary>>,
+    );
+  };
+  const gateSetQuiet = () => {
+    vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateQuiet }));
+    vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateQuiet }));
+  };
+  const gatePulse = async (store: NiftyReportStore) => {
+    store.data.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  // Gate tests pin the clock to 10:30 IST by default so the lunch-window
+  // margin (12–14 IST) cannot leak into the flip/wall expectations below;
+  // lunch tests pass their own IST time explicitly.
+  const gateSetup = async (
+    spots: number[],
+    reportFn: () => NiftyReport = liveReport,
+    atIst = "2026-11-20T10:30:00+05:30",
+  ) => {
+    vi.setSystemTime(new Date(atIst));
+    setChainSpots(spots);
+    gateSetQuiet();
+    const { store, dispose } = build();
+    vi.mocked(api.fetchLiveNifty).mockImplementation(reportFn);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let q = 0; q < 4; q++) await gatePulse(store);
+    return { store, dispose };
+  };
+  const gateRestore = () => {
+    vi.mocked(scorePreMove).mockImplementation(() => armedScore);
+    vi.mocked(scorePreMoveDown).mockImplementation(() => quietDownScore);
+    vi.mocked(api.fetchChain10sSummary).mockResolvedValue([]);
+    vi.useRealTimers();
+  };
+
+  test("armed fire with flat spot appends trail only, no escalation", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_005]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toEqual([]);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(false);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("late ignition in same spell escalates once, further armed poll does not re-fire", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_005]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      setChainSpots([23_000, 23_015]);
+      await vi.advanceTimersByTimeAsync(CHAIN10S_POLL_MS);
+      const escalated = store.alerts.preMoveAlert();
+      expect(escalated).not.toBeNull();
+      expect(escalated?.score).toBe(7);
+
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.preMoveAlert()).toBe(escalated);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("ignition already true at fire escalates immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_015]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).not.toBeNull();
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("flip-flop margin: up 6 blocked by down 6 within window, up 7 after reset escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_015, 23_000]);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(6, ["down-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      let trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      const downAlert = store.alerts.preMoveAlert();
+      expect(downAlert?.reasons).toEqual(["down-6"]);
+
+      gateSetQuiet();
+      setChainSpots([23_000, 23_015]);
+      await vi.advanceTimersByTimeAsync(CHAIN10S_POLL_MS);
+
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(6, ["up-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(2);
+      expect(trail[0].reasons).toEqual(["up-6"]);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).toBe(downAlert);
+
+      gateSetQuiet();
+      for (let q = 0; q < 4; q++) await gatePulse(store);
+      await vi.advanceTimersByTimeAsync(PREMOVE_ALERT_COOLDOWN_MS + 1_000);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(7, ["up-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(3);
+      expect(trail[0].reasons).toEqual(["up-7"]);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("flip window expiry: opposite fire over 15m ago, up 6 ignited escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_015, 23_000]);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(6, ["down-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-6"]);
+
+      gateSetQuiet();
+      await vi.advanceTimersByTimeAsync(PREMOVE_FLIP_WINDOW_MS + 60_000);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      setChainSpots([23_000, 23_015]);
+      await vi.advanceTimersByTimeAsync(CHAIN10S_POLL_MS);
+
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(6, ["up-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(2);
+      expect(trail[0].reasons).toEqual(["up-6"]);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(6);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-6"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  // Wall-context margin: spot held strictly above the first call wall now
+  // and 5m ago reads as an uptrend, so a DOWN arm is counter-trend and needs
+  // score >= 8 to escalate; the trail row still appends either way.
+  const walledReport = (): NiftyReport =>
+    ({
+      ...liveReport(),
+      walls: {
+        calls: [{ strike: 22_900, oi: 1_000_000 }],
+        puts: [{ strike: 22_800, oi: 1_000_000 }],
+      },
+    }) as NiftyReport;
+
+  test("wall context: down arm score 7 held above call wall trails without escalating, score 8 late-escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      // Down ignition (last -15 over 3m) while both spots sit above 22,900.
+      const { store, dispose } = await gateSetup([23_000, 22_985], walledReport);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(7, ["down-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(8, ["down-8"]) }));
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.preMoveAlert()?.score).toBe(8);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-8"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: down arm score 8 held above call wall escalates immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 22_985], walledReport);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(8, ["down-8"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(8);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-8"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: up arm held above call wall is with-trend and unaffected at score 7", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_015], walledReport);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(7, ["up-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("wall context: no wall data leaves a down arm score 7 unrestricted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 22_985]);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(7, ["down-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["down-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  // Lunch-window margin (arming-outcomes backtest: 12:00/13:00 IST 15m hit
+  // 47.4%/47.0%): inside [12,14) IST escalation needs score >= 7; the trail
+  // row still appends and a later score-7 poll can late-escalate.
+  test("lunch window: 12:30 IST ignited up score 6 trails only, score 7 late-escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup(
+        [23_000, 23_015],
+        liveReport,
+        "2026-11-20T12:30:00+05:30",
+      );
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(6, ["up-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(7, ["up-7"]) }));
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("lunch window: 12:30 IST ignited up score 7 escalates immediately", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup(
+        [23_000, 23_015],
+        liveReport,
+        "2026-11-20T12:30:00+05:30",
+      );
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(7, ["up-7"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(7);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-7"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("lunch window: 12:30 IST ignited down score 6 trails only, no escalation", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup(
+        [23_015, 23_000],
+        liveReport,
+        "2026-11-20T12:30:00+05:30",
+      );
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(6, ["down-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()).toBeNull();
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("outside lunch: 10:30 IST ignited up score 6 escalates", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup(
+        [23_000, 23_015],
+        liveReport,
+        "2026-11-20T10:30:00+05:30",
+      );
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...gateScore(6, ["up-6"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].ignition).toBe(true);
+      expect(store.alerts.preMoveAlert()?.score).toBe(6);
+      expect(store.alerts.preMoveAlert()?.reasons).toEqual(["up-6"]);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("arming trail persists per session key: reload restores, EOD session starts empty, live session restores again", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_015]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].spot).toBe(23_015);
+      const key = armingTrailStorageKey(store.alerts.sessionKey());
+      expect(key).toBe("nifty.armingTrail.NIFTY:live:2026-11-20:nearest");
+      expect(JSON.parse(window.localStorage.getItem(key) ?? "[]")).toHaveLength(1);
+
+      // A different session key (EOD date) loads its own (empty) stored trail…
+      store.selection.setDate("2026-11-20");
+      store.selection.setMode("eod");
+      expect(store.alerts.armingTrail()).toEqual([]);
+      // …and switching back composes with resetContext: the live rows restore
+      // (applied after the flush, once resetContext's clear has run).
+      store.selection.setMode("live");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      expect(store.alerts.armingTrail()[0].id).toBe(trail[0].id);
+      dispose();
+
+      // A fresh store instance under the same session key restores on build.
+      // Quiet the scores first so the new store's own spell cannot append a
+      // second entry on top of the restored one.
+      gateSetQuiet();
+      const second = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(second.store.alerts.sessionKey()).toBe("NIFTY:live:2026-11-20:nearest");
+      expect(second.store.alerts.armingTrail()).toHaveLength(1);
+      expect(second.store.alerts.armingTrail()[0].id).toBe(trail[0].id);
+      expect(second.store.alerts.armingTrail()[0].spot).toBe(23_015);
+      second.dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("clearing the arming trail removes its storage key", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_000, 23_015]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      await gatePulse(store);
+      expect(store.alerts.armingTrail()).toHaveLength(1);
+      const key = armingTrailStorageKey(store.alerts.sessionKey());
+      expect(window.localStorage.getItem(key)).not.toBeNull();
+
+      store.alerts.clearArmingTrail();
+      expect(store.alerts.armingTrail()).toEqual([]);
+      expect(window.localStorage.getItem(key)).toBeNull();
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("blast trail persists per session key, restores on a new store, and clears from storage", async () => {
+    vi.useFakeTimers();
+    try {
+      // Empty seed first: a leftover mock from an earlier test would prime
+      // the trail before the blast under test is installed below.
+      vi.mocked(api.fetchNiftyBlasts).mockResolvedValue([]);
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+      const blast = {
+        kind: "spot" as const,
+        t: "2026-10-26T07:00:00+05:30",
+        side: null,
+        delta: 42,
+        label: "SPOT ↑ +42 pts / 10s",
+        detail: "persist-me",
+        severity: "alert" as const,
+        bias: "bull" as const,
+      };
+      vi.mocked(api.fetchNiftyBlasts).mockResolvedValue([blast]);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(store.alerts.blastTrail()).toHaveLength(1);
+      const key = blastTrailStorageKey(store.alerts.sessionKey());
+      expect(key).toContain("nifty.blastTrail.NIFTY:live:");
+      expect(JSON.parse(window.localStorage.getItem(key) ?? "[]")).toHaveLength(1);
+      dispose();
+
+      // Seed now returns nothing: the row below can only come from storage.
+      vi.mocked(api.fetchNiftyBlasts).mockResolvedValue([]);
+      const second = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(second.store.alerts.blastTrail()).toHaveLength(1);
+      expect(second.store.alerts.blastTrail()[0].detail).toBe("persist-me");
+
+      second.store.alerts.clearBlastTrail();
+      expect(second.store.alerts.blastTrail()).toEqual([]);
+      expect(window.localStorage.getItem(key)).toBeNull();
+      second.dispose();
+    } finally {
+      vi.mocked(api.fetchNiftyBlasts).mockResolvedValue([]);
+      vi.useRealTimers();
+    }
+  });
+
+  test("corrupt or non-array stored trails build empty without throwing", () => {
+    const probe = build();
+    const sessionKey = probe.store.alerts.sessionKey();
+    probe.dispose();
+    window.localStorage.setItem(armingTrailStorageKey(sessionKey), "{not-json");
+    window.localStorage.setItem(blastTrailStorageKey(sessionKey), JSON.stringify({ nope: true }));
+
+    const { store, dispose } = build();
+    expect(store.alerts.armingTrail()).toEqual([]);
+    expect(store.alerts.blastTrail()).toEqual([]);
+    dispose();
+  });
+
+  test("down arming fire records the last finite spot at alert time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([23_015, 23_000]);
+      vi.mocked(scorePreMoveDown).mockImplementation(() => ({ ...gateScore(8, ["down-8"]) }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].side).toBe("down");
+      expect(trail[0].spot).toBe(23_000);
+      dispose();
+    } finally {
+      gateRestore();
+    }
+  });
+
+  test("arming fire with no finite spot omits the spot field", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = await gateSetup([]);
+      vi.mocked(scorePreMove).mockImplementation(() => ({ ...armedScore }));
+      await gatePulse(store);
+      await gatePulse(store);
+      const trail = store.alerts.armingTrail();
+      expect(trail).toHaveLength(1);
+      expect(trail[0].spot).toBeUndefined();
+      expect("spot" in trail[0]).toBe(false);
+      dispose();
+    } finally {
+      gateRestore();
+    }
   });
 });

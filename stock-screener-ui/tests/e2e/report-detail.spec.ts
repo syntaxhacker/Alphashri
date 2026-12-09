@@ -1,5 +1,5 @@
 /**
- * Report B-fix evidence: GEX/readout labelling and the 390px chart edge.
+ * Report B-fix evidence: GEX/readout labelling and the chart edge.
  * Runs the real route with the same chain-backed tape fixture the design
  * evidence uses, so the heatmap readout has real CE/PE walls to label.
  */
@@ -144,7 +144,6 @@ async function lines(page: Page, testId: string) {
 
 for (const [width, height] of [
   [1600, 1000],
-  [390, 844],
 ] as const) {
   test(`report readout + chart edge at ${width}`, async ({ page }) => {
     await setup(page, width, height);
@@ -158,12 +157,6 @@ for (const [width, height] of [
       candles: el.getAttribute("data-pinned-candles"),
     }));
     expect.soft(page.getByTestId("nifty-chain-signal-key")).toBeVisible();
-    if (width === 390) {
-      const sig = page.getByTestId("nifty-chain-mobile-sig");
-      await expect.soft(sig).toBeVisible();
-      expect.soft(await sig.textContent()).toMatch(/CE SIG\s*[I]?(BULL|BEAR)/);
-      expect.soft(await sig.textContent()).toMatch(/PE SIG\s*[I]?(BULL|BEAR)/);
-    }
     const boundaryLabel = await page
       .getByTestId("nifty-chart-last-data-boundary")
       .locator("span")
@@ -174,17 +167,6 @@ for (const [width, height] of [
       });
     expect.soft(boundaryLabel.x).toBeGreaterThanOrEqual(0);
     expect.soft(boundaryLabel.right).toBeLessThanOrEqual(width);
-    if (width === 390) {
-      await expect
-        .soft(page.getByTestId("nifty-mobile-walls-read"))
-        .toContainText(/CE\s*[\d,]+\s*·\s*PE\s*[\d,]+/);
-      await page.getByTestId("nifty-side-tab-heatmap").click();
-      await page
-        .getByTestId("nifty-heatmap-mobile-disclosure")
-        .getByTestId("nifty-live-tape-toggle")
-        .click();
-      await page.getByTestId("nifty-heatmap-expand").first().click();
-    }
     await expect(page.getByTestId("nifty-heatmap-read")).toBeVisible();
     const ce = await lines(page, "nifty-heatmap-read-ce");
     const pe = await lines(page, "nifty-heatmap-read-pe");
@@ -197,13 +179,6 @@ for (const [width, height] of [
       .getByTestId("nifty-heatmap-read-ce")
       .evaluate((el) => el.parentElement?.getAttribute("data-testid"));
     expect.soft(wallGroup).toBe("nifty-heatmap-read-walls");
-    if (width === 390) {
-      expect.soft(wrap.paddingLeft).toBe("12px");
-      expect.soft(wrap.gutter).toBe("12");
-      const firstTick = page.getByTestId("nifty-chart-first-time-tick");
-      await expect.soft(firstTick).toBeVisible();
-      expect.soft(await firstTick.textContent()).toBe("09:15");
-    }
   });
 }
 

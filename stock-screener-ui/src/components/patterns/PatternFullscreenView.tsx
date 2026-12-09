@@ -157,6 +157,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       fill={props.docked ?? false}
       chartError={props.chartError ?? null}
       chartNote={props.chartNote ?? null}
+      onRetry={props.onRefresh}
       loading={props.loading ?? false}
       patternsLoading={props.patternsLoading ?? false}
       livePrice={props.livePrice}
@@ -215,6 +216,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           loading={props.loading ?? false}
           onClick={() => {
             props.onRefresh?.();
+            // No-op when the parent owns the read (passes `levelBook`); the
+            // fallback owner recomputes this symbol's book from candles.
+            fallbackLevelBook.refreshLive();
             setImpliedMoveRefreshKey((k: number) => k + 1);
           }}
           data-testid="patterns-dock-refresh"

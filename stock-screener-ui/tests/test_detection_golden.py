@@ -23,6 +23,9 @@ from chart_patterns.detectors.common import DETECTORS, PATTERN_CATALOG, PATTERN_
 from chart_patterns.engine import detect_patterns
 from chart_patterns.features import normalize_ohlcv
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=500, freq="D", tz="UTC")
 _CACHE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -75,8 +78,8 @@ def _sine_base(n: int = 140, level: float = 100.0, half: float = 2.0):
 
 def test_golden_sine_base():
     assert detect(_sine_base()) == [
-        ["rectangle", "failed", 0, 102.5, 85.0, "2024-01-16", "2024-05-05"],
-        ["triple_bottom", "failed", 0, 102.5, 75.0, "2024-01-16", "2024-02-25"],
+        ["rectangle", "failed", None, 102.5, 85.0, "2024-01-16", "2024-05-05"],
+        ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-16", "2024-02-25"],
     ]
 
 
@@ -84,8 +87,8 @@ def test_golden_base_then_breakout():
     i = np.arange(120)
     closes = np.concatenate([100.0 + 5.0 * np.sin(i * 2.0 * np.pi / 24.0), [108.0]])
     assert detect(closes) == [
-        ["rectangle", "confirmed", 0, 105.5, 85.0, "2024-01-19", "2024-04-12"],
-        ["triple_bottom", "confirmed", 0, 105.5, 75.0, "2024-01-19", "2024-04-30"],
+        ["rectangle", "confirmed", None, 105.5, 85.0, "2024-01-19", "2024-04-12"],
+        ["triple_bottom", "confirmed", None, 105.5, 75.0, "2024-01-19", "2024-04-30"],
     ]
 
 
@@ -96,13 +99,13 @@ def test_golden_base_then_breakdown():
     )
     assert detect(closes) == [
         ["consolidation", "failed", 115, 105.5, 75.4, "2024-01-07", "2024-05-01"],
-        ["rectangle", "confirmed", 0, 94.5, 73.6, "2024-03-19", "2024-04-12"],
+        ["rectangle", "confirmed", None, 94.5, 73.6, "2024-03-19", "2024-04-12"],
     ]
 
 
 def test_golden_trend_and_flat_have_no_consolidation():
     assert detect(np.linspace(100, 220, 260)) == [
-        ["cup_handle", "confirmed", 0, 212.6236, 65.0, "2024-04-30", "2024-09-16"]
+        ["cup_handle", "confirmed", None, 212.6236, 65.0, "2024-04-30", "2024-09-16"]
     ]
     assert detect(np.full(160, 100.0)) == []
 
@@ -119,8 +122,8 @@ def test_golden_seeded_random_walk():
     # The stricter both-halves oscillation check (see ``_range_bound_swings``)
     # now rejects it.
     assert detect(closes) == [
-        ["inverse_head_shoulders", "failed", 0, 86.14, 59.3, "2024-06-23", "2024-09-20"],
-        ["head_shoulders", "failed", 0, 84.0009, 55.8, "2024-07-12", "2024-08-15"],
+        ["inverse_head_shoulders", "failed", None, 86.14, 59.3, "2024-06-23", "2024-09-20"],
+        ["head_shoulders", "failed", None, 84.0009, 55.8, "2024-07-12", "2024-08-15"],
     ]
 
 
@@ -138,24 +141,24 @@ def _real(symbol: str):
 
 def test_golden_real_20microns():
     assert _real("20MICRONS") == [
-        ["ascending_channel", "failed", 0, 207.95, 72.9, "2026-04-19 18:30", "2026-07-20 18:30"],
+        ["ascending_channel", "failed", None, 207.95, 72.9, "2026-04-19 18:30", "2026-07-20 18:30"],
         ["consolidation", "failed", 45, 233.53, 68.8, "2026-08-20 18:30", "2026-10-04 18:30"],
-        ["descending_channel", "failed", 0, 186.7407, 67.7, "2026-07-07 18:30", "2026-08-10 18:30"],
+        ["descending_channel", "failed", None, 186.7407, 67.7, "2026-07-07 18:30", "2026-08-10 18:30"],
     ]
 
 
 def test_golden_real_21stcenmgm():
     assert _real("21STCENMGM") == [
         ["consolidation", "confirmed", 55, 35.5, 71.9, "2026-05-26 18:30", "2026-07-20 18:30"],
-        ["ascending_channel", "failed", 0, 46.49, 67.4, "2026-07-08 18:30", "2026-08-18 18:30"],
-        ["bear_flag", "forming", 0, 37.24, 62.5, "2026-08-24 18:30", "2026-10-04 18:30"],
+        ["ascending_channel", "failed", None, 46.49, 67.4, "2026-07-08 18:30", "2026-08-18 18:30"],
+        ["bear_flag", "forming", None, 37.24, 62.5, "2026-08-24 18:30", "2026-10-04 18:30"],
     ]
 
 
 def test_golden_real_360one():
     assert _real("360ONE") == [
-        ["ascending_channel", "failed", 0, 1196.8523, 80.8, "2026-04-20 18:30", "2026-08-19 18:30"],
-        ["rising_wedge", "failed", 0, 1045.2905, 65.8, "2026-04-06 18:30", "2026-09-27 18:30"],
+        ["ascending_channel", "failed", None, 1196.8523, 80.8, "2026-04-20 18:30", "2026-08-19 18:30"],
+        ["rising_wedge", "failed", None, 1045.2905, 65.8, "2026-04-06 18:30", "2026-09-27 18:30"],
     ]
 
 
@@ -172,8 +175,8 @@ def test_golden_daily_bar_dates_use_ist_session():
     hits = detect_patterns(normalize_ohlcv(df), "1D", "SYN")
     sigs = [sig(h) for h in hits]
     assert sigs == [
-        ["rectangle", "failed", 0, 102.5, 85.0, "2024-01-17", "2024-05-06"],
-        ["triple_bottom", "failed", 0, 102.5, 75.0, "2024-01-17", "2024-02-26"],
+        ["rectangle", "failed", None, 102.5, 85.0, "2024-01-17", "2024-05-06"],
+        ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-17", "2024-02-26"],
     ]
 
 

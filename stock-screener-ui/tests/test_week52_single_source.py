@@ -31,6 +31,8 @@ from tests.helpers.source_ast import (
     tree as _tree,
 )
 
+pytestmark = pytest.mark.unit
+
 CONFIG_PATH = "trading/week52/config.py"
 ENV_PREFIXES = ("SCREENER_52W_", "SCREENER_TOUCH_", "SCREENER_RETEST_")
 PRODUCTION_PATHS = ("api", "trading", "cache", "scripts", "api_server_fastapi.py", "config.py")
@@ -331,8 +333,8 @@ class TestSingleUpsert:
         assert batch.persist_ranges(payload, redis=False) == (1, 2)
         assert sync.apply_52w_data(factory, {"symbols": payload}) == (1, 2)
         assert len(calls) == 2
-        assert calls[0] == (batch.SessionLocal, payload, {})
-        assert calls[1] == (factory, payload, {})
+        assert calls[0] == (batch.SessionLocal, payload, {"as_of": None})
+        assert calls[1] == (factory, payload, {"as_of": None})
 
 
 class TestOrchestration:

@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
+import { VIZ_BG, VIZ_TEXT } from "@/ui/palette";
+import { contrastRatio, parseColor } from "@/utils/contrast";
 import { Range52ListItem } from "./Range52ListItem";
 import { range52RowDisplay, type Range52Row } from "./range52Metrics";
 
@@ -71,12 +73,12 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function renderItem(row: Range52Row, side: "high" | "low" = "high", asOf: string | null = "2026-12-05") {
+function renderItem(row: Range52Row, side: "high" | "low" = "high", asOf: string | null = "2026-12-05", showBothTouches = false) {
   const container = document.createElement("div");
   container.style.width = "100%";
   container.style.minWidth = "320px";
   document.body.appendChild(container);
-  render(() => <Range52ListItem row={row} display={range52RowDisplay(row, side, asOf)} rowKey="0-TEST" side={side} extent={5} />, container);
+  render(() => <Range52ListItem row={row} display={range52RowDisplay(row, side, asOf)} rowKey="0-TEST" side={side} extent={5} showBothTouches={showBothTouches} />, container);
   return container;
 }
 
@@ -92,10 +94,10 @@ describe("Range52ListItem plain-language row", () => {
     });
     renderItem(row, "high");
 
-    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High touched 25 Nov");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High last touched 25 Nov");
     const button = screen.getByTestId("range52-row-TEST");
-    expect(button.getAttribute("title")).toContain("H 5d · 2026-11-25 · 3 touches");
-    expect(button.getAttribute("title")).toContain("L 171d · 2026-03-23 · 1 touches");
+    expect(button.getAttribute("title")).toContain("H 5 days · 2026-11-25 · 3 touches");
+    expect(button.getAttribute("title")).toContain("L 171 days · 2026-03-23 · 1 touches");
     expect(button.getAttribute("title")).toContain("16.7% below high");
   });
 
@@ -107,7 +109,7 @@ describe("Range52ListItem plain-language row", () => {
       lowLastTouch: "2026-11-18",
     });
     renderItem(row, "low");
-    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("Low touched 18 Nov");
+    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("Low last touched 18 Nov");
     expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("25.0% above low");
   });
 
@@ -124,16 +126,35 @@ describe("Range52ListItem plain-language row", () => {
     });
     renderItem(row, "high");
     const recency = screen.getByTestId("range52-recency-DRREDDY");
-    expect(recency).toHaveTextContent("High touched 29 Jun");
+    expect(recency).toHaveTextContent("High last touched 29 Jun");
     expect(recency.textContent).not.toContain("at close");
-    expect(recency.textContent).not.toContain("0d");
+    expect(recency.textContent).not.toContain("0 days");
     expect(screen.getByTestId("range52-distance-DRREDDY")).toHaveTextContent("1.6% below high");
   });
 
-  test("touch date equal to as-of reads 'touched at close'", () => {
+  test("touch date equal to as-of reads 'last touched' (the close can be away from the level)", () => {
     const row = makeRow({ highDaysAgo: 0, highLastTouch: "2026-12-05" });
     renderItem(row, "high", "2026-12-05");
-    expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("High touched at close · 5 Dec");
+    const recency = screen.getByTestId("range52-recency-TEST");
+    expect(recency).toHaveTextContent("High last touched · 5 Dec");
+    expect(recency.textContent).not.toContain("at close");
+  });
+
+  test("both-ends segment shows BOTH touch dates per row so >10d on both sides decodes", () => {
+    const row = makeRow({
+      highDaysAgo: 20,
+      highLastTouch: "2026-10-15",
+      lowDaysAgo: 12,
+      lowLastTouch: "2026-11-18",
+    });
+    renderItem(row, "low", "2026-12-02", true);
+    const recency = screen.getByTestId("range52-recency-TEST");
+    expect(recency).toHaveTextContent("H 15 Oct · L 18 Nov");
+    expect(recency.getAttribute("title")).toBe("H 15 Oct · L 18 Nov");
+    // Outside the both-ends segment the selected side alone is stated.
+    cleanup();
+    renderItem(makeRow({ symbol: "TEST2", highLastTouch: "2026-10-15", lowLastTouch: "2026-11-18" }), "low");
+    expect(screen.getByTestId("range52-recency-TEST2")).toHaveTextContent("Low last touched 18 Nov");
   });
 
   test("missing dates fall back to 'No dated … touch' per side", () => {
@@ -171,7 +192,7 @@ describe("Range52ListItem plain-language row", () => {
     expect(screen.getByTestId("range52-distance-TEST2")).toHaveTextContent("16.7% below high");
   });
 
-  test("verifier: distance/recency are fixed columns matching the header; symbol fits 10 chars; track labels stack on narrow tracks", () => {
+  test("verifier: distance/recency are fixed columns matching the header; symbol fits 10 chars; narrow track is a full-width single line", () => {
     renderItem(makeRow({ symbol: "AUROPHARMA" }), "high");
     const distance = screen.getByTestId("range52-distance-AUROPHARMA");
     expect(distance.className).toContain("w-28");
@@ -182,10 +203,25 @@ describe("Range52ListItem plain-language row", () => {
     // 10-char symbols need the full cell; w-16/w-20 ellipsis-clipped them (84px of glyphs in 64/80px).
     expect(screen.getByText("AUROPHARMA").className).toContain("w-24");
     const track = screen.getByTestId("range52-track-AUROPHARMA");
-    expect(track.className).toContain("h-7");
+    // Narrow: the track leaves the symbol line and spans the row on its own
+    // line at the desktop height — a ~50px square with stacked L/H chips
+    // made the fill proportion unreadable at 390px. The L/H prices flank
+    // the track on that line (outside labels) instead of sitting in the fill.
+    expect(track.className).not.toContain("basis-full");
+    expect(track.className).toContain("order-5");
+    expect(track.className).toContain("h-4");
+    expect(track.className).not.toContain("h-13");
     expect(track.className).toContain("sm:h-4");
-    const labels = track.querySelector('[data-testid="range52-low-AUROPHARMA"]')?.parentElement;
-    expect(labels?.className).toContain("flex-col");
+    expect(track.className).toContain("sm:flex-1");
+    // Intrinsic-size fallback tracks the stacked narrow row (3 lines).
+    expect(screen.getByTestId("range52-row-AUROPHARMA").className).toContain(
+      "[contain-intrinsic-size:auto_66px]",
+    );
+    // No in-bar L/H labels at any width: they flank the track outside it.
+    expect(track.querySelector('[data-testid="range52-low-AUROPHARMA"]')).toBeNull();
+    expect(track.querySelector('[data-testid="range52-high-AUROPHARMA"]')).toBeNull();
+    expect(screen.getByTestId("range52-low-outside-AUROPHARMA")).toBeInTheDocument();
+    expect(screen.getByTestId("range52-high-outside-AUROPHARMA")).toBeInTheDocument();
   });
 
   test("n/a range keeps distance n/a and the n/a track fallback", () => {
@@ -193,5 +229,81 @@ describe("Range52ListItem plain-language row", () => {
     expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("n/a");
     expect(screen.getByTestId("range52-na-TEST")).toBeInTheDocument();
     expect(screen.getByTestId("range52-recency-TEST")).toHaveTextContent("No dated high touch");
+  });
+
+  test("the row's accessible name carries symbol, distance and recency, and it nests no interactive", () => {
+    renderItem(makeRow({ highDaysAgo: 5, highLastTouch: "2026-11-25" }), "high");
+    const button = screen.getByTestId("range52-row-TEST");
+
+    expect(button).toHaveAccessibleName(/TEST/);
+    expect(button).toHaveAccessibleName(/16\.7% below high/);
+    expect(button).toHaveAccessibleName(/High last touched 25 Nov/);
+    // Native button: one tab stop, no role override, no nested interactive.
+    expect(button).not.toHaveAttribute("role");
+    expect(button).not.toHaveAttribute("tabindex");
+    expect(button.querySelector("button, a, input, select, textarea, [role='button']")).toBeNull();
+  });
+
+  test("distance words carry the direction, so their colour never encodes the day change", () => {
+    renderItem(makeRow({ symbol: "UPDAY", change: 4.2 }), "high");
+    const up = screen.getByTestId("range52-distance-UPDAY");
+    expect(up).toHaveTextContent("16.7% below high");
+    expect(parseColor(up.style.color)).toEqual(parseColor(VIZ_TEXT));
+    cleanup();
+
+    renderItem(makeRow({ symbol: "DOWNDAY", change: -4.2 }), "high");
+    const down = screen.getByTestId("range52-distance-DOWNDAY");
+    expect(down).toHaveTextContent("16.7% below high");
+    expect(parseColor(down.style.color)).toEqual(parseColor(VIZ_TEXT));
+  });
+
+  test("L/H labels sit outside the track at every width (narrow and wide), flanking it instead of fusing with the fill and marker", () => {
+    renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
+    const track = screen.getByTestId("range52-track-TEST");
+    // The outside labels flank the track on its line at all widths, so no
+    // fill or marker line ever sits behind their glyphs (390px and 1600px).
+    expect(track.className).not.toContain("basis-full");
+    expect(track.className).toContain("flex-1");
+    const lowOutside = screen.getByTestId("range52-low-outside-TEST");
+    const highOutside = screen.getByTestId("range52-high-outside-TEST");
+    expect(lowOutside).toHaveTextContent("L₹28,610");
+    expect(highOutside).toHaveTextContent("H₹1,53,985");
+    for (const label of [lowOutside, highOutside]) {
+      expect(label.className).not.toContain("sm:hidden");
+      expect(label.className).toContain("sm:order-none");
+      expect(label.className).toContain("whitespace-nowrap");
+      expect(label.className).toContain("flex-shrink-0");
+      expect(track.contains(label)).toBe(false);
+    }
+    // DOM order flanks the track: low label, then track, then high label.
+    expect(
+      lowOutside.compareDocumentPosition(track) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      track.compareDocumentPosition(highOutside) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // No in-bar labels remain at any width.
+    expect(screen.queryByTestId("range52-low-TEST")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-high-TEST")).not.toBeInTheDocument();
+  });
+
+  test("outside track price labels cannot wrap or shrink into the track, and the marker stays decorative", () => {
+    renderItem(makeRow({ close: 100, high52w: 153985, low52w: 28610 }), "high");
+    for (const testId of ["range52-low-outside-TEST", "range52-high-outside-TEST"]) {
+      const label = screen.getByTestId(testId);
+      expect(label.className).toContain("whitespace-nowrap");
+      expect(label.className).toContain("flex-shrink-0");
+      expect(label.className).toContain("font-mono");
+    }
+    const dot = screen.getByTestId("range52-dot-TEST");
+    expect(dot.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("the row keeps the shared focus-visible outline, which clears the 3:1 graphic floor", () => {
+    renderItem(makeRow());
+    const button = screen.getByTestId("range52-row-TEST");
+
+    expect(button.className).not.toContain("focus-visible:outline-none");
+    expect(contrastRatio(VIZ_TEXT, VIZ_BG)).toBeGreaterThanOrEqual(3);
   });
 });

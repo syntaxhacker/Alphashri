@@ -647,28 +647,50 @@ export const FLAT_LABEL_MIN_HEIGHT_PX = 30;
 /** Worst squarify aspect the area proxy must survive before a label is allowed. */
 export const FLAT_LABEL_ASPECT_SAFETY = 1.4;
 /**
+ * Average advance of the 12px bold flat label, per glyph. The old gate used a
+ * fixed 44px width floor, so a 10-character symbol passed on tiles ECharts then
+ * ellipsised; the width floor is now the symbol's own rendered width.
+ */
+export const FLAT_LABEL_SYMBOL_CHAR_PX = 7.5;
+/**
+ * Past this many leaves the √area proxy needs strip protection (see
+ * `suppressTinyFlatLabels`); at or below it the nested-map gate is enough and
+ * the option stays byte-identical to before the flat gate existed.
+ */
+export const FLAT_DENSE_TILE_THRESHOLD = 24;
+/**
  * A full snapshot has thousands of tiles competing for a few readable areas.
  * Past this many, paint only the largest labels; every other name stays fully
- * reachable on hover through the datum's tooltip fields.
+ * reachable on hover through the datum's tooltip fields. 512 (was 24) so a
+ * NIFTY50 map labels every tile and a full-canvas 4K map is not capped below
+ * the number of tiles that physically fit two lines.
  */
-export const MAX_FLAT_LABELS = 24;
+export const MAX_FLAT_LABELS = 512;
+/** Label decisions kept on the legacy narrow-pane path (`isNarrowTreemap`). */
+const LEGACY_MAX_FLAT_LABELS = 24;
 
 export interface TileLabelRect {
   width: number;
   height: number;
 }
 
+/** 0 = paint nothing, 1 = ticker only (one line), 2 = ticker + metric value. */
+export type TileLabelLines = 0 | 1 | 2;
+
 export interface TileLabelPolicy {
   show: boolean;
+  lines: TileLabelLines;
   symbol: string;
   change: string;
 }
 
 /**
- * One decision for the whole label block. There is deliberately no short or
- * ellipsised branch: a two-character stub identifies no company and is worse
- * than an unlabelled tile. Callers that cannot fit both lines must paint
- * nothing, while `symbol` and `change` stay complete for the tooltip.
+ * One decision for the label block, against a concrete rect: two lines need
+ * both typography floors, one line (ticker only) needs a single line box.
+ * The symbol is always whole — there is no short or ellipsised branch, because
+ * a stub identifies no company; `symbol` and `change` stay complete for the
+ * tooltip either way. Callers holding only the √area proxy must pass the
+ * worst-case strip rect (see `suppressTinyFlatLabels`), not a square.
  */
 export function labelPolicy(
   row: { symbol?: string; name?: string; change?: number | null; metricValue?: string },
@@ -682,16 +704,21 @@ export function labelPolicy(
       : typeof row.metricValue === "string" && row.metricValue !== ""
         ? row.metricValue
         : dash;
-  // ECharts squarifies into strips, so the short edge — not the width — is what
-  // clips two lines. Gate on the smaller side and require the worst tolerated
-  // aspect to clear both typography floors.
-  const shortSide = rect ? Math.min(rect.width, rect.height) : Number.NaN;
-  const show =
-    symbol.length > 0 &&
-    Number.isFinite(shortSide) &&
-    shortSide >= FLAT_LABEL_MIN_WIDTH_PX * FLAT_LABEL_ASPECT_SAFETY &&
-    shortSide >= FLAT_LABEL_MIN_HEIGHT_PX * FLAT_LABEL_ASPECT_SAFETY;
-  return { show, symbol, change };
+  const symbolWidthPx = symbol.length * FLAT_LABEL_SYMBOL_CHAR_PX;
+  const width = rect?.width ?? Number.NaN;
+  const height = rect?.height ?? Number.NaN;
+  let lines: TileLabelLines = 0;
+  if (symbol.length > 0 && Number.isFinite(width) && Number.isFinite(height)) {
+    if (
+      width >= Math.max(FLAT_LABEL_MIN_WIDTH_PX, symbolWidthPx) &&
+      height >= FLAT_LABEL_MIN_HEIGHT_PX
+    ) {
+      lines = 2;
+    } else if (width >= symbolWidthPx && height >= MIN_LABEL_LINE_HEIGHT_PX) {
+      lines = 1;
+    }
+  }
+  return { show: lines > 0, lines, symbol, change };
 }
 
 interface FlatLabelTile {
@@ -703,12 +730,20 @@ interface FlatLabelTile {
   label?: Record<string, unknown>;
 }
 
+type FlatLabelKind = "none" | "full" | "ticker";
+
 /**
  * Decides the flat map's labels once for the whole option: gate each tile by a
- * conservative short-side proxy, then keep only the largest `MAX_FLAT_LABELS`
- * readable ones. The datum's name, fill, tooltip and click target are
- * untouched, and a shown label keeps the inherited full-symbol formatter —
- * no short/ellipsis variant exists for either map.
+ * worst-case strip rect derived from its √area side, then keep the largest
+ * readable ones (two-line labels before ticker-only ones) up to the cap. The
+ * datum's name, fill, tooltip and click target are untouched. A two-line tile
+ * keeps the inherited full formatter; a ticker-only tile gets a per-tile
+ * formatter returning the whole symbol — never a stub.
+ *
+ * Narrow panes (`isNarrowTreemap(widthPx)`) keep the pre-existing square-proxy
+ * gate and 24-label cap exactly, so mobile behaviour is unchanged; an
+ * unreported width takes the modern path, matching the 1200px fallback box
+ * `estimatedTileHeightPx` already assumes.
  */
 export function suppressTinyFlatLabels<T extends FlatLabelTile>(
   tiles: T[],
@@ -723,30 +758,70 @@ export function suppressTinyFlatLabels<T extends FlatLabelTile>(
   // nested-map gate is enough and a small map's option stays byte-identical.
   // With thousands of leaves squarify produces strips, where the √area proxy
   // overstates the short edge and ECharts clips a two-line label into `SO…`.
-  const dense = tiles.length > MAX_FLAT_LABELS;
-  const readable = sides.map((side, index) =>
-    dense
-      ? labelPolicy(tiles[index]!, { width: side, height: side }).show
-      : stockTileLabelVisible(tiles[index]!.value, total, widthPx, heightPx),
-  );
+  const dense = tiles.length > FLAT_DENSE_TILE_THRESHOLD;
+  const modern = dense && !isNarrowTreemap(widthPx);
+  const aspectRoot = Math.sqrt(FLAT_LABEL_ASPECT_SAFETY);
+  const kinds: FlatLabelKind[] = sides.map((side, index) => {
+    if (!dense) {
+      return stockTileLabelVisible(tiles[index]!.value, total, widthPx, heightPx)
+        ? "full"
+        : "none";
+    }
+    if (!modern) {
+      // Legacy narrow-pane gate, kept byte-for-byte: square proxy, both
+      // floors scaled by the aspect safety, two lines or nothing.
+      const tile = tiles[index]!;
+      const raw = typeof tile.symbol === "string" ? tile.symbol : tile.name;
+      const symbol = typeof raw === "string" ? raw.trim() : "";
+      const show =
+        symbol.length > 0 &&
+        Number.isFinite(side) &&
+        side >= FLAT_LABEL_MIN_WIDTH_PX * FLAT_LABEL_ASPECT_SAFETY &&
+        side >= FLAT_LABEL_MIN_HEIGHT_PX * FLAT_LABEL_ASPECT_SAFETY;
+      return show ? "full" : "none";
+    }
+    // Worst-case strip for this √area side at the tolerated aspect: the long
+    // edge carries the symbol width, the short edge carries the line box.
+    const policy = labelPolicy(tiles[index]!, {
+      width: side * aspectRoot,
+      height: side / aspectRoot,
+    });
+    return policy.lines === 2 ? "full" : policy.lines === 1 ? "ticker" : "none";
+  });
 
+  const cap = modern ? MAX_FLAT_LABELS : LEGACY_MAX_FLAT_LABELS;
   const keep = new Set<number>();
   sides
-    .map((side, index) => ({ side, index }))
-    .filter(({ index }) => readable[index])
-    .sort((a, b) => b.side - a.side || a.index - b.index)
-    .slice(0, MAX_FLAT_LABELS)
+    .map((side, index) => ({ side, index, kind: kinds[index]! }))
+    .filter(({ kind }) => kind !== "none")
+    .sort(
+      (a, b) =>
+        (b.kind === "full" ? 1 : 0) - (a.kind === "full" ? 1 : 0) ||
+        b.side - a.side ||
+        a.index - b.index,
+    )
+    .slice(0, cap)
     .forEach(({ index }) => keep.add(index));
+  const desiredKind = (index: number): FlatLabelKind =>
+    keep.has(index) ? kinds[index]! : "none";
 
   // Re-suppressing already-decorated tiles (a resize that moves no label across
   // a threshold) must not allocate a new array and a new label for every tile.
-  // Comparing against the real inputs keeps this free of stale caches. A stale
-  // one-line formatter from an earlier decision is always a change: no stub may
-  // survive, even on a tile whose show flag has not moved.
+  // Comparing against the real inputs keeps this free of stale caches. Kind is
+  // part of the comparison: a stale ticker-only formatter on a tile that has
+  // grown to two lines (or shrunk below one) is always a change.
   let needsChange = false;
   for (let index = 0; index < tiles.length; index++) {
-    const show = keep.has(index);
-    if (tiles[index]!.label?.show !== show || "formatter" in (tiles[index]!.label ?? {})) {
+    const label = tiles[index]!.label ?? {};
+    const currentKind: FlatLabelKind | "undecorated" =
+      label.show === true
+        ? "formatter" in label
+          ? "ticker"
+          : "full"
+        : label.show === false
+          ? "none"
+          : "undecorated";
+    if (currentKind !== desiredKind(index)) {
       needsChange = true;
       break;
     }
@@ -754,10 +829,22 @@ export function suppressTinyFlatLabels<T extends FlatLabelTile>(
   if (!needsChange) return tiles;
 
   return tiles.map((tile, index) => {
-    // Drop a formatter left by a previous one-line decision: a growing tile
-    // must inherit the full two-line formatter, not a 6-character stub.
+    const kind = desiredKind(index);
     const { formatter: _previous, ...label } = tile.label ?? {};
-    return { ...tile, label: { ...label, show: keep.has(index) } };
+    if (kind === "ticker") {
+      return {
+        ...tile,
+        label: {
+          ...label,
+          show: true,
+          formatter: (params: { name?: unknown }) =>
+            String(params?.name ?? tile.name ?? tile.symbol ?? ""),
+        },
+      };
+    }
+    // Full/none tiles carry no formatter: full inherits the series two-line
+    // formatter, none paints nothing.
+    return { ...tile, label: { ...label, show: kind === "full" } };
   });
 }
 

@@ -5,17 +5,32 @@ secret:
   ignored-paths:
     - "stock-screener-ui/bun.lock"
     - "**/*.lock"
+    # Incident 29428630 (PR #564): Generic Password false positive on the
+    # seeded local QA account (qa@test.com) in this spec's real-API evidence
+    # block. Belt-and-braces with the QA_TEST_PASSWORD match below; the
+    # literal was removed from the spec head in favour of the shared
+    # QA_CREDENTIALS in tests/e2e/helpers/marketVisEvidence.ts.
+    - "stock-screener-ui/tests/e2e/sector.spec.ts"
 
   ignored-matches:
-    # Dev/example JWT secret in .env.example
-    - name: "DEV_JWT_SECRET_EXAMPLE"
-      match: "alphashri-dev-secret-key-2024"
-
     # Test tokens in E2E mocks
     - name: "TEST_ACCESS_TOKEN"
       match: "test_access_token_12345"
 
     - name: "TEST_REFRESH_TOKEN"
       match: "test_refresh_token_12345"
+
+    # Legacy default of the local paper-trading account. Not a credential:
+    # the code now requires OPTIONS_PAPER_PASSWORD and no longer contains
+    # this literal; the entry only prevents re-flagging the historical
+    # commit that introduced and then removed it in this PR.
+    - name: "OPTIONS_PAPER_LEGACY_DEFAULT"
+      match: "optpaper123"
+
+    # Local QA test login (qa@test.com) used by E2E specs such as
+    # stock-screener-ui/tests/e2e/sector.spec.ts. Seeded test account
+    # documented in AGENTS.md — not a credential. Incident 29428630 (PR #564).
+    - name: "QA_TEST_PASSWORD"
+      match: "qa123"
 
 

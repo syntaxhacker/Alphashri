@@ -7,10 +7,11 @@ and any DB/Redis call is an assertion failure.
 import gzip
 import json
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,8 @@ if str(ROOT) not in sys.path:
 
 import config
 from scripts import compute_52w_ranges_upstox as batch
+
+pytestmark = pytest.mark.unit
 
 #: Runs before the runner imports it, so no token file / HTTP client is touched.
 UPSTOX_MODULE = "upstox_trader.config_and_utils.upstox_api"
@@ -94,7 +97,8 @@ class TestComputeOnlyJson:
         raw = out.read_text(encoding="utf-8")
         assert "\n" not in raw, "payload must be compact (single line)"
         payload = json.loads(raw)
-        assert payload["as_of"] == "2026-11-21"
+        # 2026-11-21 is a Saturday: the honest as_of is Friday's session.
+        assert payload["as_of"] == "2026-11-20"
         assert payload["count"] == 2
         assert payload["symbols"] == {
             "HIGH": {"high": 120.5, "low": 80.0, "close": 110.25, "days_ago": 12},
@@ -122,6 +126,33 @@ class TestComputeOnlyJson:
 
         assert out.read_bytes() == first
         assert json.loads(gzip.decompress(first))["symbols"]["AAA"]["close"] == 1.5
+
+    def test_run_as_of_is_the_data_session_not_the_wall_clock_date(
+        self, monkeypatch, compute_only_env
+    ):
+        # 02:30 IST on Dec 8 processes Dec 7 bars: the payload must say Dec 7.
+        monkeypatch.setattr(batch, "expected_session", lambda to_date: date(2026, 12, 7))
+        monkeypatch.setattr(
+            batch,
+            "fetch_range_for_symbol",
+            lambda api, symbol, to_date: {"high": 2.0, "low": 1.0, "close": 1.5},
+        )
+        out = compute_only_env / "52w" / "ranges.json"
+        summary = compute_only_env / "52w" / "summary.json"
+
+        _run(
+            monkeypatch,
+            [
+                "--source", "json",
+                "--symbol", "AAA",
+                "--to-date", "2026-12-08",
+                "--output-json", str(out),
+                "--summary-json", str(summary),
+            ],
+        )
+
+        assert json.loads(out.read_text(encoding="utf-8"))["as_of"] == "2026-12-07"
+        assert json.loads(summary.read_text(encoding="utf-8"))["as_of"] == "2026-12-07"
 
     def test_max_symbols_aliases_limit(self, monkeypatch, compute_only_env):
         monkeypatch.setattr(
@@ -190,7 +221,7 @@ class TestComputeOnlyJson:
         )
 
         assert json.loads(summary.read_text(encoding="utf-8")) == {
-            "as_of": "2026-11-21",
+            "as_of": "2026-11-20",
             "ok": 1,
             "failed": 1,
             "skipped": 1,
@@ -223,11 +254,175 @@ class TestComputeOnlyJson:
         assert set(payload["skip_reasons"]) == set(payload["skipped_symbols"])
 
 
+def _daily_frame_ending(session: str, n: int = 260) -> pd.DataFrame:
+    index = pd.bdate_range(end=session, periods=n, tz="UTC")
+    # ndarray, not Series: a RangeIndex Series would align to NaN on the date index.
+    x = pd.Series(range(n), dtype=float).to_numpy()
+    close = 100.0 + x
+    return pd.DataFrame(
+        {
+            "open": close - 0.2,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": 1000.0 + x,
+        },
+        index=index,
+    )
+
+
+class TestFreshnessGuard:
+    def _run_symbol(self, monkeypatch, tmp_path, frame, expected):
+        monkeypatch.setattr(batch, "expected_session", lambda to_date: expected)
+        monkeypatch.setattr("market_feed.frame", lambda *a, **k: frame)
+        out = tmp_path / "52w" / "ranges.json"
+        summary = tmp_path / "52w" / "summary.json"
+        _run(
+            monkeypatch,
+            [
+                "--source", "json",
+                "--symbol", "AAA",
+                "--to-date", "2026-12-07",
+                "--output-json", str(out),
+                "--summary-json", str(summary),
+                "--delay", "0",
+            ],
+        )
+        payload = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+        return json.loads(summary.read_text(encoding="utf-8")), payload
+
+    def test_lagged_frame_is_counted_as_failure(self, monkeypatch, compute_only_env):
+        summary, payload = self._run_symbol(
+            monkeypatch,
+            compute_only_env,
+            _daily_frame_ending("2026-12-04"),
+            date(2026, 12, 7),
+        )
+
+        assert summary["ok"] == 0
+        assert summary["failed"] == 1
+        assert "stale_frame" in summary["failure_reasons"]["AAA"]
+        assert payload["count"] == 0
+
+    def test_current_frame_computes_a_range(self, monkeypatch, compute_only_env):
+        summary, payload = self._run_symbol(
+            monkeypatch,
+            compute_only_env,
+            _daily_frame_ending("2026-12-07"),
+            date(2026, 12, 7),
+        )
+
+        assert summary["ok"] == 1
+        assert summary["failed"] == 0
+        assert payload["count"] == 1
+
+    def _run_frames(self, monkeypatch, tmp_path, frames, expected):
+        calls: list[dict] = []
+
+        def fake(*args, **kwargs):
+            calls.append(kwargs)
+            return frames[min(len(calls) - 1, len(frames) - 1)]
+
+        monkeypatch.setattr(batch, "expected_session", lambda to_date: expected)
+        monkeypatch.setattr("market_feed.frame", fake)
+        out = tmp_path / "52w" / "ranges.json"
+        summary_path = tmp_path / "52w" / "summary.json"
+        _run(
+            monkeypatch,
+            [
+                "--source", "json",
+                "--symbol", "AAA",
+                "--to-date", "2026-12-07",
+                "--output-json", str(out),
+                "--summary-json", str(summary_path),
+                "--delay", "0",
+            ],
+        )
+        payload = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
+        return json.loads(summary_path.read_text(encoding="utf-8")), payload, calls
+
+    def test_truncated_frame_is_retried_with_next_day_window(
+        self, monkeypatch, compute_only_env
+    ):
+        summary, payload, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [_daily_frame_ending("2026-12-04"), _daily_frame_ending("2026-12-07")],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (1, 0)
+        assert payload["count"] == 1
+        assert len(calls) == 2
+        assert calls[0]["to_date"] == "2026-12-07"
+        assert calls[1]["to_date"] == "2026-12-08"
+        assert calls[1]["from_date"] == calls[0]["from_date"]
+
+    def test_fresh_first_frame_is_not_retried(self, monkeypatch, compute_only_env):
+        summary, _, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [_daily_frame_ending("2026-12-07")],
+            date(2026, 12, 7),
+        )
+
+        assert summary["ok"] == 1
+        assert len(calls) == 1
+
+    def test_recent_tail_is_merged_when_both_long_windows_lag(
+        self, monkeypatch, compute_only_env
+    ):
+        summary, _, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [
+                _daily_frame_ending("2026-12-04"),
+                _daily_frame_ending("2026-12-04"),
+                _daily_frame_ending("2026-12-07"),
+            ],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (1, 0)
+        assert len(calls) == 3
+
+    def test_merge_tail_keeps_long_history_and_tail_values(self):
+        long = _daily_frame_ending("2026-12-04", n=260)
+        tail = _daily_frame_ending("2026-12-07", n=30)
+
+        merged = batch._merge_tail(long, tail)
+
+        assert merged.index.is_unique
+        assert merged.index[0] == long.index[0]
+        assert merged.index[-1] == tail.index[-1]
+        shared = tail.index[0]
+        assert shared in long.index
+        # Duplicate bars keep the tail (the fresher computation).
+        assert merged.loc[shared, "close"] == tail.loc[shared, "close"]
+
+    def test_never_fresh_frame_makes_at_most_three_calls_and_fails(
+        self, monkeypatch, compute_only_env
+    ):
+        summary, payload, calls = self._run_frames(
+            monkeypatch,
+            compute_only_env,
+            [_daily_frame_ending("2026-12-04")],
+            date(2026, 12, 7),
+        )
+
+        assert (summary["ok"], summary["failed"]) == (0, 1)
+        assert "stale_frame" in summary["failure_reasons"]["AAA"]
+        assert payload["count"] == 0
+        assert len(calls) == 3
+        # The last resort is a recent-only window merged onto the long frame.
+        assert calls[2]["to_date"] == "2026-12-08"
+        assert calls[2]["from_date"] > calls[0]["from_date"]
+
+
 class _FreshRange:
     symbol = "AAA"
     computed_at = None
     updated_at = datetime.now(config.IST).replace(tzinfo=None)
-
 
 class _FakeSession:
     def query(self, *args, **kwargs):

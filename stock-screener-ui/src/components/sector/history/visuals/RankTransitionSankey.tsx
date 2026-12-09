@@ -6,6 +6,7 @@ import { monthlyTransitionCount, rankAt } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_TOP3, RANK_STOPS } from "./chartPalette";
 import { baseOption, tooltipStyle } from "./core/chartBase";
+import { escapeHtml } from "./shared";
 
 const LABEL_FONT = typeSize("micro");
 
@@ -89,14 +90,6 @@ export interface TransitionTooltipParam {
   source?: string;
   target?: string;
   value?: number | string;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function labelFromNode(name: string | undefined): string {

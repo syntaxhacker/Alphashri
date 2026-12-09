@@ -12,6 +12,8 @@ import pytest
 
 from api.reports_api import chain10s, ticks
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture()
 def tmp_dir(tmp_path, monkeypatch):
@@ -185,6 +187,63 @@ def test_chain_blasts_fire_on_a_real_oi_and_volume_step(tmp_dir, monkeypatch):
     assert ("volume", "CE") in kinds
     oi = next(b for b in out if b["kind"] == "oi")
     assert oi["bias"] == "neutral"  # OI alone cannot tell buyer/writer
+
+
+@pytest.mark.parametrize(
+    "delta_m,spot_move,expected",
+    [
+        (2.5, 10.0, "warning"),    # ratio 1.25 vs the 2.0M floor
+        (3.0, 10.0, "alert"),      # ratio exactly 1.5
+        (5.0, 10.0, "alert"),      # ratio 2.5
+        (6.0, 10.0, "critical"),   # ratio exactly 3, spot moved 10 pts
+        (7.0, 10.0, "critical"),   # ratio 3.5, spot moved 10 pts
+        (7.0, 0.0, "alert"),       # ratio 3.5 but flat spot downgrades critical
+        (7.0, 4.9, "alert"),       # ratio 3.5 but spot move under 5 pts downgrades
+    ],
+)
+def test_chain_blasts_grade_severity_by_ratio_and_spot_move(delta_m, spot_move, expected):
+    from api.reports_api._blasts import chain_blasts
+
+    def snap(sec, ce_oi, spot):
+        return {
+            "t": f"2026-10-26T12:00:{sec:02d}+05:30",
+            "spot": spot,
+            "rows": [
+                [22600, 100, ce_oi, 10_000_000, 90, 100_000_000, 50_000_000],
+                [22650, 100, 1_000_000, 1_000_000, 90, 1_000_000, 1_000_000],
+            ],
+        }
+
+    base_ce = 100_000_000
+    stepped_ce = base_ce + int(delta_m * 1_000_000)
+    # Flat, flat, step, step, step, step: the window median stays 0, so the
+    # adaptive OI gate sits at the 2.0M floor and ratio = delta_m / 2.0.
+    snaps = [
+        snap(0, base_ce, 22600.0),
+        snap(10, base_ce, 22600.0),
+        snap(20, stepped_ce, 22600.0 + spot_move),
+        snap(30, stepped_ce, 22600.0 + spot_move),
+        snap(40, stepped_ce, 22600.0 + spot_move),
+        snap(50, stepped_ce, 22600.0 + spot_move),
+    ]
+    out = chain_blasts(
+        date_str="2026-10-26",
+        lookback_min=10,
+        oi_floor_m=2.0,
+        oi_mult=6,
+        vol_floor_m=15.0,
+        vol_mult=8,
+        get_snaps=lambda _d: snaps,
+        is_today=True,
+        strike_step=50.0,
+    )
+    oi = [b for b in out if b["kind"] == "oi" and b["side"] == "CE"]
+    assert len(oi) == 1
+    assert oi[0]["delta"] == delta_m
+    assert oi[0]["severity"] == expected
+    assert oi[0]["bias"] == "neutral"
+    # Volumes were flat in this fixture, so no volume blast rides along.
+    assert [b for b in out if b["kind"] == "volume"] == []
 
 
 def test_tick_endpoint_reads_and_windows(tmp_dir):

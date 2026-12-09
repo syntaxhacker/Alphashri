@@ -2,7 +2,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
-import { SectorTreemap } from "./SectorHelpers";
+import {
+  SECTOR_TREEMAP_FILLS,
+  SECTOR_TREEMAP_INK,
+  SectorTreemap,
+  getSectorColor,
+} from "./SectorHelpers";
+import {
+  SECTOR_GREEN,
+  SECTOR_LIGHT_GREEN,
+  SECTOR_LIGHT_RED,
+  SECTOR_NEUTRAL,
+  SECTOR_RED,
+  SECTOR_STRONG_GREEN,
+  SECTOR_STRONG_RED,
+  TEXT_ON_ACCENT,
+} from "@/ui/palette";
+import { contrastRatio } from "@/utils/contrast";
 import type { SectorItem } from "../../types/sector";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 
@@ -95,5 +111,65 @@ describe("SectorTreemap", () => {
     const { container } = render(() => <SectorTreemap sectors={[]} />);
     const grid = container.querySelector('[style*="display: grid"]');
     expect(grid).toBeInTheDocument();
+  });
+});
+
+describe("SectorTreemap — single-ink contrast pairs", () => {
+  const rgbOf = (color: string) => {
+    if (color.startsWith("#")) {
+      return [0, 2, 4].map((i) => Number.parseInt(color.slice(1 + i, 3 + i), 16)).join(",");
+    }
+    return color.match(/\d+/g)?.slice(0, 3).join(",") ?? color;
+  };
+
+  it("moves the mild-positive stop off SECTOR_GREEN onto a fill the shared ink passes on", () => {
+    expect(getSectorColor(3.0)).toBe(SECTOR_STRONG_GREEN);
+    // Was SECTOR_GREEN (#3E8E6A, white = 3.98:1 FAIL); now the light-green stop.
+    expect(getSectorColor(1.5)).toBe(SECTOR_LIGHT_GREEN);
+    expect(getSectorColor(0.5)).toBe(SECTOR_LIGHT_GREEN);
+    expect(getSectorColor(0)).toBe(SECTOR_NEUTRAL);
+    expect(getSectorColor(-0.5)).toBe(SECTOR_LIGHT_RED);
+    expect(getSectorColor(-2.0)).toBe(SECTOR_RED);
+    expect(getSectorColor(-3.0)).toBe(SECTOR_STRONG_RED);
+    expect(SECTOR_TREEMAP_FILLS).not.toContain(SECTOR_GREEN);
+  });
+
+  it("pins every treemap fill/ink pair at >= 4.5:1", () => {
+    expect(SECTOR_TREEMAP_INK).toBe(TEXT_ON_ACCENT);
+    // Why SECTOR_GREEN is excluded: the shared ink cannot reach AA on it.
+    expect(contrastRatio(SECTOR_TREEMAP_INK, SECTOR_GREEN)).toBeLessThan(4.5);
+    for (const fill of SECTOR_TREEMAP_FILLS) {
+      const ratio = contrastRatio(SECTOR_TREEMAP_INK, fill);
+      expect(ratio, `${SECTOR_TREEMAP_INK} on ${fill} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("rendered tiles (including the moved mild stop) carry the pinned fill and ink, undimmed", () => {
+    const sectors = [
+      makeSector({ sector: "MildUp", avg_change: 1.5 }),
+      makeSector({ sector: "StrongDown", avg_change: -3.0 }),
+      makeSector({ sector: "Neutral", avg_change: 0 }),
+    ];
+    render(() => <SectorTreemap sectors={sectors} />);
+
+    const expected: Record<string, string> = {
+      MildUp: SECTOR_LIGHT_GREEN,
+      StrongDown: SECTOR_STRONG_RED,
+      Neutral: SECTOR_NEUTRAL,
+    };
+    for (const [name, fill] of Object.entries(expected)) {
+      const tile = screen.getByTestId(`sector-treemap-tile-${name.toLowerCase()}`) as HTMLElement;
+      expect(rgbOf(tile.style.backgroundColor), `${name} fill`).toBe(rgbOf(fill));
+      expect(rgbOf(tile.style.color), `${name} ink`).toBe(rgbOf(TEXT_ON_ACCENT));
+      // No dimmed text: every descendant renders at full ink opacity, so the
+      // pinned pair above is the pair every glyph actually sits on.
+      for (const el of tile.querySelectorAll<HTMLElement>("[style]")) {
+        const opacity = Number.parseFloat(el.style.opacity || "1");
+        expect(opacity, `${name} descendant opacity`).toBeGreaterThanOrEqual(1);
+      }
+    }
+    for (const fill of SECTOR_TREEMAP_FILLS) {
+      expect(contrastRatio(SECTOR_TREEMAP_INK, fill)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

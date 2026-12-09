@@ -162,7 +162,10 @@ export function NiftyOiHeatmap(props: NiftyOiHeatmapProps) {
 
   const flipX = createMemo(() => computeFlipX(props.flipAt, buckets(), bucketMin(), xOf));
   const timeTicks = createMemo(() => computeTimeTicks(buckets()));
-  const labelStrikes = createMemo(() => strikeLabels(strikes()));
+  // Thinned against the measured SVG height: in the ~53px-tall summary
+  // slot every-100pt labels would overprint, while full-height panes keep
+  // the legacy set. VB_H() tracks the ResizeObserver's measured height.
+  const labelStrikes = createMemo(() => strikeLabels(strikes(), VB_H()));
   const spotPoints = createMemo(() =>
     buckets()
       .map((b, bi) => (b.spot === null ? null : `${xOf(bi)},${yOf(b.spot)}`))

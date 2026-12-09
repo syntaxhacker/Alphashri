@@ -1,6 +1,7 @@
 import { createSignal, createEffect, Show } from "solid-js";
 import { Box, Text } from "@/ui";
-import { SCALE_BLUE, SCALE_CYAN, SCALE_GREEN, SCALE_ORANGE, SCALE_PINK, SCALE_VIOLET, TEXT } from "@/ui/palette";
+import { SCALE_BLUE, SCALE_CYAN, SCALE_GREEN, SCALE_ORANGE, SCALE_PINK, SCALE_VIOLET, TEXT_ON_ACCENT } from "@/ui/palette";
+import { pickTextColor } from "@/utils/contrast";
 import { hasLogo, logoUrl } from "@/config/logos";
 
 interface SymbolAvatarProps {
@@ -74,7 +75,18 @@ export function SymbolAvatar(props: SymbolAvatarProps) {
       <Show
         when={showImg()}
         fallback={
-          <Text size="xs" span fw={700} style={{ "font-size": `${size() * 0.45}px`, color: TEXT, "line-height": 1 }}>
+          <Text
+            size="xs"
+            span
+            fw={700}
+            style={{
+              "font-size": `${size() * 0.45}px`,
+              // Ink picked per tint: off-white fails 4.5:1 on the orange/
+              // violet tints (axe color-contrast on range52 list rows).
+              color: pickTextColor(tintFor(props.symbol), TEXT_ON_ACCENT),
+              "line-height": 1,
+            }}
+          >
             {initialsFor(props.symbol)}
           </Text>
         }

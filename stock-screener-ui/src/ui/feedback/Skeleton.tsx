@@ -44,7 +44,9 @@ export function Skeleton(props: UISkeletonProps) {
       style={{
         height: hh,
         width: ww,
-        "border-radius": br,
+        // `circle` is a shape, not a radius hint: an explicit radius must not
+        // win over it through the inline style (inline beats the class).
+        "border-radius": known.circle ? undefined : br,
         "background-color": palette.SURFACE_ALT,
         ...known.style,
       }}

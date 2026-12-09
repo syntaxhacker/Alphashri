@@ -1,0 +1,50 @@
+{
+  "feature": "index-report-alerts",
+  "route": "/report/index",
+  "head": "6d85fd27d51aab0a77f37548e36269508d179fa0",
+  "viewports": [1600, 390],
+  "sha256": {
+    "index-report-alerts-live-page-1600.png": "50c1db0b99e4f387013c2ba9b0f61e52e4ed1041b877dcd4871b4401fdec1be1",
+    "index-report-alerts-live-page-390.png": "5c883edd4a4da84aac349170701bc2e29f90e60383305630e7f22c918251caa3",
+    "index-report-alerts-live-loaded-1600.png": "fedb7394d20d33c41a1dccca0156d0fd15557fff64687b6de8003a8ad5142e56",
+    "index-report-alerts-live-loaded-390.png": "859372337e99405b3a9640ee2f5fc12acb2a5222326ba1330e09a37f89188ea8",
+    "index-report-alerts-eod-recorded-1600.png": "57faa8ae2f33e68213e0d3dbf74318a05731f99a0b6e3e5c178dee040681b58d",
+    "index-report-alerts-eod-recorded-390.png": "ca4b03a14d327c69a4d1349a0b4a41f2e8279e50c0465dcc8427cad9dc7622b2",
+    "index-report-alerts-eod-empty-1600.png": "68b517960446fe37ae849222c9662280a2545741503883c5d95a0ddd81eb3c04",
+    "index-report-alerts-eod-empty-390.png": "fe0843e806848a95fb2c4894130dd6ef21e3da1217baadfc73bd9dd4d3d7e3ab"
+  },
+  "states": [
+    {
+      "id": "alerts-live-page",
+      "files": {
+        "1600": "index-report-alerts-live-page-1600.png",
+        "390": "index-report-alerts-live-page-390.png"
+      },
+      "covers": "Live Index Report page with the Moving-now strip (spot/net OI sparklines, futures basis) and Top Moving Strikes panel visible."
+    },
+    {
+      "id": "alerts-live-loaded",
+      "files": {
+        "1600": "index-report-alerts-live-loaded-1600.png",
+        "390": "index-report-alerts-live-loaded-390.png"
+      },
+      "covers": "Live alert drawer on 2026-12-08 showing only today's arming/OI/fast rows with the Live session source label."
+    },
+    {
+      "id": "alerts-eod-recorded",
+      "files": {
+        "1600": "index-report-alerts-eod-recorded-1600.png",
+        "390": "index-report-alerts-eod-recorded-390.png"
+      },
+      "covers": "EOD alert drawer for 2026-12-07 showing that date's saved arming record (Recorded source label)."
+    },
+    {
+      "id": "alerts-eod-empty",
+      "files": {
+        "1600": "index-report-alerts-eod-empty-1600.png",
+        "390": "index-report-alerts-eod-empty-390.png"
+      },
+      "covers": "EOD alert drawer for 2026-12-06 (non-trading day): honest empty sections and no-report state."
+    }
+  ]
+}

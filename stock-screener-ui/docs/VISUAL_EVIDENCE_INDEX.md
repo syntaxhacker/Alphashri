@@ -213,6 +213,18 @@ This is the `node scripts/evidence-audit.mjs --allow-missing` flag: it prints th
 same list of problems, labelled as pending evidence, and exits 0. It must not be
 used to sign off the final state.
 
+A stale manifest `head` after a `src/api`-only change is refreshed instead of
+recaptured when the change cannot alter the screens:
+
+```
+bun run audit:evidence --fix
+```
+
+`--fix` (alias `--refresh-heads`) rewrites only the top-level `head` in each
+stale manifest, leaves every pixel and hash untouched, and then runs the gate.
+It refuses while `src/api` has uncommitted changes. Review and commit the
+manifest changes with the PR.
+
 ## 7. Capture commands
 
 From `stock-screener-ui/`, each command sets `SCREENSHOT_EVIDENCE=1` (so the spec

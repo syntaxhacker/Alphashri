@@ -32,8 +32,10 @@ const components: FamilyComponentRef[] = [
 ];
 
 const TicketChromeSpecimen = () => {
-  const [opened, setOpened] = createSignal(false);
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  // Both overlays start open: the baselined capture must show the open
+  // dialog and settings panel, not the triggers that would open them.
+  const [opened, setOpened] = createSignal(true);
+  const [settingsOpen, setSettingsOpen] = createSignal(true);
   const [saved, setSaved] = createSignal(false);
   return (
     <Stack gap="sm" style={{ "max-width": "720px" }}>
@@ -132,7 +134,7 @@ const FloatingSpecimen = () => {
         <Button size="xs" variant="outline" disabled={!visible()} onClick={() => setMinimized((v) => !v)}>
           {minimized() ? "Restore" : "Minimize"}
         </Button>
-        <Text size="xs" c="dimmed">{geometry().width < 420 ? "Compact layout — fits a phone" : "Wide layout — full desk window"}</Text>
+        <Text size="xs" c="dimmed">{geometry().width < 420 ? "Compact layout: fits a phone" : "Wide layout: full desk window"}</Text>
       </Group>
       <Box style={{ position: "relative", height: "260px", border: `1px solid ${palette.BORDER}`, background: palette.SURFACE_ALT, overflow: "hidden" }}>
         <div ref={(el) => { host = el; }} style={{ position: "absolute", inset: "0" }}>
@@ -179,7 +181,7 @@ export const FamilyLanding: Story = {
         </SpecimenPanel>
         <SpecimenPanel title="Tooltip placement" note="Hints sit above or below the action they explain; hover to inspect either position.">
           <Stack gap="sm" style={{ "max-width": "640px" }}>
-            <Text size="xs" c="dimmed">Option chain toolbar — the hint names the work behind each control.</Text>
+            <Text size="xs" c="dimmed">Option chain toolbar: the hint names the work behind each control.</Text>
             <Group gap="sm" align="center" wrap="wrap">
               <Tooltip label="Refresh the option chain" position="top" withArrow>
                 <Button variant="outline" size="sm">Refresh chain</Button>

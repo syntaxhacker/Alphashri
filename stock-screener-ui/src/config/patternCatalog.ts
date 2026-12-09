@@ -37,7 +37,7 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
       { id: "triple_bottom", name: "Triple Bottom", family: "reversal" },
       { id: "double_bottom", name: "Double Bottom", family: "reversal" },
       { id: "head_shoulders", name: "Head & Shoulders", family: "reversal" },
-      { id: "inverse_head_shoulders", name: "Inverse Head & Shoulders", family: "reversal" },
+      { id: "inverse_head_shoulders", name: "Inverse H&S", family: "reversal" },
       { id: "rounding_bottom", name: "Rounding Bottom", family: "reversal" },
     ],
   },
@@ -60,7 +60,7 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
     id: "curve_cup",
     label: "Curve & Cup",
     patterns: [
-      { id: "curve_bearish", name: "Curve Bearish", family: "curve_cup" },
+      { id: "curve_bearish", name: "Curve Pattern (Bearish)", family: "curve_cup" },
       { id: "cup_handle", name: "Cup & Handle", family: "curve_cup" },
     ],
   },

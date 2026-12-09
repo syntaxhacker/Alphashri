@@ -7,9 +7,7 @@ import type {
   SectorResponse,
 } from "../types/sector";
 
-import { API_BASE } from "./config";
-
-const SECTOR_API_BASE = `${API_BASE}/api/sector`;
+import { API_ENDPOINTS } from "./config";
 
 export async function fetchSectorPerformance(
   market: string = "india",
@@ -18,7 +16,7 @@ export async function fetchSectorPerformance(
 ): Promise<SectorResponse> {
   const params = new URLSearchParams({ market });
   if (force) params.set("force", "true");
-  const response = await fetchWithAuth(`${SECTOR_API_BASE}?${params.toString()}`, { signal });
+  const response = await fetchWithAuth(`${API_ENDPOINTS.SECTOR}?${params.toString()}`, { signal });
   return jsonOrThrow<SectorResponse>(response, "Failed to fetch sector performance");
 }
 
@@ -43,7 +41,7 @@ export async function fetchSectorGroups({
     market,
     limit: String(limit),
   });
-  const response = await fetchWithAuth(`${API_BASE}/api/sector/groups?${params.toString()}`, {
+  const response = await fetchWithAuth(`${API_ENDPOINTS.SECTOR}/groups?${params.toString()}`, {
     signal,
   });
   return jsonOrThrow<SectorGroupsPayload>(response, "Failed to fetch group performance");

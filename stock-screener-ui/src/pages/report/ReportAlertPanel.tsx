@@ -29,6 +29,17 @@ function todayISTDate(now = new Date()): string {
   return sessionDateKey(now.toISOString()) ?? "";
 }
 
+/** Live rows only: keep rows dated today IST. An undatable timestamp is
+ *  kept (legacy shape) rather than guessed at; a dated prev-day row drops. */
+function isTodayISTDate(dateKey: string | null, today: string): boolean {
+  return !today || dateKey === null || dateKey === today;
+}
+
+function msIsTodayIST(ms: number, today: string): boolean {
+  const d = new Date(ms);
+  return isTodayISTDate(Number.isNaN(d.getTime()) ? null : sessionDateKey(d.toISOString()), today);
+}
+
 /** Minutes since the 09:15 IST open today (min 1) — the full-session lookback. */
 function sessionLookbackMin(now = new Date()): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -73,6 +84,8 @@ interface ArmingRow {
   phase: string;
   side: "up" | "down";
   ignition: boolean;
+  /** Spot at alert time; absent on legacy/backend-missing rows. */
+  spot?: number;
 }
 
 /** Backend events carry `side`; legacy files (and the API mapper until it
@@ -84,6 +97,14 @@ function backendSide(event: NiftyArmingEvent): "up" | "down" {
 /** Backend events carry `ignition`; absent reads as not ignited. */
 function backendIgnition(event: NiftyArmingEvent): boolean {
   return (event as NiftyArmingEvent & { ignition?: unknown }).ignition === true;
+}
+
+/** Backend events carry `spot` (parsed by the API mapper); a non-finite or
+ *  missing value yields no spot-at-alert on the row. */
+function backendSpot(event: NiftyArmingEvent): number | undefined {
+  return typeof event.spot === "number" && Number.isFinite(event.spot)
+    ? event.spot
+    : undefined;
 }
 
 /** Fixed right-side drawer. Non-modal: no backdrop, the body behind keeps
@@ -170,6 +191,16 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
       from: points[0].t,
       to: points[points.length - 1].t,
     };
+  });
+
+  /** Latest finite chain10s spot, for the live outcome on arming rows. */
+  const latestSpot = createMemo(() => {
+    const points = oiPoints();
+    for (let i = points.length - 1; i >= 0; i--) {
+      const spot = points[i]?.spot;
+      if (typeof spot === "number" && Number.isFinite(spot)) return spot;
+    }
+    return null;
   });
 
   const spotText = (value: number) =>
@@ -371,9 +402,14 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           phase: event.phase,
           side: backendSide(event),
           ignition: backendIgnition(event),
+          spot: backendSpot(event),
         });
       }
+      // Live memory rows from a previous day (SPA open across midnight)
+      // drop before merging; backend rows are already today-scoped.
+      const today = todayISTDate();
       const memory: ArmingRow[] = arming()
+        .filter((alert) => msIsTodayIST(alert.t, today))
         .filter(
           (alert) =>
             !backend.some(
@@ -391,6 +427,9 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
           phase: "",
           side: alert.side ?? "up",
           ignition: alert.ignition === true,
+          ...(typeof alert.spot === "number" && Number.isFinite(alert.spot)
+            ? { spot: alert.spot }
+            : {}),
         }));
       return [...backend, ...memory]
         .sort((a, b) => b.t - a.t)
@@ -408,6 +447,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
         phase: event.phase,
         side: backendSide(event),
         ignition: backendIgnition(event),
+        spot: backendSpot(event),
       }))
       .filter((row) => afterClear(row.t));
   };
@@ -421,7 +461,12 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
    *  `kind:side:t`, the store's appendBlast key) with the recorded blasts —
    *  today's full session in live mode, the selected date's full day in EOD. */
   const fastRows = createMemo(() => {
-    const local = blasts();
+    // Live local rows from a previous day drop before merging; recorded
+    // rows are already scoped (today in live, selected date in EOD).
+    const today = mode() === "eod" ? "" : todayISTDate();
+    const local = today
+      ? blasts().filter((b) => isTodayISTDate(sessionDateKey(b.t), today))
+      : blasts();
     const recorded = mode() === "eod" ? historyBlasts() : liveBlasts();
     const seen = new Set<string>();
     const out: NiftyBlast[] = [];
@@ -460,6 +505,20 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
   const blastHm = (t: string) => {
     const ms = Date.parse(t);
     return Number.isFinite(ms) ? formatAlertHm(ms) : t;
+  };
+
+  /** Live directional outcome vs the latest spot: signed points in the
+   *  row's direction (`+0` when flat). EOD rows and rows without a
+   *  spot-at-alert (or with no latest spot yet) get no outcome. */
+  const armingOutcome = (row: ArmingRow): { points: number; label: string } | null => {
+    if (mode() !== "live" || row.spot === undefined || !Number.isFinite(row.spot)) {
+      return null;
+    }
+    const latest = latestSpot();
+    if (latest === null) return null;
+    const directional = row.side === "down" ? row.spot - latest : latest - row.spot;
+    const points = Math.round(directional);
+    return { points, label: points >= 0 ? `+${points}` : `${points}` };
   };
 
   let panel: HTMLDivElement | undefined;
@@ -838,48 +897,77 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                   <Box
                     key={alert.id}
                     data-testid="report-alert-arming-row"
-                    className="flex items-start gap-2 px-2 py-1 min-w-0"
+                    className="flex flex-col gap-1 px-2 py-1.5 min-w-0"
                     style={{ "border-bottom": `1px solid ${palette.BORDER_SUBTLE}` }}
                   >
-                    <Text
-                      data-testid="report-alert-arming-time"
-                      size="xs"
-                      c="dimmed"
-                      span
-                      className="shrink-0 whitespace-nowrap"
-                    >
-                      {formatAlertTime(alert.t)}
-                    </Text>
-                    <Badge
-                      data-testid="report-alert-arming-side"
-                      size="xs"
-                      variant="filled"
-                      color={alert.side === "down" ? "error" : "success"}
-                      className="shrink-0"
-                    >
-                      {alert.side === "down" ? "DOWN" : "UP"}
-                    </Badge>
-                    <Show when={alert.ignition}>
+                    <Box className="flex items-center gap-2 min-w-0">
+                      <Text
+                        data-testid="report-alert-arming-time"
+                        size="xs"
+                        c="dimmed"
+                        span
+                        className="shrink-0 whitespace-nowrap font-mono tabular-nums"
+                      >
+                        {formatAlertTime(alert.t)}
+                      </Text>
                       <Badge
-                        data-testid="report-alert-arming-ignition"
+                        data-testid="report-alert-arming-side"
                         size="xs"
                         variant="filled"
-                        color="warning"
+                        color={alert.side === "down" ? "error" : "success"}
                         className="shrink-0"
                       >
-                        IGNITION
+                        {alert.side === "down" ? "DOWN" : "UP"}
                       </Badge>
-                    </Show>
-                    <Box className="flex-1 min-w-0">
-                      <Text data-testid="report-alert-arming-score" size="xs" className="block">
+                      <Show when={alert.ignition}>
+                        <Badge
+                          data-testid="report-alert-arming-ignition"
+                          size="xs"
+                          variant="filled"
+                          color="warning"
+                          className="shrink-0"
+                        >
+                          IGNITION
+                        </Badge>
+                      </Show>
+                      <Box className="flex-1" />
+                      <Show when={armingOutcome(alert)}>
+                        {(outcome) => (
+                          <Text
+                            data-testid="report-alert-arming-outcome"
+                            size="xs"
+                            span
+                            className="shrink-0 whitespace-nowrap font-semibold font-mono tabular-nums"
+                            style={{
+                              color: outcome().points >= 0 ? palette.POSITIVE : palette.NEGATIVE,
+                            }}
+                          >
+                            {outcome().label}
+                          </Text>
+                        )}
+                      </Show>
+                    </Box>
+                    <Box className="flex items-baseline gap-2 min-w-0">
+                      <Text
+                        data-testid="report-alert-arming-score"
+                        size="xs"
+                        className="shrink-0 whitespace-nowrap"
+                      >
                         {alert.score} / {alert.max}
+                        <Show when={alert.spot !== undefined ? alert.spot : null}>
+                          {(spot) => (
+                            <span data-testid="report-alert-arming-spot">
+                              {" · @ "}
+                              {spotText(spot())}
+                            </span>
+                          )}
+                        </Show>
                       </Text>
                       <Text
                         data-testid="report-alert-arming-reasons"
                         size="xs"
                         c="dimmed"
-                        truncate
-                        className="block mt-[0.5px]"
+                        className="flex-1 min-w-0 whitespace-normal break-words"
                         title={alert.reasons.join(" · ")}
                       >
                         {alert.reasons.join(" · ")}

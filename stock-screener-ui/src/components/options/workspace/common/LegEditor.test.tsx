@@ -92,6 +92,17 @@ describe("LegEditor", () => {
     });
   });
 
+  it("disables Add when there is no strike source instead of adding a strike-0 leg", () => {
+    const store = mockStore();
+    renderWithProviders(() => (
+      <LegEditor store={store} legs={[]} symbol="NIFTY" expiry={EXPIRY} strikes={[]} data-testid="editor" />
+    ));
+
+    expect(screen.getByTestId("leg-add")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("leg-add"));
+    expect(store.addLeg).not.toHaveBeenCalled();
+  });
+
   it("updates side, right, strike and expiry through the store", () => {
     const store = mockStore();
     renderEditor(store, [makeLeg()]);

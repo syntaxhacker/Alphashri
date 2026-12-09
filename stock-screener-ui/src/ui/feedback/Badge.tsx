@@ -28,14 +28,14 @@ function resolveColor(color: UIBadgeProps["color"]): string {
   return toneMain(color);
 }
 
-type BadgeBox = { h: number; fontRole: TypeRole; px: number };
+type BadgeBox = { h: number; fontRole: TypeRole; px: number; gap: number };
 
 const BADGE_BOX: Record<string, BadgeBox> = {
-  xs: { h: 14, fontRole: "micro", px: 4 },
-  sm: { h: 16, fontRole: "micro", px: 5 },
-  md: { h: 18, fontRole: "micro", px: 6 },
-  lg: { h: 20, fontRole: "micro", px: 7 },
-  xl: { h: 22, fontRole: "micro", px: 8 },
+  xs: { h: 14, fontRole: "micro", px: 4, gap: 2 },
+  sm: { h: 16, fontRole: "micro", px: 5, gap: 4 },
+  md: { h: 18, fontRole: "micro", px: 6, gap: 4 },
+  lg: { h: 20, fontRole: "micro", px: 7, gap: 6 },
+  xl: { h: 22, fontRole: "micro", px: 8, gap: 6 },
 };
 
 function badgeBox(size: UIBadgeProps["size"]): BadgeBox {
@@ -104,6 +104,7 @@ export function Badge(props: UIBadgeProps) {
         "line-height": "1",
         "padding-left": "0px",
         "padding-right": "0px",
+        gap: `${box.gap}px`,
         cursor: "default",
       };
     }
@@ -121,6 +122,9 @@ export function Badge(props: UIBadgeProps) {
       "line-height": "1",
       "padding-left": `${box.px}px`,
       "padding-right": `${box.px}px`,
+      // Size-scaled gap keeps an icon optically tied to its label at every
+      // height instead of one 4px gap that crowds xs and floats at xl.
+      gap: `${box.gap}px`,
       cursor: "default",
     };
   };
@@ -130,8 +134,10 @@ export function Badge(props: UIBadgeProps) {
       data-testid={known["data-testid"]}
       id={known.id}
       title={known.title}
+      data-tone={badgeTone(known.color)}
+      data-variant={known.variant ?? "light"}
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap font-mono uppercase select-none tracking-[0.04em]",
+        "inline-flex items-center whitespace-nowrap font-mono uppercase select-none tracking-[0.04em]",
         known.fullWidth ? "w-full" : "shrink-0",
         known.className,
       )}
@@ -156,11 +162,15 @@ export function Badge(props: UIBadgeProps) {
         />
       </Show>
       <Show when={!isDot && known.leftSection != null}>
-        <span className="shrink-0">{known.leftSection}</span>
+        <span className="inline-flex shrink-0 items-center justify-center leading-none">
+          {known.leftSection}
+        </span>
       </Show>
       <span>{known.children}</span>
       <Show when={!isDot && known.rightSection != null}>
-        <span className="shrink-0">{known.rightSection}</span>
+        <span className="inline-flex shrink-0 items-center justify-center leading-none">
+          {known.rightSection}
+        </span>
       </Show>
     </span>
   );

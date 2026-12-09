@@ -1,29 +1,15 @@
 import { For, createMemo } from "solid-js";
-import { alpha, CHART_TOP3, SURFACE_ALT } from "@/ui/palette";
-import {
-  BROWN_DARK,
-  CREAM,
-  SECTOR_GREEN,
-  SECTOR_LIGHT_GREEN,
-  SECTOR_LIGHT_RED,
-  SECTOR_RED,
-  TRADING_GREEN,
-  TRADING_RED,
-} from "../../../config/colors";
+import { alpha, CHART_TOP3, SURFACE_ALT, VIZ_SCALE } from "@/ui/palette";
+import { BROWN_DARK, CREAM } from "../../../config/colors";
 import { interpolateHex } from "../../../utils/color";
 import { pickTextColor } from "../../../utils/contrast";
 import { useScrollHint } from "../history/visuals/matrices/useScrollHint";
 
-/** Same red → neutral → green scale the correlation heatmap uses. */
-export const CORRELATION_STOPS = [
-  SECTOR_LIGHT_RED,
-  TRADING_RED,
-  SECTOR_RED,
-  CREAM,
-  SECTOR_GREEN,
-  TRADING_GREEN,
-  SECTOR_LIGHT_GREEN,
-] as const;
+// Fills sample the palette VIZ_SCALE ramp (9 stops over [-1, +1]):
+// -1 -> VIZ_SCALE[0] deep red, 0 -> VIZ_SCALE[4] neutral, +1 -> VIZ_SCALE[8]
+// deep blue. Correlation is not P&L, so positive is blue per the palette
+// rationale (see VIZ_SCALE_PNL comment in palette.ts) — the same ramp the
+// market CorrelationMatrixView uses. Direction is preserved, never flipped.
 
 const NIFTY_PREFIX = "NIFTY ";
 const BASE_INDEX = "NIFTY 50";
@@ -99,11 +85,16 @@ export function rowSectorLabel(name: string, names: string[]): string {
   return base.length > 14 ? `${base.slice(0, 13)}…` : base;
 }
 
+// Local sampler kept (audit #4): identical to chartPalette.sampleStops for
+// finite values, but NaN/+Infinity edges differ (here: NaN -> black via
+// interpolateHex fallback, +Inf -> last stop; sampleStops maps both to the
+// first stop). buildMatrixModel only ever passes finite values, so this is
+// unreachable-except-by-contract — stated rather than silently unified.
 function fillFor(value: number): string {
-  const position = Math.max(0, Math.min(1, (value + 1) / 2)) * (CORRELATION_STOPS.length - 1);
+  const position = Math.max(0, Math.min(1, (value + 1) / 2)) * (VIZ_SCALE.length - 1);
   const lower = Math.floor(position);
-  const upper = Math.min(CORRELATION_STOPS.length - 1, lower + 1);
-  return interpolateHex(CORRELATION_STOPS[lower], CORRELATION_STOPS[upper], position - lower);
+  const upper = Math.min(VIZ_SCALE.length - 1, lower + 1);
+  return interpolateHex(VIZ_SCALE[lower], VIZ_SCALE[upper], position - lower);
 }
 
 export interface MatrixCell {
@@ -163,7 +154,7 @@ export function CorrelationMatrixBoard(props: {
         <span>correlation %</span>
         <span class="inline-flex items-center gap-1">
           <span>-1</span>
-          <For each={[CORRELATION_STOPS[0], CORRELATION_STOPS[3], CORRELATION_STOPS[6]]}>
+          <For each={[VIZ_SCALE[0], VIZ_SCALE[4], VIZ_SCALE[8]]}>
             {(stop) => (
               <span
                 aria-hidden="true"

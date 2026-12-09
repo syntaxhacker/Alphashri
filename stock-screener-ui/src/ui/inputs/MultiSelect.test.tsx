@@ -114,10 +114,14 @@ const listboxEl = () => document.querySelector<HTMLElement>('[data-part="multise
 const chipLabels = () =>
   [...document.querySelectorAll<HTMLElement>('[data-part="multiselect-tag"]')].map((c) => c.firstElementChild?.textContent ?? "");
 
-function optionInput(label: string): HTMLInputElement {
+function optionRow(label: string): HTMLElement {
   const row = [...document.querySelectorAll<HTMLElement>('li[role="option"]')].find((li) => li.textContent?.includes(label));
   if (!row) throw new Error(`option ${label} not rendered`);
-  return row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  return row;
+}
+
+function optionInput(label: string): HTMLInputElement {
+  return optionRow(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 }
 
 async function openMenu(): Promise<HTMLElement> {
@@ -203,6 +207,40 @@ describe("MultiSelect — portalled listbox selection", () => {
     render(() => <SectorHarness />);
     await openMenu();
     expect(document.querySelectorAll('[data-part="multiselect-listbox"]').length).toBe(1);
+  });
+});
+
+/**
+ * The option row is a non-focusable <li> around a label + checkbox. A real
+ * press on it therefore runs the browser's focus change: the query input
+ * blurs with `relatedTarget = null`, and the blur-close unmounted the listbox
+ * before the click could commit. The row has to cancel that press.
+ */
+describe("MultiSelect — pressing an option row keeps the menu mounted", () => {
+  /** Browser press semantics: focus only moves when mousedown is not cancelled. */
+  function press(target: Element, focused: HTMLElement) {
+    if (fireEvent.mouseDown(target)) fireEvent.blur(focused, { relatedTarget: null });
+  }
+
+  test("a press on a non-focusable option row leaves the row clickable", async () => {
+    const onChange = vi.fn();
+    render(() => <SectorHarness onChange={onChange} />);
+    await openMenu();
+
+    press(optionRow("Financials"), screen.getByRole("combobox"));
+
+    // A closed menu has no row left for the click to land on.
+    expect(listboxEl()).not.toBeNull();
+    fireEvent.click(optionInput("Financials"));
+    expect(onChange).toHaveBeenCalledWith(["financials"]);
+    expect(chipLabels()).toEqual(["Financials"]);
+  });
+
+  test("a blur to a non-focusable element outside still closes the menu", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: null });
+    expect(listboxEl()).toBeNull();
   });
 });
 
@@ -356,6 +394,87 @@ describe("MultiSelect — tag picker geometry", () => {
     // row also holds the +N chip) and the third folds.
     expect(tagFoldCount([57, 57, 57], 111)).toBe(1);
     expect(tagFoldCount([], 280)).toBe(0);
+  });
+});
+
+describe("MultiSelect — control scale and states", () => {
+  test("uses the full height scale, including lg 38", () => {
+    for (const [size, expected] of [["xs", "24px"], ["sm", "30px"], ["md", "34px"], ["lg", "38px"], ["xl", "42px"]] as const) {
+      const { container, unmount } = render(() => <MultiSelect data={["a"]} size={size} />);
+      const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+      expect(field.style.minHeight, size).toBe(expected);
+      unmount();
+    }
+  });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    const { container } = render(() => <MultiSelect data={["a"]} />);
+    const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+    fireEvent.mouseEnter(field);
+    expect(field.style.borderColor).toBe("var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(field);
+    expect(field.style.borderColor).toBe("var(--color-fin-border-control)");
+  });
+
+  test("a disabled field dims to the shared 45%", () => {
+    const { container } = render(() => <MultiSelect data={["a"]} disabled />);
+    const field = container.querySelector<HTMLElement>('[data-part="multiselect-field"]')!;
+    expect(field.className).toContain("opacity-[0.45]");
+    expect(screen.getByRole("combobox")).toBeDisabled();
+  });
+
+  test("Backspace on an empty query removes the last chip", async () => {
+    const onChange = vi.fn();
+    render(() => <SectorHarness onChange={onChange} />);
+    await openMenu();
+    for (const label of ["Financials", "Energy"]) {
+      fireEvent.mouseDown(optionInput(label));
+      fireEvent.click(optionInput(label));
+    }
+    expect(chipLabels()).toEqual(["Financials", "Energy"]);
+
+    const combo = screen.getByRole("combobox");
+    fireEvent.keyDown(combo, { key: "Backspace" });
+    expect(onChange).toHaveBeenLastCalledWith(["financials"]);
+    expect(chipLabels()).toEqual(["Financials"]);
+  });
+
+  test("Home/End move the keyboard cursor", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    const combo = screen.getByRole("combobox");
+    const options = () => [...document.querySelectorAll<HTMLElement>('li[role="option"]')];
+
+    fireEvent.keyDown(combo, { key: "End" });
+    expect(options().at(-1)!.className).toContain("bg-fin-surface-alt");
+    fireEvent.keyDown(combo, { key: "Home" });
+    expect(options()[0].className).toContain("bg-fin-surface-alt");
+  });
+
+  test("blurring to an element outside the picker closes it", async () => {
+    render(() => <SectorHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: document.body });
+    expect(listboxEl()).toBeNull();
+  });
+
+  test("the clear button is a 24px target", () => {
+    render(() => (
+      <MultiSelect data={[{ value: "BSE", label: "BSE" }]} value={["BSE"]} onChange={vi.fn()} clearable />
+    ));
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    expect(clear.className).toContain("h-6");
+    expect(clear.className).toContain("w-6");
+    expect(clear.className).toContain("focus-visible:ring-2");
+    expect(clear.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+  });
+
+  test("an error points aria-errormessage at the message node", () => {
+    render(() => (
+      <MultiSelect data-testid="ms" id="sectors" data={["IT"]} value={[]} onChange={vi.fn()} error="Pick a sector" />
+    ));
+    const combo = screen.getByTestId("ms").querySelector('[role="combobox"]')!;
+    expect(combo).toHaveAttribute("aria-errormessage", "sectors-error");
   });
 });
 

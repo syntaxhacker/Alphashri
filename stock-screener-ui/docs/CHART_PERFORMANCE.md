@@ -106,8 +106,7 @@ indicators and zones) is left untouched.
 - **3+ measured runs** per metric. Report the **median** and **p95**; a single
   run is an anecdote. The gate statistic per target is explicit in
   `perf/chart_ui_budgets.json` (`gate_stats`).
-- **Fixed viewports:** **1600×1000** and **390×844**, device scale factor 1.
-  Both must pass; a desktop-only result is not evidence.
+- **Fixed viewport:** **1600×1000**, device scale factor 1 (desktop-only protocol).
 - **Real fixtures**, not synthetic candles: POWERGRID.NS, all 11 timeframes,
   real indicator/zones payloads.
 - **No concurrent full suites** and no parallel Playwright workers in this
@@ -122,8 +121,8 @@ indicators and zones) is left untouched.
 - Route-load and timeframe-switch numbers come from the **real UI** with the
   backend mocked from the generated fixtures, so they isolate client work.
   Backend indicator+zone numbers come from the Python fixture generator.
-- Screenshots are evidence of function, not of speed. The matrix writes 1600 and
-  390 captures for every timeframe plus gating, all-on and stale-race states.
+- Screenshots are evidence of function, not of speed. The matrix writes 1600
+  captures for every timeframe plus gating, all-on and stale-race states.
 
 ## Budgets
 
@@ -158,7 +157,7 @@ bun run preview -- --host 127.0.0.1 --port 4174
 bun run perf:chart:fixtures
 # optional: -- --symbol POWERGRID.NS --bars 500 --as-of 2026-11-24
 
-# 3. Functional matrix: 11 TFs × 1600/390, all-on counts, VWAP/SMA200 gating,
+# 3. Functional matrix: 11 TFs × 1600, all-on counts, VWAP/SMA200 gating,
 #    chips, switching, stale-response race
 bun run perf:chart:matrix
 
@@ -219,7 +218,8 @@ not "looks fast". Link the matrix JSON and the result file in the PR body.
 ## Related gates
 
 - Correctness: targeted unit + E2E tests, `bun run lint`, `bun run build`.
-- Visual: 1600/390 screenshots for every changed state, read back and checked
-  (see `docs/SCREENSHOT_EVIDENCE.md`).
+- Visual: 1600×1000 screenshots for every changed state, read back and checked
+  (390 legacy/optional per the desktop-only standing rule; frozen 390 frames
+  remain — see `docs/SCREENSHOT_EVIDENCE.md`).
 - Performance: this document. **Correctness + visual + performance are three
   gates; an A+ visual review cannot waive a performance blocker.**
