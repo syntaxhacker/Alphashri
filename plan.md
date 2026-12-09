@@ -3,57 +3,36 @@
 Living doc. **Done items are removed** (history lives in git log / PRs / changelog).
 Keep only: where things stand now, what's in flight, what's next.
 
-Updated: 2026-12-09 ~10:02Z.
+Updated: 2026-12-09T17:56Z.
 
 ## Current
 
-- **Bundle #584 merged** (`db0f3835` on `develop`): market percentiles, flag
-  explanations, options A+B, screener acceptance/approach/generated-meta,
-  backtest defaults/orb, tier marks, OpenAPI regen, AGENTS process-lag rule,
-  evidence manifest refresh, week52 parity fix. Also landed earlier today:
-  #580 F&O backend, #581 chart, #582 F&O frontend search.
-- **Cleanup done:** #583 auto-merged via the bundle (state MERGED),
-  `fix/backend-ownership-bundle` + `fix/flag-explanations` deleted
-  (local + remote), evidence worktree removed, tree was clean except
-  this file at landing. No open PRs at bundle landing.
-- **Running app:** isolated CI_MODE backend (supervisor ~397804, :8765,
-  bundle code in memory — do not restart full `./start.sh dev`, external
-  SIGTERM sender unresolved) + Vite 301373 (:5173, serving `develop` disk).
-  Live-verified: `symbol=LTIM` returns `LTM` row (balanced/high_pop/
-  breakout); unknown symbol warning exact; bulk levels 200/2,800 rows.
-- **Capture done (artifacts only):** `evidence-fno-search/` A=default
-  preset with Symbol box + table; B=typed `LTIM`, dropdown surfaces
-  `LTM — LTM LIMITED`, generic empty under Cheap Momentum (preset
-  precedence scanned=1/matched=0). First attempts hit Upstox 429
-  (205/218 failures); partial recovery (17 still failing) sufficed.
-- **In flight:** `feat/backend-ownership-bundle` — drift guard + minimum-35
-  parallel-agents rule; scope: Next items (setup labels, options legs plumbing,
-  market search upgrade, remaining Batch-B). In-tree pending integrated
-  gates/PR/merge — not landed yet.
+- **Bundle #589 merged** (`9529a0f663c345c78ad1af6a8306c931594de1ce` on
+  `develop`, "feat: backend ownership bundle"): setup labels/F&O params,
+  payoff analytic+golden, replay per-leg costs, sector compounded/bands,
+  correlation typed contract, options-chain nulls/ATM canonical, LevelBook
+  projection, chart triggers, backtest canonical stats+edge+schema, market
+  server filters/facets/pre-gate aggregates, paper canonical daily/net,
+  winner unification, Nifty tf, surge session/dedupe, search tokens; plus
+  post-push fixes: treemap snap, cone expiry, dock TV link, positions-error
+  routing, correlation labels, trigger wrap, footer pb-1, tier marks,
+  contract env auth, orders dir writer, AGENTS night-theme rule.
+  `feat/backend-ownership-bundle` deleted (local + remote); tree clean
+  except this plan edit at landing.
+- **Running app (probed 2026-12-09T17:56Z, observed only):** detached
+  uvicorn pid 10590 on 127.0.0.1:8765 (`api_server_fastapi:app`),
+  `GET /health` 200 `{"status":"ok",...}`; no Vite process observed and
+  :5173 connection refused at probe time.
+- **In flight:** none for this bundle.
 
 ## Next (pick order)
 
-Items marked in-bundle land with the bundle PR; delete on merge.
-
-1. **Setup labels backend (audit #4, designed):** `setup_label`/`setup_rank`
-   in `options_screener.public_row`; `fnoColumns` consumes, deletes restated
-   thresholds/rank map (in bundle, pending merge).
-2. **Options legs plumbing:** store sends `legs` → prod ProbPanel uses backend
-   POP; plumb `expectedMove` via `PayoffPanel`; decide σ-basis unification
-   (explicit decision, not silent) (in bundle, pending merge).
-3. **Market Screener search upgrade (user-requested):** autocomplete +
-   multi-symbol tokens (Correlation `MultiSelect` precedent), fail-first
-   tests (in bundle, pending merge).
-4. **PremiumTracker diary backend persistence (designed, next PR):**
+1. **PremiumTracker diary backend persistence (designed, next PR):**
    dedicated premium_diary_entries table + /api/premium-diary
    (fills/entries/summary/days/import), server-computed gross/net PnL via
    options_paper costs; phase-0 decisions: expiry capture, lessons/setups
    scope, offline semantics, delete mode, text caps. Local journal stays
    until then.
-5. **Remaining Batch-B moves:** payoff parity (`structures.py`), replay
-   charges/per-leg pnl, chart trigger/key-points contract, sector-history
-   compounded series, hit-rate unit, Sankey `transition_n`, F&O
-   `min_cost`/`max_pop` backend params (in bundle, pending merge).
 
 ## Ops / decisions
 
