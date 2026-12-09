@@ -48,6 +48,7 @@ class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
     close_reason = Column(String(40), nullable=True, default="")
     closed_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(String(500), nullable=True, default="")
+    comment = Column(Text, nullable=True, default="")
 
     user = relationship("User", backref="option_paper_positions")
     legs = relationship(
@@ -90,6 +91,7 @@ class OptionPaperPosition(Base, IdMixin, UUIDMixin, TimestampMixin):
             "closeReason": self.close_reason or "",
             "closedAt": self.closed_at.isoformat() if self.closed_at else None,
             "notes": self.notes or "",
+            "comment": self.comment or "",
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": self.updated_at.isoformat() if self.updated_at else None,
         }
