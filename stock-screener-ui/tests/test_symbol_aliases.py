@@ -41,6 +41,7 @@ ALIASES = {
     "BPI02": "BERGEPAINT",
     "LFH": "LTF",
     "HFC": "HFCL",
+    "LTIM": "LTM",
     "Motherson Sumi Wiring India": "MSUMI",
     "Sterlite Technologies": "STLTECH",
 }
@@ -52,7 +53,7 @@ NSE_EQ_SYMBOLS = frozenset({
     "INDIGO", "PAYTM", "JSWINFRA", "COFORGE", "POLICYBZR", "MTARTECH",
     "STLTECH", "CROMPTON", "MEDANTA", "MANKIND", "MSUMI", "HCG",
     "YATHARTH", "SWSOLAR", "RAJESHEXPO", "ABFRL", "BERGEPAINT", "LTF",
-    "HFCL", "TMPV", "TMCV",
+    "HFCL", "TMPV", "TMCV", "LTM",
 })
 
 
@@ -132,6 +133,8 @@ def no_instruments(monkeypatch):
     ("BPI02", "BERGEPAINT"),
     ("LFH", "LTF"),
     ("HFC", "HFCL"),
+    ("LTIM", "LTM"),
+    ("ltim", "LTM"),        # case-insensitive
     ("Motherson Sumi Wiring India", "MSUMI"),
     ("Sterlite Technologies", "STLTECH"),
 ])
