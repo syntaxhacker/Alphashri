@@ -33,7 +33,6 @@ const HEADED = process.argv.includes("--headed");
 const FORCE = process.argv.includes("--force");
 const VIEWPORTS = [
   { name: "1600x1000", width: 1600, height: 1000 },
-  { name: "390x844", width: 390, height: 844 },
 ];
 const TF_IDS = ["1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M"];
 const DEFAULT_TF = "1D";
