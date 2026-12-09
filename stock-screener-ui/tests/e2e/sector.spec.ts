@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
 import { navigateToSectorViaSidebar } from "./helpers/flowsB";
 import { apiRoute, json } from "../mocks/routeHelper";
+import { QA_CREDENTIALS } from "./helpers/marketVisEvidence";
 
 const SECTION_IDS = ["overview", "rotation", "correlation", "history"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -342,9 +343,7 @@ const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1" && !REAL_EVIDENCE;
 const REPO_ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page");
 const REAL_EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page-real");
-const REAL_API_BASE = process.env.SECTOR_E2E_API_BASE ?? "http://127.0.0.1:8765";
-const REAL_API_EMAIL = process.env.SECTOR_E2E_EMAIL ?? "qa@test.com";
-const REAL_API_PASSWORD = process.env.SECTOR_E2E_PASSWORD ?? "";
+const REAL_API_BASE = "http://127.0.0.1:8765";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
 ] as const;
@@ -1153,13 +1152,10 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
 
 test.describe.serial("Sector single-page evidence (real API)", () => {
   test.beforeEach(async ({ page, request }) => {
-    test.skip(
-      !REAL_EVIDENCE || !REAL_API_PASSWORD,
-      "set SECTOR_EVIDENCE_REAL=1 and SECTOR_E2E_PASSWORD to capture real-API evidence",
-    );
+    test.skip(!REAL_EVIDENCE, "set SECTOR_EVIDENCE_REAL=1 to capture real-API evidence");
     mkdirSync(REAL_EVIDENCE_DIR, { recursive: true });
     const login = await request.post(`${REAL_API_BASE}/api/auth/login`, {
-      data: { email: REAL_API_EMAIL, password: REAL_API_PASSWORD },
+      data: QA_CREDENTIALS,
     });
     if (!login.ok()) {
       throw new Error(
