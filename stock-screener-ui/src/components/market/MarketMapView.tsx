@@ -542,6 +542,13 @@ function MarketTreemapCanvas(props: {
       top: TREEMAP_TOP_INSET_PX,
       // Updates snap instead of animating: per-frame treemap relayout during
       // a metric-switch animation was a chain of 50–150ms longtasks.
+      // animationDurationUpdate:0 alone is not a snap — TreemapView still
+      // reverts every tile to its old shape (0-area for entered nodes) and
+      // animates with a zero-duration track: Animator keyframe percents are
+      // time/maxTime = 0/0 NaN, which poisons shapes to NaN (logo-only blank
+      // frames after a metric switch). animation:false takes the
+      // renderFinally path, like the logo series below.
+      animation: false,
       animationDurationUpdate: 0,
       levels: mainLevels,
       data: mainData,

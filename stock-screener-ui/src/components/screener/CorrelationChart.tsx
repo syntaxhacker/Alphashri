@@ -42,6 +42,13 @@ const COLORS = [
 export const CORRELATION_MIN_HEIGHT = { narrow: 200, wide: 300 } as const;
 /** ECharts draws the legend text at 12px with a few pixels of swatch padding. */
 export const CORRELATION_LEGEND_BAND_HEIGHT = 24;
+/** End labels start at the plot's right edge, so the right gutter must fit the
+ *  longest symbol at 12px (~9px/char plus padding); 36px clipped "RELIANCE". */
+export const CORRELATION_END_LABEL_CHAR_PX = 9;
+export const CORRELATION_END_LABEL_GUTTER_PADDING_PX = 16;
+export const CORRELATION_END_LABEL_MIN_GUTTER_PX = 56;
+/** Minimum vertical gap between end labels (the micro line-height). */
+export const CORRELATION_END_LABEL_MIN_GAP_PX = 16;
 
 /** Pure option builder: direct labels and the legend/axis-name geometry are testable. */
 export function buildCorrelationOption(
@@ -65,10 +72,7 @@ export function buildCorrelationOption(
     bySymbol.set(sym, index);
   });
 
-  // Alternate vertical offsets so two endpoints a few pixels apart still name
-  // their own line instead of overprinting each other.
-  const LABEL_OFFSETS = [10, -10, 0];
-  const series = symbols.map((sym, idx) => {
+  const aligned = symbols.map((sym, idx) => {
     const symIndex = bySymbol.get(sym);
     const data = sortedTimestamps.map((ts) => symIndex?.get(ts) ?? null);
     let lastIndex = -1;
@@ -78,6 +82,54 @@ export function buildCorrelationOption(
         break;
       }
     }
+    return { sym, idx, data, lastIndex, lastValue: lastIndex >= 0 ? data[lastIndex]! : null };
+  });
+
+  // De-overlap cascade (placedLabels idiom): sort endpoints top-to-bottom and
+  // push a label down only as far as needed to clear the one above it. The old
+  // fixed per-index offsets pushed the higher endpoint down and the lower one
+  // up, collapsing close pairs into each other. Worst-case narrow scale makes
+  // the clearance hold at both heights. Modelled pxPerUnit is the data-range
+  // scale at narrow height (200); ECharts pads the value axis to nice ticks,
+  // so rendered narrow separation may be slightly less — modelling nice ticks
+  // would duplicate ECharts internals. Wide capture (height 300) is unaffected.
+  const GRID_TOP = 44;
+  const GRID_BOTTOM = 30;
+  const values = aligned.flatMap((a) => a.data.filter((v): v is number => v != null));
+  const range = values.length ? Math.max(...values) - Math.min(...values) : 0;
+  const pxPerUnit =
+    range > 0 ? (CORRELATION_MIN_HEIGHT.narrow - GRID_TOP - GRID_BOTTOM) / range : 0;
+  const labelOffsetByIdx = new Map<number, number>();
+  const byEndpointDesc = aligned
+    .filter((a) => a.lastValue != null)
+    .sort((a, b) => b.lastValue! - a.lastValue! || a.idx - b.idx);
+  let prevLabelValue: number | null = null;
+  let coincident = 0;
+  for (const ep of byEndpointDesc) {
+    let offsetPx = 0;
+    if (prevLabelValue == null) {
+      prevLabelValue = ep.lastValue!;
+    } else if (pxPerUnit > 0) {
+      const desired = Math.min(
+        ep.lastValue!,
+        prevLabelValue - CORRELATION_END_LABEL_MIN_GAP_PX / pxPerUnit,
+      );
+      offsetPx = Math.max(0, Math.ceil((ep.lastValue! - desired) * pxPerUnit - 1e-9));
+      prevLabelValue = ep.lastValue! - offsetPx / pxPerUnit;
+    } else {
+      coincident += 1;
+      offsetPx = coincident * CORRELATION_END_LABEL_MIN_GAP_PX;
+      prevLabelValue = ep.lastValue!;
+    }
+    labelOffsetByIdx.set(ep.idx, offsetPx);
+  }
+  const longestLabel = byEndpointDesc.reduce((m, a) => Math.max(m, a.sym.length), 0);
+  const rightGutter = Math.max(
+    CORRELATION_END_LABEL_MIN_GUTTER_PX,
+    longestLabel * CORRELATION_END_LABEL_CHAR_PX + CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+  );
+
+  const series = aligned.map(({ sym, idx, data, lastIndex, lastValue }) => {
     const color = COLORS[idx % COLORS.length];
     // ECharts' line endLabel resolves to translate(x, NaN) when a series has
     // null gaps, so the caption is pinned to the last real point with markPoint
@@ -91,11 +143,11 @@ export function buildCorrelationOption(
             show: true,
             formatter: sym,
             position: "right" as const,
-            offset: [0, LABEL_OFFSETS[idx % LABEL_OFFSETS.length]!] as [number, number],
+            offset: [0, labelOffsetByIdx.get(idx) ?? 0] as [number, number],
             color,
             fontSize: typeSize("micro"),
           },
-          data: [{ coord: [lastIndex, data[lastIndex]], value: data[lastIndex] }],
+          data: [{ coord: [lastIndex, lastValue], value: lastValue }],
           itemStyle: { color },
         }
       : { silent: true, symbol: "none" as const, symbolSize: 0, label: { show: false }, data: [] };
@@ -134,7 +186,7 @@ export function buildCorrelationOption(
       type: "scroll" as const,
       textStyle: { fontSize: typeSize("micro"), color: CHART_MUTED },
     },
-    grid: { left: 66, right: 36, top: 44, bottom: 30 },
+    grid: { left: 66, right: rightGutter, top: GRID_TOP, bottom: GRID_BOTTOM },
     xAxis: {
       type: "category" as const,
       data: sortedTimestamps,

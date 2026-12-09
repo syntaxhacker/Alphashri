@@ -36,7 +36,7 @@ import {
   type SectorTreemapTile,
 } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
-import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
+import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
 
 /** Same leaf look as the flat market map: only the nesting is different. */
 const NESTED_TREEMAP_STYLE: StockTreemapStyle = {
@@ -160,7 +160,7 @@ function SectorTreemapCanvas(props: {
         when={hasTiles()}
         fallback={
           <Box
-            className={VIS_EMPTY_CLASS}
+            className={VIS_EMPTY_FILL_CLASS}
             data-testid={props.emptyTestId}
           >
             <Text span size="sm" c={palette.VIZ_MUTED}>

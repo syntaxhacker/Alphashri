@@ -484,8 +484,10 @@ describe("MarketSectorTreemap — legend honesty audit", () => {
     const empty = screen.getByTestId("market-sector-map-empty");
     expect(empty).toBeInTheDocument();
     expect(empty).toHaveTextContent("No sector data in the current filter.");
-    expect(empty).toHaveClass("flex-none", "py-6");
-    expect(empty).not.toHaveClass("flex-1", "min-h-0");
+    // Canvas fill mode: grows to fill the tall panel and centres, like the
+    // heatmap empty overlay — not the compact flex-none strip list modes use.
+    expect(empty).toHaveClass("flex-1", "min-h-0", "items-center", "justify-center");
+    expect(empty).not.toHaveClass("flex-none");
     expect(screen.queryByTestId("market-sector-map-canvas")).not.toBeInTheDocument();
   });
 

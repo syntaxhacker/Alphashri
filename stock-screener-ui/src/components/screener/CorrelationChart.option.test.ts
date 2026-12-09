@@ -2,6 +2,10 @@
 import { describe, expect, test } from "vitest";
 import {
   buildCorrelationOption,
+  CORRELATION_END_LABEL_CHAR_PX,
+  CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+  CORRELATION_END_LABEL_MIN_GAP_PX,
+  CORRELATION_END_LABEL_MIN_GUTTER_PX,
   CORRELATION_LEGEND_BAND_HEIGHT,
   CORRELATION_MIN_HEIGHT,
 } from "./CorrelationChart";
@@ -97,6 +101,58 @@ describe("buildCorrelationOption", () => {
       confine: true,
     });
     expect((tooltip.textStyle as { color: string }).color).toBe(TOOLTIP_TEXT);
+  });
+
+  // Regression (MANUAL-1 reject): right-edge labels clipped ("RELIAN…") and
+  // the fixed index offsets pushed the two highest endpoints into each other.
+  test("keeps long end labels inside the canvas and separates close endpoints", () => {
+    const close: Record<string, CorrelationDataPoint[]> = {
+      TCS: points([-8, 0, 21]),
+      INFY: points([-8, 0, 18.5]),
+      RELIANCE: points([-8, 0, 4]),
+    };
+    const option = buildCorrelationOption(close, SYMBOLS);
+    const longest = Math.max(...SYMBOLS.map((s) => s.length));
+    const expectedGutter = Math.max(
+      CORRELATION_END_LABEL_MIN_GUTTER_PX,
+      longest * CORRELATION_END_LABEL_CHAR_PX + CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+    );
+    // Absolute pins: the derived expectedGutter above stays green if a
+    // constant is lowered, so pin RELIANCE gutter at 88 = 8 chars × 9 + 16
+    // (and the Production L47-51 constants at 9/16/56/16) — update deliberately.
+    expect(longest).toBe(8);
+    expect(option.grid.right).toBe(88);
+    expect([
+      CORRELATION_END_LABEL_CHAR_PX,
+      CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+      CORRELATION_END_LABEL_MIN_GUTTER_PX,
+      CORRELATION_END_LABEL_MIN_GAP_PX,
+    ]).toEqual([9, 16, 56, 16]);
+    expect(
+      option.grid.right,
+      `right gutter must fit a ${longest}-char label starting at the plot edge`,
+    ).toBeGreaterThanOrEqual(expectedGutter);
+    for (const series of option.series) {
+      expect(series.markPoint.label.position).toBe("right");
+      expect(series.markPoint.label.offset[0]).toBe(0);
+    }
+    // Worst-case (narrow) pixels per unit; the wide chart separates more.
+    const range = 21 - -8;
+    const plotPx =
+      CORRELATION_MIN_HEIGHT.narrow - option.grid.top - option.grid.bottom;
+    const pxPerUnit = plotPx / range;
+    const [tcs, infy] = option.series as Array<{
+      markPoint: { label: { offset: [number, number] } };
+    }>;
+    const sepPx =
+      (21 - 18.5) * pxPerUnit +
+      (infy.markPoint.label.offset[1] - tcs.markPoint.label.offset[1]);
+    expect(tcs.markPoint.label.offset[1]).toBeLessThanOrEqual(
+      infy.markPoint.label.offset[1],
+    );
+    expect(sepPx, "TCS/INFY end labels must not overprint").toBeGreaterThanOrEqual(
+      CORRELATION_END_LABEL_MIN_GAP_PX,
+    );
   });
 
   test("the top legend band cannot cover the y-axis name at 390 or 1600", () => {
