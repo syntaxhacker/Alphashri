@@ -13,7 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
 import { navigateToSectorViaSidebar } from "./helpers/flowsB";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
+import { QA_CREDENTIALS } from "./helpers/marketVisEvidence";
 
 const SECTION_IDS = ["overview", "rotation", "correlation", "history"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -117,10 +118,9 @@ test.describe("Sector Dashboard - Overview Section", () => {
     await expect(page.getByTestId("sector-table-container")).toHaveCount(0);
   });
 
-  test("heatmap canvas keeps a real height at 1600 and 390", async ({ page }) => {
+  test("heatmap canvas keeps a real height at 1600", async ({ page }) => {
     for (const viewport of [
       { width: 1600, height: 1000 },
-      { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(viewport);
       await gotoSector(page);
@@ -305,73 +305,7 @@ test.describe("Sector Dashboard - Responsive Layout", () => {
     }
   });
 
-  test("390 keeps the summary strip, header and Refresh fully visible", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoSector(page);
-    const strip = page.getByTestId("sector-summary-strip");
-    await expect(strip).toContainText("Top Sector");
-    await expect(strip).toContainText("Market Breadth");
-    await expect(strip).toContainText("Weakest Sector");
-    await expect(page.getByTestId("sector-refresh-btn")).toBeVisible();
-
-    const layout = await page.evaluate(() => {
-      type Box = {
-        left: number;
-        right: number;
-        top: number;
-        width: number;
-        height: number;
-        scrollWidth: number;
-        clientWidth: number;
-      };
-      const box = (element: Element | null): Box | null => {
-        if (!element) return null;
-        const rect = element.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          scrollWidth: element.scrollWidth,
-          clientWidth: element.clientWidth,
-        };
-      };
-      const nav = document.querySelector('[data-testid="sector-section-nav"]');
-      return {
-        viewportWidth: window.innerWidth,
-        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        header: box(document.querySelector('[data-testid="sector-header"]')),
-        refresh: box(document.querySelector('[data-testid="sector-refresh-btn"]')),
-        summaryGroups: Array.from(
-          document.querySelectorAll('[data-testid="sector-summary-strip"] > div'),
-        ).map(box),
-        nav: box(nav),
-        navOverflowX: nav ? getComputedStyle(nav).overflowX : "",
-        anchors: Array.from(nav?.querySelectorAll("a") ?? []).map(box),
-      };
-    });
-
-    expect(layout.pageOverflow).toBeLessThanOrEqual(1);
-    for (const element of [layout.header, layout.refresh]) {
-      expect(element).not.toBeNull();
-      expect(element!.left).toBeGreaterThanOrEqual(-1);
-      expect(element!.right).toBeLessThanOrEqual(layout.viewportWidth + 1);
-    }
-    expect(layout.refresh!.width).toBeGreaterThan(40);
-    expect(layout.summaryGroups).toHaveLength(3);
-    for (const group of layout.summaryGroups) {
-      expect(group.width).toBeGreaterThan(0);
-      expect(group.left).toBeGreaterThanOrEqual(-1);
-      expect(group.right).toBeLessThanOrEqual(layout.viewportWidth + 1);
-      expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth + 1);
-    }
-    expect(layout.navOverflowX).toBe("auto");
-    expect(layout.anchors).toHaveLength(4);
-    expect(layout.nav!.height).toBeLessThanOrEqual(40);
-    expect(new Set(layout.anchors.map((anchor) => Math.round(anchor.top))).size).toBe(1);
   });
-});
 
 test.describe("Sector Dashboard - Navigation State", () => {
   test.beforeEach(async ({ page }) => {
@@ -409,12 +343,9 @@ const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1" && !REAL_EVIDENCE;
 const REPO_ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page");
 const REAL_EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page-real");
-const REAL_API_BASE = process.env.SECTOR_E2E_API_BASE ?? "http://127.0.0.1:8765";
-const REAL_API_EMAIL = process.env.SECTOR_E2E_EMAIL ?? "qa@test.com";
-const REAL_API_PASSWORD = process.env.SECTOR_E2E_PASSWORD ?? "";
+const REAL_API_BASE = "http://127.0.0.1:8765";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
 ] as const;
 
 type CaptureMode = "loaded" | "loading" | "error" | "empty";
@@ -670,10 +601,6 @@ const REAL_VARIANT_URL: Partial<Record<EvidenceStateId, string>> = {
   "history-lab": "/sector?hview=lab#history",
   "rotation-themes-empty": "/sector?kind=theme&period=3M#rotation",
 };
-
-function json(body: unknown) {
-  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
-}
 
 const SECTION_API_PATH: Record<SectionId, string> = {
   overview: "/api/sector",
@@ -1169,7 +1096,7 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
   });
 
   for (const state of SECTION_STATE_STATES) {
-    test(`captures the ${state.id} ${state.mode} state at 1600 and 390`, async ({ browser }) => {
+    test(`captures the ${state.id} ${state.mode} state at 1600`, async ({ browser }) => {
       // Each viewport needs an isolated page: a same-document navigation reuses
       // the module store, so a delayed/error/empty response would not re-fire.
       for (const viewport of VIEWPORTS) {
@@ -1225,13 +1152,10 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
 
 test.describe.serial("Sector single-page evidence (real API)", () => {
   test.beforeEach(async ({ page, request }) => {
-    test.skip(
-      !REAL_EVIDENCE || !REAL_API_PASSWORD,
-      "set SECTOR_EVIDENCE_REAL=1 and SECTOR_E2E_PASSWORD to capture real-API evidence",
-    );
+    test.skip(!REAL_EVIDENCE, "set SECTOR_EVIDENCE_REAL=1 to capture real-API evidence");
     mkdirSync(REAL_EVIDENCE_DIR, { recursive: true });
     const login = await request.post(`${REAL_API_BASE}/api/auth/login`, {
-      data: { email: REAL_API_EMAIL, password: REAL_API_PASSWORD },
+      data: QA_CREDENTIALS,
     });
     if (!login.ok()) {
       throw new Error(

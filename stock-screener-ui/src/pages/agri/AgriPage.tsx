@@ -1604,6 +1604,7 @@ export function AgriPage() {
                         size="xs"
                         variant="light"
                         onClick={() => toggleCompare(key)}
+                        aria-label={`Remove ${commodityLabel(key, key)} from the comparison`}
                         title={`Remove ${commodityLabel(key, key)} from the comparison`}
                         data-testid={`agri-compare-${key}`}
                       >

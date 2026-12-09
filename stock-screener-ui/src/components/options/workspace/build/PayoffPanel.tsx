@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
-import { Box, Flex, NumberInput, Text, ToolbarRow, typeSize } from "@/ui";
+import { Box, Flex, NumberInput, Text, ToolbarRow } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import {
   alpha,
@@ -19,6 +20,7 @@ import {
 import type { OptionLeg, OptionsWorkspaceStore, OptionsWhatIf } from "@/types/optionsWorkspace";
 import { EChart } from "../../../common/EChart";
 import { splitPayoffSeries } from "@/components/options-dock/charts/payoffSeries";
+import { payoffYDomain } from "@/components/options-dock/PayoffChartCore";
 import { buildPayoffModel, legsToExpiries, type LegGreeks, type PayoffModel } from "./payoffModel";
 
 export interface PayoffPanelProps {
@@ -144,6 +146,11 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
     name: `BE ${rupees(be)}`,
   }));
 
+  // Shared padded domain (dock canvas contract): an unbounded basket ends at
+  // the sampled maximum, so ECharts' auto domain put the endpoint on the
+  // plot's top edge and the curve read as clipped.
+  const yDomain = payoffYDomain(points.map((point) => point.pnl));
+
   return {
     animation: false,
     backgroundColor: "transparent",
@@ -172,6 +179,8 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
     },
     yAxis: {
       type: "value",
+      min: yDomain.min,
+      max: yDomain.max,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: OPTIONS_MUTED, fontSize: LABEL_FONT },

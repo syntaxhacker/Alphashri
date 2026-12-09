@@ -192,6 +192,9 @@ describe("SymbolFilter", () => {
         helperText="Custom helper"
       />);
     expect(screen.getByPlaceholderText("Pick symbols…")).toBeInTheDocument();
+    // The placeholder can be clipped by a narrow toolbar cell, so the field
+    // also carries a stable accessible name.
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-label", "Search symbols");
     expect(screen.getByText("Custom helper")).toBeInTheDocument();
     expect(screen.queryByText("Show patterns only for these symbols")).not.toBeInTheDocument();
   });

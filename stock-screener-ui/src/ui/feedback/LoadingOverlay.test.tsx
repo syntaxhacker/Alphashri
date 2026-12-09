@@ -36,4 +36,12 @@ describe("LoadingOverlay", () => {
     const loader = screen.getByTestId("ov4").querySelector("[role='progressbar']") as HTMLElement;
     expect(loader.parentElement?.style.padding).toBe("16px");
   });
+
+  test("announces itself as a polite status region while busy", () => {
+    render(() => <LoadingOverlay visible data-testid="ov-status" />);
+    const overlay = screen.getByTestId("ov-status");
+    expect(overlay).toHaveAttribute("role", "status");
+    expect(overlay).toHaveAttribute("aria-live", "polite");
+    expect(overlay).toHaveAttribute("aria-busy", "true");
+  });
 });

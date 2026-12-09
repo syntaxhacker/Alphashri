@@ -1,5 +1,5 @@
 import type { ScreenerData, ScreenerOption } from "../types";
-import { API_URL, SCREENERS_URL } from "../config/constants";
+import { API_URL, DEFAULT_SCREENER_OPTIONS, SCREENERS_URL } from "../config/constants";
 import * as state from "../state";
 import { getBacktestState } from "../state/backtest";
 import { detectAddedSymbols } from "../utils/runtime_utils";
@@ -15,84 +15,6 @@ let renderCallback: () => void = () => {};
 export function setRenderCallback(cb: () => void) {
   renderCallback = cb;
 }
-
-const DEFAULT_SCREENER_OPTIONS: ScreenerOption[] = [
-  {
-    id: "52w_high",
-    label: "52W High",
-    description: "52-week high scanner using Upstox daily ranges",
-    status: "current",
-  },
-  { id: "trending", label: "Trending", description: "Balanced trend + momentum candidates" },
-  {
-    id: "high_momentum",
-    label: "High Momentum",
-    description: "Momentum scanner logic (RSI/MACD/volume)",
-  },
-  {
-    id: "buyer_interest",
-    label: "Buyer Interest",
-    description: "Wick close + volume surge buyer pressure",
-  },
-  {
-    id: "buyer_interest_enhanced",
-    label: "Buyer Interest+",
-    description: "Enhanced buyer/seller pattern setup",
-  },
-  {
-    id: "volatility_trend",
-    label: "Volatility Trend",
-    description: "Volatility with trend confirmation",
-  },
-  {
-    id: "nifty50_activity",
-    label: "Nifty50 Activity",
-    description: "Nifty-style activity scoring",
-  },
-  {
-    id: "near_52w_breakout",
-    label: "Near 52W",
-    description: "52-week high breakout candidate logic",
-    status: "legacy",
-    superseded_by: "52w_high",
-    legacy_52w_sections: true,
-  },
-  {
-    id: "touched_52w_high",
-    label: "Touched 52W",
-    description: "Stocks that recently touched 52-week high",
-    status: "legacy",
-    superseded_by: "52w_high",
-    legacy_52w_sections: true,
-  },
-  { id: "rsi_reversal", label: "RSI Reversal", description: "Oversold/overbought reversal logic" },
-  { id: "market_open_gap", label: "Gap Open", description: "Market open gap scanner logic" },
-  {
-    id: "nifty_movers",
-    label: "Nifty Movers",
-    description: "Weighted impact (market-cap × move) logic",
-  },
-  {
-    id: "intraday_5m",
-    label: "5-Min Movers",
-    description: "Stocks with biggest price move in last 5 minutes",
-  },
-  {
-    id: "intraday_10m",
-    label: "10-Min Movers",
-    description: "Stocks with biggest price move in last 10 minutes",
-  },
-  {
-    id: "intraday_15m",
-    label: "15-Min Movers",
-    description: "Stocks with biggest price move in last 15 minutes",
-  },
-  {
-    id: "undervalued",
-    label: "Undervalued",
-    description: "Financially undervalued stocks (low P/E, strong ROE, low debt)",
-  },
-];
 
 export function detectAutoRefreshChanges(prev: ScreenerData | null, next: ScreenerData | null) {
   const { addedPrimary, addedSecondary } = detectAddedSymbols(prev, next);

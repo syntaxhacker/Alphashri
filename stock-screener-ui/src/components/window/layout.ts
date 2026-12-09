@@ -19,8 +19,14 @@ export const DEFAULT_WINDOW_SIZE: MinSize = { w: 420, h: 260 };
  * shell removes the sidebar at narrow widths.
  */
 export const STACK_BREAKPOINT = 900;
-/** One stacked pane is tall enough for a readable heatmap/table, not a 700px void. */
-export const STACKED_WINDOW_HEIGHT = 520;
+/**
+ * One stacked pane at a phone width: tall enough for a readable heatmap/table,
+ * short enough that the NEXT pane's title bar lands whole above the fold
+ * instead of being sliced at the viewport bottom edge (the 520px pane left
+ * only a sliver of the OPTIONS CHAIN header visible at 390px), and small
+ * enough that a 3-stock treemap does not become full-height slabs.
+ */
+export const STACKED_WINDOW_HEIGHT = 360;
 
 export const isStackedCanvas = (canvas: CanvasSize): boolean =>
   Number.isFinite(canvas.w) && canvas.w < STACK_BREAKPOINT;

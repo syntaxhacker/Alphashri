@@ -16,8 +16,9 @@ export function LookbackSelect(props: LookbackSelectProps) {
     { value: "auto", label: "Auto" },
     ...LOOKBACK_OPTIONS.map((n) => ({ value: String(n), label: String(n) })),
   ];
-  // Keep the full BARS label on phones: the toolbar wraps rather than letting
-  // the control collapse to an unidentifiable "B".
+  // Keep the full BARS label on phones: the toolbar gives it a real cell in
+  // the scan row rather than letting the control collapse to an unidentifiable
+  // "B".
   return (
     <Tooltip label="Bars of history the detector reads before forming a pattern (Auto = preset default)">
       <Select
@@ -31,7 +32,7 @@ export function LookbackSelect(props: LookbackSelectProps) {
           const n = Number(v);
           if (Number.isFinite(n)) props.onChange(n);
         }}
-        w={narrow() ? 128 : 122}
+        w={narrow() ? 108 : 122}
         size="xs"
         aria-label="Bars history"
         leftSection={

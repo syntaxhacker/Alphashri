@@ -44,12 +44,15 @@ export function Loader(props: UILoaderProps) {
 
   const dim = resolveSize(known.size) ?? "28px";
   const col = resolveColor(known.color);
+  // Unknown types render the oval, so the hook must report the rendered type.
+  const loaderType = () => (known.type === "bars" || known.type === "dots" ? known.type : "oval");
 
   return (
     <div
       role="progressbar"
       aria-label={accessibleName(props)}
       aria-busy="true"
+      data-loader-type={loaderType()}
       data-testid={known["data-testid"]}
       id={known.id}
       className={cn("inline-block shrink-0", known.className)}

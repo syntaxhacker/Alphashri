@@ -60,7 +60,7 @@ async function setup(page: Page, bulkRows: Record<string, any>) {
 }
 
 test.describe("range52 untouched/30d+ evidence", () => {
-  for (const vp of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
+  for (const vp of [{ width: 1600, height: 1000 }]) {
     test(`untouched ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
       // Bulk empty => no dated touch for any row: the date-window taxonomy

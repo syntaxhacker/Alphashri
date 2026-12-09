@@ -173,7 +173,7 @@ export function SmilePanel(props: {
           </Text>
         </Box>
       </Box>
-      <Box className="flex min-h-[220px] min-w-0 flex-1 flex-col" data-testid="smile-chart-slot">
+      <Box className="flex min-h-[160px] min-w-0 flex-1 flex-col" data-testid="smile-chart-slot">
         <AnalyticsChartCore
           option={option()}
           optionKey={optionKey()}

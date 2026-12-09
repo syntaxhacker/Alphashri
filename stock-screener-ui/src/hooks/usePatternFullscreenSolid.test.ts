@@ -33,6 +33,8 @@ vi.mock("@/api/marketScreener", () => ({
 }));
 
 vi.mock("@/components/patterns/FullscreenPatternList", () => ({
+  fullscreenHitKey: (hit: PatternHitDTO) =>
+    `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`,
   newestHit: (hits: unknown[]) => hits?.[0] ?? null,
   sortHitsNewest: (hits: unknown[]) => [...hits],
 }));

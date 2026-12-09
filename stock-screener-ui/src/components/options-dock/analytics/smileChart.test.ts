@@ -29,4 +29,29 @@ describe("smile mark annotations", () => {
     expect(marks.markLine!.data).toHaveLength(3);
     expect(marks.markLine!.label!.show).toBe(false);
   });
+
+  test("pads the IV domain and reserves a tick band so bottom labels never clip", () => {
+    const option = buildSmileOption({
+      ce: [point(24000, 18.3, 0.5), point(24500, 19, 0.25)],
+      pe: [point(23500, 21.5, -0.25), point(24000, 19.8, -0.5)],
+      spot: 24000,
+      legStrikes: [],
+      pain: null,
+      callWing: null,
+      putWing: null,
+      ink: palette.TEXT,
+    }) as {
+      grid: { bottom?: number };
+      yAxis: { min?: number; max?: number };
+      xAxis: { axisLabel: { showMinLabel?: boolean } };
+    };
+
+    // Level markers sit at the minimum IV with a "bottom" label: without
+    // domain padding that label lands on the strike ticks / bottom edge.
+    expect(option.yAxis.min).toBeLessThan(18.3);
+    expect(option.yAxis.max).toBeGreaterThan(21.5);
+    expect(option.grid.bottom).toBeGreaterThanOrEqual(20);
+    // The first strike tick shares the corner with the lowest % tick.
+    expect(option.xAxis.axisLabel.showMinLabel).toBe(false);
+  });
 });

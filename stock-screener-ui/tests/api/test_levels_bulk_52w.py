@@ -56,10 +56,17 @@ def test_empty_table_returns_explicit_nulls(client, session_factory):
     response = client.get(f"{ROUTER_PREFIX}/bulk/week52")
 
     assert response.status_code == 200
-    assert response.json() == {"as_of": None, "source_hash": None, "rows": {}}
+    assert response.json() == {
+        "as_of": None,
+        "as_of_min": None,
+        "as_of_max": None,
+        "as_of_mixed": False,
+        "source_hash": None,
+        "rows": {},
+    }
 
 
-def test_as_of_is_the_newest_row_and_source_hash_follows_it(client, db, session_factory):
+def test_mixed_sessions_publish_the_oldest_as_of_and_flag_the_mix(client, db, session_factory):
     _seed(
         db,
         _row("RELIANCE", as_of="2026-12-02", source_hash="old"),
@@ -68,23 +75,45 @@ def test_as_of_is_the_newest_row_and_source_hash_follows_it(client, db, session_
 
     payload = client.get(f"{ROUTER_PREFIX}/bulk/week52").json()
 
-    assert payload["as_of"] == "2026-12-04"
-    assert payload["source_hash"] == "new"
-    # as_of is the snapshot date, not a claim that every row is from it: an
-    # older row is still served (with its values, under the newest metadata).
+    # Conservative global stamp: the OLDEST row session, never the newest, so
+    # no row is silently attributed to a date after its own snapshot.
+    assert payload["as_of"] == "2026-12-02"
+    assert payload["as_of_min"] == "2026-12-02"
+    assert payload["as_of_max"] == "2026-12-04"
+    assert payload["as_of_mixed"] is True
+    # source_hash pairs with the published as_of (the oldest cohort), not max.
+    assert payload["source_hash"] == "old"
     assert set(payload["rows"]) == {"RELIANCE", "TCS"}
 
 
-def test_source_hash_is_null_when_the_newest_row_has_none(client, db, session_factory):
+def test_uniform_sessions_keep_one_as_of_and_no_mixed_flag(client, db, session_factory):
     _seed(
         db,
-        _row("RELIANCE", as_of="2026-12-02", source_hash="old"),
-        _row("TCS", as_of="2026-12-04", source_hash=None),
+        _row("RELIANCE", as_of="2026-12-02", source_hash="abc123"),
+        _row("TCS", as_of="2026-12-02", source_hash="abc123"),
     )
 
     payload = client.get(f"{ROUTER_PREFIX}/bulk/week52").json()
 
-    assert payload["as_of"] == "2026-12-04"
+    assert payload["as_of"] == "2026-12-02"
+    assert payload["as_of_min"] == "2026-12-02"
+    assert payload["as_of_max"] == "2026-12-02"
+    assert payload["as_of_mixed"] is False
+    assert payload["source_hash"] == "abc123"
+
+
+def test_source_hash_follows_the_conservative_as_of_not_the_newest(client, db, session_factory):
+    _seed(
+        db,
+        _row("RELIANCE", as_of="2026-12-02", source_hash=None),
+        _row("TCS", as_of="2026-12-04", source_hash="new"),
+    )
+
+    payload = client.get(f"{ROUTER_PREFIX}/bulk/week52").json()
+
+    assert payload["as_of"] == "2026-12-02"
+    assert payload["as_of_mixed"] is True
+    # The oldest cohort has no hash: null, not the newest row's hash.
     assert payload["source_hash"] is None
 
 

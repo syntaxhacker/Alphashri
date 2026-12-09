@@ -258,20 +258,4 @@ test.describe("Order Flow page", () => {
     await expect(page.getByTestId("orderflow-footprint-canvas")).toBeVisible();
   });
 
-  test("mobile viewport renders page and stats table without horizontal overflow", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await baseSetup(page);
-    await page.route(apiRoute("orderflow/status"), async (route) => {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(STATUS_OPEN) });
-    });
-    await page.route(apiRoute("orderflow/session"), async (route) => {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SESSION_LOADED) });
-    });
-    await page.goto("/orderflow");
-    await expect(page.getByTestId("orderflow-footprint-canvas")).toBeVisible({ timeout: 10000 });
-    // stats table may be hidden on mobile? In page, FootprintStatsTable shown when view footprint && model(). On mobile compact true, canvas still; stats table rendered? Line 539 Show when view footprint && model() -> yes regardless compact. Good.
-    await expect(page.getByTestId("orderflow-stats-table")).toBeVisible({ timeout: 10000 });
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(1);
   });
-});

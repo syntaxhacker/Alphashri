@@ -236,7 +236,7 @@ export function Window(props: WindowProps) {
       data-testid={testId}
       aria-label={label()}
       title={label()}
-      class={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border ${
+      class={`grid h-6 w-6 shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border ${
         danger ? "hover:text-fin-negative" : ""
       }`}
       onPointerDown={(event) => event.stopPropagation()}

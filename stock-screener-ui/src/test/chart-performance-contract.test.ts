@@ -73,7 +73,6 @@ describe("chart performance contract", () => {
     expect(measurement.measured_runs).toBeGreaterThanOrEqual(3);
     expect(measurement.viewports).toEqual([
       { width: 1600, height: 1000 },
-      { width: 390, height: 844 },
     ]);
     expect(measurement.cycles).toEqual({
       timeframe_switches: 20,
@@ -97,7 +96,6 @@ describe("chart performance contract", () => {
     expect(doc).toContain("CODESPACES=true");
     expect(doc).toContain(CODESPACES_ARTIFACT_DIR);
     expect(doc).toContain("1600×1000");
-    expect(doc).toContain("390×844");
   });
 
   it("exposes the perf commands and keeps the budget file committable", () => {

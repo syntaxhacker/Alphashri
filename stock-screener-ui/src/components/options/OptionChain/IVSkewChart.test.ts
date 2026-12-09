@@ -103,6 +103,16 @@ describe("IV skew legend band", () => {
   }
 });
 
+describe("IV skew strike ticks", () => {
+  test("strike labels hide overlaps instead of colliding at narrow widths", () => {
+    const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
+    for (const narrow of [false, true]) {
+      const option = buildIvSkewOption(smile, true, narrow) as { xAxis: { axisLabel: { hideOverlap?: boolean } } };
+      expect(option.xAxis.axisLabel.hideOverlap, `narrow=${narrow}`).toBe(true);
+    }
+  });
+});
+
 describe("IV skew tooltip", () => {
   const smile = buildSmileSeries([row(23900, 20, null), row(24000, null, 16)], 24000);
 

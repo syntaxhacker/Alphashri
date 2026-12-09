@@ -102,17 +102,10 @@ export function ScanStats(props: ScanStatsProps) {
               component={cell.key === "confirmed" && props.onSelect ? "button" : "div"}
               type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
               data-testid={`patterns-stat-${cell.key}`}
-              aria-label={
-                cell.key === "confirmed" && props.onSelect
-                  ? `Filter to confirmed patterns (${num(props.summary?.confirmed)})`
-                  : undefined
-              }
               title={
                 cell.key === "confirmed"
                   ? "Click to filter: confirmed only"
-                  : cell.key === "bull_bear"
-                    ? "Click a number to filter by direction"
-                    : undefined
+                  : undefined
               }
               onClick={
                 cell.key === "confirmed" && props.onSelect
@@ -138,7 +131,7 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bullish"
-                      aria-label={`Filter to bullish patterns (${num(props.summary?.bullish)})`}
+                      aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
                       className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -151,7 +144,7 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bearish"
-                      aria-label={`Filter to bearish patterns (${num(props.summary?.bearish)})`}
+                      aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
                       className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
                       onClick={(event) => {
                         event.stopPropagation();

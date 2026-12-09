@@ -81,6 +81,17 @@ describe("ScreenerSection", () => {
     expect(emptySlot.textContent).toBe("\u00a0");
   });
 
+  it("sizes the panel to its rows instead of reserving the viewport", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerSection {...defaultProps} />
+      </UIProvider>
+    ));
+    const panel = screen.getByTestId("screener-section-test");
+    // Grow with content, shrink (and scroll the table) only when the stack is full.
+    expect(panel.style.flex).toBe("0 1 auto");
+  });
+
   it("delegates to ScreenerStockView", () => {
     render(() => (
       <UIProvider>

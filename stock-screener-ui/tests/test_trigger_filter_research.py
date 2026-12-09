@@ -9,6 +9,8 @@ import pytest
 
 import scripts.market.trigger_filter_research as tf
 
+pytestmark = pytest.mark.unit
+
 
 def test_split_dates_70_30():
     dates = [f"2026-01-{d:02d}" for d in range(1, 30)]  # 29 dates

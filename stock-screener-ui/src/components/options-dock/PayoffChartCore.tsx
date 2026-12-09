@@ -157,6 +157,28 @@ export function formatPop(value: number): string {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
 
+/** Breathing room above and below the plotted range, as a share of it. */
+export const PAYOFF_Y_PAD_FRACTION = 0.12;
+
+/**
+ * Padded rupee domain for the payoff axis. An unbounded basket (long call)
+ * ends exactly at the sampled window's maximum, so ECharts' auto domain put
+ * the line endpoint on the plot's top edge — the curve read as clipped.
+ * Padding always extends past both extremes (and past the scaled density
+ * peak when given), keeping a flat zero curve on a ±₹1 domain.
+ */
+export function payoffYDomain(
+  values: readonly number[],
+  extraHigh?: number,
+): { min: number; max: number } {
+  const finite = values.filter((value) => Number.isFinite(value));
+  const rawMin = Math.min(0, ...finite);
+  const rawMax = Math.max(0, ...finite, ...(extraHigh != null && Number.isFinite(extraHigh) ? [extraHigh] : []));
+  const range = rawMax - rawMin;
+  const pad = range > 0 ? range * PAYOFF_Y_PAD_FRACTION : 1;
+  return { min: Math.floor(rawMin - pad), max: Math.ceil(rawMax + pad) };
+}
+
 function signedCompact(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "∞";
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
@@ -405,6 +427,11 @@ function buildOption(
     ]);
   }
 
+  const yDomain = payoffYDomain(
+    snapshot.points.map((point) => point.pnl),
+    densityPeak,
+  );
+
   return {
     ...CHART_BASE,
     // 20px of bottom room: the tick labels sit under the plot and the footer
@@ -427,12 +454,16 @@ function buildOption(
       axisLabel: {
         ...axisLabelInk(mutedInk),
         margin: 4,
+        // The first strike tick shares the corner with the lowest ₹ tick.
+        showMinLabel: false,
         interval: Math.max(0, Math.floor(split.xs.length / 6)),
       },
       splitLine: { show: false },
     },
     yAxis: {
       type: "value",
+      min: yDomain.min,
+      max: yDomain.max,
       axisLine: { show: false },
       axisTick: AXIS_TICK_OFF,
       // A payoff axis without a unit reads as an abstract number; the tick
@@ -804,7 +835,7 @@ export function PayoffChartCore(props: {
       </Box>
       <Show when={props.footer ?? true}>
         <Box
-          className="flex h-[24px] items-stretch border-t border-fin-border"
+          className="flex min-h-[28px] items-stretch border-t border-fin-border"
           data-testid="options-payoff-footer"
         >
           <PayoffMetric label="BE" testId="options-breakevens" value={beText()} />
@@ -880,6 +911,7 @@ function PayoffMetric(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2", color: props.tone }}
         data-testid={`${props.testId}-value`}
       >

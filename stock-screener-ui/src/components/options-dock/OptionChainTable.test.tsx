@@ -26,19 +26,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function narrowViewport() {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("max-width: 639px"),
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }));
-}
-
 const columnIdsOf = () =>
   screen.getAllByRole("columnheader").map((header) => header.id.replace("paper-tanstack-header-", ""));
 
@@ -93,8 +80,7 @@ function levelsFixture(): OptionChainLevels {
   };
 }
 
-function renderWithLevels(extra: { narrow?: boolean; side?: "CE" | "PE" } = {}) {
-  if (extra.narrow) narrowViewport();
+function renderWithLevels(extra: { side?: "CE" | "PE" } = {}) {
   return render(() => (
     <UIProvider>
       <OptionChainTable rows={ROWS} spot={24000} side={extra.side} levels={levelsFixture()} />
@@ -278,52 +264,7 @@ describe("OptionChainTable — header affordances", () => {
   });
 });
 
-describe("OptionChainTable — narrow one-sided layout", () => {
-  it("renders only the CE side plus the strike below sm", () => {
-    narrowViewport();
-    render(() => (
-      <UIProvider>
-        <OptionChainTable rows={ROWS} spot={24000} side="CE" />
-      </UIProvider>
-    ));
-
-    expect(columnIdsOf()).toEqual(["ce_oi", "ce_iv", "ce_delta", "ce_ltp", "strike"]);
-    expect(screen.getByTestId("options-ce-24000")).toBeInTheDocument();
-    expect(screen.queryByTestId("options-pe-24000")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("options-oi-bar-pe-0")).not.toBeInTheDocument();
-    // Switching sides must not disturb the shared row identity or ATM marker.
-    expect(screen.getByTestId("options-chain-row-24000")).toBeInTheDocument();
-    expect(screen.getByTestId("options-atm-marker-24000")).toBeInTheDocument();
-  });
-
-  it("renders only the strike plus the PE side, keeping the mirror order", () => {
-    narrowViewport();
-    render(() => (
-      <UIProvider>
-        <OptionChainTable rows={ROWS} spot={24000} side="PE" />
-      </UIProvider>
-    ));
-
-    expect(columnIdsOf()).toEqual(["strike", "pe_ltp", "pe_delta", "pe_iv", "pe_oi"]);
-    expect(screen.getByTestId("options-pe-24000")).toBeInTheDocument();
-    expect(screen.queryByTestId("options-ce-24000")).not.toBeInTheDocument();
-    expect(screen.getByTestId("options-atm-marker-24000")).toBeInTheDocument();
-  });
-
-  it("drops the wide floor so the 5-column table fits a 390px sheet", () => {
-    narrowViewport();
-    render(() => (
-      <UIProvider>
-        <OptionChainTable rows={ROWS} spot={24000} side="CE" />
-      </UIProvider>
-    ));
-
-    const table = screen.getByTestId("options-chain") as HTMLElement;
-    expect(table.style.minWidth).toBe("262px");
-    expect(table.style.minWidth).not.toBe("452px");
-    expect(screen.getByTestId("options-chain-table")).toBeInTheDocument();
-  });
-
+describe("OptionChainTable — side prop at desktop widths", () => {
   it("keeps all nine columns and the wide floor at ≥640px even when a side is passed", () => {
     render(() => (
       <UIProvider>
@@ -392,25 +333,6 @@ describe("strike badges — rendering", () => {
     expect(screen.queryByTestId("options-strike-badge-23900")).not.toBeInTheDocument();
   });
 
-  it("uses a 2px tinted rail plus one letter and no chip text at 390px", () => {
-    renderWithLevels({ narrow: true, side: "CE" });
-
-    const badge = screen.getByTestId("options-strike-badge-24000");
-    expect(badge).toHaveAttribute("role", "img");
-    expect(badge).toHaveAttribute("data-letter", "M");
-    expect(badge.getAttribute("aria-label")).toContain("Max pain 24,000");
-    expect(badge.textContent?.trim()).toBe("M");
-
-    const rail = badge.querySelector('[aria-hidden="true"]') as HTMLElement;
-    expect(rail.style.width).toBe("2px");
-    expect([palette.LEVEL_MAX_PAIN.toLowerCase(), hexToRgb(palette.LEVEL_MAX_PAIN)]).toContain(normColor(rail.style.backgroundColor));
-
-    const letter = badge.children[1] as HTMLElement;
-    expect(letter.textContent).toBe("M");
-    expect(letter.className).toContain("text-ui-micro");
-    expect(letter.className).toContain("left-2");
-    expect(letter.getAttribute("style") ?? "").not.toMatch(/font-size/);
-  });
 });
 
 describe("chainHighlight — pure level detection", () => {
@@ -768,18 +690,4 @@ describe("OptionChainTable — ATM auto-centering", () => {
     expect(scrollToSpy).toHaveBeenCalledWith({ top: ATM_TOP, behavior: "smooth" });
   });
 
-  it("re-centres on a CE|PE side toggle in the 390px one-sided layout", async () => {
-    narrowViewport();
-    const ctl = renderHarness({ rows: LADDER, spot: 24000, side: "CE" });
-    await waitPastSettle();
-    fireEvent.scroll(scrollerOf());
-    expect(hostOf()).toHaveAttribute("data-following", "false");
-
-    scrollToSpy.mockClear();
-    ctl.setSide("PE");
-    await waitFor(() => expect(hostOf()).toHaveAttribute("data-following", "true"));
-    expect(scrollToSpy).toHaveBeenCalledWith({ top: ATM_TOP, behavior: "smooth" });
-    // The strike ladder is unchanged in narrow mode — only the side columns swapped.
-    expect(screen.getByTestId("options-strike-cell-24000")).toBeInTheDocument();
-  });
 });

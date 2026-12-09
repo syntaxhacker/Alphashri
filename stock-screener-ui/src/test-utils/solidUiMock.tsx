@@ -21,6 +21,7 @@ import { DensityProvider, useDensity, setDensity, getStoredDensity, DENSITY_TOKE
 import { useColorScheme, useTheme, useDebouncedValue, useMediaQuery, useTree, getTreeExpandedState, useDisclosure, rem } from "@/ui/hooks";
 import { UIProvider, uiTheme } from "@/ui/theme";
 import { showNotification, showSuccess, showError, Notifications } from "@/ui/notifications";
+import { typeSize } from "@/ui/typography";
 
 type DivProps = Record<string, any> & { children?: JSX.Element };
 
@@ -1151,6 +1152,7 @@ export function mockSolidUi(extra: Record<string, any> = {}): Record<string, any
     showSuccess,
     showError,
     Notifications,
+    typeSize,
     // components
     Box: StubDiv,
     Stack: StubDiv,

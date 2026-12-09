@@ -138,16 +138,14 @@ describe("MovingNowStrip", () => {
     expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
   });
 
-  test("empty points render dashes in every cell and no NaN", () => {
+  test("empty points render the spot empty reason and no NaN", () => {
     setOiPoints([]);
     setReport(null);
     mount();
 
     expect(screen.getByTestId("moving-now-strip")).toBeInTheDocument();
-    for (const id of ["moving-now-spot"]) {
-      expect(screen.getByTestId(id)).toHaveTextContent("—");
-      expect(screen.getByTestId(id).querySelector("polyline")).toBeNull();
-    }
+    expect(screen.getByTestId("moving-now-spot-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("moving-now-spot").querySelector("polyline")).toBeNull();
     expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
     expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
@@ -159,7 +157,7 @@ describe("MovingNowStrip", () => {
     setReport(futuresReport());
     mount();
 
-    expect(screen.getByTestId("moving-now-spot")).toHaveTextContent("—");
+    expect(screen.getByTestId("moving-now-spot-empty")).toHaveTextContent("Not enough spot points yet");
     expect(screen.getByTestId("moving-now-spot").querySelector("polyline")).toBeNull();
     expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
     // A futures block in the report still renders no basis cell.
@@ -177,6 +175,63 @@ describe("MovingNowStrip", () => {
 
     expect(screen.getByTestId("moving-now-spot-delta")).toHaveTextContent("+0.0");
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NaN");
+  });
+
+  test("a chain series from another session never prints its spot in this frame", () => {
+    // P0: the frame says 22,363 but the 15m chain was the live 25,933.9 series.
+    setOiPoints([
+      { t: "2026-12-08T09:16:00+05:30", ce: 1, pe: 2, spot: 25_941 },
+      { t: "2026-12-08T09:31:00+05:30", ce: 1, pe: 2, spot: 25_933.9 },
+    ]);
+    setReport({
+      ...futuresReport(),
+      spot: 22_363.35,
+      date: "2026-10-12",
+      futures: {
+        ...futuresReport().futures,
+        series: [{ t: at(16), close: 22_366.35, oi: 1_100_000, volume: 12 }],
+      },
+    });
+    mount();
+
+    expect(screen.queryByTestId("moving-now-spot-value")).toBeNull();
+    expect(screen.queryByTestId("moving-now-spot-spark")).toBeNull();
+    expect(screen.getByTestId("moving-now-spot-empty")).toHaveTextContent(
+      "No spot series for this session",
+    );
+    expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("25,933.9");
+    // No basis cell: basis is shown once, as the IV panel's server parity F−S.
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-basis-value")).not.toBeInTheDocument();
+  });
+
+  test("an in-session chain that disagrees with the frame spot is rejected, not averaged", () => {
+    setOiPoints([
+      { t: at(15), ce: 1, pe: 2, spot: 25_940 },
+      { t: at(16), ce: 1, pe: 2, spot: 25_933.9 },
+    ]);
+    setReport({ ...futuresReport(), spot: 22_363.35, date: "2026-11-17" });
+    mount();
+
+    expect(screen.queryByTestId("moving-now-spot-value")).toBeNull();
+    expect(screen.getByTestId("moving-now-spot-empty")).toHaveTextContent(
+      "Chain spot does not match this frame",
+    );
+  });
+
+  test("the strip stacks its cell on a phone instead of squeezing it", () => {
+    setOiPoints(risingPoints());
+    setReport(futuresReport());
+    mount();
+
+    const strip = screen.getByTestId("moving-now-strip");
+    expect(strip.className).toContain("flex-col");
+    expect(strip.className).toContain("min-[600px]:flex-row");
+    for (const id of ["moving-now-spot"]) {
+      expect(screen.getByTestId(id).className).toContain("max-[600px]:flex-row");
+    }
+    expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
   });
 
   test("renders nothing in EOD mode", () => {

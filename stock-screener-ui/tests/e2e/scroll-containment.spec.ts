@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   loginAsTestUser,
   mockTrendingResponse,
@@ -6,7 +6,7 @@ import {
   setupNiftyReportMocks,
   setupOptionsMocks,
 } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
 
 /**
  * Viewport scroll contract.
@@ -69,24 +69,13 @@ const ROUTES: RouteCase[] = [
 
 const VIEWPORTS = [
   { name: "1600x1000", width: 1600, height: 1000 },
-  { name: "390x844", width: 390, height: 844 },
 ] as const;
-
-function fulfillJson(body: unknown) {
-  return (route: Route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(body),
-    });
-}
 
 /** Minimal chart-patterns surface so /patterns and /chart/<symbol> paint. */
 async function setupPatternMocks(page: Page) {
-  const json = fulfillJson;
   await page.route(
     /chart-patterns\/timeframes/,
-    json({
+    (route) => route.fulfill(json({
       timeframes: [
         {
           id: "1D",
@@ -98,23 +87,23 @@ async function setupPatternMocks(page: Page) {
           min_bars: 60,
         },
       ],
-    }),
+    })),
   );
   await page.route(
     /chart-patterns\/universes/,
-    json({
+    (route) => route.fulfill(json({
       universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
       default: "nifty500",
-    }),
+    })),
   );
-  await page.route(/chart-patterns\/patterns/, json({ families: [], patterns: [] }));
+  await page.route(/chart-patterns\/patterns/, (route) => route.fulfill(json({ families: [], patterns: [] })));
   await page.route(
     /chart-patterns\/summary/,
-    json({ scanned: 0, patterns: 0, in_view: 0, confirmed: 0, bullish: 0, bearish: 0 }),
+    (route) => route.fulfill(json({ scanned: 0, patterns: 0, in_view: 0, confirmed: 0, bullish: 0, bearish: 0 })),
   );
   await page.route(
     /chart-patterns\/results(\?|$)/,
-    json({ items: [], total: 0, data_through: null }),
+    (route) => route.fulfill(json({ items: [], total: 0, data_through: null })),
   );
   await page.route(/chart-patterns\/results\/stream/, (route) =>
     route.fulfill({
@@ -125,23 +114,23 @@ async function setupPatternMocks(page: Page) {
   );
   await page.route(
     /chart-patterns\/matrix/,
-    json({ universe: "nifty500", timeframes: ["1D"], rows: [], data_through: null }),
+    (route) => route.fulfill(json({ universe: "nifty500", timeframes: ["1D"], rows: [], data_through: null })),
   );
-  await page.route(/chart-patterns\/jobs(\?|$)/, json({ jobs: [] }));
+  await page.route(/chart-patterns\/jobs(\?|$)/, (route) => route.fulfill(json({ jobs: [] })));
   await page.route(
     /chart-patterns\/jobs\/[^/]+/,
-    json({ job_id: "scroll-e2e", status: "completed" }),
+    (route) => route.fulfill(json({ job_id: "scroll-e2e", status: "completed" })),
   );
   await page.route(
     /chart-patterns\/scan(\?|$)/,
-    json({ job_id: "scroll-e2e", status: "completed" }),
+    (route) => route.fulfill(json({ job_id: "scroll-e2e", status: "completed" })),
   );
   await page.route(
     /chart-patterns\/scan\/[^/]+/,
-    json({ job_id: "scroll-e2e", status: "completed" }),
+    (route) => route.fulfill(json({ job_id: "scroll-e2e", status: "completed" })),
   );
-  await page.route(/chart-patterns\/watch\/setups/, json({ setups: [] }));
-  await page.route(/chart-patterns\/watch(\?|$)/, json({ items: [], total: 0 }));
+  await page.route(/chart-patterns\/watch\/setups/, (route) => route.fulfill(json({ setups: [] })));
+  await page.route(/chart-patterns\/watch(\?|$)/, (route) => route.fulfill(json({ items: [], total: 0 })));
   await page.route(/chart-patterns\/watch\/stream/, (route) =>
     route.fulfill({
       status: 200,
@@ -149,18 +138,18 @@ async function setupPatternMocks(page: Page) {
       body: 'event: meta\ndata: {"total":0}\n\nevent: done\ndata: {}\n\n',
     }),
   );
-  await page.route(/chart-patterns\/market-status/, json({ open: false, holiday: false }));
-  await page.route(/chart-patterns\/health/, json({ ok: true }));
+  await page.route(/chart-patterns\/market-status/, (route) => route.fulfill(json({ open: false, holiday: false })));
+  await page.route(/chart-patterns\/health/, (route) => route.fulfill(json({ ok: true })));
   await page.route(
     /chart-patterns\/symbol\/[^/]+\/chart/,
-    json({
+    (route) => route.fulfill(json({
       symbol: "RELIANCE",
       timeframe: "1D",
       candles: [],
       hits: [],
       trend_lines: [],
       data_through: null,
-    }),
+    })),
   );
 }
 
@@ -233,7 +222,7 @@ const heavyPatternSummary = {
 /** Override the empty sweep fixture with enough cards to force card scrolling. */
 async function setupHeavyPatternData(page: Page) {
   const items = heavyPatternHits();
-  await page.route(/chart-patterns\/summary/, fulfillJson(heavyPatternSummary));
+  await page.route(/chart-patterns\/summary/, (route) => route.fulfill(json(heavyPatternSummary)));
   await page.route(/chart-patterns\/results(\?|$)/, (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/stream")) {

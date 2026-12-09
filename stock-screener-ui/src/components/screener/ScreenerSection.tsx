@@ -43,6 +43,10 @@ export function ScreenerSection(props: ScreenerSectionProps) {
       action={props.action}
       scrollable
       padded={false}
+      // Content-sized, shrinkable: a 1–2 row result must not reserve the whole
+      // viewport, but a long result still shrinks inside the stack and lets the
+      // table's own scrollport take over.
+      style={{ flex: "0 1 auto" }}
     >
       <ScreenerStockView
         stocks={props.stocks}

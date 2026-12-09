@@ -78,11 +78,12 @@ Everything below in this file describes the work; it does not grant the main age
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
 4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
-5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
+5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
 9. One PR per branch. If a branch contains multiple independent features, ask whether to split; a single bundle PR is allowed only when the user explicitly says so, and its body must say that it is a bundle.
+10. **Never close a PR without merging.** Review it, fix conflicts/issues (in the owning lanes), gate it, and merge. Closing a PR is only for explicit user instruction or a duplicate superseded by a merged equivalent (state the superseding PR in the close comment).
 
 **Release (develop → main; convention `v0.1.0`, `v0.2.0`):**
 1. Open a PR `develop` → `main`. PR-to-`main` runs the **full E2E suite (16 shards)** — wait for it, not just smoke.
@@ -115,8 +116,8 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 - `bun run build-storybook` — static Storybook build; regenerates `storybook-static/index.json` consumed by `src/test/storybook-catalog.test.ts`
 - `bun run audit:components` — regenerate `docs/COMPONENT_AUDIT.md` (component/style + story-import audit)
 - `bun run audit:typography:check` — type-floor / no-private-font-size guard (also runs in CI)
-- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600 & 390 (12 PNGs; needs `bun run build-storybook` first)
-- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + 1600/390 dimensions
+- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600×1000 only (6 PNGs, desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy; needs `bun run build-storybook` first)
+- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + dimension checks (1600 required; frozen 390 entries still validate via manifests)
 - `bun run evidence:all` — capture real-app route screenshots (requires running server)
 - `APP_A11Y=1 npx playwright test tests/e2e/app-a11y.spec.ts` — App-route axe/a11y step
 - `source .venv/bin/activate && python -m pytest tests/` — backend tests
@@ -125,10 +126,10 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 
 Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybook/preview.ts`) and stories in `src/stories/design-system/*.stories.tsx` (plus any co-located `*.stories.tsx`). Run `bun run storybook` for interactive review and `bun run build-storybook` before relying on the static catalog guard (`npx vitest run src/test/storybook-catalog.test.ts` skips itself when `storybook-static/` is absent).
 
-- Six Storybook stories are pixel-baselined at 1600/390 against 12 committed PNGs (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below.
+- Six Storybook stories are pixel-baselined at 1600×1000 only against 6 committed PNGs (desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy) (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below. The storybook-static catalog guard is unchanged.
 - Read [`docs/COMPONENT_AUDIT.md`](./docs/COMPONENT_AUDIT.md) for the generated, honest story/coverage counts (`bun run audit:components` regenerates it). The catalog is **primitive-level** — tokens, layout/input/feedback primitives and a few shared widgets — not a claim that every audited module is covered or visually reviewed.
 - Full setup, groups and link policy: [`STORYBOOK.md`](./STORYBOOK.md).
-- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600 and 390** captures (plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
+- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600×1000** captures (390 legacy/optional per the desktop-only standing rule below; plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
 
 ## Python Environment
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
@@ -180,7 +181,7 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Follow **`docs/COLOR_SEMANTICS.md`** for side-vs-level token mapping and row
   highlight patterns. Do not invent colours or reuse a token for a different
   meaning.
-- Screenshot the full/empty/loading states at **1600 and 390** before calling a
+- Screenshot the full/empty/loading states at **1600×1000** (390 legacy/optional) before calling a
   colour change done.
 
 ## Visualisation work
@@ -189,12 +190,13 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Visualisations are **not** limited to the app's semantic theme colours: use the `VIZ_*` palette in `src/ui/palette.ts` — `VIZ_CATEGORICAL` (10 series), `VIZ_SCALE` (9-stop diverging), `VIZ_UP`/`VIZ_DOWN` and `VIZ_BG`/`VIZ_PANEL`/`VIZ_TEXT`/`VIZ_MUTED`/`VIZ_GRID` — so data colours are legible and distinct.
 - The single-source rule still applies: never inline a `#RRGGBB` in a component; add new data hues to `palette.ts` and import them (this is why the palette lives there).
 - Contrast rules still apply (text ≥4.5:1, meaningful graphics ≥3:1) — use `src/utils/contrast.ts` and never put text directly on a saturated fill.
-- The 1600/390 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error).
+- The 1600×1000 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error; 390 legacy/optional).
 - Register Market-tab visualisations through `VIS_OPTIONS` + `VIS_RENDERERS` (`src/components/market/MarketMapView.tsx`); never add an ad-hoc tab or renderer branch.
 
 ## UI Revamp Rules (MANDATORY — read before touching any tab/page)
 Full rules: [UI_RULES.md](./UI_RULES.md). Checklist to tick for every revamp: [UI_CHECKLIST.md](./UI_CHECKLIST.md).
 Judgement rules for any screen: [docs/UX_PRINCIPLES.md](./docs/UX_PRINCIPLES.md) — in-flow over overlay, one surface per concept, no dead ends, keyboard parity, measure before claiming.
+**Design target — desktop only (user standing instruction, 2026-12-09): laptop and monitor widths are the design/verification target. Mobile layouts and 390px captures are NOT required for the visual A+ gate or PR evidence going forward; existing mobile code and frames stay as-is (do not break them gratuitously, but spend no verification or polish effort on 390). Where this file or the gate docs (`UI_RULES.md` §7, `docs/SCREENSHOT_EVIDENCE.md`) mandate 1600+390 pairs, read that as desktop-evidence-required with 390 legacy/optional until those docs are rewritten.**
 1. **`@/ui` is local semantic HTML + Tailwind.** Mantine-only props (`styles`) are dropped. Never pass `styles={{...}}` (guard test fails). Inputs honor `w`/`h`; when `w` is set the input stops being full-width.
 2. **Inputs default to `fullWidth`.** In a row, give each an explicit `w={n}` or wrap it in a flex cell (`<Box className="flex-1 min-w-0">` + `style={{ width: "100%" }}`). Accidental full-width selects are a bug.
 3. **Control rows use `<ToolbarRow>`** (from `@/ui`) — it forces `align-items:center` + explicit gap. `Group` defaults to `align-items: stretch`; if used for controls, pass `align="center"`.
@@ -430,6 +432,18 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
   - yfinance after-hours rows: filtering `h.index.hour >= 16` without also pinning the **session date** silently mixes in the *previous* day's post-close bars. Always group by session date first.
   - `yfinance.get_earnings_dates()` leaves `Reported EPS` as NaN for ~15 minutes after a print — treat a NaN surprise as "not yet ingested", not "missed".
   - `get_earnings_dates()` returns a `DatetimeIndex`; call `.reset_index()` before column access or the field name changes to `index`.
+  - **`america` includes OTC/foreign listings** (`IPOAF`, `SGIOF`, `CILJF`…). Every US screen must filter `exchange in {NASDAQ, NYSE, AMEX}`.
+  - **`global` is not a stocks market.** Use an explicit country list. De-duplicate by **`description`** (the company), not by ticker — Ageas SA/NV trades under 4 different tickers across Amsterdam/Paris/Milan/Brussels. There is also a **`country`** column: use it to drop US-domiciled names from GLOBAL (they belong to the USA tab).
+  - **`free_cash_flow_ttm` coverage is market-dependent and brutal: ~3.5% of Indian names (69/1974) vs ~85-90% in the US.** A hard FCF gate therefore empties India. The engine treats a metric as **UNAVAILABLE for the whole bucket when coverage < 25%** (`MIN_METRIC_COVERAGE`), redistributes its points, and skips its gates. This was the single biggest bug: India returned 2 names until coverage-awareness was added.
+  - **Absolute thresholds do not travel between markets.** `P/E ≤ 12 + P/S ≤ 1.5` passed **3 of 677** US names and **2 of 1974** Indian ones. Presets are now **percentile gates** (cheapest 35% of the name's own sector bucket), and percentiles are computed on the **pre-gate frame** — computing peer medians after the gates makes the ranking self-referential.
+  - **pandas gotcha:** `Series.name` is the index name, not a column called `"name"`. `row.name` returns an int/None — always use `row["name"]` (this crashed a screen once).
+  - **yfinance `prepost=True` trap:** pin the **session date** before splitting regular vs after-hours, or you silently mix in the *previous* day's post-close bars. And the **first hour of after-hours is a liquidity vacuum**: on 2026-10-21 IBM printed **+7.9%** then finished AH **−4.6%**, TSLA went **+2.2% → −3.3%**, META **+7.2% → +2.0%**. Never judge a print from a 16:15 snapshot.
+  - **TV's futures feed is delayed 10 minutes** (`update_mode = delayed_streaming_600`). Never quote it as live.
+  - **Futures-vs-cash basis is a *stress* gauge, not a forecast:** a normal Dec basis is **+0.3% to +0.5%**. On 2026-10-21 NQ sat at +0.36% (no crash priced) and the index still fell **3.2%** the next day on an Iran/oil headline. Basis prices **known** risk, never headlines.
+  - **Earnings-day tails are fat:** APP printed **−19.7%** on two separate earnings days in 2026. A −6% stop cannot protect through an earnings gap — **size for the tail (a −20% day), never for the stop.**
+  - **Screen artifacts to exclude by hand:** preferred-share lines (`ALL/PH`, `ALL/PI` show P/E 0.3), one-off EPS gains (`LYFT` P/E 2.4; `AU` EPS +9,057%), and buyback-inflated ROE (`HRB` 707%).
+  - **NSE APIs are blocked in this environment (403/404)** — take the Nifty 50 constituent list from Wikipedia instead of `get_nifty_stocks_from_nseindia()`. India also has **BSE duplicate rows with different tickers** (`M_M`, `J_KBANK`) → keep NSE only.
+  - **Do not inspect `app.routes` to check router registration in this FastAPI version.** Included routers are stored as `_IncludedRouter` wrappers (no `.path`), so a naive `[p.path for p in app.routes if "value" in p.path]` returns `[]` even when the route works. Verify with `TestClient(app).get(...)` — never by path introspection.
 - These scripts are for analysis only — never wire them into the API, bots, or the UI without a separate review.
 
 ## Deep Value tab (seriously undervalued stocks — India / USA / Global)
@@ -445,37 +459,6 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - **Table rule**: the panel MUST use the shared `src/components/common/TanStackTable.tsx` with explicit `meta: { align }` per column (text left, numbers right, score/flags centre) — see `TABLE_CHECKLIST.md`. No bespoke table component.
 - **Charts/links**: `/chart/:symbol` is Upstox/NSE-backed, so chart links are only rendered for NSE/BSE rows; other markets show the TV symbol instead of a broken link.
 - **Tests**: `tests/api/test_value_scan/` (pure scoring/filters + mocked scanner + router), `src/components/value/*.test.tsx`, `src/api/valueScan.test.ts`, `src/hooks/useValueScan.test.ts`, `tests/e2e/deep-value.spec.ts` (mocked via `setupValueScanMocks`). Guards: `npx vitest run src/test/ui-guard.test.ts` + `npx vitest run src/ui/inputs/inputs.w-h.test.tsx`.
-
-## Event Radar (scheduled corporate catalysts + intraday tripwire)
-
-- **Where**: tab in the Screener page (`?tab=events`, `src/components/events/`); backend `api/event_radar/`; full write-up in [docs/event-radar.md](./docs/event-radar.md).
-- **Why**: Oracle announced its Investor Day on 2026-10-23 and the stock still ran ~+12% intraday on 2026-10-28. The gap was memory, not analysis — nothing carried "ORCL has a dated catalyst".
-- **4 layers**: (1) recurring-event memory (`recurring` flag + `seed` precedence) · (2) SEC EDGAR full-text, **scheduled events only** · (3) Yahoo per-symbol RSS wires/IR · (4) intraday 1-min tripwire. TradingView has no investor-day type; yfinance `Ticker.calendar` only has earnings/dividends.
-- **EDGAR policy**: queries restricted to investor/analyst/CMD/strategy/R&D day (`guidance`, `business_update`, annual-meeting queries were dropped as noise); 8-K `items` filtered to 7.01/8.01; filing text fetched for the real date+headline (document date → confidence 0.8, filed-date fallback → 0.4 + verify note, `MAX_ENRICH_PER_RUN=40`); titles pass `strip_filing_boilerplate` (peels `Item 7.01…`, `Section 7—…`, `EX-99.1`, `*.htm`) and never return a bare exhibit label. Result: 153 → **20** rows per 7-day window.
-- **Dedupe**: `SOURCE_PRECEDENCE` `seed 5 > edgar 4 > ir 3 > wire 2 > tv 1`, keyed on `(symbol, event_date, event_type)`.
-- **Tripwire thresholds** (`contract.py`, echoed to the UI tooltip): `4σ` robust MAD, `8×` same-minute volume, `1.0%` floor, `30 min` per-symbol cooldown, **5** baseline sessions (Yahoo caps 1-min history at 8 days). Regression test proves it fires on ORCL at 14:19–14:25 ET.
-- **Poller** (`poller.py`, started in the lifespan): calendar every 1800 s + immediate on start; tripwire every 60 s inside US cash hours only (`13:30–20:00 UTC`, deliberate DST approximation); daily Telegram digest on the first tick at/after **07:30 ET**, immediate Telegram only on tripwire fires.
-- **Env**: `EVENT_RADAR_TRIPWIRE_SYMBOLS` (**empty = tripwire disabled**, opt-in), `EVENT_RADAR_MARKET` (`us` default), `EVENT_RADAR_CONTACT` (SEC UA).
-- **Endpoints**: `GET /api/events/calendar|today|anomalies`, `POST /api/events/refresh`. Upstream failures return structured 502/503 (`event_source_unavailable`), never an unhandled 500.
-- **DB**: `corporate_events` + `event_anomalies`, migration `ev1a2b3c4d5e` (down `tf2a2b3c4d5e`); `db/database.py` runs `alembic upgrade head` at startup.
-- **Frontend invariants (both cost time)**: use `useSyncExternalStore` for `eventsStore` — the `subscribe` + `forceUpdate` pattern silently stopped re-rendering the lazy panel inside `Suspense`; and keep **calendar and anomaly errors in separate slots** — a shared field let a healthy anomaly response erase a calendar 500.
-- **Tests**: `tests/api/test_event_radar/` (319 pass), `src/api|state|hooks/events*.test.*`, `src/components/events/*.test.tsx`, `tests/e2e/events.spec.ts` (7 pass, mocked via `setupEventsMocks`) — the deliberate-500 test is the only one allowed to waive Chromium's "Failed to load resource" console noise. Guards: `npx vitest run src/test/ui-guard.test.ts` + `src/ui/inputs/inputs.w-h.test.tsx`.
-
-### Learnings (2026-10 market-research work — every one of these cost time)
-
-- **`america` includes OTC/foreign listings** (`IPOAF`, `SGIOF`, `CILJF`…). Every US screen must filter `exchange in {NASDAQ, NYSE, AMEX}`.
-- **`global` is not a stocks market.** Use an explicit country list. De-duplicate by **`description`** (the company), not by ticker — Ageas SA/NV trades under 4 different tickers across Amsterdam/Paris/Milan/Brussels. There is also a **`country`** column: use it to drop US-domiciled names from GLOBAL (they belong to the USA tab).
-- **`free_cash_flow_ttm` coverage is market-dependent and brutal: ~3.5% of Indian names (69/1974) vs ~85-90% in the US.** A hard FCF gate therefore empties India. The engine treats a metric as **UNAVAILABLE for the whole bucket when coverage < 25%** (`MIN_METRIC_COVERAGE`), redistributes its points, and skips its gates. This was the single biggest bug: India returned 2 names until coverage-awareness was added.
-- **Absolute thresholds do not travel between markets.** `P/E ≤ 12 + P/S ≤ 1.5` passed **3 of 677** US names and **2 of 1974** Indian ones. Presets are now **percentile gates** (cheapest 35% of the name's own sector bucket), and percentiles are computed on the **pre-gate frame** — computing peer medians after the gates makes the ranking self-referential.
-- **Cache the scored frame per market, never per filter combination** — otherwise the hit rate collapses. User filters are applied in Python after the fetch; exactly **1 HTTP request per market per cache window**.
-- **pandas gotcha:** `Series.name` is the index name, not a column called `"name"`. `row.name` returns an int/None — always use `row["name"]` (this crashed a screen once).
-- **yfinance `prepost=True` trap:** pin the **session date** before splitting regular vs after-hours, or you silently mix in the *previous* day's post-close bars. And the **first hour of after-hours is a liquidity vacuum**: on 2026-10-21 IBM printed **+7.9%** then finished AH **−4.6%**, TSLA went **+2.2% → −3.3%**, META **+7.2% → +2.0%**. Never judge a print from a 16:15 snapshot.
-- **TV's futures feed is delayed 10 minutes** (`update_mode = delayed_streaming_600`). Never quote it as live.
-- **Futures-vs-cash basis is a *stress* gauge, not a forecast:** a normal Dec basis is **+0.3% to +0.5%**. On 2026-10-21 NQ sat at +0.36% (no crash priced) and the index still fell **3.2%** the next day on an Iran/oil headline. Basis prices **known** risk, never headlines.
-- **Earnings-day tails are fat:** APP printed **−19.7%** on two separate earnings days in 2026. A −6% stop cannot protect through an earnings gap — **size for the tail (a −20% day), never for the stop.**
-- **Screen artifacts to exclude by hand:** preferred-share lines (`ALL/PH`, `ALL/PI` show P/E 0.3), one-off EPS gains (`LYFT` P/E 2.4; `AU` EPS +9,057%), and buyback-inflated ROE (`HRB` 707%).
-- **NSE APIs are blocked in this environment (403/404)** — take the Nifty 50 constituent list from Wikipedia instead of `get_nifty_stocks_from_nseindia()`. India also has **BSE duplicate rows with different tickers** (`M_M`, `J_KBANK`) → keep NSE only.
-- **Do not inspect `app.routes` to check router registration in this FastAPI version.** Included routers are stored as `_IncludedRouter` wrappers (no `.path`), so a naive `[p.path for p in app.routes if "value" in p.path]` returns `[]` even when the route works. Verify with `TestClient(app).get(...)` — never by path introspection.
 
 ## API Docs (Swagger / OpenAPI)
 - **Live docs**: FastAPI serves them by default on the API process — `http://localhost:8765/docs` (Swagger UI), `/redoc` (ReDoc), `/openapi.json` (raw schema). They are public in production (no auth to view; auth is still required to call protected routes). `api_server_fastapi.py` prints the `/docs` URL on startup.
@@ -597,7 +580,7 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - **20 shards max.** GitHub Free allows **20 concurrent jobs**; the repo is public so `ubuntu-latest` = 4 vCPU/16 GB. More shards than 20 just queue. `workers: 4`.
 - 16 shards use a measured file-duration planner (`scripts/ci/plan_e2e_shard.py` + `perf/e2e-file-durations.json`), so shard test time is balanced; the 20-job GitHub cap still applies.
 - **No `waitForTimeout`.** Use web-first assertions (`expect(...).toBeVisible()`), `expect.poll(...)`, `page.waitForResponse/Function`. Fixed sleeps are the #1 source of slowness and flakes.
-- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600 and 390** (rule 5 of the PR cycle), not from Storybook alone.
+- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600×1000** (390 legacy/optional; rule 5 of the PR cycle), not from Storybook alone.
 - **No `globalSetup`.** `playwright.setup.ts` was deleted — it launched a browser to write a `storageState` file nothing read. Auth is seeded per-page via `loginAsTestUser` (`addInitScript`).
 - **Backend in CI**: set `CI_MODE=1` so `api_server_fastapi` skips news/Redis/background tasks and creates the SQLite schema from models (`SKIP_ALEMBIC=1` leaves it empty otherwise).
 - **Readiness probe**: `/health` also supports `HEAD`; wait with `wait-on http-get://127.0.0.1:8765/api/health` (plain `http://` uses HEAD).
@@ -696,7 +679,7 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 
 ### Interactive UI & chart performance (mandatory for chart work)
 
-Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600/390 functional matrix), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
+Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600×1000 functional matrix; desktop-only — 390 matrix removed under the desktop-only policy), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
 
 The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 11,233-test sweep is a debt alarm on push/nightly, not a branch blocker.
 
@@ -718,7 +701,7 @@ bun run test:fast          # or: npx vitest run --dir src --changed
 .venv/bin/python scripts/bench_api.py --in-process --mode warm --enforce # gate (exits 1 on FAIL)
 # Interactive chart/UI — requires a preview server on 127.0.0.1:4174; see docs/CHART_PERFORMANCE.md
 bun run perf:chart:fixtures   # real POWERGRID.NS 11-TF fixtures + backend indicator timings (network)
-bun run perf:chart:matrix     # 11 TFs × 1600/390 functional matrix; writes PNGs + JSON
+bun run perf:chart:matrix     # 11 TFs × 1600×1000 functional matrix (desktop-only); writes PNGs + JSON
 bun run perf:chart            # budget gate (exit 1 on blockers; add -- --report for report-only)
 ```
 
@@ -744,7 +727,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 - Keep the measured baseline in this file or [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) so the next agent can detect a regression.
 
 ### 3. Evidence audit
-- Curate, don't accumulate: one state per mode at 1600 and 390, plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
+- Curate, don't accumulate: one state per mode at 1600×1000 (390 legacy/optional), plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
 - Re-read every PNG before attaching. Reject clipped axes/labels, missing scroll hints, overlapping ticks, `-0.0%`, blank canvases, and tables clipped without an affordance.
 - Manifest + sha256 + `head`; `bun run audit:evidence`; `node scripts/check-evidence-urls.mjs <pr>` for 200/404/tracked-set match.
 - Replace superseded files in the same commit; PR body/comments name only the current set. Any UI change voids A+ and requires a full recapture + regrade.
@@ -752,7 +735,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
 - One owner per file set; list new files explicitly. Docs and rules are a separate lane.
-- Run **one subagent at a time** until the user changes the limit; queue the next lane and never let two owners touch one file.
+- Run **at least 3 subagents in parallel** (up to 6) until the user changes the limit; refill the pool as lanes report and never let two owners touch one file.
 - Reserve one integration lane for cross-file wiring (API type → UI prop → tests). Product defects go back to the owning lane; the main agent merges and verifies, and is the sole git actor.
 - Remove agent artifacts (`*.log`, `tsc-*.txt`, `run-*.txt`) from the repo root before the first commit.
 - Do not commit lane-by-lane before A+ on UI work; one coherent commit/PR after the integrated gates and regrade.
@@ -788,7 +771,7 @@ Use this when several lanes feed one PR. It compresses passes, never gates.
 | Visual gate | Freeze → capture → mechanical checks → independent verifier | Implementer + verifier · ~10% |
 | Ship | Blockers fixed, changed states recaptured, regrade, commit/push/PR, evidence URL check | Main · ~5% |
 
-8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600/390 captures for changed states, unconditional filesystem guards, A+ gate.
+8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600×1000 captures for changed states (390 legacy/optional), unconditional filesystem guards, A+ gate.
 9. **Quality-preserving time optimization.** When a gate is slow, optimize the process first —
    batch or automate the check, reuse the last valid result, run it selectively, or move it to
    CI. Measure where the wall time actually goes; prefer incremental deterministic checks over
@@ -800,7 +783,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free, the current session model).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model (beyond the mandated `opencode/muse-ember-1.1-free`) without explicit approval. **Run at most 1 subagent at a time** until the user changes the limit. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9` — that section is authoritative; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run at least 3 subagents per task** (current user limit; up to 6 allowed, and keep the pool full until the task is done). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -822,9 +805,9 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 2. **Keep a live lane list.** At the start of every turn, read the ledger and state the list:
    `DONE / RUNNING / BLOCKED` per lane, with the exact files or metric owned. Never re-dispatch a
    lane that is already running, and never let two lanes own the same file set.
-3. **Dispatch one lane at a time.** One agent, one file set, one measurable outcome. The current
-   user limit is **1 active subagent**; queue the next lane until the running one reports. Never let
-   two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
+3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
+   user limit is **at least 3 active subagents (up to 6)**; keep the pool full and refill as each one
+   reports. Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.
@@ -836,7 +819,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    opinion); the lane list; the concrete next gate; and any blocker. Use the honest form
    “8.0 certified / 9.0 required” rather than a self-awarded A+.
 6. **Run the integrated gates only with lanes quiet.** Then: typecheck, lint, affected tests, the
-   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600 and 390 for UI work. A
+   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600×1000 (390 legacy/optional) for UI work. A
    passing unit test is not visual evidence.
 7. **Use one independent verifier, not the implementers.** The verifier scores the gate from source,
    tests, catalog and screenshots; the main agent records the verdict as approver. Self-scoring does
@@ -926,7 +909,7 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
   .venv/bin/python scripts/market/reports_index.py --check
   ```
 - **Never hand-edit `reports/index.html`.** The scanner owns titles, groups, source windows and links; extend its registry in `scripts/market/reports_index.py` if a new report needs custom metadata.
-- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600 and 390 with no overflow.
+- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600×1000 with no overflow (390 legacy/optional).
 - If a report must stay out of the index, add an explicit exclusion in the scanner and say why; do not silently leave a dead/orphan HTML.
 - **Never delete report artifacts** — overwrite in place; the user removes their own reports.
 

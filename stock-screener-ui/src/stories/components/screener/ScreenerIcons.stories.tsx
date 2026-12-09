@@ -3,7 +3,6 @@ import type { JSX } from "solid-js";
 import { Box, SimpleGrid, Stack, Text } from "@/ui";
 import {
   IconArrowsExchange,
-  IconCalendarEvent,
   IconChartDots,
   IconChevronUp,
   IconClock,
@@ -62,7 +61,7 @@ export const ScreenerSpecificSet: Story = {
       description: {
         story:
           "The glyphs with no @/ui/icons counterpart: copy, trending-up, chart-dots, world, " +
-          "network, layout-dashboard, coins, chevron-up, calendar-event, arrows-exchange — " +
+          "network, layout-dashboard, coins, chevron-up, arrows-exchange — " +
           "plus the IconClock className adapter. All at 20px, stroke currentColor.",
       },
     },
@@ -80,7 +79,6 @@ export const ScreenerSpecificSet: Story = {
             <IconTile label="Dashboard"><IconLayoutDashboard size={20} /></IconTile>
             <IconTile label="Coins"><IconCoins size={20} /></IconTile>
             <IconTile label="Chevron up"><IconChevronUp size={20} /></IconTile>
-            <IconTile label="Calendar event"><IconCalendarEvent size={20} /></IconTile>
             <IconTile label="Arrows exchange"><IconArrowsExchange size={20} /></IconTile>
             <IconTile label="Clock (adapter)"><IconClock size={20} /></IconTile>
           </SimpleGrid>

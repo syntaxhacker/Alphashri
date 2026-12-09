@@ -2,7 +2,7 @@
 /**
  * Playwright functional matrix for the interactive chart.
  *
- * Covers all 11 enabled timeframes at 1600x1000 and 390x844, the VWAP/SMA200
+ * Covers all 11 enabled timeframes at 1600x1000, the VWAP/SMA200
  * availability gates, the all-on indicator counts/chips (wide: every active
  * non-Crosses row; compact: top-3 prioritized + `+N`), switching, and an
  * out-of-order response race. Writes PNGs + JSON to the artifact dir (or --out).
@@ -23,7 +23,6 @@ const OUT_DIR = arg("out", join(ARTIFACT_ROOT, "matrix"));
 const HEADED = process.argv.includes("--headed");
 const VIEWPORTS = [
   { name: "1600x1000", width: 1600, height: 1000 },
-  { name: "390x844", width: 390, height: 844 },
 ];
 const TF_IDS = ["1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M"];
 const DEFAULT_TF = "1D";

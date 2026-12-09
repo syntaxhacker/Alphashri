@@ -80,3 +80,40 @@ describe("Progress", () => {
     }
   });
 });
+
+describe("Progress — value semantics and motion", () => {
+  test("mirrors a string label into aria-valuetext", () => {
+    render(() => <Progress value={40} label="Uploading" data-testid="pg-vt" />);
+    const pg = screen.getByTestId("pg-vt");
+    expect(pg).toHaveAttribute("aria-valuetext", "Uploading");
+    expect(pg).toHaveAccessibleName("Uploading");
+  });
+
+  test("animated stripes pulse only with a reduced-motion escape", () => {
+    render(() => <Progress value={50} striped animated data-testid="pg-anim" />);
+    const fill = screen.getByTestId("pg-anim").children[1] as HTMLElement;
+    expect(fill.className).toContain("animate-pulse");
+    expect(fill.className).toContain("motion-reduce:animate-none");
+  });
+
+  test("static stripes never pulse", () => {
+    render(() => <Progress value={50} striped data-testid="pg-static" />);
+    const fill = screen.getByTestId("pg-static").children[1] as HTMLElement;
+    expect(fill.className).not.toContain("animate-pulse");
+  });
+
+  test("sections keep the accessible value and mirror the label", () => {
+    render(() => (
+      <Progress
+        value={65}
+        label="Mix"
+        sections={[{ value: 40, color: "info" }, { value: 25, color: "warning" }]}
+        data-testid="pg-sections"
+      />
+    ));
+    const pg = screen.getByTestId("pg-sections");
+    expect(pg).toHaveAttribute("aria-valuenow", "65");
+    expect(pg).toHaveAttribute("aria-valuetext", "Mix");
+    expect(pg).toHaveAttribute("aria-label", "Mix");
+  });
+});
