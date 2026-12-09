@@ -26,6 +26,8 @@ from api import options as opts  # noqa: E402
 from api import options_analytics as oa  # noqa: E402
 from api import options_underlying as ou  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 SPOT = 25_000.0
 DATES = ["2026-11-17", "2026-11-24", "2026-12-01"]
 ENGINE_MODULES = (

@@ -25,6 +25,8 @@ from market_levels.registry import (
     register,
 )
 
+pytestmark = pytest.mark.unit
+
 AS_OF = "2026-01-01"
 OPTION_SPOT = 22962.6
 _OPTION_ROWS = [

@@ -9,6 +9,8 @@ import pytest
 
 import config
 
+pytestmark = pytest.mark.unit
+
 
 class MockTrade:
     def __init__(self, **kwargs):

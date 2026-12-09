@@ -38,6 +38,8 @@ from market_levels.models import (
     stable_level_key,
 )
 
+pytestmark = pytest.mark.unit
+
 LEVEL_FIELDS = (
     "id",
     "symbol",

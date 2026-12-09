@@ -5,9 +5,12 @@ from unittest.mock import patch
 import types
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+pytestmark = pytest.mark.unit
 
 # Prefer the vendored tradingview_screener (on sys.path via ROOT above); only
 # stub it when the real import is unavailable, so importing api_server ->

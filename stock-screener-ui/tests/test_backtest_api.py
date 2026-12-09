@@ -27,6 +27,8 @@ from backtest.api import (
     BacktestRequestHandler,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _make_mock_strategy(run_result=None, validation_errors=None):
     mock_instance = Mock()

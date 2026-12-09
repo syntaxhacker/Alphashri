@@ -27,6 +27,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from tests.helpers.db import import_all_models
 
+pytestmark = pytest.mark.unit
+
 
 
 @pytest.fixture

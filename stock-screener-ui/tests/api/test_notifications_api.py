@@ -15,6 +15,8 @@ from fastapi.testclient import TestClient
 from api_server_fastapi import app
 from api.auth import get_current_user
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _market_open():

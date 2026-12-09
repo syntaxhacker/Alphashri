@@ -29,6 +29,8 @@ from market_levels import (
     service,
 )
 
+pytestmark = pytest.mark.unit
+
 SYMBOL = "NIFTY"
 TIMEFRAME = "1D"
 AS_OF = "2026-01-01"

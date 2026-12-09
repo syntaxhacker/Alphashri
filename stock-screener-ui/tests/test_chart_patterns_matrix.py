@@ -10,6 +10,8 @@ from api.chart_patterns import router
 from chart_patterns import store
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 _ALLOWED = {
     "id", "symbol", "name", "timeframe", "pattern_id", "pattern_name",
     "family", "direction", "status", "quality", "confidence", "start_date",

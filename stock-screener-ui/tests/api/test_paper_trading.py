@@ -30,6 +30,8 @@ from fastapi import FastAPI
 
 from api.paper_trading import router as paper_router
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def temp_journals_dir():
