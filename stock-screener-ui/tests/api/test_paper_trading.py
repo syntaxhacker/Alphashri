@@ -755,6 +755,63 @@ class TestOrderManagement:
         assert data["pnl_pct"] == 4.0
         assert data["exit_reason"] == "MANUAL_CLOSE"
 
+    def test_close_position_db_fallback_writes_bot_cmd_directory(self, client, mock_paper_trader):
+        """DB-fallback close writes inside /tmp/bot-cmd-{bot_id}/ (reader contract), not a legacy single file."""
+        import uuid
+        from datetime import datetime
+        from config import IST
+
+        unique_bot_id = 990_000_000 + (uuid.uuid4().int % 9_000_000)
+        cmd_dir = Path(f"/tmp/bot-cmd-{unique_bot_id}")
+        legacy_path = Path(f"/tmp/bot-cmd-{unique_bot_id}.json")
+        shutil.rmtree(cmd_dir, ignore_errors=True)
+        legacy_path.unlink(missing_ok=True)
+        try:
+            mock_paper_trader.positions.clear()
+
+            pos = MagicMock()
+            pos.user_id = 1
+            pos.symbol = "RELIANCE"
+            pos.side = "BUY"
+            pos.quantity = 100
+            pos.entry_price = 2500.0
+            pos.entry_time = datetime(2026, 5, 18, 9, 30, tzinfo=IST)
+            pos.stop_loss = 2475.0
+            pos.take_profit = 2575.0
+            pos.peak_price = 2520.0
+            pos.low_price = 2480.0
+            pos.bot_id = unique_bot_id
+            pos.strategy_id = 365
+            pos.strategy_name = "ORB"
+
+            with patch("db.database.SessionLocal") as mock_session_local, \
+                 patch("api.paper.orders._get_market_price", return_value=None):
+                mock_db = MagicMock()
+                mock_db.query.return_value.filter.return_value.first.return_value = pos
+                mock_session_local.return_value = mock_db
+
+                response = client.post("/api/paper/close", json={
+                    "symbol": "RELIANCE",
+                    "exit_price": 2600.0,
+                    "reason": "MANUAL",
+                })
+
+            assert response.status_code == 200
+            assert cmd_dir.is_dir()
+            cmd_files = sorted(cmd_dir.glob("*.json"))
+            assert len(cmd_files) == 1
+            payload = json.loads(cmd_files[0].read_text())
+            assert payload == {
+                "action": "close_position",
+                "symbol": "RELIANCE",
+                "strategy_id": 365,
+                "exit_price": 2600.0,
+            }
+            assert not legacy_path.exists()
+        finally:
+            shutil.rmtree(cmd_dir, ignore_errors=True)
+            legacy_path.unlink(missing_ok=True)
+
     def test_close_position_exit_reason_eod(self, client, mock_paper_trader, mock_journal):
         """Test POST /api/paper/close with EOD exit reason."""
         from trading.paper_trader import PaperPosition, OrderSide
