@@ -13,6 +13,7 @@ import type {
 import { fullscreenHitKey } from "@/components/patterns/FullscreenPatternList";
 import {
   __resetFullscreenChartCacheForTests,
+  fullscreenChartCacheKey,
   fullscreenHitIdentity,
   prefetchSymbolChart,
   usePatternFullscreen,
@@ -1292,5 +1293,108 @@ describe("fullscreen hit identity", () => {
   test("stored hits key on their id; live hits key on their identity fields", () => {
     expect(fullscreenHitIdentity(hit({}))).toBe("7");
     expect(fullscreenHitIdentity(hit({ id: null }))).toBe("AAA|1D|double_bottom|2026-01-01");
+  });
+});
+
+describe("usePatternFullscreen market threading (dock US fetch)", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "AAPL", close: 200, change: 1 }]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => chartPayload());
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  const fetchOpts = () =>
+    vi.mocked(fetchSymbolChart).mock.calls.map(([, , opts]) => opts) as Record<string, unknown>[];
+
+  test("openFromSymbol with market=usa stores it on state and sends it on every fetch phase", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("openFromSymbol without a market preserves the undefined India default (no market opt sent)", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBeUndefined();
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("market");
+  });
+
+  test("refresh and timeframe change keep the usa market on state and fetch", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.refreshSymbolChart();
+    await settled(api);
+    expect(api.fullscreen()?.market).toBe("usa");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.changeFullscreenTimeframe("5m");
+    await settled(api);
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("as-of reload keeps the usa market on the fetch", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.changeFullscreenAsOf("2026-12-01", null);
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("a usa frame does not arm the India live-quote poll", async () => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    expect(vi.mocked(fetchQuotes)).not.toHaveBeenCalled();
+  });
+
+  test("prefetchSymbolChart forwards market=usa to the fetch", async () => {
+    await prefetchSymbolChart("AAPL", { market: "usa" });
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("cache keys keep the legacy India format and namespace usa separately", () => {
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", {})).toBe("AAPL|1D|l|d||");
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", { market: "usa" })).toBe("AAPL|1D|l|d|||usa");
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", { market: "usa" })).not.toBe(
+      fullscreenChartCacheKey("AAPL", "1D", "l", {}),
+    );
   });
 });

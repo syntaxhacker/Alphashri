@@ -33,6 +33,7 @@ const marketMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./useMarketSnapshotSolid", () => ({
+  MARKET_LIVE_POLL_MS: 5000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
 }));
@@ -93,12 +94,14 @@ const themeBoardStub = vi.hoisted(() => ({
   latestProps: null as null | {
     rows?: readonly { symbol: string }[];
     overallRows?: readonly { symbol: string }[];
+    onSymbolClick?: (symbol: string) => void;
   },
 }));
 vi.mock("./ThemeBoard", () => ({
   ThemeBoard: (props: {
     rows?: readonly { symbol: string }[];
     overallRows?: readonly { symbol: string }[];
+    onSymbolClick?: (symbol: string) => void;
   }) => {
     themeBoardStub.latestProps = props;
     return <div data-testid="theme-board" />;
@@ -2427,6 +2430,18 @@ describe("MarketScreenerPanel — chart icon routes by exchange", () => {
     expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
   });
 
+  test("a vis onSymbolClick carries the row exchange to the dock", async () => {
+    const open = vi.fn();
+    renderWithMockDock(open);
+    fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
+    fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
+    expect(await screen.findByTestId("theme-board")).toBeInTheDocument();
+
+    themeBoardStub.latestProps?.onSymbolClick?.("AAPL");
+
+    expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+  });
+
   test("an India row-body click keeps the dock path with its NSE exchange", () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult());
     const open = vi.fn();
@@ -2518,10 +2533,24 @@ describe("MarketScreenerPanel — embedded Value view", () => {
     fireEvent.click(screen.getByTestId("value-row-RELIANCE"));
 
     expect(open).toHaveBeenCalledTimes(1);
-    // Value rows carry no exchange into selectAndOpen — dock default path.
-    expect(open).toHaveBeenCalledWith("RELIANCE", "chart", undefined);
+    // The row's exchange travels into selectAndOpen so the dock routes by market.
+    expect(open).toHaveBeenCalledWith("RELIANCE", "chart", "NSE");
     expect(routerMocks.navigate).not.toHaveBeenCalled();
     expect(screen.queryByTestId("value-detail-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  test("clicking a US Value row forwards its exchange to the dock", async () => {
+    const open = vi.fn();
+    mockValueScan.mockResolvedValue(valueResponse([valueRow("AAPL", "NASDAQ")]));
+    renderWithDock(open, () => <MarketScreenerPanel initialView="value" />);
+    await screen.findByTestId("value-row-AAPL", {}, { timeout: 3000 });
+
+    fireEvent.click(screen.getByTestId("value-row-AAPL"));
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith("AAPL", "chart", "NASDAQ");
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("value-detail-AAPL")).not.toBeInTheDocument();
   });
 
   test("a Value row with no in-app chart keeps its detail drawer and never opens the dock", async () => {

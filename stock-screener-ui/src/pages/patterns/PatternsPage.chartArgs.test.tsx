@@ -117,6 +117,8 @@ describe("PatternsPage chart args stay live after mount", () => {
       "15m",
       expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
     );
+    // India-only page today: chartViewProps forwards the (absent) state market.
+    expect(screen.getByTestId("patterns-fullscreen-market")).toHaveTextContent("");
   });
 
   test("a hover preview after lookback/TF changes fetches the current frame", async () => {

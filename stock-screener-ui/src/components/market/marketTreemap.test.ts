@@ -673,6 +673,39 @@ describe("nested sector → stocks treemap", () => {
     expect(otherBlockCount).toBe(1);
   });
 
+  test("the Other rollup carries its tail stocks as drilldown children summing to its value", () => {
+    const extra = 3;
+    const rows = Array.from({ length: MAX_STOCKS_PER_SECTOR + extra }, (_, i) =>
+      stockRow(`S${i}`, "Energy", i + 1),
+    );
+    const { option } = build(rows);
+    const sector = option.series[0].data[0]!;
+    const other = sector.children!.find((c: any) => c.isOther)!;
+    // Tail stocks (smallest sizes) are nested under Other so a native
+    // drilldown can reveal them; top-level sector tiles stay unchanged.
+    expect(other.children?.map((c) => c.name)).toEqual(["S2", "S1", "S0"]);
+    expect(other.children!.reduce((sum, c) => sum + c.value, 0)).toBe(other.value);
+    expect(other.children!.every((c) => !c.isOther && !c.sectorParent)).toBe(true);
+    expect(sector.children!.slice(0, MAX_STOCKS_PER_SECTOR).every((c) => !c.children)).toBe(true);
+    expect(sector.value).toBe(other.value + sector.children!.slice(0, MAX_STOCKS_PER_SECTOR).reduce((s, c) => s + c.value, 0));
+  });
+
+  test("sector treemap enables native drilldown (leafDepth + breadcrumb)", () => {
+    const { option } = build([stockRow("A", "Energy", 3)]);
+    const series = option.series[0] as any;
+    // ECharts 6 has no drillDownToBase flag: leafDepth 2 makes the depth-2
+    // Other node a leaf root whose click re-roots (drills) before the
+    // zoom/link branch, so "link" drills Other while leaf clicks keep
+    // opening symbols with no zoom side effect.
+    expect(series.nodeClick).toBe("link");
+    expect(series.leafDepth).toBe(2);
+    expect(series.breadcrumb?.show).toBe(true);
+    // Depth-3 tail stocks get the same stock level style as depth-2 leaves.
+    const levels = series.levels as any[];
+    expect(levels).toHaveLength(4);
+    expect(levels[3]?.itemStyle?.borderWidth).toBe(levels[2]?.itemStyle?.borderWidth);
+  });
+
   test("null, blank and em-dash sectors land in Unclassified, never a phantom sector", () => {
     const { option } = build([
       stockRow("NULLSEC", null, 5),

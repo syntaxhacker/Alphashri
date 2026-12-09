@@ -152,6 +152,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     chartNote: fullscreen()?.chartNote ?? null,
     livePrice: fullscreen()?.livePrice ?? null,
     liveChange: fullscreen()?.liveChange ?? null,
+    market: fullscreen()?.market,
   }));
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [internalView, setInternalView] = createSignal<ViewMode>(props.defaultView ?? "matrix");
