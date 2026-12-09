@@ -25,6 +25,12 @@ vi.mock("../../api/fnoScreener", async (importOriginal) => {
   return { ...actual, fetchFnoScreener: mockFetchFnoScreener };
 });
 
+// SymbolAutocomplete search is stubbed: tests commit via Enter, not suggestion clicks.
+vi.mock("@/api/symbols", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/symbols")>();
+  return { ...actual, searchSymbols: vi.fn(async () => []) };
+});
+
 // The router mock keeps the tab renderable without a full Router and proves the
 // symbol actions never navigate to `/chart/:symbol` themselves.
 vi.mock("@solidjs/router", async (importOriginal) => {
@@ -261,6 +267,51 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-loading")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
     expect(screen.getByTestId("fno-table")).toBeInTheDocument();
+  });
+
+  it("symbol search refetches with the symbol param and clearing restores unfiltered", async () => {
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    expect(mockFetchFnoScreener).toHaveBeenCalledTimes(1);
+
+    const input = screen.getByLabelText("Symbol");
+    await fireEvent.input(input, { target: { value: "reliance" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      const calls = mockFetchFnoScreener.mock.calls;
+      expect((calls[calls.length - 1][0] as FnoScreenerParams).symbol).toBe("RELIANCE");
+    });
+
+    await fireEvent.input(input, { target: { value: "" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      const calls = mockFetchFnoScreener.mock.calls;
+      expect((calls[calls.length - 1][0] as FnoScreenerParams).symbol).toBeUndefined();
+    });
+  });
+
+  it("surfaces the backend unknown-symbol warning instead of the generic empty copy", async () => {
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+
+    mockFetchFnoScreener.mockResolvedValueOnce({
+      ...baseResponse,
+      rows: [],
+      matched: 0,
+      warnings: ["symbol 'LTIM' is not in the F&O universe"],
+    });
+    const input = screen.getByLabelText("Symbol");
+    await fireEvent.input(input, { target: { value: "LTIM" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("fno-upstream-warning")).toHaveTextContent(
+        "symbol 'LTIM' is not in the F&O universe",
+      ),
+    );
+    expect(screen.queryByTestId("fno-empty")).not.toBeInTheDocument();
   });
 
   it("keeps the side switch whole and lets the preset strip scroll at 390", async () => {
