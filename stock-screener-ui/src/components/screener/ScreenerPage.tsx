@@ -284,6 +284,15 @@ export function ScreenerPage(props: ScreenerPageProps) {
     navigateToTab(legacyTabPath("market"), searchForTab("market"), { view: "value" }, { replace: true });
   });
 
+  // The retired Events tab lands on the default Market tab; neither legacy
+  // spelling (`?tab=events` or `/screener/events`) survives in the URL. Its id
+  // is retired from KNOWN_TABS, so the raw param/segment is read instead of
+  // `activeTab()` (same pattern as Deep Value above).
+  createEffect(() => {
+    if (firstParam(searchParams.tab) !== "events" && firstParam(params.tab) !== "events") return;
+    navigateToTab(legacyTabPath("market"), searchForTab("market"), undefined, { replace: true });
+  });
+
   // Warm the Market chunk once the browser is idle after mount; hover/focus
   // on the tab does the same sooner. Never blocks the initial load.
   onMount(() => {
