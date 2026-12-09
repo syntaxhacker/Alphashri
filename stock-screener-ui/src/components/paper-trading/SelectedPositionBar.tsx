@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import { ActionIcon, CopyButton, Text, Button, Tooltip } from "@/ui";
 import { IconCheck, IconCopy, IconX } from "@/components/common/Icons";
 import type { PaperPosition } from "../../types/paperTrading";
-import { formatNumber, getPnLTextColor } from "../../utils/ui-helpers";
+import { formatPercentage, formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
 import { displayOptionSymbol } from "./optionTradeUtils";
 import { alpha } from "@/ui/alpha";
 import * as palette from "@/ui/palette";
@@ -69,7 +69,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
               </div>
               <div class="paper-selected-bar-pnl flex items-center px-2 py-1 rounded-[1px]" style={{ "background-color": alpha(pos().pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE, 0.1) }}>
                 <Text className="paper-selected-bar-pnl-text font-mono tabular-nums" size="xs" c={getPnLTextColor(pos().pnl)} fw={700}>
-                  {pos().pnl >= 0 ? "+" : ""}₹{formatNumber(pos().pnl)} ({pos().pnl_pct.toFixed(2)}%)
+                  {formatSignedPnl(pos().pnl)} ({formatPercentage(pos().pnl_pct, 2, false)})
                 </Text>
               </div>
               <div class="paper-selected-bar-tp flex items-center gap-1">

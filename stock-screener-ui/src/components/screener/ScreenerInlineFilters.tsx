@@ -4,13 +4,24 @@ import { Box, Badge, Button, Paper, Text, typeSize } from "@/ui";
 import { subscribe, profileMetaById } from "../../state";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { fetchData } from "../../api";
+import { DEFAULT_SCREENER_MODE, DEFAULT_SCREENER_PROVIDER } from "@/config/constants";
 import * as palette from "@/ui/palette";
 
 interface ScreenerInlineFiltersProps {
   activeScreener: string;
+  /** Currently selected provider/mode (header selection, via the page).
+   *  Apply refetches with this pair; absent falls back to the defaults. */
+  provider?: string;
+  mode?: string;
   embedded?: boolean;
   /** Context-band status ("265 stocks"); shares the row, never a row of its own. */
   status?: string;
+  /**
+   * Drops the visible status chip only. The status still counts as content
+   * (suppressing the placeholder), so the band stays empty at its reserved
+   * height — used while the centred loader is the one labelled message.
+   */
+  hideStatus?: boolean;
   /** One-line notices (52W source note, warning) shown in the same band. */
   notes?: string[];
 }
@@ -35,7 +46,7 @@ export function ScreenerInlineFilters(props: ScreenerInlineFiltersProps) {
   const trailing = (
     <>
       <FilterNotes notes={notes()} />
-      <Show when={status()}>
+      <Show when={status() && !props.hideStatus}>
         <Text className="text-ui-micro" c="dimmed" truncate data-testid="screener-status" title={status()}>
           {status()}
         </Text>
@@ -57,6 +68,8 @@ export function ScreenerInlineFilters(props: ScreenerInlineFiltersProps) {
           <FilterChips
             filters={filters()}
             activeScreener={props.activeScreener}
+            provider={props.provider}
+            mode={props.mode}
             showPlaceholder={!hasContent()}
             trailing={trailing}
           />
@@ -67,6 +80,8 @@ export function ScreenerInlineFilters(props: ScreenerInlineFiltersProps) {
         <FilterChips
           filters={filters()}
           activeScreener={props.activeScreener}
+          provider={props.provider}
+          mode={props.mode}
           showPlaceholder={!hasContent()}
           trailing={trailing}
         />
@@ -94,6 +109,8 @@ function FilterNotes(props: { notes: string[] }) {
 function FilterChips(props: {
   filters: any[];
   activeScreener: string;
+  provider?: string;
+  mode?: string;
   showPlaceholder?: boolean;
   trailing?: JSX.Element;
 }) {
@@ -143,7 +160,14 @@ function FilterChips(props: {
           variant="outline"
           color="inherit"
           data-testid="apply-filters-btn"
-          onClick={() => fetchData("upstox", "intraday", props.activeScreener, "manual")}
+          onClick={() =>
+            fetchData(
+              props.provider || DEFAULT_SCREENER_PROVIDER,
+              props.mode || DEFAULT_SCREENER_MODE,
+              props.activeScreener,
+              "manual",
+            )
+          }
           style={{ "font-size": `${typeSize("micro")}px`, height: "24px", "text-transform": "none" }}
         >
           Apply

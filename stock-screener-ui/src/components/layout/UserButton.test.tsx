@@ -43,16 +43,20 @@ describe("UserButton", () => {
     expect(screen.getByTestId("user-email")).toHaveTextContent("test@example.com");
   });
 
-  it("exposes the full email with a title and word-boundary breaks instead of a mid-word clip", () => {
+  it("exposes the full email with a title, on its own line, breaking only at @ and .", () => {
     renderWithTheme(<UserButton {...defaultProps} />);
 
     const email = screen.getByTestId("user-email");
     expect(email).toHaveTextContent("test@example.com");
     expect(email).toHaveAttribute("title", "test@example.com");
-    // No truncate/nowrap/ellipsis: the address wraps inside the rail footer.
+    // No truncate/nowrap/ellipsis and no arbitrary mid-token break: the rail
+    // footer lets the address use a full line and wraps at the marked seams.
     expect(email.style.whiteSpace).toBe("");
     expect(email.style.textOverflow).toBe("");
-    expect(email).toHaveClass("break-words");
+    expect(email.style.overflowWrap).toBe("normal");
+    expect(email.style.wordBreak).toBe("normal");
+    expect(email).not.toHaveClass("break-words");
+    expect(email).toHaveClass("w-full");
     // One break opportunity after `@` and one after `.`; `<wbr>` adds no text.
     expect(email.querySelectorAll("wbr")).toHaveLength(2);
   });

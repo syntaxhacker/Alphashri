@@ -157,6 +157,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       fill={props.docked ?? false}
       chartError={props.chartError ?? null}
       chartNote={props.chartNote ?? null}
+      onRetry={props.onRefresh}
       loading={props.loading ?? false}
       patternsLoading={props.patternsLoading ?? false}
       livePrice={props.livePrice}

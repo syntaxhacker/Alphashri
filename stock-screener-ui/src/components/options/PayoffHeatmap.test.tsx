@@ -260,6 +260,21 @@ describe("payoffHeatmapOption — robust fixed colour domain", () => {
     expect(colors[0]).toBe(palette.alpha(palette.NEGATIVE, 0.92));
     expect(colors[4]).toBe(palette.alpha(palette.POSITIVE, 0.92));
   });
+
+  test("cell ink follows the mapped fill: light on near-zero tints, dark on saturated extremes", () => {
+    const opt = option();
+    const data = opt.series[0].data as Array<{ pnl: number; label: { color: string } }>;
+    const inkFor = (pnl: number) => data.find((d) => d.pnl === pnl)?.label.color;
+    // A near-zero cell sits on the 0.16 neutral tint, not the saturated stop:
+    // dark ink there is ~1.7:1 (unreadable), light ink clears 4.5:1.
+    expect(inkFor(15)).toBe(palette.TEXT);
+    expect(inkFor(0)).toBe(palette.TEXT);
+    // Saturated extremes need the dark anchor (light ink is ~3.1:1 there).
+    expect(inkFor(1200)).toBe(palette.BG);
+    // −485 is only ~30% into the symmetric ±1200 domain: a mid NEG tint whose
+    // composite is dark, so light ink (not the saturated-extreme anchor) wins.
+    expect(inkFor(-485)).toBe(palette.TEXT);
+  });
 });
 
 describe("payoffHeatmapOption — pricing vs genuine exclusions", () => {

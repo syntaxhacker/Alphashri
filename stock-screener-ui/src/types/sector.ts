@@ -1,6 +1,7 @@
 /**
  * Sector Dashboard Types
  */
+import type { RotationKind, RotationPeriod } from "./rotation";
 
 export interface SectorItem {
   sector: string;
@@ -54,9 +55,10 @@ export interface SectorState {
 }
 
 // Groups performance (StockEdge-style panel on the Screener page)
-export type SectorClassify = "sector" | "industry" | "theme";
+// Aliases of the rotation descriptors (audit #10): one union definition each.
+export type SectorClassify = RotationKind;
 
-export type SectorPeriod = "1D" | "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y";
+export type SectorPeriod = RotationPeriod;
 
 export interface SectorGroup {
   name: string;

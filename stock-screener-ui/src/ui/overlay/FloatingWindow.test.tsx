@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { render, fireEvent, screen, cleanup } from "@solidjs/testing-library";
 import { createSignal, Show } from "solid-js";
 import FloatingWindow from "./FloatingWindow";
+import * as palette from "../palette";
 
 type FWProps = Parameters<typeof FloatingWindow>[0];
 
@@ -83,6 +84,13 @@ describe("FloatingWindow", () => {
     expect(el).toBeInTheDocument();
     expect(el.getAttribute("data-minimized")).toBe("true");
     expect(getComputedStyle(el).display).toBe("none");
+  });
+
+  test("the window surface owns the dialog elevation role instead of an ad-hoc shadow", () => {
+    const { root } = renderWindow();
+
+    expect(root().style.boxShadow).toBe(palette.ELEVATION_DIALOG);
+    expect(root().className).not.toContain("shadow-2xl");
   });
 });
 

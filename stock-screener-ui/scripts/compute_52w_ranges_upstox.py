@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import config
+from api.upstox_token import read_analytics_token
 from db.database import SessionLocal, init_db
 from db.models import Instrument
 from db.models.level_book import StockLevelBook
@@ -902,7 +903,7 @@ def main() -> None:
     api_secret = config.UPSTOX_API_SECRET
     # The Analytics Token is the single Upstox credential: env first (injected
     # by CI), then the config snapshot for local runs that load it from .env.
-    analytics_token = (os.environ.get("UPSTOX_ANALYTICS_TOKEN") or "").strip()
+    analytics_token = read_analytics_token()
     if not analytics_token:
         analytics_token = str(getattr(config, "UPSTOX_ANALYTICS_TOKEN", "") or "").strip()
     if not analytics_token:

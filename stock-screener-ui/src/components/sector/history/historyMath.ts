@@ -3,7 +3,7 @@ import type { SectorHistorySeasonality, SectorHistorySeries } from "../../../typ
 const BASE_INDEX = 100;
 const PERCENT = 100;
 const MONTHS_PER_YEAR = 12;
-const MONTH_LABELS = [
+export const MONTH_NAMES = [
   "Jan",
   "Feb",
   "Mar",
@@ -27,7 +27,7 @@ interface SeasonalityMonthRow {
   n: number;
 }
 
-function finite(value: unknown): value is number {
+export function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
@@ -126,7 +126,7 @@ export function seasonalityByMonth(
   sector: string,
 ): SeasonalityMonthRow[] {
   const byMonth = rowsByMonth(cells, sector);
-  return MONTH_LABELS.map((label, month) => {
+  return MONTH_NAMES.map((label, month) => {
     const cell = byMonth.get(month);
     const avg = cell && finite(cell.avg_return) ? cell.avg_return : null;
     const rawHitRate = cell?.hit_rate ?? null;

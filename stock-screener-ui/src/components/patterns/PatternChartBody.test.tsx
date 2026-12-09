@@ -46,6 +46,31 @@ vi.mock("./PatternTradingViewChart", () => ({
   ),
 }));
 
+vi.mock("@/hooks/useImpliedMove", () => ({
+  useImpliedMove: (_symbol: unknown, opts?: { enabled?: () => boolean }) => ({
+    data: () =>
+      opts?.enabled && !opts.enabled()
+        ? null
+        : ({
+      symbol: "RELIANCE",
+      expiry: "2026-12-29",
+      dte: 10,
+      spot: 1417.4,
+      atmStrike: 1420,
+      ceLtp: 15.4,
+      peLtp: 14.3,
+      straddle: 29.7,
+      pct: 5.0,
+      pts: 67.3,
+      upper: 1484.7,
+      lower: 1350.1,
+      asOf: null,
+      stale: false,
+      oiLevels: { support: 1350, resistance: 1400, maxPain: 1350, flip: null },
+    }),
+  }),
+}));
+
 // Stub the sibling history list so the body can assert that onSelectHit is
 // forwarded with the selected hit payload and that the history slice changes.
 vi.mock("./FullscreenPatternList", () => {
@@ -204,6 +229,20 @@ describe("PatternChartBody", () => {
     expect(screen.getByText("No chart data")).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-fullscreen-panel")).toBeNull();
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
+  });
+
+  test("offers retry under the empty chart only when the request failed", () => {
+    const onRetry = vi.fn();
+    const routine = render(() => <PatternChartBody hit={null} candles={[]} onRetry={onRetry} />);
+    expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
+    routine.unmount();
+
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} chartError="fetch_timeout" onRetry={onRetry} />
+    ));
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("fetch_timeout");
+    fireEvent.click(screen.getByTestId("chart-empty-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   test("no hit and no emptyState: chart fills the width, no dead side column", () => {
@@ -446,6 +485,25 @@ describe("PatternChartBody", () => {
     expect(
       resolveCloseSeries({ hit, candles, timeframe: "1W" }).changePct,
     ).toBeCloseTo(-10, 6);
+  });
+
+  test("quote row wraps instead of overlapping price with confidence, and IM/OI readouts wrap in-panel", () => {
+    const hit: PatternHitDTO = { ...HIT, symbol: "RELIANCE", confidence: 62.5 };
+    render(() => <PatternChartBody hit={hit} candles={CANDLES} />);
+
+    const quoteRow = screen.getByTestId("patterns-panel-quote-row");
+    expect(quoteRow.className).toContain("flex-wrap");
+    const confidence = screen.getByTestId("patterns-confidence");
+    expect(confidence.className).not.toContain("w-28");
+    expect(confidence.className).toContain("shrink-0");
+    expect(confidence.textContent).toContain("Confidence");
+
+    const im = screen.getByTestId("patterns-implied-move");
+    expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
+    expect(im.className).toContain("min-w-0");
+    const oi = screen.getByTestId("patterns-oi-levels");
+    expect(oi).toHaveTextContent("OI · S 1350 · R 1400 · MP 1350");
+    expect(oi.className).toContain("min-w-0");
   });
 
   test("a stored hit with no close_bar_date loses to the chart even when end_date is newer", () => {

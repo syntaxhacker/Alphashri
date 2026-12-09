@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { render, screen, within, fireEvent } from "@solidjs/testing-library";
 import { ReplayTradeTable, type RTrade } from "./ReplayTradeTable";
 
-vi.mock("../../paper-trading/TanStackTable", () => ({
+vi.mock("@/components/common/TanStackTable", () => ({
   TanStackTable: ({ data, columns, renderSubComponent, getRowCanExpand, getRowTestId, onRowClick, emptyMessage }: any) => (
     <div data-testid="mock-table">
       {data.length === 0 ? (

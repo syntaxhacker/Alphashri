@@ -238,11 +238,12 @@ describe("SectorPage", () => {
   });
 
   it("shows error state on fetch failure with Retry button", async () => {
-    mockFetchSectorPerformance.mockRejectedValue(new Error("API Error"));
+    mockFetchSectorPerformance.mockRejectedValue(new Error("evidence fixture: upstream 500"));
     render(() => <SectorPage />);
     await waitFor(() => {
-      expect(screen.getByText("API Error")).toBeInTheDocument();
+      expect(screen.getByText("Sector data is unavailable right now. Try again.")).toBeInTheDocument();
     });
+    expect(screen.queryByText(/evidence fixture/)).not.toBeInTheDocument();
     expect(screen.getByText("Retry")).toBeInTheDocument();
     expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
   });
@@ -280,7 +281,10 @@ describe("SectorPage", () => {
     const name = (await screen.findByTestId("sector-top-summary-name")) as HTMLElement;
     expect(name).toHaveTextContent("Technology");
     expect(name).toHaveAttribute("title", "Technology");
-    expect(name.className).not.toMatch(/\btruncate\b|\bhidden\b/);
+    // One row per group at 390: the name truncates with its full value in the
+    // title instead of wrapping the row into more lines.
+    expect(name.className).toContain("max-[639px]:truncate");
+    expect(name.className).not.toMatch(/(?:^|\s)hidden(?:\s|$)/);
 
     // Both ends of the strip expose the same fields; the top change used to be
     // hidden below sm while the weakest change stayed visible.
@@ -300,8 +304,7 @@ describe("SectorPage", () => {
       const hints = screen.getAllByText(/Avg Change:/);
       expect(hints.length).toBeGreaterThanOrEqual(1);
     });
-    const hints = screen.getAllByText(/Avg Change:/);
-    expect(hints[0]).toHaveTextContent("Avg Change: +2.50%");
+    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent("Avg Change: +2.50%");
   });
 
   it("renders Weakest Sector card with sector name", async () => {
@@ -317,9 +320,7 @@ describe("SectorPage", () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     await waitFor(() => {
-      const hints = screen.getAllByText(/Avg Change:/);
-      const lastHint = hints[hints.length - 1];
-      expect(lastHint).toHaveTextContent("Avg Change: -1.00%");
+      expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent("Avg Change: -1.00%");
     });
   });
 
@@ -336,7 +337,11 @@ describe("SectorPage", () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
     const strip = await screen.findByTestId("sector-summary-strip");
-    expect(strip).toHaveClass("flex-wrap");
+    // Phone width stacks one group per row (three rows); wider screens keep
+    // the inline strip. Seven wrapped lines was the old break-words result.
+    expect(strip).toHaveClass("grid");
+    expect(strip).toHaveClass("grid-cols-[minmax(0,1fr)]");
+    expect(strip.className).toContain("sm:flex-wrap");
     expect(strip.className).not.toMatch(/\boverflow-hidden\b/);
     for (const label of ["Top Sector", "Market Breadth", "Weakest Sector"]) {
       expect(within(strip).getByText(label)).toBeVisible();
@@ -346,12 +351,28 @@ describe("SectorPage", () => {
     expect(bar.className).not.toMatch(/\boverflow-hidden\b/);
   });
 
-  it("keeps Refresh in the header without a fixed-height clip", async () => {
+  it("anchors the view toggle to the first summary row at 390", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+    await screen.findByTestId("sector-summary-strip");
+
+    const bar = screen.getByTestId("sector-context-bar");
+    expect(bar.className).toContain("items-start");
+    expect(screen.getByTestId("sector-dashboard-view-toggle").parentElement).toBe(bar);
+    for (const id of ["sector-top-summary", "sector-breadth-summary", "sector-bottom-summary"]) {
+      expect(screen.getByTestId(id)).toHaveClass("flex-nowrap");
+    }
+  });
+
+  it("keeps Refresh in the header row at 390 instead of wrapping under the title", async () => {
     mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
     render(() => <SectorPage />);
     const header = screen.getByTestId("sector-header");
     expect(header.className).not.toMatch(/\boverflow-hidden\b/);
+    expect(header.className).toContain("flex-nowrap");
     expect(within(header).getByTestId("sector-refresh-btn")).toHaveClass("shrink-0");
+    // The title yields width (truncating) instead of pushing Refresh down.
+    expect(screen.getByText("Sector Dashboard").className).toContain("truncate");
   });
 
   it("renders page title and description", () => {
@@ -421,15 +442,22 @@ describe("SectorPage", () => {
     render(() => <SectorPage />);
     await waitFor(() => expect(screen.getByTestId("sector-alerts-card")).toBeInTheDocument());
 
-    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card", "sector-top-stocks-card"]) {
+    for (const cardId of ["sector-alerts-card", "sector-interval-movers-card"]) {
       const card = screen.getByTestId(cardId);
       expect(card.className).not.toMatch(/\bh-full\b/);
-      const scroller = card.querySelector<HTMLElement>(".overflow-auto");
-      expect(scroller, `${cardId} has no scroll area`).not.toBeNull();
-      expect(scroller).toHaveClass("min-h-0");
-      expect(scroller!.className).toMatch(/max-h-\[/);
-      expect(scroller).not.toHaveAttribute("flex");
+      // Empty panels render their message directly: a scrollport with nothing
+      // in it was still reserving the card body.
+      expect(card.querySelector<HTMLElement>(".overflow-auto")).toBeNull();
     }
+    const topStocks = screen.getByTestId("sector-top-stocks-card");
+    const scroller = topStocks.querySelector<HTMLElement>(".overflow-auto");
+    expect(scroller, "top stocks has no scroll area").not.toBeNull();
+    expect(scroller).toHaveClass("min-h-0");
+    expect(scroller!.className).toMatch(/max-h-\[/);
+
+    // The card stack itself must not stretch to the height of the taller grid
+    // sibling, which left the collapsed cards floating in blank space.
+    expect(screen.getByTestId("sector-alerts-card").parentElement).toHaveClass("self-start");
   });
 
   it("shows the MOVE scale so the bars have a readable range", async () => {

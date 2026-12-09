@@ -8,6 +8,7 @@ import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import { compositeOver, contrastRatio } from "@/utils/contrast";
+import { payoffYDomain } from "@/components/options-dock/PayoffChartCore";
 
 type ChartProps = {
   option: Record<string, any>;
@@ -170,6 +171,34 @@ describe("PayoffPanel — one surface, store-owned controls", () => {
     expect(markData.some((d) => String(d.label?.formatter ?? "").includes("BUY ₹110 P"))).toBe(true);
     expect(markData.filter((d) => !!d.label).every((d) => d.label.show === false)).toBe(true);
     expect(option!.graphic).toBeUndefined();
+  });
+
+  it("pads the payoff y domain so an unbounded long call never touches the plot top", () => {
+    renderPanel([leg("c1", "buy", "C", 110, 6)]);
+    const option = captured.charts.at(-1)?.option as Record<string, any>;
+    const series = option.series as Array<Record<string, any>>;
+    const plotted = [...series[0].data, ...series[1].data].filter(
+      (value: unknown): value is number => typeof value === "number" && Number.isFinite(value),
+    );
+    expect(plotted.length).toBeGreaterThan(0);
+    // Same shared domain contract as the dock payoff canvas.
+    expect(option.yAxis.min).toBe(payoffYDomain(plotted).min);
+    expect(option.yAxis.max).toBe(payoffYDomain(plotted).max);
+    expect(option.yAxis.max).toBeGreaterThan(Math.max(...plotted));
+    expect(option.yAxis.min).toBeLessThan(Math.min(...plotted));
+  });
+
+  it("pads the payoff y domain for a bounded spread too", () => {
+    renderPanel();
+    const option = captured.charts.at(-1)?.option as Record<string, any>;
+    const series = option.series as Array<Record<string, any>>;
+    const plotted = [...series[0].data, ...series[1].data].filter(
+      (value: unknown): value is number => typeof value === "number" && Number.isFinite(value),
+    );
+    expect(option.yAxis.min).toBe(payoffYDomain(plotted).min);
+    expect(option.yAxis.max).toBe(payoffYDomain(plotted).max);
+    expect(option.yAxis.max).toBeGreaterThan(Math.max(...plotted));
+    expect(option.yAxis.min).toBeLessThan(Math.min(...plotted));
   });
 
   it("payoff and heatmap tooltips use the dark palette surface with light text", () => {

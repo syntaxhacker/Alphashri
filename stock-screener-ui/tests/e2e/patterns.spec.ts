@@ -36,7 +36,7 @@ const mockPatterns = {
   families: [
     { id: "reversal", label: "Reversal" },
     { id: "continuation", label: "Continuation" },
-    { id: "curve_cup", label: "Curve / Cup" },
+    { id: "curve_cup", label: "Curve & Cup" },
   ],
   patterns: [
     { pattern_id: "falling_wedge", name: "Falling Wedge", family: "reversal", direction: "bullish", description: "Converging down trendlines, bullish resolution." },

@@ -393,6 +393,28 @@ export function formatTimeOnly(isoStr: string): string {
   });
 }
 
+/**
+ * IST wall time for a market snapshot stamp. The desk clock is IST on every
+ * browser zone (same options/formatter as ThemeBoard's `asOfTime`), so one
+ * instant reads one as-of time across the market chrome — never the
+ * browser-local rendering of `formatTimeOnly`.
+ */
+export function formatTimeOnlyIst(isoStr: string): string {
+  if (!isoStr) return "-";
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return isoStr;
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: TZ_IST,
+    }).format(date);
+  } catch {
+    return isoStr;
+  }
+}
+
 export function formatDateHeader(date: string): string {
   // A bare YYYY-MM-DD is a calendar day, not an instant. `new Date("2026-03-20")`
   // parses it as UTC midnight, which renders as the previous day west of UTC.

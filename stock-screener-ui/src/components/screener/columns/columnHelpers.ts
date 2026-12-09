@@ -63,9 +63,9 @@ export function signedFixed(value: number, precision: number, plusAtZero = false
   return `${plus ? "+" : ""}${value.toFixed(precision)}`;
 }
 
-/** Strictly-positive P&L tone: "success" when value > 0 else "error". */
-export function tonePositive(value: number): "success" | "error" {
-  return value > 0 ? "success" : "error";
+/** Signed P&L tone: success above zero, error below, neutral "default" at zero. */
+export function tonePositive(value: number): "success" | "error" | "default" {
+  return value > 0 ? "success" : value < 0 ? "error" : "default";
 }
 
 /** Signed ≥0-tone percent cell via formatPercentage + getPnLTextColor. */
@@ -73,27 +73,23 @@ export function pnlPctCell(value: number, precision = 2): FormattedCell {
   return { value: formatPercentage(value, precision, true), className: getPnLTextColor(value) };
 }
 
-/** Signed >0-tone percent cell (used for strictly-positive momentum/perf metrics). */
+/** Signed percent cell: the sign carries direction, zero stays neutral. */
 export function signedPercentCell(value: number, precision: number): FormattedCell {
   return { value: signedPercent(value, precision), className: tonePositive(value) };
 }
 
 // ── 52W gap cells ────────────────────────────────────────────────────
 
-/** Threshold above which a 52W gap reads as extended rather than neutral. */
-export const GAP_ERROR_ABOVE_PCT = 2;
+type GapCell = FormattedCell;
 
-/** Below zero → basing (success); above errorAbove → extended (error); else neutral. */
-export function gapTone(value: number, errorAbove: number): "" | "success" | "error" {
-  return value < 0 ? "success" : value > errorAbove ? "error" : "";
-}
-
-type GapTone = ReturnType<typeof gapTone>;
-type GapCell = FormattedCell & { className: GapTone };
-
-/** 2-dp signed-percent gap cell with the standard 52W gap tone. */
-export function gapCell(value: number, errorAbove: number): GapCell {
-  return { value: signedPercent(value, 2), className: gapTone(value, errorAbove) };
+/**
+ * 2-dp signed-percent gap cell in one neutral format. The old success/error
+ * ramp switched colour at a per-profile threshold (2% here, 0.5% there), so the
+ * same +2.73% read red on one screener and neutral on another with no on-screen
+ * legend. Direction is already carried by the sign.
+ */
+export function gapCell(value: number): GapCell {
+  return { value: signedPercent(value, 2) };
 }
 
 // ── days-ago cells ───────────────────────────────────────────────────
@@ -129,9 +125,8 @@ type GapRenderer = (
 /** One `to_52w_high` definition; `render` only swaps the cell shell (kit vs plain Text). */
 export function gapCol(
   render: GapRenderer = (_value, cell) => cell,
-  errorAbove = GAP_ERROR_ABOVE_PCT,
 ): ColumnDef {
   return numCol("to_52w_high", "52W Gap %", (value: number) =>
-    render(value, gapCell(value, errorAbove)),
+    render(value, gapCell(value)),
   );
 }

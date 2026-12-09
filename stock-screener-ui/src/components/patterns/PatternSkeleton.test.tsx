@@ -50,6 +50,11 @@ describe("PatternSkeleton", () => {
     expect(root).toHaveAttribute("aria-busy", "true");
   });
 
+  test("shows the full skeleton with a visible loading label", () => {
+    render(() => <PatternSkeleton />);
+    expect(screen.getByTestId("patterns-skeleton-label")).toHaveTextContent("Loading patterns…");
+  });
+
   test("exposes a grid-only variant for the in-page loading state", () => {
     render(() => <PatternGridSkeleton />);
     expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();

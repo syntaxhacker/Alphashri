@@ -463,14 +463,14 @@ function MarketHeatmapPanel(props: {
                       <Show when={!chartReady()}>
                         <Box
                           data-testid="market-heatmap-immediate-tiles"
-                          className="absolute inset-0 z-10 flex flex-wrap content-stretch gap-[2px] overflow-hidden bg-fin-surface p-2"
+                          className="absolute inset-0 z-10 flex flex-wrap content-start items-start gap-[2px] overflow-hidden bg-fin-surface p-2"
                           style={{ "pointer-events": "none" }}
                         >
                           <For each={immediateTiles().tiles}>
                             {(tile) => (
                               <div
                                 data-testid={`market-heatmap-tile-${tile.symbol}`}
-                                class="flex min-w-[28px] grow basis-[64px] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-[2px] px-1 py-2 text-center"
+                                class="flex max-h-24 min-w-[28px] grow basis-[64px] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-[2px] px-1 py-2 text-center"
                                 style={{
                                   "flex-grow": String(tile.weight),
                                   "background-color": tile.fill,
@@ -528,7 +528,8 @@ function MarketHeatmapPanel(props: {
               <Text size="xs" c="dimmed">{error().message}</Text>
               <Button
                 size="xs"
-                variant="subtle"
+                variant="light"
+                color="error"
                 data-testid="market-heatmap-error-retry"
                 onClick={() => snapshot.refresh(true)}
               >

@@ -8,28 +8,23 @@ import {
   SURFACE,
 } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { MONTH_NAMES, finite } from "../historyMath";
 
 /** SVG text uses the shared 12px floor; viewBox units scale with the panel. */
 export const SVG_TEXT = String(typeSize("micro"));
 
-export function finite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
+// Canonical predicate + month labels live in the lower-level historyMath
+// (no UI deps); re-exported here so existing `./shared` importers keep working.
+export { finite, MONTH_NAMES };
 
-export const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
+/** Escape text for tooltip HTML. `&` first; `'` is deliberately left alone. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 export function monthName(index: number): string {
   return MONTH_NAMES[((Math.round(index) % 12) + 12) % 12];

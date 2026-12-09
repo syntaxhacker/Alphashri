@@ -17,8 +17,10 @@ import type {
 } from "@/types/chartPatterns";
 import { fetchPatternHit, fetchSymbolChart } from "@/api/chartPatterns";
 import { fetchQuotes } from "@/api/marketScreener";
+import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
 import { isMarketOpenNow } from "@/state/holidays";
 import {
+  fullscreenHitKey,
   newestHit,
   sortHitsNewest,
 } from "@/components/patterns/FullscreenPatternList";
@@ -186,7 +188,7 @@ export function prefetchSymbolChart(
   symbol: string,
   options: PrefetchSymbolChartOptions = {},
 ): Promise<void> {
-  const tf = options.timeframe ?? "1D";
+  const tf = options.timeframe ?? DEFAULT_TIMEFRAME;
   const lookbackBars = options.lookbackBars ?? null;
   const cacheOptions = lookbackBars != null ? { lookbackBars } : {};
   const fetchOptions = lookbackBars != null ? { lookbackBars } : {};
@@ -397,10 +399,12 @@ export interface UsePatternFullscreenArgs {
   storedFirst?: boolean;
 }
 
-/** Full hit identity — distinguishes two instances on the same symbol/timeframe. */
-export function fullscreenHitIdentity(hit: PatternHitDTO): string {
-  return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
-}
+/**
+ * Full hit identity — distinguishes two instances on the same symbol/timeframe.
+ * Canonical implementation lives with the fullscreen list component; this
+ * re-export keeps the page/hook surface (`usePatternFullscreenSolid`) stable.
+ */
+export const fullscreenHitIdentity = fullscreenHitKey;
 
 /**
  * Fullscreen pattern-chart state machine, shared by the Patterns page and the

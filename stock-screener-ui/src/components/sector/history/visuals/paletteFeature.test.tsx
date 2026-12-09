@@ -37,6 +37,7 @@ import {
   sampleStops,
   shareColor,
 } from "./chartPalette";
+import { returnHeat } from "../../rotation/returnVisuals";
 import {
   RankTransitionSankey,
   TRANSITION_ARIA_DESCRIPTION,
@@ -227,6 +228,37 @@ describe("chart palette tokens", () => {
     expect(returnColor(1, 10)).not.toBe(CHART_NEUTRAL);
     expect(returnColor(1, 10)).not.toBe(returnColor(10, 10));
     expect(returnColor(-1, 10)).not.toBe(returnColor(1, 10));
+  });
+
+  // Exact colours captured from the pre-consolidation implementations
+  // (audit #5): returnColor/returnHeat share returnRamp math now, and every
+  // value below must stay byte-identical.
+  test("signed-return colours are byte-identical across the shared ramp", () => {
+    expect(returnColor(-20, 10)).toBe("#4C9AFF");
+    expect(returnColor(-5, 10)).toBe("#365F96");
+    expect(returnColor(-1, 10)).toBe("#243042");
+    expect(returnColor(1, 10)).toBe("#34302A");
+    expect(returnColor(5, 10)).toBe("#8A611C");
+    expect(returnColor(20, 10)).toBe("#F59E0B");
+    expect(returnColor(5, -5)).toBe("#F59E0B");
+    expect(returnColor(5, Number.NaN)).toBe("#F59E0B");
+    expect(returnColor(Number.NaN, 10)).toBe("#1F242D");
+
+    expect(returnHeat(null)).toEqual({ fill: "transparent", ink: "#9B9B9B" });
+    expect(returnHeat(Number.NaN)).toEqual({ fill: "transparent", ink: "#9B9B9B" });
+    expect(returnHeat(-20)).toEqual({ fill: "rgba(229, 96, 106, 0.24)", ink: "#E8E8E8" });
+    expect(returnHeat(-6)).toEqual({ fill: "rgba(229, 96, 106, 0.12)", ink: "#E8E8E8" });
+    expect(returnHeat(-1)).toEqual({
+      fill: "rgba(229, 96, 106, 0.019999999999999997)",
+      ink: "#E8E8E8",
+    });
+    expect(returnHeat(0)).toEqual({ fill: "rgba(47, 163, 107, 0)", ink: "#E8E8E8" });
+    expect(returnHeat(1)).toEqual({
+      fill: "rgba(47, 163, 107, 0.019999999999999997)",
+      ink: "#E8E8E8",
+    });
+    expect(returnHeat(6)).toEqual({ fill: "rgba(47, 163, 107, 0.12)", ink: "#E8E8E8" });
+    expect(returnHeat(20)).toEqual({ fill: "rgba(47, 163, 107, 0.24)", ink: "#E8E8E8" });
 
     expect(shareColor(0, 10)).toBe(SHARE_STOPS[0]);
     expect(shareColor(5, 10)).toBe(sampleStops(SHARE_STOPS, 0.5));

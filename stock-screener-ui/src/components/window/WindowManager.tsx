@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Index, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
 import { Text } from "@/ui";
 import type { DockPanelContext, DockPanelSpec } from "../dock/types";
@@ -55,6 +55,24 @@ export function WindowManager(props: WindowManagerProps) {
   const context: Accessor<DockPanelContext> = () => props.context();
   const [focusedId, setFocusedId] = createSignal<string | null>(null);
   const [locked, setLocked] = createSignal(props.lockedInitially ?? false);
+  // Stacked canvases scroll vertically; without a cue the next pane's header
+  // reads as a clipped row at the viewport edge instead of "more below".
+  const [stackScrollable, setStackScrollable] = createSignal(false);
+  const [stackAtEnd, setStackAtEnd] = createSignal(false);
+  const updateStackScroll = () => {
+    const el = canvasEl;
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    setStackScrollable(max > 4);
+    setStackAtEnd(max <= 4 || el.scrollTop >= max - 4);
+  };
+  // A window added/removed or a switch into stacked mode changes the scroll
+  // range without a scroll event; re-measure so the cue tracks it.
+  createEffect(() => {
+    void props.layout.windows.length;
+    void stacked();
+    updateStackScroll();
+  });
   const [liveMessage, setLiveMessage] = createSignal("");
   const announce = (message: string) => setLiveMessage(message);
   const titleOf = (id: string) => props.layout.windows.find((w) => w.id === id)?.title ?? id;
@@ -72,6 +90,7 @@ export function WindowManager(props: WindowManagerProps) {
       const prev = measured();
       if (prev.w !== size.w || prev.h !== size.h) setMeasured(size);
       props.onCanvasChange?.(size);
+      updateStackScroll();
     };
     update();
     if (typeof ResizeObserver !== "undefined" && canvasEl) {
@@ -150,7 +169,7 @@ export function WindowManager(props: WindowManagerProps) {
           type="button"
           data-testid="window-fit-all"
           title="Fit all windows to current screen"
-          class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+          class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
           onClick={fitAll}
         >
           Fit all windows
@@ -160,7 +179,7 @@ export function WindowManager(props: WindowManagerProps) {
           data-testid="window-lock-toggle"
           aria-pressed={locked()}
           title="Lock or unlock window positions"
-          class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+          class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
           onClick={() => {
             const next = !locked();
             setLocked(next);
@@ -171,11 +190,16 @@ export function WindowManager(props: WindowManagerProps) {
         </button>
       </div>
 
+      <div class="relative flex min-h-0 w-full flex-1 flex-col">
       <div
         ref={(element) => (canvasEl = element)}
         data-testid="window-manager-canvas"
         data-locked={locked()}
         data-stacked={stacked() || undefined}
+        role={stacked() ? "region" : undefined}
+        aria-label={stacked() ? "Desk windows" : undefined}
+        tabindex={stacked() ? 0 : undefined}
+        onScroll={updateStackScroll}
         class={
           stacked()
             ? "flex min-h-0 w-full flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden p-2"
@@ -213,6 +237,25 @@ export function WindowManager(props: WindowManagerProps) {
             );
           }}
         </Index>
+      </div>
+      <Show
+        when={
+          stacked() &&
+          props.layout.windows.length > 1 &&
+          stackScrollable() &&
+          !stackAtEnd()
+        }
+      >
+        <div
+          data-testid="window-manager-stack-scroll-cue"
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center"
+        >
+          <span class="border border-fin-border bg-fin-surface-alt px-2 py-0.5 text-ui-micro text-fin-text">
+            More below ↓
+          </span>
+        </div>
+      </Show>
       </div>
 
       <div

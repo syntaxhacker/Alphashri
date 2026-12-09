@@ -54,9 +54,10 @@ function labelWidth(label: string): number {
 const WIDE_MIN: Readonly<Record<string, number>> = {
   selection: 28,
   // Cell padding (24) + symbol text (~80) + TradingView/copy/replay
-  // affordances (~62): at 88 the text button was squeezed to ~2px and
-  // overflowed onto its sibling icons, stealing its own centre click.
-  symbol: 168,
+  // affordances (~88 at the 24px xs hit area): at 88 the text button was
+  // squeezed to ~2px and overflowed onto its sibling icons, stealing its
+  // own centre click.
+  symbol: 192,
   score: 64,
   touched_52w: 76,
   tv_price: 96,
