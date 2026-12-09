@@ -18,6 +18,7 @@ vi.mock("@solidjs/router", async (importOriginal) => {
 });
 
 vi.mock("./useMarketSnapshotSolid", () => ({
+  MARKET_LIVE_POLL_MS: 5000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: () => true,
 }));

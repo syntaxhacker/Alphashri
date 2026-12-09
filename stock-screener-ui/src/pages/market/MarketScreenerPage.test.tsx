@@ -26,6 +26,7 @@ const marketMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../components/market/useMarketSnapshotSolid", () => ({
+  MARKET_LIVE_POLL_MS: 5000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
 }));

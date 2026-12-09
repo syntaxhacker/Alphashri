@@ -25,6 +25,7 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   ctl.setRows = setRows;
   ctl.getRows = rows;
   return {
+    MARKET_LIVE_POLL_MS: 5000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
       rows,
