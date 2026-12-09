@@ -158,7 +158,7 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
  */
 function SectionsView(props: {
   market: "india" | "america";
-  onOpenSymbol?: (symbol: string) => void;
+  onOpenSymbol?: (symbol: string, exchange?: string) => void;
 }) {
   const { config } = useSectionsConfig();
   const activeSections = createMemo(() =>
@@ -374,7 +374,16 @@ function SectionsView(props: {
                         error={null}
                         dense
                         borderless
-                        onOpenSymbol={props.onOpenSymbol}
+                        onOpenSymbol={
+                          props.onOpenSymbol
+                            ? (symbol) => {
+                                props.onOpenSymbol?.(
+                                  symbol,
+                                  props.market === "america" ? "usa" : undefined,
+                                );
+                              }
+                            : undefined
+                        }
                       />
                     </Suspense>
                   </Paper>
@@ -1061,6 +1070,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // through this memo + the grid: a preset sort with no table column clears
   // the table sort, so this order stands.
   const filteredRows = createMemo(() => sortMarketRows(rows(), filters().sort));
+  // Vis views take a bare symbol; the panel alone knows which listing that
+  // symbol came from, so it resolves the exchange at click time. The selected
+  // universe wins over the overall snapshot a Themes member may sit in.
+  const visExchangeBySymbol = createMemo(() => {
+    const bySymbol = new Map<string, string | undefined>();
+    for (const row of overallRows()) bySymbol.set(row.symbol, row.exchange ?? undefined);
+    for (const row of filteredRows()) bySymbol.set(row.symbol, row.exchange ?? undefined);
+    return bySymbol;
+  });
   // The sorted set has the same membership as the filtered one, so reuse it
   // instead of walking all ~3,200 rows a second time per filter change.
   const matchCount = createMemo(() => filteredRows().length);
@@ -2135,7 +2153,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         component={VIS_RENDERERS[visMode()]}
                         rows={filteredRows()}
                         overallRows={overallRows()}
-                        onSymbolClick={selectAndOpen}
+                        onSymbolClick={(symbol) => selectAndOpen(symbol, visExchangeBySymbol().get(symbol))}
                         currency={currency()}
                         sizeBy={sizeBy()}
                         onSizeByChange={setSizeBy}
