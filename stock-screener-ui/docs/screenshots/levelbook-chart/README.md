@@ -7,7 +7,7 @@ real QA session; no mocked payloads.
 |---|---|---|
 | Loaded, default indicator prefs | `levelbook-chart-1600.png` | `levelbook-chart-390.png` |
 | S/R zones enabled from the Indicators menu | `levelbook-chart-zones-1600.png` | `levelbook-chart-zones-390.png` |
-| Zoomed in, 52W level outside the visible range | `levelbook-chart-offscreen-1600.png` | `levelbook-chart-offscreen-390.png` |
+| Zoomed in, LevelBook level outside the visible range | `levelbook-chart-offscreen-1600.png` | `levelbook-chart-offscreen-390.png` |
 | After clicking the edge badge (`Fit levels`) | `levelbook-chart-fit-1600.png` | `levelbook-chart-fit-390.png` |
 
 A fresh session has the `S/R zones` indicator row pref at its default (off), so
