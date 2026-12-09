@@ -10,7 +10,7 @@ import dayjs from "dayjs";
 import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { getChainLiveState, CHAIN_POLL_INTERVAL_MS } from "../../../hooks/chainLiveState";
 import { OptionChainTable } from "./OptionChainTable";
-import { ChainSummary } from "./ChainSummary";
+import { ChainSummary, type ChainLevels } from "./ChainSummary";
 import { OIAnalysis } from "./OIAnalysis";
 import { LiveSpotChart } from "./LiveSpotChart";
 
@@ -25,6 +25,7 @@ interface OptionChainPanelProps {
   strikeMatrix: Array<{ strike: number; ce: any; pe: any }>;
   timestamp?: string;
   summary?: any;
+  levels?: ChainLevels | null;
 }
 
 export function OptionChainPanel(props: OptionChainPanelProps) {
@@ -146,7 +147,7 @@ export function OptionChainPanel(props: OptionChainPanelProps) {
               >
                 <Stack spacing={1} className="flex h-full min-h-0 w-full flex-col">
                   <Box className="shrink-0">
-                    <ChainSummary strikeMatrix={props.strikeMatrix} spotPrice={props.spotPrice} selectedExpiry={props.selectedExpiry} summary={props.summary} />
+                    <ChainSummary strikeMatrix={props.strikeMatrix} spotPrice={props.spotPrice} selectedExpiry={props.selectedExpiry} summary={props.summary} levels={props.levels} />
                   </Box>
                   <OptionChainTable
                     strikeMatrix={props.strikeMatrix}

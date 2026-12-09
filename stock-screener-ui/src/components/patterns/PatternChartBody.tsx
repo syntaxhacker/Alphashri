@@ -688,6 +688,28 @@ function FullscreenTV(props: {
     }
     if (built.markers.some((marker) => marker.group === "crosses")) present.add("crosses");
     if (built.zones.length > 0) present.add("srZones");
+    // PDH/PDL drawable presence mirrors patternTVData's selection on the
+    // SOURCE LevelBook levels only: horizontal + session + role (top-level,
+    // evidence fallback) + usable numeric price. Built-level titles are NOT
+    // consulted — they are label-derived (a week52 level labelled "PDH" or a
+    // session PDL labelled "PDH" would false-positive the wrong chip), and
+    // built levels carry no source to narrow them by. Accepted tradeoff:
+    // untyped numeric-string prices (outside the `price?: number | null`
+    // contract, coerced by patternTVData's addLevel) miss here.
+    for (const level of props.levelBook?.levels ?? []) {
+      if (level.geometry !== "horizontal" || level.source !== "session") continue;
+      const role =
+        (typeof level.role === "string" && level.role) ||
+        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
+      if (
+        (role === "PDH" || role === "PDL") &&
+        typeof level.price === "number" &&
+        Number.isFinite(level.price) &&
+        level.price > 0
+      ) {
+        present.add(role === "PDH" ? "pdh" : "pdl");
+      }
+    }
     return present;
   });
   // Before the chart has candles there is no drawable data yet: fall back to
@@ -707,8 +729,36 @@ function FullscreenTV(props: {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
     const ctx = drawableCtx();
+    // PDH/PDL canvas visibility is role-based, not title-based: patternTVData
+    // titles session lines `label ?? role`, so a custom label ("Prev High")
+    // never matches the static "PDH" name and a PDL mislabelled "PDH" is
+    // hidden by the pdh spec. Derive each spec's hidden names from the SOURCE
+    // levels patternTVData draws (horizontal + session + role PDH/PDL +
+    // usable price, top-level role with evidence fallback), using that
+    // level's TV title. Canonical levels (no label) derive "PDH"/"PDL", so
+    // the static names are preserved through the derivation. Collision limit:
+    // the TV chart hides by title only, so two drawn lines sharing one title
+    // (a canonical PDH plus a PDL labelled "PDH") cannot be hidden
+    // individually — hiding either role hides both.
+    const sessionTitles: Record<"pdh" | "pdl", string[]> = { pdh: [], pdl: [] };
+    for (const level of props.levelBook?.levels ?? []) {
+      if (level.geometry !== "horizontal" || level.source !== "session") continue;
+      const role =
+        (typeof level.role === "string" ? level.role : "") ||
+        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
+      if (role !== "PDH" && role !== "PDL") continue;
+      const price = Number(level.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const label =
+        typeof level.label === "string" && level.label ? level.label : null;
+      sessionTitles[role === "PDH" ? "pdh" : "pdl"].push(label ?? role);
+    }
     for (const spec of CHART_INDICATOR_SPECS) {
       if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
+      if (spec.id === "pdh" || spec.id === "pdl") {
+        for (const name of sessionTitles[spec.id]) next.add(name);
+        continue;
+      }
       for (const name of spec.visibilityNames) next.add(name);
     }
     return next;

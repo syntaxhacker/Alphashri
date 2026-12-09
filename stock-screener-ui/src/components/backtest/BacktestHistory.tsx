@@ -10,6 +10,7 @@ import {
 import { fetchBacktestHistory, deleteBacktest, fetchBacktestDetails } from "../../api/backtest";
 import type { BacktestHistoryItem } from "../../types/backtest";
 import {
+  DEFAULT_DAYS,
   setResults,
   setParams,
   setSelectedStrategy,
@@ -80,7 +81,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       if (details) {
         setSelectedStrategy(details.strategy_id);
         setParams(details.parameters);
-        setDays(details.parameters.days || 90);
+        setDays(details.parameters.days || DEFAULT_DAYS);
 
         if (details.variation_id) {
           const currentState = getBacktestState();

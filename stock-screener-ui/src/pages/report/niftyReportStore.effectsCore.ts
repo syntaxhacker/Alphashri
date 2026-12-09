@@ -44,6 +44,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     expiry,
     mode,
     date,
+    chartTf,
     report,
     replay,
     replayIndex,
@@ -293,6 +294,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
             activeSymbol,
             activeExpiry === "nearest" ? undefined : activeExpiry,
             controller.signal,
+            chartTf(),
           ),
           fetchOptionsTape(activeSymbol, undefined, controller.signal),
           fetchOptionsBursts(activeSymbol, undefined, controller.signal),
@@ -306,6 +308,11 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
         // The 15s chain poll is deliberately candle-free. Keep the last
         // candle series instead of replacing it with ``intraday: []`` and
         // letting the chart fall back to sparse 10s chain spot points.
+        // `emas` rides with that series: a poll frame without them would
+        // drop the overlay, so carry the previous report's series forward
+        // (the panel length-gates it against the candle count).
+        const prevReport = report();
+        const prevEmas = optionsReport.emas?.length ? undefined : prevReport?.emas;
         const nextReport: NiftyReport = {
           ...optionsReport,
           ...(optionsReport.intraday?.length
@@ -318,7 +325,17 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
             : mut.baseCandles.length
               ? { candles: mut.baseCandles }
               : {}),
+          ...(optionsReport.emas?.length ? {} : prevEmas?.length ? { emas: prevEmas } : {}),
         };
+        // A preserved series is still on the previous grid: the poll frame's
+        // `timeframe` echo must not relabel it.
+        const preservedFromPrev =
+          (!optionsReport.intraday?.length && mut.baseIntraday.length > 0) ||
+          (!optionsReport.emas?.length && (prevEmas?.length ?? 0) > 0);
+        if (preservedFromPrev) {
+          if (prevReport?.timeframe) nextReport.timeframe = prevReport.timeframe;
+          else delete nextReport.timeframe;
+        }
         batch(() => {
           s.setReport(nextReport);
           if (tapeData) s.setTape(tapeData);
@@ -421,7 +438,9 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     resetContext();
   });
 
-  const loadKey = createMemo(() => `${symbol()}|${mode()}|${expiry()}|${date()}|${booted()}`);
+  const loadKey = createMemo(
+    () => `${symbol()}|${mode()}|${expiry()}|${date()}|${chartTf()}|${booted()}`,
+  );
 
   createEffect(() => {
     loadKey();
@@ -435,6 +454,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
   createEffect(() => {
     const active = booted() && mode() === "live" && symbol() === "NIFTY";
     const expiryArg = expiry() === "nearest" ? undefined : expiry();
+    const tfArg = chartTf();
     if (!active) {
       setStreamHandle(null);
       return;
@@ -443,6 +463,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
       setStreamHandle(
         useNiftyReportStream({
           expiry: expiryArg,
+          tf: tfArg,
           enabled: true,
         }),
       );
@@ -485,6 +506,15 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
       as_of: pushed.market?.as_of ?? null,
       fetched_at: (pushed as { fetchedAt?: string | null }).fetchedAt ?? null,
     });
+  });
+
+  // The hook clears its message on the next report frame; a null handle
+  // (mode/symbol switch, dispose) must clear the mirror too, not leave the
+  // last terminal error on screen.
+  createEffect(() => {
+    const message = s.streamHandle()?.error() ?? null;
+    s.setStreamError(message);
+    onCleanup(() => s.setStreamError(null));
   });
 
   useNiftyBurstStream(

@@ -1,6 +1,6 @@
 import { Show, createMemo } from "solid-js";
 import type { SectorHistorySeries } from "../../../../types/sectorHistory";
-import { buildIndexSeries, drawdownSeries } from "../historyMath";
+import { drawdownSeries } from "../historyMath";
 import { EChart } from "../../../common/EChart";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_NEUTRAL } from "./chartPalette";
 import { baseOption, categoryAxis, tooltipStyle, valueAxis } from "./core/chartBase";
@@ -35,9 +35,9 @@ export interface UnderwaterPoint {
 export interface UnderwaterModel {
   hasData: boolean;
   months: string[];
-  /** Indexed monthly closes, aligned to the months axis; null where the return is missing. */
+  /** Backend compounded index, aligned to the months axis; null where the index is missing. */
   indices: (number | null)[];
-  /** Drawdown fractions aligned to the months axis; null where the close is missing. */
+  /** Drawdown fractions aligned to the months axis; null where the index is missing. */
   drawdowns: (number | null)[];
   points: UnderwaterPoint[];
   maxDrawdown: number | null;
@@ -90,12 +90,13 @@ export function buildDrawdownAxis(values: (number | null)[]): DrawdownAxis {
   return { min: round(min), max: 0, interval: step };
 }
 
-/** Running-peak drawdown from an indexed monthly close series. */
+/** Running-peak drawdown from the backend compounded index series. */
 export function buildUnderwaterModel(
   months: string[],
-  returns: (number | null)[],
+  compoundedIndex: (number | null)[],
 ): UnderwaterModel {
-  const indices = buildIndexSeries(months, returns);
+  const source = Array.isArray(compoundedIndex) ? compoundedIndex : [];
+  const indices = months.map((_, index) => source[index] ?? null);
   const drawdowns = drawdownSeries(indices);
 
   const points: UnderwaterPoint[] = [];
@@ -206,9 +207,13 @@ export function UnderwaterDrawdown(props: UnderwaterDrawdownProps) {
   const source = createMemo(
     () => props.series.find((item) => !item.is_benchmark && item.name === props.sector) ?? null,
   );
-  const model = createMemo(() =>
-    buildUnderwaterModel(props.months, source()?.monthly_returns ?? []),
-  );
+  const model = createMemo(() => {
+    const compoundedIndex = source()?.compounded_index;
+    return buildUnderwaterModel(
+      props.months,
+      Array.isArray(compoundedIndex) ? compoundedIndex : [],
+    );
+  });
   const option = createMemo(() => buildUnderwaterOption(model()));
   const maxCaption = createMemo(() => {
     const current = model();

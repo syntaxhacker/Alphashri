@@ -4,6 +4,7 @@ import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import {
   getBacktestState,
   subscribe,
+  DEFAULT_DAYS,
   setSelectedStrategy,
   setSelectedVariation,
   setSelectedSymbols,
@@ -14,7 +15,6 @@ import {
 import { getStrategyDefaults } from "../../config/backtestDefaults";
 
 const DEFAULT_STRATEGY = "orb";
-const DEFAULT_DAYS = 180;
 const URL_PARAM_KEY = "p";
 
 const KEY_MAP: Record<string, string> = {
@@ -28,37 +28,6 @@ const KEY_MAP: Record<string, string> = {
 
 const KEY_MAP_REVERSE: Record<string, string> = Object.fromEntries(
   Object.entries(KEY_MAP).map(([k, v]) => [v, k]),
-);
-
-const PARAM_KEY_MAP: Record<string, string> = {
-  entry_threshold_pct: "et",
-  // sl_pct/tp_pct and stop_loss_pct/take_profit_pct are distinct backend
-  // param keys and must not share a short code: the reverse map is derived
-  // from this table, so a shared code silently renamed one key on decode.
-  sl_pct: "sl",
-  tp_pct: "tp",
-  stop_loss_pct: "slp",
-  take_profit_pct: "tpp",
-  trailing_stop_pct: "ts",
-  trailing_activation_pct: "ta",
-  max_holding_days: "mh",
-  cooldown_days: "cd",
-  trade_size: "sz",
-  cooldown_bars: "cb",
-  enable_shorts: "es",
-  enable_filters: "ef",
-  enable_trailing_stop: "et2",
-  or_minutes: "om",
-  breakout_buffer_pct: "bb",
-  pivot_type: "pt",
-  max_positions: "mp",
-  ema_fast_period: "ef2",
-  ema_slow_period: "es2",
-  timeframe: "tf",
-};
-
-const PARAM_KEY_MAP_REVERSE: Record<string, string> = Object.fromEntries(
-  Object.entries(PARAM_KEY_MAP).map(([k, v]) => [v, k]),
 );
 
 export type BacktestConfigPayload = {
@@ -84,16 +53,10 @@ function shortenKeys(obj: Record<string, any>): Record<string, any> {
   for (const [k, v] of Object.entries(obj)) {
     const short = KEY_MAP[k];
     if (short) {
-      out[short] = k === "params" && typeof v === "object" ? shortenParamKeys(v) : v;
+      // Params encode by their full backend key: a hand short-code table
+      // could alias distinct keys (sl_pct vs stop_loss_pct) on decode.
+      out[short] = k === "params" && typeof v === "object" && v !== null ? { ...v } : v;
     }
-  }
-  return out;
-}
-
-function shortenParamKeys(params: Record<string, any>): Record<string, any> {
-  const out: Record<string, any> = {};
-  for (const [k, v] of Object.entries(params)) {
-    out[PARAM_KEY_MAP[k] || k] = v;
   }
   return out;
 }
@@ -103,8 +66,8 @@ function expandKeys(obj: Record<string, any>): BacktestConfigPayload {
   for (const [k, v] of Object.entries(obj)) {
     const full = KEY_MAP_REVERSE[k];
     if (!full) continue;
-    if (full === "params" && typeof v === "object") {
-      out.params = expandParamKeys(v);
+    if (full === "params" && typeof v === "object" && v !== null) {
+      out.params = { ...v };
     } else {
       (out as any)[full] = v;
     }
@@ -112,12 +75,24 @@ function expandKeys(obj: Record<string, any>): BacktestConfigPayload {
   return out;
 }
 
-function expandParamKeys(params: Record<string, any>): Record<string, number | string | boolean> {
-  const out: Record<string, number | string | boolean> = {};
-  for (const [k, v] of Object.entries(params)) {
-    out[PARAM_KEY_MAP_REVERSE[k] || k] = v;
+// Type-aware default check: UI selects/URL values can carry a numeric
+// timeframe as a string ("5") while the generated default is a number (5,
+// ema_cross), and vice versa for orb ("5"). Normalize numeric strings to
+// numbers when the generated default is a number before comparing.
+function isAtDefaultParam(
+  value: number | string | boolean,
+  defaultValue: number | string | boolean | undefined,
+): boolean {
+  if (defaultValue === undefined) return false;
+  if (value === defaultValue) return true;
+  if (typeof defaultValue === "number" && typeof value === "string" && value.trim() !== "") {
+    const numeric = Number(value);
+    return !Number.isNaN(numeric) && numeric === defaultValue;
   }
-  return out;
+  if (typeof defaultValue === "string" && typeof value === "number") {
+    return String(value) === defaultValue;
+  }
+  return false;
 }
 
 export function encodeConfig(payload: BacktestConfigPayload): string {
@@ -155,7 +130,7 @@ export function configToPayload(state: BacktestConfigInput): BacktestConfigPaylo
   const defaults = getStrategyDefaults(state.selectedStrategy);
   const nonDefaultParams: Record<string, number | string | boolean> = {};
   for (const [key, value] of Object.entries(state.params)) {
-    if (value !== defaults[key]) {
+    if (!isAtDefaultParam(value, defaults[key])) {
       nonDefaultParams[key] = value;
     }
   }

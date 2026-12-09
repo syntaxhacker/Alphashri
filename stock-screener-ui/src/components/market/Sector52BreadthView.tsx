@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, SegmentedControl, Text } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
-import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
 import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
@@ -20,55 +19,81 @@ export const SECTOR_52W_BREADTH_OPTIONS = [
   { value: "low", label: "Near low", hint: "near low ≤10% of the 52-week low" },
 ] as const;
 
-const NEAR_HIGH_CUTOFF = -5;
-const NEAR_LOW_CUTOFF = 10;
-
-export function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
-
 export interface SectorBreadthRow {
   sector: string;
-  /** Names with a finite `to52wHighPct` — the denominator for both shares. */
+  /** Cohort the backend counted for both shares (names with a usable 52W reading). */
   n: number;
-  /** Share of the cohort within 5% of its 52-week high, in percent. */
+  /** Share of the cohort within 5% of its 52-week high, in percent (backend-defined cutoff). */
   nearHighPct: number;
-  /** Share of the cohort within 10% of its 52-week low, in percent. */
+  /** Share of the cohort within 10% of its 52-week low, in percent (backend-defined cutoff). */
   nearLowPct: number;
   medianChange: number | null;
 }
 
-export function computeSectorBreadth(rows: MarketRow[]): SectorBreadthRow[] {
-  const groups = new Map<string, MarketRow[]>();
-  for (const row of rows ?? []) {
-    const sector = typeof row?.sector === "string" ? row.sector.trim() : "";
-    if (!sector) continue;
-    const group = groups.get(sector) ?? [];
-    group.push(row);
-    groups.set(sector, group);
+/** One shipped `aggregates.sector_52w` row (backend B8, universe-level / pre-gate). */
+export interface Sector52wAggregateRow {
+  sector?: string | null;
+  n?: number | null;
+  near_high_pct?: number | null;
+  nearHighPct?: number | null;
+  near_low_pct?: number | null;
+  nearLowPct?: number | null;
+  median_change?: number | null;
+  medianChange?: number | null;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const countOf = (value: unknown): number =>
+  isFiniteNumber(value) ? Math.max(0, Math.trunc(value)) : 0;
+
+/**
+ * Presentation mapping of the backend's `sector_52w` aggregates (bare rows
+ * array or the whole aggregates object carrying `sector_52w`). Shares and
+ * the median render exactly as shipped — no cohort is re-filtered and no
+ * share is re-derived from rows; a sector with no shipped share has no bar
+ * to plot. Absent aggregates yield no rows (the view's empty state).
+ */
+export function sectorBreadthFromAggregates(input: unknown): SectorBreadthRow[] {
+  let rawRows: unknown[] = [];
+  if (Array.isArray(input)) {
+    rawRows = input;
+  } else if (isRecord(input)) {
+    const block = input.sector_52w;
+    if (Array.isArray(block)) rawRows = block;
+    else if (isRecord(block) && Array.isArray(block.rows)) rawRows = block.rows;
+    else if (Array.isArray(input.rows)) rawRows = input.rows;
   }
 
   const breadth: SectorBreadthRow[] = [];
-  for (const [sector, group] of groups) {
-    // The cohort is names with a usable high reading; a sector with none has
-    // no breadth to plot and must not contribute a 0/0 → NaN bar.
-    const cohort = group.filter((row) => isFiniteNumber(row.to52wHighPct));
-    if (cohort.length === 0) continue;
-    const n = cohort.length;
-    const nearHigh = cohort.filter((row) => (row.to52wHighPct as number) >= NEAR_HIGH_CUTOFF).length;
-    const nearLow = cohort.filter(
-      (row) => isFiniteNumber(row.from52wLowPct) && (row.from52wLowPct as number) <= NEAR_LOW_CUTOFF,
-    ).length;
-    const changes = group.filter((row) => isFiniteNumber(row.change)).map((row) => row.change as number);
+  for (const raw of rawRows) {
+    if (!isRecord(raw)) continue;
+    const sector = typeof raw.sector === "string" ? raw.sector.trim() : "";
+    if (!sector) continue;
+    const nearHigh = isFiniteNumber(raw.near_high_pct)
+      ? raw.near_high_pct
+      : isFiniteNumber(raw.nearHighPct)
+        ? raw.nearHighPct
+        : null;
+    const nearLow = isFiniteNumber(raw.near_low_pct)
+      ? raw.near_low_pct
+      : isFiniteNumber(raw.nearLowPct)
+        ? raw.nearLowPct
+        : null;
+    // No shipped share on either side: nothing honest to plot (never 0/0).
+    if (nearHigh === null && nearLow === null) continue;
+    const medianChange = isFiniteNumber(raw.median_change)
+      ? raw.median_change
+      : isFiniteNumber(raw.medianChange)
+        ? raw.medianChange
+        : null;
     breadth.push({
       sector,
-      n,
-      nearHighPct: (nearHigh / n) * 100,
-      nearLowPct: (nearLow / n) * 100,
-      medianChange: median(changes),
+      n: countOf(raw.n),
+      nearHighPct: nearHigh ?? 0,
+      nearLowPct: nearLow ?? 0,
+      medianChange,
     });
   }
   return breadth.sort((a, b) => b.nearHighPct - a.nearHighPct || a.sector.localeCompare(b.sector));
@@ -86,7 +111,8 @@ const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-
 
 export function Sector52BreadthView(props: VisRenderProps) {
   const [mode, setMode] = createSignal<BreadthMode>("high");
-  const breadth = createMemo(() => computeSectorBreadth(props.rows));
+  // Universe-level aggregates only — the filtered rows are never re-aggregated.
+  const breadth = createMemo(() => sectorBreadthFromAggregates(props.aggregates));
   const extent = createMemo(() =>
     Math.max(
       1,

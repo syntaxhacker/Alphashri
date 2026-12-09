@@ -67,6 +67,14 @@ export interface FnoScreenerRow {
   max_pain?: number;
   put_wall?: number;
   call_wall?: number;
+  /** Human-readable setup label supplied by the backend; absent on older payloads. */
+  setup_label?: string;
+  /** Backend ordinal rank for `setup_label` (unitless ordering key). */
+  setup_rank?: number;
+  /** Backend result rank for this row (unitless ordinal). */
+  rank?: number;
+  /** Contract lot size (quantity per lot). */
+  lot_size?: number;
 }
 
 export interface FnoScreenerError {
@@ -101,7 +109,9 @@ export interface FnoScreenerParams {
   preset?: FnoScreenerPreset;
   limit?: number;
   max_cost?: number;
+  min_cost?: number;
   min_pop?: number;
+  max_pop?: number;
   min_volume?: number;
   otm_min?: number;
   otm_max?: number;
@@ -110,8 +120,8 @@ export interface FnoScreenerParams {
 
 export const FNO_PRESETS: Record<FnoScreenerCallPreset, { label: string; description: string }> = {
   cheap_momentum: { label: "Cheap Momentum", description: "Low-premium setups riding intraday momentum" },
-  max_torque: { label: "Max Torque", description: "High gamma/delta leverage for quick scalps" },
-  balanced: { label: "Balanced", description: "POP, premium and IV efficiency in one score" },
+  max_torque: { label: "Max Torque", description: "Positive 1D/5D, ranked by estimated return on a 2% spot move" },
+  balanced: { label: "Balanced", description: "Positive 1D/5D, ranked by POP then estimated 2% move return" },
   high_pop: { label: "High POP", description: "Highest probability-of-profit calls" },
   breakout: { label: "Breakout", description: "Setups triggering on breakout candles" },
 };
@@ -122,8 +132,6 @@ export const FNO_PUT_PRESETS: Record<FnoScreenerPutPreset, { label: string; desc
   put_value: { label: "Cheap IV", description: "Lowest implied-vol puts (IV ≤ 35)" },
   put_high_pop: { label: "High POP", description: "Highest probability-of-profit puts (POP ≥ 25)" },
 };
-
-export const FNO_DEFAULT_LIMIT = 50;
 
 function setNumberParam(params: URLSearchParams, key: string, value: number | undefined): void {
   if (value === undefined || value === null || Number.isNaN(value)) return;
@@ -140,7 +148,9 @@ export function buildFnoScreenerUrl(params: FnoScreenerParams = {}): string {
   if (params.preset) searchParams.set("preset", params.preset);
   setNumberParam(searchParams, "limit", params.limit);
   setNumberParam(searchParams, "max_cost", params.max_cost);
+  setNumberParam(searchParams, "min_cost", params.min_cost);
   setNumberParam(searchParams, "min_pop", params.min_pop);
+  setNumberParam(searchParams, "max_pop", params.max_pop);
   setNumberParam(searchParams, "min_volume", params.min_volume);
   setNumberParam(searchParams, "otm_min", params.otm_min);
   setNumberParam(searchParams, "otm_max", params.otm_max);

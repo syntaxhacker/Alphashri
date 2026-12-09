@@ -58,6 +58,15 @@ type ConvertedLeg = { math: MathLeg; source: WorkspaceLeg };
 const finite = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
+/**
+ * Lot size carried on the workspace leg (`multiplier`, set from the dock/backend
+ * lot size at add-leg time). A leg reconstructed without one defaults to 1 —
+ * already-units — instead of silently vanishing from the payoff, matching the
+ * `multiplier || 1` convention elsewhere in the workspace. An explicit
+ * non-positive multiplier still drops the leg in `convert`.
+ */
+const legMultiplier = (leg: WorkspaceLeg): number => finite(leg.multiplier, 1);
+
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 
 function convert(legs: readonly WorkspaceLeg[]): ConvertedLeg[] {
@@ -67,7 +76,7 @@ function convert(legs: readonly WorkspaceLeg[]): ConvertedLeg[] {
     if (!leg) continue;
     const strike = finite(leg.strike, Number.NaN);
     const qty = finite(leg.qty, 0);
-    const multiplier = finite(leg.multiplier, 0);
+    const multiplier = legMultiplier(leg);
     if (!(strike > 0) || !(qty > 0) || !(multiplier > 0)) continue;
     out.push({
       math: {
@@ -96,7 +105,7 @@ export function toMatrixLegs(legs: readonly WorkspaceLeg[]): MatrixLeg[] {
     opt: math.type,
     strike: math.strike,
     premium: math.premium,
-    qty: finite(source.qty, 0) * finite(source.multiplier, 0),
+    qty: finite(source.qty, 0) * legMultiplier(source),
   }));
 }
 

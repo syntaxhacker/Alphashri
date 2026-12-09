@@ -29,6 +29,7 @@ import {
   FNO_PUT_PRESETS,
   type FnoScreenerParams,
   type FnoScreenerPreset,
+  type FnoScreenerExpiry,
   type FnoScreenerResponse,
   type FnoScreenerRow,
   type FnoScreenerSide,
@@ -62,12 +63,15 @@ function presetOptions(side: FnoScreenerSide) {
   }));
 }
 
+// All four range bounds go to the backend; the tab never filters rows locally.
 function screenerParams(
   side: FnoScreenerSide,
   preset: FnoScreenerPreset,
   expiry: string,
+  minCost: number | undefined,
   maxCost: number | undefined,
   minPop: number | undefined,
+  maxPop: number | undefined,
   symbol = "",
   refresh = false,
 ): FnoScreenerParams {
@@ -78,8 +82,10 @@ function screenerParams(
     ...(trimmed ? { symbol: trimmed.toUpperCase() } : {}),
     ...(expiry ? { expiry } : {}),
     limit: DEFAULT_LIMIT,
-    max_cost: maxCost,
+    ...(minCost !== undefined ? { min_cost: minCost } : {}),
+    ...(maxCost !== undefined ? { max_cost: maxCost } : {}),
     ...(minPop !== undefined ? { min_pop: minPop } : {}),
+    ...(maxPop !== undefined ? { max_pop: maxPop } : {}),
     ...(refresh ? { refresh: true } : {}),
   };
 }
@@ -129,50 +135,44 @@ export function FnoScreenerTab() {
     });
   };
 
-  // Fetch on mount and whenever symbol / side / preset / expiry / cost cap / POP floor change.
-  // Stale in-flight requests are aborted via the AbortController above.
+  // Fetch on mount and whenever symbol / side / preset / expiry or any of the
+  // four cost/POP range bounds change — every thumb is a backend param, so
+  // every change refetches. Stale in-flight requests are aborted above.
   createEffect(() => {
     const s = side();
     const p = preset();
     const e = expiry();
-    const mc = costMax();
-    const pop = popMin();
+    const cMin = costMin();
+    const cMax = costMax();
+    const pMin = popMin();
+    const pMax = popMax();
     const sym = symbol();
-    void fetchData(screenerParams(s, p, e, mc, pop, sym));
+    void fetchData(screenerParams(s, p, e, cMin, cMax, pMin, pMax, sym));
   });
 
   onCleanup(() => abortController?.abort());
 
   const handleRefresh = () => {
-    void fetchData(screenerParams(side(), preset(), expiry(), costMax(), popMin(), symbol(), true));
-  };
-
-  // The API filters one end of each pair (`max_cost`, `min_pop`); the opposite
-  // thumb is applied to the fetched rows so the control stays a real range.
-  const withinRange = (row: FnoScreenerRow): boolean => {
-    const lo = costMin();
-    const hi = costMax();
-    const pLo = popMin();
-    const pHi = popMax();
-    return (
-      (lo === undefined || row.cost_lot >= lo) &&
-      (hi === undefined || row.cost_lot <= hi) &&
-      (pLo === undefined || row.pop >= pLo) &&
-      (pHi === undefined || row.pop <= pHi)
+    void fetchData(
+      screenerParams(side(), preset(), expiry(), costMin(), costMax(), popMin(), popMax(), symbol(), true),
     );
   };
 
-  const rows = () => (Array.isArray(data()?.rows) ? data()!.rows : []).filter(withinRange);
+  // Backend rows verbatim: the API owns range filtering and preset ordering,
+  // and this tab applies neither locally.
+  const rows = () => (Array.isArray(data()?.rows) ? data()!.rows : []);
   const expiries = () => (Array.isArray(data()?.expiries) ? data()!.expiries : []);
   const asOfTime = () => {
     const raw = data()?.as_of;
     const match = typeof raw === "string" ? /T(\d{2}:\d{2})/.exec(raw) : null;
     return match ? match[1] : "—";
   };
-  // Symbol mode dedupes by symbol, keeping the first row per symbol (the
-  // backend already sorts by the selected preset, so the first is the best
-  // candidate). Contract mode shows every row. Both are pure derivations —
-  // switching modes never refetches.
+  // Symbol mode dedupes by symbol, keeping the first row per symbol. Rows
+  // arrive in backend preset (rank) order with no local filtering or sorting
+  // before this, so the first occurrence is the backend's best candidate for
+  // that symbol. Dedupe runs over the fetched rows only (`limit`-truncated;
+  // the header count reports the backend `matched` total). Contract mode
+  // shows every row. Both are pure derivations — switching modes never refetches.
   const displayRows = createMemo(() => {
     const allRows = rows();
     if (viewMode() === "contract") return allRows;
@@ -186,6 +186,12 @@ export function FnoScreenerTab() {
     return deduped;
   });
   const symbolCount = createMemo(() => new Set(rows().map((row) => row.symbol)).size);
+  // `matched` is the backend's pre-limit total; show it when present so a
+  // truncated page never reads as the full match count.
+  const contractCount = () => {
+    const matched = data()?.matched;
+    return typeof matched === "number" && Number.isFinite(matched) ? matched : rows().length;
+  };
   const showLoading = () => isLoading() && rows().length === 0;
   const showError = () => error() !== null && rows().length === 0;
   const backendIssue = createMemo(() => {
@@ -277,7 +283,7 @@ export function FnoScreenerTab() {
                   data-testid="fno-row-count"
                   className="whitespace-nowrap font-mono tabular-nums"
                 >
-                  {symbolCount()} symbols / {rows().length} contracts
+                  {symbolCount()} symbols / {contractCount()} contracts
                 </Text>
                 <Show when={data()!.stale}>
                   <Badge size="xs" color="warning" data-testid="fno-stale-badge">
@@ -392,7 +398,6 @@ export function FnoScreenerTab() {
             loading={false}
             loadingMessage="Scanning F&O setups…"
             emptyMessage="No F&O matches for these filters"
-            initialState={{ sorting: [{ id: "move_2pct_est", desc: true }] }}
             enableSorting
             stickyHeader
             fillContainer
@@ -402,7 +407,7 @@ export function FnoScreenerTab() {
             getRowTestId={(row) => `fno-row-${row.symbol}`}
             getRowCanExpand={() => true}
             renderSubComponent={(row) => (
-              <FnoRowDetail row={row} expiry={expiry() || data()?.expiry} />
+              <FnoRowDetail row={row} expiry={expiry() || data()?.expiry} expiries={expiries()} />
             )}
             bare
           />
@@ -496,12 +501,22 @@ function GreekStrip(props: { row: FnoScreenerRow }) {
   );
 }
 
-export function FnoRowDetail(props: { row: FnoScreenerRow; expiry?: string }) {
+export function FnoRowDetail(props: {
+  row: FnoScreenerRow;
+  expiry?: string;
+  expiries?: FnoScreenerExpiry[];
+}) {
   const row = () => props.row;
   const maxLoss = () => row().cost_lot;
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
 
+  // The wire `side` is authoritative when present — it wins even if the
+  // contract string disagrees. The string parse (and its CE default) is only
+  // the fallback for rows that carry no usable side.
   const legType = (): "CE" | "PE" => {
+    const sideRaw = String(row().side ?? "").trim().toUpperCase();
+    if (sideRaw === "PE" || sideRaw === "PUT") return "PE";
+    if (sideRaw === "CE" || sideRaw === "CALL") return "CE";
     const raw = String(row().contract ?? row().call ?? "").trim().toUpperCase();
     return raw === "PE" || raw.split(/\s+/).at(-1) === "PE" ? "PE" : "CE";
   };
@@ -514,9 +529,18 @@ export function FnoRowDetail(props: { row: FnoScreenerRow; expiry?: string }) {
       strike: row().strike,
       premium: row().premium,
       lots: 1,
-      lotSize: 1,
+      // Real per-lot scale when the backend sends it; older payloads omit it.
+      lotSize: row().lot_size ?? 1,
     },
   ];
+
+  // Backend `days_to_expiry` for the selected expiry wins; the UTC date calc
+  // is only the fallback when the expiries list lacks that date.
+  const dteYears = (): number | undefined => {
+    const match = (props.expiries ?? []).find((e) => e.date === props.expiry);
+    if (match && Number.isFinite(match.days_to_expiry)) return match.days_to_expiry / 365;
+    return expiryYearsFrom(props.expiry);
+  };
   const ivDecimal = () => {
     const iv = row().iv;
     return Number.isFinite(iv) && iv > 0 ? iv / 100 : Number.NaN;
@@ -590,7 +614,7 @@ export function FnoRowDetail(props: { row: FnoScreenerRow; expiry?: string }) {
             legs={legs()}
             spot={row().spot}
             iv={ivDecimal()}
-            dteYears={expiryYearsFrom(props.expiry)}
+            dteYears={dteYears()}
             height={200}
             onSnapshot={setSnapshot}
             data-testid={`fno-payoff-${row().symbol}`}

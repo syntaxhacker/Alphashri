@@ -739,7 +739,7 @@ const ChartView = () => {
     const pdcLevel = levelBook()?.levels.find(
       (level) =>
         level.source === "session" &&
-        String(level.evidence?.role ?? "") === "PDC" &&
+        (level.role === "PDC" || String(level.evidence?.role ?? "") === "PDC") &&
         typeof level.price === "number" &&
         level.price > 0,
     );

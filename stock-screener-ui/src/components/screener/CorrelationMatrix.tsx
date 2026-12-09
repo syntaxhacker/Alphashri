@@ -1,7 +1,7 @@
 import { CorrelationHeatmap } from "../common/CorrelationHeatmap";
 
 interface CorrelationMatrixProps {
-  matrix: number[][];
+  matrix: (number | null)[][];
   symbols: string[];
   isLoading?: boolean;
 }
@@ -13,7 +13,7 @@ export function CorrelationMatrix(props: CorrelationMatrixProps) {
       symbols={props.symbols}
       isLoading={props.isLoading}
       testId="correlation-matrix"
-      valueFormatter={(v: number) => v.toFixed(2)}
+      valueFormatter={(v: number | null) => (v == null ? "N/A" : v.toFixed(2))}
     />
   );
 }

@@ -12,6 +12,7 @@ import { PremiumTrackerPanel } from "./PremiumTracker/PremiumTrackerPanel";
 import { PositioningPanel } from "./Positioning/PositioningPanel";
 import { SimulatorPanel } from "./Simulator/SimulatorPanel";
 import { OptionsNav } from "./OptionsNav";
+import type { OptionChainLevels } from "@/api/upstoxOptions";
 
 interface OptionsPageProps {
   activeTab: string;
@@ -32,6 +33,7 @@ interface OptionsPageProps {
   positions?: any[];
   timestamp?: string;
   summary?: any;
+  levels?: OptionChainLevels | null;
 }
 
 export function OptionsPage(props: OptionsPageProps) {
@@ -150,6 +152,7 @@ export function OptionsPage(props: OptionsPageProps) {
               strikeMatrix={props.strikeMatrix}
               timestamp={props.timestamp}
               summary={props.summary}
+              levels={props.levels}
             />
           )}
 

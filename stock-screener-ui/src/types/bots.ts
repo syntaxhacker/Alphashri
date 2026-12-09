@@ -82,6 +82,11 @@ export interface PortfolioSummary {
   total_pnl_pct: number;
   daily_pnl: number;
   total_positions: number;
+  /** Backend-emitted in the top-level portfolio when bot state present; absent on the no-state fallback. */
+  unrealized_pnl_net?: number;
+  realized_pnl_today_net?: number;
+  day_start_total_value?: number;
+  daily_pnl_pct?: number;
   max_daily_loss_pct?: number;
   daily_loss_limit_exceeded?: boolean;
 }
@@ -124,6 +129,14 @@ export interface BotPosition {
   current_price: number;
   unrealized_pnl: number;
   unrealized_pnl_pct: number;
+  /** Backend PnL aliases (`enrich_position_pnl_fields`): `pnl`/`pnl_gross` gross, `pnl_net_unrealized` net of entry costs. */
+  pnl?: number;
+  pnl_pct?: number;
+  pnl_gross?: number;
+  pnl_net_unrealized?: number;
+  costs_est_entry?: number;
+  lot_size?: number | null;
+  qty_units?: number | null;
   stop_loss: number;
   take_profit: number;
   entry_time: string;

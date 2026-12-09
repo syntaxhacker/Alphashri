@@ -603,9 +603,9 @@ export function PayoffChartCore(props: {
   sigmaBand?: [number, number] | null;
   /**
    * Backend ±1σ range in points for the loaded chain (from
-   * `OptionDockChain.expectedMove`). Fallback only: the gated snapshot σ
-   * tracks live spot/IV ticks, this load-time value fills frames where the
-   * local model has no IV. Never overrides a live snapshot.
+   * `OptionDockChain.expectedMove`). Wins over the local snapshot σ
+   * (lane-10 backend-wins precedence); the snapshot σ is the fallback only
+   * when this is absent/NaN/non-positive.
    */
   expectedMove?: number | null;
 }) {
@@ -812,12 +812,12 @@ export function PayoffChartCore(props: {
 
   const showSigma = () => props.dteYears != null && Number.isFinite(props.dteYears);
 
-  /** Live gated snapshot σ first; backend load-time range only when the model has no IV. */
+  /** Backend expectedMove first (backend-wins precedence); local snapshot σ only when backend absent/NaN. */
   const footerSigma = (): number => {
-    const snap = snapshot();
-    if (snap && Number.isFinite(snap.sigma)) return snap.sigma;
     const backend = props.expectedMove;
-    return backend != null && Number.isFinite(backend) && backend > 0 ? backend : Number.NaN;
+    if (backend != null && Number.isFinite(backend) && backend > 0) return backend;
+    const snap = snapshot();
+    return snap && Number.isFinite(snap.sigma) ? snap.sigma : Number.NaN;
   };
 
   return (
@@ -882,7 +882,7 @@ export function PayoffChartCore(props: {
               testId="options-expected-move"
               bordered
               value={
-                snapshot() && Number.isFinite(footerSigma())
+                Number.isFinite(footerSigma())
                   ? Math.round(footerSigma()).toLocaleString("en-IN")
                   : "—"
               }

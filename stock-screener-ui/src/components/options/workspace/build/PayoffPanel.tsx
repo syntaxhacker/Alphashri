@@ -29,6 +29,11 @@ export interface PayoffPanelProps {
   spot: number;
   /** Decimal annual vol (0.15 = 15 %); null when the feed quotes none. */
   iv?: number | null;
+  /**
+   * Backend ±1σ range in points (`chain.expectedMove.range`). Display only:
+   * wins over the local model σ when present, never feeds the what-if inputs.
+   */
+  expectedMove?: number | null;
   asOf?: string;
   /** Explicit heatmap / table columns; otherwise the legs' distinct expiries. */
   expiries?: readonly string[];
@@ -442,6 +447,14 @@ export function PayoffPanel(props: PayoffPanelProps) {
       greeksByLeg: props.greeksByLeg,
     }),
   );
+  // Backend ±1σ range wins for display (one definition, `api/options.py`);
+  // the local model σ only fills frames the chain carried no range for.
+  const displaySigma = createMemo(() => {
+    const backend = props.expectedMove;
+    if (backend != null && Number.isFinite(backend) && backend > 0) return backend;
+    const local = model().sigma;
+    return Number.isFinite(local) && local > 0 ? local : null;
+  });
   const hasData = createMemo(() => model().hasLegs && Number.isFinite(spot()) && spot() > 0);
   const surfaceArgs = createMemo<SurfaceArgs>(() => ({
     model: model(),
@@ -514,7 +527,8 @@ export function PayoffPanel(props: PayoffPanelProps) {
           className="ml-auto font-mono tabular-nums"
           data-testid="payoff-view-values"
         >
-          DTE {whatIf().dteDays}d · IV {whatIf().ivPct}% · ±{whatIf().rangePct}% · spot {rupees(spot())}
+          DTE {whatIf().dteDays}d · IV {whatIf().ivPct}% · ±{whatIf().rangePct}% · spot {rupees(spot())} · ±1σ{" "}
+          {displaySigma() != null ? rupees(displaySigma()!) : "—"}
         </Text>
       </Flex>
 

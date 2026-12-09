@@ -35,7 +35,11 @@ export interface PayoffWorkbenchProps {
   onSnapshot?: (snapshot: PayoffSnapshot | null) => void;
 }
 
-/** Pure: map incoming legs onto the dock's leg contract. */
+/**
+ * Pure: map incoming legs onto the dock's leg contract. Workbench `qty` is
+ * already units (one lot's quantity, e.g. 65), so lots=1 × lotSize=qty
+ * preserves units exactly; max/BE display reads the canonical snapshot only.
+ */
 export function toDockLegs(legs: readonly WorkbenchLeg[], expiry: string): DockLeg[] {
   return legs.map((leg) => ({
     key: `${leg.opt}-${leg.strike}`,

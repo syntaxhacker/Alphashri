@@ -23,6 +23,9 @@ export interface MarketData {
   close_price?: number;
   bid_qty?: number;
   ask_qty?: number;
+  /** Backend per-leg OI change; null when prev_oi was not served (unknown, not 0). */
+  oi_change?: number | null;
+  oi_change_pct?: number | null;
 }
 
 export interface OptionContract {
@@ -35,6 +38,9 @@ export interface OptionContract {
   tick_size?: number;
   weekly?: boolean;
   market_data?: MarketData;
+  /** Backend per-leg OI change (mirrored inside market_data); null = unknown. */
+  oi_change?: number | null;
+  oi_change_pct?: number | null;
   option_greeks?: OptionGreeks;
   sentiment?: {
     type: string;
@@ -58,8 +64,10 @@ export interface Expiry {
 }
 
 export interface OptionChainSummary {
-  pcr: number;
-  max_pain: number;
+  /** Null when there is no CE OI to divide by — never a 0 sentinel. */
+  pcr: number | null;
+  /** Null when no OI means no pain level — never a 0 sentinel. */
+  max_pain: number | null;
   expected_move: {
     upper: number;
     lower: number;
@@ -68,7 +76,24 @@ export interface OptionChainSummary {
   total_ce_oi: number;
   total_pe_oi: number;
   dte: number;
-  atm_iv?: number;
+  atm_iv?: number | null;
+}
+
+export interface OptionChainWall {
+  strike: number;
+  side?: string | null;
+  strength?: number | null;
+  oi?: number | null;
+}
+
+export interface OptionChainLevels {
+  spot?: number | null;
+  step?: number | null;
+  call_wall?: OptionChainWall | null;
+  put_wall?: OptionChainWall | null;
+  call_walls?: OptionChainWall[] | null;
+  put_walls?: OptionChainWall[] | null;
+  max_pain?: { strike: number; side?: string | null; strength?: number | null; payout?: number | null } | null;
 }
 
 export interface StrikeRow {
@@ -86,6 +111,7 @@ export interface OptionChainResponse {
   timestamp?: string;
   chain: StrikeRow[];
   summary?: OptionChainSummary;
+  levels?: OptionChainLevels | null;
 }
 
 export interface FyersSymbolResponse {

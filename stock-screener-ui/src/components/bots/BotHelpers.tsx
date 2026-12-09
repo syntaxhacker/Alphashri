@@ -387,7 +387,7 @@ export function TradesTable(props: { trades: BotTrade[]; onRefresh: () => void }
     },
   ];
 
-  const wins = () => props.trades.filter((t) => t.pnl >= 0).length;
+  const wins = () => props.trades.filter((t) => t.pnl > 0).length;
   const losses = () => props.trades.filter((t) => t.pnl < 0).length;
 
   return (

@@ -3,10 +3,11 @@ import { Box, Select, Text, ToolbarRow } from "@/ui";
 import { CompactPanel } from "../../common/compact";
 import type {
   SectorHistoryMarket,
+  SectorHistoryPersistenceBand,
+  SectorHistoryPersistenceBandTransition,
   SectorHistorySeasonality,
   SectorHistorySeries,
 } from "../../../types/sectorHistory";
-import { monthlyTransitionCount } from "./historyMath";
 import { RankTransitionSankey } from "./visuals/RankTransitionSankey";
 import { MonthlyMovers } from "./visuals/MonthlyMovers";
 import { UnderwaterDrawdown } from "./visuals/UnderwaterDrawdown";
@@ -97,6 +98,8 @@ export function HistoryLab(props: {
   universe: string[];
   seasonality: SectorHistorySeasonality[];
   transitionN?: number;
+  bands?: readonly SectorHistoryPersistenceBand[];
+  bandTransitions?: readonly SectorHistoryPersistenceBandTransition[];
 }) {
   const [sector, setSector] = createSignal(
     defaultSector(props.universe, props.series, props.months),
@@ -140,12 +143,13 @@ export function HistoryLab(props: {
   const transitionDescription = createMemo(() => {
     const base = "where sectors move by rank band · aggregate band flows";
     const years = `${props.years}Y`;
-    if (props.months.length < 2) return `${base} · ${years}`;
-    const count =
-      typeof props.transitionN === "number" && Number.isFinite(props.transitionN)
-        ? props.transitionN
-        : monthlyTransitionCount(props.series);
-    return `${base} · n=${count} monthly transitions · ${years}`;
+    if (
+      typeof props.transitionN === "number" &&
+      Number.isFinite(props.transitionN)
+    ) {
+      return `${base} · n=${props.transitionN} monthly transitions · ${years}`;
+    }
+    return `${base} · ${years}`;
   });
 
   return (
@@ -181,6 +185,9 @@ export function HistoryLab(props: {
           <RankTransitionSankey
             months={props.months}
             series={props.series}
+            bands={props.bands}
+            bandTransitions={props.bandTransitions}
+            transitionN={props.transitionN}
             years={props.years}
             showHeader={false}
           />

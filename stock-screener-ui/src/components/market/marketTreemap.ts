@@ -233,100 +233,103 @@ export function isMarketSignedMetric(metric: string): boolean {
   return MARKET_SIGNED_METRICS.has(metric);
 }
 
-// One corporate-action print (+12026% in the live snapshot) otherwise becomes
-// the ramp's extent and leaves every normal ±5% tile at t≈0.02 — one colour.
-// MAD is the primary scale: a single absurd value cannot move a median. 1.4826
-// makes it a consistent normal sigma estimate; IQR (then a fraction of the
-// observed range) covers the degenerate case where >50% of rows are identical.
-export const ROBUST_MAD_SCALE = 1.4826;
-export const ROBUST_IQR_SCALE = 1.349;
-export const ROBUST_OUTLIER_SIGMAS = 4;
+/**
+ * Colour domains come from the backend over the pre-gate universe
+ * (`snapshot.aggregates.color_domains[metric]`), so the ramp keeps one meaning
+ * under any client filter. The client never re-derives a robust window from
+ * the visible rows. When aggregates are absent (old cache, or a caller not
+ * yet threaded) the disclosed fallback is the visible rows' own min/max —
+ * a temporary display stand-in, never a recomputed statistic.
+ */
+export interface MarketColorDomainBoundInput {
+  min?: number | null;
+  max?: number | null;
+  low?: number | null;
+  high?: number | null;
+}
 
-export interface RobustColorBounds {
-  low: number;
-  high: number;
+/** `{min,max}` / `{low,high}` object or `[min,max]` tuple, as shipped. */
+export type MarketColorDomainBound =
+  | MarketColorDomainBoundInput
+  | readonly [number | null | undefined, number | null | undefined];
+
+export type MarketColorDomains =
+  | Readonly<Record<string, MarketColorDomainBound | null | undefined>>
+  | null
+  | undefined;
+
+/** One `aggregates.sector_flow` row (universe-level, pre-gate). */
+export interface SectorFlowAggregateRow {
+  sector?: string | null;
+  turnover?: number | null;
+  signed_turnover?: number | null;
+  median_change?: number | null;
+  advances?: number | null;
+  declines?: number | null;
+  /** Members with no usable turnover. */
+  missing?: number | null;
+  missing_turnover?: number | null;
+  members?: number | null;
+  stock_count?: number | null;
+}
+
+/** Typed passthrough carried by the snapshot reader (F10a); all optional. */
+export interface MarketSnapshotAggregates {
+  color_domains?: MarketColorDomains;
+  sector_flow?: readonly SectorFlowAggregateRow[] | null;
+  sector_period?: unknown;
+  sector_52w?: unknown;
+  breadth?: unknown;
 }
 
 export interface MarketColorDomain {
   min: number;
   max: number;
-  /** The raw low/high was pulled inside the robust window (legend must say so). */
+  /** The domain sits inside the visible raw range (legend must say so). */
   clampedLow: boolean;
   clampedHigh: boolean;
 }
 
-function percentileSorted(sorted: number[], p: number): number {
-  if (!sorted.length) return Number.NaN;
-  if (sorted.length === 1) return sorted[0]!;
-  const at = (p / 100) * (sorted.length - 1);
-  const lo = Math.floor(at);
-  const hi = Math.ceil(at);
-  if (lo === hi) return sorted[lo]!;
-  return sorted[lo]! + (at - lo) * (sorted[hi]! - sorted[lo]!);
+function parseAggregateBound(
+  bound: MarketColorDomainBound | null | undefined,
+): { min: number; max: number } | null {
+  if (!bound || typeof bound !== "object") return null;
+  const pair = Array.isArray(bound)
+    ? [bound[0], bound[1]]
+    : [
+        (bound as MarketColorDomainBoundInput).min ?? (bound as MarketColorDomainBoundInput).low,
+        (bound as MarketColorDomainBoundInput).max ?? (bound as MarketColorDomainBoundInput).high,
+      ];
+  const [lo, hi] = pair;
+  if (typeof lo !== "number" || !Number.isFinite(lo)) return null;
+  if (typeof hi !== "number" || !Number.isFinite(hi)) return null;
+  return lo <= hi ? { min: lo, max: hi } : { min: hi, max: lo };
 }
 
 /**
- * Robust window for the fill ramp. Signed metrics diverge at zero, so their
- * window is symmetric — centred on the median first (the bulk need not sit at
- * zero) and then mirrored. Unusable extremes stay `±Infinity` when every
- * value is identical, which tells `marketColorDomain` not to clamp at all.
+ * The one domain used by BOTH market treemaps and both legends. Primary
+ * source is `aggregates.color_domains[metric]`; the visible rows are read
+ * only for the clamp flags (and the disclosed min/max fallback when no
+ * aggregate bound is present). Rows with no finite value are excluded,
+ * never zero-filled, and the underlying data is never rewritten.
  */
-export function robustColorBounds(values: number[], signed: boolean): RobustColorBounds {
-  const finite = (values ?? []).filter((v) => Number.isFinite(v));
-  if (!finite.length) return { low: Number.NEGATIVE_INFINITY, high: Number.POSITIVE_INFINITY };
-
-  const sorted = [...finite].sort((a, b) => a - b);
-  const center = percentileSorted(sorted, 50);
-  const deviations = sorted.map((v) => Math.abs(v - center)).sort((a, b) => a - b);
-  let spread = ROBUST_MAD_SCALE * percentileSorted(deviations, 50);
-  if (!(spread > 0)) {
-    spread =
-      (percentileSorted(sorted, 75) - percentileSorted(sorted, 25)) / ROBUST_IQR_SCALE;
-  }
-  if (!(spread > 0)) {
-    // No dispersion signal at all (>50% identical and a zero IQR). A lone
-    // extreme still has to saturate, so use half the observed range here.
-    spread = (sorted[sorted.length - 1]! - sorted[0]!) / (2 * ROBUST_OUTLIER_SIGMAS);
-  }
-  if (!(spread > 0)) return { low: Number.NEGATIVE_INFINITY, high: Number.POSITIVE_INFINITY };
-
-  const half = ROBUST_OUTLIER_SIGMAS * spread;
-  if (signed) {
-    const extent = Math.max(Math.abs(center - half), Math.abs(center + half), 0.01);
-    return { low: -extent, high: extent };
-  }
-  return { low: center - half, high: center + half };
-}
-
-/**
- * The one domain used by BOTH market treemaps and both legends. It is the raw
- * min/max clamped to the robust window, so a clean distribution keeps its old
- * exact fills while an outlier saturates at the ramp end instead of flattening
- * everything into one hue. Rows with no finite value are excluded, never
- * zero-filled into the median, and the underlying data is never rewritten.
- */
-export function marketColorDomain(stocks: HeatmapStock[], metric: string): MarketColorDomain {
+export function marketColorDomain(
+  stocks: HeatmapStock[],
+  metric: string,
+  colorDomains?: MarketColorDomains,
+): MarketColorDomain {
   const values = (stocks ?? [])
     .filter((stock) => !!stock)
     .map((stock) => getRawMetricValue(stock, metric))
     .filter((value): value is number => value !== null && Number.isFinite(value));
-  if (!values.length) return { min: 0, max: 1, clampedLow: false, clampedHigh: false };
+  const rawMin = values.length ? Math.min(...values) : null;
+  const rawMax = values.length ? Math.max(...values) : null;
 
-  const rawMin = Math.min(...values);
-  const rawMax = Math.max(...values);
-  const bounds = robustColorBounds(values, isMarketSignedMetric(metric));
-
-  if (isMarketSignedMetric(metric)) {
-    // `marketSignedMetricColor` only reads max(|min|,|max|), so shrink the extent
-    // itself. Clamping the raw ends (rather than forcing a symmetric pair)
-    // keeps an unclamped legend showing the true -12.9% .. +29.3% endpoints.
-    const rawExtent = Math.max(Math.abs(rawMin), Math.abs(rawMax), 0.01);
-    const extent = Math.min(rawExtent, bounds.high);
-    let min = Math.max(rawMin, -extent);
-    let max = Math.min(rawMax, extent);
-    // Degenerate (every finite value identical): ECharts' value mapping
-    // divides by (max-min) — a zero span paints every tile black. Widen
-    // symmetrically (same 5%/0.01 floor convention as the extent above).
+  const bound = parseAggregateBound(colorDomains?.[metric]);
+  if (bound) {
+    let { min, max } = bound;
+    // Degenerate bound: ECharts divides by (max-min) — widen symmetrically
+    // (same 5%/0.01 floor convention as the fallback below).
     if (min === max) {
       const pad = Math.max(Math.abs(min) * 0.05, 0.01);
       min -= pad;
@@ -335,26 +338,22 @@ export function marketColorDomain(stocks: HeatmapStock[], metric: string): Marke
     return {
       min,
       max,
-      clampedLow: min > rawMin,
-      clampedHigh: max < rawMax,
+      clampedLow: rawMin !== null && min > rawMin,
+      clampedHigh: rawMax !== null && max < rawMax,
     };
   }
 
-  let min = Math.max(rawMin, bounds.low);
-  let max = Math.max(min, Math.min(rawMax, bounds.high));
-  // Degenerate (every finite value identical): widen as in the signed branch
-  // above so value mapping never divides by a zero span.
+  // Fallback (aggregates absent): visible min/max ONLY, disclosed in the
+  // module comment above. `clamped*` stay false — nothing was clamped.
+  if (!values.length) return { min: 0, max: 1, clampedLow: false, clampedHigh: false };
+  let min = rawMin!;
+  let max = rawMax!;
   if (min === max) {
     const pad = Math.max(Math.abs(min) * 0.05, 0.01);
     min -= pad;
     max += pad;
   }
-  return {
-    min,
-    max,
-    clampedLow: min > rawMin,
-    clampedHigh: max < rawMax,
-  };
+  return { min, max, clampedLow: false, clampedHigh: false };
 }
 
 type Rgb = [number, number, number];

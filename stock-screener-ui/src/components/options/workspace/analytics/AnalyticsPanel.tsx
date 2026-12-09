@@ -68,22 +68,79 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
     return Number.isFinite(days) && days > 0 ? days : 1;
   };
 
-  let lastLoaded: string | null = null;
+  // Only REAL priced legs may ride the backend analytics request: a leg whose
+  // entry premium is missing/≤0 has no price to project, so the whole basket
+  // falls back to the leg-free payload and the local ProbPanel read. The
+  // what-if spot/IV/DTE overrides are deliberately NOT sent — they stay a
+  // local projection (explicit non-goal); only the traded basket is real.
+  // Basket-definition guard (mirrors the dock panel): the backend prices POP
+  // per expiry over that expiry's dated subset, while the chart prices every
+  // leg — sending a basket whose dated legs belong to another expiry would
+  // paint a subset POP over the all-legs curve. Send legs only when every
+  // dated leg is the selected expiry (undated legs ride every backend
+  // subset, matching the all-legs chart); otherwise load leg-free under the
+  // plain symbol key so ProbPanel keeps its labelled local fallback. Reading
+  // expiry() here makes the tracked effect below re-evaluate on expiry or
+  // basket changes (fetchKey derives from this guarded basket).
+  const fetchLegs = createMemo<DockLeg[] | undefined>(() => {
+    const current = legs();
+    const selectedExpiry = expiry();
+    const sendable = current.every((leg) => !leg.expiry || leg.expiry === selectedExpiry);
+    return current.length > 0 &&
+      sendable &&
+      current.every((leg) => Number.isFinite(leg.premium) && leg.premium > 0)
+      ? current
+      : undefined;
+  });
+  const fetchKey = createMemo(() => {
+    const basket = fetchLegs();
+    const legsPart = basket
+      ? basket
+          .map(
+            (leg) =>
+              `${leg.expiry}|${leg.type}|${leg.strike}|${leg.side}|${leg.premium}|${leg.lots}|${leg.lotSize}`,
+          )
+          .join(";")
+      : "";
+    return `${symbol()}|${legsPart}`;
+  });
+
+  let lastFetchKey: string | null = null;
+  let fetchTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(() => {
+    const key = fetchKey();
     const current = symbol();
-    if (current !== lastLoaded) {
-      lastLoaded = current;
-      if (current) untrack(() => void loadAnalytics(current));
-    }
+    const basket = fetchLegs();
+    if (!current || key === lastFetchKey) return;
+    lastFetchKey = key;
+    if (fetchTimer) clearTimeout(fetchTimer);
+    // Debounce ~300ms: leg edits arrive per keystroke/slider tick, and each
+    // one would otherwise fire its own analytics request; a burst coalesces
+    // into the single basket the user settles on.
+    fetchTimer = setTimeout(() => {
+      fetchTimer = undefined;
+      untrack(() => void loadAnalytics(current, basket));
+    }, 300);
   });
   onCleanup(() => {
-    lastLoaded = null;
+    if (fetchTimer) clearTimeout(fetchTimer);
+    fetchTimer = undefined;
+    lastFetchKey = null;
   });
 
   const data = () => optionsAnalyticsState.data;
   const ready = () => optionsAnalyticsState.status === "ready" && data() != null;
   const bf25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.bf25 ?? null;
   const rr25 = () => data()?.expiries.find((entry) => entry.date === expiry())?.rr25 ?? null;
+  // Per-expiry probability: the selected expiry's backend block wins over the
+  // payload's top-level (front-expiry) probability; no block → front as today.
+  const probData = createMemo(() => {
+    const payload = data();
+    if (!payload) return null;
+    const selected = expiry();
+    const entry = selected ? payload.expiries.find((candidate) => candidate.date === selected) : undefined;
+    return entry?.probability ? { ...payload, probability: entry.probability } : payload;
+  });
   const onKeyDown = (event: KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -204,7 +261,7 @@ export function AnalyticsPanel(props: AnalyticsPanelProps) {
                     spot={spot()}
                     iv={atmIv()}
                     dteYears={dteYears()}
-                    data={data()}
+                    data={probData()}
                   />
                 </Box>
               </Match>

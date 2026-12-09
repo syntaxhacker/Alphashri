@@ -860,7 +860,15 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   const sortedRawFrames = () =>
     [...rawFrames()].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
-  const legKeyOf = (leg: OptionReplayResult["legs"][number]) => `${leg.strike}-${leg.opt}`;
+  /** Backend leg key when present; strike-opt is the legacy-payload fallback. */
+  const strikeOptKeyOf = (leg: OptionReplayResult["legs"][number]) => `${leg.strike}-${leg.opt}`;
+  const legKeyOf = (leg: OptionReplayResult["legs"][number]) => leg.key ?? strikeOptKeyOf(leg);
+  const frameLegOf = (leg: OptionReplayResult["legs"][number], frame: ReplayFrame | null | undefined) =>
+    frame?.legs?.[legKeyOf(leg)];
+  const markOfLeg = (leg: OptionReplayResult["legs"][number], frame: ReplayFrame | null | undefined) =>
+    frame?.marks?.[legKeyOf(leg)] ?? frame?.marks?.[strikeOptKeyOf(leg)] ?? leg.entryPremium;
+  const activeOfLeg = (leg: OptionReplayResult["legs"][number], frame: ReplayFrame | null | undefined) =>
+    frame?.active?.[legKeyOf(leg)] ?? frame?.active?.[strikeOptKeyOf(leg)];
   const firstActiveFrame = (key?: string | null) =>
     sortedRawFrames().find((frame) =>
       key ? frame.active?.[key] === true : frameAnyActive(frame) === true,
@@ -873,7 +881,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
   // height; an all-flat/empty stack shrink-wraps so no void is left inside it.
   const anyChartLeg = (): boolean =>
     (result()?.legs ?? []).some((leg) => {
-      const rows = clipLegCandlesAtPlayhead(result()?.legCandles?.[legKeyOf(leg)] ?? [], asOf());
+      const rows = clipLegCandlesAtPlayhead(
+        result()?.legCandles?.[legKeyOf(leg)] ?? result()?.legCandles?.[strikeOptKeyOf(leg)] ?? [],
+        asOf(),
+      );
       return rows.length > 0 && !isFlatLegSeries(rows);
     });
   const anyLegActiveAtPlayhead = (): boolean => {
@@ -881,7 +892,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!cur) return false;
     if (frameAnyActive(cur) === null) return true;
     const legs = result()?.legs ?? [];
-    if (legs.length > 0) return legs.some((leg) => cur.active?.[legKeyOf(leg)] === true);
+    if (legs.length > 0) return legs.some((leg) => activeOfLeg(leg, cur) === true);
     return frameAnyActive(cur) ?? false;
   };
   const noLegFilledAtPlayhead = () => view().current !== null && !anyLegActiveAtPlayhead();
@@ -907,9 +918,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (legs.length === 0) return false;
     if (!list.every((frame) => frame.spot === list[0]!.spot)) return false;
     return legs.every((leg) => {
-      const key = legKeyOf(leg);
-      const first = list[0]!.marks[key];
-      return first !== undefined && list.every((frame) => frame.marks[key] === first);
+      const first = list[0]!.marks[legKeyOf(leg)] ?? list[0]!.marks[strikeOptKeyOf(leg)];
+      return (
+        first !== undefined &&
+        list.every(
+          (frame) => (frame.marks[legKeyOf(leg)] ?? frame.marks[strikeOptKeyOf(leg)]) === first,
+        )
+      );
     });
   };
   const snapshotNoteText = (): string | null => {
@@ -933,9 +948,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (!anyLegActiveAtPlayhead()) {
       return fillClock ? `Charges book at fill ${fillClock}` : "Charges book at fill";
     }
-    const gross = cur.grossPnl;
-    const chargesBooked = gross - cur.netPnl;
-    return `Gross ${money2(gross)} − charges ${money2(chargesBooked)} = ${money2(cur.netPnl)}`;
+    const gross = Number.isFinite(cur.grossPnl) ? cur.grossPnl : null;
+    const charges = cur.chargesBooked != null && Number.isFinite(cur.chargesBooked) ? cur.chargesBooked : null;
+    const net = Number.isFinite(cur.netPnl) ? cur.netPnl : null;
+    // Backend fields only: a missing chargesBooked omits the charges segment
+    // (legacy gross-only disclosure) instead of deriving it from gross/net.
+    if (gross !== null && charges !== null && net !== null) {
+      return `Gross ${money2(gross)} · entry charges booked ${money2(charges)} · net ${money2(net)}`;
+    }
+    if (gross !== null && charges !== null) {
+      return `Gross ${money2(gross)} · entry charges booked ${money2(charges)}`;
+    }
+    if (gross !== null) return `Gross ${money2(gross)}`;
+    return null;
   };
   /**
    * The commit bar's caption: what saving actually books, above the button.
@@ -976,7 +1001,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
         return `${leg.strike.toLocaleString("en-IN")} ${leg.opt} ₹${leg.entryPremium.toFixed(2)} at ${at}`;
       })
       .filter((print): print is string => print !== null);
-    const segments = [...prints, `entry charges ${money2(r.summary.costs)}`];
+    const entryCharges = r.summary.entryCosts ?? r.summary.costs;
+    const segments = [...prints, `entry charges ${money2(entryCharges)}`];
     return `Books ${prints.length} leg${prints.length === 1 ? "" : "s"} at the recorded fills — ${segments.join(" · ")}. No live order is placed.`;
   };
   const sourceBadgeLabel = (): string => {
@@ -988,8 +1014,18 @@ export function ReplayPanel(props: ReplayPanelProps) {
   };
   const footnote = () => {
     const cur = view().current ?? frames().at(-1) ?? null;
-    const booked = cur ? cur.grossPnl - cur.netPnl : 0;
-    return `Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (${money2(booked)} of ${money2(result()!.summary.costs)}).`;
+    const booked =
+      cur?.chargesBooked != null && Number.isFinite(cur.chargesBooked) ? cur.chargesBooked : null;
+    const total = result()!.summary.entryCosts ?? result()!.summary.costs;
+    const totalText =
+      total != null && Number.isFinite(total) ? money2(total) : null;
+    if (booked !== null && totalText !== null) {
+      return `Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (${money2(booked)} of ${totalText}).`;
+    }
+    if (booked !== null) {
+      return `Expiry payoff is intrinsic. Intraday P&L uses recorded premiums minus entry charges booked (${money2(booked)}).`;
+    }
+    return "Expiry payoff is intrinsic. Intraday P&L uses recorded premiums.";
   };
 
   const expiries = createMemo(() => matrixExpiries(expiryLabel(), symbolLabel()));
@@ -1340,26 +1376,42 @@ export function ReplayPanel(props: ReplayPanelProps) {
     }
     return parts.length > 0 ? ` · ${parts.join(" · ")}` : "";
   };
+  /** Sum of backend per-leg values, used only when no aggregate was sent. */
+  const sumByLeg = (byLeg: Record<string, number | null> | undefined): number | null => {
+    if (!byLeg) return null;
+    const values = Object.values(byLeg).filter(
+      (value): value is number => value != null && Number.isFinite(value),
+    );
+    return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
+  };
   /** "If closed at 15:00" line from the backend close-bound summary. */
   const exitSummary = (): string | null => {
     const summary = result()?.summary;
     if (!summary) return null;
     const boundClock = exitClock();
     const warn = exitWarnSuffix(boundClock, clockOf(frames().at(-1)?.t));
-    if (summary.netIfClosed != null && Number.isFinite(summary.netIfClosed)) {
-      const costs =
+    const netIfClosed =
+      summary.netIfClosed != null && Number.isFinite(summary.netIfClosed)
+        ? summary.netIfClosed
+        : sumByLeg(summary.netIfClosedByLeg);
+    if (netIfClosed !== null) {
+      const exitCosts =
         summary.exitCosts != null && Number.isFinite(summary.exitCosts)
-          ? ` · exit costs ${inr(summary.exitCosts)}`
-          : "";
-      return `If closed at ${boundClock} · net ${signed(summary.netIfClosed)}${costs}${warn}`;
+          ? summary.exitCosts
+          : sumByLeg(summary.exitCostsByLeg);
+      const costs = exitCosts !== null ? ` · exit costs ${inr(exitCosts)}` : "";
+      return `If closed at ${boundClock} · net ${signed(netIfClosed)}${costs}${warn}`;
     }
     // A preview has no close valuation yet: show the bounded last frame
-    // honestly instead of inventing exit costs.
+    // honestly instead of inventing exit costs. Charges come only from the
+    // backend field; absent on legacy frames the segment is omitted.
     const last = frames().at(-1);
     if (last) {
       const gross = Number.isFinite(last.grossPnl) ? last.grossPnl : 0;
-      const booked = gross - (Number.isFinite(last.netPnl) ? last.netPnl : 0);
-      return `If closed at ${boundClock} · premium move ${money2(gross)} − entry charges ${money2(booked)}; exit charges not included${warn}`;
+      const charges =
+        last.chargesBooked != null && Number.isFinite(last.chargesBooked) ? last.chargesBooked : null;
+      const chargesText = charges !== null ? ` − entry charges ${money2(charges)}` : "";
+      return `If closed at ${boundClock} · premium move ${money2(gross)}${chargesText}; exit charges not included${warn}`;
     }
     return `If closed at ${exitClock()} · no priced mark`;
   };
@@ -2507,7 +2559,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <For each={result()!.legs}>
                 {(leg) => {
                   const key = legCandleKey(leg.strike, leg.opt);
-                  const allCandles = () => result()?.legCandles?.[key] ?? [];
+                  const backendKey = legKeyOf(leg);
+                  const allCandles = () =>
+                    result()?.legCandles?.[backendKey] ?? result()?.legCandles?.[key] ?? [];
                   const candles = () => clipLegCandlesAtPlayhead(allCandles(), asOf());
                   const mark = () => legMark(allCandles(), exitClock());
                   const offsetBars = () => (candles().length < 10 ? 2 : 6);
@@ -2521,7 +2575,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     const span = first === last ? first : `${first}–${last}`;
                     return `Flat at ₹${(rows[0]?.c ?? 0).toFixed(2)} · ${rows.length} candles ${span}`;
                   };
-                  const fillClock = () => clockOf(fillIsoForLeg(leg, key));
+                  const fillClock = () => clockOf(fillIsoForLeg(leg, backendKey));
                   // Pre-entry, the clipped series is empty but the leg has
                   // future candles: name the fill and the first candle
                   // instead of a generic empty line. The fill clock is the
@@ -2642,24 +2696,50 @@ export function ReplayPanel(props: ReplayPanelProps) {
           <WorkstationPanel title="Legs at replay time" titleTone="neutral" testId="replay-legs" className="shrink-0">
             <For each={result()!.legs}>
               {(leg) => {
-                const key = `${String(leg.strike)}-${leg.opt}`;
-                const inactive = () => view().current?.active?.[key] === false;
+                const key = legKeyOf(leg);
+                const inactive = () => activeOfLeg(leg, view().current) === false;
                 const fillClock = () => clockOf(fillIsoForLeg(leg, key));
-                const mark = () => view().current?.marks[key] ?? leg.entryPremium;
-                const pnl = () =>
-                  (leg.action === "BUY" ? 1 : -1) *
-                  (mark() - leg.entryPremium) * Number(leg.qty);
-                const valueText = () =>
-                  inactive()
-                    ? fillClock()
-                      ? `Not filled yet — fills at ${fillClock()}`
-                      : "Not filled yet"
-                    : `₹${leg.entryPremium.toFixed(2)} → ₹${mark().toFixed(2)} premium · ${signed(pnl())} (before charges)`;
+                const mark = () => markOfLeg(leg, view().current);
+                // Backend-booked per-leg P&L only — never mark-minus-entry
+                // recomputed here. Absent on legacy payloads: gross-only below.
+                const frameLeg = () => frameLegOf(leg, view().current);
+                const legGross = () =>
+                  frameLeg()?.grossPnl != null && Number.isFinite(frameLeg()!.grossPnl!)
+                    ? frameLeg()!.grossPnl!
+                    : null;
+                const legNet = () =>
+                  frameLeg()?.netPnl != null && Number.isFinite(frameLeg()!.netPnl!)
+                    ? frameLeg()!.netPnl!
+                    : null;
+                const legCharges = () =>
+                  frameLeg()?.entryCostsBooked != null &&
+                  Number.isFinite(frameLeg()!.entryCostsBooked!)
+                    ? frameLeg()!.entryCostsBooked!
+                    : null;
+                const valueText = () => {
+                  if (inactive()) {
+                    return fillClock() ? `Not filled yet — fills at ${fillClock()}` : "Not filled yet";
+                  }
+                  const base = `₹${leg.entryPremium.toFixed(2)} → ₹${mark().toFixed(2)} premium`;
+                  const gross = legGross();
+                  const net = legNet();
+                  const charges = legCharges();
+                  if (net !== null) {
+                    const parts = [base];
+                    if (gross !== null) parts.push(`gross ${signed(gross)}`);
+                    if (charges !== null) parts.push(`entry charges ${money2(charges)}`);
+                    parts.push(`net ${signed(net)}`);
+                    return parts.join(" · ");
+                  }
+                  if (gross !== null) return `${base} · gross ${signed(gross)}`;
+                  return base;
+                };
+                const toneValue = () => legNet() ?? legGross() ?? 0;
                 return (
                   // Desktop: one aligned row, but the value wraps within its
-                  // min-w-0 cell — in the ~356px rail the `(gross, excl.
-                  // charges)` suffix drops to a second line instead of
-                  // clipping mid-word. Narrow: label above, value below.
+                  // min-w-0 cell — in the ~356px rail the gross/charges/net
+                  // suffix drops to a second line instead of clipping.
+                  // Narrow: label above, value below.
                   <div
                     className={`flex items-baseline justify-between gap-2 max-[639px]:flex-col max-[639px]:items-start max-[639px]:gap-1 ${tileMotion()}`}
                   >
@@ -2669,7 +2749,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     <Text
                       size="xs"
                       className="min-w-0 whitespace-normal break-words text-right font-mono tabular-nums max-[639px]:text-left"
-                      style={{ color: inactive() ? undefined : tone(pnl()) }}
+                      style={{ color: inactive() ? undefined : tone(toneValue()) }}
                       title={valueText()}
                     >
                       {valueText()}

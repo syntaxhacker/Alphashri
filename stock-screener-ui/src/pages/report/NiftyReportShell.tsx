@@ -422,6 +422,12 @@ function ReportBody(props: ReportBodyProps) {
     const t = store.replay.frameT?.();
     return typeof t === "string" && t.length >= 16 ? t.slice(11, 16) : null;
   });
+  // Partial store mocks in section suites may omit streamError; a missing
+  // accessor reads as no stream error, never a crash (same guard as focus).
+  const streamErrorMessage = createMemo(() => {
+    const read = store.data.streamError;
+    return typeof read === "function" ? read() : null;
+  });
   // The toolbar's `SNAPSHOT 21:25` and this reason read the same clock. Naming
   // the session keeps a stored snapshot from being mistaken for a live report.
   // With no usable snapshot the reason is its own honest sentence — repeating
@@ -557,6 +563,29 @@ function ReportBody(props: ReportBodyProps) {
             onRetry={() => void store.data.refresh()}
             withRetry
           />
+        </Box>
+      </Show>
+
+      <Show when={streamErrorMessage()}>
+        <Box style={{ padding: `${REPORT_PAD.md}px` }}>
+          <Box
+            data-testid="report-stream-error"
+            role="alert"
+            style={{
+              "border-left": `2px solid ${palette.NEGATIVE}`,
+              "border-radius": `${REPORT_RADIUS.xs}px`,
+              "background-color": palette.TINT_NEGATIVE,
+              padding: `${REPORT_PAD.md}px ${REPORT_PAD.lg}px`,
+              "font-family": palette.MONO,
+              "font-size": `${REPORT_FONT.body}px`,
+              "line-height": "1.4",
+              "letter-spacing": "0.02em",
+              color: palette.TEXT,
+              "white-space": "pre-wrap",
+            }}
+          >
+            {streamErrorMessage()}
+          </Box>
         </Box>
       </Show>
 

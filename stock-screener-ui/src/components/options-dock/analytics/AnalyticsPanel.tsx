@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createEffect, on, untrack } from "solid-js";
+import { Match, Show, Switch, createEffect, on, onCleanup, untrack } from "solid-js";
 import { Box as UiBox, Text as UiText, typeSize } from "@/ui";
 import type { ChainRow } from "@/api/optionsDock";
 import type { DockLeg } from "@/state/optionsDock";
@@ -41,8 +41,8 @@ function LoadingSkeleton() {
 
 /**
  * The lazy analytics body. Mounted only on a non-payoff tab, so opening or
- * polling the dock never fetches: the first activation fetches once per symbol
- * and the store's LRU serves every later open.
+ * polling the dock never fetches: the first activation fetches once per
+ * (symbol, legs) request and the store's LRU serves every later open.
  *
  * SMILE and PROB are chain-only and paint while the request is still in flight;
  * TERM and SURFACE need the analytics payload. After a failed load the retained
@@ -74,9 +74,37 @@ export function AnalyticsPanel(props: {
   helpOpen?: boolean;
   onHelpOpenChange?: (open: boolean) => void;
 }) {
+  // Leg edits renegotiate the zero-request budget: a new basket is a new
+  // analytics key, but a ~300 ms debounce stops per-keystroke cold builds.
+  // The previous frame stays painted while the new flight resolves (the
+  // store keeps it under its refreshing affordance); a superseded flight is
+  // aborted by the store, so a late payload can never paint the old basket.
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(() => {
     const symbol = props.symbol;
-    untrack(() => void loadAnalytics(symbol));
+    const selectedExpiry = props.selectedExpiry;
+    // Reading every leg field tracks basket edits (incl. premium ticks);
+    // the store dedupes identical baskets back to a zero-request cache hit.
+    const legs = props.legs.map((leg) => ({ ...leg }));
+    // Basket-definition guard (the single guard, at this load layer): the
+    // backend prices POP per expiry over that expiry's dated subset, while
+    // the chart/scenarios/local snapshot price every leg. Sending a basket
+    // whose dated legs belong to another expiry would paint a subset POP
+    // over the all-legs curve. Send legs only when every dated leg is the
+    // selected expiry (undated legs ride every backend subset, matching
+    // the all-legs chart); otherwise load leg-free under the plain symbol
+    // key so ProbPanel keeps its labelled local fallback.
+    const sendable = legs.every((leg) => !leg.expiry || leg.expiry === selectedExpiry);
+    untrack(() => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(
+        () => void loadAnalytics(symbol, sendable ? legs : undefined),
+        300,
+      );
+    });
+  });
+  onCleanup(() => {
+    if (debounceTimer) clearTimeout(debounceTimer);
   });
 
   createEffect(
@@ -183,6 +211,7 @@ export function AnalyticsPanel(props: {
             spot={props.spot}
             iv={props.atmIv}
             dteYears={props.dteYears}
+            expiry={props.selectedExpiry}
             data={liveData()}
           />
         </Match>

@@ -19,6 +19,9 @@ export type { PayoffSnapshot } from "./PayoffChartCore";
  *
  * `showHeader={false}` drops only the 22px title strip and its hairline: the
  * analytics band owns the header there. Every testid, metric and footer stays.
+ *
+ * σ is backend-wins on both surfaces: this panel's band and the core's
+ * footer cell read the backend expectedMove first, snapshot σ as fallback.
  */
 export function PayoffPanel(props: {
   legs: DockLeg[];
@@ -27,16 +30,25 @@ export function PayoffPanel(props: {
   iv: number | null;
   dteYears: number;
   showHeader?: boolean;
+  /**
+   * Backend ±1σ range in points for the loaded chain (chain
+   * `expectedMove.range`). Backend-wins for the σ band; the gated snapshot
+   * sigma is the fallback when absent.
+   */
+  expectedMove?: number | null;
 }) {
   // Published by the core's single gated recompute — no second payoff integral.
   const [snapshot, setSnapshot] = createSignal<PayoffSnapshot | null>(null);
 
   const ivDecimal = () => volPointsToIvDecimal(props.iv);
-  // Anchor the band to the gated snapshot, not the raw frame: a sub-epsilon
-  // spot tick must not repaint the canvas just because σ moved a few paise.
+  // Backend σ wins the band when present; otherwise anchor to the gated
+  // snapshot, not the raw frame: a sub-epsilon spot tick must not repaint
+  // the canvas just because σ moved a few paise.
   const sigmaBand = createMemo((): [number, number] | null => {
-    const sigma = snapshot()?.sigma;
     const spot = untrack(() => props.spot);
+    const backend = props.expectedMove;
+    if (backend != null && finite(backend)) return [spot - backend, spot + backend];
+    const sigma = snapshot()?.sigma;
     return sigma != null && finite(sigma) ? [spot - sigma, spot + sigma] : null;
   });
 
@@ -67,6 +79,7 @@ export function PayoffPanel(props: {
         guides={legGuides(props.legs)}
         breakevens={snapshot()?.breakevens}
         sigmaBand={sigmaBand()}
+        expectedMove={props.expectedMove ?? null}
         onSnapshot={setSnapshot}
       />
     </Box>
