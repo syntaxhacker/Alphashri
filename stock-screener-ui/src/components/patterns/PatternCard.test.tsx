@@ -245,7 +245,11 @@ describe("PatternCard", () => {
         <PatternCard hit={{ ...CONSOLIDATION, display_status: "armed", pct_to_trigger: -7.7 }} />
       ));
       expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
-      expect(screen.getByTestId("patterns-card-to-trigger-CONS")).toHaveTextContent("−7.7% to trigger");
+      const trigger = screen.getByTestId("patterns-card-to-trigger-CONS");
+      expect(trigger).toHaveTextContent("−7.7% to trigger");
+      expect(trigger).toHaveAttribute("title", "−7.7% to trigger");
+      expect(trigger).not.toHaveClass("truncate");
+      expect(trigger).toHaveClass("whitespace-normal", "break-words", "min-w-0");
     });
 
     test("positive pct_to_trigger renders verbatim with a + sign", () => {

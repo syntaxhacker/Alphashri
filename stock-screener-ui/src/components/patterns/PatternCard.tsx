@@ -215,12 +215,12 @@ export function PatternCard(props: PatternCardProps) {
             <Text
               data-testid={`patterns-card-to-trigger-${hit().symbol}`}
               size="xs"
+              title={`${formatSignedPct1(pctToTrigger()!)} to trigger`}
               c={(pctToTrigger() ?? 0) >= 0 ? "success" : "dimmed"}
-              className="font-mono tabular-nums"
+              className="font-mono tabular-nums min-w-0 whitespace-normal break-words"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 "line-height": 1.1,
-                "white-space": "nowrap",
               }}
             >
               {`${formatSignedPct1(pctToTrigger()!)} to trigger`}

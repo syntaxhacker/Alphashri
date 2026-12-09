@@ -282,7 +282,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
                           aria-label={`Open ${label} on TradingView`}
                           title={`View ${label} on TradingView`}
                           data-testid="patterns-dock-tv"
-                          className="mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+                          className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
                         >
                           <IconExternalLink size={14} />
                         </Box>
