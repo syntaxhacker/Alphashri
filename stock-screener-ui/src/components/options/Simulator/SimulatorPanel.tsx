@@ -496,7 +496,7 @@ export function SimulatorPanel(props: SimulatorPanelProps) {
                         >
                           <Box className="flex flex-col gap-0 min-w-0 w-full">
                             <Text size="sm" fw={700}>{template.name}</Text>
-                            <Text size="xs" className="text-fin-text-muted">{template.blurb}</Text>
+                            <Text size="xs" title={template.blurb} className="min-w-0 max-w-full truncate text-fin-text-muted">{template.blurb}</Text>
                           </Box>
                         </Button>
                       );

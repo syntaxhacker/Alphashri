@@ -57,8 +57,12 @@ export const PAYOFF_GRID_TOP = 26;
 /**
  * The strike caption and the ±1σ caption can share an x when the guide sits at
  * the band edge. Give them separate rows instead of fighting over the same one.
+ * 40 (not the 26 grid top) puts ±1σ below the top:2 (flat-vol) and top:16
+ * (density) legend rows — at 26 its glyphs shared a row with them and stacked
+ * under the DOM Prob title with ~6px leading. V286 measured ink: 6 blank
+ * rows between density and σ (anchor offsets alone are not glyph gaps).
  */
-export const SIGMA_LABEL_OFFSET_Y = 26;
+export const SIGMA_LABEL_OFFSET_Y = 40;
 /** Tick-label band under the plot. */
 export const PAYOFF_GRID_BOTTOM = 20;
 /**
@@ -561,7 +565,22 @@ function buildOption(
             {
               type: "text",
               left: 48,
-              top: 2,
+              // Own row below the top:2 flat-vol row. top:16 is a +14 anchor
+              // delta vs the top:2 intermediate staging baseline (00e55d9f…;
+              // +22/+21 ink vs the pre-posfix backup 36cd91db… — see
+              // recapture-posfix2/CORRECTION.md), not glyph clearance: V286
+              // measured only 4 blank rows flat-vol->density and 6 rows
+              // σ->density. It does NOT clear guide row 0: density ink
+              // (canvas 17-28; main 17-27 + 1px descender row 28) shares
+              // row 0's ~13-23 band (insideEndTop bottom-aligns at dy
+              // -5+offset). No overprint in that capture only because guide
+              // labels sat at abs x911-1008 vs density abs x242-391 (canvas
+              // 48-197); latent risk if a row-0/1 label lands there — this
+              // graphic is outside placedLabels. The ₹6.0K tick is likewise
+              // adjacent (0 blank rows: tick ink abs 198-206 vs density main
+              // bottom 197) but x-disjoint (tick abs x243-273 vs descender
+              // x323).
+              top: 16,
               style: {
                 // A probability density shares the rupee axis, so it must be
                 // named as scaled rather than read as a second P&L series.
@@ -849,8 +868,9 @@ export function PayoffChartCore(props: {
         </Show>
       </Box>
       <Show when={props.footer ?? true}>
+        {/* pb-1: glyphs clip at the viewport edge in the maximised dock, where this footer sits flush at the bottom (V416 inner-diagnostics). */}
         <Box
-          className="flex min-h-[28px] items-stretch border-t border-fin-border"
+          className="flex min-h-[28px] items-stretch border-t border-fin-border pb-1"
           data-testid="options-payoff-footer"
         >
           <PayoffMetric label="BE" testId="options-breakevens" value={beText()} />

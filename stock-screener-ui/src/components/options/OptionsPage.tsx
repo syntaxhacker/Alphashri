@@ -21,6 +21,7 @@ interface OptionsPageProps {
   selectedExpiry: string;
   loading: boolean;
   error: string | null;
+  positionsError?: string | null;
   filters: any;
   spotPrice: number | null;
   setUnderlying: (u: string) => void;
@@ -162,7 +163,7 @@ export function OptionsPage(props: OptionsPageProps) {
                 className="options-tab-content flex flex-col w-full min-h-0"
                 data-testid="options-positions-tab"
               >
-                <PositionsPanel positions={props.positions || []} />
+                <PositionsPanel positions={props.positions || []} error={props.positionsError ?? null} />
               </div>
             )}
 

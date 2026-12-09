@@ -99,6 +99,14 @@ describe("SimulatorPanel", () => {
     expect(screen.getByTestId("simulator-template-iron-condor")).toBeInTheDocument();
   });
 
+  it("ellipsizes template blurbs inside the rail instead of overflowing the button", () => {
+    renderPanel();
+    const blurb = "BUY 1 ATM CE + BUY 1 ATM PE. Profits from big moves either way.";
+    const el = screen.getByText(blurb);
+    expect(el).toHaveClass("truncate", "min-w-0");
+    expect(el).toHaveAttribute("title", blurb);
+  });
+
   it("selecting a template builds ATM legs with live LTP entries", async () => {
     renderPanel();
     fireEvent.click(screen.getByTestId("simulator-template-long-call"));

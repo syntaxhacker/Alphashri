@@ -32,7 +32,9 @@ export function PositioningChart(props: PositioningChartProps) {
         },
         { axisPointer: { type: "shadow" } },
       ),
-      grid: { left: 8, right: 16, top: 8, bottom: 24, containLabel: true },
+      // xAxis name "Net Cr" anchors at the axis end (default 12px, ~6 chars
+      // ≈42px wide): right margin must exceed its width or it clips to "Ne".
+      grid: { left: 8, right: 56, top: 8, bottom: 24, containLabel: true },
       xAxis: { type: "value", scale: true, name: "Net Cr" },
       yAxis: { type: "category", data: strikes, name: "Strike", axisLabel: { hideOverlap: true } },
       series: [
