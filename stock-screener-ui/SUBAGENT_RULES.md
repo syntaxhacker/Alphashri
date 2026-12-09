@@ -396,7 +396,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode/tinsel-alpha-free` ("Tinsel Alpha Free", the current session model) — user instruction, 2026-12-07 |
+| **Default and only model for all subagent work** | `opencode/muse-ember-1.1-free` ("Muse Ember 1.1 Free", the current session model) — user instruction, 2026-12-09 |
 | Never use | `commandcode/*`, or any other provider/model without explicit user approval |
 | If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
