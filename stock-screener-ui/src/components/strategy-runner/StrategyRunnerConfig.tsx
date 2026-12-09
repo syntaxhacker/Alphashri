@@ -230,6 +230,7 @@ export function StrategyRunnerConfig(props: Props) {
                         size="sm"
                         variant="subtle"
                         color="secondary"
+                        aria-label="Reset strategy runner config"
                         data-testid="sr-reset"
                         onClick={props.reset}
                       >

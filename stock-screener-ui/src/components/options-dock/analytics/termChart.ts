@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 /**
  * Pure view-model + ECharts option for the ATM-IV-by-expiry (term) panel.
  *

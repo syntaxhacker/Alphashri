@@ -26,6 +26,7 @@ import {
   setupSectorMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
+import { EVIDENCE_SESSION_DATE } from "../mocks/sessionDates";
 import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
 import { setupPatternEvidenceMocks } from "../mocks/patternEvidence";
 import { setupScreenerEvidenceMocks } from "../mocks/screenerEvidence";
@@ -288,7 +289,7 @@ const EMPTY_PATTERN_SUMMARY = {
   confirmed: 0,
   bullish: 0,
   bearish: 0,
-  data_through: "2026-11-20",
+  data_through: EVIDENCE_SESSION_DATE,
   last_scan_at: new Date().toISOString(),
 };
 

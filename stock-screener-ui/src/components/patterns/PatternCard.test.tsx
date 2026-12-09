@@ -88,10 +88,22 @@ describe("PatternCard", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
 
-  test("flags cards with missing candles (red border + No chart badge)", () => {
+  test("marks missing candles neutrally (no error tone, no red border)", () => {
     render(() => <PatternCard hit={HIT} />);
-    expect(screen.getByTestId("patterns-card-no-data-IRCON")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-card-no-data-IRCON")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-card-no-data-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
+    const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
+    expect(card.className).not.toContain("border-fin-negative");
+    expect(card.className).toContain("border-fin-border");
+  });
+
+  test("keeps the full pattern name available when the label truncates", () => {
+    render(() => <PatternCard hit={HIT} />);
+    const name = screen.getByText("Falling Wedge");
+    expect(name).toHaveAttribute("title", "Falling Wedge");
+    expect(name.className).toContain("min-w-0");
   });
 
   test("no flag when candles are present", () => {

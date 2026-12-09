@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { NiftyStrike } from "@/types/niftyReport";
@@ -8,6 +8,7 @@ import { setLiveTick } from "./niftyStreamSolid";
 import {
   getNiftyOiColumns,
   NiftyOiChain,
+  OI_CHAIN_CUE_LANE_PX,
   OI_CHAIN_DESK_WIDTH,
   OI_CHAIN_HEADER_HEIGHT,
   OI_CHAIN_MAX_HEIGHT,
@@ -165,7 +166,10 @@ describe("option-chain row emphasis and panel sizing", () => {
   });
 
   test("the phone reserve fits two full strike rows below the sticky header", () => {
-    const chrome = 32 + 40 + OI_CHAIN_HEADER_HEIGHT; // tabs + panel header + table header
+    // tabs + panel header + stacked CE/PE readout (2×16px lines + 8px padding
+    // + 2px gap + 1px hairline) + table header
+    const sigReadout = 43;
+    const chrome = 32 + 40 + sigReadout + OI_CHAIN_HEADER_HEIGHT;
     const rowsArea = OI_CHAIN_MOBILE_ROW_PX - chrome;
     expect(rowsArea).toBeGreaterThanOrEqual(2 * OI_CHAIN_METRICS.rowHeight);
     expect(rowsArea).toBeLessThan(3 * OI_CHAIN_METRICS.rowHeight);
@@ -491,6 +495,46 @@ describe("option-chain vertical cue — narrow copy and opaque viewport lane", (
       )!.style.position,
     ).toBe("sticky");
     expect(screen.getByTestId("nifty-chain-scroll-cue")).toHaveTextContent("⇄");
+  });
+
+  test("the vertical cue retires at the scroll end and reserves its lane", async () => {
+    mountFullChain();
+    const wrap = screen.getByTestId("nifty-oi-wrap") as HTMLElement;
+    const scroller = wrap.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    expect(scroller).toBeTruthy();
+    // The scroller reserves the pill's lane so the last row can clear it.
+    expect(wrap.className).toContain(
+      "[&_.paper-tanstack-scroll]:[padding-bottom:var(--oi-chain-cue-lane)]",
+    );
+    expect(wrap.style.getPropertyValue("--oi-chain-cue-lane")).toBe(
+      `${OI_CHAIN_CUE_LANE_PX}px`,
+    );
+    expect(screen.getByTestId("nifty-chain-v-scroll-overlay")).toHaveAttribute(
+      "data-chain-cue-lane",
+      String(OI_CHAIN_CUE_LANE_PX),
+    );
+
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 800 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 200 });
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    await waitFor(() =>
+      expect(screen.getByTestId("nifty-chain-v-scroll-cue")).toBeInTheDocument(),
+    );
+
+    // At the end the pill has nothing left to reveal: it must not sit on the
+    // last strike row.
+    scroller.scrollTop = 600;
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(screen.queryByTestId("nifty-chain-v-scroll-cue")).toBeNull());
+    // The sideways cue is independent and stays until its own end.
+    expect(screen.getByTestId("nifty-chain-h-scroll-cue")).toBeInTheDocument();
+
+    Object.defineProperty(wrap, "scrollWidth", { configurable: true, value: 700 });
+    Object.defineProperty(wrap, "clientWidth", { configurable: true, value: 300 });
+    wrap.scrollLeft = 400;
+    fireEvent.scroll(wrap);
+    await waitFor(() => expect(screen.queryByTestId("nifty-chain-v-scroll-overlay")).toBeNull());
   });
 });
 

@@ -1,7 +1,7 @@
 import { typeSize } from "@/ui";
 import { createMemo, Show } from "solid-js";
-import type { TableColumnDef } from "../paper-trading/TanStackTable";
-import { TanStackTable } from "../paper-trading/TanStackTable";
+import type { TableColumnDef } from "@/components/common/TanStackTable";
+import { TanStackTable } from "@/components/common/TanStackTable";
 import { CompactPanel } from "../common/compact";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
@@ -149,6 +149,8 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
     <Show when={props.summary}>
       <CompactPanel title="Per-Strategy Breakdown" data-testid="replay-summary">
         <TanStackTable<BreakdownRow>
+          metricsPreset="paper"
+          remountChangedRows
           data={rows()}
           columns={columns()}
           dataTestId="replay-summary-table"

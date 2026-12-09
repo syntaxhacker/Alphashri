@@ -1,4 +1,5 @@
 import { For } from "solid-js";
+import { Text } from "@/ui";
 
 const TAB_BAND_H = 31;
 const SCOPE_BAND_H = 26;
@@ -88,6 +89,18 @@ export function PatternSkeleton() {
       >
         <For each={TOOL_WIDTHS}>{(width) => <Bar width={`${width}px`} height="20px" />}</For>
       </div>
+
+      <Text
+        size="xs"
+        c="dimmed"
+        fw={600}
+        span
+        className="flex shrink-0 items-center gap-1.5 px-1 py-1"
+        data-testid="patterns-skeleton-label"
+      >
+        <span aria-hidden="true" className="inline-block size-2 animate-pulse rounded-full bg-fin-text-muted" />{" "}
+        Loading patterns…
+      </Text>
 
       <PatternGridSkeleton />
     </div>

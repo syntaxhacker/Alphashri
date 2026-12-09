@@ -78,17 +78,35 @@ function liftForText(fill: string, anchor: string): string {
   return anchor;
 }
 
+export interface ReturnRamp {
+  negative: boolean;
+  /** Magnitude normalized to [0, 1] against the span. */
+  t: number;
+}
+
+/**
+ * Shared signed-return ramp math (audit #5): direction + clamped magnitude
+ * fraction. `null` for zero/non-finite values — presentations decide what
+ * zero means (opaque neutral here, transparent tint in rotation heat).
+ * A non-positive/non-finite `maxAbs` falls back to the value's own magnitude
+ * (t = 1), matching the former returnColor behaviour exactly.
+ */
+export function returnRamp(value: number, maxAbs: number): ReturnRamp | null {
+  if (!Number.isFinite(value) || value === 0) return null;
+  const magnitude = Math.abs(value);
+  const span = Number.isFinite(maxAbs) && maxAbs > 0 ? Math.abs(maxAbs) : magnitude;
+  return { negative: value < 0, t: clamp01(magnitude / span) };
+}
+
 /**
  * Signed-return fill: blue for negative, orange for positive, neutral at zero.
  * Magnitude controls the distance from neutral, capped at `maxAbs`.
  */
 export function returnColor(value: number, maxAbs: number): string {
-  if (!Number.isFinite(value) || value === 0) return CHART_NEUTRAL;
-  const magnitude = Math.abs(value);
-  const span = Number.isFinite(maxAbs) && maxAbs > 0 ? Math.abs(maxAbs) : magnitude;
-  const t = clamp01(magnitude / span);
-  const anchor = value < 0 ? CHART_NEGATIVE : CHART_POSITIVE;
-  return liftForText(interpolateHex(CHART_NEUTRAL, anchor, t), anchor);
+  const ramp = returnRamp(value, maxAbs);
+  if (ramp === null) return CHART_NEUTRAL;
+  const anchor = ramp.negative ? CHART_NEGATIVE : CHART_POSITIVE;
+  return liftForText(interpolateHex(CHART_NEUTRAL, anchor, ramp.t), anchor);
 }
 
 /** Share fill: dark at zero, cyan at `max`. */

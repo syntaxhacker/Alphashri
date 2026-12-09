@@ -7,6 +7,9 @@ drifting apart.
 from datetime import datetime, timedelta
 from typing import Optional
 
+import config
+
+from trading.week52.config import WEEK52_LOOKBACK_DAYS
 from trading.week52.math import calendar_days_between
 from trading.week52_utils import calculate_52w_high
 
@@ -25,11 +28,11 @@ def build_52w_daily_snapshot(
     ``df_length``); the API deliberately omits them from its envelope.
     """
     if date_str:
-        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=400)).strftime("%Y-%m-%d")
+        from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
         to_date = date_str
     else:
-        to_date = datetime.now().strftime("%Y-%m-%d")
-        from_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
+        to_date = datetime.now(config.IST).strftime("%Y-%m-%d")
+        from_date = (datetime.now(config.IST) - timedelta(days=WEEK52_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
 
     df = api.fetch_historical_data_v3(
         symbol=symbol,

@@ -457,6 +457,15 @@ describe("RangeSlider", () => {
     }
   });
 
+  it("paints the shared offset focus ring on every thumb", () => {
+    renderSlider();
+    for (const thumb of screen.getAllByRole("slider")) {
+      expect(thumb.className).toContain("focus-visible:ring-2");
+      expect(thumb.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+      expect(thumb.className).toContain("focus-visible:ring-offset-2");
+    }
+  });
+
   it("does not move ten steps on PageUp in range mode", () => {
     const { onChange } = renderSlider();
     const [, maxThumb] = screen.getAllByRole("slider");
@@ -634,5 +643,26 @@ describe("trackHitHeight", () => {
   it("keeps the single Slider at the 20px default when unset", () => {
     const { track } = renderSingleSlider();
     expect(track().style.height).toBe("20px");
+  });
+});
+
+describe("RangeSlider — visual states", () => {
+  it("dims the rail and fill when disabled", () => {
+    renderSlider({ disabled: true });
+    const rail = (screen.getByTestId("rng-track") as HTMLElement).firstElementChild as HTMLElement;
+    expect(rail.className).toContain("opacity-50");
+    expect((rail.firstElementChild as HTMLElement).className).toContain("bg-fin-primary/40");
+  });
+
+  it("brightens the fill on hover and while dragging", () => {
+    const { container } = renderSlider();
+    const track = container.querySelector('[data-testid="rng-track"]') as HTMLElement;
+    const fill = track.firstElementChild!.firstElementChild as HTMLElement;
+    expect(fill.className).toContain("group-hover:bg-fin-primary/90");
+
+    stubTrackGeometry(track);
+    pointer(track, "pointerdown", PAD + 40);
+    expect(fill.className).toContain("bg-fin-primary");
+    expect(fill.className).not.toContain("bg-fin-primary/70");
   });
 });

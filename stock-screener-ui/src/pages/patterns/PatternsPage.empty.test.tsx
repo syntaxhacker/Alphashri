@@ -59,7 +59,10 @@ describe("PatternsPage empty and error states", () => {
   test("a failed scan with no rows shows a retryable error state, not the generic empty copy", () => {
     const props = makeProps({ results: [], total: 0, error: "Scan failed: boom" });
     r(() => <PatternsPage {...props} />);
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
     // "No patterns match the current filters" is false for a failed scan: it
     // describes a filtering outcome, not a request that never produced rows.
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
@@ -75,7 +78,10 @@ describe("PatternsPage empty and error states", () => {
         {...makeProps({ results: [makeHit()], total: 1, error: "Scan failed: boom" })}
       />
     ));
-    expect(screen.getByTestId("patterns-error")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
+    expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
     expect(screen.queryByTestId("patterns-error-retry")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
   });

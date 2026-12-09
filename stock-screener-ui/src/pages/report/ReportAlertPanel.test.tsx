@@ -913,6 +913,9 @@ describe("ReportAlertPanel", () => {
 
   test("clear-all is a persisted view-clear: backend rows stay hidden after remount", async () => {
     const today = todayIST();
+    // Recorded rows predate the clear, so stamp them in the past relative to
+    // now: a fixed clock time (e.g. 09:30 IST) is future-dated on pre-market
+    // runs and would read as a new row arriving after the clear.
     fetchArmingMock.mockResolvedValue({
       date: today,
       count: 1,
@@ -920,7 +923,7 @@ describe("ReportAlertPanel", () => {
         {
           id: "arm:be-old",
           date: today,
-          t: `${today}T09:30:00+05:30`,
+          t: new Date(now(-120_000)).toISOString(),
           score: 6,
           max: 11,
           reasons: ["puts sold"],
@@ -932,7 +935,7 @@ describe("ReportAlertPanel", () => {
     fetchBlastsMock.mockResolvedValue([
       {
         kind: "oi",
-        t: `${today}T09:35:00+05:30`,
+        t: new Date(now(-60_000)).toISOString(),
         side: "PE",
         delta: 2.4,
         label: "PE OI +2.4M / 10s",
@@ -966,6 +969,51 @@ describe("ReportAlertPanel", () => {
     expect(screen.getByTestId("report-alert-fast-empty")).toHaveTextContent("No fast-move blasts yet");
     expect(screen.queryByTestId("report-alert-arming-row")).toBeNull();
     expect(screen.queryByTestId("report-alert-fast-row")).toBeNull();
+    // Header counts derive from the filtered rows, so the hidden backend
+    // rows must not resurrect in the count either.
+    await waitFor(() => expect(screen.getByTestId("report-alert-count")).toHaveTextContent("0 total"));
+    expect(screen.getByTestId("report-alert-count").getAttribute("title")).toBe(
+      "Arming events: 0 · Fast moves: 0 · OI bursts: 0",
+    );
+
+    // Rows recorded after the clear are new alerts, not resurrections: the
+    // marker hides only what existed at clear time.
+    fetchArmingMock.mockResolvedValue({
+      date: today,
+      count: 1,
+      events: [
+        {
+          id: "arm:be-new",
+          date: today,
+          t: new Date(now(60_000)).toISOString(),
+          score: 6,
+          max: 11,
+          reasons: ["puts sold"],
+          spot: 24_400,
+          phase: "live",
+        },
+      ],
+    });
+    fetchBlastsMock.mockResolvedValue([
+      {
+        kind: "oi",
+        t: new Date(now(120_000)).toISOString(),
+        side: "PE",
+        delta: 2.4,
+        label: "PE OI +2.4M / 10s",
+        detail: "22,700 PE build",
+        severity: "warning",
+        bias: "bull",
+      },
+    ]);
+    cleanup();
+    renderPanel();
+    const freshArming = await screen.findAllByTestId("report-alert-arming-row");
+    expect(freshArming).toHaveLength(1);
+    expect(freshArming[0]).toHaveTextContent("puts sold");
+    const freshFast = await screen.findAllByTestId("report-alert-fast-row");
+    expect(freshFast).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId("report-alert-count")).toHaveTextContent("2 total"));
   });
 
   test("live history fetch failure falls back to in-memory rows only", async () => {

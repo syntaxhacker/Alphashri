@@ -2,7 +2,8 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { CHART_TOP3 } from "@/ui/palette";
+import { CHART_TOP3, VIZ_SCALE } from "@/ui/palette";
+import { sampleStops } from "../history/visuals/chartPalette";
 import {
   buildMatrixModel,
   CorrelationMatrixBoard,
@@ -91,6 +92,33 @@ describe("CorrelationMatrixBoard", () => {
     expect(screen.getByTestId("correlation-matrix-cell-0-1")).toHaveTextContent("80");
     expect(screen.getByTestId("correlation-matrix-cell-0-1")).toHaveAttribute("data-diagonal", "false");
     expect(screen.getByTestId("correlation-matrix-diagonal-key")).toHaveTextContent("diagonal = 100%");
+  });
+
+  test("cell fills sample the palette VIZ_SCALE ramp (-1 deep red, 0 neutral, +1 deep blue)", () => {
+    render(() => (
+      <CorrelationMatrixBoard
+        matrix={[
+          [1, -1, 0],
+          [-1, 1, 0.5],
+          [0, 0.5, 1],
+        ]}
+        symbols={["A", "B", "C"]}
+        isDark={false}
+      />
+    ));
+
+    const rgbOf = (color: string) => {
+      if (color.startsWith("#")) {
+        return [0, 2, 4].map((i) => Number.parseInt(color.slice(1 + i, 3 + i), 16)).join(",");
+      }
+      return color.match(/\d+/g)?.slice(0, 3).join(",") ?? color;
+    };
+    const bgOf = (testId: string) =>
+      rgbOf((screen.getByTestId(testId) as HTMLElement).style.backgroundColor);
+
+    expect(bgOf("correlation-matrix-cell-0-1")).toBe(rgbOf(VIZ_SCALE[0]!)); // -1
+    expect(bgOf("correlation-matrix-cell-0-2")).toBe(rgbOf(VIZ_SCALE[4]!)); // 0
+    expect(bgOf("correlation-matrix-cell-1-2")).toBe(rgbOf(sampleStops(VIZ_SCALE, 0.75))); // +0.5
   });
 
   test("accessible names contain the exact visible cell text", () => {

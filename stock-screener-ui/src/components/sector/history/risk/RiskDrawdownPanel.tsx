@@ -5,6 +5,7 @@ import { formatSectorPercentage as formatPercentage } from "../../sectorUtils";
 import { MiniSparkline } from "../visuals/MiniSparkline";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_POSITIVE } from "../visuals/chartPalette";
 import { buildRiskRows, type RiskRow } from "../RiskTable.columns";
+import { finite } from "../historyMath";
 
 const DASH = "—";
 
@@ -41,9 +42,6 @@ const METRICS: MetricSpec[] = [
     format: (value) => formatPercentage(value, 1, false),
   },
 ];
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 function RiskBarRow(props: { row: RiskRow }) {
   const name = () => props.row.name;

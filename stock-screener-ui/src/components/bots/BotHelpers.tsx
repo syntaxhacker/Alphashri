@@ -11,8 +11,8 @@ import {
   ToolbarRow,
   Tooltip,
   Box,
-  typeSize,
 } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import { IconCheck, IconCopy, IconRefresh, IconPlayerPlay, IconPlayerStop, IconEye, IconEdit, IconTrash } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import type {
@@ -416,6 +416,7 @@ export function TradesTable(props: { trades: BotTrade[]; onRefresh: () => void }
             <ActionIcon
               variant="subtle"
               onClick={props.onRefresh}
+              aria-label="Refresh trades"
               title="Refresh trades"
               data-testid="refresh-trades-btn"
             >
@@ -460,6 +461,7 @@ export function BotActionButtons(props: BotActionButtonsProps) {
         variant="subtle"
         color="primary"
         onClick={() => props.onView(props.bot)}
+        aria-label={`View status for ${props.bot.name}`}
         title="View Status"
         data-testid={`view-bot-status-btn-${props.bot.id}`}
       >
@@ -477,6 +479,7 @@ export function BotActionButtons(props: BotActionButtonsProps) {
                 color="success"
                 onClick={() => props.onStart(props.bot.id)}
                 disabled={!props.bot.is_active || marketClosed()}
+                aria-label={`Start ${props.bot.name}`}
                 title={marketClosed() ? closedLabel() : "Start Bot"}
                 data-testid={`start-bot-btn-${props.bot.id}`}
               >
@@ -490,6 +493,7 @@ export function BotActionButtons(props: BotActionButtonsProps) {
           variant="subtle"
           color="warning"
           onClick={() => props.onStop(props.bot.id)}
+          aria-label={`Stop ${props.bot.name}`}
           title="Stop Bot"
           data-testid={`stop-bot-btn-${props.bot.id}`}
         >
@@ -500,6 +504,7 @@ export function BotActionButtons(props: BotActionButtonsProps) {
         variant="subtle"
         color="primary"
         onClick={() => props.onEdit(props.bot)}
+        aria-label={`Edit ${props.bot.name}`}
         title="Edit Bot"
         data-testid={`edit-bot-btn-${props.bot.id}`}
       >
@@ -510,6 +515,7 @@ export function BotActionButtons(props: BotActionButtonsProps) {
         color="error"
         onClick={() => props.onDelete(props.bot.id)}
         disabled={props.bot.running}
+        aria-label={`Delete ${props.bot.name}`}
         title="Delete Bot"
         data-testid={`delete-bot-btn-${props.bot.id}`}
       >

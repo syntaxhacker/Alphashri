@@ -298,6 +298,7 @@ export function OptionPositionsPanel() {
           <TanStackTable
             data={positions()}
             columns={visibleColumns()}
+            enableSorting={false}
             dataTestId="option-positions-table"
             ariaLabel="Option paper positions"
             bare

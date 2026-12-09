@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
-import { Badge, Box, Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -21,9 +21,10 @@ import {
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore } from "./patternFormat";
+import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone, textToneChartColor } from "./patternTone";
 import { hasTag } from "./rowBadges";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
@@ -66,16 +67,6 @@ function compareConviction(a: PatternHitDTO, b: PatternHitDTO): number {
 
 function rank(map: Record<string, number>, value: unknown): number {
   return map[String(value ?? "").toLowerCase()] ?? 3;
-}
-
-/** range_pct/range_pos describe a consolidation box only. */
-function isBaseHit(hit: PatternHitDTO | null | undefined): boolean {
-  if (!hit) return false;
-  return hit.pattern_id === "consolidation" || (hit.base_days ?? 0) > 0;
-}
-
-function missingCandles(hit: PatternHitDTO | null | undefined): boolean {
-  return Boolean(hit) && (hit!.candles ?? []).length === 0;
 }
 
 function sortHits(hits: PatternHitDTO[]): PatternHitDTO[] {
@@ -184,7 +175,8 @@ function SymbolCell(props: {
           showCopy
           size="xs"
           weight={700}
-          className="flex-1"
+          className="shrink-0"
+          textClassName="min-w-[36px]"
         />
         <Show when={canShowMembers()}>
           <MembersButton
@@ -195,17 +187,11 @@ function SymbolCell(props: {
             iconSize={11}
           />
         </Show>
-        <Show when={missingCandles(row().best)}>
-          <Badge
-            color="error"
-            size="xs"
-            variant="light"
+        <Show when={hitMissingCandles(row().best)}>
+          <ChartDataBadge
+            symbol={row().symbol}
             data-testid={`patterns-matrix-no-chart-${row().symbol}`}
-            title="Chart data failed to load (rate limit or fetch error) — pattern levels only."
-            style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-          >
-            No chart
-          </Badge>
+          />
         </Show>
       </Box>
       <Show when={row().name}>
@@ -367,10 +353,12 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         id: "symbol",
         header: "Symbol",
         accessorKey: "symbol",
-        // 192 = dense padding (12) + avatar/copy/chart/options (~72) + row
-        // badges (members/No-chart) + symbol text; at 160 a No-chart row left
-        // the symbol ~38px and the triple-badge row ~0px.
-        size: 192,
+        // 228 = dense padding (12) + avatar/copy/chart/options (~72) + the
+        // 36px "No candles" marker + symbol text. At 192 a missing-candles
+        // row left "IRCON" clipped to "IRC…" because the symbol link itself
+        // could only shrink; long symbols such as RELIANCE still truncate
+        // through min-w-0.
+        size: 228,
         meta: { align: "left" },
         cell: (ctx) => (
           <SymbolCell

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Modal } from "./Modal";
+import * as palette from "../palette";
 
 afterEach(cleanup);
 
@@ -476,5 +477,111 @@ describe("Modal stacking", () => {
 
     expect(backdrop(container)).toHaveClass("z-[1300]");
     expect(backdrop(container)).not.toHaveClass("z-50");
+  });
+});
+
+describe("Modal surface, focus and scroll contract", () => {
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+  function panel(container: HTMLElement): HTMLElement {
+    const child = backdrop(container).firstElementChild;
+    if (!(child instanceof HTMLElement)) throw new Error("modal panel missing");
+    return child;
+  }
+
+  test("the backdrop dims the page by default with the page ink", () => {
+    const { container } = render(() => (
+      <Modal opened onClose={() => {}} title="Details">
+        body
+      </Modal>
+    ));
+
+    expect(backdrop(container).style.backgroundColor).toBe("rgba(0, 0, 0, 0.5)");
+  });
+
+  test("overlayProps colour and opacity still override the default scrim", () => {
+    const { container } = render(() => (
+      <Modal opened onClose={() => {}} title="Details" overlayProps={{ color: "rgba(1, 2, 3, 0.4)", opacity: 0.8 }}>
+        body
+      </Modal>
+    ));
+
+    expect(backdrop(container).style.backgroundColor).toBe("rgba(1, 2, 3, 0.4)");
+    expect(backdrop(container).style.opacity).toBe("0.8");
+  });
+
+  test("the panel owns the dialog elevation role and the large radius", () => {
+    const { container } = render(() => (
+      <Modal opened onClose={() => {}} title="Details">
+        body
+      </Modal>
+    ));
+    const surface = panel(container);
+
+    expect(surface.style.boxShadow).toBe(palette.ELEVATION_DIALOG);
+    expect(surface.className).toContain("rounded-lg");
+    expect(surface.className).not.toContain("shadow-2xl");
+    expect(surface.className).not.toContain("rounded-sm");
+  });
+
+  test("the panel transition uses MOTION_* tokens and is removed for reduced motion", () => {
+    const { container } = render(() => (
+      <Modal opened onClose={() => {}} title="Details">
+        body
+      </Modal>
+    ));
+    const surface = panel(container);
+
+    expect(surface.className).toContain("motion-reduce:transition-none");
+    expect(surface.className).toContain("duration-[var(--motion-duration-base)]");
+    expect(surface.className).toContain("ease-[var(--motion-easing-standard)]");
+  });
+
+  test("locks body scroll while open and restores the previous value on close", () => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "auto";
+    const [opened, setOpened] = createSignal(true);
+    render(() => (
+      <Modal opened={opened()} onClose={() => setOpened(false)} title="Details">
+        body
+      </Modal>
+    ));
+
+    expect(document.body.style.overflow).toBe("hidden");
+    setOpened(false);
+    expect(document.body.style.overflow).toBe("auto");
+    document.body.style.overflow = previous;
+  });
+
+  test("initial focus lands on the dialog unless a control opts into data-autofocus", async () => {
+    const first = render(() => (
+      <Modal opened onClose={() => {}} title="Details">
+        <button>first action</button>
+      </Modal>
+    ));
+    await nextFrame();
+    // A control in the body does not steal the initial announcement.
+    expect(document.activeElement).toBe(backdrop(first.container));
+    first.unmount();
+
+    render(() => (
+      <Modal opened onClose={() => {}} title="Details">
+        <button data-autofocus="true">auto</button>
+        <button>second</button>
+      </Modal>
+    ));
+    await nextFrame();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "auto" }));
+  });
+
+  it("keeps the caller's describedby and the modal semantics", () => {
+    const { container } = render(() => (
+      <Modal opened onClose={() => {}} title="Details" {...({ "aria-describedby": "why" } as Record<string, unknown>)}>
+        body
+      </Modal>
+    ));
+
+    expect(backdrop(container)).toHaveAttribute("aria-describedby", "why");
+    expect(backdrop(container)).toHaveAttribute("aria-modal", "true");
   });
 });

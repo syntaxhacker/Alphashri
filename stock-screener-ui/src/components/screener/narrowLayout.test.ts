@@ -46,9 +46,9 @@ describe("narrow screener layout", () => {
       expect(cols.some((col) => col.key === "sector"), id).toBe(false);
       const prices = cols.filter((col) => priceKeys.includes(col.key));
       for (const price of prices) {
-        // Inner width after the narrow table's 2px×2 cell padding must hold
+        // Inner width after the narrow table's 8px×2 cell padding must hold
         // `₹2940.00` (~55px) with headroom for a larger five-figure value.
-        expect(widths.get(price.key)! - 8, `${id}/${price.key}`).toBeGreaterThanOrEqual(56);
+        expect(widths.get(price.key)! - 16, `${id}/${price.key}`).toBeGreaterThanOrEqual(56);
       }
     }
   });
@@ -56,10 +56,11 @@ describe("narrow screener layout", () => {
   it("wide symbol column fits the symbol text plus its TV/copy/replay affordances", () => {
     // At the old 88px floor the cell content (64px) left ~2px for the symbol
     // button once the sibling icons took their share, and the button
-    // overflowed onto them — its centre hit the copy button instead.
+    // overflowed onto them — its centre hit the copy button instead. The
+    // copy/replay actions now keep the 24px xs hit area, so the floor grows.
     for (const available of [900, 1166]) {
       const widths = screenerColumnWidths(getColumnsForScreener("trending"), available, false);
-      expect(widths.get("symbol"), `available=${available}`).toBeGreaterThanOrEqual(168);
+      expect(widths.get("symbol"), `available=${available}`).toBeGreaterThanOrEqual(192);
     }
   });
 

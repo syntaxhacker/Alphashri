@@ -28,12 +28,13 @@ export const OI_CHAIN_HEADER_HEIGHT = 28;
 
 /**
  * Phone chain track. 32px of CHAIN/HEATMAP tabs + ~40px compact panel header
- * (the 30px expand button inside a 4px/4px inset and a hairline) + the 28px
- * table header + two 26px strike rows = 152px; 156px leaves a sliver of the
- * next row as the vertical scroll cue. The chart keeps the first grid track,
- * so this is the smallest reserve that still shows two full rows.
+ * + the stacked CE/PE signal readout (43px: two 16px lines + 8px padding +
+ * 2px gap + hairline) + the 28px table header + two 26px strike rows =
+ * 195px; 199px leaves a sliver of the next row as the vertical scroll cue.
+ * The chart keeps the first grid track, so this is the smallest reserve that
+ * still shows two full rows.
  */
-export const OI_CHAIN_MOBILE_ROW_PX = 156;
+export const OI_CHAIN_MOBILE_ROW_PX = 199;
 /**
  * A scroll viewport at or below this height is the phone chain. Pin ATM just
  * under the sticky table header (instead of centring it in the viewport) so a

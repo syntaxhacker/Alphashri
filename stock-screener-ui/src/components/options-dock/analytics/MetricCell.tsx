@@ -36,6 +36,7 @@ export function MetricCell(props: {
         size="xs"
         fw={700}
         className="truncate font-mono tabular-nums"
+        title={props.value}
         style={{
           "font-size": `${typeSize("micro")}px`,
           "line-height": "1.2",

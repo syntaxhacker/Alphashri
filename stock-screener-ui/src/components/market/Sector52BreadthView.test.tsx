@@ -217,15 +217,17 @@ describe("Sector52BreadthView — 52-week breadth bars", () => {
 });
 
 describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
-  test("sector label is responsive and truncates with a native title", () => {
+  test("sector label wraps inside its column instead of truncating at 390px", () => {
     renderView(ROWS);
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     const label = alpha.querySelector('[title="Alpha"]');
     expect(label).not.toBeNull();
     expect(label).toHaveClass("w-[96px]");
     expect(label).toHaveClass("sm:w-[140px]");
-    expect(label).toHaveClass("truncate");
+    expect(label).not.toHaveClass("truncate");
+    expect(label).toHaveClass("whitespace-normal", "break-words");
     expect(label).toHaveAttribute("title", "Alpha");
+    expect(label).toHaveTextContent("Alpha");
   });
 
   test("F3: n= and near-low share stay on screen at 390 on a second wrapped line", () => {

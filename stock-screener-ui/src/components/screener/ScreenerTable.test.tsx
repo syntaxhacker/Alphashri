@@ -745,15 +745,41 @@ describe("ScreenerTable per-symbol copy", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps copy-all and the symbol affordances, with a 16px per-symbol copy action", () => {
+  it("keeps copy-all and the symbol affordances, with a 24px per-symbol copy action", () => {
     renderTable();
 
     const copy = screen.getByTestId("copy-symbol-btn-RELIANCE");
     expect(copy).toHaveAccessibleName("Copy RELIANCE");
-    expect(copy).toHaveStyle({ width: "16px", height: "16px" });
+    // No inline 16px squish: the xs ActionIcon step's 24px square is the hit area.
+    expect(copy.style.width).toBe("");
+    expect(copy.style.height).toBe("");
+    expect(copy.className).toContain("w-[24px]");
     expect(screen.getByTestId("copy-all-symbols-btn")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-link-RELIANCE")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-tv-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("keeps narrow cell text at the 12px floor on the 8pt padding rhythm", () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("899"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+      onchange: null,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderTable();
+      const css = document.querySelector("style")?.textContent ?? "";
+      expect(css).toContain("font-size: 12px");
+      expect(css).not.toContain("font-size: 11px");
+      expect(css).toContain("padding: 4px 8px");
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it("copies the displayed ticker without opening the dock or the row", async () => {

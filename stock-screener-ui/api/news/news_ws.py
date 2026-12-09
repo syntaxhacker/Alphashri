@@ -1,6 +1,8 @@
 import asyncio
 from datetime import datetime
 
+from config import IST
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from api.screener import _sanitize_for_json
@@ -65,7 +67,7 @@ async def websocket_news(websocket: WebSocket):
         await websocket.send_json({
             "type": "connected",
             "message": "Connected to news updates",
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now(IST).isoformat()
         })
 
         while True:
@@ -85,7 +87,7 @@ async def websocket_sector(websocket: WebSocket):
         await websocket.send_json({
             "type": "connected",
             "message": "Connected to sector updates",
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now(IST).isoformat()
         })
         while True:
             await websocket.receive_text()

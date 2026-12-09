@@ -1,10 +1,17 @@
 import { Show, createMemo } from "solid-js";
+import type { JSX } from "solid-js";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { useNiftyReport } from "./ReportContext";
+import { parseIstTimestampMs } from "./niftyDataFreshness";
 import { fmtFlowOi } from "./niftyFlowRead";
 import type { OiPoint } from "./niftyFlowRead";
 import { formatReportFixed, formatReportNum } from "./reportFormat";
+import {
+  filterPointsToSession,
+  reconcileSpotSeries,
+  spotSeriesReasonText,
+} from "./reportSpotSeries";
 
 const WINDOW_MS = 15 * 60_000;
 const SPARK_W = 90;
@@ -27,11 +34,29 @@ function signedPts(value: number): string {
   return formatReportFixed(value, { digits: 1, sign: "always", minus: "−" });
 }
 
+// Three cells share the strip at 600+, but a phone stacks them as three
+// one-line rows: side by side the 90px sparkline (plus value and delta) had no
+// room at 390 and clipped its own readout.
+const STRIP_CLASS =
+  "flex flex-col min-[600px]:flex-row items-stretch w-full min-w-0 shrink-0 overflow-hidden";
+const CELL_CLASS =
+  "flex flex-col gap-1 flex-1 min-w-0 px-2 py-1 max-[600px]:flex-row max-[600px]:items-center max-[600px]:gap-2";
+// One hairline between cells: a left rule on a row, a top rule when stacked.
+const CELL_DIVIDE_CLASS =
+  "max-[600px]:border-t max-[600px]:border-t-[color:var(--strip-hairline)] min-[600px]:border-l min-[600px]:border-l-[color:var(--strip-hairline)]";
+const LABEL_CLASS = "tracking-[0.08em] whitespace-nowrap";
+const READOUT_CLASS = "flex items-center gap-2 min-w-0 flex-1";
+
 /**
  * Live movement strip below the decision band: spot and net-OI sparklines over
  * the last 15 minutes of chain10s points, plus the futures basis level
  * (front-month close − spot). Layout only — no verdict text; direction reads
  * from the signed numbers, colour only reinforces the sign of each change.
+ *
+ * The spot cell obeys one spot definition per frame: its series must belong to
+ * the frame's session and sit near the report's spot, otherwise it names that
+ * mismatch instead of printing a foreign level. A cell with no series states
+ * why; the strip itself is absent when all three are empty.
  */
 export function MovingNowStrip() {
   const store = useNiftyReport();
@@ -44,33 +69,47 @@ export function MovingNowStrip() {
     }
   };
 
+  const report = () => store.data?.report?.() ?? null;
+  const frameSpot = () => {
+    const spot = report()?.spot;
+    return typeof spot === "number" && Number.isFinite(spot) && spot > 0 ? spot : null;
+  };
+  const frameSession = () => {
+    const current = report();
+    return current?.date || current?.market?.session_date || null;
+  };
+
   const windowPoints = createMemo<OiPoint[]>(() => {
+    const session = frameSession();
+    const stampMs = (p: OiPoint) => parseIstTimestampMs(p.t, session) ?? Number.NaN;
     const raw = store.data?.oiPoints?.() ?? [];
     const stamped = (raw ?? [])
-      .filter((p) => p && typeof p.t === "string" && Number.isFinite(Date.parse(p.t)))
-      .sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+      .filter((p) => p && typeof p.t === "string" && Number.isFinite(stampMs(p)))
+      .sort((a, b) => stampMs(a) - stampMs(b));
     if (stamped.length === 0) return [];
-    const lastMs = Date.parse(stamped[stamped.length - 1].t);
-    return stamped.filter((p) => Date.parse(p.t) >= lastMs - WINDOW_MS);
+    const lastMs = stampMs(stamped[stamped.length - 1]);
+    return stamped.filter((p) => stampMs(p) >= lastMs - WINDOW_MS);
   });
 
+  const spotRead = createMemo(() =>
+    reconcileSpotSeries(windowPoints(), {
+      frameSpot: frameSpot(),
+      sessionDate: frameSession(),
+    }),
+  );
+
   const spotSpark = createMemo(() => {
-    const values = windowPoints()
-      .map((p) => p.spot)
-      .filter(
-        (v): v is number =>
-          typeof v === "number" && Number.isFinite(v) && v > 0,
-      );
-    if (values.length < 2) return null;
+    const read = spotRead();
+    if (read.last === null || read.delta === null || read.points.length < 2) return null;
     return {
-      polyline: sparkPoints(values),
-      last: values[values.length - 1],
-      delta: values[values.length - 1] - values[0],
+      polyline: sparkPoints(read.values),
+      last: read.last,
+      delta: read.delta,
     };
   });
 
   const flowSpark = createMemo(() => {
-    const nets = windowPoints()
+    const nets = filterPointsToSession(windowPoints(), frameSession())
       .filter(
         (p) =>
           typeof p.ce === "number" &&
@@ -91,8 +130,8 @@ export function MovingNowStrip() {
    *  block carries no basis field of its own, so this is the level difference
    *  only — no change is implied. */
   const basis = createMemo<number | null>(() => {
-    const report = store.data?.report?.();
-    const series = report?.futures?.series ?? [];
+    const current = report();
+    const series = current?.futures?.series ?? [];
     let futClose: number | null = null;
     for (let i = series.length - 1; i >= 0; i--) {
       const close = series[i]?.close;
@@ -102,60 +141,41 @@ export function MovingNowStrip() {
       }
     }
     if (futClose === null) return null;
-    let spot: number | null = null;
-    const reportSpot = report?.spot;
-    if (
-      typeof reportSpot === "number" &&
-      Number.isFinite(reportSpot) &&
-      reportSpot > 0
-    ) {
-      spot = reportSpot;
-    } else {
-      const points = store.data?.oiPoints?.() ?? [];
-      for (let i = points.length - 1; i >= 0; i--) {
-        const s = points[i]?.spot;
-        if (typeof s === "number" && Number.isFinite(s) && s > 0) {
-          spot = s;
-          break;
-        }
-      }
+    const reportSpot = frameSpot();
+    if (reportSpot !== null) return futClose - reportSpot;
+    const points = store.data?.oiPoints?.() ?? [];
+    for (let i = points.length - 1; i >= 0; i--) {
+      const s = points[i]?.spot;
+      if (typeof s === "number" && Number.isFinite(s) && s > 0) return futClose - s;
     }
-    if (spot === null) return null;
-    return futClose - spot;
+    return null;
   });
+
+  const hasAny = () => spotSpark() !== null || flowSpark() !== null || basis() !== null;
 
   const hairline = `1px solid ${palette.alpha(palette.BORDER, 0.6)}`;
 
   return (
-    <Show when={mode() === "live"}>
+    <Show when={mode() === "live" && hasAny()}>
       <Box
         data-testid="moving-now-strip"
-        className="flex items-stretch w-full min-w-0 shrink-0 overflow-hidden"
-        style={{ "border-top": hairline, "border-bottom": hairline }}
+        className={STRIP_CLASS}
+        style={{
+          "--strip-hairline": palette.alpha(palette.BORDER, 0.6),
+          "border-top": hairline,
+          "border-bottom": hairline,
+        }}
       >
-        <Box
-          data-testid="moving-now-spot"
-          className="flex flex-col gap-1 flex-1 min-w-0 px-2 py-1"
-        >
-          <Text
-            size="xs"
-            fw={700}
-            c="dimmed"
-            span
-            className="tracking-[0.08em] whitespace-nowrap"
-          >
+        <Box data-testid="moving-now-spot" className={CELL_CLASS}>
+          <Text size="xs" fw={700} c="dimmed" span className={LABEL_CLASS}>
             SPOT 15m
           </Text>
           <Show
             when={spotSpark()}
-            fallback={
-              <Text size="xs" c="dimmed" span className="whitespace-nowrap">
-                —
-              </Text>
-            }
+            fallback={<EmptyRead testId="moving-now-spot-empty" text={spotSeriesReasonText(spotRead().reason)} />}
           >
             {(spark) => (
-              <Box className="flex items-center gap-2 min-w-0">
+              <Box className={READOUT_CLASS}>
                 <svg
                   data-testid="moving-now-spot-spark"
                   class="flex-1 min-w-0"
@@ -179,7 +199,7 @@ export function MovingNowStrip() {
                   size="sm"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 >
                   {formatReportNum(spark().last, { digits: 1 })}
                 </Text>
@@ -188,7 +208,7 @@ export function MovingNowStrip() {
                   size="xs"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                   style={{
                     color: spark().delta >= 0 ? palette.POSITIVE : palette.NEGATIVE,
                   }}
@@ -200,30 +220,16 @@ export function MovingNowStrip() {
           </Show>
         </Box>
 
-        <Box
-          data-testid="moving-now-flow"
-          className="flex flex-col gap-1 flex-1 min-w-0 px-2 py-1"
-          style={{ "border-left": hairline }}
-        >
-          <Text
-            size="xs"
-            fw={700}
-            c="dimmed"
-            span
-            className="tracking-[0.08em] whitespace-nowrap"
-          >
+        <Box data-testid="moving-now-flow" className={`${CELL_CLASS} ${CELL_DIVIDE_CLASS}`}>
+          <Text size="xs" fw={700} c="dimmed" span className={LABEL_CLASS}>
             NET OI 15m
           </Text>
           <Show
             when={flowSpark()}
-            fallback={
-              <Text size="xs" c="dimmed" span className="whitespace-nowrap">
-                —
-              </Text>
-            }
+            fallback={<EmptyRead testId="moving-now-flow-empty" text="No 15m OI series" />}
           >
             {(spark) => (
-              <Box className="flex items-center gap-2 min-w-0">
+              <Box className={READOUT_CLASS}>
                 <svg
                   data-testid="moving-now-flow-spark"
                   class="flex-1 min-w-0"
@@ -247,7 +253,7 @@ export function MovingNowStrip() {
                   size="sm"
                   fw={700}
                   span
-                  className="shrink-0 whitespace-nowrap tabular-nums"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 >
                   {fmtFlowOi(spark().last)}
                 </Text>
@@ -256,45 +262,45 @@ export function MovingNowStrip() {
           </Show>
         </Box>
 
-        <Box
-          data-testid="moving-now-basis"
-          className="flex flex-col gap-1 flex-1 min-w-0 px-2 py-1"
-          style={{ "border-left": hairline }}
-        >
-          <Text
-            size="xs"
-            fw={700}
-            c="dimmed"
-            span
-            className="tracking-[0.08em] whitespace-nowrap"
-          >
+        <Box data-testid="moving-now-basis" className={`${CELL_CLASS} ${CELL_DIVIDE_CLASS}`}>
+          <Text size="xs" fw={700} c="dimmed" span className={LABEL_CLASS}>
             BASIS
           </Text>
           <Show
-            when={basis()}
-            fallback={
-              <Text size="xs" c="dimmed" span className="whitespace-nowrap">
-                —
-              </Text>
-            }
+            when={basis() !== null}
+            fallback={<EmptyRead testId="moving-now-basis-empty" text="No futures series" />}
           >
-            {(value) => (
-              <Text
-                data-testid="moving-now-basis-value"
-                size="sm"
-                fw={700}
-                span
-                className="whitespace-nowrap tabular-nums"
-                style={{
-                  color: value() >= 0 ? palette.POSITIVE : palette.NEGATIVE,
-                }}
-              >
-                {signedPts(value())}
-              </Text>
-            )}
+            <Text
+              data-testid="moving-now-basis-value"
+              size="sm"
+              fw={700}
+              span
+              className="whitespace-nowrap font-mono tabular-nums"
+              style={{
+                color: (basis() ?? 0) >= 0 ? palette.POSITIVE : palette.NEGATIVE,
+              }}
+            >
+              {signedPts(basis() ?? 0)}
+            </Text>
           </Show>
         </Box>
       </Box>
     </Show>
+  );
+}
+
+/** A named empty state: a cell with no series says why, never a bare dash. */
+function EmptyRead(props: { testId: string; text: string }): JSX.Element {
+  return (
+    <Text
+      data-testid={props.testId}
+      size="xs"
+      c="dimmed"
+      span
+      className="min-w-0 truncate whitespace-nowrap"
+      title={props.text}
+    >
+      {props.text}
+    </Text>
   );
 }

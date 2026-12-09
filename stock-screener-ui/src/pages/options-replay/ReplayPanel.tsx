@@ -440,7 +440,7 @@ function StatValue(props: { text: string; tooltip?: string; color?: string }) {
   return (
     <Text
       span
-      className="block w-full font-mono tabular-nums"
+      className="block w-full min-w-0 truncate font-mono tabular-nums"
       style={{ ...typeStyle("micro"), color: props.color }}
       title={props.tooltip ?? props.text}
     >
@@ -1527,7 +1527,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   const speedControl = () => (
-    <Box className="flex shrink-0 flex-col gap-1">
+    <Box className="flex min-w-0 max-w-[180px] shrink-0 flex-col gap-1" data-testid="replay-speed-control">
       <Box className="flex shrink-0 items-center gap-1.5">
         <Text size="xs" c="dimmed" className="shrink-0">
           Speed
@@ -1555,7 +1555,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           size="xs"
           c="dimmed"
           data-testid="replay-speed-auto-note"
-          className="shrink-0 whitespace-normal break-words"
+          className="min-w-0 whitespace-normal break-words"
         >
           {`Set to ${speed()}× automatically for this long recording — change anytime.`}
         </Text>
@@ -1565,7 +1565,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   const scrubberControl = () => (
     <Box
-      className={isCompact() ? "w-full min-w-0 min-h-11" : "min-w-20 flex-1"}
+      className={isCompact() ? "w-full min-w-0 min-h-11" : "min-w-0 flex-1"}
       title="Drag or use ←/→ — scrubbing pauses playback"
     >
       <Slider
@@ -2128,12 +2128,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 <Show
                   when={isCompact()}
                   fallback={
-                <ToolbarRow gap={8} data-testid="replay-controls" className="shrink-0">
-                  {playControl()}
-                  {speedControl()}
-                  {scrubberControl()}
-                  {frameClockControl()}
-                </ToolbarRow>
+                /* The frame/clock readout gets its own row below the scrubber:
+                    on the slider line its full ISO timestamp read as a track
+                    label and the state badge clipped at the card edge. */
+                <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
+                  <ToolbarRow gap={8} data-testid="replay-controls-row" className="shrink-0 min-w-0">
+                    {playControl()}
+                    {speedControl()}
+                    {scrubberControl()}
+                  </ToolbarRow>
+                  <Box className="flex min-w-0 flex-wrap items-center gap-2" data-testid="replay-frame-clock-row">
+                    {frameClockControl()}
+                  </Box>
+                </div>
               }
             >
               <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
@@ -2178,10 +2185,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <Show
               when={isCompact()}
               fallback={
-                <ToolbarRow gap={8} className="shrink-0" data-testid="replay-range-controls">
+                /* Box, not ToolbarRow: the IV readout must align with the
+                    slider's header row (items-start), not centre on its
+                    track where it read as a second slider value. */
+                <Box className="flex shrink-0 flex-wrap items-start gap-2" data-testid="replay-range-controls">
                   {rangeSliderControl()}
                   {ivReadout()}
-                </ToolbarRow>
+                </Box>
               }
             >
               <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-range-controls">
@@ -2683,8 +2693,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
               className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-fin-border-subtle pt-2"
               data-testid="replay-pnl-stats"
             >
-              <div className={tileMotion()} data-testid="replay-realized">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-realized">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   {view().realized === 0 && (!isCommitted() || closedState() === null)
                     ? "Realised (still open)"
                     : "Realised"}
@@ -2694,8 +2704,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-unrealized">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-unrealized">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Unrealised
                 </Text>
                 <StatValue
@@ -2704,8 +2714,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-total">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-total">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Total profit/loss
                 </Text>
                 <StatValue
@@ -2714,8 +2724,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : "Unrealised plus any realised profit/loss"}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-payoff-at-spot">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-payoff-at-spot">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Expiry payoff at current underlying price
                 </Text>
                 <StatValue

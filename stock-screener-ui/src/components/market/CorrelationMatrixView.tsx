@@ -209,7 +209,7 @@ export function CorrelationMatrixView(props: VisRenderProps) {
     <button
       type="button"
       data-testid="correlation-refresh"
-      className="h-6 shrink-0 rounded-fin border px-2 hover:text-fin-text"
+      className="h-6 shrink-0 rounded-fin border px-2 hover:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
       style={{ "border-color": VIZ_GRID, color: VIZ_TEXT }}
       onClick={() => void load()}
     >

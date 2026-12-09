@@ -23,9 +23,19 @@ _MISSING_TOKEN_DETAIL = (
 )
 
 
+def read_analytics_token() -> str:
+    """Pure read for non-HTTP callers (scripts): stripped token, or "" when unset.
+
+    No fallback of any kind: the config snapshot is deliberately not
+    consulted, so ``get_upstox_token`` keeps re-reading the environment on
+    every call and 503ing when it is blank (pinned by tests).
+    """
+    return os.environ.get(UPSTOX_ANALYTICS_TOKEN_ENV, "").strip()
+
+
 def get_upstox_token() -> str:
     """The single Upstox credential: UPSTOX_ANALYTICS_TOKEN, no fallbacks."""
-    value = os.environ.get(UPSTOX_ANALYTICS_TOKEN_ENV, "").strip()
+    value = read_analytics_token()
     if not value:
         raise HTTPException(status_code=503, detail=_MISSING_TOKEN_DETAIL)
     return value

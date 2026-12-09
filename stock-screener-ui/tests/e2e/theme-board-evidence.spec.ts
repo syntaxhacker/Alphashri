@@ -1,7 +1,9 @@
 /**
  * Theme Board evidence captures for docs/screenshots/theme-board-quotes
- * (manifest.json states: board-list, drones-resolved, drones-fallback-empty).
- * Filenames below are exactly the manifest's, per state and viewport.
+ * (manifest.json states: board-list, drones-resolved, drones-fallback-empty;
+ * plus loading/error states named `theme-board-loading-*`/`theme-board-error-*`).
+ * Filenames below are exactly the manifest's, per state and viewport,
+ * except the loading/error pair which follows the same stem pattern.
  *
  * Deterministic route mocks only: the sector/groups payload and the
  * Drones & Space detail are fixed fixtures, and member quotes come from the
@@ -40,6 +42,8 @@ const STATE_FILES = {
     1600: "theme-board-drones-fallback-empty-1600.png",
     390: "theme-board-drones-fallback-empty-390.png",
   },
+  loading: { 1600: "theme-board-loading-1600.png", 390: "theme-board-loading-390.png" },
+  error: { 1600: "theme-board-error-1600.png", 390: "theme-board-error-390.png" },
 } as const;
 
 type StateId = keyof typeof STATE_FILES;
@@ -123,7 +127,38 @@ function snapshotBody(includeFallbackMembers: boolean): string {
   });
 }
 
-async function setupThemesPage(page: Page, includeFallbackMembers: boolean): Promise<void> {
+type GroupsMode = "ok" | "loading" | "error";
+
+/** Holds a response until released, so the loading frame needs no sleep. */
+function deferredGate() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
+
+/** Exact-path matcher (plus the theme classify) keeps the broad sector mocks out of the overrides. */
+function themeGroupsPath(url: URL): boolean {
+  return url.pathname === "/api/sector/groups" && url.searchParams.get("classify") === "theme";
+}
+
+function groupsBody(): string {
+  return JSON.stringify({
+    classify: "theme",
+    period: "1D",
+    market: "india",
+    last_updated: AS_OF,
+    groups: GROUPS,
+  });
+}
+
+async function setupThemesPage(
+  page: Page,
+  includeFallbackMembers: boolean,
+  mode: GroupsMode = "ok",
+): Promise<() => void> {
+  const { gate, release } = deferredGate();
   await blockCaptureNoise(page);
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
@@ -135,20 +170,32 @@ async function setupThemesPage(page: Page, includeFallbackMembers: boolean): Pro
       body: snapshotBody(includeFallbackMembers),
     }),
   );
-  await page.route(apiRoute("sector/groups"), (route) => {
-    if (!route.request().url().includes("classify=theme")) return route.fallback();
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        classify: "theme",
-        period: "1D",
-        market: "india",
-        last_updated: AS_OF,
-        groups: GROUPS,
-      }),
+  if (mode === "loading") {
+    await page.route(themeGroupsPath, async (route) => {
+      await gate;
+      // Teardown/navigation can abort the held request before the gate opens.
+      await route
+        .fulfill({ status: 200, contentType: "application/json", body: groupsBody() })
+        .catch(() => {});
     });
-  });
+  } else if (mode === "error") {
+    await page.route(themeGroupsPath, (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "evidence fixture: upstream 500" }),
+      }),
+    );
+  } else {
+    await page.route(apiRoute("sector/groups"), (route) => {
+      if (!route.request().url().includes("classify=theme")) return route.fallback();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: groupsBody(),
+      });
+    });
+  }
   await page.route(apiRoute("sector/themes/drones-space"), (route) =>
     route.fulfill({
       status: 200,
@@ -166,22 +213,40 @@ async function setupThemesPage(page: Page, includeFallbackMembers: boolean): Pro
     }),
   );
   await page.goto(THEMES_PATH);
-  await expect(page.getByTestId("theme-board")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("theme-board-col-header")).toBeVisible();
-  await expect(page.locator('[data-testid^="theme-board-row-"]')).toHaveCount(GROUPS.length);
+  if (mode === "ok") {
+    await expect(page.getByTestId("theme-board")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("theme-board-col-header")).toBeVisible();
+    await expect(page.locator('[data-testid^="theme-board-row-"]')).toHaveCount(GROUPS.length);
+  }
+  return release;
 }
 
-async function openDronesDetail(page: Page): Promise<void> {
+async function openDronesDetail(page: Page, width: ViewportWidth): Promise<void> {
   await page.getByTestId("theme-board-row-drones-space").click();
   await expect(page.getByTestId("theme-board-detail")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("theme-board-detail-name")).toHaveText("Drones & Space");
   await expect(page.getByTestId("theme-board-member-tiles")).toBeVisible();
+  // F7 single-surface contract: at 390 the detail fills the frame and the
+  // board region stays mounted but hidden beneath it (revealed on close);
+  // at 1600 board and detail sit side by side, both visible.
+  if (width === 390) {
+    await expect(page.getByTestId("theme-board-detail-card")).toBeVisible();
+    await expect(page.getByTestId("theme-board-board-region")).toBeAttached();
+    await expect(page.getByTestId("theme-board-board-region")).not.toBeVisible();
+  } else {
+    await expect(page.getByTestId("theme-board-board-region")).toBeVisible();
+  }
 }
 
 type ViewportWidth = (typeof VIEWPORTS)[number]["width"];
 
-async function shoot(page: Page, stateId: StateId, width: ViewportWidth): Promise<void> {
-  await waitForSettled(page, '[data-testid="theme-board"]');
+async function shoot(
+  page: Page,
+  stateId: StateId,
+  width: ViewportWidth,
+  settleSelector = '[data-testid="theme-board"]',
+): Promise<void> {
+  await waitForSettled(page, settleSelector);
   await page.screenshot({ path: `${SHOT_DIR}/${STATE_FILES[stateId][width]}` });
 }
 
@@ -198,22 +263,57 @@ test.describe("theme board evidence", () => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
       await setupThemesPage(page, true);
-      await openDronesDetail(page);
+      await openDronesDetail(page, vp.width);
       await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(6);
       await expect(page.getByTestId("theme-board-no-quote")).toHaveCount(0);
-      await shoot(page, "drones-resolved", vp.width);
+      // 390: the board scrollport is hidden under the detail (F7), so settle
+      // on the detail surface instead; 1600 keeps the board settle.
+      await shoot(
+        page,
+        "drones-resolved",
+        vp.width,
+        vp.width === 390 ? '[data-testid="theme-board-detail"]' : '[data-testid="theme-board"]',
+      );
     });
 
     test(`drones-fallback-empty ${vp.width}`, async ({ page }) => {
       test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
       await page.setViewportSize(vp);
       await setupThemesPage(page, false);
-      await openDronesDetail(page);
+      await openDronesDetail(page, vp.width);
       await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(3);
       await expect(page.getByTestId("theme-board-no-quote")).toHaveText(
         "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
       );
-      await shoot(page, "drones-fallback-empty", vp.width);
+      await shoot(
+        page,
+        "drones-fallback-empty",
+        vp.width,
+        vp.width === 390 ? '[data-testid="theme-board-detail"]' : '[data-testid="theme-board"]',
+      );
+    });
+
+    test(`loading ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      const release = await setupThemesPage(page, true, "loading");
+      try {
+        await expect(page.getByTestId("theme-board-loading")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId("theme-board-error")).toHaveCount(0);
+        await shoot(page, "loading", vp.width, '[data-testid="theme-board-loading"]');
+      } finally {
+        release();
+      }
+    });
+
+    test(`error ${vp.width}`, async ({ page }) => {
+      test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
+      await page.setViewportSize(vp);
+      await setupThemesPage(page, true, "error");
+      await expect(page.getByTestId("theme-board-error")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("theme-board-retry")).toBeVisible();
+      await expect(page.getByTestId("theme-board-loading")).toHaveCount(0);
+      await shoot(page, "error", vp.width, '[data-testid="theme-board-error"]');
     });
   }
 });

@@ -139,7 +139,7 @@ describe("NavbarLinksGroup", () => {
   });
 
   it.each(["Strategy Runner", "Paper Trading", "Sector Analysis", "Profitability"])(
-    "keeps the %s label on one line (nowrap + truncate) with a full title instead of wrapping it",
+    "keeps the %s label on one line (nowrap + truncate) with a full title",
     (label) => {
       render(() => (<UIProvider>
           <NavbarLinksGroup {...defaultProps} label={label} active />
@@ -157,6 +157,8 @@ describe("NavbarLinksGroup", () => {
       expect(labelEl.style.whiteSpace).toBe("nowrap");
       expect(labelEl).toHaveClass("truncate", "min-w-0", "flex-1");
       expect(labelEl).not.toHaveClass("break-words");
+      // Tighter tracking is what lets the longest label fit the 148px rail.
+      expect(labelEl.style.letterSpacing).toBe("0.02em");
       // The icon keeps its 20px slot so truncation cannot squeeze it.
       expect(navItem.firstElementChild).toHaveClass("shrink-0");
     },

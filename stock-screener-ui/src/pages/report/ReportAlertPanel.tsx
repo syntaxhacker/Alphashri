@@ -906,7 +906,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                         size="xs"
                         c="dimmed"
                         span
-                        className="shrink-0 whitespace-nowrap tabular-nums"
+                        className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                       >
                         {formatAlertTime(alert.t)}
                       </Text>
@@ -937,7 +937,7 @@ export function ReportAlertPanel(props: ReportAlertPanelProps) {
                             data-testid="report-alert-arming-outcome"
                             size="xs"
                             span
-                            className="shrink-0 whitespace-nowrap font-semibold tabular-nums"
+                            className="shrink-0 whitespace-nowrap font-semibold font-mono tabular-nums"
                             style={{
                               color: outcome().points >= 0 ? palette.POSITIVE : palette.NEGATIVE,
                             }}

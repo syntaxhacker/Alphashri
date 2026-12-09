@@ -7,11 +7,14 @@ import { UIProvider } from "@/ui";
 import { lerpRgb } from "@/components/heatmap/heatmapUtils";
 import { contrastRatio } from "@/utils/contrast";
 import {
+  SECTOR_HEATMAP_FILLS,
+  SECTOR_HEATMAP_INK,
   SectorHeatmapView,
   buildStockLogoOverlaySeries,
   fitStockLogoVisibility,
   fitTreemapLabelVisibility,
   sectorHeatmapDefaultSector,
+  sectorHeatmapFill,
   sectorTileName,
   sectorTileTextColor,
   stockTileInitials,
@@ -22,7 +25,22 @@ import {
   treemapLabelFits,
   type ViewMode,
 } from "./SectorHeatmapView";
-import { VIZ_TEXT } from "@/ui/palette";
+import {
+  RAMP_GREEN,
+  RAMP_NEUTRAL,
+  RAMP_RED,
+  RAMP_STRONG_GREEN,
+  RAMP_STRONG_RED,
+  SECTOR_GREEN,
+  SECTOR_LIGHT_GREEN,
+  SECTOR_LIGHT_RED,
+  SECTOR_NEUTRAL,
+  SECTOR_RED,
+  SECTOR_STRONG_GREEN,
+  SECTOR_STRONG_RED,
+  TEXT_ON_ACCENT,
+  VIZ_TEXT,
+} from "@/ui/palette";
 import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SectorHeatmapControls } from "./SectorHeatmapContext";
 import type { HeatmapStock } from "../../api/heatmap";
@@ -404,6 +422,38 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     );
   });
 
+  test("legend items share one aligned dot/name/value grid at every width", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const legend = screen.getByTestId("sector-heatmap-legend");
+    // Even auto-fill tracks instead of five fixed columns with ragged gaps.
+    expect(legend.className).toContain("auto-fill");
+
+    const item = screen.getByTestId("sector-heatmap-legend-IT");
+    expect(item.className).toContain("grid-cols-[6px_minmax(0,1fr)_52px]");
+    expect(item).toHaveTextContent("+2.50%");
+    const value = [...item.querySelectorAll("span")].at(-1) as HTMLElement;
+    expect(value).toHaveClass("text-right", "tabular-nums");
+  });
+
+  test("signs tile labels exactly like the legend", async () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const calls = chartStub.setOption.mock.calls;
+    const option = calls[calls.length - 1][0] as {
+      series: Array<{ label: { formatter: (params: unknown) => string } }>;
+    };
+    const format = option.series[0].label.formatter;
+    expect(format({ data: { avg_change: 2.5, displayName: "IT" }, name: "IT" })).toBe("IT\n+2.50%");
+    expect(format({ data: { avg_change: -1.25, displayName: "Banking" }, name: "Banking" })).toBe(
+      "Banking\n-1.25%",
+    );
+    expect(format({ data: { avg_change: 0, displayName: "FMCG" }, name: "FMCG" })).toBe(
+      "FMCG\n0.00%",
+    );
+  });
+
   test("every rendered sector tile label ink clears 4.5:1 against its fill", async () => {
     renderView({ viewMode: "sector", sectors: SIX_SECTORS });
     await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
@@ -412,7 +462,7 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
     expect(tiles).toHaveLength(SIX_SECTORS.length);
 
     for (const tile of tiles) {
-      expect(tile.label.color, `${tile.name} ink`).toBe(sectorTileTextColor(tile.itemStyle.color));
+      expect(tile.label.color, `${tile.name} ink`).toBe(SECTOR_HEATMAP_INK);
       const ratio = contrastRatio(tile.label.color, tile.itemStyle.color);
       expect(
         ratio,
@@ -446,6 +496,91 @@ describe("SectorHeatmapView accessibility and label contrast", () => {
       const ratio = contrastRatio(ink, fill);
       expect(ratio, `${fill} -> ${ink} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("SectorHeatmapView sector-mode muted fills and encoding caption", () => {
+  const BUCKET_SECTORS: SectorItem[] = [
+    sectorRow("StrongUp", 3.1, 50),
+    sectorRow("FaintUp", 1.0, 40),
+    sectorRow("Flat", 0, 30),
+    sectorRow("FaintDown", -0.5, 25),
+    sectorRow("MildDown", -2.0, 20),
+    sectorRow("StrongDown", -3.2, 15),
+  ];
+
+  test("sector fills are the exact muted SECTOR_* buckets, never the saturated RAMP_* ramp", async () => {
+    expect(sectorHeatmapFill(3.1)).toBe(SECTOR_STRONG_GREEN);
+    expect(sectorHeatmapFill(2.5)).toBe(SECTOR_STRONG_GREEN);
+    expect(sectorHeatmapFill(1.0)).toBe(SECTOR_LIGHT_GREEN);
+    expect(sectorHeatmapFill(0.25)).toBe(SECTOR_LIGHT_GREEN);
+    expect(sectorHeatmapFill(0.1)).toBe(SECTOR_NEUTRAL);
+    expect(sectorHeatmapFill(0)).toBe(SECTOR_NEUTRAL);
+    expect(sectorHeatmapFill(-0.25)).toBe(SECTOR_LIGHT_RED);
+    expect(sectorHeatmapFill(-1.25)).toBe(SECTOR_RED);
+    expect(sectorHeatmapFill(-2.5)).toBe(SECTOR_STRONG_RED);
+    expect(sectorHeatmapFill(Number.NaN)).toBe(SECTOR_NEUTRAL);
+
+    renderView({ viewMode: "sector", sectors: BUCKET_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const rampFills = [RAMP_STRONG_GREEN, RAMP_GREEN, RAMP_NEUTRAL, RAMP_RED, RAMP_STRONG_RED];
+    for (const tile of lastChartTiles()) {
+      expect(SECTOR_HEATMAP_FILLS, `${tile.name} fill`).toContain(tile.itemStyle.color);
+      expect(rampFills, `${tile.name} must not use RAMP_*`).not.toContain(tile.itemStyle.color);
+    }
+  });
+
+  test("one ink for every sector tile, clearing AA on every fill actually used", () => {
+    expect(SECTOR_HEATMAP_INK).toBe(TEXT_ON_ACCENT);
+    // SECTOR_GREEN is deliberately not a fill: no single ink clears AA on both
+    // it (white = 3.98:1) and the dark stops, so white-on-SECTOR_GREEN never renders.
+    expect(SECTOR_HEATMAP_FILLS).not.toContain(SECTOR_GREEN);
+    expect(contrastRatio(SECTOR_HEATMAP_INK, SECTOR_GREEN)).toBeLessThan(4.5);
+    for (const fill of SECTOR_HEATMAP_FILLS) {
+      const ratio = contrastRatio(SECTOR_HEATMAP_INK, fill);
+      expect(ratio, `${SECTOR_HEATMAP_INK} on ${fill} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("sector tiles never flip label colour and the legend dot matches the tile fill", async () => {
+    renderView({ viewMode: "sector", sectors: BUCKET_SECTORS });
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const tiles = lastChartTiles();
+    expect(new Set(tiles.map((tile) => tile.label.color))).toEqual(new Set([SECTOR_HEATMAP_INK]));
+
+    const calls = chartStub.setOption.mock.calls;
+    const option = calls[calls.length - 1][0] as { series: Array<{ label: { color: string } }> };
+    expect(option.series[0].label.color).toBe(SECTOR_HEATMAP_INK);
+
+    const rgbOf = (color: string) => color.match(/\d+/g)?.slice(0, 3).join(",") ?? color;
+    const tileByName = new Map(tiles.map((tile) => [tile.name, tile.itemStyle.color]));
+    for (const sector of BUCKET_SECTORS) {
+      const item = screen.getByTestId(`sector-heatmap-legend-${sector.sector}`);
+      const dot = item.querySelector("span") as HTMLElement;
+      expect(rgbOf(dot.style.backgroundColor), `${sector.sector} legend dot`).toBe(
+        rgbOf(tileByName.get(sector.sector) ?? ""),
+      );
+    }
+  });
+
+  test("a visible one-line caption states what sector tile size and colour encode", () => {
+    renderView({ viewMode: "sector", sectors: SIX_SECTORS });
+
+    const caption = screen.getByTestId("sector-heatmap-encoding");
+    expect(caption.className).not.toContain("sr-only");
+    expect(caption).toHaveTextContent(/size.*number of stocks/i);
+    expect(caption).toHaveTextContent(/colour.*average change/i);
+  });
+
+  test("stock-mode caption states equal size and the colour metric", () => {
+    renderView({ viewMode: "stock", stocks: [stock("TCS", 1.2)] });
+
+    const caption = screen.getByTestId("sector-heatmap-encoding");
+    expect(caption.className).not.toContain("sr-only");
+    expect(caption).toHaveTextContent(/equal size/i);
+    expect(caption).toHaveTextContent(/colour.*Day Change/i);
   });
 });
 

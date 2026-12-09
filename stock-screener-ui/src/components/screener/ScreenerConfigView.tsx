@@ -615,6 +615,7 @@ export function ScreenerConfigView(props: Props) {
               size="xs"
               variant="outline"
               onClick={() => loadPreview()}
+              aria-label="Refresh preview"
               loading={previewLoading()}
               data-testid="preview-refresh-btn"
               style={{ height: "24px", "font-size": `${typeSize("micro")}px` }}
@@ -628,7 +629,7 @@ export function ScreenerConfigView(props: Props) {
             <Stack gap={1}>
               <Box className="flex items-center justify-between gap-2 mb-1">
                 <Text fw={600} size="xs" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px", color: palette.TEXT_MUTED }}>{editModalOpen() ? "EDIT SCREENER" : "NEW SCREENER"}</Text>
-                <Button size="xs" variant="subtle" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
+                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
               </Box>
               <ToolbarRow gap={8} wrap={false}>
                 <Box className="flex-1 min-w-0">

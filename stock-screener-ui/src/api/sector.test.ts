@@ -6,6 +6,7 @@ vi.mock("../state/auth", () => ({
 
 vi.mock("./config", () => ({
   API_BASE: "http://localhost:8765",
+  API_ENDPOINTS: { SECTOR: "http://localhost:8765/api/sector" },
 }));
 
 import { fetchWithAuth } from "../state/auth";
