@@ -90,6 +90,34 @@ describe("fetchAnalytics", () => {
     expect(data?.surface.iv).toEqual([[13, null]]);
   });
 
+  it("normalizes per-expiry probability blocks and derives the top level from the front expiry", () => {
+    const data = normalizeAnalytics({
+      underlying: "NIFTY",
+      spot: 25000,
+      expiries: [
+        {
+          date: "2026-11-19",
+          dteDays: 3,
+          atmIv: 16.5,
+          probability: { model: "flat-lognormal", flat_pop: 0.62, skew_pop: null, expected_pnl: -40, sigma: 216 },
+        },
+        {
+          date: "2026-11-26",
+          dteDays: 10,
+          atmIv: 15,
+          probability: { model: "flat-lognormal", flat_pop: null, skew_pop: null, expected_pnl: null, sigma: 390 },
+        },
+      ],
+    });
+
+    expect(data.expiries[0].probability).toMatchObject({
+      model: "flat-lognormal", flatPop: 0.62, skewPop: null, expectedPnl: -40, sigma: 216,
+    });
+    expect(data.expiries[1].probability?.sigma).toBe(390);
+    expect(data.probability.flatPop).toBe(0.62);
+    expect(data.probability.sigma).toBe(216);
+  });
+
   it("keeps missing numerics null, never 0, and drops non-finite values", async () => {
     mockedFetch.mockResolvedValue(
       okResponse({

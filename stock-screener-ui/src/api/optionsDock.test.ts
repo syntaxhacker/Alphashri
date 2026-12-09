@@ -62,7 +62,10 @@ function rawChain() {
         pe: null,
       },
     ],
-    summary: { pcr: 9.99, max_pain: 24000, total_ce_oi: 13800000, total_pe_oi: 10200000 },
+    summary: {
+      pcr: 9.99, max_pain: 24000, total_ce_oi: 13800000, total_pe_oi: 10200000,
+      expected_move: { upper: 24276.9, lower: 23786.1, range: 245.4 },
+    },
   };
 }
 
@@ -368,6 +371,16 @@ describe("normalizeChain", () => {
   it("computes ATM IV from the strike nearest spot", () => {
     const chain = normalizeChain(rawChain());
     expect(chain.atmIv).toBe(13.8);
+  });
+
+  it("carries the backend expected-move range through, null when absent", () => {
+    expect(normalizeChain(rawChain()).expectedMove).toEqual({
+      upper: 24276.9, lower: 23786.1, range: 245.4,
+    });
+    expect(normalizeChain({ expiry: "2026-03-26", spot: 100 }).expectedMove).toBeNull();
+    expect(
+      normalizeChain({ spot: 100, summary: { expected_move: { upper: 110, lower: null, range: 10 } } }).expectedMove,
+    ).toBeNull();
   });
 
   it("derives PCR from the rows, not the summary", () => {

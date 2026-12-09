@@ -482,8 +482,9 @@ def score_row(
     """Score one scanner row. Returns a NEW dict: input row plus extras.
 
     Adds ``subscores`` (value/quality/growth/health, each 0-25),
-    ``score`` (0-100, the sum), ``flags``, ``peer`` medians and ``derived``
-    values. Never mutates the input row.
+    ``score`` (0-100, the sum), ``flags``, ``flag_explanations`` (one
+    human-readable sentence per flag, carrying the numbers that raised it),
+    ``peer`` medians and ``derived`` values. Never mutates the input row.
     """
     cfg = cfg or ScoreConfig()
     peer_mode = cfg.use_peer_relative
@@ -556,29 +557,79 @@ def score_row(
     eps_yoy_scored = None if eps_yoy is None else max(-60.0, min(60.0, eps_yoy))
 
     flags: list[str] = []
+    flag_explanations: dict[str, str] = {}
     if vs200 is not None:
         if vs200 > 0:
             flags.append("above-200dma")
+            flag_explanations["above-200dma"] = (
+                f"Holding above the 200-day average — {vs200:+.1f}% vs 200-DMA; basing, not broken."
+            )
         elif vs200 < 0:
             flags.append("below-200dma")
+            flag_explanations["below-200dma"] = (
+                f"Below the 200-day average — {vs200:.1f}% vs 200-DMA."
+            )
     if distorted:
         flags.append("distorted-pe")
+        pe_median = med.get("pe")
+        vs_median = (
+            f" (sector median P/E {pe_median:.1f})" if pe_median is not None else ""
+        )
+        flag_explanations["distorted-pe"] = (
+            f"P/E looks distorted — P/E {pe:.1f} with ROE {roe:.1f}%{vs_median} "
+            "suggests a near-zero earnings base; treat the multiple with caution."
+        )
     if pe is None:
         flags.append("no-earnings")
+        flag_explanations["no-earnings"] = (
+            "No P/E available — earnings are missing, so earnings-based value points are withheld."
+        )
     if loss_making:
         flags.append("loss-making")
+        flag_explanations["loss-making"] = (
+            f"Loss-making — diluted EPS is {eps:.2f}, so earnings-based value points are withheld."
+        )
     if negative_fcf:
         flags.append("negative-fcf")
+        flag_explanations["negative-fcf"] = (
+            f"Negative free cash flow ({fcf:,.0f}) — cash generation is not yet positive."
+        )
     if de is not None and de > 1.0:
         flags.append("high-debt")
+        de_median = med.get("de")
+        vs_median = (
+            f" (sector median D/E {de_median:.2f})" if de_median is not None else ""
+        )
+        flag_explanations["high-debt"] = (
+            f"High leverage — D/E {de:.2f} is above 1.0{vs_median}."
+        )
     if div is not None and div > 0:
         flags.append("paying-dividend")
+        flag_explanations["paying-dividend"] = (
+            f"Pays a dividend — yield {div:.1f}%."
+        )
     if volume is not None and volume < 100_000:
         flags.append("thin-volume")
+        flag_explanations["thin-volume"] = (
+            f"Thin trading — volume {volume:,.0f} is below 100,000."
+        )
     if missing_count > len(FUNDAMENTAL_KEYS) / 2:
         flags.append("unknown-fundamentals")
+        flag_explanations["unknown-fundamentals"] = (
+            f"{missing_count} of {len(FUNDAMENTAL_KEYS)} fundamental fields missing "
+            "— score rests on partial data."
+        )
     if one_off:
         flags.append("one-off-earnings")
+        rev_text = (
+            "with no revenue growth reported"
+            if rev_yoy is None
+            else f"on revenue growth of {rev_yoy:.1f}%"
+        )
+        flag_explanations["one-off-earnings"] = (
+            f"EPS swung {eps_yoy:+.1f}% YoY {rev_text} — treated as a one-off; "
+            "the growth contribution is capped."
+        )
 
     bank_like = bucket in BANK_LIKE_BUCKETS
 
@@ -679,6 +730,7 @@ def score_row(
     out["subscores"] = subscores
     out["score"] = value + quality + growth + health
     out["flags"] = flags
+    out["flag_explanations"] = flag_explanations
     out["peer"] = {
         "bucket": bucket,
         "pe_median": med.get("pe"),

@@ -25,7 +25,9 @@ from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-TS_DEFAULTS = PROJECT_ROOT / "src/config/backtestDefaults.ts"
+# Defaults are generated from backend get_params() into this artifact;
+# src/config/backtestDefaults.ts re-exports/consumes it.
+TS_DEFAULTS = PROJECT_ROOT / "src/config/backtestDefaults.generated.ts"
 TS_REPLAY_CHASER = PROJECT_ROOT / "src/components/replay/strategies/week52Chaser.tsx"
 
 try:
@@ -109,7 +111,7 @@ def _ts_object_block(source: str, strategy_id: str) -> str:
     match = re.search(
         rf'"{re.escape(strategy_id)}"\s*:\s*\{{(.*?)\n\s*\}},', source, re.S
     )
-    assert match, f"{strategy_id} defaults block missing from backtestDefaults.ts"
+    assert match, f"{strategy_id} defaults block missing from backtestDefaults.generated.ts"
     return match.group(1)
 
 
@@ -128,7 +130,7 @@ def _ts_scalar(raw: str):
 def _ts_values(block: str) -> dict:
     return {
         match.group(1): _ts_scalar(match.group(2))
-        for match in re.finditer(r"^\s*(\w+):\s*([^,\n]+),?\s*$", block, re.M)
+        for match in re.finditer(r'^\s*"?(\w+)"?:\s*([^,\n]+),?\s*$', block, re.M)
     }
 
 

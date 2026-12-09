@@ -586,6 +586,111 @@ class TestProfileFilters:
         stock_data['rsi'] = 55
         assert not _passes_profile_filters('high_momentum', stock_data, {'min_rsi': '60', 'min_volume_m': '1.0'})
 
+    def test_passes_profile_filters_high_momentum_rsi_upper_bound(self):
+        """RSI range upper bound excludes overbought rows; absent max is a no-op."""
+        stock_data = {'rsi': 65, 'volume_m': 2.0}
+        filters = {'min_rsi': '60', 'max_rsi': '70', 'min_volume_m': '1.0'}
+        assert _passes_profile_filters('high_momentum', stock_data, filters)
+
+        stock_data['rsi'] = 70  # at the bound passes
+        assert _passes_profile_filters('high_momentum', stock_data, filters)
+
+        stock_data['rsi'] = 85  # above the bound fails
+        assert not _passes_profile_filters('high_momentum', stock_data, filters)
+
+        # Absent max_rsi preserves prior behavior (lower bound only).
+        assert _passes_profile_filters(
+            'high_momentum', stock_data, {'min_rsi': '60', 'min_volume_m': '1.0'})
+
+    def test_passes_profile_filters_buyer_interest_wick_upper_bound(self):
+        """Wick range upper bound excludes rows above it; absent max is a no-op."""
+        stock_data = {'wick_close_pct': 75, 'volume_surge': 1.5}
+        filters = {'min_wick_pct': '50', 'max_wick_pct': '80', 'min_vol_surge': '1.0'}
+        assert _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        stock_data['wick_close_pct'] = 80  # at the bound passes
+        assert _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        stock_data['wick_close_pct'] = 95  # above the bound fails
+        assert not _passes_profile_filters('buyer_interest', stock_data, filters)
+
+        assert _passes_profile_filters(
+            'buyer_interest', stock_data, {'min_wick_pct': '50', 'min_vol_surge': '1.0'})
+
+    def test_passes_profile_filters_buyer_interest_enhanced_score_upper_bound(self):
+        """Score range upper bound excludes rows above it; absent max is a no-op."""
+        stock_data = {'wick_close_pct': 75, 'score': 80, 'volume_surge': 1.5}
+        filters = {'direction': 'both', 'min_score': '70', 'max_score': '90', 'min_vol_surge': '1.0'}
+        assert _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 90  # at the bound passes
+        assert _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 95  # above the bound fails
+        assert not _passes_profile_filters('buyer_interest_enhanced', stock_data, filters)
+
+        stock_data['score'] = 120
+        assert _passes_profile_filters(
+            'buyer_interest_enhanced', stock_data,
+            {'direction': 'both', 'min_score': '70', 'min_vol_surge': '1.0'})
+
+    def test_screener_endpoint_maps_rsi_range_params(self, client, monkeypatch):
+        """Config range params must reach _passes_profile_filters (route mapping)."""
+        rows = [
+            {'symbol': 'IN', 'rsi': 65, 'volume_m': 2.0},
+            {'symbol': 'ABOVE', 'rsi': 85, 'volume_m': 2.0},
+            {'symbol': 'BELOW', 'rsi': 55, 'volume_m': 2.0},
+        ]
+        captured = {}
+
+        def fake_compute(provider, mode, screener, profile_filters):
+            captured.update(profile_filters)
+            passing = [r for r in rows if _passes_profile_filters(screener, r, profile_filters)]
+            return {
+                'approaching': passing,
+                'touched': [],
+                'screener': screener,
+                'applied_profile_filters': dict(profile_filters),
+            }
+
+        async def fake_swr(key, compute, **kwargs):
+            return compute(), 'miss'
+
+        monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
+        monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
+
+        response = client.get('/api/screener', params={
+            'screener': 'high_momentum', 'rsi_range_min': 60, 'rsi_range_max': 70,
+        })
+        assert response.status_code == 200
+        data = response.json()
+        assert captured == {'min_rsi': 60.0, 'max_rsi': 70.0}
+        assert [r['symbol'] for r in data['approaching']] == ['IN']
+
+    def test_screener_endpoint_accepts_scalar_filter_params(self, client, monkeypatch):
+        """Scalar profile keys honored by _passes must be accepted by the route."""
+        captured = {}
+
+        def fake_compute(provider, mode, screener, profile_filters):
+            captured.update(profile_filters)
+            return {'approaching': [], 'touched': [], 'screener': screener}
+
+        async def fake_swr(key, compute, **kwargs):
+            return compute(), 'miss'
+
+        monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
+        monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
+
+        response = client.get('/api/screener', params={
+            'screener': 'price_surge',
+            'min_surge_pct': 7, 'min_move_pct': 2, 'max_pe': 20, 'min_roe': 9,
+        })
+        assert response.status_code == 200
+        assert captured['min_surge_pct'] == 7.0
+        assert captured['min_move_pct'] == 2.0
+        assert captured['max_pe'] == 20.0
+        assert captured['min_roe'] == 9.0
+
     def test_passes_profile_filters_buyer_interest_enhanced(self):
         """Test filter logic for buyer_interest_enhanced profile."""
         # Bullish direction: wick_close_pct >= 60

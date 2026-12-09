@@ -26,6 +26,8 @@ from backtest.strategies.orb import (
 )
 from backtest.strategies.base import StrategyParam
 
+pytestmark = pytest.mark.unit
+
 
 class TestGetIstTime:
     """Tests for get_ist_time utility function."""
@@ -374,7 +376,7 @@ class TestORBConfig:
 
         assert config.or_minutes == 45
         assert config.sl_pct == 1.0
-        assert config.tp_pct == 1.5
+        assert config.tp_pct == 1.2
         assert config.trade_size == 100
         assert config.enable_shorts is False
         assert config.cooldown_bars == 3
@@ -932,7 +934,7 @@ class TestEdgeCases:
         """Test: Very small SL/TP values."""
         strategy = ORBStrategy()
         errors = strategy.validate_params({
-            'stop_loss_pct': 0.1,
+            'sl_pct': 0.1,
             'take_profit_pct': 0.2,
         })
         assert all("Stop Loss" not in e or "Take Profit" not in e for e in errors)
@@ -1047,3 +1049,40 @@ class TestHoldDuration:
 
         hold_minutes = int((exit_time - entry_time).total_seconds() / 60)
         assert hold_minutes == 5
+
+
+class TestTakeProfitKeyResolution:
+    """take_profit_pct (declared, default 1.2) is canonical; tp_pct is legacy."""
+
+    def test_resolver_canonical_value(self):
+        from backtest.strategies.orb import resolve_take_profit_pct
+        assert resolve_take_profit_pct({'take_profit_pct': 2.0}) == 2.0
+
+    def test_resolver_legacy_fallback(self):
+        from backtest.strategies.orb import resolve_take_profit_pct
+        assert resolve_take_profit_pct({'tp_pct': 2.0}) == 2.0
+
+    def test_resolver_default_is_declared_1_2(self):
+        from backtest.strategies.orb import resolve_take_profit_pct
+        assert resolve_take_profit_pct({}) == 1.2
+
+    def test_resolver_canonical_wins_over_legacy(self):
+        from backtest.strategies.orb import resolve_take_profit_pct
+        assert resolve_take_profit_pct({'take_profit_pct': 2.0, 'tp_pct': 9.0}) == 2.0
+
+    def test_validate_canonical_tp_drives_sl_check(self):
+        strategy = ORBStrategy()
+        errors = strategy.validate_params({'sl_pct': 1.0, 'take_profit_pct': 1.0})
+        assert any("Stop Loss" in e and "Take Profit" in e for e in errors)
+
+    def test_validate_legacy_tp_fallback(self):
+        strategy = ORBStrategy()
+        errors = strategy.validate_params({'sl_pct': 1.0, 'tp_pct': 1.0})
+        assert any("Stop Loss" in e and "Take Profit" in e for e in errors)
+
+    def test_validate_default_tp_is_declared_1_2(self):
+        # SL 1.3 sits between the declared default (1.2) and the old
+        # run default (1.5): only the declared default rejects it.
+        strategy = ORBStrategy()
+        errors = strategy.validate_params({'sl_pct': 1.3})
+        assert any("Stop Loss" in e and "Take Profit" in e for e in errors)

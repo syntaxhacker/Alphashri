@@ -399,14 +399,65 @@ def _cap_tiers(rows: list[dict[str, Any]], spec: UniverseSpec) -> dict[int, str]
     return tier_by_index
 
 
+def _peer_input_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adapt raw snapshot rows to the TV field spellings ``peer_medians`` reads.
+
+    Field-name translation only — bucketing, distributions, coverage and
+    ranks all stay in ``api.value_scan.scoring``. The one real rename:
+    this scan selects ``return_on_equity`` while the value engine reads
+    ``return_on_equity_fq``; either spelling (``_fq`` wins) feeds the same
+    canonical ``roe`` candidate.
+    """
+    return [
+        {
+            "sector": raw.get("sector"),
+            "price_earnings_ttm": raw.get("price_earnings_ttm"),
+            "price_sales_ratio": raw.get("price_sales_ratio"),
+            "price_book_fq": raw.get("price_book_fq"),
+            "return_on_equity_fq": raw.get("return_on_equity_fq", raw.get("return_on_equity")),
+            "free_cash_flow_ttm": raw.get("free_cash_flow_ttm"),
+            "market_cap_basic": raw.get("market_cap_basic"),
+            "total_revenue_yoy_growth_ttm": raw.get("total_revenue_yoy_growth_ttm"),
+            "earnings_per_share_diluted_yoy_growth_ttm": raw.get(
+                "earnings_per_share_diluted_yoy_growth_ttm"
+            ),
+            "debt_to_equity_fq": raw.get("debt_to_equity_fq"),
+            "gross_margin_ttm": raw.get("gross_margin_ttm"),
+            "operating_margin_ttm": raw.get("operating_margin_ttm"),
+            "close": raw.get("close"),
+            "price_52_week_high": raw.get("price_52_week_high"),
+        }
+        for raw in rows
+    ]
+
+
 def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> list[dict[str, Any]]:
     """Shape raw scanner rows into the one-page screener contract.
 
     All per-universe choices (currency, cap units/tiers, F&O/ETF flags) come
     from the registry; this function only assembles the shared field set.
     """
+    # Local import, like _universe_is_live: api.value_scan's package init
+    # pulls its router (redis cache, TV source), and this module must stay
+    # importable without that chain. Ranks are computed ONCE over the full
+    # pre-gate frame by the canonical value_scan helpers (peer_medians
+    # distributions + _percentiles + sector_bucket alias-merge); the ship
+    # shape is flat snapshot-style fields pct_<metric>/pct_avail_<metric>.
+    from api.value_scan.scoring import (
+        MIN_METRIC_COVERAGE,
+        _COV_KEY,
+        _DIST_METRICS,
+        _fcf_yield_from,
+        _off_52w_high_from,
+        _percentiles,
+        peer_medians,
+        sector_bucket,
+    )
+
     spec = UNIVERSES[universe]
     tier_by_index = _cap_tiers(rows, spec)
+    peers = peer_medians(_peer_input_rows(rows))
+    coverage_all = peers.get(_COV_KEY) or {}
     shaped: list[dict[str, Any]] = []
     for index, raw in enumerate(rows):
         symbol = tv_name_to_symbol(raw.get("name")) or None
@@ -449,6 +500,44 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
             if fcf is not None and mcap is not None and fcf != 0 and mcap != 0
             else None
         )
+        # Percentile inputs, parsed once and reused by the row below.
+        pe_ratio = _num(raw.get("price_earnings_ttm"))
+        ps_ratio = _num(raw.get("price_sales_ratio"))
+        pb_ratio = _num(raw.get("price_book_fq"))
+        roe = _num(raw.get("return_on_equity"))
+        debt_to_equity = _num(raw.get("debt_to_equity_fq"))
+        rev_yoy = _num(raw.get("total_revenue_yoy_growth_ttm"))
+        eps_yoy = _num(raw.get("earnings_per_share_diluted_yoy_growth_ttm"))
+        # Canonical value_scan derivations for the rank inputs (FCF yield in
+        # percent, off-52W-high in ratio form) — ranks come from scoring.py,
+        # not from a re-derivation here. Avail mirrors score_row.available():
+        # an absent coverage rate means "assume usable"; a present rate
+        # below MIN_METRIC_COVERAGE makes the metric unavailable (gate
+        # skipped server-side in value_scan, and by the Market rail).
+        pct_bucket = sector_bucket(raw.get("sector"))
+        pct = _percentiles(
+            {
+                "pe": pe_ratio,
+                "ps": ps_ratio,
+                "pb": pb_ratio,
+                "roe": roe,
+                "fcf_yield": _fcf_yield_from(fcf, mcap),
+                "rev_yoy": rev_yoy,
+                "eps_yoy": eps_yoy,
+                "de": debt_to_equity,
+                "off_52w_high": _off_52w_high_from(close, high),
+            },
+            peers,
+            pct_bucket,
+        )
+        bucket_coverage = coverage_all.get(pct_bucket) or {}
+        pct_avail = {
+            metric: (
+                bucket_coverage.get(metric) is None
+                or bucket_coverage[metric] >= MIN_METRIC_COVERAGE
+            )
+            for metric in _DIST_METRICS
+        }
         mcap_fields = {
             field: (mcap / scale) if (mcap is not None and scale is not None) else None
             for field, scale in spec.mcap_outputs
@@ -501,24 +590,30 @@ def _shape_rows(rows: list[dict[str, Any]], *, universe: str = "all_equity") -> 
             "range_vs_atr": range_vs_atr,
             # Fundamentals for the treemap's metric selector; None when TV
             # has no coverage, which the UI renders as a dash rather than 0.
-            "pe_ratio": _num(raw.get("price_earnings_ttm")),
-            "pb_ratio": _num(raw.get("price_book_fq")),
+            "pe_ratio": pe_ratio,
+            "pb_ratio": pb_ratio,
             "dividend_yield": _num(raw.get("dividend_yield_recent")),
-            "roe": _num(raw.get("return_on_equity")),
+            "roe": roe,
             # Value-filter fields (null when TV has no coverage for the market).
-            "ps_ratio": _num(raw.get("price_sales_ratio")),
+            "ps_ratio": ps_ratio,
             "fcf_yield": fcf_yield,
             "revenue": _num(raw.get("total_revenue")),
             "net_income": _num(raw.get("net_income")),
-            "debt_to_equity": _num(raw.get("debt_to_equity_fq")),
+            "debt_to_equity": debt_to_equity,
             "current_ratio": _num(raw.get("current_ratio")),
             "gross_margin": _num(raw.get("gross_margin_ttm")),
             "operating_margin": _num(raw.get("operating_margin_ttm")),
-            "rev_yoy": _num(raw.get("total_revenue_yoy_growth_ttm")),
-            "eps_yoy": _num(raw.get("earnings_per_share_diluted_yoy_growth_ttm")),
+            "rev_yoy": rev_yoy,
+            "eps_yoy": eps_yoy,
             "fno": (sym in _FNO_SYMBOLS) if spec.use_nse_tags else False,
             "etf": is_etf,
             "currency": spec.currency,
+            # Sector-relative percentile ranks (0..1, ascending) over the
+            # pre-gate frame + per-metric bucket availability. None rank =
+            # the row has no value for that metric; avail False = metric
+            # unavailable for the bucket (gate skipped, never guessed).
+            **{f"pct_{metric}": pct.get(metric) for metric in _DIST_METRICS},
+            **{f"pct_avail_{metric}": pct_avail[metric] for metric in _DIST_METRICS},
         }
         shaped.append(row)
     return shaped

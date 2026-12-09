@@ -15,6 +15,8 @@ export interface Stock {
   /** Calendar days since the last 52W touch (never trading bars). */
   days_ago?: number | null;
   approach_type?: "fresh" | "retest" | "touched";
+  /** Backend approach sort rank (0 fresh … 2 retest); absent on older payloads. */
+  approach_rank?: number;
   /** Calendar days since the last touch within the touch band. */
   days_since_touch?: number | null;
   has_live_data?: boolean;
@@ -49,11 +51,12 @@ export interface SummaryItem {
 export interface ProfileFilter {
   key: string;
   label: string;
-  type: "number" | "select";
+  type: "number" | "select" | "range";
   min?: number;
   max?: number;
   step?: number;
   default?: number | string;
+  rangeDefault?: [number, number];
   options?: Array<string | number | { value: string; label: string }>;
 }
 

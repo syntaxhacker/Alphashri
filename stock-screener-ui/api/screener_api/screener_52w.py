@@ -22,6 +22,7 @@ from trading.week52.ranges import load_all_52w_ranges
 
 from .screener_models import (
     _to_float,
+    approach_rank,
     classify_approach,
     exclude_etfs_from_screener,
     gap_pct_to_52w_high,
@@ -240,6 +241,7 @@ def _fill_days_ago_from_upstox(stocks: list[dict], api, use_api: bool, touched_g
                 stock['days_ago'] = near
             stock['days_since_touch'] = touch
             stock['approach_type'] = classify_approach(bool(stock.get('touched_52w')), touch)
+            stock['approach_rank'] = approach_rank(stock['approach_type'])
         except Exception:
             continue
 

@@ -1315,6 +1315,16 @@ async def get_screener_data(
     min_interest_score: float = Query(default=None),
     min_impact: float = Query(default=None),
     min_cap_b: float = Query(default=None),
+    min_surge_pct: float = Query(default=None),
+    min_move_pct: float = Query(default=None),
+    max_pe: float = Query(default=None),
+    min_roe: float = Query(default=None),
+    rsi_range_min: float = Query(default=None),
+    rsi_range_max: float = Query(default=None),
+    wick_pct_range_min: float = Query(default=None),
+    wick_pct_range_max: float = Query(default=None),
+    score_range_min: float = Query(default=None),
+    score_range_max: float = Query(default=None),
 ):
     profile_filters = {}
     if trend is not None:
@@ -1349,6 +1359,29 @@ async def get_screener_data(
         profile_filters['min_impact'] = min_impact
     if min_cap_b is not None:
         profile_filters['min_cap_b'] = min_cap_b
+    if min_surge_pct is not None:
+        profile_filters['min_surge_pct'] = min_surge_pct
+    if min_move_pct is not None:
+        profile_filters['min_move_pct'] = min_move_pct
+    if max_pe is not None:
+        profile_filters['max_pe'] = max_pe
+    if min_roe is not None:
+        profile_filters['min_roe'] = min_roe
+    # Config UI splits range filters into <key>_min/<key>_max; map onto the
+    # scalar keys _passes_profile_filters reads (range wins over a scalar
+    # sent alongside it, matching the UI's single source for the pair).
+    if rsi_range_min is not None:
+        profile_filters['min_rsi'] = rsi_range_min
+    if rsi_range_max is not None:
+        profile_filters['max_rsi'] = rsi_range_max
+    if wick_pct_range_min is not None:
+        profile_filters['min_wick_pct'] = wick_pct_range_min
+    if wick_pct_range_max is not None:
+        profile_filters['max_wick_pct'] = wick_pct_range_max
+    if score_range_min is not None:
+        profile_filters['min_score'] = score_range_min
+    if score_range_max is not None:
+        profile_filters['max_score'] = score_range_max
 
     from cache.redis_client import (
         CacheWarming,

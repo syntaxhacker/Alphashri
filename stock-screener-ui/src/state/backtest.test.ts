@@ -80,8 +80,10 @@ describe("backtest state", () => {
     const state = getState();
     expect(state.params.or_minutes).toBe(45);
     expect(state.params.timeframe).toBe("5");
-    expect(state.params.stop_loss_pct).toBe(0.4);
+    // Backend orb get_params defaults (generated table).
+    expect(state.params.sl_pct).toBe(1.0);
     expect(state.params.take_profit_pct).toBe(1.2);
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.trade_size).toBe(100);
     expect(state.params.cooldown_bars).toBe(3);
     expect(state.params.enable_shorts).toBe(false);
@@ -212,9 +214,12 @@ describe("setSelectedVariation", () => {
     expect(state.selectedVariation).toBe("v1");
     expect(state.selectedStrategy).toBe("orb");
     expect(state.params.or_minutes).toBe(30);
-    expect(state.params.stop_loss_pct).toBe(0.5);
+    // DB sl_pct/tp_pct land on the backend get_params keys (sl_pct /
+    // take_profit_pct for orb); max_positions is not a backend orb param.
+    expect(state.params.sl_pct).toBe(0.5);
     expect(state.params.take_profit_pct).toBe(2.0);
-    expect(state.params.max_positions).toBe(3);
+    expect(state.params.max_positions).toBeUndefined();
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.timeframe).toBe("5");
     expect(state.params.trade_size).toBe(200);
     expect(state.params.cooldown_bars).toBe(2);
@@ -248,7 +253,9 @@ describe("setSelectedVariation", () => {
     expect(state.params.pivot_type).toBe("fibonacci");
     expect(state.params.stop_loss_pct).toBe(0.8);
     expect(state.params.take_profit_pct).toBe(2.5);
-    expect(state.params.max_positions).toBe(2);
+    // max_positions is not a backend sr_breakout param (get_params), so the
+    // DB variation field no longer merges into run params.
+    expect(state.params.max_positions).toBeUndefined();
     expect(state.params.trade_size).toBe(150);
   });
 
@@ -340,8 +347,10 @@ describe("setSelectedVariation", () => {
 
     const state = getState();
     expect(state.params.or_minutes).toBe(30);
-    expect(state.params.stop_loss_pct).toBe(0.5);
-    expect(state.params.take_profit_pct).toBe(1.5);
+    // Backend orb get_params defaults (sl_pct 1.0 / take_profit_pct 1.2).
+    expect(state.params.sl_pct).toBe(1.0);
+    expect(state.params.take_profit_pct).toBe(1.2);
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.trade_size).toBe(100);
   });
 

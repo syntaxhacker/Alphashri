@@ -344,6 +344,26 @@ describe("mapMarketSnapshot", () => {
     expect(row.etf).toBe(true);
   });
 
+  test("backend sector percentiles map to pct/pctAvail; legacy rows omit both", () => {
+    const row = mapMarketRow({
+      symbol: "ABC",
+      pct_pe: 0.25,
+      pct_roe: null,
+      pct_fcf_yield: "0.8" as never,
+      pct_off_52w_high: 0.5,
+      pct_avail_pe: true,
+      pct_avail_ps: false,
+      pct_avail_roe: "yes" as never,
+    });
+    expect(row.pct).toEqual({ pe: 0.25, fcfYield: 0.8, off52wHigh: 0.5 });
+    // Explicit false survives (gate-skipped signal); non-booleans are dropped.
+    expect(row.pctAvail).toEqual({ pe: true, ps: false });
+
+    const legacy = mapMarketRow({ symbol: "OLD" });
+    expect(legacy.pct).toBeUndefined();
+    expect(legacy.pctAvail).toBeUndefined();
+  });
+
   test("snapshot without rows yields an empty list and sane defaults", () => {
     const snapshot = mapMarketSnapshot({});
     expect(snapshot.rows).toEqual([]);

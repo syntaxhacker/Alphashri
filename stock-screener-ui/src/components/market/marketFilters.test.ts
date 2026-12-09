@@ -19,7 +19,6 @@ import {
   MOVER_PRESETS,
   mergeMoverPresetFilters,
   resetUniverseSpecificFilters,
-  sectorPercentiles,
   sortMarketRows,
   MARKET_SORT_OPTIONS,
   type MarketFilterState,
@@ -944,10 +943,13 @@ describe("value filters", () => {
   test("the deep value preset is the documented one-click bundle", () => {
     // Sector percentiles, not absolute thresholds: a flat ROE >= 15 rejected
     // SBIN (14.58) and NTPC (14.66) while admitting a 4200%-ROE one-off gain.
+    // SERIOUS (api/value_scan/presets.json) percentile gates the rail can
+    // express: pe 0.35 / roe 0.55. SERIOUS has no de_pct gate (only an
+    // absolute max_de), so the percentile D/E gate is explicitly off.
     expect(DEEP_VALUE_PRESET).toEqual({
       pePctMax: 0.35,
-      roePctMin: 0.45,
-      dePctMax: 0.3,
+      roePctMin: 0.55,
+      dePctMax: null,
     });
     // FCF is excluded on purpose: ~6% coverage on Indian names (measured 3/50)
     // made it the filter doing nearly all the narrowing, on absent data.
@@ -978,86 +980,74 @@ describe("value filters", () => {
     const f = filters(DEEP_VALUE_PRESET);
     const after = clearMarketFilterChip(f, "pePct");
     expect(after.pePctMax).toBeNull();
-    expect(after.roePctMin).toBe(0.45);
+    expect(after.roePctMin).toBe(0.55);
     expect(deepValuePresetActive(after)).toBe(false);
     expect(buildMarketFilterChips(after).some((c) => c.key === "deepValue")).toBe(false);
   });
 });
 
-describe("sector percentile gates", () => {
-  // Five peers per bucket: PCT_MIN_BUCKET is 5, and the gate counts the row
-  // itself, so a 6-member bucket has a meaningful ascending rank.
-  const peers = (sector: string, pes: number[]): MarketRow[] =>
-    pes.map((pe, i) => row(`${sector}${i}`, { sector, peRatio: pe }));
-
-  test("ranks are within the row's own sector, not across the whole frame", () => {
-    const cheapInRichSector = row("CHEAPINRICH", { sector: "Tech", peRatio: 20 });
-    const samePeInCheapSector = row("SAMEPEINCHEAP", { sector: "Utilities", peRatio: 20 });
-    const rows = [
-      ...peers("Tech", [100, 200, 300, 400, 500]),
-      cheapInRichSector,
-      ...peers("Utilities", [5, 8, 10, 12, 15]),
-      samePeInCheapSector,
-    ];
-
-    const ranks = sectorPercentiles(rows, ["pe"]);
-    // P/E 20 is the cheapest of six Tech names but the dearest of six Utilities.
-    expect(ranks.get(cheapInRichSector)!.pe).toBeCloseTo(1 / 6);
-    expect(ranks.get(samePeInCheapSector)!.pe).toBe(1);
-
-    const kept = symbols(filterOnlyMarketRows(rows, filters({ pePctMax: 0.35 })));
-    expect(kept).toContain("CHEAPINRICH");
-    expect(kept).not.toContain("SAMEPEINCHEAP");
-  });
-
-  test("a bucket below PCT_MIN_BUCKET is unranked and its row IS dropped by an active gate", () => {
-    // Current, deliberate behaviour: sectorPercentiles skips thin buckets and
-    // filterOnlyMarketRows fails any row it cannot rank. This test pins that
-    // outcome (rather than the opposite) so a future change is visible.
-    const thin = row("THIN", { sector: "Thin", peRatio: 10 });
-    const rows = [
-      row("T0", { sector: "Thin", peRatio: 5 }),
-      row("T1", { sector: "Thin", peRatio: 15 }),
-      thin,
-      ...peers("Fat", [10, 20, 30, 40, 50]),
-    ];
-
-    expect(sectorPercentiles(rows, ["pe"]).get(thin)!.pe).toBeUndefined();
-    expect(symbols(filterOnlyMarketRows(rows, filters()))).toContain("THIN");
-    expect(symbols(filterOnlyMarketRows(rows, filters({ pePctMax: 0.5 })))).not.toContain("THIN");
-  });
-
-  test("ranks are computed before other predicates remove peers", () => {
-    const keep = row("KEEP", { name: "Keep me", sector: "Tech", peRatio: 30 });
-    const rows = [
-      keep,
-      ...[10, 20, 40, 50, 60].map((pe, i) =>
-        row(`DROP${i}`, { name: `Drop ${i}`, sector: "Tech", peRatio: pe }),
-      ),
-    ];
-
-    // The search removes every peer but KEEP. Its rank must still be 3/6 = 0.5
-    // over the pre-gate frame; a post-gate rank would be 1/1 = 1 and drop it.
-    expect(sectorPercentiles(rows, ["pe"]).get(rows[0])!.pe).toBeCloseTo(0.5);
-    expect(symbols(filterOnlyMarketRows(rows, filters({ pePctMax: 0.5, search: "keep" })))).toEqual([
-      "KEEP",
+describe("sector percentile gates (backend-shipped ranks)", () => {
+  // Ranks arrive on the row from the snapshot (pct/pctAvail, computed once
+  // server-side over the pre-gate frame). The filter only compares bounds:
+  // peRatio/sector below deliberately disagree with the shipped ranks so a
+  // client-side recomputation would fail these tests.
+  test("gates by the shipped pct, not a recomputation from peRatio", () => {
+    const cheapShipped = row("CHEAP", {
+      sector: "Tech",
+      peRatio: 999,
+      pct: { pe: 0.1 },
+      pctAvail: { pe: true },
+    });
+    const dearShipped = row("DEAR", {
+      sector: "Tech",
+      peRatio: 1,
+      pct: { pe: 0.9 },
+      pctAvail: { pe: true },
+    });
+    expect(symbols(filterOnlyMarketRows([cheapShipped, dearShipped], filters({ pePctMax: 0.35 })))).toEqual([
+      "CHEAP",
     ]);
   });
 
-  test("tied values share one rank rather than splitting arbitrarily", () => {
-    const tied = [0, 1, 2, 3, 4].map((i) => row(`TIE${i}`, { sector: "Tech", peRatio: 20 }));
-    const rich = row("RICH", { sector: "Tech", peRatio: 100 });
-    const rows = [...tied, rich];
+  test("avail=false skips the gate instead of failing the row", () => {
+    // Backend semantics (value_scan filters): a metric unavailable for the
+    // row's bucket (<25% coverage) skips its gate — with or without a rank.
+    const rankedButUnavailable = row("SKIP1", {
+      pct: { pe: 0.99 },
+      pctAvail: { pe: false },
+    });
+    const unrankedUnavailable = row("SKIP2", { pctAvail: { pe: false } });
+    expect(
+      symbols(
+        filterOnlyMarketRows([rankedButUnavailable, unrankedUnavailable], filters({ pePctMax: 0.35 })),
+      ),
+    ).toEqual(["SKIP1", "SKIP2"]);
+  });
 
-    const ranks = sectorPercentiles(rows, ["pe"]);
-    for (const t of tied) expect(ranks.get(t)!.pe).toBeCloseTo(5 / 6);
-    expect(ranks.get(rich)!.pe).toBe(1);
+  test("avail=true with a missing rank fails closed (unknown != pass)", () => {
+    const unranked = row("HOLE", { pctAvail: { pe: true } });
+    expect(symbols(filterOnlyMarketRows([unranked], filters({ pePctMax: 0.5 })))).toEqual([]);
+    expect(symbols(filterOnlyMarketRows([unranked], filters()))).toEqual(["HOLE"]);
+  });
 
-    // All five ties cross a 0.85 gate together and none crosses a 0.80 gate.
-    expect(symbols(filterOnlyMarketRows(rows, filters({ pePctMax: 0.8 })))).toEqual([]);
-    expect(symbols(filterOnlyMarketRows(rows, filters({ pePctMax: 0.85 })))).toEqual(
-      symbols(tied),
-    );
+  test("a legacy payload without pct fields fails closed under an active gate", () => {
+    const legacy = row("LEGACY", { peRatio: 10 });
+    expect(symbols(filterOnlyMarketRows([legacy], filters({ pePctMax: 0.5 })))).toEqual([]);
+    expect(symbols(filterOnlyMarketRows([legacy], filters()))).toEqual(["LEGACY"]);
+  });
+
+  test("roePctMin and dePctMax keep their directions against shipped ranks", () => {
+    const strong = row("STRONG", {
+      pct: { roe: 0.8, de: 0.2 },
+      pctAvail: { roe: true, de: true },
+    });
+    const weak = row("WEAK", {
+      pct: { roe: 0.4, de: 0.9 },
+      pctAvail: { roe: true, de: true },
+    });
+    expect(
+      symbols(filterOnlyMarketRows([strong, weak], filters({ roePctMin: 0.55, dePctMax: 0.3 }))),
+    ).toEqual(["STRONG"]);
   });
 });
 

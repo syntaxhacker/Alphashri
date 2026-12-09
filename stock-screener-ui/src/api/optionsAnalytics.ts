@@ -43,6 +43,11 @@ export interface AnalyticsExpiry {
   fitR2: number | null;
   /** Number of usable smile points behind the backend fit. */
   n?: number | null;
+  /**
+   * Per-expiry backend probability block (sigma always; basket POPs only
+   * when the request supplied legs). Optional for hand-built fixtures.
+   */
+  probability?: AnalyticsProbability | null;
   points: AnalyticsIvPoint[];
 }
 
@@ -179,6 +184,7 @@ interface RawExpiry {
   iv?: unknown;
   points?: unknown;
   levels?: RawLevels | null;
+  probability?: RawProbability | null;
 }
 
 interface RawTermPoint {
@@ -373,6 +379,7 @@ function normalizeExpiry(raw: unknown, topSpot: number | null): AnalyticsExpiry 
     slope: finiteNumber(first(metrics.slope, row.slope)),
     fitR2: finiteNumber(first(metrics.r2, row.fit_r2)),
     n: finiteNumber(metrics.n),
+    probability: row.probability ? normalizeProbability(row.probability) : null,
     points,
   };
 }
@@ -541,7 +548,11 @@ export function normalizeAnalytics(raw: RawAnalyticsResponse | null | undefined)
     term,
     surface: normalizeSurface(source.surface ?? null),
     levels: normalizeLevels(rawLevels as RawLevels | null | undefined),
-    probability: normalizeProbability(source.probability ?? null),
+    // Top-level probability: explicit block wins, else the front expiry's
+    // per-expiry block (the backend mirrors it there too).
+    probability: source.probability
+      ? normalizeProbability(source.probability)
+      : (expiries[0]?.probability ?? normalizeProbability(null)),
     warnings,
   };
 }
