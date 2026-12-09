@@ -6,7 +6,10 @@ turns a bounded page into a table scan.
 """
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import inspect, text
+
+pytestmark = pytest.mark.unit
 
 QUERIES = (
     (
