@@ -231,6 +231,7 @@ describe("PatternFullscreenView", () => {
         candles={[]}
         livePrice={2986}
         liveChange={-12.94}
+        marketOpen
       />
     ));
     expect(screen.getByTestId("patterns-ltp-line")).toHaveTextContent("₹2986.00");
@@ -247,6 +248,7 @@ describe("PatternFullscreenView", () => {
         candles={[]}
         livePrice={2986}
         liveChange={-12.94}
+        marketOpen
       />
     ));
     expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
@@ -856,7 +858,7 @@ describe("PatternFullscreenView docked symbol actions", () => {
     vi.unstubAllGlobals();
   });
 
-  function renderDock(symbol: string, onClose = vi.fn()) {
+  function renderDock(symbol: string, onClose = vi.fn(), market?: "india" | "usa") {
     render(() => (
       <PatternFullscreenView
         opened
@@ -865,6 +867,7 @@ describe("PatternFullscreenView docked symbol actions", () => {
         hit={null}
         symbol={symbol}
         candles={[]}
+        market={market}
       />
     ));
     return { onClose };
@@ -886,6 +889,25 @@ describe("PatternFullscreenView docked symbol actions", () => {
     // (the lightweight-charts attribution rule); jsdom applies no stylesheet,
     // so the exemption class is the render contract.
     expect(link.className).toContain("pattern-tv-link");
+  });
+
+  test("docked toolbar usa market links to a bare-ticker TradingView URL", () => {
+    renderDock("AAPL", vi.fn(), "usa");
+    const link = screen.getByTestId("patterns-dock-tv");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=AAPL",
+    );
+    expect(link).toHaveAttribute("aria-label", "Open AAPL on TradingView");
+  });
+
+  test("docked toolbar india market links to an NSE TradingView URL (never INDIA:)", () => {
+    renderDock("TEST", vi.fn(), "india");
+    const link = screen.getByTestId("patterns-dock-tv");
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.tradingview.com/chart/?symbol=NSE%3ATEST",
+    );
   });
 
   test("docked copy writes the displayed symbol and does not close the chart", async () => {
