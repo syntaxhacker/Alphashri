@@ -1,0 +1,237 @@
+{
+  "took": 91,
+  "timed_out": false,
+  "hits": {
+    "total": {
+      "value": 5,
+      "relation": "eq"
+    },
+    "max_score": 6.340008,
+    "hits": [
+      {
+        "_index": "edgar_file",
+        "_id": "0001193125-26-435853:d75538d8k.htm",
+        "_score": 4.9884205,
+        "_source": {
+          "ciks": [
+            "0001341439"
+          ],
+          "period_ending": "2026-10-28",
+          "file_num": [
+            "001-35992"
+          ],
+          "display_names": [
+            "ORACLE CORP  (ORCL, ORCL-PD)  (CIK 0001341439)"
+          ],
+          "xsl": null,
+          "sequence": 1,
+          "root_forms": [
+            "8-K"
+          ],
+          "file_date": "2026-10-28",
+          "biz_states": [
+            "TX"
+          ],
+          "sics": [
+            "7372"
+          ],
+          "form": "8-K",
+          "adsh": "0001193125-26-435853",
+          "film_num": [
+            "261495067"
+          ],
+          "biz_locations": [
+            "Austin, TX"
+          ],
+          "file_type": "8-K",
+          "ma_i_individual": null,
+          "file_description": "8-K",
+          "inc_states": [],
+          "items": [
+            "7.01",
+            "9.01"
+          ]
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001554855-26-002206:ex991_1.htm",
+        "_score": 6.076899,
+        "_source": {
+          "ciks": [
+            "0001029199"
+          ],
+          "period_ending": "2026-10-27",
+          "file_num": [
+            "001-31648"
+          ],
+          "display_names": [
+            "EURONET WORLDWIDE, INC.  (EEFT)  (CIK 0001029199)"
+          ],
+          "xsl": null,
+          "sequence": "2",
+          "root_forms": [
+            "8-K"
+          ],
+          "file_date": "2026-10-27",
+          "biz_states": [
+            "KS"
+          ],
+          "sics": [
+            "6099"
+          ],
+          "form": "8-K",
+          "adsh": "0001554855-26-002206",
+          "film_num": [
+            "261487409"
+          ],
+          "biz_locations": [
+            "Leawood, KS"
+          ],
+          "file_type": "EX-99.1",
+          "ma_i_individual": null,
+          "file_description": "EXHIBIT 99.1",
+          "inc_states": [
+            "DE"
+          ],
+          "items": [
+            "2.02",
+            "9.01"
+          ]
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0000950103-26-015991:dp255384_6k.htm",
+        "_score": 5.215026,
+        "_source": {
+          "ciks": [
+            "0001799207"
+          ],
+          "period_ending": "2026-10-22",
+          "file_num": [
+            "001-41982"
+          ],
+          "display_names": [
+            "AUNA S.A.  (AUNA)  (CIK 0001799207)"
+          ],
+          "xsl": null,
+          "sequence": 1,
+          "root_forms": [
+            "6-K"
+          ],
+          "file_date": "2026-10-22",
+          "biz_states": [],
+          "sics": [
+            "8011"
+          ],
+          "form": "6-K",
+          "adsh": "0000950103-26-015991",
+          "film_num": [
+            "261477267"
+          ],
+          "biz_locations": [
+            "Grand Duchy of Luxembourg"
+          ],
+          "file_type": "6-K",
+          "ma_i_individual": null,
+          "file_description": "FORM 6-K",
+          "inc_states": [],
+          "items": []
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001140361-26-040332:ef20084121_ex99-1.htm",
+        "_score": 4.420615,
+        "_source": {
+          "ciks": [
+            "0001635088"
+          ],
+          "period_ending": "2026-10-21",
+          "file_num": [
+            "001-40782"
+          ],
+          "display_names": [
+            "Roivant Sciences Ltd.  (ROIV)  (CIK 0001635088)"
+          ],
+          "xsl": null,
+          "sequence": "2",
+          "root_forms": [
+            "8-K"
+          ],
+          "file_date": "2026-10-21",
+          "biz_states": [],
+          "sics": [
+            "2834"
+          ],
+          "form": "8-K",
+          "adsh": "0001140361-26-040332",
+          "film_num": [
+            "261474149"
+          ],
+          "biz_locations": [
+            "London"
+          ],
+          "file_type": "EX-99.1",
+          "ma_i_individual": null,
+          "file_description": "EXHIBIT 99.1",
+          "inc_states": [
+            "D0"
+          ],
+          "items": [
+            "7.01",
+            "9.01"
+          ]
+        }
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001022079-26-000097:dgx093020268-kex991.htm",
+        "_score": 3.942769,
+        "_source": {
+          "ciks": [
+            "0001022079"
+          ],
+          "period_ending": "2026-10-22",
+          "file_num": [
+            "001-12215"
+          ],
+          "display_names": [
+            "QUEST DIAGNOSTICS INC  (DGX)  (CIK 0001022079)"
+          ],
+          "xsl": null,
+          "sequence": "2",
+          "root_forms": [
+            "8-K"
+          ],
+          "file_date": "2026-10-22",
+          "biz_states": [
+            "NJ"
+          ],
+          "sics": [
+            "8071"
+          ],
+          "form": "8-K",
+          "adsh": "0001022079-26-000097",
+          "film_num": [
+            "261477159"
+          ],
+          "biz_locations": [
+            "Secaucus, NJ"
+          ],
+          "file_type": "EX-99.1",
+          "ma_i_individual": null,
+          "file_description": "EX-99.1",
+          "inc_states": [
+            "DE"
+          ],
+          "items": [
+            "2.02",
+            "9.01"
+          ]
+        }
+      }
+    ]
+  }
+}
