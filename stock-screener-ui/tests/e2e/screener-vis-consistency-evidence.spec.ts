@@ -696,9 +696,33 @@ for (const viewport of VIEWPORTS) {
         .filter({ hasText: "52W Gap %" });
       await expect(header.first()).toHaveText(/52W Gap %/);
       const reveal = async () => {
-        await header.first().evaluate((node) =>
-          node.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" }),
-        );
+        // The header lives in the table's own horizontal scrollers
+        // (.paper-tanstack-scroll inside screener-table-scroll-wrapper), so
+        // scroll those only, minimally. scrollIntoView({inline:"center"})
+        // also scrolls the document when the container cannot centre the
+        // header, pushing the sidebar and SYMBOL column out of frame.
+        await header.first().evaluate((node) => {
+          const scrollNearest = (scroller: HTMLElement | null) => {
+            if (!scroller) return;
+            const rect = node.getBoundingClientRect();
+            const box = scroller.getBoundingClientRect();
+            const viewLeft = box.left + scroller.clientLeft;
+            const viewTop = box.top + scroller.clientTop;
+            if (rect.left < viewLeft) scroller.scrollLeft -= viewLeft - rect.left;
+            else if (rect.right > viewLeft + scroller.clientWidth) {
+              scroller.scrollLeft += rect.right - (viewLeft + scroller.clientWidth);
+            }
+            if (rect.top < viewTop) scroller.scrollTop -= viewTop - rect.top;
+            else if (rect.bottom > viewTop + scroller.clientHeight) {
+              scroller.scrollTop += rect.bottom - (viewTop + scroller.clientHeight);
+            }
+          };
+          scrollNearest(node.closest(".paper-tanstack-scroll") as HTMLElement | null);
+          scrollNearest(
+            node.closest('[data-testid="screener-table-scroll-wrapper"]') as HTMLElement | null,
+          );
+          window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        });
         await expect
           .poll(
             async () => {

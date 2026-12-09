@@ -467,14 +467,18 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     covers: "History Rotation Lab view (hview=lab): transition matrix and lab boards.",
   },
   {
+    // Id/mode kept: the manifest writer derives its id from mode ("-loaded"
+    // suffix) and only carries frozen 390 files whose prior id is current, so
+    // renaming or flipping mode would delete rotation-themes-empty-390.png.
+    // Themes are seeded on the real API now, so this captures the loaded grid.
     id: "rotation-themes-empty",
     section: "rotation",
-    ready: "rotation-empty",
+    ready: "rotation-grid",
     mode: "empty",
     kind: "theme",
     period: "3M",
     covers:
-      "Rotation Themes selector (kind=theme, period=3M) from the real API: empty because backend returned 0 theme rows.",
+      "Rotation Themes selector (kind=theme, period=3M) from the real API: loaded theme grid with RRG legend and rotation board rows.",
   },
   {
     id: "overview-loading",
@@ -799,7 +803,13 @@ async function waitStateReady(page: Page, state: EvidenceState) {
       await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
       break;
     case "overview-error":
-      await expect(section.getByText("Error", { exact: true })).toBeVisible({ timeout: 20000 });
+      // ErrorPanel (SectorPage.tsx) renders role=alert testid sector-overview-error
+      // with title "Sector data unavailable" + SECTOR_DATA_ERROR_COPY — no exact "Error" text.
+      await expect(page.getByTestId("sector-overview-error")).toBeVisible({ timeout: 20000 });
+      await expect(section.getByText("Sector data unavailable", { exact: true })).toBeVisible();
+      await expect(
+        section.getByText("Sector data is unavailable right now. Try again."),
+      ).toBeVisible();
       await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
       break;
     case "overview-empty":
@@ -1256,10 +1266,25 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
               await expect(
                 page.getByTestId("rotation-period").getByRole("button", { name: "3M" }),
               ).toHaveAttribute("aria-pressed", "true");
-              await expect(page.getByTestId("rotation-empty")).toBeVisible({ timeout: 30000 });
-              await expect(page.getByTestId("rotation-empty")).toContainText(
-                "No theme groups with at least 3 members.",
-              );
+              await expect(page.getByTestId("rotation-grid")).toBeVisible({ timeout: 30000 });
+              await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
+              await expect(page.getByTestId("rotation-board-panel")).toBeVisible();
+              await expect(page.getByTestId("rotation-rrg-legend")).toBeVisible();
+              const themeRows = page
+                .getByTestId("rotation-board")
+                .locator('[data-testid^="rotation-row-"]');
+              await expect(themeRows.first()).toBeVisible();
+              expect(
+                await themeRows.count(),
+                "Real API returned no theme board rows",
+              ).toBeGreaterThan(0);
+              const legendEntries = page
+                .getByTestId("rotation-rrg-legend")
+                .locator('[data-testid^="rrg-legend-"]');
+              expect(
+                await legendEntries.count(),
+                "Real API returned no theme legend entries",
+              ).toBeGreaterThan(0);
               break;
             case "history-3y":
               await expect(page.getByTestId("sector-history-years").locator("select")).toHaveValue(
@@ -1302,12 +1327,8 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
             await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
           }
         } else if (state.section === "rotation") {
-          if (state.id === "rotation-themes-empty") {
-            await expect(page.getByTestId("rotation-empty")).toBeVisible();
-          } else {
-            await expect(page.getByTestId("rotation-grid")).toBeVisible();
-            await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
-          }
+          await expect(page.getByTestId("rotation-grid")).toBeVisible();
+          await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
         } else if (state.section === "correlation") {
           const matrix = page
             .getByTestId("sector-correlation-heatmap")
@@ -1358,10 +1379,45 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
           const riskPanel = page.getByTestId("sector-history-risk-panel");
           // Real data has more rows than fit on a 390px screen: align the top of
           // the panel on narrow viewports so the first graded row is on screen.
-          await riskPanel.evaluate(
-            (node, align) => node.scrollIntoView({ block: align, inline: "nearest" }),
-            viewport.width === 1600 ? "end" : "start",
-          );
+          const align: ScrollLogicalPosition = viewport.width === 1600 ? "end" : "start";
+          // SectorPage's settle loop re-pins the history section top after
+          // anchor navigation until stable, undoing a one-shot scroll (the
+          // panel sits far below the section top, so it lands out of view).
+          // Re-scroll until the panel stays in view across a poll interval,
+          // i.e. past a settle tick, rather than asserting on one scroll.
+          let scrolledAt: number | null = null;
+          await expect
+            .poll(
+              async () => {
+                const inView = await riskPanel.evaluate((node) => {
+                  const rect = node.getBoundingClientRect();
+                  return (
+                    rect.bottom > 0 &&
+                    rect.top < window.innerHeight &&
+                    rect.right > 0 &&
+                    rect.left < window.innerWidth
+                  );
+                });
+                if (!inView) {
+                  try {
+                    await riskPanel.scrollIntoViewIfNeeded({ timeout: 2000 });
+                  } catch {
+                    // Settle ticks keep the panel moving; the evaluate scroll
+                    // below still applies this attempt.
+                  }
+                  await riskPanel.evaluate(
+                    (node, block) => node.scrollIntoView({ block, inline: "nearest" }),
+                    align,
+                  );
+                  scrolledAt = Date.now();
+                  return false;
+                }
+                if (scrolledAt === null) scrolledAt = Date.now();
+                return Date.now() - scrolledAt >= 150;
+              },
+              { intervals: [150], timeout: 20000 },
+            )
+            .toBe(true);
           await expect(riskPanel).toBeInViewport();
           const riskRows = riskPanel.locator('[data-testid^="sector-history-risk-row-"]');
           await expect(riskRows.first()).toBeVisible();

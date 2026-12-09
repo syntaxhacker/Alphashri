@@ -981,24 +981,31 @@ evidenceTest("replay", async (page, control) => {
       await expect(activePage.getByTestId("options-replay-panel")).toBeVisible({ timeout: 20_000 });
 
       await expect(activePage.getByTestId("replay-symbol-chip")).toContainText("NIFTY");
-      await expect(activePage.getByTestId("replay-expiry-chip")).toContainText(EXPIRY);
-      await expect(activePage.getByTestId("replay-commit-badge")).toContainText("PREVIEW");
-      await expect(activePage.getByTestId("replay-workspace-greeks")).toBeVisible();
-      await expect(activePage.getByTestId("risk-strip")).toBeVisible();
+      // fmtDay (ReplayPanel) renders the ISO expiry as an en-IN friendly date.
+      await expect(activePage.getByTestId("replay-expiry-chip")).toContainText("Thu, 26 Nov, 2026");
+      // Component text is title-case; uppercase is Badge CSS only.
+      await expect(activePage.getByTestId("replay-commit-badge")).toContainText("Preview — not saved");
+      // d6b26960 hid the static build RiskStrip/greeks slot in replay view;
+      // ReplayPanel's playhead-driven P&L KPIs are the remaining evidence.
+      await expect(activePage.getByTestId("replay-workspace-greeks")).toHaveCount(0);
+      await expect(activePage.getByTestId("risk-strip")).toHaveCount(0);
+      await expect(activePage.getByTestId("replay-pnl-stats")).toBeVisible();
+      await expect(activePage.getByTestId("replay-unrealized")).toContainText("Unrealised");
 
       await expect(activePage.getByTestId("replay-playback")).toBeVisible();
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
       await expect(activePage.getByTestId("replay-scrubber")).toBeVisible();
       await expect(activePage.getByTestId("replay-clock")).toContainText(EXPIRY);
       await expect(activePage.getByTestId("replay-total")).toBeVisible();
-      await expect(activePage.getByTestId("replay-payoff-panel")).toBeVisible();
+      // Preview default tab is "path" (ReplayPanel: positionId == null);
+      // the payoff panel stays hidden until its tab is clicked.
+      await expect(activePage.getByTestId("replay-path-panel")).toBeVisible();
 
-      // Both replay charts have stable ids; check the default payoff frame and
-      // the path tab, then return to payoff so the capture keeps its frame.
-      await expectChartPainted(activePage, "replay-payoff-chart");
-      await activePage.getByTestId("replay-view-tab-path").click();
+      // Both replay charts have stable ids; check the default path frame and
+      // the payoff tab, then keep payoff so the capture keeps its frame.
       await expectChartPainted(activePage, "replay-path-chart");
       await activePage.getByTestId("replay-view-tab-payoff").click();
+      await expect(activePage.getByTestId("replay-payoff-panel")).toBeVisible();
       await expectChartPainted(activePage, "replay-payoff-chart");
 
       await expect(activePage.getByTestId("replay-empty")).toHaveCount(0);
@@ -1186,7 +1193,10 @@ evidenceTest("replay-path", async (page, control) => {
       await expect(activePage.getByTestId("replay-path-chart")).toBeVisible();
       await expectChartPainted(activePage, "replay-path-chart");
       // Compact range readout and full playback controls are in the frame.
-      await expect(activePage.getByTestId("replay-range-label")).toBeVisible();
+      // replay-range-label was removed in 86ce9b39: the SPOT RANGE slider
+      // header is now the single ±% readout (`${testId}-readout`, default ±8%).
+      await expect(activePage.getByTestId("replay-range-slider")).toBeVisible();
+      await expect(activePage.getByTestId("replay-range-slider-readout")).toContainText("±8%");
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
       await waitForSettled(activePage, '[data-testid="options-replay-panel"]');
     },
@@ -1210,7 +1220,9 @@ evidenceTest("replay-controls", async (page, control) => {
       await expect(activePage.getByTestId("replay-range-controls")).toBeVisible();
       await expect(activePage.getByTestId("replay-scrubber")).toBeVisible();
       await expect(activePage.getByTestId("replay-clock")).toBeVisible();
-      await expect(activePage.getByTestId("replay-range-label")).toBeVisible();
+      // replay-range-label removed in 86ce9b39; slider header is the readout.
+      await expect(activePage.getByTestId("replay-range-slider")).toBeVisible();
+      await expect(activePage.getByTestId("replay-range-slider-readout")).toContainText("±8%");
       await expect(activePage.getByTestId("replay-iv-readout")).toBeVisible();
       // Exercise a real control so this state is not a byte-identical copy of
       // the default replay frame (the audit rejects duplicate hashes).

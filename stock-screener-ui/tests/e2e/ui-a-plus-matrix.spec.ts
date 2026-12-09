@@ -13,6 +13,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {
   loginAsTestUser,
+  mockNiftyChain10s,
   mockNiftyReport,
   setupApiMocks,
   setupHomeDeskMocks,
@@ -141,9 +142,14 @@ async function setupReportAuxMocks(page: Page) {
   await page.route(apiRoute("reports/breadth"), (route) =>
     route.fulfill(json({ available: false, rows: [], up: 0, count: 0 })),
   );
-  await page.route(apiRoute("reports/nifty/chain10s"), (route) =>
-    route.fulfill(json({ date: "2026-10-12", count: 0, summary: [], rows: [] })),
-  );
+  // `summary=1` must serve real points: this aux handler is registered after
+  // setupNiftyTapeMocks, so an empty payload here shadows its summary handler
+  // and the spot strip reads "No spot series yet" (no-points) forever.
+  await page.route(apiRoute("reports/nifty/chain10s"), (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("summary") === "1") return route.fulfill(json(mockNiftyChain10s));
+    return route.fulfill(json({ date: "2026-10-12", count: 0, summary: [], rows: [] }));
+  });
   await page.route(apiRoute("reports/nifty/blasts"), (route) =>
     route.fulfill(json({ blasts: [] })),
   );
@@ -257,6 +263,56 @@ async function minimalPatternMocks(page: Page) {
       }),
     ),
   );
+  // ChartView's live-change memo reads `levelBook()?.levels.find(...)`
+  // (ChartView.tsx:739). Unmocked, the catch-all serves `{}` and the page
+  // crashes on reading 'find' of undefined; the real backend always sends a
+  // payload with a `levels` array (or a 404 the hook maps to null).
+  await page.route(apiRoute("levels/[^/]+"), (route) => {
+    const symbol = new URL(route.request().url()).pathname.split("/").pop() ?? "RELIANCE";
+    return route.fulfill(
+      json({
+        schema_version: 1,
+        symbol,
+        timeframe: "1D",
+        as_of: "2026-09-30",
+        spot: 1420.5,
+        sources: ["session"],
+        levels: [],
+      }),
+    );
+  });
+}
+
+/**
+ * Wait until a canvas has painted real pixels. Adapted from
+ * design-evidence.spec.ts `expectChartsPainted`/`paintedPixels`: the ready
+ * selector fires on the shell mount, while lazy panels and ECharts chunks
+ * paint later — screenshotting at the ready selector alone captures
+ * loading fallbacks and blank chart boxes under load.
+ */
+async function waitForPaintedCanvas(page: Page, selector: string) {
+  await page.locator(selector).first().waitFor({ state: "attached", timeout: 45000 });
+  await page.waitForFunction(
+    (sel) => {
+      const el = document.querySelector(sel);
+      if (!(el instanceof HTMLCanvasElement) || el.width === 0 || el.height === 0) return false;
+      const ctx = el.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return false;
+      const { data } = ctx.getImageData(0, 0, el.width, el.height);
+      if (!data.length) return false;
+      const bg = [data[0], data[1], data[2], data[3]];
+      let painted = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const alphaDiff = Math.abs(data[i + 3]! - bg[3]!);
+        const rgbDiff =
+          Math.abs(data[i]! - bg[0]!) + Math.abs(data[i + 1]! - bg[1]!) + Math.abs(data[i + 2]! - bg[2]!);
+        if (alphaDiff > 8 || rgbDiff > 24) painted += 1;
+      }
+      return painted > 150;
+    },
+    selector,
+    { timeout: 45000, polling: 250 },
+  );
 }
 
 type MatrixRoute = {
@@ -284,12 +340,35 @@ const ROUTES: MatrixRoute[] = [
     afterGoto: async (page) => {
       await page.getByTestId("home-view-desk").click({ timeout: 10000 });
     },
+    settle: async (page) => {
+      // The window-manager canvas mounts before the lazy panels paint; the
+      // fallback text is the honest "still loading" signal (design-evidence
+      // asserts the same loading testids are gone before its home capture).
+      await page.waitForFunction(
+        () => {
+          const text = document.body.innerText ?? "";
+          return !text.includes("Loading OPTIONS CHAIN") && !text.includes("Loading MARKET HEATMAP");
+        },
+        null,
+        { timeout: 45000, polling: 250 },
+      );
+      await waitForPaintedCanvas(page, '[data-testid="market-map-canvas"] canvas');
+    },
   },
   {
     slug: "screener",
     path: "/screener",
     ready: '[data-testid="screener-page"]',
     setup: (page) => setupScreenerEvidenceMocks(page),
+    settle: async (page) => {
+      // screener-page is the shell; the Market tab mounts behind a Suspense
+      // fallback. Wait for the snapshot table itself (RELIANCE row).
+      await page.getByTestId("market-screener").waitFor({ state: "visible", timeout: 45000 });
+      await page.getByTestId("market-screener").getByText("RELIANCE").first().waitFor({
+        state: "visible",
+        timeout: 45000,
+      });
+    },
   },
   {
     slug: "news",
@@ -328,10 +407,19 @@ const ROUTES: MatrixRoute[] = [
     setup: (page) => setupMultiStrategyBotMocks(page),
   },
   {
+    // Table view is the captured overview (manifest covers the MOVE table);
+    // the component default is now Visual, which sector.spec.ts opts out of
+    // via ?dash=table for its overview-table evidence state.
     slug: "sector",
-    path: "/sector",
-    ready: '[data-testid="sector-analysis-view"]',
+    path: "/sector?dash=table",
+    ready: '[data-testid="sector-table-container"]',
     setup: (page) => setupSectorMocks(page),
+    settle: async (page) => {
+      await page.getByTestId("sector-table-container").getByText("Technology").first().waitFor({
+        state: "visible",
+        timeout: 45000,
+      });
+    },
   },
   {
     slug: "patterns",
@@ -403,6 +491,19 @@ const ROUTES: MatrixRoute[] = [
         route.fulfill(json(evidenceReport())),
       );
       await setupReportAuxMocks(page);
+      // Hold the report sockets open and silent (nifty-tape.spec.ts
+      // precedent): with a real backend up, the fake-token socket is closed
+      // 1008 and the stream-error banner replaces the painted panels; the
+      // REST fixtures paint the first frame.
+      await page.routeWebSocket(/\/ws\/nifty\//, (ws) => {
+        ws.onMessage(() => {
+          /* the client sends no frames these evidence captures consume */
+        });
+      });
+    },
+    settle: async (page) => {
+      await waitForPaintedCanvas(page, '[data-testid="nifty-chart-wrap"] canvas');
+      await page.getByTestId("moving-now-spot-empty").waitFor({ state: "detached", timeout: 45000 });
     },
   },
   {
@@ -483,6 +584,9 @@ const ROUTES: MatrixRoute[] = [
     setup: async (page) => {
       await setupHomePatternMocks(page);
       await minimalPatternMocks(page);
+    },
+    settle: async (page) => {
+      await waitForPaintedCanvas(page, '[data-testid="patterns-tv-chart"] canvas');
     },
   },
 ];
