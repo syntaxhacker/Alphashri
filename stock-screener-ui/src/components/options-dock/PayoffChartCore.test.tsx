@@ -24,6 +24,7 @@ import {
   SIGMA_LABEL_OFFSET_Y,
   PayoffChartCore,
   buildPayoff,
+  payoffYDomain,
   type PayoffSnapshot,
 } from "./PayoffChartCore";
 import type { DockLeg } from "@/state/optionsDock";
@@ -80,8 +81,8 @@ type AxisLabel = {
 };
 type ChartOption = {
   grid?: { containLabel?: boolean; top?: number; bottom?: number };
-  xAxis?: { axisLabel?: AxisLabel };
-  yAxis?: { axisLabel?: AxisLabel; splitNumber?: number };
+  xAxis?: { axisLabel?: AxisLabel & { showMinLabel?: boolean } };
+  yAxis?: { axisLabel?: AxisLabel; splitNumber?: number; min?: number; max?: number };
   series?: Series[];
   graphic?: { style?: { text?: string; fontSize?: number } }[];
 };
@@ -204,6 +205,40 @@ describe("PayoffChartCore series", () => {
     expect(
       lastOption().graphic?.some((item) => item.style?.text === "P(S) density · scaled"),
     ).toBe(true);
+  });
+
+  test("an unbounded long call pads the y domain so the line never touches the top", async () => {
+    const legs: DockLeg[] = [
+      { key: "CE|24200", expiry: "2026-03-26", side: "buy", type: "CE", strike: 24200, premium: 100, lots: 1, lotSize: 65 },
+    ];
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={legs} spot={24031.5} iv={0.138} dteYears={2 / 365} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    const snapshot = buildPayoff(legs, 24031.5, 0.138, 2 / 365)!;
+    const pnls = snapshot.points.map((point) => point.pnl);
+    const yAxis = lastOption().yAxis!;
+    expect(yAxis.max).toBeGreaterThan(Math.max(...pnls));
+    expect(yAxis.min).toBeLessThan(Math.min(...pnls));
+    // First strike tick must not collide with the lowest rupee tick.
+    expect(lastOption().xAxis?.axisLabel?.showMinLabel).toBe(false);
+    // The pure helper carries the same contract for bounded/flat curves.
+    expect(payoffYDomain([0, 0]).max).toBeGreaterThan(0);
+    expect(payoffYDomain([0, 0]).min).toBeLessThan(0);
+    expect(payoffYDomain([-500, 300]).max).toBeGreaterThan(300);
+    expect(payoffYDomain([-500, 300]).min).toBeLessThan(-500);
+  });
+
+  test("footer is a 28px minimum band, not a fixed 24px that clips two 12px lines", async () => {
+    await renderCondor();
+    const footer = screen.getByTestId("options-payoff-footer");
+    expect(footer.className).not.toContain("h-[24px]");
+    expect(footer.className).toContain("min-h-[28px]");
+    // Truncated cell values stay readable via their full text tooltip.
+    expect(screen.getByTestId("options-max-pnl-value").getAttribute("title") ?? "").toContain("/");
   });
 
   test("the flat-vol disclosure is printed with the host's decimal IV", async () => {

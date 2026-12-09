@@ -123,6 +123,10 @@ function SectorAlertsCard(props: {
     const withChange = top.match(/([A-Za-z0-9&._-]+)\(/);
     return withChange?.[1] ?? (top.split(",")[0]?.trim() || null);
   };
+  const openSector = (sector: string) => {
+    const symbol = sectorSymbol(sector);
+    if (symbol) props.onSymbolClick(symbol);
+  };
 
   return (
     <CompactPanel
@@ -136,15 +140,16 @@ function SectorAlertsCard(props: {
         </Box>
       }
     >
-      <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
-        <SectorAlertsList
-          alerts={props.alerts}
-          onSectorClick={(sector) => {
-            const symbol = sectorSymbol(sector);
-            if (symbol) props.onSymbolClick(symbol);
-          }}
-        />
-      </ScrollArea>
+      {/* An empty list renders its message directly: a scrollport around two
+          lines still reserved a panel body and never collapsed. */}
+      <Show
+        when={props.alerts.length > 0}
+        fallback={<SectorAlertsList alerts={props.alerts} onSectorClick={openSector} />}
+      >
+        <ScrollArea className="max-h-[200px] min-h-0 overflow-auto">
+          <SectorAlertsList alerts={props.alerts} onSectorClick={openSector} />
+        </ScrollArea>
+      </Show>
     </CompactPanel>
   );
 }
@@ -166,13 +171,24 @@ function IntervalMoversCard(props: {
         </Box>
       }
     >
-      <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
-        <IntervalMoversTable
-          movers={props.intervalMovers}
-          market={props.market === "america" ? "usa" : "india"}
-          onSymbolClick={props.onSymbolClick}
-        />
-      </ScrollArea>
+      <Show
+        when={props.intervalMovers.length > 0}
+        fallback={
+          <IntervalMoversTable
+            movers={props.intervalMovers}
+            market={props.market === "america" ? "usa" : "india"}
+            onSymbolClick={props.onSymbolClick}
+          />
+        }
+      >
+        <ScrollArea className="max-h-[240px] min-h-0 overflow-auto">
+          <IntervalMoversTable
+            movers={props.intervalMovers}
+            market={props.market === "america" ? "usa" : "india"}
+            onSymbolClick={props.onSymbolClick}
+          />
+        </ScrollArea>
+      </Show>
     </CompactPanel>
   );
 }
@@ -294,7 +310,7 @@ function AlertsAndMovers(props: {
   return (
     <Stack
       spacing={0.5}
-      className="flex w-full min-w-0 items-stretch"
+      className="flex w-full min-w-0 items-stretch self-start"
     >
       <SectorAlertsCard
         alerts={props.alerts}
@@ -338,12 +354,14 @@ function LoadingPanel() {
   );
 }
 
-function ErrorPanel(props: { error: string; onRetry: () => void }) {
+const SECTOR_DATA_ERROR_COPY = "Sector data is unavailable right now. Try again.";
+
+function ErrorPanel(props: { onRetry: () => void }) {
   return (
     <Box data-testid="sector-overview-error" role="alert">
       <CompactPanel
         title="Sector data unavailable"
-        description={props.error}
+        description={SECTOR_DATA_ERROR_COPY}
         className="flex min-h-0 flex-col"
         action={
           <Button variant="filled" color="error" size="sm" onClick={props.onRetry}>
@@ -665,7 +683,7 @@ function DashboardContent(props: {
             data-testid="sector-visual-grid"
             className="grid w-full min-w-0 gap-[2px] grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
           >
-            <Stack spacing={0.5} className="flex w-full min-w-0 items-stretch">
+            <Stack spacing={0.5} className="flex w-full min-w-0 items-stretch self-start">
               <SectorAlertsCard
                 alerts={props.alerts}
                 sectors={data().sectors}
@@ -799,9 +817,9 @@ function useSectorLoadData(state: SectorState) {
       );
       setData(res);
       return true;
-    } catch (err) {
+    } catch {
       if (controller.signal.aborted) return false;
-      setError(err instanceof Error ? err.message : "Failed to load sector data");
+      setError(SECTOR_DATA_ERROR_COPY);
       return true;
     } finally {
       if (requestAbort.current === controller) {
@@ -873,6 +891,7 @@ function SectorPageHeader(props: {
   return (
     <ToolbarRow
       gap={8}
+      wrap={false}
       data-testid="sector-header"
       style={{
         padding: "4px 12px",
@@ -881,7 +900,7 @@ function SectorPageHeader(props: {
         "flex-shrink": "0",
       }}
     >
-      <Text fw={700} className="text-ui-micro whitespace-nowrap">
+      <Text fw={700} className="text-ui-micro min-w-0 truncate">
         Sector Dashboard
       </Text>
       <Text c="dimmed" className="hidden whitespace-nowrap text-ui-micro xl:inline">
@@ -892,12 +911,12 @@ function SectorPageHeader(props: {
           c="warning"
           fw={700}
           title="Showing the last available session snapshot"
-          className="text-ui-micro whitespace-nowrap tracking-[0.4px]"
+          className="text-ui-micro whitespace-nowrap tracking-[0.4px] max-[639px]:hidden"
         >
           MARKET CLOSED
         </Text>
       </Show>
-      <Box className="mx-1 h-4 w-px shrink-0 bg-fin-border" />
+      <Box className="mx-1 hidden h-4 w-px shrink-0 bg-fin-border sm:block" />
       <CompactToggle
         testId="sector-market-selector"
         label="Market"
@@ -961,27 +980,33 @@ function SectorContextBar(props: {
   const declines = () => sectors().reduce((acc, s) => acc + s.declines, 0);
 
   return (
-    <ToolbarRow
-      gap={8}
+    <Box
       data-testid="sector-context-bar"
-      style={{ padding: "4px 12px", "min-height": "28px", "border-bottom": "1px solid var(--color-fin-border)", "flex-shrink": "0" }}
+      // Phone: a three-row block (one summary group per row) with the view
+      // toggle anchored to the first row. Seven wrapped lines put the toggle
+      // floating at mid-height. Desktop keeps the single inline strip.
+      className="flex flex-wrap items-start gap-x-2 gap-y-0.5 border-b border-fin-border px-3 py-1 sm:items-center"
+      style={{ "min-height": "28px", "flex-shrink": "0" }}
     >
       <Show when={top() && bottom()}>
-        <Box data-testid="sector-summary-strip" className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <Box
+          data-testid="sector-summary-strip"
+          className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] content-start items-baseline gap-y-0.5 sm:flex sm:flex-wrap sm:gap-x-3"
+        >
           <Box
             data-testid="sector-top-summary"
-            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+            className="flex min-w-0 flex-nowrap items-baseline gap-x-1"
           >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Top Sector
             </Text>
             {/* Both ends of the strip carry the same fields. Hiding only the
-                top change made 390 read as an asymmetric pair; the name now
-                wraps instead of stealing the number's slot. */}
+                top change made 390 read as an asymmetric pair; one row per
+                group plus a truncating name keeps all three fields on it. */}
             <Text
               fw={700}
               c="success"
-              className="text-ui-micro min-w-0 break-words"
+              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
               title={top()!.sector}
               data-testid="sector-top-summary-name"
             >
@@ -992,10 +1017,14 @@ function SectorContextBar(props: {
               data-testid="sector-top-summary-change"
               className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
             >
-              Avg Change: {formatPercentage(top()!.avg_change)}
+              <span class="max-[639px]:hidden">Avg Change: </span>
+              {formatPercentage(top()!.avg_change)}
             </Text>
           </Box>
-          <Box data-testid="sector-breadth-summary" className="flex flex-wrap items-baseline gap-x-[6px]">
+          <Box
+            data-testid="sector-breadth-summary"
+            className="flex flex-nowrap items-baseline gap-x-[6px]"
+          >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Market Breadth
             </Text>
@@ -1008,12 +1037,17 @@ function SectorContextBar(props: {
           </Box>
           <Box
             data-testid="sector-bottom-summary"
-            className="flex min-w-0 flex-wrap items-baseline gap-x-1"
+            className="flex min-w-0 flex-nowrap items-baseline gap-x-1"
           >
             <Text size="xs" c="dimmed" fw={700} tt="uppercase" className="text-ui-micro tracking-[0.3px] whitespace-nowrap">
               Weakest Sector
             </Text>
-            <Text fw={700} c="error" className="text-ui-micro min-w-0 break-words" title={bottom()!.sector}>
+            <Text
+              fw={700}
+              c="error"
+              className="text-ui-micro min-w-0 max-[639px]:truncate break-words"
+              title={bottom()!.sector}
+            >
               {bottom()!.sector}
             </Text>
             <Text
@@ -1021,12 +1055,12 @@ function SectorContextBar(props: {
               data-testid="sector-bottom-summary-change"
               className="text-ui-micro font-mono tabular-nums whitespace-nowrap"
             >
-              Avg Change: {formatPercentage(bottom()!.avg_change)}
+              <span class="max-[639px]:hidden">Avg Change: </span>
+              {formatPercentage(bottom()!.avg_change)}
             </Text>
           </Box>
         </Box>
       </Show>
-      <Box className="flex-1" />
       <CompactToggle
         testId="sector-dashboard-view-toggle"
         label="Dashboard view"
@@ -1037,7 +1071,7 @@ function SectorContextBar(props: {
         ]}
         onChange={(v) => props.onDashboardViewChange(v as DashboardView)}
       />
-    </ToolbarRow>
+    </Box>
   );
 }
 
@@ -1065,7 +1099,7 @@ function DashboardSectionContent(props: {
 }) {
   return (
     <Show when={!props.loading} fallback={<LoadingPanel />}>
-      <Show when={!props.error} fallback={<ErrorPanel error={props.error ?? ""} onRetry={() => props.loadData(props.market)} />}>
+      <Show when={!props.error} fallback={<ErrorPanel onRetry={() => props.loadData(props.market)} />}>
         <Show when={props.data && props.data.sectors.length > 0} fallback={<EmptyPanel />}>
           <DashboardContent
             data={props.data!}

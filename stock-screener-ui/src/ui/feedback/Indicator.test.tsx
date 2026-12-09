@@ -111,3 +111,21 @@ describe.each([
     expect(rect.height, `box height ${rect.height}px clips a ${fontPx}px glyph`).toBeGreaterThanOrEqual(16);
   });
 });
+
+describe("Indicator — motion and semantics", () => {
+  test("the processing pulse stops under reduced motion", () => {
+    render(() => <Indicator processing data-testid="ind-rm">c</Indicator>);
+    const ping = screen.getByTestId("ind-rm").querySelector(".animate-ping") as HTMLElement;
+    expect(ping.className).toContain("motion-reduce:animate-none");
+  });
+
+  test("the decorative dot is hidden from assistive tech", () => {
+    render(() => <Indicator data-testid="ind-dot">c</Indicator>);
+    expect(screen.getByTestId("ind-dot").querySelector("[aria-hidden='true']")).not.toBeNull();
+  });
+
+  test("reports its anchor corner for styling hooks", () => {
+    render(() => <Indicator position="bottom-start" data-testid="ind-pos">c</Indicator>);
+    expect(screen.getByTestId("ind-pos")).toHaveAttribute("data-position", "bottom-start");
+  });
+});

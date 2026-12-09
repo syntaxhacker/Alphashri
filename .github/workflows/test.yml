@@ -402,7 +402,7 @@ jobs:
           retention-days: 14
 
   e2e-smoke:
-    name: E2E Smoke (22 tests)
+    name: E2E Smoke (34 tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')

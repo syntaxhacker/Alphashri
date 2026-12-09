@@ -200,6 +200,22 @@ describe("Select — portalled listbox (searchable)", () => {
   });
 });
 
+describe("Select — searchable blur only closes on a real exit", () => {
+  test("a blur into the portalled listbox keeps it open", async () => {
+    render(() => <UniverseHarness />);
+    const menu = await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: menu });
+    expect(listboxEl()).not.toBeNull();
+  });
+
+  test("a blur outside the picker still closes it", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    fireEvent.blur(screen.getByRole("combobox"), { relatedTarget: document.body });
+    expect(listboxEl()).toBeNull();
+  });
+});
+
 describe("Select — legacy props are outside the public type", () => {
   test("the swallowed Mantine props are rejected by UISelectProps", () => {
     const props: UISelectProps = { data: ["a"] };
@@ -401,6 +417,96 @@ describe("Select — controlled value follows the signal", () => {
     setData(["x", "b", "y"]);
     await waitFor(() => expect(select.value).toBe("b"));
     expect(select.selectedIndex).toBe(1);
+  });
+});
+
+describe("Select — control scale and states", () => {
+  test("uses the full height scale, including lg 38 and xl 42", () => {
+    for (const [size, expected] of [["xs", "24px"], ["sm", "30px"], ["md", "34px"], ["lg", "38px"], ["xl", "42px"]] as const) {
+      const { container, unmount } = render(() => <Select data={["a"]} size={size} />);
+      expect((container.querySelector("select") as HTMLSelectElement).style.height, size).toBe(expected);
+      unmount();
+    }
+  });
+
+  test("a disabled field dims to the shared 45% and blocks the cursor", () => {
+    render(() => <Select data={["a"]} disabled data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    expect(select).toBeDisabled();
+    expect(select.className).toContain("opacity-[0.45]");
+    expect(select.className).toContain("cursor-not-allowed");
+  });
+
+  test("hover lifts the field border and leaving restores it", () => {
+    render(() => <Select data={["a"]} data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    fireEvent.mouseEnter(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-border-control)");
+  });
+
+  test("the error border outranks hover", () => {
+    render(() => <Select data={["a"]} id="sel" error="Pick" data-testid="sel" />);
+    const select = screen.getByTestId("sel").querySelector("select")!;
+    fireEvent.mouseEnter(select);
+    expect(select.style.borderColor).toBe("var(--color-fin-negative)");
+    expect(select).toHaveAttribute("aria-errormessage", "sel-error");
+  });
+
+  test("the clear button is a 24px target with its own focus ring", () => {
+    render(() => <Select data={["a"]} value="a" clearable />);
+    const clear = screen.getByLabelText("clear");
+    expect(clear.className).toContain("h-6");
+    expect(clear.className).toContain("w-6");
+    expect(clear.className).toContain("focus-visible:ring-2");
+    expect(clear.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+  });
+
+  test("Home/End move the searchable highlight and aria-activedescendant follows", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    const combo = screen.getByRole("combobox");
+
+    fireEvent.keyDown(combo, { key: "End" });
+    const all = [...document.querySelectorAll<HTMLElement>('li[role="option"]')];
+    expect(all.at(-1)!.className).toContain("bg-fin-surface-alt");
+    expect(combo).toHaveAttribute("aria-activedescendant", all.at(-1)!.id);
+
+    fireEvent.keyDown(combo, { key: "Home" });
+    expect(all[0].className).toContain("bg-fin-surface-alt");
+    expect(combo).toHaveAttribute("aria-activedescendant", all[0].id);
+  });
+
+  test("hovering an option moves the highlight without changing its base classes", async () => {
+    render(() => <UniverseHarness />);
+    await openMenu();
+    const second = [...document.querySelectorAll<HTMLElement>('li[role="option"]')][1];
+    fireEvent.mouseEnter(second);
+    expect(second.className).toContain("bg-fin-surface-alt");
+  });
+
+  test("the selected option uses the shared selected ink, not a one-off tint", async () => {
+    render(() => (
+      <Select searchable data={UNIVERSES} value="nifty500" onChange={() => {}} aria-label="Universe" />
+    ));
+    await openMenu();
+    const chosen = option("Nifty 500");
+    expect(chosen).toHaveAttribute("aria-selected", "true");
+    expect(chosen.className).toContain("bg-fin-primary/12");
+    expect(chosen.className).toContain("text-fin-primary");
+    expect(chosen.className).not.toContain("bg-fin-primary/15");
+    // Highlight stays neutral so it can move independently of selection.
+    expect(option("All NSE").className).not.toContain("bg-fin-primary/12");
+  });
+
+  test("Tab closes the searchable listbox without committing", async () => {
+    const onChange = vi.fn();
+    render(() => <UniverseHarness onChange={onChange} />);
+    await openMenu();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Tab" });
+    expect(listboxEl()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

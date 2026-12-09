@@ -288,6 +288,35 @@ class TestIntradayOnly:
             dates = set(c["time"][:10] for c in data["candles"])
             assert len(dates) <= 2  # at most boundary candles from adjacent day
 
+    def test_actual_date_uses_ist_session_for_daily_utc_stamps(self, client, auth_headers, mock_trading_deps):
+        # Daily bars are stamped 18:30Z on the PREVIOUS UTC date; the IST
+        # session date is the next day. from_date supplied so the direct-TF
+        # path skips _filter_to_date_or_recent (which already IST-converts).
+        mock_trader, mock_journal = mock_trading_deps
+        daily_df = pd.DataFrame({
+            "open": [280.0, 282.0],
+            "high": [285.0, 287.0],
+            "low": [275.0, 277.0],
+            "close": [282.0, 284.0],
+            "volume": [10000, 10000],
+        }, index=pd.DatetimeIndex(["2026-09-30T18:30:00Z", "2026-10-01T18:30:00Z"]))
+        mock_api = MagicMock()
+        mock_api.fetch_historical_data_v3.return_value = daily_df
+        mock_api.fetch_intraday_data_v3.return_value = None
+        with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
+             patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
+             patch("api.paper.endpoints.save_cached_candles"), \
+             patch("api.paper.endpoints.get_paper_trader", return_value=mock_trader), \
+             patch("api.paper_trading.get_journal", return_value=mock_journal, create=True):
+            response = client.get(
+                "/api/paper/chart/ONGC?date=2026-10-01&from_date=2026-09-01&timeframe=1day",
+                headers=auth_headers,
+            )
+        assert response.status_code == 200
+        data = response.json()
+        # IST sessions 2026-10-01..2026-10-02, not UTC stamp dates 2026-09-30..2026-10-01
+        assert data.get("actual_date") == "2026-10-01 to 2026-10-02"
+
 
 
 @pytest.mark.unit

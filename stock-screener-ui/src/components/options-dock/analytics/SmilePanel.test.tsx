@@ -214,6 +214,15 @@ describe("SmilePanel legibility at the 206px band", () => {
     }
   });
 
+  test("chart slot may shrink below 220px so the footer is never pushed out of the band", async () => {
+    view();
+    await waitFor(() => expect(screen.getByTestId("smile-chart")).toBeInTheDocument());
+    const slot = screen.getByTestId("smile-chart-slot");
+    expect(slot.className).toContain("min-h-[160px]");
+    expect(slot.className).not.toContain("min-h-[220px]");
+    expect(slot.className).toContain("min-w-0");
+  });
+
   test("legend sits above the canvas, outside the grid", async () => {
     view();
     await waitFor(() => expect(screen.getByTestId("smile-legend")).toBeInTheDocument());

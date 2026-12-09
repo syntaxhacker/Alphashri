@@ -8,6 +8,8 @@ import pytest
 
 import scripts.market.vol_timing_research as vt
 
+pytestmark = pytest.mark.unit
+
 
 def test_vol_labels_thresholds_and_race():
     lab = vt.vol_labels_from_moves([10.0, 26.0, -10.0])

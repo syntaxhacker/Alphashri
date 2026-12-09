@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import List
 
+from config import IST
+
 from fastapi import HTTPException, Depends
 from sqlalchemy.orm import Session
 
@@ -91,7 +93,7 @@ def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusR
             },
             strategies={},
             positions=[],
-            last_update=datetime.now().isoformat(),
+            last_update=datetime.now(IST).isoformat(),
         )
     return BotStatusResponse(
         bot_id=bot.uuid,

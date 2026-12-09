@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, Button, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -52,6 +52,7 @@ import {
   type ChartMarket,
 } from "@/utils/chart/time";
 import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
+import { IconChartBar, IconRefresh } from "@/ui/icons";
 import { shortMonthName } from "./datetime";
 
 /** Calendar-only `YYYY-MM-DD` → `13 Nov` — no timezone math on a session key. */
@@ -197,6 +198,8 @@ export interface PatternChartBodyProps {
   /** Chart endpoint failure code, shown under the empty state. */
   chartError?: string | null;
   chartNote?: string | null;
+  /** Re-fetch the chart. Offered under the empty state only when it failed. */
+  onRetry?: () => void;
   /** Live quote from the market snapshot. The LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
@@ -406,7 +409,12 @@ function FullscreenPanel(props: {
             data-testid="patterns-panel-meta"
             className="flex min-w-0 items-center justify-between gap-1"
           >
-            <Text size="xs" c="dimmed" className="min-w-0 truncate text-ui-micro">
+            <Text
+              size="xs"
+              c="dimmed"
+              title={props.hit.pattern_name}
+              className="min-w-0 truncate text-ui-micro"
+            >
               {props.hit.pattern_name}
             </Text>
             <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-1">
@@ -416,8 +424,11 @@ function FullscreenPanel(props: {
           </Box>
         </Box>
 
-        <Box className="flex items-end justify-between gap-3">
-          <Box className="flex min-w-0 flex-col gap-1">
+        <Box
+          className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2"
+          data-testid="patterns-panel-quote-row"
+        >
+          <Box className="flex min-w-0 flex-1 basis-44 flex-col gap-1">
             <Text
               size="xs"
               c="dimmed"
@@ -436,13 +447,13 @@ function FullscreenPanel(props: {
               </Show>
             </Text>
             <Box className="flex min-w-0 items-baseline gap-2">
-              <Text fw={600} className="font-mono tabular-nums text-ui-heading leading-none">
+              <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
                 {formatChartPrice(series().close, props.market)}
               </Text>
               <Text
                 size="xs"
                 fw={600}
-                className="font-mono tabular-nums text-ui-micro"
+                className="shrink-0 font-mono tabular-nums text-ui-micro"
                 c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
               >
                 {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
@@ -469,8 +480,11 @@ function FullscreenPanel(props: {
             </Show>
           </Box>
           <Show when={props.hit.confidence != null}>
-            <Box className="flex w-28 flex-shrink-0 flex-col items-end gap-1">
-              <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+            <Box
+              className="flex min-w-0 shrink-0 flex-col items-end gap-1"
+              data-testid="patterns-confidence"
+            >
+              <Text size="xs" c="dimmed" className="whitespace-nowrap text-ui-micro uppercase tracking-[0.4px]">
                 Confidence{" "}
                 <span className="font-mono tabular-nums text-fin-text">
                   {formatScore(props.hit.confidence)}%
@@ -488,15 +502,15 @@ function FullscreenPanel(props: {
         </Box>
       </Box>
       <Show when={props.impliedMoveReadout}>
-        <Box data-testid="patterns-implied-move" className="px-3 py-1">
-          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+        <Box data-testid="patterns-implied-move" className="min-w-0 px-3 py-1">
+          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
             {props.impliedMoveReadout}
           </Text>
         </Box>
       </Show>
       <Show when={props.oiLevelsReadout}>
-        <Box data-testid="patterns-oi-levels" className="px-3 py-1">
-          <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px] font-mono tabular-nums">
+        <Box data-testid="patterns-oi-levels" className="min-w-0 px-3 py-1">
+          <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
             {props.oiLevelsReadout}
           </Text>
         </Box>
@@ -539,6 +553,7 @@ function FullscreenTV(props: {
   historyHits?: PatternHitDTO[];
   chartError?: string | null;
   chartNote?: string | null;
+  onRetry?: () => void;
   loading?: boolean;
   market?: ChartMarket;
   timeZone: string;
@@ -887,7 +902,13 @@ function FullscreenTV(props: {
         </Show>
       </Box>
       <Show when={props.candles.length === 0 && !props.loading}>
-        <Box className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center">
+        <Box
+          data-testid="patterns-chart-empty-state"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center"
+        >
+          <span className="text-fin-text-muted" aria-hidden="true">
+            <IconChartBar size={18} />
+          </span>
           <Text size="sm" c="dimmed">
             No chart data
           </Text>
@@ -897,14 +918,20 @@ function FullscreenTV(props: {
             </Text>
           </Show>
           <Show when={props.chartError}>
-            <Text
-              size="xs"
-              c="dimmed"
-              data-testid="chart-empty-reason"
-              className="font-mono opacity-70"
-            >
+            <Text size="xs" c="error" data-testid="chart-empty-reason" className="font-mono">
               {props.chartError}
             </Text>
+          </Show>
+          <Show when={props.chartError && props.onRetry}>
+            <Button
+              size="xs"
+              variant="outline"
+              leftSection={<IconRefresh size={12} />}
+              onClick={() => props.onRetry?.()}
+              data-testid="chart-empty-retry"
+            >
+              Retry
+            </Button>
           </Show>
         </Box>
       </Show>
@@ -1063,6 +1090,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
             historyHits={historyHits()}
             chartError={props.chartError}
             chartNote={props.chartNote}
+            onRetry={props.onRetry}
             loading={props.loading}
             market={props.market}
             timeZone={timeZone()}

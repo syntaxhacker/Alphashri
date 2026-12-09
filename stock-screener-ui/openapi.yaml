@@ -1503,6 +1503,10 @@ components:
     OptionPaperOrderRequest:
       additionalProperties: true
       properties:
+        comment:
+          default: ''
+          title: Comment
+          type: string
         dry_run:
           default: false
           title: Dry Run
@@ -1599,6 +1603,10 @@ components:
           - type: string
           - type: 'null'
           title: Closedat
+        comment:
+          default: ''
+          title: Comment
+          type: string
         costsEst:
           default: 0.0
           title: Costsest
@@ -7867,189 +7875,6 @@ paths:
       summary: Debug 52W
       tags:
       - debug
-  /api/events/anomalies:
-    get:
-      description: 'Stored tripwire rows for one day (default: today in New York).'
-      operationId: get_anomalies_api_events_anomalies_get
-      parameters:
-      - in: query
-        name: date
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: Date
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: us
-          title: Market
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Anomalies Api Events Anomalies Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Anomalies
-      tags:
-      - events
-  /api/events/calendar:
-    get:
-      description: The calendar window, defaulting to today → today + 90 days.
-      operationId: get_calendar_api_events_calendar_get
-      parameters:
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: us
-          title: Market
-          type: string
-      - in: query
-        name: from
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: From
-      - in: query
-        name: to
-        required: false
-        schema:
-          anyOf:
-          - format: date
-            type: string
-          - type: 'null'
-          title: To
-      - in: query
-        name: types
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Types
-      - in: query
-        name: symbols
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Symbols
-      - in: query
-        name: upcoming_only
-        required: false
-        schema:
-          default: true
-          title: Upcoming Only
-          type: boolean
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 500
-          title: Limit
-          type: integer
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Calendar Api Events Calendar Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Calendar
-      tags:
-      - events
-  /api/events/refresh:
-    post:
-      description: 'Run the calendar refresh now and upsert the result.
-
-
-        Returns the number of rows inserted *or materially updated* — a no-op
-
-        refresh is ``{"inserted": 0}``, not an error.'
-      operationId: post_refresh_api_events_refresh_post
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Refresh Api Events Refresh Post
-                type: object
-          description: Successful Response
-      summary: Post Refresh
-      tags:
-      - events
-  /api/events/today:
-    get:
-      description: Everything happening today, ordered by event-type priority.
-      operationId: get_today_api_events_today_get
-      parameters:
-      - in: query
-        name: market
-        required: false
-        schema:
-          default: all
-          title: Market
-          type: string
-      - in: query
-        name: types
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Types
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 200
-          title: Limit
-          type: integer
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Today Api Events Today Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Today
-      tags:
-      - events
   /api/health:
     get:
       operationId: health_api_health_get
@@ -9397,6 +9222,17 @@ paths:
   /api/options-paper/replay/sessions:
     get:
       operationId: replay_sessions_api_options_paper_replay_sessions_get
+      parameters:
+      - description: Optional symbol; restricts the compute to that underlying instead of the full picker list.
+        in: query
+        name: underlying
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional symbol; restricts the compute to that underlying instead of the full picker list.
+          title: Underlying
       responses:
         '200':
           content:
@@ -9404,6 +9240,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ReplaySessionListOut'
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
       - bearerAuth: []
       summary: List replayable option chain sessions
@@ -14599,8 +14441,6 @@ tags:
   name: value
 - description: NSE market snapshot powering the one-page screener.
   name: market
-- description: 'Event Radar: scheduled corporate catalysts and intraday tripwires.'
-  name: events
 - description: 'Home Monitor: ranked scheduled and breaking market catalysts.'
   name: catalysts
 - description: Sector rotation and sector-level analytics.

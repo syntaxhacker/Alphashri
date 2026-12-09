@@ -6,6 +6,8 @@ import pytest
 
 from api.reports_api import breadth
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _reset_cache():

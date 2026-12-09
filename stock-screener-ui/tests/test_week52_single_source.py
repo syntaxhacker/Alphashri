@@ -31,6 +31,8 @@ from tests.helpers.source_ast import (
     tree as _tree,
 )
 
+pytestmark = pytest.mark.unit
+
 CONFIG_PATH = "trading/week52/config.py"
 ENV_PREFIXES = ("SCREENER_52W_", "SCREENER_TOUCH_", "SCREENER_RETEST_")
 PRODUCTION_PATHS = ("api", "trading", "cache", "scripts", "api_server_fastapi.py", "config.py")

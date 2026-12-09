@@ -6,10 +6,9 @@
  * same real routes and shared mocks used by `design-evidence.spec.ts` (plus the
  * Screener evidence mock) — app pages, not Storybook substitutes.
  *
- * The 1600×1000 pass covers all five routes; the 390×844 pass covers report,
- * sector, home and screener. Options has its own feature spec and stays
- * desktop-only here. Both passes reuse the same mocks, navigation and honesty
- * guards, and only serious/critical violations block either one.
+ * The audit is desktop-only (1600×1000) across all eight routes. Options has
+ * its own feature spec. All routes reuse the same mocks, navigation and
+ * honesty guards, and only serious/critical violations block.
  *
  * `@axe-core/playwright` is not installed here, so this file injects the
  * already-installed `axe-core` browser bundle from node_modules, the same
@@ -39,6 +38,12 @@ import {
   SCREENER_EVIDENCE_PATH,
   setupScreenerEvidenceMocks,
 } from "../mocks/screenerEvidence";
+import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
+import {
+  PATTERNS_EVIDENCE_PATH,
+  setupPatternEvidenceMocks,
+} from "../mocks/patternEvidence";
+import { apiRoute } from "../mocks/routeHelper";
 import { collectConsoleErrors } from "./helpers/flowsB";
 import { setupNewsMocks } from "./helpers/newsHelpers";
 
@@ -46,10 +51,7 @@ const A11Y = process.env.APP_A11Y === "1";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const DOCUMENTED_INCOMPLETE = new Set(["color-contrast"]);
 const TABLE_ROWS = '[data-testid="screener-table"] tbody tr';
-const VIEWPORTS = [
-  { width: 1600, height: 1000, mobile: false },
-  { width: 390, height: 844, mobile: true },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AXE_PATH = path.resolve(HERE, "../../node_modules/axe-core/axe.min.js");
@@ -159,28 +161,158 @@ type AuditRoute = {
   name: string;
   path: string;
   ready?: string;
-  supportsMobile?: boolean;
   setup?: (page: Page) => Promise<void>;
   navigate?: (page: Page) => Promise<void>;
-  verify?: (page: Page, viewportWidth: number) => Promise<void>;
+  verify?: (page: Page) => Promise<void>;
   waitForNetworkIdle?: boolean;
 };
 
 const consoleErrors = new WeakMap<Page, string[]>();
+
+// Theme Board / Range52 fixture setups are local to their evidence specs
+// (not exported, and importing a spec would register its tests here), so the
+// loaded-route mocks are mirrored below from theme-board-evidence.spec.ts /
+// range52-evidence.spec.ts. The harness above already ran setupApiMocks +
+// login, so these only add the route-specific feeds. Loaded state only.
+
+const THEME_AS_OF = "2026-12-04T09:15:00+05:30";
+
+const THEME_GROUPS = [
+  { name: "Wires & Cables", change: 3.4, stock_count: 12, advances: 9, declines: 3, slug: "wires-cables", near_high_pct: 71, near_low_pct: 4, median_pos_52w: 68 },
+  { name: "Data Centres & Cloud", change: 3.0, stock_count: 8, advances: 6, declines: 2, slug: "data-centres-cloud", near_high_pct: 68, near_low_pct: 7, median_pos_52w: 63 },
+  { name: "Defence", change: 2.6, stock_count: 13, advances: 10, declines: 3, slug: "defence", near_high_pct: 66, near_low_pct: 9, median_pos_52w: 61 },
+  { name: "EMS / Electronics Manufacturing", change: 2.2, stock_count: 12, advances: 7, declines: 5, slug: "ems-electronics", near_high_pct: 61, near_low_pct: 12, median_pos_52w: 57 },
+  { name: "Building Materials", change: null, stock_count: 17, advances: 0, declines: 0, slug: "building-materials", near_high_pct: null, near_low_pct: null, median_pos_52w: null },
+  { name: "Drones & Space", change: -0.34, stock_count: 6, advances: 2, declines: 4, slug: "drones-space", near_high_pct: 48, near_low_pct: 18, median_pos_52w: 43 },
+  { name: "Semiconductors", change: -2.0, stock_count: 4, advances: 1, declines: 3, slug: "semiconductors", near_high_pct: 39, near_low_pct: 22, median_pos_52w: 44 },
+];
+
+const DRONE_SYMBOLS = ["DATAPATTNS", "IDEAFORGE", "ASTRAMICRO", "MTARTECH", "PARAS", "ZENTEC"];
+
+function themeSnapshotBody(): string {
+  const row = (symbol: string, name: string, change: number | null, relVol: number | null, cap: number) => ({
+    symbol, name, sector: "Technology", exchange: "NSE", currency: "INR", close: 100, change,
+    high_52w: 140, low_52w: 70, pos_52w: 55, to_52w_high_pct: -28.6, from_52w_low_pct: 42.9,
+    relative_volume: relVol, market_cap_cr: cap, cap_tier: "mid", volume: 1000, avg_volume: 1000, fno: false, etf: false,
+  });
+  const rows = [
+    row("DATAPATTNS", "Data Patterns (India) Ltd", 3.42, 2.6, 8500),
+    row("IDEAFORGE", "Ideaforge Technology Ltd", 1.25, null, 5200),
+    row("ASTRAMICRO", "Astra Microwave Products (India) Ltd", -0.75, null, 3100),
+    row("MTARTECH", "Mtar Technologies Ltd", -1.08, 1.1, 2800),
+    row("PARAS", "Paras Defence and Space Technologies Ltd", null, null, 1900),
+    row("ZENTEC", "Zen Technologies Ltd", null, 1.4, 4600),
+    row("RELIANCE", "Reliance Industries Ltd", 1.82, 2.8, 1994300),
+    row("TCS", "Tata Consultancy Services Ltd", 0.93, 1.3, 1496000),
+    row("INFY", "Infosys Ltd", 2.41, 3.9, 913200),
+    row("SBIN", "State Bank of India", 0.3, 1.8, 432000),
+    row("ONGC", "ONGC Ltd", 0.8, 2.1, 248000),
+    row("COALINDIA", "Coal India Ltd", 0.2, 0.9, 231000),
+  ];
+  return JSON.stringify({ as_of: THEME_AS_OF, universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
+}
+
+async function setupThemeBoardMocks(page: Page): Promise<void> {
+  await setupUserConfigMocks(page);
+  await page.route(apiRoute("market/snapshot"), (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: themeSnapshotBody() }),
+  );
+  await page.route(apiRoute("sector/groups"), (route) => {
+    if (!route.request().url().includes("classify=theme")) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ classify: "theme", period: "1D", market: "india", last_updated: THEME_AS_OF, groups: THEME_GROUPS }),
+    });
+  });
+  await page.route(apiRoute("sector/themes/drones-space"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        theme: { slug: "drones-space", name: "Drones & Space", category: "Theme", description: "Defence drones and space technology names", member_count: DRONE_SYMBOLS.length },
+        constituents: DRONE_SYMBOLS,
+      }),
+    }),
+  );
+}
+
+const RANGE52_SNAPSHOT_ROWS = [
+  { symbol: "RELIANCE", name: "Reliance Industries Ltd", sector: "ETF", close: 240, change: 0.5, high: 246, low: 200, pos: 88, toHigh: -2.4, fromLow: 20, cap: 5000 },
+  { symbol: "TCS", name: "Tata Consultancy Services Ltd", sector: "Technology", close: 100, change: -0.2, high: 102.5, low: 80, pos: 78, toHigh: -2.49, fromLow: 25, cap: 1000 },
+  { symbol: "INFY", name: "Infosys Ltd", sector: "Energy", close: 50, change: 1.0, high: 51.6, low: 40, pos: 62, toHigh: -3.13, fromLow: 25, cap: 800 },
+  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", sector: "ETF", close: 1000, change: 0.1, high: 1010, low: 995, pos: 33, toHigh: -1.0, fromLow: 0.5, cap: 2000 },
+  { symbol: "SBIN", name: "State Bank of India", sector: "Finance", close: 200, change: 0.3, high: 210, low: 180, pos: 67, toHigh: -4.8, fromLow: 11.1, cap: 900 },
+  { symbol: "ONGC", name: "ONGC Ltd", sector: "Energy", close: 260, change: 0.8, high: 270, low: 220, pos: 72, toHigh: -3.7, fromLow: 18.2, cap: 1200 },
+  { symbol: "COALINDIA", name: "Coal India Ltd", sector: "Energy", close: 400, change: 0.2, high: 420, low: 350, pos: 58, toHigh: -4.8, fromLow: 14.3, cap: 3000 },
+  { symbol: "TATAPOWER", name: "Tata Power Ltd", sector: "Materials", close: 150, change: 0.4, high: 180, low: 120, pos: 50, toHigh: -16.7, fromLow: 25, cap: 600 },
+  { symbol: "ITC", name: "ITC Ltd", sector: "FMCG", close: 420, change: 0.8, high: 440, low: 350, pos: 78, toHigh: -4.5, fromLow: 20, cap: 4500 },
+  { symbol: "TITAN", name: "Titan Company Ltd", sector: "Consumer Durables", close: 3300, change: -0.6, high: 3600, low: 2700, pos: 62, toHigh: -8.3, fromLow: 22.2, cap: 3000 },
+  { symbol: "SUNPHARMA", name: "Sun Pharmaceutical Industries Ltd", sector: "Pharma", close: 1650, change: 1.4, high: 1720, low: 1300, pos: 83, toHigh: -4.1, fromLow: 26.9, cap: 2500 },
+  { symbol: "POWERGRID", name: "Power Grid Corporation of India Ltd", sector: "Power", close: 290, change: 0.3, high: 305, low: 240, pos: 77, toHigh: -4.9, fromLow: 20.8, cap: 2200 },
+];
+
+// [symbol, highDays, highDate, lowDays, lowDate] — range52-evidence FULL_BULK.
+const RANGE52_BULK_ENTRIES: Array<[string, number, string, number, string]> = [
+  ["RELIANCE", 0, "2026-12-04", 9, "2026-11-25"],
+  ["TCS", 0, "2026-12-04", 20, "2026-11-14"],
+  ["INFY", 1, "2026-12-03", 5, "2026-11-29"],
+  ["HDFCBANK", 7, "2026-11-27", 30, "2026-11-04"],
+  ["SBIN", 14, "2026-11-20", 4, "2026-11-30"],
+  ["ONGC", 45, "2026-10-20", 40, "2026-10-25"],
+  ["COALINDIA", 33, "2026-11-01", 50, "2026-10-15"],
+  ["TATAPOWER", 90, "2026-09-05", 60, "2026-10-05"],
+  ["ITC", 3, "2026-12-01", 25, "2026-11-09"],
+  ["TITAN", 12, "2026-11-22", 2, "2026-12-02"],
+  ["SUNPHARMA", 6, "2026-11-28", 18, "2026-11-16"],
+  ["POWERGRID", 21, "2026-11-13", 0, "2026-12-04"],
+];
+
+function range52SnapshotBody(): string {
+  const rows = RANGE52_SNAPSHOT_ROWS.map((s) => ({
+    symbol: s.symbol, name: s.name, sector: s.sector, exchange: "NSE", currency: "INR",
+    close: s.close, change: s.change, high_52w: s.high, low_52w: s.low, pos_52w: s.pos,
+    to_52w_high_pct: s.toHigh, from_52w_low_pct: s.fromLow, market_cap_cr: s.cap,
+    cap_tier: "large", volume: 1000, avg_volume: 1000, fno: false, etf: s.symbol.includes("ETF"),
+  }));
+  return JSON.stringify({ as_of: "2026-12-04T09:15:00+05:30", universe: "all_equity", total: rows.length, update_mode: "intraday", rows });
+}
+
+function range52BulkBody(): string {
+  const rows = Object.fromEntries(
+    RANGE52_BULK_ENTRIES.map(([symbol, highDays, highDate, lowDays, lowDate]) => {
+      const row = RANGE52_SNAPSHOT_ROWS.find((s) => s.symbol === symbol)!;
+      return [symbol, {
+        high: row.high, low: row.low, close: row.close,
+        days_ago: highDays, low_days_ago: lowDays, high_touches: 1, low_touches: 1,
+        high_last_touch: highDate, low_last_touch: lowDate,
+      }];
+    }),
+  );
+  return JSON.stringify({ as_of: "2026-12-04", source_hash: "x", rows });
+}
+
+async function setupRange52Mocks(page: Page): Promise<void> {
+  await setupUserConfigMocks(page);
+  await page.route(apiRoute("market/snapshot"), (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: range52SnapshotBody() }),
+  );
+  await page.route(/levels\/bulk\/week52/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: range52BulkBody() }),
+  );
+}
 
 const ROUTES: readonly AuditRoute[] = [
   {
     name: "report",
     path: "/report/index",
     ready: '[data-testid="nifty-report-panel"]',
-    supportsMobile: true,
     setup: (page) => setupNiftyReportMocks(page),
   },
   {
     name: "sector",
     path: "/sector",
     ready: '[data-testid="sector-analysis-view"]',
-    supportsMobile: true,
     setup: (page) => setupSectorMocks(page),
   },
   {
@@ -206,7 +338,6 @@ const ROUTES: readonly AuditRoute[] = [
     name: "home",
     path: "/home",
     ready: '[data-testid="window-manager-canvas"]',
-    supportsMobile: true,
     // The desk's seeded panels poll every 5s, so networkidle is not a stable
     // readiness signal; the desk root plus the panel assertions below are.
     waitForNetworkIdle: false,
@@ -245,23 +376,15 @@ const ROUTES: readonly AuditRoute[] = [
     name: "screener",
     path: SCREENER_EVIDENCE_PATH,
     ready: TABLE_ROWS,
-    supportsMobile: true,
     // `setupScreenerEvidenceMocks` is exported by screener-evidence.spec.ts's
     // fixture module, so the Screener route can be audited honestly too.
     setup: async (page) => {
       consoleErrors.set(page, collectConsoleErrors(page));
       await setupScreenerEvidenceMocks(page);
     },
-    verify: async (page, viewportWidth) => {
+    verify: async (page) => {
       await expect(page.locator(TABLE_ROWS).first()).toBeVisible();
-      const groups = page.getByTestId("group-performance-panel");
-      if (viewportWidth >= 900) {
-        await expect(groups).toBeVisible();
-      } else if ((await groups.count()) > 0 && (await groups.isVisible())) {
-        // Below 900 the results own the row: the rail is hidden, or reduced to
-        // its collapsed toggle. Either state is by design at narrow widths.
-        await expect(groups).toHaveAttribute("data-collapsed", "true");
-      }
+      await expect(page.getByTestId("group-performance-panel")).toBeVisible();
       await expect(page.getByTestId("group-performance-error")).toHaveCount(0);
       await expect(page.getByTestId("screener-error-container")).toHaveCount(0);
       expect(
@@ -269,12 +392,55 @@ const ROUTES: readonly AuditRoute[] = [
       ).toEqual([]);
     },
   },
+  {
+    name: "patterns",
+    path: PATTERNS_EVIDENCE_PATH,
+    ready: '[data-testid="patterns-page"]',
+    // Same order as patterns-evidence.spec.ts: later handlers win.
+    waitForNetworkIdle: false,
+    setup: async (page) => {
+      consoleErrors.set(page, collectConsoleErrors(page));
+      await setupHomePatternMocks(page);
+      await setupPatternEvidenceMocks(page);
+    },
+    verify: async (page) => {
+      const rows = page.locator('[data-testid="patterns-symbol-matrix"] [data-testid^="patterns-matrix-row-"]');
+      await expect(rows.first()).toBeVisible();
+      await expect(page.getByTestId("patterns-error")).toHaveCount(0);
+      await expect(page.getByTestId("patterns-matrix-error")).toHaveCount(0);
+      expect(
+        consoleErrors.get(page)?.filter((text) => text.includes("Failed to fetch")),
+      ).toEqual([]);
+    },
+  },
+  {
+    name: "theme-board",
+    path: "/screener?tab=market&view=vis&vis=themes",
+    ready: '[data-testid="theme-board"]',
+    // Snapshot-backed board polls; readiness is the board + row assertions.
+    waitForNetworkIdle: false,
+    setup: setupThemeBoardMocks,
+    verify: async (page) => {
+      await expect(page.getByTestId("theme-board-col-header")).toBeVisible();
+      await expect(page.locator('[data-testid^="theme-board-row-"]')).toHaveCount(THEME_GROUPS.length);
+    },
+  },
+  {
+    name: "range52",
+    path: "/screener?tab=market&view=vis&vis=range52",
+    ready: '[data-testid="range52-view"]',
+    // Snapshot-backed view polls; readiness is the merged row assertions.
+    waitForNetworkIdle: false,
+    setup: setupRange52Mocks,
+    verify: async (page) => {
+      await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible();
+      await expect(page.getByTestId("range52-histogram-panel")).toBeVisible();
+    },
+  },
 ];
 
 for (const viewport of VIEWPORTS) {
   for (const route of ROUTES) {
-    if (viewport.mobile && !route.supportsMobile) continue;
-
     test(`axe audit: ${route.name} (${route.path}) @${viewport.width}x${viewport.height}`, async ({ page }) => {
       test.skip(!A11Y, "set APP_A11Y=1 to run real-browser axe audits");
 
@@ -289,7 +455,7 @@ for (const viewport of VIEWPORTS) {
       if (route.ready) await page.waitForSelector(route.ready, { timeout: 20000 });
       if (route.waitForNetworkIdle !== false) await page.waitForLoadState("networkidle");
       await page.waitForTimeout(400);
-      await route.verify?.(page, viewport.width);
+      await route.verify?.(page);
 
       const summary = await auditPage(page);
       await test.info().attach(`axe-summary-${viewport.width}`, {

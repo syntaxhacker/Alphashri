@@ -14,15 +14,37 @@ export const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
 /**
+ * Median of the finite readings only; a missing quote is not a zero.
+ * Empty/all-non-finite (or nullish) input is `null`; even counts average the
+ * two middles. Extracted from SectorPeriodView, whose semantics this keeps
+ * byte-for-byte. Divergent locals stay put: MarketFlowView's copy throws on
+ * null input, Sector52BreadthView's passes NaN through, and marketBreadth's
+ * returns NaN on empty — none of those is this function.
+ */
+export function medianFinite(
+  values: readonly (number | null | undefined)[] | null | undefined,
+): number | null {
+  const sorted = (values ?? []).filter(isFiniteNumber).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
+}
+
+/**
  * Zero-pinned stop on the loss → gain ramp. Range52 and Relative volume painted
  * the same index for the same change/extent before this was extracted.
  */
+/** Stop index for a signed ramp position in [-1, 1] (clamped, then rounded). */
+export function vizPnlIndex(t: number): number {
+  const clamped = Math.max(-1, Math.min(1, t));
+  return Math.round(((clamped + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
+}
+
 export function vizPnlColor(change: number | null, extent: number): string {
   if (!isFiniteNumber(change)) return VIZ_SCALE_PNL[VIZ_PNL_NEUTRAL_INDEX]!;
   const span = isFiniteNumber(extent) && extent > 0 ? extent : 1;
   const t = Math.max(-1, Math.min(1, change / span));
-  const index = Math.round(((t + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
-  return VIZ_SCALE_PNL[index]!;
+  return VIZ_SCALE_PNL[vizPnlIndex(t)]!;
 }
 
 /** Signed two-decimal percent, no "-0.00%", with a dash for a missing quote. */

@@ -1,4 +1,4 @@
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 /**
  * Intuition layer for the IV smile: strike on the x-axis, 25Δ wings as first
  * class markers, and a plain-language read of which side is rich. All of it is
@@ -8,6 +8,9 @@ import { typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { OptionSide, SmilePoint } from "@/utils/optionsAnalyticsMath";
 import { formatVp } from "@/utils/optionsAnalyticsMath";
+import { buildSmileAxes, buildSmileLineSeries, formatStrike } from "@/utils/chart/smileOption";
+
+export { formatStrike };
 
 export interface Wing {
   strike: number;
@@ -58,11 +61,6 @@ export function wingAnnotation(call: Wing | null, put: Wing | null): string {
   if (missing.length) return missing.join(" · ");
   const vp = wingVp(call, put);
   return `25Δ wings: put ${(put as Wing).iv.toFixed(1)} · call ${(call as Wing).iv.toFixed(1)} → ${wingVerdict(vp)} ${formatVp(vp)}`;
-}
-
-/** Strikes are rupee levels, so a compact K/L formatter would be ambiguous. */
-export function formatStrike(strike: number): string {
-  return Number.isInteger(strike) ? String(strike) : strike.toFixed(1);
 }
 
 export function atmStrikeOf(
@@ -205,6 +203,14 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   const allPoints = [...ce, ...pe];
   const ivs = allPoints.map((point) => point.iv).filter((iv) => Number.isFinite(iv));
   const levelY = ivs.length ? roundIv(Math.min(...ivs)) : 0;
+  // Pad the IV domain below the lowest quote: the level-marker label hangs
+  // under that point, so an unpadded axis put it on the strike ticks (and
+  // clipped it at the plot bottom in short bands).
+  const ivMin = ivs.length ? Math.min(...ivs) : 0;
+  const ivMax = ivs.length ? Math.max(...ivs) : 1;
+  const ivPad = Math.max(0.5, (ivMax - ivMin) * 0.12);
+  const yMin = roundIv(ivMin - ivPad);
+  const yMax = roundIv(ivMax + ivPad);
   const seeds = [
     ...(spot > 0
       ? [{ x: spot, name: "SPOT", symbol: "triangle" as const, symbolSize: 10, color: palette.PRIMARY }]
@@ -246,7 +252,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
     // captions and strike ticks into the same few pixels. The right gutter
     // reserves room for the CALLS/PUTS end labels and the final full strike
     // tick so neither is clipped at 390.
-    grid: { left: 2, right: 46, top: 24, bottom: 8, containLabel: true },
+    grid: { left: 2, right: 46, top: 24, bottom: 24, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.TOOLTIP_BG,
@@ -254,76 +260,24 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
       textStyle: { color: palette.OPTION_PAYOFF_TOOLTIP_TEXT, fontSize: typeSize("micro") },
       formatter: tooltipFormatter,
     },
-    xAxis: {
-      type: "value",
-      scale: true,
-      axisLine: { lineStyle: { color: palette.AXIS_LINE } },
-      axisTick: { show: false },
-      axisLabel: {
-        color: ink,
-        fontSize: CHART_LABEL_FONT_SIZE,
-        margin: 4,
-        // Belt and braces: an explicit step thins 38 strikes, hideOverlap drops
-        // any residual collision instead of painting labels on top of each other.
-        hideOverlap: true,
-        rotate: 0,
-        formatter: (value: number | string) => formatStrike(Number(value)),
-        ...(axisInterval > 0 ? { interval: axisInterval } : {}),
-      },
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: "value",
-      scale: true,
-      splitNumber: 3,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: {
-        color: ink,
-        fontSize: CHART_LABEL_FONT_SIZE,
-        margin: 3,
-        hideOverlap: true,
-        formatter: "{value}%",
-      },
-      splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
-    },
+    ...buildSmileAxes({ mode: "value", ink, yMin, yMax, axisInterval }),
     series: [
-      {
+      // Direct label on the line itself: the legend alone is not a readable
+      // name once the two curves are close together in a 390px band.
+      buildSmileLineSeries({
         name: "Calls",
-        type: "line",
+        color: palette.INFO,
         data: ce.map((point) => [point.strike, roundIv(point.iv)]),
-        showSymbol: true,
-        symbolSize: 3,
-        lineStyle: { width: 1.5, color: palette.INFO },
-        itemStyle: { color: palette.INFO },
-        // Direct label on the line itself: the legend alone is not a readable
-        // name once the two curves are close together in a 390px band.
-        endLabel: {
-          show: true,
-          formatter: "CALLS",
-          color: palette.INFO,
-          fontSize: CHART_LABEL_FONT_SIZE,
-          fontFamily: palette.MONO,
-          distance: 2,
-        },
-      },
-      {
+        lineWidth: 1.5,
+        wing: { mode: "endLabel", formatter: "CALLS" },
+      }),
+      buildSmileLineSeries({
         name: "Puts",
-        type: "line",
+        color: palette.WARNING,
         data: pe.map((point) => [point.strike, roundIv(point.iv)]),
-        showSymbol: true,
-        symbolSize: 3,
-        lineStyle: { width: 1.5, color: palette.WARNING },
-        itemStyle: { color: palette.WARNING },
-        endLabel: {
-          show: true,
-          formatter: "PUTS",
-          color: palette.WARNING,
-          fontSize: CHART_LABEL_FONT_SIZE,
-          fontFamily: palette.MONO,
-          distance: 2,
-        },
-      },
+        lineWidth: 1.5,
+        wing: { mode: "endLabel", formatter: "PUTS" },
+      }),
       {
         name: "Levels",
         type: "scatter",

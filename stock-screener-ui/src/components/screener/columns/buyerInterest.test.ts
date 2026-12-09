@@ -63,7 +63,7 @@ describe("buyerInterest columns", () => {
       expect(cell.text).toBe("-1.5%");
       expect(cell.tone).toBe("error");
     });
-    it("0 red", () => expect(cellOf(() => fmt("recent_return_5d")(0)).tone).toBe("error"));
+    it("0 neutral", () => expect(cellOf(() => fmt("recent_return_5d")(0)).tone).toBe(""));
   });
 
   it("all sortable", () => getBuyerInterestColumns().forEach((c) => expect(c.sortable).toBe(true)));

@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import { TextInput } from "@/ui";
 import { IconSearch } from "@/ui/icons";
 import type { PatternFilters } from "@/types/chartPatterns";
+import { usePatternsNarrow } from "./narrowLayout";
 
 /**
  * `PatternFilters.q` is added by the symbols/q filter feature. Read it
@@ -25,6 +26,7 @@ export function readResultsQuery(filters: PatternFilters): string {
  * debounced `filters.q` so typing does not spam the results endpoint.
  */
 export function ResultsSearch(props: ResultsSearchProps) {
+  const narrow = usePatternsNarrow();
   const external = () => readResultsQuery(props.filters);
   const [value, setValue] = createSignal(external());
   const [debounced, setDebounced] = createSignal(external());
@@ -62,7 +64,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
       data-testid="patterns-results-search"
       placeholder="Search results…"
       size="xs"
-      w={190}
+      w={narrow() ? undefined : 190}
       leftSection={<IconSearch size={14} />}
       value={value()}
       onChange={setValue}

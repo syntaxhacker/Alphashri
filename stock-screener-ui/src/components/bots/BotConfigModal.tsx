@@ -384,6 +384,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                         color="error"
                         variant="subtle"
                         onClick={() => handleRemoveStrategy(strategy.id)}
+                        aria-label="Remove strategy"
                         title="Remove"
                         data-testid={`remove-strategy-btn-${strategy.id}`}
                       >

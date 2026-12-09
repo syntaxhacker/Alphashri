@@ -54,6 +54,18 @@ describe("StrategyCard", () => {
       expect(card.textContent).toContain("3");
     });
 
+    test("header sits on the 8pt rhythm (no 6px gap/padding slop)", () => {
+      const positions = createPositions(1);
+      render(() => 
+        <StrategyCard {...defaultProps} positions={positions} />,
+      );
+      const header = screen.getByTestId("strategy-card-ORB Strategy").firstElementChild!;
+      expect(header.className).toContain("gap-2");
+      expect(header.className).toContain("px-2");
+      expect(header.className).not.toContain("gap-1.5");
+      expect(header.className).not.toContain("px-1.5");
+    });
+
     test("shows total P&L positive", () => {
       const positions = createPositions(2, { pnl: 5000 });
       render(() => 

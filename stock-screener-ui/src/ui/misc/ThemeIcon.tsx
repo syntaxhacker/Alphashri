@@ -89,6 +89,7 @@ export function ThemeIcon(props: UIThemeIconProps) {
       colorValue = main;
       break;
     case "default":
+    case "light":
       backgroundColor = tint(main);
       colorValue = main;
       break;
@@ -100,6 +101,7 @@ export function ThemeIcon(props: UIThemeIconProps) {
 
   return (
     <span
+      data-variant={known.variant ?? "light"}
       className={cn("inline-flex items-center justify-center shrink-0", known.className)}
       style={{
         ...baseSize,

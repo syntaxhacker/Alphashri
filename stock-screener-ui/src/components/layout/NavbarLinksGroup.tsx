@@ -51,7 +51,9 @@ export function NavbarLinksGroup(props: NavbarLinksGroupProps) {
             style={{
               "font-size": `${typeSize("micro")}px`,
               "font-family": palette.MONO,
-              "letter-spacing": "0.06em",
+              // 0.02em keeps the longest label (PROFITABILITY) inside the rail;
+              // truncate (never wrap) means no mid-token break either way.
+              "letter-spacing": "0.02em",
               "white-space": "nowrap",
               "text-transform": "uppercase",
               "font-weight": props.active ? 600 : 500,

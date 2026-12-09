@@ -37,8 +37,10 @@ import {
   setReplay,
   setReplayError,
   setReplayLoading,
+  subscribe,
   upsertPosition,
 } from "@/state/optionsPaper";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { optionsDockState } from "@/state/optionsDock";
 import type {
   OptionPaperOrderRequest,
@@ -209,6 +211,52 @@ export function coverageLine(
   const parts = [`${range} IST`, `${coverage.frames} 1m prices`];
   if (coverage.gaps > 0) parts.push(`${coverage.gaps} missing`);
   return parts.join(" · ");
+}
+
+export interface PositionCommentSegment {
+  text: string;
+  href?: string;
+}
+
+/**
+ * Splits a position comment into plain-text and link segments. Only the first
+ * http(s) URL is linkified — trailing sentence punctuation and unbalanced
+ * closers stay with the note text. With no reliably extractable URL the whole
+ * comment stays plain text, apart from a sole http-prefixed token, which is
+ * itself the link.
+ */
+export function parsePositionComment(raw: string): PositionCommentSegment[] {
+  const text = raw.trim();
+  if (!text) return [];
+  const match = /https?:\/\/[^\s<>"']+/i.exec(text);
+  if (!match) {
+    return text.startsWith("http") && !/\s/.test(text)
+      ? [{ text, href: text }]
+      : [{ text }];
+  }
+  let url = match[0];
+  let trailing = "";
+  while (url.length > 0) {
+    const last = url[url.length - 1]!;
+    const isCloser =
+      (last === ")" && !url.includes("(")) ||
+      (last === "]" && !url.includes("[")) ||
+      (last === "}" && !url.includes("{"));
+    if (/[.,;:!?]/.test(last) || isCloser) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  if (!url || url === "http://" || url === "https://") return [{ text }];
+  const segments: PositionCommentSegment[] = [];
+  const before = text.slice(0, match.index);
+  const after = trailing + text.slice(match.index + match[0].length);
+  if (before) segments.push({ text: before });
+  segments.push({ text: url, href: url });
+  if (after) segments.push({ text: after });
+  return segments;
 }
 
 /** Accept both a step index (0-3) and a percentage (5/8/12/20, or 0.08). */
@@ -392,7 +440,7 @@ function StatValue(props: { text: string; tooltip?: string; color?: string }) {
   return (
     <Text
       span
-      className="block w-full font-mono tabular-nums"
+      className="block w-full min-w-0 truncate font-mono tabular-nums"
       style={{ ...typeStyle("micro"), color: props.color }}
       title={props.tooltip ?? props.text}
     >
@@ -497,6 +545,10 @@ export function ReplayPanel(props: ReplayPanelProps) {
   const isCompact = useMediaQuery("(max-width: 479px)");
   const navigate = useNavigate();
   const pathChart = createECharts();
+  // Reactive snapshot of the paper book, read only by positionComment: a
+  // cold-load positions arrival must re-render the comment on its own, not
+  // wait for a later replay signal. Other store reads stay plain.
+  const paperState = useStoreSnapshot(subscribe, getOptionsPaperState);
 
   const result = replayResult;
   const structure = () => result() ?? getOptionsPaperState().pendingOrder;
@@ -642,6 +694,14 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (id == null) return null;
     return getOptionsPaperState().positions.find((row) => row.id === id) ?? null;
   };
+
+  /**
+   * Provenance carried on the booked position; a pending order's comment shows
+   * in preview until the position is committed and takes over.
+   */
+  const positionComment = () =>
+    (heldPosition()?.comment ?? paperState().pendingOrder?.comment ?? "").trim();
+  const commentSegments = () => parsePositionComment(positionComment());
 
   /** User-picked close time; null follows `?endTs=` or the smart default. */
   const [exitOverride, setExitOverride] = createSignal<string | null>(null);
@@ -1467,7 +1527,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
   );
 
   const speedControl = () => (
-    <Box className="flex shrink-0 flex-col gap-1">
+    <Box className="flex min-w-0 max-w-[180px] shrink-0 flex-col gap-1" data-testid="replay-speed-control">
       <Box className="flex shrink-0 items-center gap-1.5">
         <Text size="xs" c="dimmed" className="shrink-0">
           Speed
@@ -1495,7 +1555,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
           size="xs"
           c="dimmed"
           data-testid="replay-speed-auto-note"
-          className="shrink-0 whitespace-normal break-words"
+          className="min-w-0 whitespace-normal break-words"
         >
           {`Set to ${speed()}× automatically for this long recording — change anytime.`}
         </Text>
@@ -1505,7 +1565,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
 
   const scrubberControl = () => (
     <Box
-      className={isCompact() ? "w-full min-w-0 min-h-11" : "min-w-20 flex-1"}
+      className={isCompact() ? "w-full min-w-0 min-h-11" : "min-w-0 flex-1"}
       title="Drag or use ←/→ — scrubbing pauses playback"
     >
       <Slider
@@ -1786,6 +1846,36 @@ export function ReplayPanel(props: ReplayPanelProps) {
         </Show>
       </ToolbarRow>
 
+      <Show when={positionComment()}>
+        <Box
+          data-testid="replay-comment"
+          className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-2 whitespace-normal [overflow-wrap:anywhere]"
+        >
+          <Text span size="xs" c="dimmed" className="shrink-0 font-mono uppercase">
+            Comment
+          </Text>
+          <Text span size="xs" className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">
+            <For each={commentSegments()}>
+              {(segment) =>
+                segment.href ? (
+                  <a
+                    href={segment.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="replay-comment-link"
+                    className="break-all text-fin-primary underline"
+                  >
+                    {segment.text}
+                  </a>
+                ) : (
+                  <span>{segment.text}</span>
+                )
+              }
+            </For>
+          </Text>
+        </Box>
+      </Show>
+
       <Show when={result()}>
         <Show when={snapshotNoteText()}>
           <Text
@@ -2038,12 +2128,19 @@ export function ReplayPanel(props: ReplayPanelProps) {
                 <Show
                   when={isCompact()}
                   fallback={
-                <ToolbarRow gap={8} data-testid="replay-controls" className="shrink-0">
-                  {playControl()}
-                  {speedControl()}
-                  {scrubberControl()}
-                  {frameClockControl()}
-                </ToolbarRow>
+                /* The frame/clock readout gets its own row below the scrubber:
+                    on the slider line its full ISO timestamp read as a track
+                    label and the state badge clipped at the card edge. */
+                <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
+                  <ToolbarRow gap={8} data-testid="replay-controls-row" className="shrink-0 min-w-0">
+                    {playControl()}
+                    {speedControl()}
+                    {scrubberControl()}
+                  </ToolbarRow>
+                  <Box className="flex min-w-0 flex-wrap items-center gap-2" data-testid="replay-frame-clock-row">
+                    {frameClockControl()}
+                  </Box>
+                </div>
               }
             >
               <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-controls">
@@ -2088,10 +2185,13 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <Show
               when={isCompact()}
               fallback={
-                <ToolbarRow gap={8} className="shrink-0" data-testid="replay-range-controls">
+                /* Box, not ToolbarRow: the IV readout must align with the
+                    slider's header row (items-start), not centre on its
+                    track where it read as a second slider value. */
+                <Box className="flex shrink-0 flex-wrap items-start gap-2" data-testid="replay-range-controls">
                   {rangeSliderControl()}
                   {ivReadout()}
-                </ToolbarRow>
+                </Box>
               }
             >
               <div className="flex flex-col gap-2 shrink-0 min-w-0" data-testid="replay-range-controls">
@@ -2593,8 +2693,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
               className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-fin-border-subtle pt-2"
               data-testid="replay-pnl-stats"
             >
-              <div className={tileMotion()} data-testid="replay-realized">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-realized">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   {view().realized === 0 && (!isCommitted() || closedState() === null)
                     ? "Realised (still open)"
                     : "Realised"}
@@ -2604,8 +2704,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-unrealized">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-unrealized">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Unrealised
                 </Text>
                 <StatValue
@@ -2614,8 +2714,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : undefined}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-total">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-total">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Total profit/loss
                 </Text>
                 <StatValue
@@ -2624,8 +2724,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   tooltip={noLegFilledAtPlayhead() ? "No leg has filled at this replay time." : "Unrealised plus any realised profit/loss"}
                 />
               </div>
-              <div className={tileMotion()} data-testid="replay-payoff-at-spot">
-                <Text span size="xs" c="dimmed" className="block uppercase">
+              <div className={`${tileMotion()} min-w-0`} data-testid="replay-payoff-at-spot">
+                <Text span size="xs" c="dimmed" className="block break-words uppercase">
                   Expiry payoff at current underlying price
                 </Text>
                 <StatValue

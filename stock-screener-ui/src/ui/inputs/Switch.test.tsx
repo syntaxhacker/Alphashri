@@ -98,11 +98,13 @@ describe("Switch — track + knob toggle", () => {
     expect(screen.getByTestId("sw")).toBeDisabled();
   });
 
-  it("shows a keyboard focus ring on the track", () => {
+  it("carries the shared focus ring on the native input, not a one-off tone shadow", () => {
     render(() => <Switch label="Toggle" data-testid="sw" />);
-    fireEvent.focus(screen.getByTestId("sw"));
-    const style = trackOf("sw").getAttribute("style") ?? "";
-    expect(style).toContain("box-shadow: 0 0 0 1px var(--color-fin-primary)");
+    const input = screen.getByTestId("sw");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
+    expect(input.className).toContain("focus-visible:ring-offset-2");
+    expect(trackOf("sw").getAttribute("style") ?? "").not.toContain("box-shadow");
   });
 
   it("exposes an error message and invalid state on the switch", () => {
@@ -112,5 +114,31 @@ describe("Switch — track + knob toggle", () => {
     const describedBy = input.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)).toHaveTextContent("Choose a state");
+    expect(input).toHaveAttribute("aria-errormessage", describedBy!);
+  });
+
+  it("hovers the track border to the strong hairline", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    fireEvent.mouseEnter(screen.getByTestId("sw"));
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-strong)");
+    fireEvent.mouseLeave(screen.getByTestId("sw"));
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-control)");
+  });
+
+  it("uses :focus-visible only, never a plain :focus ring", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    const input = screen.getByTestId("sw");
+    expect(input.className).toContain("focus-visible:ring-2");
+    expect(input.className).not.toMatch(/(^|\s)focus:ring-/);
+  });
+
+  it("dims the track while pressed and restores it on release", () => {
+    render(() => <Switch label="Toggle" data-testid="sw" />);
+    const input = screen.getByTestId("sw");
+
+    fireEvent.pointerDown(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").toContain("filter: brightness(0.9)");
+    fireEvent.pointerUp(input);
+    expect(trackOf("sw").getAttribute("style") ?? "").not.toContain("filter: brightness(0.9)");
   });
 });

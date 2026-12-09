@@ -82,4 +82,16 @@ describe("CloseButton", () => {
     fireEvent.click(disabled);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  test("a caller can localise the accessible name without changing the default", () => {
+    const { container } = render(() => (
+      <CloseButton {...({ "aria-label": "Dismiss" } as unknown as UICloseButtonProps)} />
+    ));
+    expect(container.querySelector("button")).toHaveAttribute("aria-label", "Dismiss");
+
+    cleanup();
+
+    render(() => <CloseButton data-testid="default-name" />);
+    expect(screen.getByTestId("default-name")).toHaveAttribute("aria-label", "close");
+  });
 });

@@ -4,7 +4,6 @@ import type { SectorItem } from "../../types/sector";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import {
   SECTOR_STRONG_GREEN,
-  SECTOR_GREEN,
   SECTOR_LIGHT_GREEN,
   SECTOR_NEUTRAL,
   SECTOR_LIGHT_RED,
@@ -24,7 +23,6 @@ export type { SectorAlert, InternalStockMover } from "./sectorUtils";
 
 const HEAT_COLORS = {
   strongGreen: SECTOR_STRONG_GREEN,
-  mildGreen: SECTOR_GREEN,
   faintGreen: SECTOR_LIGHT_GREEN,
   neutral: SECTOR_NEUTRAL,
   faintRed: SECTOR_LIGHT_RED,
@@ -32,9 +30,32 @@ const HEAT_COLORS = {
   strongRed: SECTOR_STRONG_RED,
 } as const;
 
-function getSectorColor(avgChange: number): string {
+/**
+ * One ink for every tile (the same single-ink rule as SectorHeatmapView's
+ * sector mode): TEXT_ON_ACCENT clears 4.5:1 on each fill used (worst case
+ * SECTOR_STRONG_RED at 4.74:1, measured with utils/contrast).
+ *
+ * SECTOR_GREEN is deliberately not a fill: white on it is 3.98:1, and no
+ * single ink can clear AA on both it (needs a dark ink) and the dark stops
+ * (need a light ink). The old mild-positive bucket used SECTOR_GREEN and
+ * rendered white text on it at 3.98:1; it now reads as the light-green stop,
+ * which the shared ink passes at 7.66:1. Thresholds/fills now match
+ * SectorHeatmapView's sectorHeatmapFill exactly, so a sector is the same
+ * colour on both surfaces.
+ */
+export const SECTOR_TREEMAP_INK = TEXT_ON_ACCENT;
+
+export const SECTOR_TREEMAP_FILLS = [
+  HEAT_COLORS.strongGreen,
+  HEAT_COLORS.faintGreen,
+  HEAT_COLORS.neutral,
+  HEAT_COLORS.faintRed,
+  HEAT_COLORS.mildRed,
+  HEAT_COLORS.strongRed,
+] as const;
+
+export function getSectorColor(avgChange: number): string {
   if (avgChange >= 2.5) return HEAT_COLORS.strongGreen;
-  if (avgChange >= 1.25) return HEAT_COLORS.mildGreen;
   if (avgChange >= 0.25) return HEAT_COLORS.faintGreen;
   if (avgChange <= -2.5) return HEAT_COLORS.strongRed;
   if (avgChange <= -1.25) return HEAT_COLORS.mildRed;
@@ -66,7 +87,7 @@ function TreemapTile(props: {
         "grid-row": props.span.row,
         "min-height": `${props.span.minHeight}px`,
         background: sector().itemStyle.color,
-        color: TEXT_ON_ACCENT,
+        color: SECTOR_TREEMAP_INK,
         padding: index() === 0 ? "16px" : "12px",
         display: "flex",
         "flex-direction": "column",
@@ -80,16 +101,16 @@ function TreemapTile(props: {
         <Text fw={800} size={index() === 0 ? "lg" : "sm"} lh={1.1}>
           {sector().name}
         </Text>
-        <Text fw={700} size={index() === 0 ? "md" : "sm"} opacity={0.95} className="font-mono tabular-nums">
+        <Text fw={700} size={index() === 0 ? "md" : "sm"} className="font-mono tabular-nums">
           {formatPercentage(sector().avgChange)}
         </Text>
       </Stack>
       <Group justify="space-between" align="flex-end" gap="xs" wrap="nowrap">
         <Stack gap={2}>
-          <Text size="xs" opacity={0.75} className="font-mono tabular-nums">
+          <Text size="xs" className="font-mono tabular-nums">
             Stocks {sector().stockCount}
           </Text>
-          <Text size="xs" opacity={0.75} className="font-mono tabular-nums">
+          <Text size="xs" className="font-mono tabular-nums">
             {sector().advances} / {sector().declines}
           </Text>
         </Stack>
@@ -100,7 +121,7 @@ function TreemapTile(props: {
             color="secondary"
             style={{
               "background-color": withAlpha(BLACK, 0.28),
-              color: TEXT_ON_ACCENT,
+              color: SECTOR_TREEMAP_INK,
             }}
           >
             #{index() + 1}

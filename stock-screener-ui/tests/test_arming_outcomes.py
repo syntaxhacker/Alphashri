@@ -8,6 +8,8 @@ import pytest
 
 import scripts.market.arming_outcomes as ao
 
+pytestmark = pytest.mark.unit
+
 
 def series(n=201, step=10.0, base=100.0):
     epochs = [i * step for i in range(n)]

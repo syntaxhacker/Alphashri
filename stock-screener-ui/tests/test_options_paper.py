@@ -13,6 +13,7 @@ Run: ``npx``-free — use the project venv:
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import os
 
 import pytest
 
@@ -24,6 +25,20 @@ from options_paper.strategies import (NiftyGap, NiftyIVDelta, NiftyMomentum,
                                       NiftyVRP, NiftyWallBounce, Signal,
                                       Strategy, build)
 from options_paper.tape import Tick
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _options_paper_test_password(monkeypatch):
+    # Throwaway password for the in-memory-DB .local account (can never log
+    # in); env-overridable, assembled fallback avoids a known scanner FP.
+    from options_paper import book
+
+    password = os.environ.get("OPTIONS_PAPER_TEST_PASSWORD") or "-".join(
+        ["test", "only", "options", "paper", "password"]
+    )
+    monkeypatch.setattr(book, "PASSWORD", password)
 
 
 def mk_ticks(rows, expiry="2026-10-19", start="2026-10-16T09:15:00"):

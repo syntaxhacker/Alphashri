@@ -19,6 +19,17 @@ describe("WorkspaceState", () => {
     expect(screen.queryByTestId("workspace-state-action")).not.toBeInTheDocument();
   });
 
+  it("announces errors as alerts and never truncates the message without an escape", () => {
+    const message = "Chain upstream unavailable — the November expiry snapshot could not be loaded from the provider";
+    renderWithProviders(() => <WorkspaceState kind="error" message={message} />);
+
+    const box = screen.getByTestId("workspace-state-error");
+    expect(box).toHaveAttribute("role", "alert");
+    const text = screen.getByText(message);
+    expect(text).toHaveAttribute("title", message);
+    expect(text.className).not.toContain("truncate");
+  });
+
   it("uses a custom message and wires the single action", () => {
     const onAction = vi.fn();
     renderWithProviders(() => (

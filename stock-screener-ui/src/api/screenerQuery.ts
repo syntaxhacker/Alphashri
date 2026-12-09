@@ -3,12 +3,12 @@
  * Shared by the screener hooks so query-string shape and defaults live in
  * exactly one place. No React, no fetch — keep URLs byte-identical.
  */
-import { API_BASE } from "@/api/config";
+import { API_ENDPOINTS } from "@/api/config";
 import type { ScreenerData, Stock } from "../types";
 
 export const SCREENER_DEFAULT_PROVIDER = "upstox";
 export const SCREENER_DEFAULT_MODE = "intraday";
-export const SCREENER_API_URL = `${API_BASE}/api/screener`;
+export const SCREENER_API_URL = API_ENDPOINTS.SCREENER;
 
 export function normalizeScreenerId(screener: string): string {
   return screener.replace(/^builtin:/, "");

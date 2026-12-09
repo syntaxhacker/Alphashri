@@ -17,13 +17,12 @@
  */
 
 import { ANALYTICS_DEFAULT_EXPIRIES, ANALYTICS_MAX_EXPIRIES } from "../config/optionsAnalytics";
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { requestJson } from "./optionsDock";
 import { finiteNumber, finiteText } from "./wireParse";
 
 export { OptionDockError, type DockErrorKind } from "./optionsDock";
 
-const ANALYTICS_BASE = `${API_BASE}/api/options`;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface AnalyticsIvPoint {
@@ -583,7 +582,7 @@ export async function fetchAnalytics(
     : ANALYTICS_DEFAULT_EXPIRIES;
 
   const body = await requestJson<RawAnalyticsResponse>(
-    `${ANALYTICS_BASE}/analytics/${encodeURIComponent(upper)}?expiries=${count}`,
+    `${API_ENDPOINTS.OPTIONS}/analytics/${encodeURIComponent(upper)}?expiries=${count}`,
     signal,
     "Could not load the options analytics",
   );

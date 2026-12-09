@@ -82,6 +82,13 @@ describe("SelectedPositionBar", () => {
       expect(screen.getByText((c) => c.includes("+") && c.includes("₹5.0K") && c.includes("2.00%"))).toBeInTheDocument();
     });
 
+    test("tiny negative pnl_pct renders 0.00%, never -0.00%", () => {
+      const pos = mockPosition({ pnl: -10, pnl_pct: -0.001 });
+      render(() => <SelectedPositionBar position={pos} />);
+      expect(screen.getByText((c) => c.includes("0.00%"))).toBeInTheDocument();
+      expect(screen.queryByText((c) => c.includes("-0.00%"))).not.toBeInTheDocument();
+    });
+
     test("shows TP with ₹ format or dash", () => {
       const pos = mockPosition({ take_profit: 2650 });
       render(() => <SelectedPositionBar position={pos} />);

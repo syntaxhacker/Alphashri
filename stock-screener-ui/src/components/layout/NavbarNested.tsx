@@ -91,10 +91,10 @@ export function NavbarNested(props: NavbarNestedProps) {
           fallback={
             <Group justify="space-between" px={1}>
               <UserButton />
-              <Group gap={1}>
+              <Group gap={0}>
                 <ActionIcon
                   variant="subtle"
-                  size="sm"
+                  size="xs"
                   onClick={toggleColorScheme}
                   aria-label="Toggle color scheme"
                   data-testid="theme-toggle-btn"

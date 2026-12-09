@@ -16,32 +16,54 @@ function ariaAttributes(props: Record<string, unknown>): Record<string, unknown>
 }
 
 export function Divider(props: UIDividerProps & Record<string, unknown>) {
-  void props.color; void props.size; void props.flexItem; void props.labelPosition;
+  void props.color; void props.size; void props.flexItem;
   const vertical = props.orientation === "vertical";
-  const base = vertical ? "h-full border-r border-fin-border" : "border-fin-border";
   const forwarded = ariaAttributes(props as Record<string, unknown>);
+  const content = props.label ?? props.children;
 
-  // An <hr> is void, so a horizontal divider with a label needs a container
-  // that can actually render it. Keep the separator role on that container.
-  if (vertical || props.label != null) {
+  // A <hr> is void, so a divider carrying a label (or a vertical rule) needs a
+  // container. Keep the separator role on that container.
+  if (vertical) {
     return (
       <div
         role="separator"
-        aria-orientation={vertical ? "vertical" : "horizontal"}
+        aria-orientation="vertical"
         id={props.id}
-        className={cn(base, !vertical && "flex items-center gap-2 border-t", props.className)}
+        className={cn(
+          "h-full border-r border-fin-border flex flex-col items-center justify-center gap-2",
+          props.className,
+        )}
         style={props.style}
         data-testid={props["data-testid"]}
         {...forwarded}
       >
-        {props.label ?? props.children}
+        {content}
       </div>
     );
   }
+
+  if (content != null) {
+    const labelPosition = props.labelPosition ?? "center";
+    return (
+      <div
+        role="separator"
+        id={props.id}
+        className={cn("flex w-full items-center gap-2", props.className)}
+        style={props.style}
+        data-testid={props["data-testid"]}
+        {...forwarded}
+      >
+        {labelPosition !== "left" && <span className="h-px flex-1 bg-fin-border" aria-hidden="true" />}
+        <span className="shrink-0 text-ui-micro uppercase tracking-[0.04em] text-fin-text-muted">{content}</span>
+        {labelPosition !== "right" && <span className="h-px flex-1 bg-fin-border" aria-hidden="true" />}
+      </div>
+    );
+  }
+
   return (
     <hr
       id={props.id}
-      className={cn(base, props.className)}
+      className={cn("border-fin-border", props.className)}
       style={props.style}
       data-testid={props["data-testid"]}
       {...forwarded}

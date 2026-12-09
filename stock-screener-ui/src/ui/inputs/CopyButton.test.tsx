@@ -81,4 +81,18 @@ describe("CopyButton", () => {
     expect(writeText).toHaveBeenCalledWith("SECRET");
     expect(state()).toHaveTextContent(/^no$/);
   });
+
+  test("announces the copied state in a polite live region, then clears it", async () => {
+    renderCopy("payload", 200);
+    const status = document.querySelector('[data-part="copy-status"]') as HTMLElement;
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status.textContent).toBe("");
+
+    fireEvent.click(screen.getByTestId("copy-trigger"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status.textContent).toBe("Copied to clipboard");
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(status.textContent).toBe("");
+  });
 });

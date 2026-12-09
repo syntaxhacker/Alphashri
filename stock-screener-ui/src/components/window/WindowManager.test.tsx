@@ -80,7 +80,7 @@ function renderDesk(windows: WindowState[], opts: Partial<HarnessProps> = {}) {
       <Harness
         windows={windows}
         onLayout={onLayout}
-        canvas={CANVAS}
+        canvas={opts.canvas ?? CANVAS}
         lockedInitially={opts.lockedInitially}
         settingsSlot={opts.settingsSlot}
         specs={opts.specs}
@@ -470,5 +470,65 @@ describe("WindowManager — the first real click on a body tab is not swallowed"
 
     expect(screen.getByTestId("probe-tab-gex")).toHaveAttribute("aria-pressed", "true");
     expect(survived).toBe(true);
+  });
+});
+
+/** happy-dom reports no layout, so the scroll metrics are stubbed per element. */
+function stubScrollMetrics(el: HTMLElement, scrollTop: number) {
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: 1100 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: 500 });
+  Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: scrollTop });
+}
+
+describe("WindowManager — stacked canvas scroll cue (390px desk)", () => {
+  const narrow = { w: 390, h: 600 };
+  const twoWindows = () => [
+    win({ id: "a", title: "MARKET HEATMAP", type: "sector.table" }),
+    win({ id: "b", title: "OPTIONS CHAIN", type: "sector.movers", z: 2 }),
+  ];
+
+  it("the stacked canvas is a labelled scrollable region and cues more below until the end", () => {
+    renderDesk(twoWindows(), { canvas: narrow });
+
+    const canvas = screen.getByTestId("window-manager-canvas") as HTMLElement;
+    expect(canvas).toHaveAttribute("data-stacked", "true");
+    expect(canvas.className).toContain("overflow-y-auto");
+    expect(canvas).toHaveAttribute("role", "region");
+    expect(canvas).toHaveAttribute("aria-label", expect.stringMatching(/desk windows/i));
+    expect(canvas).toHaveAttribute("tabindex", "0");
+    expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
+
+    stubScrollMetrics(canvas, 0);
+    fireEvent.scroll(canvas);
+    const cue = screen.getByTestId("window-manager-stack-scroll-cue");
+    expect(cue).toHaveTextContent(/more below/i);
+
+    canvas.scrollTop = 600;
+    fireEvent.scroll(canvas);
+    expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
+  });
+
+  it("no scroll cue on the floating canvas or with a single stacked window", () => {
+    renderDesk(twoWindows());
+    const floating = screen.getByTestId("window-manager-canvas") as HTMLElement;
+    expect(floating.className).toContain("overflow-hidden");
+    stubScrollMetrics(floating, 0);
+    fireEvent.scroll(floating);
+    expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
+  });
+
+  it("a single stacked window never cues a scroll that does not exist", () => {
+    renderDesk([win()], { canvas: narrow });
+
+    const canvas = screen.getByTestId("window-manager-canvas") as HTMLElement;
+    stubScrollMetrics(canvas, 0);
+    fireEvent.scroll(canvas);
+    expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
+  });
+
+  it("desk toolbar controls are at least 24px tall", () => {
+    renderDesk([win()]);
+    expect(screen.getByTestId("window-fit-all").className).toContain("min-h-6");
+    expect(screen.getByTestId("window-lock-toggle").className).toContain("min-h-6");
   });
 });

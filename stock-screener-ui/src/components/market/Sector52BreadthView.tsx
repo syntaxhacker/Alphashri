@@ -146,7 +146,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
                     fw={600}
                     c={VIZ_TEXT}
                     title={row.sector}
-                    className="w-[96px] sm:w-[140px] flex-shrink-0 truncate leading-tight"
+                    className="w-[96px] sm:w-[140px] flex-shrink-0 whitespace-normal break-words leading-tight"
                   >
                     {row.sector}
                   </Text>
