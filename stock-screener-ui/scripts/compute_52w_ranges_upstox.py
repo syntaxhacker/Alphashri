@@ -353,6 +353,9 @@ def build_ranges_payload(as_of: str, ranges: dict) -> dict:
         session = info.get("session")
         if session:
             entry["session"] = str(session)[:10]
+        source = info.get("session_source")
+        if source:
+            entry["session_source"] = str(source)
         symbols[symbol] = entry
     return {"as_of": as_of, "count": len(symbols), "symbols": symbols}
 
@@ -443,6 +446,18 @@ def _frame_is_stale(df, expected: date) -> bool:
     return last is not None and last < expected
 
 
+def _splice_is_settling(expected: date) -> bool:
+    """True while the just-closed session's minute tape may still settle.
+
+    The official daily bar for ``expected == today`` is not expected until
+    the overnight ingest, so the evening batch relies on the tape for it —
+    but only once the tape is final (close plus a settling buffer). Older
+    expected sessions are long settled and always splice-eligible.
+    """
+    now_ist = datetime.now(config.IST)
+    return expected == now_ist.date() and (now_ist.hour, now_ist.minute) < (15, 45)
+
+
 def _freshest_frame(current, candidate):
     """Keep the frame whose last session is newer; ties keep the candidate."""
     if candidate is None or candidate.empty:
@@ -483,7 +498,14 @@ def fetch_daily_frame(
     returned Dec-7). A stale frame therefore gets at most two bounded retries:
     the same window with ``to + 1 day``, then a recent-only window whose fresh
     tail is merged onto the long history. Only still-stale symbols pay the
-    extra calls, and no symbol makes more than three.
+    extra calls. If every historical window still lags — the official daily
+    bar for the just-closed session lands only with the overnight ingest,
+    while the minute tape is already final — one last fallback re-reads
+    through the gateway's live edge (``daily_only=False``), which backfills
+    the missing completed session from the 1-minute tape (official bar wins
+    when present). A session synthesized that way is tagged
+    ``session_source="intraday_agg"`` on the frame; the next morning's
+    historical read supersedes it. No symbol makes more than four calls.
     """
     from market_feed import frame as feed_frame
 
@@ -526,6 +548,33 @@ def fetch_daily_frame(
         if tail is not None and not tail.empty:
             df = _merge_tail(df, tail)
 
+    if _frame_is_stale(df, expected) and not _splice_is_settling(expected):
+        # Live-edge fallback: the official daily ingest lags the minute tape
+        # by >= 1 session, so the just-closed session may exist only on the
+        # tape until tomorrow. One gateway read with backfill enabled
+        # synthesizes it (official bar still wins when present); tag the
+        # provenance so the run summary can report tape-sourced sessions.
+        before = _frame_last_session(df)
+        try:
+            spliced = feed_frame(
+                symbol,
+                "1D",
+                from_date=from_date,
+                to_date=to_str,
+                daily_only=False,
+                include_partial_today=False,
+                max_lag_sessions=0,
+                api_client=api,
+            )
+            calls += 1
+        except Exception as exc:
+            spliced, retry_error = None, str(exc)
+        if spliced is not None and not spliced.empty:
+            df = _freshest_frame(df, spliced)
+            after = _frame_last_session(df)
+            if before is not None and after is not None and after > before:
+                df.attrs["session_source"] = "intraday_agg"
+
     if _frame_is_stale(df, expected):
         last = _frame_last_session(df)
         detail = (
@@ -562,6 +611,8 @@ def range_from_frame(df) -> dict | None:
         session = _frame_last_session(df)
         if session is not None:
             entry["session"] = session.isoformat()
+        if df.attrs.get("session_source"):
+            entry["session_source"] = str(df.attrs["session_source"])
     return entry
 
 
@@ -1084,12 +1135,17 @@ def main() -> None:
         details_truncated = details_truncated or failed_truncated
 
     if args.summary_json:
+        by_source: dict[str, int] = {}
+        for _entry in all_ok.values():
+            _src = str(_entry.get("session_source") or "historical")
+            by_source[_src] = by_source.get(_src, 0) + 1
         summary = {
             "as_of": run_as_of,
             "ok": ok,
             "failed": failed,
             "skipped": skipped,
             "total": len(symbols),
+            "by_source": by_source,
         }
         if skipped_details:
             summary["skipped_symbols"] = skipped_symbols
