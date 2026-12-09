@@ -100,8 +100,32 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const compact = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(compact).not.toHaveTextContent("Indicators");
-    expect(compact).toHaveAttribute("aria-label", "Indicators (3 active)");
+    // Compact pose shows only the count, so its visible text stays a single
+    // token contained in the accessible name (axe WCAG 2.5.3).
+    expect(compact.textContent).toBe("3");
+    expect(compact).toHaveAttribute("aria-label", "Indicators 3 active");
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+  });
+
+  test("trigger accessible name contains the visible word and count without parentheticals", () => {
+    render(() => (
+      <ChartIndicatorsMenu
+        timeframe="5m"
+        candleCount={300}
+        indicators={indicators()}
+        presentIndicatorIds={DRAWN_PDH_PDL}
+      />
+    ));
+    const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
+    // Default: sma20=true, pdh=true, pdl=true = 3 active. The visible text is
+    // "Indicators 3"; axe strips parentheticals from accessible names, so
+    // "Indicators (3 active)" could never contain it.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    expect(trigger).toHaveTextContent("Indicators");
+    // Visible text must be one spaced run: axe tokenises DOM textContent, so
+    // "Indicators3" is a single word absent from the accessible name.
+    expect(trigger.textContent).toBe("Indicators 3");
+    expect(trigger).toHaveAttribute("aria-label", "Indicators 3 active");
   });
 
   test("compact trigger exposes visible 1 / 8 / 0 active states", () => {
@@ -179,7 +203,7 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (8 active)",
+      "Indicators 8 active",
     );
   });
 

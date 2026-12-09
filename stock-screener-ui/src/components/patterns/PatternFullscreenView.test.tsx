@@ -745,7 +745,7 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators (8 active)",
+      "Indicators 8 active",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
     expect(chipRow).toHaveAttribute("data-active-count", "8");
@@ -882,6 +882,10 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(link).toHaveAttribute("aria-label", "Open RELIANCE on TradingView");
     expect(link).toHaveAttribute("title", "View RELIANCE on TradingView");
+    // style.css hides every tradingview.com anchor without `pattern-tv-link`
+    // (the lightweight-charts attribution rule); jsdom applies no stylesheet,
+    // so the exemption class is the render contract.
+    expect(link.className).toContain("pattern-tv-link");
   });
 
   test("docked copy writes the displayed symbol and does not close the chart", async () => {
