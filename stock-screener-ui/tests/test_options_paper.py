@@ -26,6 +26,8 @@ from options_paper.strategies import (NiftyGap, NiftyIVDelta, NiftyMomentum,
                                       Strategy, build)
 from options_paper.tape import Tick
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _options_paper_test_password(monkeypatch):
