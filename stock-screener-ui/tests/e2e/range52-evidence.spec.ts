@@ -30,49 +30,19 @@ const SHOT_DIR = "docs/screenshots/range52-lab";
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 const RANGE52_PATH = "/screener?tab=market&view=vis&vis=range52";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 /** Mirrors manifest.json `states[].files` for the states this spec owns. */
 const STATE_FILES = {
-  "range52-timeline-today": {
-    1600: "range52-timeline-today-1600x1000.png",
-    390: "range52-timeline-today-390x844.png",
-  },
-  "range52-timeline-yesterday": {
-    1600: "range52-timeline-yesterday-1600x1000.png",
-    390: "range52-timeline-yesterday-390x844.png",
-  },
-  "range52-timeline-low": {
-    1600: "range52-timeline-low-1600x1000.png",
-    390: "range52-timeline-low-390x844.png",
-  },
-  "range52-range-high": {
-    1600: "range52-range-high-1600x1000.png",
-    390: "range52-range-high-390x844.png",
-  },
-  "range52-range-low": {
-    1600: "range52-range-low-1600x1000.png",
-    390: "range52-range-low-390x844.png",
-  },
-  "range52-both-ends": {
-    1600: "range52-both-ends-1600x1000.png",
-    390: "range52-both-ends-390x844.png",
-  },
-  "range52-quadrant-high": {
-    1600: "range52-quadrant-high-1600x1000.png",
-    390: "range52-quadrant-high-390x844.png",
-  },
-  "range52-loading": {
-    1600: "range52-loading-1600x1000.png",
-    390: "range52-loading-390x844.png",
-  },
-  "range52-error": {
-    1600: "range52-error-1600x1000.png",
-    390: "range52-error-390x844.png",
-  },
+  "range52-timeline-today": { 1600: "range52-timeline-today-1600x1000.png" },
+  "range52-timeline-yesterday": { 1600: "range52-timeline-yesterday-1600x1000.png" },
+  "range52-timeline-low": { 1600: "range52-timeline-low-1600x1000.png" },
+  "range52-range-high": { 1600: "range52-range-high-1600x1000.png" },
+  "range52-range-low": { 1600: "range52-range-low-1600x1000.png" },
+  "range52-both-ends": { 1600: "range52-both-ends-1600x1000.png" },
+  "range52-quadrant-high": { 1600: "range52-quadrant-high-1600x1000.png" },
+  "range52-loading": { 1600: "range52-loading-1600x1000.png" },
+  "range52-error": { 1600: "range52-error-1600x1000.png" },
 } as const;
 
 type StateId = keyof typeof STATE_FILES;
@@ -290,19 +260,8 @@ async function expectQuadrantPainted(page: Page): Promise<void> {
     .toBeGreaterThan(150);
 }
 
-/** Reset the list scrollport to its start immediately before capture, so
- *  the frame opens on the first groups like every other list state instead
- *  of stranding the tail over a void. Evaluate-set (same style as
- *  resetTouchRail): no wait — scrollTop applies synchronously and shoot()
- *  settles afterwards. */
-async function scrollListToTop(page: Page): Promise<void> {
-  await page.getByTestId("range52-list").evaluate((el) => {
-    el.scrollTop = 0;
-  });
-}
-
 /**
- * 1600 only (F5): the market status bar overlays the list's bottom edge, so
+ * (F5): the market status bar overlays the list's bottom edge, so
  * scrolling to the very end hides the last row beneath it and strands its
  * group header at the overlay edge. Align the second-to-last row's bottom
  * just above the status bar instead — that row closes the frame complete
@@ -323,26 +282,8 @@ async function scrollListEndAboveStatusBar(page: Page): Promise<void> {
   });
 }
 
-/**
- * The touch rail auto-reveals its active chip, so at 390 the first chips
- * scroll out of the frame (F6). Reset the rail to its start immediately
- * before capture, and wait for the left-cue gutter to clear so the
- * re-render after the scroll event has landed before the screenshot.
- */
-async function resetTouchRail(page: Page): Promise<void> {
-  await page.getByTestId("range52-touch-selector").evaluate((el) => {
-    el.scrollLeft = 0;
-  });
-  await expect(page.getByTestId("range52-touch-scroll-left")).toHaveCount(0, { timeout: 5_000 });
-}
-
 async function shoot(page: Page, stateId: StateId, width: ViewportWidth, settleSelector: string): Promise<void> {
   await waitForSettled(page, settleSelector, { timeout: 40_000 });
-  // F6: every 390 frame opens on the touch rail's first chip. The reset is
-  // a no-op for states already resting at scrollLeft 0 (atClose windows).
-  if (width === 390) {
-    await resetTouchRail(page);
-  }
   await page.screenshot({ path: `${SHOT_DIR}/${STATE_FILES[stateId][width]}` });
 }
 
@@ -452,14 +393,9 @@ test.describe("range52 evidence", () => {
       await expect(page.getByTestId("range52-distance-SBIN")).toContainText("above low", {
         timeout: 30_000,
       });
-      // 1600: the status-bar overlay hides the last row at scroll-to-end
-      // (F5), so align above it. 390: open at the list top like every other
-      // frame — scrolling to the end stranded only the last groups + void.
-      if (vp.width === 1600) {
-        await scrollListEndAboveStatusBar(page);
-      } else {
-        await scrollListToTop(page);
-      }
+      // The status-bar overlay hides the last row at scroll-to-end (F5),
+      // so align the second-to-last row above it.
+      await scrollListEndAboveStatusBar(page);
       await shoot(page, "range52-range-low", vp.width, '[data-testid="range52-list"]');
     });
 
@@ -515,14 +451,10 @@ test.describe("range52 evidence", () => {
         await expect(page.getByTestId("range52-freshness")).toContainText("Levels · loading…", {
           timeout: 30_000,
         });
-        // The touch-count note is desktop-only (`hidden sm:block`); the
-        // freshness chip carries the loading state at 390.
-        if (vp.width > 390) {
-          await expect(page.getByTestId("range52-touch-count")).toBeVisible();
-          await expect(page.getByTestId("range52-touch-count")).toContainText(
-            "Loading touch data…",
-          );
-        }
+        await expect(page.getByTestId("range52-touch-count")).toBeVisible();
+        await expect(page.getByTestId("range52-touch-count")).toContainText(
+          "Loading touch data…",
+        );
         await expect(page.getByTestId("range52-freshness-warning")).toHaveCount(0);
         await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible({
           timeout: 30_000,

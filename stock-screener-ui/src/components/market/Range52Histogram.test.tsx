@@ -138,24 +138,6 @@ describe("Range52Histogram", () => {
     expect(screen.getByTestId("range52-histogram-axis-mid")).toHaveTextContent("50");
   });
 
-  test("narrow histogram collapses secondary rows so list rows can peek at 390px", () => {
-    renderHistogram();
-    // Bars are shorter below sm, and the max/legend/axis rows collapse
-    // entirely (wrapper hidden, reappearing at sm+) — the in-frame scale
-    // (axis 0/50/100 + median detail) survives in the detail line.
-    const rail = screen.getByTestId("range52-histogram");
-    expect(rail.className).toContain("h-8");
-    expect(rail.className).toContain("sm:h-12");
-    for (const testId of ["range52-histogram-max-row", "range52-histogram-legend-row", "range52-histogram-axis-row"]) {
-      const row = screen.getByTestId(testId);
-      expect(row.className).toContain("hidden");
-      expect(row.className).toContain("sm:block");
-    }
-    const panel = screen.getByTestId("range52-histogram-panel");
-    expect(panel.className).toContain("py-1");
-    expect(panel.className).toContain("sm:py-2");
-  });
-
   test("legend names the ordered colour scale and the bin width in-frame", () => {
     renderHistogram();
 

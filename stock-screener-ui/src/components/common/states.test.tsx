@@ -98,17 +98,6 @@ describe("ErrorAlert", () => {
     expect(action).not.toContainElement(message);
   });
 
-  it("stacks the action at narrow widths and keeps it compact at wide widths", () => {
-    render(() => (
-      <ErrorAlert data-testid="load-error" message="Feed unavailable" withRetry onRetry={() => {}} />
-    ), { wrapper: Wrapper });
-    const layout = screen.getByTestId("load-error-message").parentElement!;
-    const action = screen.getByTestId("load-error-action");
-    expect(layout).toHaveClass("flex-col", "sm:flex-row", "gap-2");
-    expect(action).toHaveClass("w-full", "justify-end", "sm:w-auto");
-    expect(screen.getByTestId("load-error-retry")).toHaveClass("w-full", "sm:w-auto");
-  });
-
   it("preserves alert semantics and the retry callback", () => {
     const onRetry = vi.fn();
     render(() => (

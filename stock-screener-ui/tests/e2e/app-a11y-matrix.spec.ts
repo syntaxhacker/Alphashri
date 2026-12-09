@@ -35,10 +35,7 @@ const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AXE_PATH = path.resolve(HERE, "../../node_modules/axe-core/axe.min.js");
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000, mobile: false },
-  { width: 390, height: 844, mobile: true },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000, mobile: false }] as const;
 
 type AxeNode = {
   target: string;

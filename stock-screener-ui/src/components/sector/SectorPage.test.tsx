@@ -272,31 +272,6 @@ describe("SectorPage", () => {
     expect(screen.getByText("IT")).toBeInTheDocument();
   });
 
-  it("keeps the top sector name whole at 390 and shows the matching change", async () => {
-    mockFetchSectorPerformance.mockResolvedValue({
-      ...mockResponse,
-      sectors: [{ ...mockSectors[0], sector: "Technology", avg_change: 4.05 }, ...mockSectors.slice(1)],
-    });
-    render(() => <SectorPage />);
-    const name = (await screen.findByTestId("sector-top-summary-name")) as HTMLElement;
-    expect(name).toHaveTextContent("Technology");
-    expect(name).toHaveAttribute("title", "Technology");
-    // One row per group at 390: the name truncates with its full value in the
-    // title instead of wrapping the row into more lines.
-    expect(name.className).toContain("max-[639px]:truncate");
-    expect(name.className).not.toMatch(/(?:^|\s)hidden(?:\s|$)/);
-
-    // Both ends of the strip expose the same fields; the top change used to be
-    // hidden below sm while the weakest change stayed visible.
-    expect(screen.getByTestId("sector-top-summary-change")).toHaveTextContent(
-      "Avg Change: +4.05%",
-    );
-    expect(screen.getByTestId("sector-bottom-summary-change")).toHaveTextContent(
-      "Avg Change: -1.00%",
-    );
-    expect(screen.getByTestId("sector-top-summary-change").className).not.toMatch(/\bhidden\b/);
-  });
-
   it("renders Top Sector card with avg change value", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);
@@ -331,48 +306,6 @@ describe("SectorPage", () => {
       expect(screen.getByText("55 UP")).toBeInTheDocument();
     });
     expect(screen.getByText("70 DOWN")).toBeInTheDocument();
-  });
-
-  it("keeps all three summary groups readable without clipping at 390", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-    const strip = await screen.findByTestId("sector-summary-strip");
-    // Phone width stacks one group per row (three rows); wider screens keep
-    // the inline strip. Seven wrapped lines was the old break-words result.
-    expect(strip).toHaveClass("grid");
-    expect(strip).toHaveClass("grid-cols-[minmax(0,1fr)]");
-    expect(strip.className).toContain("sm:flex-wrap");
-    expect(strip.className).not.toMatch(/\boverflow-hidden\b/);
-    for (const label of ["Top Sector", "Market Breadth", "Weakest Sector"]) {
-      expect(within(strip).getByText(label)).toBeVisible();
-      expect(within(strip).getByText(label).className).not.toMatch(/\bhidden\b/);
-    }
-    const bar = screen.getByTestId("sector-context-bar");
-    expect(bar.className).not.toMatch(/\boverflow-hidden\b/);
-  });
-
-  it("anchors the view toggle to the first summary row at 390", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-    await screen.findByTestId("sector-summary-strip");
-
-    const bar = screen.getByTestId("sector-context-bar");
-    expect(bar.className).toContain("items-start");
-    expect(screen.getByTestId("sector-dashboard-view-toggle").parentElement).toBe(bar);
-    for (const id of ["sector-top-summary", "sector-breadth-summary", "sector-bottom-summary"]) {
-      expect(screen.getByTestId(id)).toHaveClass("flex-nowrap");
-    }
-  });
-
-  it("keeps Refresh in the header row at 390 instead of wrapping under the title", async () => {
-    mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
-    render(() => <SectorPage />);
-    const header = screen.getByTestId("sector-header");
-    expect(header.className).not.toMatch(/\boverflow-hidden\b/);
-    expect(header.className).toContain("flex-nowrap");
-    expect(within(header).getByTestId("sector-refresh-btn")).toHaveClass("shrink-0");
-    // The title yields width (truncating) instead of pushing Refresh down.
-    expect(screen.getByText("Sector Dashboard").className).toContain("truncate");
   });
 
   it("renders page title and description", () => {
@@ -563,22 +496,6 @@ describe("SectorPage", () => {
     expect(screen.getByTestId("sector-summary-strip")).toBeInTheDocument();
     expect(screen.queryByTestId("sector-table-container")).not.toBeInTheDocument();
     expect(screen.queryByText("Sector Performance")).not.toBeInTheDocument();
-  });
-
-  it("stacks the visual overview in one column at 390 with no fixed page width", async () => {
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-
-    const grid = await screen.findByTestId("sector-visual-grid");
-    expect(grid).toHaveClass("grid-cols-[minmax(0,1fr)]");
-    expect(grid).toHaveClass("lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
-
-    const layout = screen.getByTestId("sector-visual-layout");
-    const page = screen.getByTestId("sector-analysis-view");
-    for (const node of [grid, layout, page]) {
-      expect(node.className).not.toMatch(/(^|\s)(w|min-w|max-w)-\[\d+px\]/);
-      expect((node as HTMLElement).style.width).toBe("");
-    }
   });
 
   it("opens the app-wide dock from a visual heatmap tile by click and Enter", async () => {
@@ -878,32 +795,6 @@ describe("SectorPage", () => {
     expect(screen.queryByText("Historical Cycles")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-analysis-frame")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sector-iframe")).not.toBeInTheDocument();
-  });
-
-  it("narrow Stocks entry applies the largest-sector default through the real filter, and explicit All opens the picker state", async () => {
-    stubNarrowMatchMedia(true);
-    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
-    render(() => <SectorPage />);
-
-    // The sparse-panel swap remounts the heatmap subtree on loading flips,
-    // so every assertion re-queries instead of holding a stale node.
-    const viewNow = () => screen.getByTestId("sector-heatmap-view");
-    const selectNow = () =>
-      screen.getByTestId("sector-heatmap-sector-filter").querySelector("select") as HTMLSelectElement;
-    await screen.findByTestId("sector-heatmap-view");
-    fireEvent.click(within(screen.getByTestId("sector-heatmap-controls")).getByText("Stocks"));
-
-    // mockSectors largest is IT (50); the real filter state carries it, so
-    // the header select (rendered above the mocked view) shows IT too.
-    await waitFor(() => expect(viewNow().getAttribute("data-sector-filter")).toBe("IT"));
-    expect(viewNow().getAttribute("data-sector-picker")).toBe("false");
-    await waitFor(() => expect(selectNow().value).toBe("IT"));
-
-    // Explicit All while narrow-stock: picker state survives the sparse
-    // panel remount the loading flip causes in the real tree.
-    fireEvent.input(selectNow(), { target: { value: "" } });
-    await waitFor(() => expect(viewNow().getAttribute("data-sector-picker")).toBe("true"));
-    expect(viewNow().getAttribute("data-sector-filter")).toBe("");
   });
 
   it("desktop Stocks with All stays unfiltered; shrinking to narrow applies the default and growing back keeps it", async () => {

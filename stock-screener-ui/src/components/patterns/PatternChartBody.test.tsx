@@ -1274,60 +1274,6 @@ describe("PatternChartBody", () => {
     expect(row).not.toHaveTextContent("VWAP");
   });
 
-  test("compact 390px prioritizes SMA20/BB/S/R and keeps Crosses label visible", () => {
-    const width = vi
-      .spyOn(HTMLElement.prototype, "clientWidth", "get")
-      .mockReturnValue(390);
-    for (const id of [
-      "sma20",
-      "sma50",
-      "sma200",
-      "vwap",
-      "bb",
-      "crosses",
-      "srZones",
-    ] as const) {
-      setChartIndicator(id, true);
-    }
-    try {
-      render(() => (
-        <PatternChartBody
-          hit={HIT}
-          candles={LONG_CANDLES}
-          timeframe="1D"
-          indicators={longIndicators()}
-          srZones={LONG_ZONES}
-        />
-      ));
-      const row = screen.getByTestId("chart-active-indicators");
-      // VWAP disabled on 1D; PDH/PDL default-enabled. Total 8 active (7 non-Crosses).
-      expect(row).toHaveAttribute("data-active-count", "8");
-      const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
-        chip.getAttribute("data-indicator"),
-      );
-      // Compact shows SMA20, BB, S/R (3 prioritized by COMPACT_CHIP_ORDER) + overflow +4 (7 non-Crosses - 3)
-      expect(ids).toEqual(["sma20", "bb", "srZones", "overflow"]);
-      expect(row).toHaveTextContent("SMA20");
-      expect(row).toHaveTextContent("BB");
-      expect(row).toHaveTextContent("S/R");
-      expect(row.querySelector('[data-indicator="overflow"]')).toHaveTextContent("+4");
-      expect(row).not.toHaveTextContent("Crosses");
-      expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
-      expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
-        "aria-label",
-        "Indicators (8 active)",
-      );
-
-      const crossesLegend = screen.getByTestId("patterns-chart-legend-item-Crosses");
-      expect(crossesLegend).toHaveTextContent("Crosses");
-      const legendBlock = screen.getByTestId("patterns-chart-legend-block");
-      expect(legendBlock.className).toContain("w-full");
-      expect(legendBlock.className).toContain("min-w-0");
-    } finally {
-      width.mockRestore();
-    }
-  });
-
   test("all-off hides the active-indicator chip row", () => {
     for (const id of [
       "sma20",

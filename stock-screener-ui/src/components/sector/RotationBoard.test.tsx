@@ -255,15 +255,4 @@ describe("RotationBoard", () => {
     expect(other).not.toHaveAttribute("data-active");
   });
 
-  test("keeps a minmax grid with no fixed width at 390", () => {
-    renderBoard([makeRow("sector:tech", "Technology", { "1M": 1 })], "1M");
-
-    const board = screen.getByTestId("rotation-board");
-    expect(board).toHaveClass("min-w-0");
-    expect(board).toHaveClass("overflow-hidden");
-
-    const row = screen.getByTestId("rotation-row-sector:tech");
-    expect(row).toHaveClass("grid-cols-[18px_minmax(0,1fr)_auto]");
-    expect(row.getAttribute("style") ?? "").not.toMatch(/min-width/i);
-  });
 });

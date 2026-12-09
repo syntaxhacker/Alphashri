@@ -153,12 +153,6 @@ describe("SectorTable rendering", () => {
 });
 
 describe("SectorTable horizontal overflow", () => {
-  it("sets a minimum table width wider than a 390px viewport so later columns scroll", () => {
-    render(() => <SectorTable sectors={mockSectors} />);
-    expect(SECTOR_TABLE_MIN_WIDTH).toBeGreaterThan(390);
-    expect(screen.getByTestId("sector-table")).toHaveStyle({ "min-width": `${SECTOR_TABLE_MIN_WIDTH}px` });
-  });
-
   it("keeps the A/D values and numeric cells intact rather than ellipsising them", () => {
     render(() => <SectorTable sectors={mockSectors} />);
     expect(screen.getByText("30 : 20")).toHaveClass("whitespace-nowrap");

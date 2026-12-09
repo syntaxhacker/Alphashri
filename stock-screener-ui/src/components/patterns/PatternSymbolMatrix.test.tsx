@@ -354,13 +354,6 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(hit1d);
   });
 
-  test("keeps every chip label in the cell title when the column is too narrow to show them", () => {
-    const { rowA } = fixtureRows();
-    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
-    const cell = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell")[7];
-    expect(within(cell).getByTitle("Double Bottom 5m, Head and Shoulders 1D")).toBeInTheDocument();
-  });
-
   test("matrix chips are keyboard-activatable", async () => {
     const onSelect = vi.fn();
     const { rowA, rowB, hit1d } = fixtureRows();

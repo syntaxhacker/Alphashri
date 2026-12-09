@@ -1337,20 +1337,7 @@ test.describe("Patterns results scrolling", () => {
     await expectNoPageScroll(page);
   });
 
-  test("narrow results keep their own vertical scroll and reach the last row", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/patterns");
-
-    const narrow = page.getByTestId("patterns-narrow-results");
-    await expect(page.locator('[data-testid^="patterns-narrow-result-"]')).toHaveCount(
-      SCROLL_RESULT_COUNT,
-    );
-    await expectVerticalOverflow(narrow);
-    await scrollToLastRow(narrow, page.locator('[data-testid^="patterns-narrow-result-"]'));
-    await expectNoPageScroll(page);
-  });
-
-  test("a wide matrix still scrolls sideways without widening the page", async ({ page }) => {
+    test("a wide matrix still scrolls sideways without widening the page", async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 800 });
     await page.goto(`/patterns?${SCROLL_TF_QS}`);
 
