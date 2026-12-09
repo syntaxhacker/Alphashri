@@ -364,7 +364,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
                                 color: VIZ_BG,
                               }}
                             >
-                              <span className="text-[11px] font-bold leading-none">
+                              <span className="text-xs font-bold leading-none">
                                 {state() === "above" ? "+" : state() === "below" ? "−" : "·"}
                               </span>
                             </Box>
