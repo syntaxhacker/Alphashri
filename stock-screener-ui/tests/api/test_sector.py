@@ -35,6 +35,8 @@ from api.sector import (
     clear_sector_cache,
 )
 
+pytestmark = pytest.mark.unit
+
 
 SAMPLE_SECTOR_DATA = pd.DataFrame({
     'name': ['RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'LT'],

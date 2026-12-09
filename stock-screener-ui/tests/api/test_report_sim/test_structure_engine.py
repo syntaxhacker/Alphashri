@@ -12,6 +12,8 @@ from options_paper.structure_engine import ExecSpec, run_specs
 from options_paper.structures import LegSpec
 from options_paper.tape import Tick
 
+pytestmark = pytest.mark.unit
+
 IST = ZoneInfo("Asia/Kolkata")
 EXPIRY = "2026-11-12"
 

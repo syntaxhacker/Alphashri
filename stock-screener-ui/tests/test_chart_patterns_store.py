@@ -12,6 +12,8 @@ from sqlalchemy.orm import sessionmaker
 
 from chart_patterns import store
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def cp_store(test_db_engine):

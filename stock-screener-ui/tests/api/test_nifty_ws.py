@@ -18,6 +18,8 @@ from api.reports_api import nifty_stream
 from api.reports_api import nifty_ws as nifty_ws_module
 from api.reports_api.nifty_ws import router as nifty_ws_router
 
+pytestmark = pytest.mark.unit
+
 
 def _make_client() -> TestClient:
     app = FastAPI()

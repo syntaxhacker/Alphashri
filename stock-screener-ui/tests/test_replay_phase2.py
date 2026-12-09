@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from config import IST
 
+pytestmark = pytest.mark.unit
+
 
 
 def _make_1m_candles(date_str: str, count: int = 375) -> pd.DataFrame:

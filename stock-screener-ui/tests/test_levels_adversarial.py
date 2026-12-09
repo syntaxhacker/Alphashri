@@ -66,6 +66,8 @@ from tests.test_levels_pivot_parity import HLC_CASES, PIVOT_KEYS, KINDS as PIVOT
 from tests.test_levels_price_action_parity import CLOSES, _intraday_wire, _wire
 from trading.pivot_utils import calculate_pivot_points
 
+pytestmark = pytest.mark.unit
+
 AS_OF = "2026-01-01"
 SYMBOL = "NIFTY"
 TIMEFRAME = "1D"

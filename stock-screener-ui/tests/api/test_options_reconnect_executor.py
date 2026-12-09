@@ -28,6 +28,8 @@ from api import options_analytics as oa  # noqa: E402
 from api import options_rv as rv  # noqa: E402
 from api import options_underlying as ou  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _isolate():

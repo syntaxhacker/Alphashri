@@ -17,6 +17,8 @@ import pandas as pd
 from datetime import datetime, timedelta
 from backtest import chart_data
 
+pytestmark = pytest.mark.unit
+
 
 class TestFormatCandleDataDataFrame:
     """Tests for format_candle_data with DataFrame input."""

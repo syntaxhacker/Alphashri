@@ -18,6 +18,8 @@ from options_paper import panel, sim
 from options_paper.strategies import NiftyIVDelta, Position, Trade
 from options_paper.tape import Tick
 
+pytestmark = pytest.mark.unit
+
 HAVE_PANEL = bool(panel.contract_index())
 
 

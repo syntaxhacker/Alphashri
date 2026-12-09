@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 import api.reports_api.profitability as pb
 
+pytestmark = pytest.mark.unit
+
 
 def _trend(n=120, start=100.0, step=0.6, vol=2000.0, end="2026-09-01"):
     idx = pd.date_range(end=end, periods=n, freq="D", tz="UTC")

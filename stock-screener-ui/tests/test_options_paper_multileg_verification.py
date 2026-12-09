@@ -28,6 +28,8 @@ from options_paper.spec import CHARGES
 from options_paper.multi_day_replay import build_replay
 from options_paper.replay_data import ChainQuote
 
+pytestmark = pytest.mark.unit
+
 IST = config.IST
 T0 = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
 EXPIRY = "2026-11-23"

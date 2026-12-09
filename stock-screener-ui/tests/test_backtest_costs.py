@@ -16,6 +16,8 @@ Tests cover:
 import pytest
 from backtest import costs
 
+pytestmark = pytest.mark.unit
+
 
 class TestCostConstants:
     """Tests for trading cost constants."""

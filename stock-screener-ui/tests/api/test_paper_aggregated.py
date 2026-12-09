@@ -15,6 +15,8 @@ from api_server_fastapi import app
 from api.auth import get_current_user
 import config
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_user():
