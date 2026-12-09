@@ -78,7 +78,7 @@ Everything below in this file describes the work; it does not grant the main age
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
 4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
-5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** and **390×844** screenshots for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
+5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
@@ -115,8 +115,8 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 - `bun run build-storybook` — static Storybook build; regenerates `storybook-static/index.json` consumed by `src/test/storybook-catalog.test.ts`
 - `bun run audit:components` — regenerate `docs/COMPONENT_AUDIT.md` (component/style + story-import audit)
 - `bun run audit:typography:check` — type-floor / no-private-font-size guard (also runs in CI)
-- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600 & 390 (12 PNGs; needs `bun run build-storybook` first)
-- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + 1600/390 dimensions
+- `bun run visual:test` / `bun run visual:update` — Storybook pixel baselines at 1600×1000 only (6 PNGs, desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy; needs `bun run build-storybook` first)
+- `bun run audit:evidence` — gate on committed `docs/screenshots/**` existence + dimension checks (1600 required; frozen 390 entries still validate via manifests)
 - `bun run evidence:all` — capture real-app route screenshots (requires running server)
 - `APP_A11Y=1 npx playwright test tests/e2e/app-a11y.spec.ts` — App-route axe/a11y step
 - `source .venv/bin/activate && python -m pytest tests/` — backend tests
@@ -125,10 +125,10 @@ SolidJS 1.9 + Vite 8 + Tailwind CSS 4 + TypeScript. Backend: FastAPI (Python).
 
 Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybook/preview.ts`) and stories in `src/stories/design-system/*.stories.tsx` (plus any co-located `*.stories.tsx`). Run `bun run storybook` for interactive review and `bun run build-storybook` before relying on the static catalog guard (`npx vitest run src/test/storybook-catalog.test.ts` skips itself when `storybook-static/` is absent).
 
-- Six Storybook stories are pixel-baselined at 1600/390 against 12 committed PNGs (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below.
+- Six Storybook stories are pixel-baselined at 1600×1000 only against 6 committed PNGs (desktop-1600 project; mobile-390 project + baselines removed under desktop-only policy) (`visual:test` / `visual:update`, after `bun run build-storybook`) — a primitive-level guard, not the real-app PR evidence below. The storybook-static catalog guard is unchanged.
 - Read [`docs/COMPONENT_AUDIT.md`](./docs/COMPONENT_AUDIT.md) for the generated, honest story/coverage counts (`bun run audit:components` regenerates it). The catalog is **primitive-level** — tokens, layout/input/feedback primitives and a few shared widgets — not a claim that every audited module is covered or visually reviewed.
 - Full setup, groups and link policy: [`STORYBOOK.md`](./STORYBOOK.md).
-- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600 and 390** captures (plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
+- Storybook is a review aid, not a substitute for the real app: the PR screenshot rule above still requires **1600×1000** captures (390 legacy/optional per the desktop-only standing rule below; plus every changed mode/selector/empty/loading/error state) committed under `docs/screenshots/<feature>/`, each PNG read back before claiming done. The catalog guard only checks catalog integrity (entry counts, unique ids/titles, no duplicate `(title,name)`, Overview `?path=/story/...` links resolve).
 
 ## Python Environment
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
@@ -180,7 +180,7 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Follow **`docs/COLOR_SEMANTICS.md`** for side-vs-level token mapping and row
   highlight patterns. Do not invent colours or reuse a token for a different
   meaning.
-- Screenshot the full/empty/loading states at **1600 and 390** before calling a
+- Screenshot the full/empty/loading states at **1600×1000** (390 legacy/optional) before calling a
   colour change done.
 
 ## Visualisation work
@@ -189,7 +189,7 @@ Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by 
 - Visualisations are **not** limited to the app's semantic theme colours: use the `VIZ_*` palette in `src/ui/palette.ts` — `VIZ_CATEGORICAL` (10 series), `VIZ_SCALE` (9-stop diverging), `VIZ_UP`/`VIZ_DOWN` and `VIZ_BG`/`VIZ_PANEL`/`VIZ_TEXT`/`VIZ_MUTED`/`VIZ_GRID` — so data colours are legible and distinct.
 - The single-source rule still applies: never inline a `#RRGGBB` in a component; add new data hues to `palette.ts` and import them (this is why the palette lives there).
 - Contrast rules still apply (text ≥4.5:1, meaningful graphics ≥3:1) — use `src/utils/contrast.ts` and never put text directly on a saturated fill.
-- The 1600/390 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error).
+- The 1600×1000 screenshot + read-back + A+ visual gate still applies to every visualisation state (default, each selector option, empty/loading/error; 390 legacy/optional).
 - Register Market-tab visualisations through `VIS_OPTIONS` + `VIS_RENDERERS` (`src/components/market/MarketMapView.tsx`); never add an ad-hoc tab or renderer branch.
 
 ## UI Revamp Rules (MANDATORY — read before touching any tab/page)
@@ -598,7 +598,7 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - **20 shards max.** GitHub Free allows **20 concurrent jobs**; the repo is public so `ubuntu-latest` = 4 vCPU/16 GB. More shards than 20 just queue. `workers: 4`.
 - 16 shards use a measured file-duration planner (`scripts/ci/plan_e2e_shard.py` + `perf/e2e-file-durations.json`), so shard test time is balanced; the 20-job GitHub cap still applies.
 - **No `waitForTimeout`.** Use web-first assertions (`expect(...).toBeVisible()`), `expect.poll(...)`, `page.waitForResponse/Function`. Fixed sleeps are the #1 source of slowness and flakes.
-- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600 and 390** (rule 5 of the PR cycle), not from Storybook alone.
+- **No pixel screenshot tests.** `toHaveScreenshot` was removed (env-sensitive, redundant with DOM assertions). Storybook **does** exist (see "Storybook / design-system catalog" above) — use it for primitive-level visual review; wire a visual-diff tool only if automated diffing is actually needed. PR screenshots still come from the real app at **1600×1000** (390 legacy/optional; rule 5 of the PR cycle), not from Storybook alone.
 - **No `globalSetup`.** `playwright.setup.ts` was deleted — it launched a browser to write a `storageState` file nothing read. Auth is seeded per-page via `loginAsTestUser` (`addInitScript`).
 - **Backend in CI**: set `CI_MODE=1` so `api_server_fastapi` skips news/Redis/background tasks and creates the SQLite schema from models (`SKIP_ALEMBIC=1` leaves it empty otherwise).
 - **Readiness probe**: `/health` also supports `HEAD`; wait with `wait-on http-get://127.0.0.1:8765/api/health` (plain `http://` uses HEAD).
@@ -697,7 +697,7 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 
 ### Interactive UI & chart performance (mandatory for chart work)
 
-Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600/390 functional matrix), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
+Any change to chart/canvas rendering, indicators, overlays, S/R zones, timeframe handling, pattern-chart data mapping, or data-dense UI must follow [`docs/CHART_PERFORMANCE.md`](./docs/CHART_PERFORMANCE.md) and the machine-readable initial targets in [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json). Before a chart PR is called done, run `bun run perf:chart:fixtures` (refresh real POWERGRID.NS fixtures), `bun run perf:chart:matrix` (11 TFs × 1600×1000 functional matrix; desktop-only — 390 matrix removed under the desktop-only policy), and `bun run perf:chart`; put the measured **median/p95 numbers** and the verdict in the PR/evidence, never "looks fast". Budgets are initial targets pending baseline: a miss is an optimization task and re-measure, not a doc edit. Required exception format is in the chart doc.
 
 The fast tier is the PR gate because the full suite carries a known **~230-failure debt** and is **not a gate until green**; the 11,233-test sweep is a debt alarm on push/nightly, not a branch blocker.
 
@@ -719,7 +719,7 @@ bun run test:fast          # or: npx vitest run --dir src --changed
 .venv/bin/python scripts/bench_api.py --in-process --mode warm --enforce # gate (exits 1 on FAIL)
 # Interactive chart/UI — requires a preview server on 127.0.0.1:4174; see docs/CHART_PERFORMANCE.md
 bun run perf:chart:fixtures   # real POWERGRID.NS 11-TF fixtures + backend indicator timings (network)
-bun run perf:chart:matrix     # 11 TFs × 1600/390 functional matrix; writes PNGs + JSON
+bun run perf:chart:matrix     # 11 TFs × 1600×1000 functional matrix (desktop-only); writes PNGs + JSON
 bun run perf:chart            # budget gate (exit 1 on blockers; add -- --report for report-only)
 ```
 
@@ -745,7 +745,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 - Keep the measured baseline in this file or [`docs/PERFORMANCE.md`](./docs/PERFORMANCE.md) so the next agent can detect a regression.
 
 ### 3. Evidence audit
-- Curate, don't accumulate: one state per mode at 1600 and 390, plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
+- Curate, don't accumulate: one state per mode at 1600×1000 (390 legacy/optional), plus the required loading/error/empty. Target ≤24–30 files; no duplicate hashes.
 - Re-read every PNG before attaching. Reject clipped axes/labels, missing scroll hints, overlapping ticks, `-0.0%`, blank canvases, and tables clipped without an affordance.
 - Manifest + sha256 + `head`; `bun run audit:evidence`; `node scripts/check-evidence-urls.mjs <pr>` for 200/404/tracked-set match.
 - Replace superseded files in the same commit; PR body/comments name only the current set. Any UI change voids A+ and requires a full recapture + regrade.
@@ -789,7 +789,7 @@ Use this when several lanes feed one PR. It compresses passes, never gates.
 | Visual gate | Freeze → capture → mechanical checks → independent verifier | Implementer + verifier · ~10% |
 | Ship | Blockers fixed, changed states recaptured, regrade, commit/push/PR, evidence URL check | Main · ~5% |
 
-8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600/390 captures for changed states, unconditional filesystem guards, A+ gate.
+8. **Do not cut:** final full suite or CI equivalent, independent verifier, 1600×1000 captures for changed states (390 legacy/optional), unconditional filesystem guards, A+ gate.
 9. **Quality-preserving time optimization.** When a gate is slow, optimize the process first —
    batch or automate the check, reuse the last valid result, run it selectively, or move it to
    CI. Measure where the wall time actually goes; prefer incremental deterministic checks over
@@ -837,7 +837,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
    opinion); the lane list; the concrete next gate; and any blocker. Use the honest form
    “8.0 certified / 9.0 required” rather than a self-awarded A+.
 6. **Run the integrated gates only with lanes quiet.** Then: typecheck, lint, affected tests, the
-   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600 and 390 for UI work. A
+   browser/a11y/visual evidence, and a fresh screenshot read-back at 1600×1000 (390 legacy/optional) for UI work. A
    passing unit test is not visual evidence.
 7. **Use one independent verifier, not the implementers.** The verifier scores the gate from source,
    tests, catalog and screenshots; the main agent records the verdict as approver. Self-scoring does
@@ -927,7 +927,7 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
   .venv/bin/python scripts/market/reports_index.py --check
   ```
 - **Never hand-edit `reports/index.html`.** The scanner owns titles, groups, source windows and links; extend its registry in `scripts/market/reports_index.py` if a new report needs custom metadata.
-- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600 and 390 with no overflow.
+- A new report is not done until the index `--check` passes, every link resolves, and the index renders at 1600×1000 with no overflow (390 legacy/optional).
 - If a report must stay out of the index, add an explicit exclusion in the scanner and say why; do not silently leave a dead/orphan HTML.
 - **Never delete report artifacts** — overwrite in place; the user removes their own reports.
 

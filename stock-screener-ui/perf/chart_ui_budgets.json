@@ -38,8 +38,7 @@
     "fixture_timeframes": ["1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M"],
     "fixture_bars": 500,
     "viewports": [
-      { "width": 1600, "height": 1000 },
-      { "width": 390, "height": 844 }
+      { "width": 1600, "height": 1000 }
     ],
     "warmup_runs": 1,
     "measured_runs": 3,
