@@ -522,9 +522,8 @@ export function PresetGallery(props: PresetGalleryProps) {
                 </Show>
               </ToolbarRow>
               <Text size="xs" c="dimmed">
-                Cheapest 35% on P/E · top 55% on ROE · least-leveraged 30% on D/E — each gate is
-                ranked inside the row&apos;s own sector, so a utility is not judged against a software
-                multiple.
+                Cheapest 35% on P/E · top 45% on ROE — each gate is ranked inside the row&apos;s
+                own sector, so a utility is not judged against a software multiple.
               </Text>
               <GateChips chips={DEEP_VALUE_PRESET_CHIPS} />
               <ToolbarRow gap={8}>

@@ -228,6 +228,16 @@ describe("ProbPanel metrics", () => {
     expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("/ —");
   });
 
+  // Legs-aware backend pops are absent on leg-free payloads: POP/σ must come
+  // from the local flat-vol snapshot, never the fixture's backend numbers.
+  test("uses the local flat-vol snapshot when backend pops are null", async () => {
+    view({ data: analytics({ flatPop: null, skewPop: null, expectedPnl: null, sigma: null }) });
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("%"));
+    expect(screen.getByTestId("prob-metric-pop-value")).not.toHaveTextContent("61.0%");
+    expect(screen.getByTestId("prob-metric-sigma-value")).not.toHaveTextContent("₹39");
+    expect(screen.getByTestId("prob-metric-sigma-value")).toHaveTextContent("₹");
+  });
+
   test("falls back to flat-vol wording without an analytics payload", async () => {
     view({ data: null });
     await waitFor(() => expect(screen.getByTestId("prob-metric-density-value")).toHaveTextContent("flat vol"));

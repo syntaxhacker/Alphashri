@@ -9,7 +9,7 @@ from trading.week52.math import calendar_days_between, gap_pct_from_price_to_52w
 
 from .screener_models import (
     MAX_WORKERS, PROFILES_WITH_52W_BUCKETS, _to_float, touched_52w_gap_threshold_pct,
-    classify_approach, exclude_etfs_from_screener, gap_pct_to_52w_high, is_likely_etf,
+    approach_rank, classify_approach, exclude_etfs_from_screener, gap_pct_to_52w_high, is_likely_etf,
     is_plausible_52w_gap, is_within_52w_touch_gap,
     min_52w_turnover_cr, min_52w_volume_m,
 )
@@ -61,6 +61,9 @@ def _build_stock_data(
         'sector': sector,
         'touched_52w': touched_52w,
         'days_ago': days_ago,
+        # Default unknown bucket; the classify site overwrites it when a bar
+        # check actually ran (fresh/retest/touched).
+        'approach_rank': approach_rank(None),
         'day_change': round(day_change, 2),
         'rsi': round(rsi, 1),
         'stoch_k': round(stoch_k, 1),
@@ -112,9 +115,21 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
     if screener == 'market_open_gap':
         return abs(_to_float(stock_data.get('gap_pct'), 0)) >= num('min_gap_pct', 1) and _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
     if screener == 'high_momentum':
-        return _to_float(stock_data.get('rsi'), 0) >= num('min_rsi', 0) and _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
+        rsi = _to_float(stock_data.get('rsi'), 0)
+        if rsi < num('min_rsi', 0):
+            return False
+        max_rsi = profile_filters.get('max_rsi')
+        if max_rsi is not None and rsi > _to_float(max_rsi, 100):
+            return False
+        return _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
     if screener == 'buyer_interest':
-        return _to_float(stock_data.get('wick_close_pct'), 0) >= num('min_wick_pct', 0) and _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
+        wick_pct = _to_float(stock_data.get('wick_close_pct'), 0)
+        if wick_pct < num('min_wick_pct', 0):
+            return False
+        max_wick_pct = profile_filters.get('max_wick_pct')
+        if max_wick_pct is not None and wick_pct > _to_float(max_wick_pct, 100):
+            return False
+        return _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
     if screener == 'buyer_interest_enhanced':
         direction = profile_filters.get('direction', 'both')
         wick_pct = _to_float(stock_data.get('wick_close_pct'), 50)
@@ -125,6 +140,9 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
         if direction == 'bearish' and not is_bearish_sentiment:
             return False
         if _to_float(stock_data.get('score'), 0) < num('min_score', 0):
+            return False
+        max_score = profile_filters.get('max_score')
+        if max_score is not None and _to_float(stock_data.get('score'), 0) > _to_float(max_score, 0):
             return False
         return _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
     if screener == 'volatility_trend':
@@ -398,6 +416,7 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             'div_yield': round(div_yield, 2),
             'value_score': round(score, 1),
             'day_change': round(_to_float(row_data.get('change'), 0), 2),
+            'approach_rank': approach_rank(None),
         }
         stock_data['rationale'] = f"P/E {pe:.1f} | P/B {pb:.2f} | ROE {roe:.1f}% | Score {score:.0f}"
         return (stock_data, 'approaching')
@@ -615,6 +634,7 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
                 if touch_days is not None:
                     stock_data['days_since_touch'] = touch_days
                     stock_data['approach_type'] = classify_approach(touched_52w, touch_days)
+                    stock_data['approach_rank'] = approach_rank(stock_data['approach_type'])
 
             if _passes_profile_filters(screener, stock_data, profile_filters):
                 return (stock_data, 'touched' if (use_52w_buckets and touched_52w) else 'approaching')

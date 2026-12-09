@@ -22,7 +22,11 @@ const WING_TARGET = 0.25;
 const WING_LOW = 0.15;
 const WING_HIGH = 0.35;
 
-/** Nearest OTM point whose delta sits in the 15–35Δ band, signed by side. */
+/**
+ * Nearest OTM point whose delta sits in the 15–35Δ band, signed by side.
+ * Chart-marker locator ONLY: the displayed RR value is the backend `rr25`
+ * (delta-interpolated); never subtract these legs to estimate it.
+ */
 export function findWing(points: readonly SmilePoint[], side: OptionSide): Wing | null {
   let best: Wing | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
@@ -40,27 +44,24 @@ export function findWing(points: readonly SmilePoint[], side: OptionSide): Wing 
   return best;
 }
 
-/** call − put; negative reads as "puts rich" in the desk's sign convention. */
-export function wingVp(call: Wing | null, put: Wing | null): number | null {
-  if (!call || !put) return null;
-  const value = call.iv - put.iv;
-  return Number.isFinite(value) ? value : null;
-}
-
 export function wingVerdict(vp: number | null): string {
   if (vp == null) return "";
   if (vp < 0) return "PUTS RICH";
   return vp > 0 ? "CALLS RICH" : "FLAT";
 }
 
-/** One-line plain-language read, never a bare dash when a wing is missing. */
-export function wingAnnotation(call: Wing | null, put: Wing | null): string {
+/**
+ * One-line plain-language read, never a bare dash when a wing is missing.
+ * `rr` is the backend `rr25` value — the marker legs only name where the
+ * wings sit; their IV difference is never computed here.
+ */
+export function wingAnnotation(call: Wing | null, put: Wing | null, rr: number | null): string {
   const missing: string[] = [];
   if (!put) missing.push("25Δ put missing");
   if (!call) missing.push("25Δ call missing");
   if (missing.length) return missing.join(" · ");
-  const vp = wingVp(call, put);
-  return `25Δ wings: put ${(put as Wing).iv.toFixed(1)} · call ${(call as Wing).iv.toFixed(1)} → ${wingVerdict(vp)} ${formatVp(vp)}`;
+  const verdict = rr == null ? "RR —" : `${wingVerdict(rr)} ${formatVp(rr)}`;
+  return `25Δ wings: put ${(put as Wing).iv.toFixed(1)} · call ${(call as Wing).iv.toFixed(1)} → ${verdict}`;
 }
 
 export function atmStrikeOf(
@@ -121,6 +122,12 @@ export interface SmileChartInput {
   callWing: Wing | null;
   putWing: Wing | null;
   ink: string;
+  /**
+   * ATM guide strike from the raw chain (ATM included). Omit to derive from
+   * the plotted points (direct callers/tests); SmilePanel always passes it
+   * because its series are OTM-only and would misplace the ATM line.
+   */
+  atmStrike?: number | null;
 }
 
 /**
@@ -131,7 +138,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   const { ce, pe, spot, legStrikes, pain, callWing, putWing, ink } = input;
   const ceByStrike = new Map(ce.map((point) => [point.strike, point]));
   const peByStrike = new Map(pe.map((point) => [point.strike, point]));
-  const atm = atmStrikeOf([...ce, ...pe], spot);
+  const atm = input.atmStrike !== undefined ? input.atmStrike : atmStrikeOf([...ce, ...pe], spot);
 
   const marks = [
     ...(atm != null

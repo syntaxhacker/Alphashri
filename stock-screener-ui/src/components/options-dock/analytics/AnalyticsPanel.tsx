@@ -173,6 +173,7 @@ export function AnalyticsPanel(props: {
             atmIv={props.atmIv}
             legs={props.legs}
             bf25={liveData()?.expiries.find((expiry) => expiry.date === props.selectedExpiry)?.bf25 ?? null}
+            rr25={liveData()?.expiries.find((expiry) => expiry.date === props.selectedExpiry)?.rr25 ?? null}
             data={liveData()}
           />
         </Match>

@@ -183,6 +183,29 @@ describe("PayoffChartCore series", () => {
     expect(Math.max(...(probability.data ?? []).map((value) => value ?? 0))).toBe(0);
   });
 
+  // Backend expectedMove is the fallback only: the gated snapshot σ tracks
+  // live spot/IV, the backend range is a load-time snapshot of the chain.
+  test("footer ±1σ falls back to the backend expectedMove when the model has no IV", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} dteYears={2 / 365} expectedMove={300} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("300");
+  });
+
+  test("footer ±1σ prefers the live snapshot σ over a stale backend range", async () => {
+    render(() => (
+      <UIProvider>
+        <PayoffChartCore legs={condor()} spot={24031.5} iv={0.138} dteYears={2 / 365} expectedMove={999} />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+    expect(screen.getByTestId("options-expected-move-value")).toHaveTextContent("245");
+    expect(screen.getByTestId("options-expected-move-value")).not.toHaveTextContent("999");
+  });
+
   test("an unbounded basket scales density from the plotted high, not ₹1", async () => {
     render(() => (
       <UIProvider>

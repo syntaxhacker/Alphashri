@@ -89,7 +89,7 @@ describe("MarketFilterRail — value gallery entry", () => {
 
     const card = screen.getByTestId("market-value-fields");
     expect(within(card).getByText(/Cheapest 35% on P\/E/)).toBeInTheDocument();
-    for (const label of ["P/E cheapest 35%", "ROE top 55%", "D/E least leveraged 30%", "Inside each row's own sector"]) {
+    for (const label of ["P/E cheapest 35%", "ROE top 45%", "Inside each row's own sector"]) {
       expect(within(card).getByText(label)).toBeInTheDocument();
     }
     fireEvent.click(screen.getByTestId("market-value-preset"));

@@ -32,10 +32,13 @@ const KEY_MAP_REVERSE: Record<string, string> = Object.fromEntries(
 
 const PARAM_KEY_MAP: Record<string, string> = {
   entry_threshold_pct: "et",
+  // sl_pct/tp_pct and stop_loss_pct/take_profit_pct are distinct backend
+  // param keys and must not share a short code: the reverse map is derived
+  // from this table, so a shared code silently renamed one key on decode.
   sl_pct: "sl",
   tp_pct: "tp",
-  stop_loss_pct: "sl",
-  take_profit_pct: "tp",
+  stop_loss_pct: "slp",
+  take_profit_pct: "tpp",
   trailing_stop_pct: "ts",
   trailing_activation_pct: "ta",
   max_holding_days: "mh",

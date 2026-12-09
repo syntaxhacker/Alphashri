@@ -113,14 +113,9 @@ describe("SmilePanel strike axis", () => {
     const xFormat = option().xAxis!.axisLabel!.formatter as (value: number) => string;
     expect(xFormat(24_000)).toBe("24000");
     expect(option().yAxis!.axisLabel!.formatter).toBe("{value}%");
-    expect(series("Calls").data).toEqual([
-      [100, 12.5],
-      [105, 13],
-    ]);
-    expect(series("Puts").data).toEqual([
-      [95, 14],
-      [100, 12.5],
-    ]);
+    // ATM (100) is excluded from both series — backend `otm_points` semantics.
+    expect(series("Calls").data).toEqual([[105, 13]]);
+    expect(series("Puts").data).toEqual([[95, 14]]);
     // No ln(K/S) anywhere in the plotted x values.
     expect(series("Calls").data!.every((point) => point[0] >= 95 && point[0] <= 105)).toBe(true);
 
@@ -239,7 +234,7 @@ describe("SmilePanel legibility at the 206px band", () => {
 
 describe("SmilePanel legend, caption and wings", () => {
   test("renders the compact legend, optional expiry caption and wing annotation", async () => {
-    view({ expiryLabel: "23 NOV · 6d" });
+    view({ expiryLabel: "23 NOV · 6d", rr25: -1 });
     await waitFor(() => expect(screen.getByTestId("smile-caption")).toBeInTheDocument());
 
     expect(screen.getByTestId("smile-caption")).toHaveTextContent("IV by strike · 23 NOV · 6d");
@@ -261,7 +256,7 @@ describe("SmilePanel legend, caption and wings", () => {
   });
 
   test("prints ATM IV, 25Δ RR with a rich hint, wings vs ATM and max pain ₹", async () => {
-    view();
+    view({ rr25: -1 });
     await waitFor(() => expect(screen.getByTestId("smile-metric-atm-value")).toHaveTextContent("12.5"));
     expect(screen.getByTestId("smile-metric-atm")).toHaveTextContent("ATM IV");
     expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("-1.0 vp");
@@ -270,6 +265,15 @@ describe("SmilePanel legend, caption and wings", () => {
     expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("+0.8 vp");
     expect(screen.getByTestId("smile-metric-max-pain")).toHaveTextContent("MAX PAIN");
     expect(screen.getByTestId("smile-metric-max-pain-value")).toHaveTextContent("₹100");
+  });
+
+  // The default chain's wings are 13 vs 14 (local nearest-leg RR would be
+  // -1.0); a backend rr25 of +2.5 must win verbatim — no frontend recompute.
+  test("consumes backend rr25 verbatim instead of recomputing from the displayed wings", async () => {
+    view({ rr25: 2.5 });
+    await waitFor(() => expect(screen.getByTestId("smile-metric-rr-value")).toHaveTextContent("+2.5 vp"));
+    expect(screen.getByTestId("smile-metric-rr")).toHaveTextContent("CALLS RICH");
+    expect(screen.getByTestId("smile-metric-rr-value")).not.toHaveTextContent("-1.0");
   });
 
   test("names a missing wing instead of showing a bare dash", async () => {
@@ -373,12 +377,14 @@ describe("smileChart pure helpers", () => {
     expect(findWing(points(), "PE")).toBeNull();
   });
 
-  test("wingAnnotation uses call − put and flips the verdict with the sign", () => {
+  // The vp/verdict come from the backend rr25 argument, never call − put legs:
+  // legs at 79.5/86 would read -6.5 locally, so -6.5 here IS the passed value.
+  test("wingAnnotation pairs the marker legs with the backend rr25 verdict", () => {
     const call = { strike: 105, iv: 79.5, delta: 0.25 };
     const put = { strike: 95, iv: 86, delta: -0.25 };
-    expect(wingAnnotation(call, put)).toBe(
+    expect(wingAnnotation(call, put, -6.5)).toBe(
       "25Δ wings: put 86.0 · call 79.5 → PUTS RICH -6.5 vp",
     );
-    expect(wingAnnotation({ ...call, iv: 87 }, put)).toContain("CALLS RICH +1.0 vp");
+    expect(wingAnnotation({ ...call, iv: 87 }, put, 1)).toContain("CALLS RICH +1.0 vp");
   });
 });

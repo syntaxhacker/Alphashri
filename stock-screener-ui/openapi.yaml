@@ -984,6 +984,12 @@ components:
             type: object
           - type: 'null'
           title: Positioning
+        probability:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Probability
         rnd:
           anyOf:
           - additionalProperties: true
@@ -1804,6 +1810,12 @@ components:
           - type: string
           - type: 'null'
           title: Marketstate
+        probability:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Probability
         quotesLive:
           anyOf:
           - type: boolean
@@ -9328,6 +9340,16 @@ paths:
           minimum: 1
           title: Expiries
           type: integer
+      - description: Optional JSON array of basket legs [{side,type,strike,premium,lots,lotSize,expiry?}] for the per-expiry probability block (flat/skew POP, expected P&L)
+        in: query
+        name: legs
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional JSON array of basket legs [{side,type,strike,premium,lots,lotSize,expiry?}] for the per-expiry probability block (flat/skew POP, expected P&L)
+          title: Legs
       responses:
         '200':
           content:
@@ -13059,6 +13081,66 @@ paths:
         required: false
         schema:
           title: Min Cap B
+          type: number
+      - in: query
+        name: min_surge_pct
+        required: false
+        schema:
+          title: Min Surge Pct
+          type: number
+      - in: query
+        name: min_move_pct
+        required: false
+        schema:
+          title: Min Move Pct
+          type: number
+      - in: query
+        name: max_pe
+        required: false
+        schema:
+          title: Max Pe
+          type: number
+      - in: query
+        name: min_roe
+        required: false
+        schema:
+          title: Min Roe
+          type: number
+      - in: query
+        name: rsi_range_min
+        required: false
+        schema:
+          title: Rsi Range Min
+          type: number
+      - in: query
+        name: rsi_range_max
+        required: false
+        schema:
+          title: Rsi Range Max
+          type: number
+      - in: query
+        name: wick_pct_range_min
+        required: false
+        schema:
+          title: Wick Pct Range Min
+          type: number
+      - in: query
+        name: wick_pct_range_max
+        required: false
+        schema:
+          title: Wick Pct Range Max
+          type: number
+      - in: query
+        name: score_range_min
+        required: false
+        schema:
+          title: Score Range Min
+          type: number
+      - in: query
+        name: score_range_max
+        required: false
+        schema:
+          title: Score Range Max
           type: number
       responses:
         '200':

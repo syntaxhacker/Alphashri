@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys_path:
     sys_path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
@@ -136,6 +138,20 @@ EXPECTED_RELIANCE_ROW = {
     "debt_to_equity": None, "current_ratio": None, "gross_margin": None,
     "operating_margin": None, "rev_yoy": None, "eps_yoy": None,
     "fno": True, "etf": False, "currency": "INR",
+    # Sector percentiles over the single-row pre-gate frame (bucket Energy):
+    # a present metric ranks 1/1 = 1.0; an absent metric stays None. Avail
+    # mirrors value_scan score_row.available(): a coverage rate is present
+    # only for metrics with values (→ True at 1/1 here); an absent rate is
+    # also True (assume usable), never False.
+    "pct_pe": 1.0, "pct_avail_pe": True,
+    "pct_ps": None, "pct_avail_ps": True,
+    "pct_pb": 1.0, "pct_avail_pb": True,
+    "pct_roe": 1.0, "pct_avail_roe": True,
+    "pct_fcf_yield": None, "pct_avail_fcf_yield": True,
+    "pct_rev_yoy": None, "pct_avail_rev_yoy": True,
+    "pct_eps_yoy": None, "pct_avail_eps_yoy": True,
+    "pct_de": None, "pct_avail_de": True,
+    "pct_off_52w_high": 1.0, "pct_avail_off_52w_high": True,
 }
 
 
@@ -280,6 +296,78 @@ def test_extra_technical_fields_are_shaped_and_requested():
                     "MACD.macd", "Stoch.K", "CCI20", "Perf.3M",
                     "Recommend.All"):
         assert tv_name in requested, tv_name
+
+
+def _peer_row(symbol: str, sector: str, **overrides):
+    """A raw TV row carrying every percentile-distributed fundamental."""
+    base = dict(
+        RELIANCE_ROW,
+        name=f"NSE:{symbol}",
+        sector=sector,
+        price_earnings_ttm=10.0,
+        price_sales_ratio=2.0,
+        price_book_fq=1.0,
+        return_on_equity=10.0,
+        debt_to_equity_fq=0.5,
+        free_cash_flow_ttm=1e9,
+        market_cap_basic=1e11,
+        total_revenue_yoy_growth_ttm=5.0,
+        earnings_per_share_diluted_yoy_growth_ttm=5.0,
+        close=100.0,
+        price_52_week_high=200.0,
+        price_52_week_low=50.0,
+    )
+    base.update(overrides)
+    return base
+
+
+def test_shape_rows_carries_sector_percentiles_for_all_dist_metrics():
+    rows = [
+        _peer_row(f"P{i}", "Energy", price_earnings_ttm=10.0 * (i + 1))
+        for i in range(8)
+    ]
+    shaped = snapshot_mod._shape_rows(rows, universe="all_equity")
+    assert len(shaped) == 8
+    for row in shaped:
+        for metric in ("pe", "ps", "pb", "roe", "fcf_yield", "rev_yoy",
+                       "eps_yoy", "de", "off_52w_high"):
+            assert f"pct_{metric}" in row, metric
+            assert f"pct_avail_{metric}" in row, metric
+            assert row[f"pct_avail_{metric}"] is True, metric
+    # Ascending rank count(v <= value)/n over the pre-gate Energy bucket.
+    assert shaped[0]["pct_pe"] == 1 / 8
+    assert shaped[-1]["pct_pe"] == 1.0
+
+
+def test_shape_rows_percentiles_merge_alias_sectors():
+    # value_scan sector_bucket maps both spellings to "Financials": one
+    # merged 8-member bucket, so pe=10 ranks 1/8 (unmerged it would be 1/2).
+    rows = [
+        _peer_row("FIN0", "Financial", price_earnings_ttm=10.0),
+        _peer_row("FIN1", "Financial", price_earnings_ttm=100.0),
+        *(_peer_row(f"FS{i}", "Financial Services", price_earnings_ttm=pe)
+          for i, pe in enumerate((20.0, 30.0, 40.0, 50.0, 60.0, 70.0))),
+    ]
+    shaped = snapshot_mod._shape_rows(rows, universe="all_equity")
+    by_symbol = {row["symbol"]: row for row in shaped}
+    assert by_symbol["FIN0"]["pct_pe"] == 1 / 8
+    assert by_symbol["FIN1"]["pct_pe"] == 1.0
+
+
+def test_shape_rows_percentile_avail_false_below_coverage():
+    # Only 1 of 8 Technology rows carries P/S (12.5% < MIN_METRIC_COVERAGE
+    # 25%): the metric is UNAVAILABLE for the bucket, so avail ships False
+    # and the frontend gate must skip rather than fail the row.
+    rows = [
+        _peer_row(f"T{i}", "Technology",
+                  price_sales_ratio=2.0 if i == 0 else None)
+        for i in range(8)
+    ]
+    shaped = snapshot_mod._shape_rows(rows, universe="all_equity")
+    assert all(row["pct_avail_ps"] is False for row in shaped)
+    assert all(row["pct_avail_pe"] is True for row in shaped)
+    assert shaped[0]["pct_ps"] == 1.0
+    assert shaped[1]["pct_ps"] is None
 
 
 def test_dropped_fields_absent_from_response(client, mock_tv):
