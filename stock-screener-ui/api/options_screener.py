@@ -25,6 +25,7 @@ import config
 from api.options import fetch_upstox, get_instrument_key
 from api.options_levels import compute_max_pain
 from common.numbers import strict_float
+from trading.symbol_aliases import alias_map
 
 logger = logging.getLogger("options_screener")
 
@@ -792,6 +793,7 @@ async def _build_snapshot(
 @router.get("/screener")
 async def get_options_screener(
     expiry: str | None = Query(None, description="Expiry YYYY-MM-DD (nearest by default)"),
+    symbol: str | None = Query(None, description="Restrict scan to one F&O symbol"),
     side: str = Query("call", description="call|put"),
     preset: str | None = Query(None, description="|".join(PRESETS)),
     limit: int = Query(100, ge=1, le=500),
@@ -865,6 +867,21 @@ async def get_options_screener(
             detail=f"expiry {expiry} is not listed; available: {expiry_dates}",
         )
 
+    requested_symbol = (symbol or "").strip().upper() or None
+    if requested_symbol is not None:
+        requested_symbol = alias_map().get(requested_symbol, requested_symbol)
+    if requested_symbol is not None and requested_symbol not in universe_for_expiry(
+        contracts, expiry
+    ):
+        return _empty_response(
+            side,
+            expiry,
+            expiries,
+            preset,
+            [],
+            [f"symbol {requested_symbol!r} is not in the F&O universe"],
+        )
+
     cached = _SNAPSHOT_CACHE.get(expiry)
     stale = False
     warnings: list[str] = []
@@ -874,7 +891,32 @@ async def get_options_screener(
         and time.monotonic() - cached[0] < SNAPSHOT_TTL_SEC
     )
 
-    if fresh_cache:
+    if requested_symbol is not None:
+        # Scan only the requested symbol; bypass the expiry-keyed snapshot
+        # cache so a restricted scan can never poison full-universe reads.
+        try:
+            snapshot = await _build_snapshot(
+                expiry,
+                [c for c in contracts if c.get("symbol") == requested_symbol],
+                force=refresh,
+            )
+        except Exception as exc:  # noqa: BLE001 - transient upstream failure
+            logger.warning("options screener: snapshot build failed: %s", exc)
+            return _empty_response(
+                side,
+                expiry,
+                expiries,
+                preset,
+                [
+                    {
+                        "symbol": requested_symbol,
+                        "stage": "snapshot",
+                        "error": str(exc)[:160],
+                    }
+                ],
+                ["snapshot build failed"],
+            )
+    elif fresh_cache:
         snapshot = cached[1]
     else:
         try:
