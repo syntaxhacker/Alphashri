@@ -9,12 +9,70 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# Minimal stub so importing api_server -> scanners/trending_upside succeeds in test env.
+# Prefer the vendored tradingview_screener (on sys.path via ROOT above); only
+# stub it when the real import is unavailable, so importing api_server ->
+# scanners/trending_upside succeeds in test env. The stub Column accepts any
+# args and its comparisons/helpers return self, surviving the module-level
+# filter construction in trending_upside.py (filters are never executed here:
+# fetch_trending_stocks is patched in these tests).
 if 'tradingview_screener' not in sys.modules:
-    stub = types.ModuleType('tradingview_screener')
-    stub.Query = object
-    stub.Column = object
-    sys.modules['tradingview_screener'] = stub
+    try:
+        import tradingview_screener  # noqa: F401
+    except ImportError:
+        class _StubColumn:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __ge__(self, other):
+                return self
+
+            def __gt__(self, other):
+                return self
+
+            def __le__(self, other):
+                return self
+
+            def __lt__(self, other):
+                return self
+
+            def __eq__(self, other):
+                return self
+
+            def __ne__(self, other):
+                return self
+
+            __hash__ = object.__hash__
+
+            def between(self, *args, **kwargs):
+                return self
+
+            def above_pct(self, *args, **kwargs):
+                return self
+
+            def below_pct(self, *args, **kwargs):
+                return self
+
+            def between_pct(self, *args, **kwargs):
+                return self
+
+        class _StubQuery:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __getattr__(self, name):
+                def _chain(*args, **kwargs):
+                    return self
+
+                return _chain
+
+            def get_scanner_data(self):
+                return [], pd.DataFrame()
+
+        stub = types.ModuleType('tradingview_screener')
+        stub.Query = _StubQuery
+        stub.Column = _StubColumn
+        stub.col = _StubColumn
+        sys.modules['tradingview_screener'] = stub
 
 import api_server_fastapi as api_server  # noqa: E402
 
