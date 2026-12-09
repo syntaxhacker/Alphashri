@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe("MovingNowStrip", () => {
-  test("renders spot delta and basis level over the last 15m, with no NET OI cell", () => {
+  test("renders spot delta over the last 15m, with no NET OI or BASIS cell", () => {
     setOiPoints(risingPoints());
     setReport(futuresReport());
     mount();
@@ -105,9 +105,12 @@ describe("MovingNowStrip", () => {
     expect(screen.queryByTestId("moving-now-flow-value")).not.toBeInTheDocument();
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
 
-    // Basis = last futures close 25,020.5 − spot 25,012 = +8.5.
-    expect(screen.getByTestId("moving-now-basis")).toHaveTextContent("BASIS");
-    expect(screen.getByTestId("moving-now-basis-value")).toHaveTextContent("+8.5");
+    // No basis cell: the basis is shown once, as the server parity F−S in
+    // the IV panel — a client-derived futures-close basis must not restate
+    // it (the futures block is present above and still renders nothing).
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-basis-value")).not.toBeInTheDocument();
+    expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("BASIS");
   });
 
   test("a falling spot strokes NEGATIVE with a signed delta", () => {
@@ -132,8 +135,7 @@ describe("MovingNowStrip", () => {
     expect(spotLine.getAttribute("stroke")).toBe(palette.NEGATIVE);
     expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
-    // No futures block → honest dash, no invented level.
-    expect(screen.getByTestId("moving-now-basis")).toHaveTextContent("—");
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
   });
 
   test("empty points render dashes in every cell and no NaN", () => {
@@ -142,11 +144,12 @@ describe("MovingNowStrip", () => {
     mount();
 
     expect(screen.getByTestId("moving-now-strip")).toBeInTheDocument();
-    for (const id of ["moving-now-spot", "moving-now-basis"]) {
+    for (const id of ["moving-now-spot"]) {
       expect(screen.getByTestId(id)).toHaveTextContent("—");
       expect(screen.getByTestId(id).querySelector("polyline")).toBeNull();
     }
     expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NET OI 15m");
     expect(screen.getByTestId("moving-now-strip").textContent).not.toContain("NaN");
   });
@@ -159,8 +162,9 @@ describe("MovingNowStrip", () => {
     expect(screen.getByTestId("moving-now-spot")).toHaveTextContent("—");
     expect(screen.getByTestId("moving-now-spot").querySelector("polyline")).toBeNull();
     expect(screen.queryByTestId("moving-now-flow")).not.toBeInTheDocument();
-    // Basis does not depend on the sparkline window.
-    expect(screen.getByTestId("moving-now-basis-value")).toHaveTextContent("+8.5");
+    // A futures block in the report still renders no basis cell.
+    expect(screen.queryByTestId("moving-now-basis")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("moving-now-basis-value")).not.toBeInTheDocument();
   });
 
   test("flat points show +0.0, never NaN", () => {
